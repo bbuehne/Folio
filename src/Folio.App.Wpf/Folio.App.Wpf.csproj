@@ -19,6 +19,7 @@
     <!-- Opaque window backgrounds instead of the Fluent Mica backdrop: deterministic screenshots and a plain
          surface for WebView2 (ADR 0071). -->
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Appearance.DisableFluentThemeWindowBackdrop" Value="true" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
   </ItemGroup>
 
   <ItemGroup>

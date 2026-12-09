@@ -1,0 +1,74 @@
+using Folio.Core.Bridge;
+
+namespace Folio.App.Wpf.WebHost;
+
+/// <summary>Why a web message was accepted or dropped by <see cref="AppPagePolicy.CheckWebMessage"/>.</summary>
+public enum WebMessageVerdict
+{
+    Accept,
+
+    /// <summary>The event came from a <c>CoreWebView2</c> that is not this tab's current one.</summary>
+    WrongSender,
+
+    /// <summary><c>args.Source</c> is not the app origin (<see cref="OriginValidator.IsAppOrigin"/>).</summary>
+    WrongOrigin,
+}
+
+/// <summary>
+/// The pure decisions behind the app-page lockdown (ARCHITECTURE 5.3, 6.4; ADR 0017, 0090). No
+/// WebView2 types, so every rule is unit tested without a browser.
+/// </summary>
+public static class AppPagePolicy
+{
+    /// <summary>Virtual host of the bundled web layer (ADR 0017).</summary>
+    public const string AppHost = "app.folio.invalid";
+
+    /// <summary>The only origin that may load in an app page or talk to the bridge.</summary>
+    public const string AppOrigin = "https://" + AppHost;
+
+    /// <summary>Entry page of the per-tab editor, relative to the <c>web\</c> folder.</summary>
+    public const string EditorPage = "editor.html";
+
+    /// <summary>
+    /// The editor page URL. The build id in the query keeps a cached entry page from an older
+    /// build from being used after an update (ARCHITECTURE 5.3 item 6).
+    /// </summary>
+    public static Uri EditorPageUri(string buildId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(buildId);
+        return new Uri($"{AppOrigin}/{EditorPage}?build={Uri.EscapeDataString(buildId)}");
+    }
+
+    /// <summary>
+    /// True if <paramref name="uri"/> is a page or resource of the app origin. Uses the same rules
+    /// as the bridge origin check (ADR 0047): exact <c>https://app.folio.invalid</c>, ASCII only,
+    /// no port, no userinfo, no trailing dot, followed by <c>/</c>, <c>?</c>, <c>#</c> or nothing.
+    /// </summary>
+    public static bool IsAppUri(string? uri) => OriginValidator.IsAppOrigin(uri);
+
+    /// <summary>A top-level or frame navigation may proceed only to the app origin.</summary>
+    public static bool IsAllowedNavigation(string? uri) => IsAppUri(uri);
+
+    /// <summary>
+    /// A network request may proceed only to the app origin. In practice WebView2 does not raise
+    /// <c>WebResourceRequested</c> for virtual-host URLs (ARCHITECTURE 5.2), so every request the
+    /// filter sees is answered with 403; the app-origin exception keeps the rule consistent if a
+    /// future runtime does raise it, and the virtual host mapping then serves the file.
+    /// </summary>
+    public static bool IsAllowedRequest(string? uri) => IsAppUri(uri);
+
+    /// <summary>
+    /// The host-side gate for <c>WebMessageReceived</c> (ARCHITECTURE 6.4): the sender must be this
+    /// tab's current <c>CoreWebView2</c> and <c>args.Source</c> the app origin. Core's
+    /// <see cref="BridgeEndpoint.ReceiveAsync"/> repeats the origin check (defense in depth).
+    /// </summary>
+    public static WebMessageVerdict CheckWebMessage(object? sender, object? expectedSender, string? source)
+    {
+        if (sender is null || expectedSender is null || !ReferenceEquals(sender, expectedSender))
+        {
+            return WebMessageVerdict.WrongSender;
+        }
+
+        return OriginValidator.IsAppOrigin(source) ? WebMessageVerdict.Accept : WebMessageVerdict.WrongOrigin;
+    }
+}

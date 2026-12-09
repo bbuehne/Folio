@@ -15,6 +15,7 @@ same change that introduces it.
 |-----------|---------|---------|---------|------------|
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | Folio.ViewModels (ObservableObject, source generators) | https://github.com/CommunityToolkit/dotnet |
 | Microsoft.Extensions.Logging (+ .Abstractions, and transitive Microsoft.Extensions.* DI/Options/Primitives) | 10.0.14 | MIT | Folio.Core logging | https://github.com/dotnet/runtime |
+| Microsoft.Web.WebView2 (Core, Wpf, WebView2Loader.dll) | 1.0.4370.26 | BSD-3-Clause (LICENSE.txt in the NuGet package; Copyright Microsoft Corporation) | Folio.App.Wpf (editor page hosting). The WebView2 Runtime itself is installed separately and is not redistributed | https://aka.ms/webview |
 
 ## Development and test only (not shipped)
 

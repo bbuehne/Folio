@@ -52,8 +52,9 @@ if (transport !== undefined) {
 Register handlers before `connect()`: the host may send requests right behind its hello reply.
 
 The host feeds `WebMessageReceived` into `BridgeEndpoint.ReceiveAsync(args.Source,
-args.WebMessageAsJson)` and sends with `PostWebMessageAsJson`. Wiring the WebView2 control is
-Beads task `folio-7aq.2`; wiring Monaco is `folio-7aq.3`.
+args.WebMessageAsJson)` and sends with `PostWebMessageAsJson` (`src/Folio.App.Wpf/WebHost`, folio-7aq.2,
+ADR 0090). `src/host/pageHost.ts` registers the document handlers before `connect()`; wiring Monaco is
+`folio-7aq.3`.
 
 ## Tests
 

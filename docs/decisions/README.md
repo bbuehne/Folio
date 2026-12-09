@@ -74,6 +74,9 @@ Status meanings:
 | [0080](0080-session-and-hot-exit-store.md) | Session and hot exit: content-addressed buffers, buffers before session, cleanup last | Accepted (revisit) | 2026-12-09 |
 | [0081](0081-window-placement-in-session.md) | Window placement stored in DIPs with its work area, fitted on restore | Accepted (revisit) | 2026-12-09 |
 | [0082](0082-hot-exit-setting-off.md) | Turning hot exit off keeps existing buffers until the next clean exit | Accepted (revisit) | 2026-12-09 |
+| [0090](0090-webview2-app-page-hosting-and-lockdown.md) | WebView2 app-page hosting: one lazy environment, per-tab lockdown, recovery from Core | Accepted (revisit) | 2026-12-09 |
+| [0091](0091-suspended-pages-resume-before-host-messages.md) | Messages to a suspended page: resume first, suspend again after a quiet period | Accepted (revisit) | 2026-12-09 |
+| [0092](0092-50mb-doc-open-through-webview2-and-pre-monaco-page.md) | 50 MB doc.open through real WebView2 meets "no freeze" with chunking; pre-Monaco page host | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

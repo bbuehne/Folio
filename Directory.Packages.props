@@ -9,6 +9,9 @@
   <ItemGroup>
     <!-- Test stack: xUnit v3 on Microsoft.Testing.Platform v2 (global.json test.runner). Apache-2.0. -->
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <!-- Logging: ILogger API + LoggerFactory (MIT). ADR 0055. -->
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
     <!-- UI automation (MIT) -->
     <PackageVersion Include="FlaUI.Core" Version="5.0.0" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />

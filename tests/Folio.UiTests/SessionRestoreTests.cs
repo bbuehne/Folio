@@ -16,6 +16,13 @@ namespace Folio.UiTests;
 /// </summary>
 public class SessionRestoreTests
 {
+    /// <summary>
+    /// Folio launched by these tests must not take keyboard focus from the person at the desktop: FOLIO_NO_ACTIVATE=1
+    /// (no-activate mode, added by the Folio.Snap work; honoured only with an overridden data dir, which every test
+    /// uses). Set on this test process so every Folio.exe it starts inherits it; until that mode is merged it is ignored.
+    /// </summary>
+    public SessionRestoreTests() => Environment.SetEnvironmentVariable("FOLIO_NO_ACTIVATE", "1");
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -119,9 +126,7 @@ public class SessionRestoreTests
         // ADR 0082: buffers written while hot exit was on are still restored after it is turned off.
         FolioApp.WaitForTabs(window, "utf8-bom-crlf.md", "Untitled-3");
 
-        window.Close();
-
-        Window prompt = WaitForDialog(app, window);
+        Window prompt = CloseAndWaitForDialog(app, window);
         AutomationElement items = FolioApp.Find(prompt, "DialogItems");
         Assert.Equal(2, items.FindAllChildren().Length);
         FolioApp.Find(prompt, "CancelButton").AsButton().Invoke();
@@ -131,8 +136,7 @@ public class SessionRestoreTests
         FolioApp.WaitForTabs(window, "utf8-bom-crlf.md", "Untitled-3");
 
         // Don't save: Folio exits and the next session has the file tab (from disk) and no buffers (ADR 0082).
-        window.Close();
-        FolioApp.Find(WaitForDialog(app, window), "DontSaveButton").AsButton().Invoke();
+        FolioApp.Find(CloseAndWaitForDialog(app, window), "DontSaveButton").AsButton().Invoke();
         Assert.True(Retry.WhileFalse(() => app.Application.HasExited, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result);
 
         using var store = new SessionStore(PathsOf(workspace));
@@ -219,8 +223,26 @@ public class SessionRestoreTests
         owner.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog")
         ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "ShellDialog");
 
-    private static Window WaitForDialog(FolioApp app, Window owner) =>
-        Retry.WhileNull(() => FindDialog(app, owner), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
+    /// <summary>
+    /// Closes <paramref name="owner"/> (UIA WindowPattern.Close) and waits for the unsaved-changes dialog. The close
+    /// is repeated while no dialog is shown and the window is enabled: right after a previous modal dialog the owner
+    /// can still be disabled for a moment and ignore the close. A repeated close while the prompt is opening is
+    /// harmless (a second exit request returns at once, ADR 0101).
+    /// </summary>
+    private static Window CloseAndWaitForDialog(FolioApp app, Window owner) =>
+        Retry.WhileNull(
+            () =>
+            {
+                Window? dialog = FindDialog(app, owner);
+                if (dialog is null && owner.IsEnabled)
+                {
+                    owner.Close();
+                }
+
+                return dialog;
+            },
+            FolioApp.Timeout,
+            TimeSpan.FromMilliseconds(500)).Result
         ?? throw new TimeoutException("The unsaved-changes dialog did not appear.");
 
     /// <summary>What the seeded session holds: an edited copy of a CRLF + BOM file and an untitled buffer.</summary>

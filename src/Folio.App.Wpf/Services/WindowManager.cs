@@ -18,6 +18,9 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
     public Window? MostRecentWindow =>
         _app?.MostRecentWindow is { } vm && _windows.TryGetValue(vm, out MainWindow? window) ? window : null;
 
+    /// <summary>The window showing <paramref name="window"/>, or null (automation, ADR 0110).</summary>
+    internal MainWindow? FindView(WindowViewModel window) => _windows.TryGetValue(window, out MainWindow? view) ? view : null;
+
     /// <summary>Connects the app view model (it needs this manager in its constructor, so it is set afterwards).</summary>
     public void Attach(AppViewModel app) => _app = app;
 
@@ -27,7 +30,15 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
         AppViewModel app = _app ?? throw new InvalidOperationException("Attach the AppViewModel before creating windows.");
         var view = new MainWindow(app, window, log);
         _windows[window] = view;
+        WindowPlacementTracker.Attach(view, window); // restored placement before Show (session restore, ADR 0102)
+        ShellActivation.PrepareToShow(view);
         view.Show();
+        if (ShellActivation.NoActivate)
+        {
+            // The window is not activated (ADR 0114), so OnActivated will not run; keep the app's notion of the
+            // last active window as it would be after a normal, activating Show.
+            app.NotifyWindowActivated(window);
+        }
     }
 
     public void CloseWindow(WindowViewModel window)

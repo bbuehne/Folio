@@ -1,54 +1,62 @@
 /**
- * Page end of the per-tab document session before Monaco exists (folio-7aq.2, ADR 0092).
+ * Wires the editor session to the bridge (folio-7aq.3; replaces the pre-Monaco
+ * `PlainTextDocument` of folio-7aq.2, ADR 0092).
  *
- * The host sends `doc.open` after every successful `bridge.hello` (first load, reload, renderer
- * crash recovery), so this module only keeps the latest opened document as a plain string and
- * answers `doc.getText` and `doc.flush` from it. Monaco wiring (folio-7aq.3) replaces
- * `PlainTextDocument` with the Monaco model; the handler registration order stays the same:
- * handlers first, then `connect()` (the host may send `doc.open` right behind its hello reply).
+ * Handler registration order stays as ADR 0092 fixed it: every handler first, then `connect()`,
+ * because the host may send `doc.open` right behind its hello reply (first load, reload, renderer
+ * crash recovery).
  */
-import { BridgeRequestError, type BridgeClient } from '../bridge/client';
-import type { DocOpenPayload, HelloResult } from '../bridge/protocol';
-import { lfSha256 } from '../bridge/text';
+import type { BridgeClient } from '../bridge/client';
+import type { HelloResult } from '../bridge/protocol';
+import type { EditorSession, EmitFn } from '../editor/session';
 
-/** The document text the page holds: the latest `doc.open`. */
-export class PlainTextDocument {
-  #doc: DocOpenPayload | undefined;
-
-  get current(): Readonly<DocOpenPayload> | undefined {
-    return this.#doc;
-  }
-
-  open(payload: DocOpenPayload): number {
-    this.#doc = payload;
-    return payload.version;
-  }
-
-  /** The open document with this id, or a `not_found` error. */
-  require(docId: string): Readonly<DocOpenPayload> {
-    const doc = this.#doc;
-    if (doc?.docId !== docId) {
-      throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
+/** Sends a page event, reporting (not throwing) when the bridge cannot take it. */
+export function bridgeEmitter(client: BridgeClient): EmitFn {
+  return (type, payload) => {
+    try {
+      client.emit(type, payload).catch((e: unknown) => {
+        console.error(`[bridge] could not send '${type}'`, e);
+      });
+    } catch (e) {
+      console.error(`[bridge] could not send '${type}'`, e);
     }
-    return doc;
-  }
+  };
 }
 
-/** Registers the document handlers on `client`. Call before `client.connect()`. */
-export function registerDocumentHandlers(client: BridgeClient, doc: PlainTextDocument): void {
-  client.handle('doc.open', (payload) => ({ version: doc.open(payload) }));
-  client.handle('doc.getText', ({ docId }) => {
-    const current = doc.require(docId);
-    return { version: current.version, content: current.content };
+/** Registers the document and app-state handlers on `client`. Call before `client.connect()`. */
+export function registerDocumentHandlers(client: BridgeClient, session: EditorSession): void {
+  client.handle('doc.open', (payload) => session.open(payload));
+  client.handle('doc.getText', ({ docId }) => session.getText(docId));
+  client.handle('doc.flush', ({ docId }) => session.flush(docId));
+  client.handle('doc.applyEdits', (payload) => session.applyEdits(payload));
+  client.on('doc.saved', (payload) => {
+    session.saved(payload);
   });
-  client.handle('doc.flush', async ({ docId }) => {
-    const current = doc.require(docId);
-    return { version: current.version, ...(await lfSha256(current.content)) };
+  client.on('doc.setOptions', (payload) => {
+    session.setOptions(payload);
+  });
+  client.on('view.reveal', (payload) => {
+    session.reveal(payload);
+  });
+  client.on('theme.changed', (payload) => {
+    session.setTheme(payload);
+  });
+  client.on('settings.changed', (payload) => {
+    session.setSettings(payload);
   });
 }
 
-/** Registers the handlers, then performs the handshake. */
-export async function startPageHost(client: BridgeClient, doc: PlainTextDocument): Promise<HelloResult> {
-  registerDocumentHandlers(client, doc);
-  return client.connect();
+export interface PageHostOptions {
+  /** Receives the forwarded-shortcut table from `bridge.hello`. */
+  onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
+}
+
+/** Registers the handlers, performs the handshake, then applies the host's theme and settings. */
+export async function startPageHost(client: BridgeClient, session: EditorSession, options: PageHostOptions = {}): Promise<HelloResult> {
+  registerDocumentHandlers(client, session);
+  const hello = await client.connect();
+  session.setTheme(hello.theme);
+  session.setSettings(hello.settings);
+  options.onShortcuts?.(hello.forwardedShortcuts);
+  return hello;
 }

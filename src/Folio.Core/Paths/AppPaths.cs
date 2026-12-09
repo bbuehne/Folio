@@ -46,6 +46,10 @@ public sealed class AppPaths
     public string WebView2UserContentDataDirectory => Path.Combine(CacheDirectory, "WebView2", "UserContent");
     public string TectonicDirectory => Path.Combine(CacheDirectory, "Tectonic");
 
+    /// <summary>Window captures written by the automation channel (<c>--automation</c>, ADR 0110). Only ever
+    /// used with an overridden data directory, so captures never land in a real user profile.</summary>
+    public string AutomationCapturesDirectory => Path.Combine(LocalRoot, "Automation", "Captures");
+
     /// <summary>Resolves paths from the real process environment.</summary>
     /// <param name="cliDataDir">Value of <c>--data-dir</c>, or null when not given.</param>
     public static AppPaths FromEnvironment(string? cliDataDir) =>

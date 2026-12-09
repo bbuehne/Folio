@@ -18,6 +18,13 @@
        The reference only guarantees Folio.exe is built before the UI tests run. -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Folio.App.Wpf\Folio.App.Wpf.csproj" ReferenceOutputAssembly="false" />
+    <!-- SnapIntegrationTests run the built Folio.Snap.exe against Folio.exe (ADR 0113). -->
+    <ProjectReference Include="..\..\tools\Folio.Snap\Folio.Snap.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Core's public session API seeds and reads session/hot-exit state in the test's private data dir (folio-72m.20). -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

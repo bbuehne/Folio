@@ -1,0 +1,118 @@
+{
+  "description": "Mixed-EOL round trip through the real editor (ADR 0120). Playwright opens 'before' in the built editor page (Monaco 0.58.0) with 'newLineEol', performs 'actions', and asserts the page sent exactly 'events' as doc.changed and that doc.flush answers 'flush'. xUnit applies 'events' in order to TextDocument.Create(before, Utf8, coreNewLineEnding) and asserts 'after' and that ComputeLfNormalizedSha256() equals flush.lfSha256. Vitest applies them to a per-line-terminator reference model. Together: what the user typed in Monaco reaches Core with every untouched terminator kept. Actions: goto [line, column] = Ctrl+Home, ArrowDown x(line-1), Home, ArrowRight x(column-1) (BMP text, no leading whitespace, word wrap off); keys = key presses in order (Playwright names); insert = Playwright keyboard.insertText; Monaco 0.58.0 reports it as one content event per character (a surrogate pair is one character).",
+  "cases": [
+    {
+      "name": "type in the middle line of a CRLF/LF/CR file",
+      "before": "alpha\r\nbeta\ngamma\rdelta\r\n",
+      "newLineEol": "crlf",
+      "coreNewLineEnding": "crlf",
+      "actions": [{"goto":[2,5]}, {"insert":" two"}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":5,"endLine":2,"endColumn":5},"text":" "}]},
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":6,"endLine":2,"endColumn":6},"text":"t"}]},
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":7,"endLine":2,"endColumn":7},"text":"w"}]},
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":8,"endLine":2,"endColumn":8},"text":"o"}]}
+      ],
+      "after": "alpha\r\nbeta two\ngamma\rdelta\r\n",
+      "flush": {"lfSha256":"3e4f6ef731f7a80d7a1e61a0a1327ee956d5f0bef9f97cf949772a4024810b83","length":27}
+    },
+    {
+      "name": "Enter inside a LF line inserts the dominant CRLF and keeps the LF",
+      "before": "alpha\r\nbeta\ngamma\rdelta\r\n",
+      "newLineEol": "crlf",
+      "coreNewLineEnding": "crlf",
+      "actions": [{"goto":[2,3]}, {"keys":["Enter"]}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":3,"endLine":2,"endColumn":3},"text":"\r\n"}]}
+      ],
+      "after": "alpha\r\nbe\r\nta\ngamma\rdelta\r\n",
+      "flush": {"lfSha256":"492ceff35dac90396f5ebe787d83a66190a57422ce3aefffc562ff6f8e8a827f","length":24}
+    },
+    {
+      "name": "Delete at the end of a line joins across a lone CR",
+      "before": "alpha\r\nbeta\ngamma\rdelta\r\n",
+      "newLineEol": "crlf",
+      "coreNewLineEnding": "crlf",
+      "actions": [{"goto":[3,6]}, {"keys":["Delete"]}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":3,"startColumn":6,"endLine":4,"endColumn":1},"text":""}]}
+      ],
+      "after": "alpha\r\nbeta\ngammadelta\r\n",
+      "flush": {"lfSha256":"db42f74dffcd76273d35e1ba247de8db442bce61391ec669c29c8f476c1090d7","length":22}
+    },
+    {
+      "name": "Backspace at a line start joins across a LF",
+      "before": "alpha\r\nbeta\ngamma\rdelta\r\n",
+      "newLineEol": "crlf",
+      "coreNewLineEnding": "crlf",
+      "actions": [{"goto":[3,1]}, {"keys":["Backspace"]}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":5,"endLine":3,"endColumn":1},"text":""}]}
+      ],
+      "after": "alpha\r\nbetagamma\rdelta\r\n",
+      "flush": {"lfSha256":"22aa9d8c0a904a697a939a987039d5f68c87bfd5bbd45534251f03fdbb735ee6","length":22}
+    },
+    {
+      "name": "CR-dominant file: Monaco shows LF, Core inserts CR",
+      "before": "a\rb\rc\n",
+      "newLineEol": "lf",
+      "coreNewLineEnding": "cr",
+      "actions": [{"goto":[1,2]}, {"keys":["Enter"]}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":1,"startColumn":2,"endLine":1,"endColumn":2},"text":"\n"}]}
+      ],
+      "after": "a\r\rb\rc\n",
+      "flush": {"lfSha256":"c3f054628544898ffd8f21177fb1ef3659272cbf6d8410c164be5fd2c1b098dc","length":7}
+    },
+    {
+      "name": "emptying a line between a CR and a LF keeps three lines in both models",
+      "before": "x\ry\nz",
+      "newLineEol": "lf",
+      "coreNewLineEnding": "lf",
+      "actions": [{"goto":[2,1]}, {"keys":["Delete"]}, {"insert":"!"}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":1,"endLine":2,"endColumn":2},"text":""}]},
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":1,"endLine":2,"endColumn":1},"text":"!"}]}
+      ],
+      "after": "x\r!\nz",
+      "flush": {"lfSha256":"f136fc5397a9240082bae8f30467dd815a2947b0940655df00bbaabc84f20c6b","length":5}
+    },
+    {
+      "name": "astral characters count two UTF-16 columns",
+      "before": "a😀b\r\nc",
+      "newLineEol": "crlf",
+      "coreNewLineEnding": "crlf",
+      "actions": [{"keys":["Control+Home","End","ArrowLeft"]}, {"insert":"👍"}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":1,"startColumn":4,"endLine":1,"endColumn":4},"text":"👍"}]}
+      ],
+      "after": "a😀👍b\r\nc",
+      "flush": {"lfSha256":"f9d17d528bc2e44ed4de684201fe523fb4131598bb9a3ddfaa1ee578d2b3c96d","length":8}
+    },
+    {
+      "name": "multi-cursor typing on a CRLF and a LF line",
+      "before": "ab\r\ncd\nef",
+      "newLineEol": "crlf",
+      "coreNewLineEnding": "crlf",
+      "actions": [{"goto":[1,2]}, {"keys":["Control+Alt+ArrowDown"]}, {"insert":"X"}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":2,"endLine":2,"endColumn":2},"text":"X"},{"range":{"startLine":1,"startColumn":2,"endLine":1,"endColumn":2},"text":"X"}]}
+      ],
+      "after": "aXb\r\ncXd\nef",
+      "flush": {"lfSha256":"612be95458644ca31fcafab1bd05262e7f7eab3fb0a9431a671eaf2c0aaf52e3","length":10}
+    },
+    {
+      "name": "undo restores the original bytes",
+      "before": "one\ntwo\r\n",
+      "newLineEol": "lf",
+      "coreNewLineEnding": "lf",
+      "actions": [{"goto":[2,4]}, {"insert":"!"}, {"keys":["Control+Z"]}],
+      "events": [
+        {"origin":"user","changes":[{"range":{"startLine":2,"startColumn":4,"endLine":2,"endColumn":4},"text":"!"}]},
+        {"origin":"undo","changes":[{"range":{"startLine":2,"startColumn":4,"endLine":2,"endColumn":5},"text":""}]}
+      ],
+      "after": "one\ntwo\r\n",
+      "flush": {"lfSha256":"c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8","length":8}
+    }
+  ]
+}

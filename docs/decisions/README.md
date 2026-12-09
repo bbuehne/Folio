@@ -77,6 +77,11 @@ Status meanings:
 | [0090](0090-webview2-app-page-hosting-and-lockdown.md) | WebView2 app-page hosting: one lazy environment, per-tab lockdown, recovery from Core | Accepted (revisit) | 2026-12-09 |
 | [0091](0091-suspended-pages-resume-before-host-messages.md) | Messages to a suspended page: resume first, suspend again after a quiet period | Accepted (revisit) | 2026-12-09 |
 | [0092](0092-50mb-doc-open-through-webview2-and-pre-monaco-page.md) | 50 MB doc.open through real WebView2 meets "no freeze" with chunking; pre-Monaco page host | Accepted (revisit) | 2026-12-09 |
+| [0110](0110-automation-channel-protocol.md) | Automation channel: six versioned pipe commands, only with --automation and a data-dir override | Accepted (revisit) | 2026-12-09 |
+| [0111](0111-window-capture-printwindow.md) | Window capture: PrintWindow, cropped to the visible frame, web surface overlays, captured until stable | Accepted (revisit) | 2026-12-09 |
+| [0112](0112-render-complete-contract-automation-surface.md) | Render-complete for automation: shell idle now, IAutomationSurface for web views | Accepted (revisit) | 2026-12-09 |
+| [0113](0113-folio-snap-cli-and-manifest.md) | Folio.Snap: a console tool driven by a JSON manifest, temp copies only, light and dark per shot | Accepted (revisit) | 2026-12-09 |
+| [0114](0114-no-activate-mode-for-automation-and-tests.md) | No-activate mode: automation and UI test runs never take the foreground | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

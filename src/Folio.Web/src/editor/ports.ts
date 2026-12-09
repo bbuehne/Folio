@@ -1,0 +1,90 @@
+/**
+ * The slice of Monaco the editor session uses. `monacoAdapter.ts` implements it with the real
+ * editor (tested in Playwright); Vitest drives `EditorSession` with an in-memory fake. Keeping the
+ * session behind this seam is what lets the version, EOL and echo rules be unit tested.
+ */
+import type { MonacoContentChange } from '../bridge/monaco';
+import type { EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+
+export interface Disposable {
+  dispose(): void;
+}
+
+/** The fields of Monaco's `IModelContentChangedEvent` the session reads. */
+export interface ContentChangeEvent {
+  readonly changes: readonly MonacoContentChange[];
+  readonly isUndoing: boolean;
+  readonly isRedoing: boolean;
+  readonly isFlush: boolean;
+  readonly isEolChange: boolean;
+}
+
+export interface TextModelPort {
+  getLineCount(): number;
+  /** 1 + the UTF-16 length of the line's content (Monaco's `getLineMaxColumn`). */
+  getLineMaxColumn(line: number): number;
+  /** The text with the model's single EOL (Monaco `getValue()`). */
+  getText(): string;
+  /** The text with every line break as LF (Monaco `getValue(EndOfLinePreference.LF)`). */
+  getLfText(): string;
+  getAlternativeVersionId(): number;
+  onDidChangeContent(listener: (e: ContentChangeEvent) => void): Disposable;
+  /**
+   * Applies non-overlapping edits (ranges in the current model) as one undoable batch, which
+   * Monaco reports as one content change event. Returns the ranges the inserted text occupies
+   * afterwards (for highlighting).
+   */
+  applyEdits(edits: readonly TextEdit[]): TextRange[];
+  setLanguage(languageId: string): void;
+  /** Tab size and spaces; `detect` lets Monaco override them from the content (VS Code default). */
+  setIndentation(tabSize: number, insertSpaces: boolean, detect: boolean): void;
+  dispose(): void;
+}
+
+/** What `doc.open` needs to create a model. */
+export interface ModelSpec {
+  text: string;
+  languageId: string;
+  /** The EOL Monaco writes for line breaks the user types (ADR 0034: the document's dominant EOL). */
+  eol: EolKind;
+}
+
+/** Editor options derived from settings, `doc.setOptions` and the zoom. */
+export interface ViewOptions {
+  readOnly: boolean;
+  wordWrap: boolean;
+  minimap: boolean;
+  lineNumbers: boolean;
+  fontFamily: string;
+  /** Already multiplied by the zoom factor. */
+  fontSize: number;
+  ariaLabel: string;
+  reducedMotion: boolean;
+}
+
+/** Caret, selections and scroll of the visible editor. */
+export interface ViewSnapshot {
+  selections: Selection[];
+  firstVisibleLine: number;
+  scrollTop: number;
+}
+
+export interface EditorPort {
+  /** Creates a model. The port must not attach it or emit content events for the initial text. */
+  createModel(spec: ModelSpec): TextModelPort;
+  /** Shows `model` (undefined: none). */
+  setModel(model: TextModelPort | undefined): void;
+  updateOptions(options: ViewOptions): void;
+  setTheme(theme: ThemeInfo): void;
+  getViewSnapshot(): ViewSnapshot;
+  /** Restores selections (validated against the model) and the scroll position. */
+  restoreView(selections: readonly Selection[], scrollTop: number | undefined): void;
+  /** Moves the caret to the position and centers it. */
+  reveal(line: number, column: number): void;
+  /** Briefly marks ranges changed by the host (reload, revert). */
+  highlight(ranges: readonly TextRange[]): void;
+  /** Resolves once the current model's first lines are laid out and painted. */
+  whenRendered(): Promise<void>;
+  /** Cursor, selection or scroll changes (feeds the throttled `view.state`). */
+  onDidChangeView(listener: () => void): Disposable;
+}

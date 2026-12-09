@@ -9,6 +9,7 @@ using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.Core.Settings;
 using Folio.ViewModels;
+using Folio.ViewModels.Session;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
@@ -30,6 +31,7 @@ internal sealed class PrimaryShell
     private WpfUiDispatcher? _dispatcher;
     private DialogService? _dialogs;
     private WaitTracker? _waits;
+    private ShellSession? _session;
     private volatile bool _shuttingDown;
 
     public PrimaryShell(AppPaths paths, FolioLogging logging, ILogger log)
@@ -61,7 +63,8 @@ internal sealed class PrimaryShell
     }
 
     /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
-    public int Run(InstanceLaunch launch, LaunchOptions options)
+    /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
+    public int Run(InstanceLaunch launch, LaunchOptions options, Automation.AutomationHost? automation = null)
     {
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
@@ -76,6 +79,10 @@ internal sealed class PrimaryShell
         {
             BackgroundFailure = ex => _log.LogWarning(ex, "Recent list background write failed"),
         });
+
+        // Starts reading the previous session now; windows are created from it in StartAsync (ADR 0100).
+        using var session = new ShellSession(_paths, settings, _logging.LoggerFactory);
+        _session = session;
 
         var application = new App();
         application.InitializeComponent();
@@ -92,9 +99,11 @@ internal sealed class PrimaryShell
         _dialogs = new DialogService(() => windowManager.MostRecentWindow);
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, new WpfClipboard(), theme, windowManager, recent);
         windowManager.Attach(appViewModel);
+        session.Attach(appViewModel, _dispatcher);
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
+        automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
 
         try
         {
@@ -126,10 +135,18 @@ internal sealed class PrimaryShell
         AppViewModel app = _appViewModel!;
         try
         {
+            // The previous session first: its windows exist before any command-line file opens, so those files go
+            // into the restored most recent window (ADR 0100). Open requests from other launches wait on _ready.
+            SessionRestoreReport restored = await _session!.RestoreAsync().ConfigureAwait(true);
             if (options.Targets.Count == 0)
             {
-                app.NewWindow();
+                if (app.Windows.Count == 0 || options.NewWindow)
+                {
+                    app.NewWindow();
+                }
+
                 _ready.TrySetResult();
+                await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
                 return;
             }
 
@@ -138,6 +155,7 @@ internal sealed class PrimaryShell
             Task<IReadOnlyCollection<DocumentTabViewModel>> initial = OpenTargetsAsync(options.Targets, options.NewWindow);
             _ready.TrySetResult();
             await initial.ConfigureAwait(true);
+            await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
 
             // A first launch with --wait is the primary itself; its own wait is satisfied when this process exits
             // (all windows closed). Exiting earlier would close documents opened by other launches. folio-72m.18
@@ -249,11 +267,15 @@ internal sealed class PrimaryShell
         // Keep the app (and the user's unsaved buffers) alive; the crash handler with hot-exit preservation is M8.
         _log.LogError(e.Exception, "Unhandled exception on the UI thread");
         e.Handled = true;
-        MessageBox.Show(
-            "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
-            "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".",
-            "Folio",
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
+        string message = "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
+            "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".";
+        if (Services.ShellActivation.NoActivate)
+        {
+            // MessageBox always activates (ADR 0114).
+            Dialogs.ShellDialog.Show(null, "Folio", message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
+            return;
+        }
+
+        MessageBox.Show(message, "Folio", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }

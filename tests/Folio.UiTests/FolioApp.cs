@@ -79,6 +79,12 @@ internal sealed class FolioApp : IDisposable
     /// <summary>The repository root (global.json + src/).</summary>
     public static string RepoRoot { get; } = FindRepoRoot();
 
+    /// <summary>
+    /// FOLIO_NO_ACTIVATE=1 (ADR 0114): every Folio started by the UI tests shows its windows without activating them,
+    /// so a test run never takes the keyboard from the person at the machine. Honoured only with --data-dir.
+    /// </summary>
+    private const string NoActivateVariable = "FOLIO_NO_ACTIVATE";
+
     /// <summary>Launches Folio with <paramref name="args"/>; callers pass <c>--data-dir</c> (see <see cref="TestWorkspace.Args"/>).</summary>
     public static FolioApp Launch(IReadOnlyList<string> args)
     {
@@ -88,7 +94,8 @@ internal sealed class FolioApp : IDisposable
         }
 
         string exe = LocateExe();
-        var info = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)! };
+        var info = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false };
+        info.Environment[NoActivateVariable] = "1";
         foreach (string arg in args)
         {
             info.ArgumentList.Add(arg);
@@ -108,6 +115,7 @@ internal sealed class FolioApp : IDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
         };
+        info.Environment[NoActivateVariable] = "1";
         foreach (string arg in args)
         {
             info.ArgumentList.Add(arg);

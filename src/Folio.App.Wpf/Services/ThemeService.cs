@@ -25,6 +25,7 @@ internal sealed class ThemeService : IThemeService, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly ILogger _log;
     private ThemeVariant _current;
+    private ThemeVariant? _automationOverride;
     private bool _disposed;
 
     public ThemeService(SettingsStore settings, IUiDispatcher dispatcher, ILogger log)
@@ -47,6 +48,16 @@ internal sealed class ThemeService : IThemeService, IDisposable
 
     /// <summary>Applies <see cref="Current"/> to the application's Fluent theme. Call once at startup on the UI thread.</summary>
     public void ApplyToApplication() => Application.Current.ThemeMode = _current == ThemeVariant.Dark ? WpfThemeMode.Dark : WpfThemeMode.Light;
+
+    /// <summary>
+    /// Automation only (<c>--automation</c>, ADR 0110): forces <paramref name="variant"/> regardless of the setting and
+    /// the Windows app mode, applies it now and raises <see cref="Changed"/>. Never persisted; lasts for the process.
+    /// </summary>
+    internal void SetAutomationOverride(ThemeVariant variant)
+    {
+        _automationOverride = variant;
+        Reevaluate();
+    }
 
     public void Dispose()
     {
@@ -98,7 +109,7 @@ internal sealed class ThemeService : IThemeService, IDisposable
             return;
         }
 
-        ThemeVariant next = Resolve(_settings.Current.Theme, ReadSystemUsesLightTheme());
+        ThemeVariant next = _automationOverride ?? Resolve(_settings.Current.Theme, ReadSystemUsesLightTheme());
         if (next == _current)
         {
             return;

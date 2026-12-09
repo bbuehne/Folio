@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Screenshot harness (SPEC 8.2, ARCHITECTURE 10, ADR 0113): launches Folio in automation mode, opens fixture copies,
+       waits for render-complete over the automation channel, saves light/dark PNGs. See README.md. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Folio.Snap</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folio.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="m1.snap.json" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+
+</Project>

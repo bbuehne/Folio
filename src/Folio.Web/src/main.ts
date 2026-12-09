@@ -1,33 +1,73 @@
+import './editor/editor.css';
 import { BridgeClient } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
-import { PlainTextDocument, startPageHost } from './host/pageHost';
+import { installKeyboardRouter } from './editor/keyboard';
+import { createMonacoEditorPort } from './editor/monacoAdapter';
+import { initMonaco } from './editor/monacoSetup';
+import { EditorSession, type EmitFn } from './editor/session';
+import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { setRenderState } from './renderState';
 
-/** Sequence number of the page boot. Real editor loads and renders get later seqs (M1, M2). */
+/** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
 const BOOT_SEQ = 0;
 
+const root = document.documentElement;
+setRenderState(root, 'pending', BOOT_SEQ);
+
+const container = document.getElementById('app');
+if (container === null) throw new Error('editor.html has no #app element.');
+
+const transport = createBridgeTransport(window);
+const client = transport === undefined ? undefined : new BridgeClient(transport, { buildId: PAGE_BUILD_ID });
+
+// Outside WebView2 (no transport) the page shows an empty editor and sends nothing (ARCHITECTURE 6.4).
+const emit: EmitFn = client === undefined ? () => undefined : bridgeEmitter(client);
+const monaco = initMonaco();
+const session = new EditorSession(createMonacoEditorPort(monaco, container), {
+  emit,
+  setRenderState: (state, seq) => {
+    setRenderState(root, state, seq);
+  },
+  mark: (name) => performance.mark(name),
+});
+
+const keyboard = installKeyboardRouter(window, {
+  onCommand: (commandId) => {
+    emit('command.invoke', { commandId });
+  },
+  onZoom: (key) => {
+    session.zoomBy(key);
+  },
+});
+
 async function boot(): Promise<void> {
-  const root = document.documentElement;
-  setRenderState(root, 'pending', BOOT_SEQ);
   await document.fonts.ready;
-  setRenderState(root, 'complete', BOOT_SEQ);
+  // A doc.open that arrived meanwhile owns the render state now.
+  if (session.seq === BOOT_SEQ) setRenderState(root, 'complete', BOOT_SEQ);
 }
 
-/**
- * Connects to the host when the page runs as the top window of the app origin inside WebView2.
- * Anywhere else (Playwright against a static server, a frame, another origin) there is no
- * transport and the page stays a plain page (ARCHITECTURE 6.4).
- */
 async function connectHost(): Promise<void> {
-  const transport = createBridgeTransport(window);
-  if (transport === undefined) return;
-  const client = new BridgeClient(transport, { buildId: PAGE_BUILD_ID });
+  if (client === undefined) return;
   try {
-    await startPageHost(client, new PlainTextDocument());
+    await startPageHost(client, session, {
+      onShortcuts: (shortcuts) => {
+        keyboard.setShortcuts(shortcuts);
+      },
+    });
   } catch (e) {
     console.error('[bridge] handshake failed', e);
+    return;
   }
+
+  window.addEventListener('error', (e) => {
+    const stack = e.error instanceof Error ? e.error.stack : undefined;
+    emit('error.report', stack === undefined ? { message: e.message, source: 'error' } : { message: e.message, stack, source: 'error' });
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    const reason: unknown = e.reason;
+    emit('error.report', { message: reason instanceof Error ? reason.message : String(reason), source: 'unhandledRejection' });
+  });
 }
 
 void boot();

@@ -1,0 +1,756 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using Folio.Core.Documents;
+using Folio.Core.Session;
+using Folio.ViewModels.Documents;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Folio.ViewModels.Session;
+
+/// <summary>What <see cref="SessionCoordinator.RestoreAsync"/> recreated.</summary>
+/// <param name="WindowsRestored">Windows created from the session.</param>
+/// <param name="TabsRestored">Tabs created (clean and dirty, including recovered buffers).</param>
+/// <param name="DirtyTabsRestored">Tabs created with unsaved text from a hot-exit buffer.</param>
+/// <param name="Notices">One sentence per thing the user should know (a file is gone, a buffer was lost, a file changed).</param>
+public sealed record SessionRestoreReport(int WindowsRestored, int TabsRestored, int DirtyTabsRestored, IReadOnlyList<string> Notices)
+{
+    /// <summary>Nothing was restored.</summary>
+    public static SessionRestoreReport Empty { get; } = new(0, 0, 0, []);
+}
+
+/// <summary>
+/// Connects the view models to the session store (SPEC 5.1 session restore and hot exit; ADR 0080 to 0082, 0100 to
+/// 0102): recreates windows and tabs from a <see cref="SessionRestoreResult"/>, keeps the store's snapshot current as
+/// windows, tabs and documents change, and runs the exit flow (<see cref="AppViewModel.ExitAsync"/>).
+/// </summary>
+/// <remarks>
+/// <para>
+/// UI-thread only. Snapshots are built on the UI thread from immutable document snapshots (no text is copied) and
+/// handed to <see cref="ISessionPersistence.Update"/>, which never blocks. Changes are coalesced: any number of
+/// changes in one dispatcher turn (a burst of edits, scroll updates) produce one snapshot, and the store debounces
+/// disk writes on top of that (1 s, at most 5 s).
+/// </para>
+/// <para>The session tab id is <see cref="DocumentTabViewModel.Id"/> formatted with <c>"N"</c>.</para>
+/// </remarks>
+public sealed class SessionCoordinator : IDisposable
+{
+    private readonly AppViewModel _app;
+    private readonly ISessionPersistence _persistence;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ILogger _log;
+    private readonly HashSet<WindowViewModel> _windows = [];
+    private readonly HashSet<DocumentTabViewModel> _tabs = [];
+    private bool _started;
+    private bool _queued;
+    private bool _exiting;
+    private bool _disposed;
+
+    /// <summary>Creates the coordinator and attaches it to <paramref name="app"/>. Nothing is observed until <see cref="Start"/> or <see cref="RestoreAsync"/>.</summary>
+    public SessionCoordinator(AppViewModel app, ISessionPersistence persistence, IUiDispatcher dispatcher, ILogger? log = null)
+    {
+        _app = app ?? throw new ArgumentNullException(nameof(app));
+        _persistence = persistence ?? throw new ArgumentNullException(nameof(persistence));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _log = log ?? NullLogger.Instance;
+        app.AttachSession(this);
+    }
+
+    /// <summary>Number of snapshots handed to the store (diagnostics and tests).</summary>
+    public int UpdatesSent { get; private set; }
+
+    /// <summary>The session tab id of <paramref name="tab"/>.</summary>
+    public static string TabIdOf(DocumentTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        return tab.Id.ToString("N");
+    }
+
+    /// <summary>The view-mode name stored in the session (<c>raw</c>, <c>rendered</c>, <c>split</c>).</summary>
+    public static string ViewModeName(ViewMode mode) => mode switch
+    {
+        ViewMode.Rendered => "rendered",
+        ViewMode.Split => "split",
+        _ => "raw",
+    };
+
+    /// <summary>Parses a stored view-mode name; unknown or missing names are <see cref="ViewMode.Raw"/>.</summary>
+    public static ViewMode ParseViewMode(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        "rendered" => ViewMode.Rendered,
+        "split" => ViewMode.Split,
+        _ => ViewMode.Raw,
+    };
+
+    /// <summary>
+    /// Builds the snapshot of every open window and tab. Tabs in <paramref name="discarded"/> are the ones the user
+    /// chose "Don't save" for at exit: an untitled one is left out, a file one is stored as clean (it reopens from disk).
+    /// </summary>
+    public SessionSnapshot BuildSnapshot(IReadOnlySet<DocumentTabViewModel>? discarded = null)
+    {
+        var windows = new List<WindowSnapshot>(_app.Windows.Count);
+        int activeWindow = 0;
+        for (int w = 0; w < _app.Windows.Count; w++)
+        {
+            WindowViewModel window = _app.Windows[w];
+            if (ReferenceEquals(window, _app.MostRecentWindow))
+            {
+                activeWindow = w;
+            }
+
+            var tabs = new List<TabSnapshot>(window.Tabs.Count);
+            int activeTab = 0;
+            foreach (DocumentTabViewModel tab in window.Tabs)
+            {
+                bool isDiscarded = discarded is not null && discarded.Contains(tab);
+                if (isDiscarded && tab.IsUntitled)
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(tab, window.ActiveTab))
+                {
+                    activeTab = tabs.Count;
+                }
+
+                tabs.Add(new TabSnapshot(TabIdOf(tab), tab.Document, tab.IsDirty && !isDiscarded)
+                {
+                    Path = tab.FilePath,
+                    UntitledNumber = tab.UntitledNumber,
+                    ViewMode = ViewModeName(tab.ViewMode),
+                    ViewState = tab.ViewState,
+                });
+            }
+
+            windows.Add(new WindowSnapshot(window.Placement, tabs, activeTab));
+        }
+
+        return new SessionSnapshot(windows, activeWindow);
+    }
+
+    /// <summary>
+    /// Starts observing windows, tabs and documents and sends the current snapshot. Idempotent.
+    /// <see cref="RestoreAsync"/> calls it when it finishes.
+    /// </summary>
+    public void Start()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_started)
+        {
+            return;
+        }
+
+        _started = true;
+        ((INotifyCollectionChanged)_app.Windows).CollectionChanged += OnWindowsChanged;
+        _app.PropertyChanged += OnAppPropertyChanged;
+        SyncWindows();
+        Schedule();
+    }
+
+    /// <summary>
+    /// Recreates the windows and tabs of a restored session (ADR 0100), then calls
+    /// <see cref="ISessionPersistence.CompleteRestore"/> and <see cref="Start"/>. Files are read concurrently before
+    /// any window is created, so each window appears with all its tabs. Never throws for file problems: they become
+    /// <see cref="SessionRestoreReport.Notices"/>. Creates no window when the session had none; the caller then makes one.
+    /// </summary>
+    /// <param name="result">What <see cref="SessionStore.RestoreAsync"/> returned.</param>
+    /// <param name="workAreas">Work areas of the current monitors in DIPs, primary first (<see cref="WindowPlacement.FitTo"/>).</param>
+    /// <param name="cancellationToken">Cancels reading files.</param>
+    public async Task<SessionRestoreReport> RestoreAsync(
+        SessionRestoreResult result,
+        IReadOnlyList<PlacementRect> workAreas,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(workAreas);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        var notices = new List<string>();
+        foreach (SessionDiagnostic diagnostic in result.Diagnostics)
+        {
+            _log.LogWarning("Session restore: {Code} {Message} (tab {TabId})", diagnostic.Code, diagnostic.Message, diagnostic.TabId);
+        }
+
+        if (result.Diagnostics.Any(d => d.Code is SessionDiagnosticCode.CorruptSessionFile or SessionDiagnosticCode.UnreadableSessionFile))
+        {
+            notices.Add("The saved session could not be read, so the previous windows and tabs were not restored.");
+        }
+
+        // A buffer written after the session (crash between the two writes) is newer than what the session says for
+        // the same tab: it replaces that tab's content.
+        Dictionary<string, RecoveredBuffer> recoveredById = [];
+        foreach (RecoveredBuffer buffer in result.RecoveredBuffers)
+        {
+            if (!recoveredById.TryGetValue(buffer.TabId, out RecoveredBuffer? existing) || buffer.WrittenAtUtc > existing.WrittenAtUtc)
+            {
+                recoveredById[buffer.TabId] = buffer;
+            }
+        }
+
+        // Phase 1 (async): read every file the tabs need, all at once.
+        var windowPlans = new List<(WindowRestore Window, Task<TabPlan?>[] Tabs)>(result.Windows.Count);
+        foreach (WindowRestore window in result.Windows)
+        {
+            Task<TabPlan?>[] tabs = [.. window.Tabs.Select(t => PlanTabAsync(t, recoveredById, cancellationToken))];
+            windowPlans.Add((window, tabs));
+        }
+
+        Task<TabPlan?>[] recoveredPlans = [.. recoveredById.Values
+            .Where(b => !result.Windows.Any(w => w.Tabs.Any(t => string.Equals(t.Tab.TabId, b.TabId, StringComparison.Ordinal))))
+            .OrderBy(b => b.WrittenAtUtc)
+            .Select(b => PlanRecoveredAsync(b, cancellationToken))];
+
+        await Task.WhenAll(windowPlans.SelectMany(p => p.Tabs).Concat(recoveredPlans)).ConfigureAwait(true);
+
+        // Phase 2 (UI thread, no awaits): create windows and tabs.
+        int tabsRestored = 0;
+        int dirtyRestored = 0;
+        var usedIds = new HashSet<Guid>();
+        var usedUntitled = new HashSet<int>();
+        var created = new List<WindowViewModel>();
+
+        // Untitled numbers first, so recovered untitled tabs get numbers above every restored one.
+        foreach (TabPlan plan in windowPlans.SelectMany(p => p.Tabs).Select(t => t.Result).OfType<TabPlan>())
+        {
+            if (plan.Document is { Disk: null } && plan.UntitledNumber is int n && n > 0)
+            {
+                _app.ReserveUntitledNumber(n);
+            }
+        }
+
+        foreach ((WindowRestore window, Task<TabPlan?>[] tabTasks) in windowPlans)
+        {
+            WindowPlacement? placement = window.Placement is { } p ? p.FitTo(workAreas) : null;
+            WindowViewModel vm = _app.NewWindow(placement);
+            created.Add(vm);
+            DocumentTabViewModel? active = null;
+            DocumentTabViewModel? fallbackActive = null;
+            for (int i = 0; i < tabTasks.Length; i++)
+            {
+                TabPlan? plan = tabTasks[i].Result;
+                if (plan is null)
+                {
+                    continue;
+                }
+
+                notices.AddRange(plan.Notices);
+                if (CreateTab(plan, usedIds, usedUntitled) is not { } tab)
+                {
+                    continue;
+                }
+
+                vm.AddTab(tab, vm.Tabs.Count);
+                tabsRestored++;
+                dirtyRestored += tab.IsDirty ? 1 : 0;
+                if (i == window.ActiveTabIndex)
+                {
+                    active = tab;
+                }
+                else if (i < window.ActiveTabIndex || fallbackActive is null)
+                {
+                    fallbackActive = tab; // nearest tab before the lost active one, else the first after it
+                }
+            }
+
+            vm.ActiveTab = active ?? fallbackActive;
+        }
+
+        WindowViewModel? activeWindow = created.Count == 0
+            ? null
+            : created[Math.Clamp(result.ActiveWindowIndex, 0, created.Count - 1)];
+
+        TabPlan[] recovered = [.. recoveredPlans.Select(t => t.Result).OfType<TabPlan>()];
+        if (recovered.Length > 0)
+        {
+            WindowViewModel target = activeWindow ?? _app.NewWindow();
+            if (activeWindow is null)
+            {
+                created.Add(target);
+                activeWindow = target;
+            }
+
+            foreach (TabPlan plan in recovered)
+            {
+                notices.AddRange(plan.Notices);
+                if (CreateTab(plan, usedIds, usedUntitled) is not { } tab)
+                {
+                    continue;
+                }
+
+                target.AddTab(tab, target.Tabs.Count);
+                target.ActiveTab ??= tab;
+                tabsRestored++;
+                dirtyRestored += tab.IsDirty ? 1 : 0;
+            }
+        }
+
+        if (activeWindow is not null)
+        {
+            _app.ActivateWindow(activeWindow);
+        }
+
+        _persistence.CompleteRestore();
+        Start();
+        _log.LogInformation(
+            "Session restored: {Windows} windows, {Tabs} tabs ({Dirty} with unsaved changes), {Notices} notices",
+            created.Count, tabsRestored, dirtyRestored, notices.Count);
+        return new SessionRestoreReport(created.Count, tabsRestored, dirtyRestored, notices);
+    }
+
+    /// <summary>Shows the restore notices, if any, in one message.</summary>
+    public Task ShowNoticesAsync(SessionRestoreReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return report.Notices.Count == 0
+            ? Task.CompletedTask
+            : _app.Dialogs.ShowErrorAsync("Restoring the last session", string.Join(Environment.NewLine + Environment.NewLine, report.Notices));
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_started)
+        {
+            ((INotifyCollectionChanged)_app.Windows).CollectionChanged -= OnWindowsChanged;
+            _app.PropertyChanged -= OnAppPropertyChanged;
+            foreach (WindowViewModel window in _windows)
+            {
+                Unhook(window);
+            }
+
+            foreach (DocumentTabViewModel tab in _tabs)
+            {
+                Unhook(tab);
+            }
+
+            _windows.Clear();
+            _tabs.Clear();
+        }
+    }
+
+    /// <summary>
+    /// The exit flow (ADR 0101), called by <see cref="AppViewModel.ExitAsync"/> before any window closes. Returns
+    /// true when the app may close: the final session is written and every dirty tab is either in it or was resolved
+    /// by the user (saved or "Don't save"). Returns false when the user cancelled or a save failed; the session then
+    /// keeps updating as before.
+    /// </summary>
+    internal async Task<bool> ConfirmExitAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_exiting)
+        {
+            return false; // An exit is already asking the user; this second request is not a second exit.
+        }
+
+        _exiting = true;
+        bool exited = false;
+        try
+        {
+            exited = _persistence.HotExitEnabled
+                ? await ExitWithHotExitAsync(cancellationToken).ConfigureAwait(true)
+                : await ExitWithoutHotExitAsync(cancellationToken).ConfigureAwait(true);
+            return exited;
+        }
+        finally
+        {
+            if (!exited)
+            {
+                _exiting = false;
+                Schedule();
+            }
+        }
+    }
+
+    private async Task<bool> ExitWithHotExitAsync(CancellationToken cancellationToken)
+    {
+        DocumentTabViewModel[] all = [.. _app.Windows.SelectMany(w => w.Tabs)];
+        SessionFlushResult? result = await TryExitWriteAsync(BuildSnapshot(), cancellationToken).ConfigureAwait(true);
+
+        DocumentTabViewModel[] unprotected;
+        if (result is { Succeeded: true })
+        {
+            var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
+            unprotected = [.. all.Where(t => t.IsDirty && ids.Contains(TabIdOf(t)))];
+        }
+        else
+        {
+            // The session file was not written: the previous one may not describe these tabs. Nothing is protected.
+            unprotected = [.. all.Where(t => t.IsDirty)];
+            if (unprotected.Length > 0)
+            {
+                await _app.Dialogs.ShowErrorAsync(
+                    "Unsaved changes could not be kept",
+                    "Folio could not save its session, so unsaved changes would be lost when it closes. Choose what to do with them next.")
+                    .ConfigureAwait(true);
+            }
+        }
+
+        if (unprotected.Length == 0)
+        {
+            return true;
+        }
+
+        _log.LogInformation("Exit: {Count} dirty tabs are not protected by hot exit; asking", unprotected.Length);
+        bool confirmed;
+        try
+        {
+            confirmed = await CloseGuard.ConfirmAsync(unprotected, _app.Dialogs, cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            _persistence.Resume(); // The exit write stopped the store; it must accept updates (or the rewrite) again.
+        }
+
+        if (!confirmed)
+        {
+            return false;
+        }
+
+        // Saved tabs are clean now; tabs still dirty were answered "Don't save" and must not come back.
+        var discarded = unprotected.Where(t => t.IsDirty).ToHashSet();
+        await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
+        return true;
+    }
+
+    private async Task<bool> ExitWithoutHotExitAsync(CancellationToken cancellationToken)
+    {
+        DocumentTabViewModel[] all = [.. _app.Windows.SelectMany(w => w.Tabs)];
+        if (!await CloseGuard.ConfirmAsync(all, _app.Dialogs, cancellationToken).ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        // Every dirty tab left was answered "Don't save" (ADR 0082): write the layout without their text.
+        var discarded = all.Where(t => t.IsDirty).ToHashSet();
+        await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
+        return true;
+    }
+
+    /// <summary>Runs the store's exit write; returns null (and logs) when it threw instead of reporting a result.</summary>
+    private async Task<SessionFlushResult?> TryExitWriteAsync(SessionSnapshot snapshot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            SessionFlushResult result = await _persistence.ExitAsync(snapshot, cancellationToken).ConfigureAwait(true);
+            if (!result.Succeeded)
+            {
+                _log.LogWarning(
+                    "Exit: the session could not be written: {Diagnostics}",
+                    string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+            }
+            else if (result.UnprotectedTabIds.Count > 0)
+            {
+                _log.LogInformation("Exit: session written; {Count} tabs unprotected", result.UnprotectedTabIds.Count);
+            }
+
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogError(ex, "Exit: writing the session failed");
+            return null;
+        }
+    }
+
+    private DocumentTabViewModel? CreateTab(TabPlan plan, HashSet<Guid> usedIds, HashSet<int> usedUntitled)
+    {
+        if (plan.Document is not { } document)
+        {
+            return null; // Nothing to show; the plan only carries notices.
+        }
+
+        if (document.Disk is { } disk && WindowViewModel.IdentityOf(disk.Path) is { } identity && _app.FindOpenTab(identity) is not null)
+        {
+            _log.LogWarning("Session restore: {Path} is already open in another restored tab; skipped", disk.Path);
+            return null;
+        }
+
+        Guid? id = plan.Id is Guid g && usedIds.Add(g) ? g : null;
+        int? untitled = null;
+        if (document.Disk is null)
+        {
+            untitled = plan.UntitledNumber is int n && n > 0 && usedUntitled.Add(n) ? n : NextFreeUntitled(usedUntitled);
+        }
+
+        DocumentTabViewModel tab = plan.Clean
+            ? DocumentTabViewModel.CreateRestoredClean(document, _app.Dialogs, id, plan.ViewMode)
+            : DocumentTabViewModel.CreateRestored(document, plan.Baseline, _app.Dialogs, id, untitled, plan.ViewMode);
+        tab.ViewState = plan.ViewState;
+        tab.IsExternallyChanged = plan.ExternallyChanged;
+        return tab;
+    }
+
+    private int NextFreeUntitled(HashSet<int> used)
+    {
+        int number;
+        do
+        {
+            number = _app.NextUntitledNumber();
+        }
+        while (!used.Add(number));
+        return number;
+    }
+
+    private static async Task<TabPlan?> PlanTabAsync(
+        TabRestore restore,
+        IReadOnlyDictionary<string, RecoveredBuffer> recovered,
+        CancellationToken cancellationToken)
+    {
+        SessionTab tab = restore.Tab;
+        Guid? id = Guid.TryParse(tab.TabId, out Guid parsed) ? parsed : null;
+        ViewMode mode = ParseViewMode(tab.ViewMode);
+        var basePlan = new TabPlan(null, null, Clean: true, id, tab.UntitledNumber, mode, tab.ViewState, false, []);
+
+        if (recovered.TryGetValue(tab.TabId, out RecoveredBuffer? newer))
+        {
+            return await PlanDirtyAsync(basePlan, newer.Document, cancellationToken).ConfigureAwait(false);
+        }
+
+        switch (restore.Outcome)
+        {
+            case TabRestoreOutcome.Clean clean:
+            {
+                (TextDocument? doc, string? problem) = await LoadAsync(clean.Path, cancellationToken).ConfigureAwait(false);
+                return doc is null
+                    ? basePlan with { Notices = [$"\"{clean.Path}\" could not be reopened: {problem}"] }
+                    : basePlan with { Document = doc };
+            }
+
+            case TabRestoreOutcome.DirtyRestored dirty:
+                return dirty.DiskChange switch
+                {
+                    DiskChange.Unchanged or DiskChange.NotApplicable => await PlanDirtyAsync(basePlan, dirty.Buffer, cancellationToken).ConfigureAwait(false),
+                    DiskChange.Changed => basePlan with
+                    {
+                        Document = dirty.Buffer, Clean = false, ExternallyChanged = true,
+                        Notices = [$"\"{dirty.Buffer.Disk!.Path}\" changed on disk while Folio was closed. Your unsaved version was restored and the tab is marked \"Changed on disk\"; saving asks before overwriting."],
+                    },
+                    DiskChange.Missing => basePlan with
+                    {
+                        Document = dirty.Buffer, Clean = false,
+                        Notices = [$"\"{dirty.Buffer.Disk!.Path}\" no longer exists. Your unsaved text was restored; saving creates the file again."],
+                    },
+                    _ => basePlan with
+                    {
+                        Document = dirty.Buffer, Clean = false,
+                        Notices = [$"\"{dirty.Buffer.Disk!.Path}\" could not be read to check whether it changed. Your unsaved text was restored."],
+                    },
+                };
+
+            case TabRestoreOutcome.Missing missing:
+                return basePlan with { Notices = [$"\"{missing.Path}\" no longer exists, so its tab was not reopened."] };
+
+            case TabRestoreOutcome.BufferUnavailable lost when lost.Path is not null:
+            {
+                (TextDocument? doc, string? problem) = await LoadAsync(lost.Path, cancellationToken).ConfigureAwait(false);
+                string notice = $"Unsaved changes to \"{lost.Path}\" could not be restored ({lost.Reason}).";
+                return doc is null
+                    ? basePlan with { Notices = [$"{notice} The file could not be reopened either: {problem}"] }
+                    : basePlan with { Document = doc, Notices = [notice + " The file was reopened as it is on disk."] };
+            }
+
+            case TabRestoreOutcome.BufferUnavailable lostUntitled:
+                return basePlan with { Notices = [$"Unsaved text of an untitled document could not be restored ({lostUntitled.Reason})."] };
+
+            default:
+                return basePlan;
+        }
+    }
+
+    private static Task<TabPlan?> PlanRecoveredAsync(RecoveredBuffer buffer, CancellationToken cancellationToken)
+    {
+        Guid? id = Guid.TryParse(buffer.TabId, out Guid parsed) ? parsed : null;
+        var basePlan = new TabPlan(buffer.Document, null, Clean: false, id, null, ViewMode.Raw, TabViewState.Empty, false, []);
+        return PlanDirtyAsync(basePlan, buffer.Document, cancellationToken);
+    }
+
+    /// <summary>
+    /// A tab with unsaved text: untitled needs no baseline; a file tab gets the file as its baseline when the file
+    /// still has exactly the bytes the buffer was based on, otherwise its baseline is unknown (dirty until saved).
+    /// </summary>
+    private static async Task<TabPlan?> PlanDirtyAsync(TabPlan plan, TextDocument buffer, CancellationToken cancellationToken)
+    {
+        plan = plan with { Document = buffer, Clean = false };
+        if (buffer.Disk is not { } original)
+        {
+            return plan;
+        }
+
+        (TextDocument? disk, _) = await LoadAsync(original.Path, cancellationToken).ConfigureAwait(false);
+        if (disk?.Disk is { } now
+            && string.Equals(now.Sha256, original.Sha256, StringComparison.OrdinalIgnoreCase)
+            && now.Length == original.Length)
+        {
+            return plan with { Baseline = disk };
+        }
+
+        return disk is null
+            ? plan with { Notices = [$"\"{original.Path}\" could not be read to check whether it changed. Your unsaved text was restored."] }
+            : plan with
+            {
+                ExternallyChanged = true,
+                Notices = [$"\"{original.Path}\" changed on disk while Folio was closed. Your unsaved version was restored and the tab is marked \"Changed on disk\"; saving asks before overwriting."],
+            };
+    }
+
+    private static async Task<(TextDocument? Document, string? Problem)> LoadAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return load.Status switch
+            {
+                DocumentLoadStatus.Loaded when load.Document is not null => (load.Document, null),
+                DocumentLoadStatus.Binary => (null, "it is now a binary file."),
+                DocumentLoadStatus.TooLarge => (null, "it is now too large to open."),
+                _ => (null, "it could not be read."),
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (null, ex is FileNotFoundException or DirectoryNotFoundException ? "the file does not exist." : ex.Message);
+        }
+    }
+
+    // ---- observing ----
+
+    private void Schedule()
+    {
+        if (!_started || _queued || _exiting || _disposed)
+        {
+            return;
+        }
+
+        _queued = true;
+        _dispatcher.Post(Push);
+    }
+
+    private void Push()
+    {
+        _queued = false;
+        if (_exiting || _disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _persistence.Update(BuildSnapshot());
+            UpdatesSent++;
+        }
+        catch (Exception ex) when (ex is ArgumentException or ObjectDisposedException)
+        {
+            _log.LogError(ex, "Session update failed");
+        }
+    }
+
+    private void SyncWindows()
+    {
+        foreach (WindowViewModel window in _app.Windows)
+        {
+            if (_windows.Add(window))
+            {
+                window.PropertyChanged += OnWindowPropertyChanged;
+                ((INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
+            }
+        }
+
+        foreach (WindowViewModel gone in _windows.Where(w => !_app.Windows.Contains(w)).ToArray())
+        {
+            Unhook(gone);
+            _windows.Remove(gone);
+        }
+
+        SyncTabs();
+    }
+
+    private void SyncTabs()
+    {
+        var open = _windows.SelectMany(w => w.Tabs).ToHashSet();
+        foreach (DocumentTabViewModel tab in open)
+        {
+            if (_tabs.Add(tab))
+            {
+                tab.PropertyChanged += OnTabPropertyChanged;
+                tab.DocumentChanged += OnTabDocumentChanged;
+            }
+        }
+
+        foreach (DocumentTabViewModel gone in _tabs.Where(t => !open.Contains(t)).ToArray())
+        {
+            Unhook(gone);
+            _tabs.Remove(gone);
+        }
+    }
+
+    private void Unhook(WindowViewModel window)
+    {
+        window.PropertyChanged -= OnWindowPropertyChanged;
+        ((INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
+    }
+
+    private void Unhook(DocumentTabViewModel tab)
+    {
+        tab.PropertyChanged -= OnTabPropertyChanged;
+        tab.DocumentChanged -= OnTabDocumentChanged;
+    }
+
+    private void OnWindowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        SyncWindows();
+        Schedule();
+    }
+
+    private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        SyncTabs();
+        Schedule();
+    }
+
+    private void OnAppPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppViewModel.MostRecentWindow))
+        {
+            Schedule();
+        }
+    }
+
+    private void OnWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(WindowViewModel.ActiveTab) or nameof(WindowViewModel.Placement))
+        {
+            Schedule();
+        }
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DocumentTabViewModel.IsDirty) or nameof(DocumentTabViewModel.ViewMode)
+            or nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.FilePath))
+        {
+            Schedule();
+        }
+    }
+
+    private void OnTabDocumentChanged(object? sender, DocumentChangedEventArgs e) => Schedule();
+
+    /// <summary>What to create for one tab, decided off the UI thread.</summary>
+    /// <remarks>A plan without a <see cref="Document"/> creates no tab and only carries notices.</remarks>
+    private sealed record TabPlan(
+        TextDocument? Document,
+        TextDocument? Baseline,
+        bool Clean,
+        Guid? Id,
+        int? UntitledNumber,
+        ViewMode ViewMode,
+        TabViewState ViewState,
+        bool ExternallyChanged,
+        IReadOnlyList<string> Notices);
+}

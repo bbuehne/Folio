@@ -3,6 +3,7 @@ using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Recent;
+using Folio.Core.Session;
 
 namespace Folio.ViewModels;
 
@@ -39,6 +40,7 @@ public sealed class WindowViewModel : ObservableObject
     private readonly AppViewModel _app;
     private readonly ObservableCollection<DocumentTabViewModel> _tabs = [];
     private DocumentTabViewModel? _activeTab;
+    private WindowPlacement? _placement;
     private bool _isClosed;
 
     internal WindowViewModel(AppViewModel app)
@@ -80,6 +82,18 @@ public sealed class WindowViewModel : ObservableObject
                 RaiseStateChanged();
             }
         }
+    }
+
+    /// <summary>
+    /// Where the window is (ADR 0081): normal bounds, maximized state and its monitor's work area, in DIPs. Set before
+    /// the window is shown when it is restored from the session (the shell applies it in
+    /// <see cref="Shell.IWindowManager.ShowWindow"/>), then kept current by the shell as the window moves, resizes or
+    /// is maximized. Null means "unknown": the shell's default placement.
+    /// </summary>
+    public WindowPlacement? Placement
+    {
+        get => _placement;
+        set => SetProperty(ref _placement, value);
     }
 
     /// <summary>Window title: the active tab's name (with * when dirty) and the app name.</summary>
@@ -206,11 +220,22 @@ public sealed class WindowViewModel : ObservableObject
     /// failure aborts the close. Returns true when the window closed. On true the window manager has been
     /// told to close the view; the shell must not call this again from its own close handler.
     /// </summary>
+    /// <remarks>
+    /// With a session attached (<see cref="Session.SessionCoordinator"/>), closing the only open window is exiting the
+    /// application (<see cref="AppViewModel.ExitAsync"/>): with hot exit on, its dirty tabs are kept for the next launch
+    /// instead of prompting (ADR 0101). Closing one of several windows always prompts for that window's dirty tabs,
+    /// because the window and its tabs are gone for good.
+    /// </remarks>
     public async Task<bool> CloseAsync(CancellationToken cancellationToken = default)
     {
         if (_isClosed)
         {
             return true;
+        }
+
+        if (_app.IsLastWindowWithSession(this))
+        {
+            return await _app.ExitAsync(cancellationToken).ConfigureAwait(true);
         }
 
         if (!await CloseGuard.ConfirmAsync([.. _tabs], _app.Dialogs, cancellationToken).ConfigureAwait(true))

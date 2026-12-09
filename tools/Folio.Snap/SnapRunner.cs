@@ -1,0 +1,332 @@
+using System.Diagnostics;
+using Folio.Core.CommandLine;
+using Folio.Core.Ipc;
+using Folio.Core.Paths;
+
+namespace Folio.Snap;
+
+/// <summary>Timeouts of one run. Every wait in Folio.Snap is event-driven and bounded by one of these.</summary>
+internal sealed record SnapTimeouts(TimeSpan Startup, TimeSpan Step, TimeSpan Render, TimeSpan Exit)
+{
+    public static SnapTimeouts Default { get; } =
+        new(TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(30));
+}
+
+/// <summary>What to run.</summary>
+internal sealed record SnapOptions(string FolioExe, string OutputDirectory, SnapManifest Manifest, SnapTimeouts Timeouts, bool AllowUnstable, bool KeepTemp);
+
+/// <summary>
+/// One Folio.Snap run (ADR 0113): a private temp folder holds the data directory and copies of every input; Folio is
+/// started with <c>--automation --data-dir</c>; each shot is opened in its own window, rendered and captured per theme,
+/// then closed; finally Folio is told to quit and must exit with 0.
+/// </summary>
+internal sealed class SnapRunner(SnapOptions options, TextWriter output)
+{
+    private readonly SnapTimeouts _timeouts = options.Timeouts;
+    private Process? _folio;
+    private AutomationClient? _client;
+
+    /// <summary>Runs every shot. Returns the written files.</summary>
+    /// <exception cref="SnapException">Any failure, with a message naming the step.</exception>
+    public async Task<IReadOnlyList<string>> RunAsync(CancellationToken cancellationToken)
+    {
+        string root = Path.Combine(Path.GetTempPath(), "folio-snap", Guid.NewGuid().ToString("N"));
+        string dataDir = Path.Combine(root, "data");
+        string inputsDir = Path.Combine(root, "inputs");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(options.OutputDirectory);
+        bool succeeded = false;
+        var written = new List<string>();
+        try
+        {
+            Dictionary<SnapShot, IReadOnlyList<string>> inputs = PrepareInputs(inputsDir);
+            Start(dataDir);
+            AutomationClient client = _client!;
+
+            // The first command also proves the shell is up: commands wait inside Folio until it is ready.
+            await StepAsync("waiting for Folio to start", ct => client.SetThemeAsync(AutomationTheme.Light, ct), _timeouts.Startup, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (SnapShot shot in options.Manifest.Shots)
+            {
+                written.AddRange(await RunShotAsync(client, shot, inputs[shot], cancellationToken).ConfigureAwait(false));
+            }
+
+            await StepAsync("quit", ct => client.QuitAsync(ct), _timeouts.Step, cancellationToken).ConfigureAwait(false);
+            await WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            succeeded = true;
+            return written;
+        }
+        finally
+        {
+            if (!succeeded)
+            {
+                await StopAfterFailureAsync().ConfigureAwait(false);
+                output.WriteLine($"Folio.Snap: Folio's logs and data are kept in {dataDir}");
+            }
+
+            _folio?.Dispose();
+            if (succeeded && !options.KeepTemp)
+            {
+                TryDelete(root);
+            }
+            else if (succeeded)
+            {
+                output.WriteLine($"Folio.Snap: temp folder kept: {root}");
+            }
+        }
+    }
+
+    private Dictionary<SnapShot, IReadOnlyList<string>> PrepareInputs(string inputsDir)
+    {
+        var result = new Dictionary<SnapShot, IReadOnlyList<string>>();
+        foreach (SnapShot shot in options.Manifest.Shots)
+        {
+            // One folder per shot: two shots may use the same file without sharing (or re-activating) a tab.
+            string folder = Path.Combine(inputsDir, shot.Name);
+            Directory.CreateDirectory(folder);
+            var paths = new List<string>();
+            foreach (SnapInput input in shot.Inputs)
+            {
+                string target = Path.Combine(folder, input.FileName);
+                if (input.SourcePath is { } source)
+                {
+                    // Copy only: originals (fixtures/) are opened for reading and never touched again.
+                    File.Copy(source, target);
+                    File.SetAttributes(target, FileAttributes.Normal);
+                }
+                else
+                {
+                    File.WriteAllBytes(target, input.Bytes!);
+                }
+
+                paths.Add(target);
+            }
+
+            result[shot] = paths;
+        }
+
+        return result;
+    }
+
+    private void Start(string dataDir)
+    {
+        if (!File.Exists(options.FolioExe))
+        {
+            throw new SnapException($"Folio.exe was not found at '{options.FolioExe}'. Build it first: dotnet build Folio.slnx -c Debug");
+        }
+
+        var info = new ProcessStartInfo(options.FolioExe)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = Path.GetDirectoryName(options.FolioExe)!,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        info.ArgumentList.Add("--automation");
+        info.ArgumentList.Add("--data-dir");
+        info.ArgumentList.Add(dataDir);
+        // The command line wins over the variable anyway; removing it keeps the child's environment unambiguous.
+        info.Environment.Remove(AppPaths.DataDirEnvironmentVariable);
+        // --automation already implies no-activate (ADR 0114); stated explicitly so a Snap run never takes the foreground.
+        info.Environment[AutomationLaunchPolicy.NoActivateEnvironmentVariable] = "1";
+
+        Process folio = Process.Start(info) ?? throw new SnapException("Folio.exe did not start.");
+        folio.EnableRaisingEvents = true;
+        _folio = folio;
+        _ = folio.StandardOutput.ReadToEndAsync();
+        _stderr = folio.StandardError.ReadToEndAsync();
+
+        // Same user, session and elevation as this process (Folio inherits them), so the identity matches Folio's.
+        InstanceIdentity identity = InstanceIdentity.ForCurrentProcess(AppPaths.FromEnvironment(dataDir));
+        _client = new AutomationClient(identity.PipeName, _timeouts.Startup, _timeouts.Step);
+        output.WriteLine($"Folio.Snap: started Folio (pid {folio.Id}) with data directory {dataDir}");
+    }
+
+    private Task<string>? _stderr;
+
+    private async Task<IReadOnlyList<string>> RunShotAsync(
+        AutomationClient client, SnapShot shot, IReadOnlyList<string> inputs, CancellationToken cancellationToken)
+    {
+        string label = $"shot '{shot.Name}'";
+        AutomationWindowOpened window = await StepAsync(
+            $"{label}: open window",
+            ct => client.OpenWindowAsync(new AutomationOpenWindow(inputs, shot.ViewMode, shot.Width, shot.Height), ct),
+            _timeouts.Step,
+            cancellationToken).ConfigureAwait(false);
+
+        var written = new List<string>();
+        foreach (AutomationTheme theme in shot.Themes)
+        {
+            string themeLabel = $"{label} ({theme.ToString().ToLowerInvariant()})";
+            await StepAsync($"{themeLabel}: set theme", ct => client.SetThemeAsync(theme, ct), _timeouts.Step, cancellationToken)
+                .ConfigureAwait(false);
+            AutomationRendered rendered = await StepAsync(
+                $"{themeLabel}: wait for render-complete",
+                ct => client.WaitRenderedAsync(window.WindowId, _timeouts.Render, ct),
+                _timeouts.Render + TimeSpan.FromSeconds(30),
+                cancellationToken).ConfigureAwait(false);
+            AutomationCaptured captured = await StepAsync(
+                $"{themeLabel}: capture", ct => client.CaptureAsync(window.WindowId, ct), _timeouts.Step, cancellationToken)
+                .ConfigureAwait(false);
+
+            string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
+            File.Move(captured.Path, target, overwrite: true);
+            written.Add(target);
+            output.WriteLine(
+                $"Folio.Snap: {Path.GetFileName(target)} {captured.PixelWidth}x{captured.PixelHeight} " +
+                $"(tabs {window.TabCount}, view {window.ActiveViewMode?.ToString().ToLowerInvariant() ?? "none"}, web surfaces {rendered.SurfaceCount}" +
+                $"{(captured.Stable ? string.Empty : ", NOT STABLE")})");
+            if (!captured.Stable && !options.AllowUnstable)
+            {
+                throw new SnapException(
+                    $"{themeLabel}: consecutive captures never matched (something keeps changing on screen). " +
+                    "The image was written anyway; pass --allow-unstable to accept it.");
+            }
+        }
+
+        await StepAsync($"{label}: close window", ct => client.CloseWindowAsync(window.WindowId, ct), _timeouts.Step, cancellationToken)
+            .ConfigureAwait(false);
+        return written;
+    }
+
+    private async Task StepAsync(string step, Func<CancellationToken, Task> action, TimeSpan timeout, CancellationToken cancellationToken) =>
+        await StepAsync(
+            step,
+            async ct =>
+            {
+                await action(ct).ConfigureAwait(false);
+                return true;
+            },
+            timeout,
+            cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Runs one automation call bounded by <paramref name="timeout"/> and by Folio staying alive, and turns
+    /// every failure into a <see cref="SnapException"/> that names the step.</summary>
+    private async Task<T> StepAsync<T>(string step, Func<CancellationToken, Task<T>> action, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        Process folio = _folio!;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        Task<T> work = action(limit.Token);
+        Task exited = folio.WaitForExitAsync(limit.Token);
+        try
+        {
+            if (await Task.WhenAny(work, exited).ConfigureAwait(false) == exited && !work.IsCompleted)
+            {
+                await limit.CancelAsync().ConfigureAwait(false);
+                throw new SnapException($"{step}: Folio exited with code {SafeExitCode(folio)} before answering.{StdErrSuffix()}");
+            }
+
+            return await work.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new SnapException($"{step}: no answer within {timeout.TotalSeconds:0} s.");
+        }
+        catch (TimeoutException ex)
+        {
+            throw new SnapException($"{step}: {ex.Message}");
+        }
+        catch (IpcRemoteErrorException ex)
+        {
+            throw new SnapException($"{step}: Folio refused ({ex.Code}): {ex.RemoteMessage}");
+        }
+        catch (AutomationUnavailableException ex)
+        {
+            throw new SnapException($"{step}: {ex.Message}");
+        }
+        catch (IpcException ex)
+        {
+            throw new SnapException($"{step}: {ex.Message}{(folio.HasExited ? $" (Folio exited with code {SafeExitCode(folio)})" : string.Empty)}");
+        }
+        finally
+        {
+            await limit.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(work, exited).ContinueWith(static _ => { }, TaskScheduler.Default).ConfigureAwait(false);
+        }
+    }
+
+    private async Task WaitForExitAsync(CancellationToken cancellationToken)
+    {
+        Process folio = _folio!;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(_timeouts.Exit);
+        try
+        {
+            await folio.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new SnapException($"Folio did not exit within {_timeouts.Exit.TotalSeconds:0} s after quit.");
+        }
+
+        if (folio.ExitCode != 0)
+        {
+            throw new SnapException($"Folio exited with code {folio.ExitCode} after quit.{StdErrSuffix()}");
+        }
+    }
+
+    private async Task StopAfterFailureAsync()
+    {
+        if (_folio is not { HasExited: false } folio)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_client is not null)
+            {
+                using var quit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await _client.QuitAsync(quit.Token).ConfigureAwait(false);
+                using var exit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                await folio.WaitForExitAsync(exit.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IpcException or TimeoutException or OperationCanceledException)
+        {
+            // Fall through to Kill.
+        }
+
+        if (!folio.HasExited)
+        {
+            output.WriteLine("Folio.Snap: Folio did not quit; killing it.");
+            folio.Kill(entireProcessTree: true);
+        }
+    }
+
+    private string StdErrSuffix()
+    {
+        if (_stderr is { IsCompletedSuccessfully: true } task && !string.IsNullOrWhiteSpace(task.Result))
+        {
+            return " Folio said: " + task.Result.Trim();
+        }
+
+        return string.Empty;
+    }
+
+    private static string SafeExitCode(Process process)
+    {
+        try
+        {
+            return process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        catch (InvalidOperationException)
+        {
+            return "unknown";
+        }
+    }
+
+    private void TryDelete(string root)
+    {
+        try
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            output.WriteLine($"Folio.Snap: could not delete the temp folder {root}: {ex.Message}");
+        }
+    }
+}

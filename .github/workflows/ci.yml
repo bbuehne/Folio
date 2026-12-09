@@ -77,6 +77,20 @@ jobs:
         working-directory: src/Folio.Web
         run: pnpm install --frozen-lockfile
 
+      # Bridge v1 codegen (folio-7aq.1, ADR 0023): src/Folio.Web/src/bridge/protocol.ts is the source of
+      # truth. Regenerate the JSON schema and the C# records with the documented command and fail if the
+      # result differs from the commit (stale output, a hand edit, or a new file that was not committed).
+      - name: Bridge - regenerate schema and C# (fails on drift)
+        shell: pwsh
+        run: |
+          $generated = @('src/Folio.Web/src/bridge/generated', 'src/Folio.Core/Bridge/Generated')
+          pnpm --dir src/Folio.Web run gen:bridge
+          if ($LASTEXITCODE -ne 0) { throw "gen:bridge failed (exit $LASTEXITCODE)" }
+          git diff --exit-code -- @generated
+          if ($LASTEXITCODE -ne 0) { throw 'Generated bridge files differ from the commit. Run: pnpm --dir src/Folio.Web run gen:bridge' }
+          $untracked = git ls-files --others --exclude-standard -- @generated
+          if ($untracked) { throw "Uncommitted generated bridge files: $untracked" }
+
       - name: Web - typecheck, lint, Vitest, build (pnpm run ci)
         working-directory: src/Folio.Web
         run: pnpm run ci

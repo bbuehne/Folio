@@ -12,6 +12,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+    <!-- Helper process for the real-process single-instance tests; its output (apphost, dll,
+         runtimeconfig) is copied next to the tests. -->
+    <ProjectReference Include="..\Folio.Core.IpcTestHost\Folio.Core.IpcTestHost.csproj" />
     <!-- Bridge/BridgeGenTests: the generator's schema subset and the committed-output check (ADR 0023). -->
     <ProjectReference Include="..\..\tools\Folio.BridgeGen\Folio.BridgeGen.csproj" />
   </ItemGroup>

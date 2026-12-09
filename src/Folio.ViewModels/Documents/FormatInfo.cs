@@ -1,0 +1,142 @@
+using System.Collections.Frozen;
+using Folio.ViewModels.Shell;
+
+namespace Folio.ViewModels.Documents;
+
+/// <summary>How a tab shows its document (SPEC 5.2).</summary>
+public enum ViewMode
+{
+    /// <summary>Editor only.</summary>
+    Raw = 0,
+
+    /// <summary>Rendered output only (preview, PDF or table).</summary>
+    Rendered,
+
+    /// <summary>Editor and rendered output side by side.</summary>
+    Split,
+}
+
+/// <summary>The document families that have special behaviour (SPEC 4).</summary>
+public enum FormatKind
+{
+    /// <summary>Anything else that is text: Monaco only, no rendered view.</summary>
+    Text = 0,
+
+    /// <summary>Markdown (<c>.md</c>, <c>.markdown</c>, <c>.mdx</c> read as Markdown).</summary>
+    Markdown,
+
+    /// <summary>HTML (rendered in the isolated WebView2).</summary>
+    Html,
+
+    /// <summary>LaTeX (rendered as a compiled PDF).</summary>
+    LaTeX,
+
+    /// <summary>CSV or TSV (rendered as a sortable table).</summary>
+    DelimitedText,
+}
+
+/// <summary>
+/// What Folio knows about a document type, derived from the file extension (SPEC 4). Drives which
+/// <see cref="ViewMode"/>s a tab offers and the language shown in the status bar.
+/// </summary>
+/// <param name="Kind">The family of the format.</param>
+/// <param name="LanguageId">Editor language id (a Monaco language id; the web layer falls back to plain text for ids it does not know).</param>
+/// <param name="DisplayName">Name for the status bar, for example "Markdown".</param>
+public sealed record FormatInfo(FormatKind Kind, string LanguageId, string DisplayName)
+{
+    private static readonly ViewMode[] RawOnly = [ViewMode.Raw];
+    private static readonly ViewMode[] AllModes = [ViewMode.Raw, ViewMode.Rendered, ViewMode.Split];
+
+    private static readonly FormatInfo Markdown = new(FormatKind.Markdown, "markdown", "Markdown");
+    private static readonly FormatInfo Html = new(FormatKind.Html, "html", "HTML");
+    private static readonly FormatInfo LaTeX = new(FormatKind.LaTeX, "latex", "LaTeX");
+    private static readonly FormatInfo Csv = new(FormatKind.DelimitedText, "csv", "CSV");
+    private static readonly FormatInfo Tsv = new(FormatKind.DelimitedText, "tsv", "TSV");
+
+    private static readonly FrozenDictionary<string, FormatInfo> ByExtension = new Dictionary<string, FormatInfo>(StringComparer.OrdinalIgnoreCase)
+    {
+        [".md"] = Markdown,
+        [".markdown"] = Markdown,
+        [".mdx"] = Markdown,
+        [".html"] = Html,
+        [".htm"] = Html,
+        [".tex"] = LaTeX,
+        [".csv"] = Csv,
+        [".tsv"] = Tsv,
+        [".txt"] = new(FormatKind.Text, "plaintext", "Plain Text"),
+        [".json"] = new(FormatKind.Text, "json", "JSON"),
+        [".jsonc"] = new(FormatKind.Text, "json", "JSON with Comments"),
+        [".yaml"] = new(FormatKind.Text, "yaml", "YAML"),
+        [".yml"] = new(FormatKind.Text, "yaml", "YAML"),
+        [".toml"] = new(FormatKind.Text, "toml", "TOML"),
+        [".xml"] = new(FormatKind.Text, "xml", "XML"),
+        [".css"] = new(FormatKind.Text, "css", "CSS"),
+        [".js"] = new(FormatKind.Text, "javascript", "JavaScript"),
+        [".mjs"] = new(FormatKind.Text, "javascript", "JavaScript"),
+        [".ts"] = new(FormatKind.Text, "typescript", "TypeScript"),
+        [".py"] = new(FormatKind.Text, "python", "Python"),
+        [".cs"] = new(FormatKind.Text, "csharp", "C#"),
+        [".ini"] = new(FormatKind.Text, "ini", "INI"),
+        [".sql"] = new(FormatKind.Text, "sql", "SQL"),
+        [".sh"] = new(FormatKind.Text, "shell", "Shell Script"),
+        [".ps1"] = new(FormatKind.Text, "powershell", "PowerShell"),
+    }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Anything with no known extension (and untitled-less fallbacks): editor only.</summary>
+    public static FormatInfo PlainText { get; } = new(FormatKind.Text, "plaintext", "Plain Text");
+
+    /// <summary>The format of a file, from its extension. Unknown or missing extensions are plain text.</summary>
+    public static FormatInfo FromPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return PlainText;
+        }
+
+        string extension = Path.GetExtension(path);
+        return ByExtension.TryGetValue(extension, out FormatInfo? info) ? info : PlainText;
+    }
+
+    /// <summary>
+    /// The format given to a new untitled tab. SPEC does not say; Folio is a Markdown tool, so a new tab
+    /// starts as Markdown (ADR 0063). Saving it under another extension changes the format.
+    /// </summary>
+    public static FormatInfo Untitled => Markdown;
+
+    /// <summary>True when the format has a rendered view (everything except plain text and code).</summary>
+    public bool HasRenderedView => Kind != FormatKind.Text;
+
+    /// <summary>The view modes a tab of this format offers: all three when a rendered view exists, otherwise raw only.</summary>
+    public IReadOnlyList<ViewMode> AvailableViewModes => HasRenderedView ? AllModes : RawOnly;
+
+    /// <summary>The extension (with dot) used when suggesting a name for an untitled document.</summary>
+    public string DefaultExtension => Kind switch
+    {
+        FormatKind.Markdown => ".md",
+        FormatKind.Html => ".html",
+        FormatKind.LaTeX => ".tex",
+        FormatKind.DelimitedText => LanguageId == "tsv" ? ".tsv" : ".csv",
+        _ => ".txt",
+    };
+
+    /// <summary>File type groups for Open dialogs: everything Folio knows, then each family, then all files.</summary>
+    public static IReadOnlyList<FileTypeFilter> OpenFilters { get; } =
+    [
+        new("Supported documents", ["md", "markdown", "mdx", "html", "htm", "tex", "csv", "tsv", "txt", "json", "yaml", "yml", "toml", "xml"]),
+        new("Markdown", ["md", "markdown", "mdx"]),
+        new("HTML", ["html", "htm"]),
+        new("LaTeX", ["tex"]),
+        new("CSV and TSV", ["csv", "tsv"]),
+        new("All files", ["*"]),
+    ];
+
+    /// <summary>File type groups for Save As: this format first, then all files.</summary>
+    public IReadOnlyList<FileTypeFilter> SaveFilters
+    {
+        get
+        {
+            string ext = DefaultExtension[1..];
+            return [new FileTypeFilter(DisplayName, [ext]), new FileTypeFilter("All files", ["*"])];
+        }
+    }
+}

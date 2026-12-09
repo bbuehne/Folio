@@ -22,7 +22,7 @@ name (errors 1175/1176/1177).
 
 ## Decision
 
-`DocumentFile.WriteAsync` (`AtomicWriter`), in order:
+`DocumentFile.WriteAsync` (`AtomicWriter`, built on the shared `Folio.Core.IO.AtomicFile` temp-write and `SharedFile` read helpers), in order:
 
 1. **Symlink:** follow to the final target and write that; the link stays a link.
 2. **Target missing:** write a temp file beside it, flush to disk, rename with no overwrite.

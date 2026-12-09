@@ -1,3 +1,5 @@
+using Folio.Core.IO;
+
 namespace Folio.Core.Documents;
 
 /// <summary>
@@ -87,7 +89,7 @@ internal static class AtomicWriter
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            TryDelete(temp, leftovers);
+            AtomicFile.TryDelete(temp, leftovers);
             if (File.Exists(target))
             {
                 throw new DocumentSaveException(SaveFailureReason.TargetExists, target, $"'{target}' appeared while saving; it was not overwritten.", ex);
@@ -104,7 +106,7 @@ internal static class AtomicWriter
         string temp = WriteTempFile(target, bytes, leftovers, cancellationToken);
         if (cancellationToken.IsCancellationRequested)
         {
-            TryDelete(temp, leftovers);
+            AtomicFile.TryDelete(temp, leftovers);
             cancellationToken.ThrowIfCancellationRequested();
         }
 
@@ -118,7 +120,7 @@ internal static class AtomicWriter
         catch (Exception replaceError) when (replaceError is IOException or UnauthorizedAccessException)
         {
             RestoreAfterFailedReplace(target, backup, replaceError);
-            TryDelete(temp, leftovers);
+            AtomicFile.TryDelete(temp, leftovers);
             try
             {
                 return WriteInPlace(target, bytes, leftovers, CancellationToken.None);
@@ -134,7 +136,7 @@ internal static class AtomicWriter
             }
         }
 
-        TryDelete(backup, leftovers);
+        AtomicFile.TryDelete(backup, leftovers);
         return SaveMethod.Replaced;
     }
 
@@ -146,7 +148,7 @@ internal static class AtomicWriter
     {
         if (File.Exists(target))
         {
-            TryDelete(backup, null);
+            AtomicFile.TryDelete(backup, null);
             return;
         }
 
@@ -177,7 +179,7 @@ internal static class AtomicWriter
         FileStream stream;
         try
         {
-            stream = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
+            stream = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, SharedFile.Sharing, bufferSize: 0);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -191,7 +193,7 @@ internal static class AtomicWriter
             string backup = WriteFlushed(target, "folio-bak", original, leftovers, "Could not create a backup copy before writing in place");
             if (cancellationToken.IsCancellationRequested)
             {
-                TryDelete(backup, leftovers);
+                AtomicFile.TryDelete(backup, leftovers);
                 cancellationToken.ThrowIfCancellationRequested();
             }
 
@@ -215,11 +217,11 @@ internal static class AtomicWriter
                         backup);
                 }
 
-                TryDelete(backup, leftovers);
+                AtomicFile.TryDelete(backup, leftovers);
                 throw Map(writeError, target, "Writing failed; the original content was restored");
             }
 
-            TryDelete(backup, leftovers);
+            AtomicFile.TryDelete(backup, leftovers);
         }
 
         return SaveMethod.InPlace;
@@ -244,13 +246,10 @@ internal static class AtomicWriter
         string path = SiblingName(target, suffix);
         try
         {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 0);
-            stream.Write(bytes);
-            stream.Flush(flushToDisk: true);
+            AtomicFile.CreateFlushed(path, bytes, leftovers);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            TryDelete(path, leftovers);
             throw Map(ex, target, failureMessage);
         }
 
@@ -262,18 +261,6 @@ internal static class AtomicWriter
         string directory = Path.GetDirectoryName(target)!;
         string random = Guid.NewGuid().ToString("N")[..12];
         return Path.Combine(directory, $".~{Path.GetFileName(target)}.{random}.{suffix}");
-    }
-
-    private static void TryDelete(string path, List<string>? leftovers)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            leftovers?.Add(path);
-        }
     }
 
     private static DocumentSaveException Map(Exception ex, string target, string what)

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Folio.Core.IO;
 using Folio.Core.Paths;
 using Folio.Core.Text;
 
@@ -222,37 +223,20 @@ public sealed class SettingsStore : IDisposable
                 .GetBytes(root.ToJsonString(WriteOptions) + Environment.NewLine);
 
             Directory.CreateDirectory(_directory);
-            string temp = Path.Combine(_directory, $"{_fileName}.{Guid.NewGuid():N}.tmp");
+            bool committed;
             try
             {
-                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(data);
-                    stream.Flush(flushToDisk: true);
-                }
-
                 // Optimistic check: another program may have saved since we merged into its content.
-                if (ReadFile().Hash != read.Hash)
-                {
-                    continue;
-                }
-
-                if (read.Exists)
-                {
-                    File.Replace(temp, _filePath, destinationBackupFileName: null);
-                }
-                else
-                {
-                    File.Move(temp, _filePath, overwrite: false);
-                }
+                committed = AtomicFile.WriteAllBytes(_filePath, data, beforeCommit: () => ReadFile().Hash == read.Hash);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return SettingsUpdateResult.Fail($"The settings file could not be written: {ex.Message}");
             }
-            finally
+
+            if (!committed)
             {
-                TryDelete(temp);
+                continue;
             }
 
             _lastHash = ContentHash.Compute(data);
@@ -272,10 +256,7 @@ public sealed class SettingsStore : IDisposable
     {
         try
         {
-            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var buffer = new MemoryStream();
-            stream.CopyTo(buffer);
-            byte[] bytes = buffer.ToArray();
+            byte[] bytes = SharedFile.ReadAllBytes(_filePath);
             return new FileRead(true, bytes, ContentHash.Compute(bytes));
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -416,18 +397,6 @@ public sealed class SettingsStore : IDisposable
             {
                 _options.SubscriberFailed(ex);
             }
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A leftover temp file is harmless; it is never read and has a unique name.
         }
     }
 }

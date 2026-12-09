@@ -1,0 +1,391 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Recent;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Shell;
+
+namespace Folio.ViewModels;
+
+/// <summary>
+/// The application-level view model (the "workspace shell"): every window, which one was used last,
+/// opening files from the single-instance pipe or command line, merging windows, exiting, and the command
+/// registry. There is one per process.
+/// </summary>
+/// <remarks>
+/// Window and tab operations that cross windows live here so a window never reaches into another one.
+/// Everything runs on the UI thread; Core events (recent list, theme) are marshalled with
+/// <see cref="IUiDispatcher"/>.
+/// </remarks>
+public sealed partial class AppViewModel : ObservableObject, IDisposable
+{
+    private readonly IUiDispatcher _dispatcher;
+    private readonly IWindowManager _windowManager;
+    private readonly IClipboard _clipboard;
+    private readonly IThemeService _themeService;
+    private readonly RecentStore _recent;
+    private readonly ObservableCollection<WindowViewModel> _windows = [];
+    private readonly List<WindowViewModel> _mostRecentFirst = [];
+    private readonly CommandRegistry _commands = new();
+    private readonly Dictionary<string, Task<OpenDocumentResult>> _opening = new(StringComparer.OrdinalIgnoreCase);
+    private int _untitledCounter;
+    private bool _shutdownRequested;
+    private bool _disposed;
+
+    /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
+    public AppViewModel(
+        IDialogService dialogs,
+        IUiDispatcher dispatcher,
+        IClipboard clipboard,
+        IThemeService themeService,
+        IWindowManager windowManager,
+        RecentStore recent)
+    {
+        Dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _clipboard = clipboard ?? throw new ArgumentNullException(nameof(clipboard));
+        _themeService = themeService ?? throw new ArgumentNullException(nameof(themeService));
+        _windowManager = windowManager ?? throw new ArgumentNullException(nameof(windowManager));
+        _recent = recent ?? throw new ArgumentNullException(nameof(recent));
+
+        Windows = new ReadOnlyObservableCollection<WindowViewModel>(_windows);
+        RecentFiles = recent.Files;
+        Theme = themeService.Current;
+
+        recent.Changed += OnRecentChanged;
+        themeService.Changed += OnThemeChanged;
+        _windows.CollectionChanged += (_, _) => _commands.NotifyAllEnabledChanged();
+        _commands.FailureReporter = (command, ex) =>
+            Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message);
+        WorkspaceCommands.Register(this, _commands);
+    }
+
+    /// <summary>Raised once when the application should terminate: the last window closed, or <see cref="ExitAsync"/> finished.</summary>
+    public event EventHandler? ShutdownRequested;
+
+    /// <summary>All open windows, in creation order.</summary>
+    public ReadOnlyObservableCollection<WindowViewModel> Windows { get; }
+
+    /// <summary>The window used last (activated or created most recently), or null when none is open.</summary>
+    public WindowViewModel? MostRecentWindow => _mostRecentFirst.Count == 0 ? null : _mostRecentFirst[0];
+
+    /// <summary>The command table (ADR 0025).</summary>
+    public ICommandRegistry Commands => _commands;
+
+    /// <summary>Recent files, newest first, kept current on the UI thread.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<RecentEntry> RecentFiles { get; private set; }
+
+    /// <summary>The effective light or dark theme, kept current on the UI thread.</summary>
+    [ObservableProperty]
+    public partial ThemeVariant Theme { get; private set; }
+
+    internal IDialogService Dialogs { get; }
+
+    internal IClipboard Clipboard => _clipboard;
+
+    /// <summary>Creates, registers and shows a new empty window; it becomes the most recent window.</summary>
+    public WindowViewModel NewWindow()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var window = new WindowViewModel(this);
+        window.StateChanged += OnWindowStateChanged;
+        _windows.Add(window);
+        _mostRecentFirst.Insert(0, window);
+        OnPropertyChanged(nameof(MostRecentWindow));
+        _windowManager.ShowWindow(window);
+        _shutdownRequested = false;
+        return window;
+    }
+
+    /// <summary>The shell calls this when a window gets focus so "most recent" stays accurate. Unknown windows are ignored.</summary>
+    public void NotifyWindowActivated(WindowViewModel window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        int index = _mostRecentFirst.IndexOf(window);
+        if (index <= 0)
+        {
+            return;
+        }
+
+        _mostRecentFirst.RemoveAt(index);
+        _mostRecentFirst.Insert(0, window);
+        OnPropertyChanged(nameof(MostRecentWindow));
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>
+    /// Opens paths from a second launch or the command line (single instance, SPEC 5.9). They go into the
+    /// most recent window, or into a new window when <paramref name="newWindow"/> is set or no window exists.
+    /// Paths that are already open are activated instead. The target window is brought forward. A failing
+    /// path shows its own error and does not stop the others.
+    /// </summary>
+    public async Task<IReadOnlyList<OpenDocumentResult>> OpenPathsAsync(
+        IReadOnlyList<string> paths,
+        bool newWindow,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        WindowViewModel target = newWindow || MostRecentWindow is null ? NewWindow() : MostRecentWindow;
+        var results = new List<OpenDocumentResult>(paths.Count);
+        foreach (string path in paths)
+        {
+            if (target.IsClosed)
+            {
+                break;
+            }
+
+            results.Add(await target.OpenDocumentAsync(path, cancellationToken).ConfigureAwait(true));
+        }
+
+        if (!target.IsClosed)
+        {
+            _windowManager.ActivateWindow(target);
+            NotifyWindowActivated(target);
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// Moves <paramref name="tab"/> into <paramref name="target"/> at <paramref name="index"/> (clamped) and
+    /// makes it active there. The shell is told through <see cref="IWindowManager.TabMoved"/>. A source window
+    /// left without tabs is closed (nothing is lost: it had no tabs). Within one window this is a reorder.
+    /// </summary>
+    public void MoveTabToWindow(DocumentTabViewModel tab, WindowViewModel target, int index)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        ArgumentNullException.ThrowIfNull(target);
+        WindowViewModel source = FindWindowOf(tab)
+            ?? throw new ArgumentException("The tab does not belong to any open window.", nameof(tab));
+
+        if (ReferenceEquals(source, target))
+        {
+            source.MoveTab(tab, Math.Clamp(index, 0, source.Tabs.Count - 1));
+            return;
+        }
+
+        source.RemoveTab(tab);
+        target.AddTab(tab, index);
+        target.ActiveTab = tab;
+        _windowManager.TabMoved(tab, source, target);
+        if (source.Tabs.Count == 0)
+        {
+            RemoveWindow(source);
+        }
+    }
+
+    /// <summary>
+    /// Opens a new window and moves <paramref name="tab"/> into it. Returns the new window, or null when
+    /// <paramref name="tab"/> is the only tab of its window (moving it would only swap one window for another).
+    /// </summary>
+    public WindowViewModel? DetachTab(DocumentTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        WindowViewModel source = FindWindowOf(tab)
+            ?? throw new ArgumentException("The tab does not belong to any open window.", nameof(tab));
+        if (source.Tabs.Count < 2)
+        {
+            return null;
+        }
+
+        WindowViewModel window = NewWindow();
+        MoveTabToWindow(tab, window, 0);
+        return window;
+    }
+
+    /// <summary>
+    /// Moves every tab of every other window into the most recent window (after its own tabs, other windows
+    /// in creation order) and closes the emptied windows. Returns the number of tabs moved.
+    /// </summary>
+    public int MergeAllWindows()
+    {
+        WindowViewModel? target = MostRecentWindow;
+        if (target is null)
+        {
+            return 0;
+        }
+
+        DocumentTabViewModel? keepActive = target.ActiveTab;
+        int moved = 0;
+        foreach (WindowViewModel window in _windows.Where(w => !ReferenceEquals(w, target)).ToArray())
+        {
+            foreach (DocumentTabViewModel tab in window.Tabs.ToArray())
+            {
+                MoveTabToWindow(tab, target, target.Tabs.Count);
+                moved++;
+            }
+
+            if (!window.IsClosed)
+            {
+                RemoveWindow(window); // It had no tabs to begin with.
+            }
+        }
+
+        if (keepActive is not null)
+        {
+            target.ActiveTab = keepActive; // Merging must not change what the user is looking at.
+        }
+
+        _windowManager.ActivateWindow(target);
+        return moved;
+    }
+
+    /// <summary>
+    /// Exits the application: if any tab in any window is dirty ONE prompt lists them all; Save saves them
+    /// all and the first failure aborts. Returns true after all windows were closed and
+    /// <see cref="ShutdownRequested"/> was raised; false when the user cancelled or a save failed (nothing is closed).
+    /// </summary>
+    public async Task<bool> ExitAsync(CancellationToken cancellationToken = default)
+    {
+        DocumentTabViewModel[] all = [.. _windows.SelectMany(w => w.Tabs)];
+        if (!await CloseGuard.ConfirmAsync(all, Dialogs, cancellationToken).ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        foreach (WindowViewModel window in _windows.ToArray())
+        {
+            RemoveWindow(window);
+        }
+
+        RaiseShutdownOnce();
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _recent.Changed -= OnRecentChanged;
+        _themeService.Changed -= OnThemeChanged;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="open"/> unless the same path is already being opened; then waits for that open and
+    /// activates its tab, so two overlapping requests never produce two tabs.
+    /// </summary>
+    internal async Task<OpenDocumentResult> OpenOnceAsync(string fullPath, Func<Task<OpenDocumentResult>> open)
+    {
+        TaskCompletionSource<OpenDocumentResult>? mine = null;
+        Task<OpenDocumentResult>? running;
+        lock (_opening)
+        {
+            if (!_opening.TryGetValue(fullPath, out running))
+            {
+                mine = new TaskCompletionSource<OpenDocumentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _opening[fullPath] = mine.Task;
+            }
+        }
+
+        if (mine is null)
+        {
+            OpenDocumentResult first = await running!.ConfigureAwait(true);
+            return ActivateExisting(fullPath) is { } tab ? new OpenDocumentResult(OpenStatus.Activated, tab) : first;
+        }
+
+        OpenDocumentResult result = new(OpenStatus.Failed, null);
+        try
+        {
+            result = await open().ConfigureAwait(true);
+            return result;
+        }
+        finally
+        {
+            lock (_opening)
+            {
+                _opening.Remove(fullPath);
+            }
+
+            mine.SetResult(result); // followers of a cancelled or faulted open see Failed
+        }
+    }
+
+    internal int NextUntitledNumber() => ++_untitledCounter;
+
+    internal void RecordRecent(string fullPath) => _recent.AddFile(fullPath);
+
+    /// <summary>
+    /// Finds an open tab for <paramref name="fullPath"/> in any window, makes it active, brings its window
+    /// forward and returns it; null when the path is not open.
+    /// </summary>
+    internal DocumentTabViewModel? ActivateExisting(string fullPath, DocumentTabViewModel? except = null)
+    {
+        foreach (WindowViewModel window in _windows)
+        {
+            if (window.FindTab(fullPath, except) is { } tab)
+            {
+                window.ActiveTab = tab;
+                _windowManager.ActivateWindow(window);
+                NotifyWindowActivated(window);
+                return tab;
+            }
+        }
+
+        return null;
+    }
+
+    internal void RemoveWindow(WindowViewModel window)
+    {
+        if (window.IsClosed)
+        {
+            return;
+        }
+
+        window.MarkClosed();
+        window.StateChanged -= OnWindowStateChanged;
+        _windows.Remove(window);
+        _mostRecentFirst.Remove(window);
+        OnPropertyChanged(nameof(MostRecentWindow));
+        _windowManager.CloseWindow(window);
+        if (_windows.Count == 0)
+        {
+            RaiseShutdownOnce();
+        }
+    }
+
+    private WindowViewModel? FindWindowOf(DocumentTabViewModel tab) =>
+        _windows.FirstOrDefault(w => w.Tabs.Contains(tab));
+
+    private void RaiseShutdownOnce()
+    {
+        if (_shutdownRequested)
+        {
+            return;
+        }
+
+        _shutdownRequested = true;
+        ShutdownRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e) => _commands.NotifyAllEnabledChanged();
+
+    private void OnRecentChanged(object? sender, RecentChangedEventArgs e)
+    {
+        if (e.FilesChanged)
+        {
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    RecentFiles = _recent.Files;
+                }
+            });
+        }
+    }
+
+    private void OnThemeChanged(object? sender, ThemeVariant theme) =>
+        _dispatcher.Post(() =>
+        {
+            if (!_disposed)
+            {
+                Theme = theme;
+            }
+        });
+}

@@ -49,6 +49,9 @@ Status meanings:
 | [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
 | [0033](0033-repo-public-before-m7-update-feed.md) | Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases (owner q3, amends 0002) | Accepted | 2026-12-09 |
 | [0034](0034-encoding-detection-and-document-model.md) | Encoding detection, binary refusal, Windows-1252 fallback and the line model | Accepted (revisit) | 2026-12-09 |
+| [0040](0040-cli-grammar-and-exit-codes.md) | Command-line grammar (`--line` binding, `--`, errors) and exit codes 0-5 | Accepted (revisit) | 2026-12-09 |
+| [0041](0041-single-instance-protocol-and-election.md) | Single-instance election by mutex; pipe protocol v1 with hello/welcome and capabilities (refines 0027) | Accepted (revisit) | 2026-12-09 |
+| [0042](0042-instance-identity-includes-session.md) | Instance identity also includes the logon session; mutex scoped by NamedWaitHandleOptions (refines 0027) | Accepted (revisit) | 2026-12-09 |
 | [0045](0045-bridge-transfer-envelope-chunking.md) | Bridge transfers: envelope-level chunking, 128 Ki chunks, ordered delivery (amends 0024) | Accepted (revisit) | 2026-12-09 |
 | [0046](0046-bridge-validation-split-and-well-formed-strings.md) | Bridge validation: the host checks payloads, the page checks envelopes; strings are well-formed | Accepted (revisit) | 2026-12-09 |
 | [0047](0047-bridge-origin-validator-rules.md) | Bridge origin check: exact app origin, printable ASCII, two parsers must agree | Accepted (revisit) | 2026-12-09 |
@@ -62,6 +65,9 @@ Status meanings:
 | [0059](0059-recent-path-identity.md) | Recent path identity: normalized, case-insensitive, no disk access | Accepted (revisit) | 2026-12-09 |
 | [0060](0060-recent-file-persistence.md) | recent.json: coalesced atomic writes, corrupt file replaced on next write, last writer wins | Accepted (revisit) | 2026-12-09 |
 | [0061](0061-recent-prune-unknown-keeps-entry.md) | Pruning: explicit, off the caller's thread, "unknown" keeps the entry | Accepted (revisit) | 2026-12-09 |
+| [0062](0062-viewmodel-base-communitytoolkit-mvvm.md) | View model base types: CommunityToolkit.Mvvm 8.4.2 | Accepted (revisit) | 2026-12-09 |
+| [0063](0063-tab-window-app-view-model-semantics.md) | Tab, window and app view model semantics | Accepted (revisit) | 2026-12-09 |
+| [0064](0064-command-registry-and-gestures.md) | Command registry and gesture strings | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -81,7 +87,7 @@ Status meanings:
 | 12 | Keyboard shortcuts | 0025 |
 | 13 | Persistence split | 0026 |
 | 14 | Velopack packId not `Folio` | 0010 |
-| 15 | Single-instance identity | 0027 |
+| 15 | Single-instance identity | 0027, refined by 0041, 0042 |
 | 16 | Folio.Snap automation channel | 0028 |
 | 17 | Architecture enforcement | 0029 |
 | 18 | Markdown module isolation, WYSIWYG splice | 0030 |

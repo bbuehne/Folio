@@ -25,3 +25,8 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    ignore:
+      # typescript-eslint 8.x supports TypeScript <6.1 only (PR #1 failed: "typescript-eslint does
+      # not support TS 7.0"). Lift this when a typescript-eslint release supports the newer TS.
+      - dependency-name: typescript
+        versions: [">=6.1.0"]

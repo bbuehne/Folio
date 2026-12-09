@@ -20,7 +20,10 @@
 
 // ---- Primitives ------------------------------------------------------------------------------
 
-/** An integer. JSON numbers without a fraction; BridgeGen maps this definition to C# `long`. */
+/**
+ * An integer. JSON numbers without a fraction; BridgeGen maps this definition to C# `long`.
+ * @asType integer
+ */
 export type Int = number;
 
 // ---- Constants shared by both ends -----------------------------------------------------------
@@ -234,14 +237,22 @@ export interface DocOpenResult {
 
 export type ChangeOrigin = 'user' | 'undo' | 'redo' | 'host';
 
-/** `doc.changed` (W->H event, M1, ADR 0014/0015): edits applied to the page model, in order. */
+/**
+ * `doc.changed` (W->H event, M1, ADR 0014/0015): one Monaco content change event.
+ *
+ * Range semantics are Monaco's `IModelContentChangedEvent.changes` (checked against
+ * monaco-editor 0.58.0 `monaco.d.ts`, ADR 0049): every range is the old range in the text
+ * *before* this event, ranges do not overlap, and they are ordered from the end of the document
+ * to the beginning. Core applies `changes` as one batch against its pre-event snapshot
+ * (`TextDocument.ApplyEdits`); applying them one by one in array order gives the same text.
+ */
 export interface DocChangedPayload {
   docId: string;
   baseVersion: Int;
   version: Int;
   /** Monaco's alternative version id, used to clear the dirty marker on undo-to-saved. */
   altVersionId: Int;
-  /** Applied in array order. */
+  /** Ranges refer to the text before this event; non-overlapping; end of document first. */
   changes: TextEdit[];
   origin: ChangeOrigin;
 }
@@ -269,6 +280,7 @@ export type ApplyEditsReason = 'reload' | 'revert' | 'eolChange' | 'acceptHunk';
 export interface DocApplyEditsPayload {
   docId: string;
   baseVersion: Int;
+  /** Ranges refer to the model at `baseVersion` and do not overlap (one `pushEditOperations` batch). */
   edits: TextEdit[];
   reason: ApplyEditsReason;
   highlight: boolean;

@@ -336,7 +336,10 @@ public sealed record DocOpenResult
 }
 
 /// <summary>
-/// <c>doc.changed</c> (W-&gt;H event, M1, ADR 0014/0015): edits applied to the page model, in order.
+/// <c>doc.changed</c> (W-&gt;H event, M1, ADR 0014/0015): one Monaco content change event.
+/// 
+/// Range semantics are Monaco's <c>IModelContentChangedEvent.changes</c> (checked against monaco-editor 0.58.0 <c>monaco.d.ts</c>, ADR 0049): every range is the old range in the text
+/// *before* this event, ranges do not overlap, and they are ordered from the end of the document to the beginning. Core applies <c>changes</c> as one batch against its pre-event snapshot (<c>TextDocument.ApplyEdits</c>); applying them one by one in array order gives the same text.
 /// </summary>
 public sealed record DocChangedPayload
 {
@@ -356,7 +359,7 @@ public sealed record DocChangedPayload
     public required long AltVersionId { get; init; }
 
     /// <summary>
-    /// Applied in array order.
+    /// Ranges refer to the text before this event; non-overlapping; end of document first.
     /// </summary>
     [JsonPropertyName("changes")]
     public required IReadOnlyList<TextEdit> Changes { get; init; }
@@ -406,6 +409,9 @@ public sealed record DocApplyEditsPayload
     [JsonPropertyName("baseVersion")]
     public required long BaseVersion { get; init; }
 
+    /// <summary>
+    /// Ranges refer to the model at <c>baseVersion</c> and do not overlap (one <c>pushEditOperations</c> batch).
+    /// </summary>
     [JsonPropertyName("edits")]
     public required IReadOnlyList<TextEdit> Edits { get; init; }
 

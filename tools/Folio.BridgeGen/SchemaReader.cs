@@ -99,9 +99,9 @@ public static partial class SchemaReader
         RequireIdentifier(name, "definition name");
         if (name == IntDefinition)
         {
-            if (GetString(body, "type") != "number" || body.TryGetProperty("properties", out _))
+            if (GetString(body, "type") != "integer" || body.TryGetProperty("properties", out _))
             {
-                throw new BridgeGenException("Definition 'Int' must be a plain 'number' alias.");
+                throw new BridgeGenException("Definition 'Int' must be an 'integer' alias (protocol.ts: @asType integer).");
             }
 
             return "int";

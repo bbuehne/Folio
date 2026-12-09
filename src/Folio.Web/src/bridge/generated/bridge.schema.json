@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "definitions": {
     "Int": {
-      "type": "number",
+      "type": "integer",
       "description": "An integer. JSON numbers without a fraction; BridgeGen maps this definition to C# `long`."
     },
     "ProtocolConstants": {
@@ -529,7 +529,7 @@
           "items": {
             "$ref": "#/definitions/TextEdit"
           },
-          "description": "Applied in array order."
+          "description": "Ranges refer to the text before this event; non-overlapping; end of document first."
         },
         "origin": {
           "$ref": "#/definitions/ChangeOrigin"
@@ -543,7 +543,7 @@
         "changes",
         "origin"
       ],
-      "description": "`doc.changed` (W->H event, M1, ADR 0014/0015): edits applied to the page model, in order."
+      "description": "`doc.changed` (W->H event, M1, ADR 0014/0015): one Monaco content change event.\n\nRange semantics are Monaco's `IModelContentChangedEvent.changes` (checked against monaco-editor 0.58.0 `monaco.d.ts`, ADR 0049): every range is the old range in the text\n*before* this event, ranges do not overlap, and they are ordered from the end of the document to the beginning. Core applies `changes` as one batch against its pre-event snapshot (`TextDocument.ApplyEdits`); applying them one by one in array order gives the same text."
     },
     "DocFlushPayload": {
       "type": "object",
@@ -601,7 +601,8 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/TextEdit"
-          }
+          },
+          "description": "Ranges refer to the model at `baseVersion` and do not overlap (one `pushEditOperations` batch)."
         },
         "reason": {
           "$ref": "#/definitions/ApplyEditsReason"

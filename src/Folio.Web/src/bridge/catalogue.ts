@@ -1,0 +1,85 @@
+/**
+ * Run-time view of the protocol in `protocol.ts`. The types here are derived from `ProtocolMap`,
+ * and `MESSAGES` must list every entry with exactly the kind, direction, milestone and timeout
+ * declared there, or the file does not compile.
+ */
+import type { Direction, ProtocolConstants, ProtocolMap } from './protocol';
+
+export const PROTOCOL: ProtocolConstants = {
+  protocolVersion: 1,
+  maxMessageBytes: 1048576,
+  chunkChars: 131072,
+  maxTransferChars: 268435456,
+  maxConcurrentTransfers: 16,
+  transferIdleTimeoutMs: 10000,
+  defaultTimeoutMs: 10000,
+  maxIdLength: 64,
+};
+
+/** Longest accepted `type` string; mirrors `EnvelopeCodec.MaxTypeLength` on the host. */
+export const MAX_TYPE_LENGTH = 128;
+
+export type MessageType = keyof ProtocolMap;
+
+/** Catalogue facts of one message type, without its payload and result types. */
+export type MessageMeta<K extends MessageType> = Omit<ProtocolMap[K], 'payload' | 'result'>;
+
+export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
+  'bridge.hello': { kind: 'request', direction: 'pageToHost', milestone: 'M1', timeoutMs: 10000 },
+  'transfer.chunk': { kind: 'event', direction: 'both', milestone: 'M1' },
+  'doc.open': { kind: 'request', direction: 'hostToPage', milestone: 'M1', timeoutMs: 60000 },
+  'doc.changed': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'doc.flush': { kind: 'request', direction: 'hostToPage', milestone: 'M1', timeoutMs: 5000 },
+  'doc.applyEdits': { kind: 'request', direction: 'hostToPage', milestone: 'M1', timeoutMs: 10000 },
+  'doc.getText': { kind: 'request', direction: 'hostToPage', milestone: 'M1', timeoutMs: 60000 },
+  'doc.saved': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
+  'doc.setOptions': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
+  'view.state': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'view.reveal': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
+  'view.ready': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'theme.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
+  'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
+  'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'log.write': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'error.report': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+};
+
+type KindOf<K extends MessageType> = ProtocolMap[K]['kind'];
+type DirectionOf<K extends MessageType> = ProtocolMap[K]['direction'];
+type Select<Kind extends string, Dir extends Direction> = {
+  [K in MessageType]: KindOf<K> extends Kind
+    ? DirectionOf<K> extends Dir | 'both'
+      ? K
+      : never
+    : never;
+}[MessageType];
+
+/**
+ * Requests the page sends and the host answers. In M1 that is only `bridge.hello`, which
+ * `BridgeClient.connect()` sends; a public `request()` arrives with the first other such type.
+ */
+export type PageRequestType = Select<'request', 'pageToHost'>;
+/** Requests the host sends and the page answers. */
+export type HostRequestType = Select<'request', 'hostToPage'>;
+/** Events the page may emit; `transfer.chunk` is internal to the client. */
+export type PageEventType = Exclude<Select<'event', 'pageToHost'>, 'transfer.chunk'>;
+/** Events the host may send; `transfer.chunk` is internal to the client. */
+export type HostEventType = Exclude<Select<'event', 'hostToPage'>, 'transfer.chunk'>;
+
+export type PayloadOf<K extends MessageType> = ProtocolMap[K]['payload'];
+export type ResultOf<K extends MessageType> = ProtocolMap[K] extends { result: infer R } ? R : never;
+
+export function isMessageType(type: string): type is MessageType {
+  return Object.hasOwn(MESSAGES, type);
+}
+
+/** True if the page may receive `type` from the host. */
+export function pageReceives(type: MessageType): boolean {
+  return MESSAGES[type].direction !== 'pageToHost';
+}
+
+/** Timeout of a request type, in milliseconds. */
+export function timeoutOf(type: MessageType): number {
+  const meta = MESSAGES[type];
+  return 'timeoutMs' in meta ? meta.timeoutMs : PROTOCOL.defaultTimeoutMs;
+}

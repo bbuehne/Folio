@@ -28,6 +28,8 @@ the abstractions package. `Folio.Core` additionally references `Microsoft.Extens
 | Retention rules we want (count and total bytes, skip files in use) | about 40 lines | count only |
 | Cost to us | about 300 lines we own and test | none, but a dependency to track for notices and updates |
 
+The Serilog column is from the author's knowledge of Serilog.Sinks.File and was not re-verified against current docs; it does not change the outcome, which rests on dependency count and control.
+
 The need is narrow (one line per event, size and day rolling, count and byte retention), so owning ~300
 tested lines beats three more dependencies and their release cadence. The `ILoggerProvider` seam means
 Serilog (or an OpenTelemetry exporter) can replace the file sink later without touching callers.

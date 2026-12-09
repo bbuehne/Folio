@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "id": "h-6",
+  "kind": "request",
+  "type": "doc.applyEdits",
+  "payload": {
+    "docId": "d-7f3a",
+    "baseVersion": 2,
+    "edits": [
+      {
+        "range": { "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 8 },
+        "text": "# New title"
+      }
+    ],
+    "reason": "revert",
+    "highlight": true,
+    "keepScroll": true
+  }
+}

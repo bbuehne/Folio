@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "id": "w-8",
+  "kind": "event",
+  "type": "view.state",
+  "payload": {
+    "docId": "d-7f3a",
+    "state": {
+      "cursor": { "line": 12, "column": 4 },
+      "selections": [
+        { "anchor": { "line": 12, "column": 4 }, "active": { "line": 12, "column": 4 } },
+        { "anchor": { "line": 20, "column": 1 }, "active": { "line": 22, "column": 7 } }
+      ],
+      "firstVisibleLine": 9,
+      "scrollTop": 171,
+      "zoom": 1,
+      "viewMode": "split"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-9",
+  "kind": "event",
+  "type": "view.ready",
+  "payload": { "docId": "d-7f3a", "surface": "editor", "seq": 3 }
+}

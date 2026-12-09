@@ -28,6 +28,9 @@ public abstract class BridgeMessageType
     /// <summary>Metadata for the payload (request params or event data).</summary>
     public abstract JsonTypeInfo PayloadTypeInfo { get; }
 
+    /// <summary>Metadata for the response result; null for events.</summary>
+    public abstract JsonTypeInfo? ResultTypeInfo { get; }
+
     /// <summary>True if the host may receive this message from the page.</summary>
     public bool HostReceives => Direction is Direction.PageToHost or Direction.Both;
 
@@ -64,6 +67,8 @@ public sealed class BridgeRequestType<TPayload, TResult> : BridgeMessageType
     public override Kind Kind => Kind.Request;
 
     public override JsonTypeInfo PayloadTypeInfo => Payload;
+
+    public override JsonTypeInfo? ResultTypeInfo => Result;
 }
 
 /// <summary>A fire-and-forget event message type.</summary>
@@ -80,4 +85,6 @@ public sealed class BridgeEventType<TPayload> : BridgeMessageType
     public override Kind Kind => Kind.Event;
 
     public override JsonTypeInfo PayloadTypeInfo => Payload;
+
+    public override JsonTypeInfo? ResultTypeInfo => null;
 }

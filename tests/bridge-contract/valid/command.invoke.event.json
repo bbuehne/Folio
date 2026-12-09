@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-10",
+  "kind": "event",
+  "type": "command.invoke",
+  "payload": { "commandId": "view.setMode", "args": { "mode": "split" } }
+}

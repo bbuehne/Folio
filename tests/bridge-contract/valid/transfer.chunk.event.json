@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-13",
+  "kind": "event",
+  "type": "transfer.chunk",
+  "payload": { "transferId": "ht-1", "index": 0, "data": "{\"content\":\"line\\r\\n" }
+}

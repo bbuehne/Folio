@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-31",
+  "kind": "response",
+  "type": "doc.flush",
+  "correlationId": "h-5",
+  "error": { "code": "rate_limited", "message": "A future error code; old receivers read it as internal." }
+}

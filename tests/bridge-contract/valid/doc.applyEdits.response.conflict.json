@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "w-6",
+  "kind": "response",
+  "type": "doc.applyEdits",
+  "correlationId": "h-6",
+  "error": {
+    "code": "conflict",
+    "message": "Model version differs from baseVersion.",
+    "retryable": true,
+    "details": { "currentVersion": 4 }
+  }
+}

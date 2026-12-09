@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "w-7",
+  "kind": "response",
+  "type": "doc.getText",
+  "correlationId": "h-7",
+  "payload": {
+    "version": 4,
+    "content": "line1\nline2\nünïcödé 😀"
+  }
+}

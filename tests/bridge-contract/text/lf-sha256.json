@@ -1,0 +1,71 @@
+{
+  "description": "doc.flush lfSha256 and length (ARCHITECTURE 4.2): SHA-256 of UTF-8 of the text with CRLF, CR and LF written as LF; lone surrogates encode as U+FFFD. Checked by xUnit (TextDocument.ComputeLfNormalizedSha256) and Vitest (lfSha256).",
+  "cases": [
+    {
+      "name": "empty",
+      "text": "",
+      "lfSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "length": 0
+    },
+    {
+      "name": "ascii",
+      "text": "abc",
+      "lfSha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      "length": 3
+    },
+    {
+      "name": "crlf",
+      "text": "line1\r\nline2\r\n",
+      "lfSha256": "2751a3a2f303ad21752038085e2b8c5f98ecff61a2e4ebbd43506a941725be80",
+      "length": 12
+    },
+    {
+      "name": "lone CR, LF and CRLF mixed",
+      "text": "a\rb\nc\r\n",
+      "lfSha256": "880553fca8fcea94e325ee2cfb48e5a985cc797f39a14cc6d3cedecfeb2ae4d2",
+      "length": 6
+    },
+    {
+      "name": "CR then CRLF",
+      "text": "\r\r\n",
+      "lfSha256": "75a11da44c802486bc6f65640aa48a730f0f684c5c07a42ba3cd1735eb3fb070",
+      "length": 2
+    },
+    {
+      "name": "emoji and Latin-1 across CRLF",
+      "text": "😀 smile\r\nünïcödé",
+      "lfSha256": "a0c866503414745e22d9e0eb75156fa52c1a6a9f4b8788dd8ca4a233c2f8ca0a",
+      "length": 16
+    },
+    {
+      "name": "lone high surrogate before CRLF",
+      "text": "x\ud800\r\ny",
+      "lfSha256": "4414722b68145041eb962803c58fc9d300e8598cf3c8f8fa03284ce16eac4c21",
+      "length": 4
+    },
+    {
+      "name": "lone low surrogate after lone CR",
+      "text": "\r\udc00z",
+      "lfSha256": "0cd9f2580ed16796310ef453294e2f7c150f7e99d8b062a9f4478d7641a135e5",
+      "length": 3
+    },
+    {
+      "name": "high surrogate at end",
+      "text": "end \ud83d",
+      "lfSha256": "16e90116019be6f4a6752126338e6a95817095594c899604a1e52e56083719f2",
+      "length": 5
+    },
+    {
+      "name": "all at once",
+      "text": "🚀\r\nlone\ud800\rcr\nlf\udfff\r\n",
+      "lfSha256": "03b9b4b7dcaa5373425d44cd140dd95474104d9a987b4e486cbb72a685503e57",
+      "length": 16
+    },
+    {
+      "name": "no trailing newline",
+      "text": "no newline at end",
+      "lfSha256": "fb6a17a09578175d2f04634b6639304ab0efdaf4ff2f94078797653a61a1fd62",
+      "length": 17
+    }
+  ]
+}

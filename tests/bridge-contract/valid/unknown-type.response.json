@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "h-14",
+  "kind": "response",
+  "type": "fs.readRelative",
+  "correlationId": "w-13",
+  "error": {
+    "code": "unknown_type",
+    "message": "The host does not accept request 'fs.readRelative'."
+  }
+}

@@ -1,0 +1,118 @@
+namespace Folio.Core.Settings;
+
+/// <summary>Colour theme choice (SPEC 4.1, 5.9). <see cref="System"/> follows Windows.</summary>
+public enum ThemeMode
+{
+    System,
+    Light,
+    Dark,
+}
+
+/// <summary>Autosave (SPEC 5.3): off by default. <see cref="DelayMs"/> is the idle time before a save.</summary>
+public sealed record AutosaveSettings
+{
+    public const int MinDelayMs = 250;
+    public const int MaxDelayMs = 600_000;
+
+    /// <summary>Default false: Folio never writes a user file except on explicit save unless this is on.</summary>
+    public bool Enabled { get; init; }
+
+    /// <summary>Default 1000. Range 250 to 600000.</summary>
+    public int DelayMs { get; init; } = 1000;
+}
+
+/// <summary>Markdown rendering options (SPEC 4.1).</summary>
+public sealed record MarkdownSettings
+{
+    /// <summary>
+    /// Default false: remote images and other remote content are blocked, with a per-document
+    /// "load remote content" bar. True loads remote content for every document.
+    /// </summary>
+    public bool AllowRemoteContent { get; init; }
+}
+
+/// <summary>HTML document options (SPEC 5.6).</summary>
+public sealed record HtmlSettings
+{
+    /// <summary>Default true: scripts run in HTML documents; the per-document "Disable scripts" toggle overrides.</summary>
+    public bool ScriptsEnabledByDefault { get; init; } = true;
+}
+
+/// <summary>Editor basics (Monaco).</summary>
+public sealed record EditorSettings
+{
+    public const int MinFontSize = 6;
+    public const int MaxFontSize = 72;
+    public const double MinZoom = 0.25;
+    public const double MaxZoom = 5.0;
+
+    /// <summary>Default true: Folio mostly edits prose.</summary>
+    public bool WordWrap { get; init; } = true;
+
+    /// <summary>Default false.</summary>
+    public bool Minimap { get; init; }
+
+    /// <summary>Default true.</summary>
+    public bool LineNumbers { get; init; } = true;
+
+    /// <summary>Editor font size in points. Default 14. Range 6 to 72.</summary>
+    public int FontSize { get; init; } = 14;
+
+    /// <summary>Content zoom factor, 1.0 is 100 percent. Default 1.0. Range 0.25 to 5.0.</summary>
+    public double Zoom { get; init; } = 1.0;
+}
+
+/// <summary>Large-file handling (SPEC 5.10).</summary>
+public sealed record LargeFileSettings
+{
+    public const long MinPreviewThresholdBytes = 64L * 1024;
+    public const long MaxPreviewThresholdBytes = 1L << 40;
+
+    /// <summary>
+    /// Files larger than this open without live preview and show a notice.
+    /// Default 5 MiB (5242880). Range 65536 to 2^40.
+    /// </summary>
+    public long PreviewThresholdBytes { get; init; } = 5L * 1024 * 1024;
+}
+
+/// <summary>
+/// File-association toggles (SPEC 5.9). Stored only: registration with Windows is M7 work.
+/// All default false so Folio never hijacks associations without a user action.
+/// </summary>
+public sealed record FileAssociationSettings
+{
+    public bool Markdown { get; init; }
+    public bool Html { get; init; }
+    public bool Latex { get; init; }
+}
+
+/// <summary>
+/// The complete, validated settings snapshot. Immutable: reads are plain property reads on a
+/// snapshot, so they are cheap and thread-safe. Every property has a documented default; a settings
+/// file only needs to contain the keys the user changed. To add a setting later: add a property
+/// with a default here and one line in <c>SettingsSchema</c>; no file migration is needed.
+/// </summary>
+public sealed record FolioSettings
+{
+    /// <summary>The schema version this build reads and writes (file key <c>schemaVersion</c>).</summary>
+    public const int CurrentSchemaVersion = 1;
+
+    /// <summary>All defaults.</summary>
+    public static FolioSettings Defaults { get; } = new();
+
+    /// <summary>Default <see cref="ThemeMode.System"/>.</summary>
+    public ThemeMode Theme { get; init; } = ThemeMode.System;
+
+    /// <summary>Default true (SPEC 5.4): reload automatically when a file changes on disk and has no unsaved edits.</summary>
+    public bool AutoReloadWhenClean { get; init; } = true;
+
+    /// <summary>Default true (SPEC 5.1): unsaved buffers survive quitting and are restored.</summary>
+    public bool HotExit { get; init; } = true;
+
+    public AutosaveSettings Autosave { get; init; } = new();
+    public MarkdownSettings Markdown { get; init; } = new();
+    public HtmlSettings Html { get; init; } = new();
+    public EditorSettings Editor { get; init; } = new();
+    public LargeFileSettings LargeFile { get; init; } = new();
+    public FileAssociationSettings FileAssociations { get; init; } = new();
+}

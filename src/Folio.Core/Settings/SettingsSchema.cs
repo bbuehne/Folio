@@ -1,0 +1,420 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Folio.Core.Settings;
+
+/// <summary>
+/// One step that upgrades a settings tree from <see cref="FromVersion"/> to <c>FromVersion + 1</c>.
+/// The step edits the JSON tree in place (rename, move or drop keys); the loader stamps the new version.
+/// </summary>
+public sealed record SettingsMigration(int FromVersion, Action<JsonObject> Apply);
+
+/// <summary>
+/// The schema: one descriptor per settings key (its JSON path, how to read, validate and write it),
+/// plus the migration chain. Adding a setting means one property on the record and one
+/// <c>Add</c> line here. This is the only place that knows the JSON key names.
+/// </summary>
+internal static class SettingsSchema
+{
+    public const string SchemaVersionKey = "schemaVersion";
+
+    /// <summary>
+    /// A file without <c>schemaVersion</c> is version 0 (hand-written or from before versioning).
+    /// Its key layout equals version 1, so the only step is stamping the version.
+    /// </summary>
+    public static IReadOnlyList<SettingsMigration> DefaultMigrations { get; } = [new SettingsMigration(0, _ => { })];
+
+    public static readonly JsonDocumentOptions ReadOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    public static IReadOnlyList<SettingDescriptor> All { get; } = BuildDescriptors();
+
+    private static List<SettingDescriptor> BuildDescriptors()
+    {
+        List<SettingDescriptor> list = [];
+
+        list.Add(new SettingDescriptor<ThemeMode>("theme", s => s.Theme, (s, v) => s with { Theme = v }, Parsers.Enum<ThemeMode>, Writers.Enum));
+        list.Add(new SettingDescriptor<bool>("autoReloadWhenClean", s => s.AutoReloadWhenClean, (s, v) => s with { AutoReloadWhenClean = v }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("hotExit", s => s.HotExit, (s, v) => s with { HotExit = v }, Parsers.Bool, Writers.Bool));
+
+        list.Add(new SettingDescriptor<bool>("autosave.enabled", s => s.Autosave.Enabled, (s, v) => s with { Autosave = s.Autosave with { Enabled = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<int>("autosave.delayMs", s => s.Autosave.DelayMs, (s, v) => s with { Autosave = s.Autosave with { DelayMs = v } }, Parsers.Int(AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs), Writers.Int));
+
+        list.Add(new SettingDescriptor<bool>("markdown.allowRemoteContent", s => s.Markdown.AllowRemoteContent, (s, v) => s with { Markdown = s.Markdown with { AllowRemoteContent = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("html.scriptsEnabledByDefault", s => s.Html.ScriptsEnabledByDefault, (s, v) => s with { Html = s.Html with { ScriptsEnabledByDefault = v } }, Parsers.Bool, Writers.Bool));
+
+        list.Add(new SettingDescriptor<bool>("editor.wordWrap", s => s.Editor.WordWrap, (s, v) => s with { Editor = s.Editor with { WordWrap = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("editor.minimap", s => s.Editor.Minimap, (s, v) => s with { Editor = s.Editor with { Minimap = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("editor.lineNumbers", s => s.Editor.LineNumbers, (s, v) => s with { Editor = s.Editor with { LineNumbers = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<int>("editor.fontSize", s => s.Editor.FontSize, (s, v) => s with { Editor = s.Editor with { FontSize = v } }, Parsers.Int(EditorSettings.MinFontSize, EditorSettings.MaxFontSize), Writers.Int));
+        list.Add(new SettingDescriptor<double>("editor.zoom", s => s.Editor.Zoom, (s, v) => s with { Editor = s.Editor with { Zoom = v } }, Parsers.Double(EditorSettings.MinZoom, EditorSettings.MaxZoom), Writers.Double));
+
+        list.Add(new SettingDescriptor<long>("largeFile.previewThresholdBytes", s => s.LargeFile.PreviewThresholdBytes, (s, v) => s with { LargeFile = s.LargeFile with { PreviewThresholdBytes = v } }, Parsers.Long(LargeFileSettings.MinPreviewThresholdBytes, LargeFileSettings.MaxPreviewThresholdBytes), Writers.Long));
+
+        list.Add(new SettingDescriptor<bool>("fileAssociations.markdown", s => s.FileAssociations.Markdown, (s, v) => s with { FileAssociations = s.FileAssociations with { Markdown = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("fileAssociations.html", s => s.FileAssociations.Html, (s, v) => s with { FileAssociations = s.FileAssociations with { Html = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("fileAssociations.latex", s => s.FileAssociations.Latex, (s, v) => s with { FileAssociations = s.FileAssociations with { Latex = v } }, Parsers.Bool, Writers.Bool));
+
+        return list;
+    }
+
+    /// <summary>Result of parsing and migrating a file into a JSON tree (no settings applied yet).</summary>
+    internal sealed record TreeResult(JsonObject? Root, SettingsDiagnostic? Fatal, List<SettingsDiagnostic> Notes);
+
+    /// <summary>Result of turning a file's bytes into settings. <see cref="Fatal"/> set means keep the last good settings.</summary>
+    internal sealed record ParseResult(FolioSettings? Settings, JsonObject? Root, SettingsDiagnostic? Fatal, IReadOnlyList<SettingsDiagnostic> Diagnostics);
+
+    /// <summary>Parses (tolerating comments and trailing commas), then migrates to the current schema version.</summary>
+    public static TreeResult LoadTree(ReadOnlySpan<byte> bytes, IReadOnlyList<SettingsMigration> migrations)
+    {
+        List<SettingsDiagnostic> notes = [];
+        ReadOnlySpan<byte> utf8Bom = [0xEF, 0xBB, 0xBF];
+        if (bytes.StartsWith(utf8Bom))
+        {
+            bytes = bytes[utf8Bom.Length..];
+        }
+
+        if (IsBlank(bytes))
+        {
+            return Fail(SettingsDiagnosticCode.InvalidJson, "The settings file is empty.", notes);
+        }
+
+        JsonNode? node;
+        try
+        {
+            node = JsonNode.Parse(bytes, null, ReadOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return Fail(SettingsDiagnosticCode.InvalidJson, $"The settings file is not valid JSON: {ex.Message}", notes);
+        }
+
+        if (node is not JsonObject root)
+        {
+            return Fail(SettingsDiagnosticCode.InvalidJson, "The settings file must contain a JSON object at the top level.", notes);
+        }
+
+        int version = FolioSettings.CurrentSchemaVersion;
+        JsonNode? versionNode = root[SchemaVersionKey];
+        if (versionNode is null)
+        {
+            version = 0;
+        }
+        else if (Parsers.Int(0, int.MaxValue)(NodeToElement(versionNode), out int parsed, out _))
+        {
+            version = parsed;
+        }
+        else
+        {
+            notes.Add(new SettingsDiagnostic(SettingsDiagnosticSeverity.Warning, SettingsDiagnosticCode.InvalidValue, SchemaVersionKey,
+                $"'{SchemaVersionKey}' must be a non-negative integer; assuming version {FolioSettings.CurrentSchemaVersion}."));
+        }
+
+        if (version > FolioSettings.CurrentSchemaVersion)
+        {
+            notes.Add(new SettingsDiagnostic(SettingsDiagnosticSeverity.Info, SettingsDiagnosticCode.NewerSchema, SchemaVersionKey,
+                $"The file uses schema version {version}, newer than this Folio ({FolioSettings.CurrentSchemaVersion}); unknown keys are kept and known keys are read as-is."));
+        }
+
+        while (version < FolioSettings.CurrentSchemaVersion)
+        {
+            SettingsMigration? step = migrations.FirstOrDefault(m => m.FromVersion == version);
+            if (step is null)
+            {
+                return Fail(SettingsDiagnosticCode.MigrationFailed, $"No migration exists from settings schema version {version}.", notes);
+            }
+
+            try
+            {
+                step.Apply(root);
+            }
+            catch (Exception ex)
+            {
+                return Fail(SettingsDiagnosticCode.MigrationFailed, $"Migrating settings from version {version} failed: {ex.Message}", notes);
+            }
+
+            version++;
+            root[SchemaVersionKey] = version;
+        }
+
+        return new TreeResult(root, null, notes);
+    }
+
+    /// <summary>Parses bytes (null means the file does not exist) into validated settings.</summary>
+    public static ParseResult Parse(ReadOnlySpan<byte> bytes, bool exists, IReadOnlyList<SettingsMigration> migrations)
+    {
+        if (!exists)
+        {
+            return new ParseResult(FolioSettings.Defaults, null, null, []);
+        }
+
+        TreeResult tree = LoadTree(bytes, migrations);
+        if (tree.Root is null)
+        {
+            return new ParseResult(null, null, tree.Fatal, tree.Fatal is null ? [] : [tree.Fatal]);
+        }
+
+        List<SettingsDiagnostic> diagnostics = [.. tree.Notes];
+        FolioSettings settings = FolioSettings.Defaults;
+        foreach (SettingDescriptor descriptor in All)
+        {
+            settings = descriptor.Read(settings, tree.Root, diagnostics);
+        }
+
+        return new ParseResult(settings, tree.Root, null, diagnostics);
+    }
+
+    /// <summary>Writes <paramref name="value"/> at the descriptor's path, replacing a non-object parent if the user left junk there.</summary>
+    public static void SetValue(JsonObject root, string[] segments, JsonNode value)
+    {
+        JsonObject current = root;
+        for (int i = 0; i < segments.Length - 1; i++)
+        {
+            if (current[segments[i]] is JsonObject child)
+            {
+                current = child;
+            }
+            else
+            {
+                child = [];
+                current[segments[i]] = child;
+                current = child;
+            }
+        }
+
+        current[segments[^1]] = value;
+    }
+
+    internal static JsonElement NodeToElement(JsonNode node) => JsonSerializer.SerializeToElement(node);
+
+    private static TreeResult Fail(SettingsDiagnosticCode code, string message, List<SettingsDiagnostic> notes) =>
+        new(null, new SettingsDiagnostic(SettingsDiagnosticSeverity.Error, code, null, message), notes);
+
+    private static bool IsBlank(ReadOnlySpan<byte> bytes)
+    {
+        foreach (byte b in bytes)
+        {
+            if (b is not (0x20 or 0x09 or 0x0A or 0x0D))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
+
+internal delegate bool TryParse<T>(JsonElement element, out T value, out string problem);
+
+internal abstract class SettingDescriptor(string path)
+{
+    public string Path { get; } = path;
+
+    public string[] Segments { get; } = path.Split('.');
+
+    /// <summary>Applies this key from <paramref name="root"/> onto <paramref name="settings"/>; a missing key leaves the value as-is, an invalid one adds a diagnostic.</summary>
+    public abstract FolioSettings Read(FolioSettings settings, JsonObject root, List<SettingsDiagnostic> diagnostics);
+
+    public abstract bool Differs(FolioSettings a, FolioSettings b);
+
+    public abstract JsonNode ToJson(FolioSettings settings);
+
+    /// <summary>Null when the value held by <paramref name="settings"/> would be accepted when read back; otherwise the problem.</summary>
+    public abstract string? Validate(FolioSettings settings);
+}
+
+internal sealed class SettingDescriptor<T>(
+    string path,
+    Func<FolioSettings, T> get,
+    Func<FolioSettings, T, FolioSettings> set,
+    TryParse<T> parse,
+    Func<T, JsonNode> write) : SettingDescriptor(path)
+{
+    public override FolioSettings Read(FolioSettings settings, JsonObject root, List<SettingsDiagnostic> diagnostics)
+    {
+        JsonObject current = root;
+        for (int i = 0; i < Segments.Length - 1; i++)
+        {
+            JsonNode? child = current[Segments[i]];
+            if (child is null)
+            {
+                return settings;
+            }
+
+            if (child is not JsonObject childObject)
+            {
+                string parentPath = string.Join('.', Segments.Take(i + 1));
+                if (!diagnostics.Any(d => d.Key == parentPath))
+                {
+                    diagnostics.Add(new SettingsDiagnostic(SettingsDiagnosticSeverity.Warning, SettingsDiagnosticCode.InvalidValue, parentPath,
+                        $"'{parentPath}' must be an object; its keys use their defaults."));
+                }
+
+                return settings;
+            }
+
+            current = childObject;
+        }
+
+        JsonNode? raw = current[Segments[^1]];
+        if (raw is null)
+        {
+            return settings;
+        }
+
+        if (!parse(SettingsSchema.NodeToElement(raw), out T value, out string problem))
+        {
+            diagnostics.Add(new SettingsDiagnostic(SettingsDiagnosticSeverity.Warning, SettingsDiagnosticCode.InvalidValue, Path,
+                $"'{Path}': {problem}; using the default."));
+            return settings;
+        }
+
+        return set(settings, value);
+    }
+
+    public override bool Differs(FolioSettings a, FolioSettings b) => !EqualityComparer<T>.Default.Equals(get(a), get(b));
+
+    public override JsonNode ToJson(FolioSettings settings) => write(get(settings));
+
+    public override string? Validate(FolioSettings settings)
+    {
+        try
+        {
+            return parse(SettingsSchema.NodeToElement(ToJson(settings)), out _, out string problem) ? null : $"'{Path}': {problem}";
+        }
+        catch (ArgumentException)
+        {
+            return $"'{Path}': the value cannot be represented in JSON";
+        }
+    }
+}
+
+internal static class Parsers
+{
+    private static string Kind(JsonElement e) => e.ValueKind switch
+    {
+        JsonValueKind.True or JsonValueKind.False => "a boolean",
+        JsonValueKind.Number => "a number",
+        JsonValueKind.String => "a string",
+        JsonValueKind.Object => "an object",
+        JsonValueKind.Array => "an array",
+        _ => "a null",
+    };
+
+    public static bool Bool(JsonElement element, out bool value, out string problem)
+    {
+        value = false;
+        problem = "";
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.True:
+                value = true;
+                return true;
+            case JsonValueKind.False:
+                return true;
+            default:
+                problem = $"expected true or false, found {Kind(element)}";
+                return false;
+        }
+    }
+
+    public static TryParse<int> Int(int min, int max) => (JsonElement e, out int value, out string problem) =>
+    {
+        value = 0;
+        problem = $"expected a whole number from {min} to {max}";
+        if (e.ValueKind != JsonValueKind.Number || !e.TryGetDouble(out double d) || d != Math.Floor(d) || d < min || d > max)
+        {
+            return false;
+        }
+
+        value = (int)d;
+        problem = "";
+        return true;
+    };
+
+    public static TryParse<long> Long(long min, long max) => (JsonElement e, out long value, out string problem) =>
+    {
+        value = 0;
+        problem = $"expected a whole number from {min} to {max}";
+        if (e.ValueKind != JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        if (!e.TryGetInt64(out long l))
+        {
+            if (!e.TryGetDouble(out double d) || d != Math.Floor(d) || Math.Abs(d) > long.MaxValue / 2.0)
+            {
+                return false;
+            }
+
+            l = (long)d;
+        }
+
+        if (l < min || l > max)
+        {
+            return false;
+        }
+
+        value = l;
+        problem = "";
+        return true;
+    };
+
+    public static TryParse<double> Double(double min, double max) => (JsonElement e, out double value, out string problem) =>
+    {
+        value = 0;
+        problem = $"expected a number from {min} to {max}";
+        if (e.ValueKind != JsonValueKind.Number || !e.TryGetDouble(out double d) || double.IsNaN(d) || d < min || d > max)
+        {
+            return false;
+        }
+
+        value = d;
+        problem = "";
+        return true;
+    };
+
+    /// <summary>Matches enum names case-insensitively; numeric strings are not accepted.</summary>
+    public static bool Enum<TEnum>(JsonElement element, out TEnum value, out string problem)
+        where TEnum : struct, Enum
+    {
+        value = default;
+        string[] names = System.Enum.GetNames<TEnum>();
+        problem = $"expected one of {string.Join(", ", names.Select(n => $"\"{n.ToLowerInvariant()}\""))}";
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            return false;
+        }
+
+        string? text = element.GetString();
+        foreach (string name in names)
+        {
+            if (string.Equals(name, text, StringComparison.OrdinalIgnoreCase))
+            {
+                value = System.Enum.Parse<TEnum>(name);
+                problem = "";
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+internal static class Writers
+{
+    public static JsonNode Bool(bool value) => JsonValue.Create(value);
+
+    public static JsonNode Int(int value) => JsonValue.Create(value);
+
+    public static JsonNode Long(long value) => JsonValue.Create(value);
+
+    public static JsonNode Double(double value) => JsonValue.Create(value);
+
+    public static JsonNode Enum<TEnum>(TEnum value)
+        where TEnum : struct, Enum => JsonValue.Create(value.ToString().ToLowerInvariant());
+}

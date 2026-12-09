@@ -51,6 +51,7 @@ Status meanings:
 | [0050](0050-settings-schema-and-defaults.md) | Settings schema: sections, defaults, versioning, additive growth | Accepted (revisit) | 2026-12-09 |
 | [0051](0051-settings-file-read-write-contract.md) | Settings file: tolerant read, key-level atomic write, never overwrite a broken file | Accepted (revisit) | 2026-12-09 |
 | [0052](0052-settings-live-reload-watcher.md) | Settings live reload: directory watcher, debounce, hash guard | Accepted (revisit) | 2026-12-09 |
+| [0055](0055-logging-mel-with-in-house-rolling-file-sink.md) | Logging: Microsoft.Extensions.Logging API with an in-house rolling file sink | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

@@ -12,6 +12,8 @@
     <!-- Logging: ILogger API + LoggerFactory (MIT). ADR 0055. -->
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.14" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
+    <!-- MVVM base types and source generators, UI-framework agnostic (MIT). ADR 0062. -->
+    <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- UI automation (MIT) -->
     <PackageVersion Include="FlaUI.Core" Version="5.0.0" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />

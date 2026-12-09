@@ -1,0 +1,404 @@
+using System.ComponentModel;
+using Folio.Core.Documents;
+using Folio.Core.Recent;
+using Folio.ViewModels.Shell;
+using Xunit;
+using static Folio.ViewModels.Tests.TestToken;
+
+namespace Folio.ViewModels.Tests;
+
+public sealed class WindowViewModelTests
+{
+    internal static async Task<DocumentTabViewModel> OpenAsync(WindowViewModel window, string path)
+    {
+        OpenDocumentResult result = await window.OpenDocumentAsync(path, Ct);
+        return result.Tab ?? throw new InvalidOperationException($"Open failed: {result.Status}");
+    }
+
+    internal static async Task<DocumentTabViewModel> OpenDirtyAsync(WindowViewModel window, string path)
+    {
+        DocumentTabViewModel tab = await OpenAsync(window, path);
+        tab.ApplyEdits([TextEdit.Insert(1, 1, "edit ")]);
+        return tab;
+    }
+
+    // ---- new / open ----
+
+    [Fact]
+    public void New_documents_are_numbered_across_windows_and_become_active()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+
+        DocumentTabViewModel a = w1.NewDocument();
+        DocumentTabViewModel b = w1.NewDocument();
+        DocumentTabViewModel c = w2.NewDocument();
+
+        Assert.Equal(["Untitled-1", "Untitled-2"], w1.Tabs.Select(x => x.Title));
+        Assert.Equal("Untitled-3", c.Title);
+        Assert.Same(b, w1.ActiveTab);
+        Assert.Same(a, w1.Tabs[0]);
+        Assert.Same(c, w2.ActiveTab);
+    }
+
+    [Fact]
+    public async Task Open_adds_a_tab_activates_it_and_records_a_recent_file()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.CopyFixture("encoding", "utf8-nobom-lf.md");
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult result = await window.OpenDocumentAsync(path, Ct);
+
+        Assert.Equal(OpenStatus.Opened, result.Status);
+        Assert.Same(result.Tab, window.ActiveTab);
+        Assert.Equal(path, result.Tab!.FilePath);
+        Assert.Equal([path], t.Recent.Files.Select(e => e.Path));
+        Assert.Equal([path], t.App.RecentFiles.Select(e => e.Path));
+    }
+
+    [Fact]
+    public async Task Opening_an_already_open_path_activates_its_tab_instead_of_opening_it_twice()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.CopyFixture("encoding", "utf8-nobom-lf.md");
+        string other = t.Temp.Write("other.md", "other\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel first = await OpenAsync(window, path);
+        await OpenAsync(window, other);
+        Assert.NotSame(first, window.ActiveTab);
+
+        // Same file spelled differently: case and forward slashes.
+        string respelled = path.ToUpperInvariant().Replace('\\', '/');
+        OpenDocumentResult again = await window.OpenDocumentAsync(respelled, Ct);
+
+        Assert.Equal(OpenStatus.Activated, again.Status);
+        Assert.Same(first, again.Tab);
+        Assert.Same(first, window.ActiveTab);
+        Assert.Equal(2, window.Tabs.Count);
+    }
+
+    [Fact]
+    public async Task Two_overlapping_opens_of_the_same_file_produce_one_tab()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult[] results = await Task.WhenAll(
+            window.OpenDocumentAsync(path, Ct),
+            window.OpenDocumentAsync(path, Ct));
+
+        Assert.Single(window.Tabs);
+        Assert.Equal([OpenStatus.Opened, OpenStatus.Activated], results.Select(r => r.Status).Order());
+        Assert.All(results, r => Assert.Same(window.Tabs[0], r.Tab));
+    }
+
+    [Fact]
+    public async Task Opening_a_path_open_in_another_window_activates_that_window()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenAsync(w1, path);
+        t.WindowManager.Activated.Clear();
+
+        OpenDocumentResult result = await w2.OpenDocumentAsync(path, Ct);
+
+        Assert.Equal(OpenStatus.Activated, result.Status);
+        Assert.Same(tab, result.Tab);
+        Assert.Empty(w2.Tabs);
+        Assert.Equal([w1], t.WindowManager.Activated);
+        Assert.Same(w1, t.App.MostRecentWindow);
+    }
+
+    [Fact]
+    public async Task Open_of_a_missing_file_shows_an_error_and_adds_nothing()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult result = await window.OpenDocumentAsync(t.Temp.File("nope.md"), Ct);
+
+        Assert.Equal(OpenStatus.Failed, result.Status);
+        Assert.Null(result.Tab);
+        Assert.Empty(window.Tabs);
+        Assert.Contains("nope.md", Assert.Single(t.Dialogs.Errors).Title);
+        Assert.Empty(t.Recent.Files);
+    }
+
+    [Fact]
+    public async Task Open_of_a_binary_file_is_refused_politely()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.CopyFixture("binary", "sample.bin");
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult result = await window.OpenDocumentAsync(path, Ct);
+
+        Assert.Equal(OpenStatus.Binary, result.Status);
+        Assert.Empty(window.Tabs);
+        Assert.Single(t.Dialogs.Errors);
+    }
+
+    // ---- close tab ----
+
+    [Fact]
+    public async Task Closing_the_active_tab_activates_the_right_neighbour_else_the_left()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel a = window.NewDocument();
+        DocumentTabViewModel b = window.NewDocument();
+        DocumentTabViewModel c = window.NewDocument();
+        window.ActiveTab = b;
+
+        Assert.True(await window.CloseTabAsync(b, Ct));
+        Assert.Same(c, window.ActiveTab);
+
+        Assert.True(await window.CloseTabAsync(c, Ct));
+        Assert.Same(a, window.ActiveTab);
+
+        Assert.True(await window.CloseTabAsync(a, Ct));
+        Assert.Null(window.ActiveTab);
+        Assert.Empty(window.Tabs);
+        Assert.False(window.IsClosed); // An empty window stays open.
+        Assert.Empty(t.Dialogs.UnsavedPrompts);
+    }
+
+    [Fact]
+    public async Task Closing_a_dirty_tab_and_cancelling_keeps_it_open()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenDirtyAsync(window, t.Temp.Write("a.md", "a\n"));
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Cancel);
+
+        Assert.False(await window.CloseTabAsync(tab, Ct));
+
+        Assert.Contains(tab, window.Tabs);
+        Assert.True(tab.IsDirty);
+    }
+
+    // ---- close window (batched prompt) ----
+
+    [Fact]
+    public async Task Closing_a_window_with_clean_tabs_closes_without_a_prompt()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        window.NewDocument();
+        await OpenAsync(window, t.Temp.Write("a.md", "a\n"));
+
+        Assert.True(await window.CloseAsync(Ct));
+
+        Assert.True(window.IsClosed);
+        Assert.Equal([window], t.WindowManager.Closed);
+        Assert.Empty(t.App.Windows);
+        Assert.Empty(t.Dialogs.UnsavedPrompts);
+    }
+
+    [Fact]
+    public async Task Closing_a_window_asks_once_for_all_dirty_tabs_and_save_saves_them_all()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "b\n");
+        string c = t.Temp.Write("c.md", "c\n");
+        WindowViewModel window = t.App.NewWindow();
+        await OpenDirtyAsync(window, a);
+        await OpenAsync(window, c); // clean: must not be listed
+        await OpenDirtyAsync(window, b);
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
+
+        Assert.True(await window.CloseAsync(Ct));
+
+        IReadOnlyList<UnsavedDocument> prompt = Assert.Single(t.Dialogs.UnsavedPrompts);
+        Assert.Equal(["a.md", "b.md"], prompt.Select(d => d.Title));
+        Assert.Equal("edit a\n", await File.ReadAllTextAsync(a, Ct));
+        Assert.Equal("edit b\n", await File.ReadAllTextAsync(b, Ct));
+        Assert.Equal("c\n", await File.ReadAllTextAsync(c, Ct));
+        Assert.True(window.IsClosed);
+    }
+
+    [Fact]
+    public async Task Closing_a_window_with_dont_save_discards_and_cancel_keeps_everything()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenDirtyAsync(window, a);
+
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Cancel);
+        Assert.False(await window.CloseAsync(Ct));
+        Assert.False(window.IsClosed);
+        Assert.Contains(tab, window.Tabs);
+        Assert.Empty(t.WindowManager.Closed);
+
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.DontSave);
+        Assert.True(await window.CloseAsync(Ct));
+        Assert.True(window.IsClosed);
+        Assert.Equal("a\n", await File.ReadAllTextAsync(a, Ct));
+    }
+
+    [Fact]
+    public async Task Partial_save_failure_aborts_the_close_and_leaves_remaining_tabs_dirty()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "b\n");
+        string c = t.Temp.Write("c.md", "c\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel ta = await OpenDirtyAsync(window, a);
+        DocumentTabViewModel tb = await OpenDirtyAsync(window, b);
+        DocumentTabViewModel tc = await OpenDirtyAsync(window, c);
+        File.SetAttributes(b, FileAttributes.ReadOnly);
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
+
+        Assert.False(await window.CloseAsync(Ct));
+
+        Assert.False(window.IsClosed);
+        Assert.Empty(t.WindowManager.Closed);
+        Assert.Equal(3, window.Tabs.Count);
+        Assert.False(ta.IsDirty); // saved before the failure
+        Assert.Equal("edit a\n", await File.ReadAllTextAsync(a, Ct));
+        Assert.True(tb.IsDirty); // failed, buffer kept
+        Assert.Equal("edit b\n", tb.Document.Text);
+        Assert.True(tc.IsDirty); // never attempted
+        Assert.Equal("c\n", await File.ReadAllTextAsync(c, Ct));
+        Assert.Single(t.Dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_save_as_dialog_of_an_untitled_tab_aborts_the_close()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = window.NewDocument();
+        tab.ApplyEdits([TextEdit.Insert(1, 1, "draft")]);
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
+        t.Dialogs.SaveAsAnswers.Enqueue(null);
+
+        Assert.False(await window.CloseAsync(Ct));
+
+        Assert.False(window.IsClosed);
+        Assert.Equal("draft", tab.Document.Text);
+    }
+
+    // ---- save all ----
+
+    [Fact]
+    public async Task Save_all_saves_dirty_tabs_only_and_stops_at_the_first_failure()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "b\n");
+        string c = t.Temp.Write("c.md", "c\n");
+        string d = t.Temp.Write("d.md", "d\n");
+        WindowViewModel window = t.App.NewWindow();
+        await OpenDirtyAsync(window, a);
+        await OpenAsync(window, d);
+        await OpenDirtyAsync(window, b);
+        DocumentTabViewModel tc = await OpenDirtyAsync(window, c);
+        File.SetAttributes(b, FileAttributes.ReadOnly);
+        DateTime dBefore = File.GetLastWriteTimeUtc(d);
+
+        Assert.False(await window.SaveAllAsync(Ct));
+
+        Assert.Equal("edit a\n", await File.ReadAllTextAsync(a, Ct));
+        Assert.Equal("b\n", await File.ReadAllTextAsync(b, Ct));
+        Assert.Equal("c\n", await File.ReadAllTextAsync(c, Ct));
+        Assert.Equal(dBefore, File.GetLastWriteTimeUtc(d));
+        Assert.True(tc.IsDirty);
+
+        File.SetAttributes(b, FileAttributes.Normal);
+        Assert.True(await window.SaveAllAsync(Ct));
+        Assert.False(window.HasDirtyTabs);
+        Assert.Equal("edit c\n", await File.ReadAllTextAsync(c, Ct));
+    }
+
+    // ---- reorder, active, title, notifications ----
+
+    [Fact]
+    public void Move_tab_reorders_and_validates_the_index()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel a = window.NewDocument();
+        DocumentTabViewModel b = window.NewDocument();
+        DocumentTabViewModel c = window.NewDocument();
+
+        window.MoveTab(c, 0);
+        Assert.Equal([c, a, b], window.Tabs);
+        window.MoveTab(c, 2);
+        Assert.Equal([a, b, c], window.Tabs);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => window.MoveTab(a, 3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => window.MoveTab(a, -1));
+        Assert.Throws<ArgumentException>(() => window.MoveTab(DocumentTabViewModel.CreateUntitled(99, t.Dialogs), 0));
+    }
+
+    [Fact]
+    public void Active_tab_must_belong_to_the_window_and_next_previous_wrap_around()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel a = window.NewDocument();
+        DocumentTabViewModel b = window.NewDocument();
+
+        Assert.Throws<ArgumentException>(() => window.ActiveTab = DocumentTabViewModel.CreateUntitled(9, t.Dialogs));
+
+        window.ActivateNextTab();
+        Assert.Same(a, window.ActiveTab);
+        window.ActivatePreviousTab();
+        Assert.Same(b, window.ActiveTab);
+    }
+
+    [Fact]
+    public void Window_notifies_for_active_tab_title_and_dirty_changes()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        var changed = new List<string?>();
+        ((INotifyPropertyChanged)window).PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        DocumentTabViewModel tab = window.NewDocument();
+        Assert.Contains(nameof(WindowViewModel.ActiveTab), changed);
+        Assert.Equal("Untitled-1 - Folio", window.Title);
+
+        changed.Clear();
+        tab.ApplyEdits([TextEdit.Insert(1, 1, "x")]);
+        Assert.Contains(nameof(WindowViewModel.HasDirtyTabs), changed);
+        Assert.Contains(nameof(WindowViewModel.Title), changed);
+        Assert.Equal("Untitled-1* - Folio", window.Title);
+        Assert.True(window.HasDirtyTabs);
+    }
+
+    [Fact]
+    public async Task A_closed_window_rejects_new_tabs()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        Assert.True(await window.CloseAsync(Ct));
+        Assert.Throws<ObjectDisposedException>(() => window.NewDocument());
+    }
+
+    // ---- save as raises recent ----
+
+    [Fact]
+    public async Task Save_as_adds_the_new_path_to_recent_files()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = window.NewDocument();
+        tab.ApplyEdits([TextEdit.Insert(1, 1, "hi")]);
+        string target = t.Temp.File("new.md");
+        t.Dialogs.SaveAsAnswers.Enqueue(target);
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        Assert.True(t.Recent.Contains(RecentKind.File, target));
+    }
+}

@@ -1,0 +1,541 @@
+using Folio.Core.Documents;
+using Folio.ViewModels.Documents;
+using Folio.ViewModels.Shell;
+using Xunit;
+
+namespace Folio.ViewModels.Tests;
+
+public sealed class DocumentTabViewModelTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly byte[] Bom = [0xEF, 0xBB, 0xBF];
+
+    private static async Task<DocumentTabViewModel> OpenTabAsync(string path, FakeDialogs dialogs)
+    {
+        DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: Ct);
+        return new DocumentTabViewModel(load.Document!, dialogs);
+    }
+
+    private static TextEdit Insert(string text) => TextEdit.Insert(1, 1, text);
+
+    // ---- identity, derived display properties ----
+
+    [Fact]
+    public void Untitled_tab_has_numbered_title_and_is_clean_markdown()
+    {
+        var tab = DocumentTabViewModel.CreateUntitled(3, new FakeDialogs());
+
+        Assert.Equal("Untitled-3", tab.Title);
+        Assert.Null(tab.FilePath);
+        Assert.True(tab.IsUntitled);
+        Assert.False(tab.IsDirty);
+        Assert.Equal(FormatKind.Markdown, tab.Format.Kind);
+        Assert.Equal("UTF-8", tab.EncodingDisplay);
+        Assert.Equal("LF", tab.LineEndingDisplay);
+    }
+
+    [Fact]
+    public async Task File_tab_shows_encoding_and_line_ending_of_the_file()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+
+        DocumentTabViewModel bomCrlf = await OpenTabAsync(dir.CopyFixture("encoding", "utf8-bom-crlf.md"), dialogs);
+        Assert.Equal("UTF-8 with BOM", bomCrlf.EncodingDisplay);
+        Assert.Equal("CRLF", bomCrlf.LineEndingDisplay);
+        Assert.Equal("utf8-bom-crlf.md", bomCrlf.Title);
+        Assert.False(bomCrlf.IsDirty);
+
+        DocumentTabViewModel mixed = await OpenTabAsync(dir.CopyFixture("encoding", "mixed-line-endings.md"), dialogs);
+        Assert.Equal("Mixed", mixed.LineEndingDisplay);
+
+        DocumentTabViewModel utf16 = await OpenTabAsync(dir.CopyFixture("encoding", "utf16le-bom-lf.md"), dialogs);
+        Assert.Equal("UTF-16 LE", utf16.EncodingDisplay);
+        Assert.Equal("LF", utf16.LineEndingDisplay);
+    }
+
+    [Fact]
+    public void Constructor_rejects_untitled_document_without_number_and_unavailable_view_mode()
+    {
+        TextDocument empty = TextDocument.Create(string.Empty, DocumentEncoding.Utf8, LineEnding.Lf);
+        Assert.Throws<ArgumentException>(() => new DocumentTabViewModel(empty, new FakeDialogs()));
+
+        var disk = new DiskState(@"C:\x\a.txt", "00", 0, DateTime.UtcNow);
+        TextDocument txt = TextDocument.Create(string.Empty, DocumentEncoding.Utf8, LineEnding.Lf, disk);
+        Assert.Throws<ArgumentException>(() => new DocumentTabViewModel(txt, new FakeDialogs(), viewMode: ViewMode.Rendered));
+    }
+
+    // ---- dirty tracking ----
+
+    [Fact]
+    public void Edit_makes_the_tab_dirty_and_editing_back_to_the_original_makes_it_clean()
+    {
+        var tab = DocumentTabViewModel.CreateUntitled(1, new FakeDialogs());
+
+        tab.ApplyEdits([Insert("hello")]);
+        Assert.True(tab.IsDirty);
+        Assert.Equal("hello", tab.Document.Text);
+
+        // Undo: delete what was typed.
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 6, string.Empty)]);
+        Assert.False(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task File_tab_dirty_is_relative_to_the_loaded_text_not_to_edit_count()
+    {
+        using var dir = new TempDir();
+        DocumentTabViewModel tab = await OpenTabAsync(dir.CopyFixture("encoding", "utf8-nobom-lf.md"), new FakeDialogs());
+        string original = tab.Document.Text;
+
+        tab.ApplyEdits([Insert("A")]);
+        tab.ApplyEdits([Insert("B")]);
+        Assert.True(tab.IsDirty);
+
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 3, string.Empty)]);
+        Assert.False(tab.IsDirty);
+        Assert.Equal(original, tab.Document.Text);
+    }
+
+    [Fact]
+    public void ApplyEdits_raises_property_changes_only_for_what_changed_and_the_document_event()
+    {
+        var tab = DocumentTabViewModel.CreateUntitled(1, new FakeDialogs());
+        var changed = new List<string?>();
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var causes = new List<DocumentChangeCause>();
+        tab.DocumentChanged += (_, e) => causes.Add(e.Cause);
+
+        tab.ApplyEdits([Insert("a")]);
+        Assert.Contains(nameof(DocumentTabViewModel.IsDirty), changed);
+        Assert.Contains(nameof(DocumentTabViewModel.Document), changed);
+
+        changed.Clear();
+        tab.ApplyEdits([Insert("b")]);
+        Assert.DoesNotContain(nameof(DocumentTabViewModel.IsDirty), changed);
+        Assert.Contains(nameof(DocumentTabViewModel.Document), changed);
+        Assert.Equal([DocumentChangeCause.Edited, DocumentChangeCause.Edited], causes);
+
+        // An empty batch is not a change.
+        changed.Clear();
+        tab.ApplyEdits([]);
+        Assert.Empty(changed);
+    }
+
+    [Fact]
+    public void Line_ending_display_with_no_line_break_shows_the_ending_inserted_breaks_will_use()
+    {
+        var disk = new DiskState(@"C:\x\a.md", "00", 4, DateTime.UtcNow);
+        var tab = new DocumentTabViewModel(TextDocument.Create("a\r\nb", DocumentEncoding.Utf8, LineEnding.CrLf, disk), new FakeDialogs());
+        Assert.Equal("CRLF", tab.LineEndingDisplay);
+
+        tab.ApplyEdits([new TextEdit(1, 2, 2, 1, string.Empty)]); // join the two lines
+        Assert.Equal("ab", tab.Document.Text);
+        Assert.Equal("CRLF", tab.LineEndingDisplay);
+        Assert.True(tab.IsDirty);
+    }
+
+    // ---- read-only (ADR 0016) ----
+
+    [Fact]
+    public async Task Read_only_document_rejects_edits_and_cannot_be_saved()
+    {
+        using var dir = new TempDir();
+        // Valid UTF-8 multi-byte sequence plus a stray 0xFF: opens read-only (ADR 0034).
+        string path = dir.Write("bad.txt", [.. "caf"u8, 0xC3, 0xA9, 0x20, 0xFF, 0x20, .. "ok"u8]);
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+
+        Assert.True(tab.IsReadOnly);
+        Assert.Equal(ReadOnlyReason.InvalidEncodedData, tab.ReadOnlyReason);
+        Assert.False(string.IsNullOrEmpty(tab.ReadOnlyMessage));
+        Assert.False(tab.CanSave);
+        Assert.False(tab.CanSaveAs);
+        Assert.Throws<InvalidOperationException>(() => tab.ApplyEdits([Insert("x")]));
+        Assert.False(await tab.SaveAsync(Ct));
+        Assert.False(await tab.SaveAsAsync(Ct));
+        Assert.Empty(dialogs.SaveRequests);
+    }
+
+    // ---- view modes (SPEC 4, 5.2) ----
+
+    [Theory]
+    [InlineData("a.md", true)]
+    [InlineData("a.markdown", true)]
+    [InlineData("a.HTML", true)]
+    [InlineData("a.tex", true)]
+    [InlineData("a.csv", true)]
+    [InlineData("a.txt", false)]
+    [InlineData("a.json", false)]
+    [InlineData("a.unknownext", false)]
+    [InlineData("noext", false)]
+    public void Format_offers_rendered_views_only_for_formats_that_have_one(string name, bool rendered)
+    {
+        FormatInfo info = FormatInfo.FromPath(name);
+        Assert.Equal(rendered, info.HasRenderedView);
+        Assert.Equal(rendered ? [ViewMode.Raw, ViewMode.Rendered, ViewMode.Split] : [ViewMode.Raw], info.AvailableViewModes);
+    }
+
+    [Fact]
+    public async Task Setting_a_view_mode_the_format_does_not_offer_throws_and_valid_modes_notify()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel txt = await OpenTabAsync(dir.Write("a.txt", "hi\n"), dialogs);
+        Assert.Throws<InvalidOperationException>(() => txt.ViewMode = ViewMode.Rendered);
+        Assert.Equal(ViewMode.Raw, txt.ViewMode);
+
+        DocumentTabViewModel md = await OpenTabAsync(dir.Write("a.md", "# hi\n"), dialogs);
+        var changed = new List<string?>();
+        md.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        md.ViewMode = ViewMode.Split;
+        Assert.Equal(ViewMode.Split, md.ViewMode);
+        Assert.Equal([nameof(DocumentTabViewModel.ViewMode)], changed);
+    }
+
+    [Fact]
+    public async Task Save_as_to_a_format_without_rendered_view_falls_back_to_raw()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(dir.Write("a.md", "# hi\n"), dialogs);
+        tab.ViewMode = ViewMode.Split;
+        dialogs.SaveAsAnswers.Enqueue(dir.File("a.txt"));
+
+        Assert.True(await tab.SaveAsAsync(Ct));
+
+        Assert.Equal("a.txt", tab.Title);
+        Assert.Equal(ViewMode.Raw, tab.ViewMode);
+        Assert.Equal([ViewMode.Raw], tab.AvailableViewModes);
+        Assert.Equal(FormatKind.Text, tab.Format.Kind);
+    }
+
+    // ---- save ----
+
+    [Fact]
+    public async Task Save_writes_the_edit_and_preserves_bom_and_line_endings()
+    {
+        using var dir = new TempDir();
+        string path = dir.CopyFixture("encoding", "utf8-bom-crlf.md");
+        byte[] before = await File.ReadAllBytesAsync(path, Ct);
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        var causes = new List<DocumentChangeCause>();
+        tab.DocumentChanged += (_, e) => causes.Add(e.Cause);
+
+        tab.ApplyEdits([Insert("X")]);
+        Assert.True(tab.IsDirty);
+        Assert.True(await tab.SaveAsync(Ct));
+
+        byte[] expected = [.. Bom, (byte)'X', .. before.AsSpan(3)];
+        Assert.Equal(expected, await File.ReadAllBytesAsync(path, Ct));
+        Assert.False(tab.IsDirty);
+        Assert.Contains(DocumentChangeCause.Saved, causes);
+        Assert.Empty(dialogs.Errors);
+        Assert.Equal(path, tab.Document.Disk!.Path);
+    }
+
+    [Fact]
+    public async Task Save_of_a_clean_tab_does_not_rewrite_the_file()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("clean.md", "text\n");
+        DateTime old = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(path, old);
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        Assert.Equal(old, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
+    public async Task Save_on_an_untitled_tab_runs_save_as_and_binds_the_tab_to_the_file()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        var tab = DocumentTabViewModel.CreateUntitled(1, dialogs);
+        tab.ApplyEdits([Insert("# new\n")]);
+        string target = dir.File("saved.md");
+        dialogs.SaveAsAnswers.Enqueue(target);
+        var changed = new List<string?>();
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        Assert.Equal("Untitled-1.md", dialogs.SaveRequests.Single().SuggestedFileName);
+        Assert.Equal("# new\n", await File.ReadAllTextAsync(target, Ct));
+        Assert.Equal(target, tab.FilePath);
+        Assert.Equal("saved.md", tab.Title);
+        Assert.False(tab.IsUntitled);
+        Assert.False(tab.IsDirty);
+        Assert.True(tab.CanRevert);
+        Assert.Contains(nameof(DocumentTabViewModel.Title), changed);
+        Assert.Contains(nameof(DocumentTabViewModel.FilePath), changed);
+    }
+
+    [Fact]
+    public async Task Cancelled_save_as_keeps_the_untitled_buffer()
+    {
+        var dialogs = new FakeDialogs();
+        var tab = DocumentTabViewModel.CreateUntitled(1, dialogs);
+        tab.ApplyEdits([Insert("keep me")]);
+        dialogs.SaveAsAnswers.Enqueue(null);
+
+        Assert.False(await tab.SaveAsync(Ct));
+
+        Assert.True(tab.IsUntitled);
+        Assert.True(tab.IsDirty);
+        Assert.Equal("keep me", tab.Document.Text);
+        Assert.Empty(dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Save_failure_keeps_buffer_dirty_state_and_disk_content()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("ro.md", "original\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("edited ")]);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+
+        bool saved = await tab.SaveAsync(Ct);
+
+        Assert.False(saved);
+        Assert.True(tab.IsDirty);
+        Assert.Equal("edited original\n", tab.Document.Text);
+        Assert.Equal("original\n", await File.ReadAllTextAsync(path, Ct));
+        (string title, string message) = Assert.Single(dialogs.Errors);
+        Assert.Contains("ro.md", title);
+        Assert.Contains("still in Folio", message);
+        Assert.False(tab.IsBusy);
+    }
+
+    [Fact]
+    public async Task Save_that_cannot_encode_the_text_writes_nothing_and_reports_the_position()
+    {
+        using var dir = new TempDir();
+        // 0xE9 alone is invalid UTF-8 with no valid multi-byte sequence: opens as editable Windows-1252.
+        string path = dir.Write("latin.txt", [(byte)'a', 0xE9, (byte)'\n']);
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        Assert.Equal("Windows-1252", tab.EncodingDisplay);
+        Assert.False(tab.IsReadOnly);
+
+        tab.ApplyEdits([Insert("中")]);
+        Assert.False(await tab.SaveAsync(Ct));
+
+        Assert.Equal<byte[]>([(byte)'a', 0xE9, (byte)'\n'], await File.ReadAllBytesAsync(path, Ct));
+        Assert.True(tab.IsDirty);
+        (_, string message) = Assert.Single(dialogs.Errors);
+        Assert.Contains("line 1, column 1", message);
+    }
+
+    [Fact]
+    public async Task Failed_save_as_keeps_the_old_identity()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "one\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("x")]);
+        string folder = dir.File("folder");
+        Directory.CreateDirectory(folder);
+        dialogs.SaveAsAnswers.Enqueue(folder); // Saving onto a directory fails.
+
+        Assert.False(await tab.SaveAsAsync(Ct));
+
+        Assert.Equal(path, tab.FilePath);
+        Assert.Equal("a.md", tab.Title);
+        Assert.True(tab.IsDirty);
+        Assert.Single(dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Save_as_suggests_the_current_name_and_folder()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "one\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        dialogs.SaveAsAnswers.Enqueue(null);
+
+        await tab.SaveAsAsync(Ct);
+
+        SaveFileRequest request = dialogs.SaveRequests.Single();
+        Assert.Equal("a.md", request.SuggestedFileName);
+        Assert.Equal(dir.Path, request.InitialDirectory);
+        Assert.Equal("Markdown", request.Filters[0].Name);
+    }
+
+    // ---- externally changed marker ----
+
+    [Fact]
+    public void Externally_changed_marker_notifies_and_is_plain_state()
+    {
+        var tab = DocumentTabViewModel.CreateUntitled(1, new FakeDialogs());
+        var changed = new List<string?>();
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        tab.IsExternallyChanged = true;
+        tab.IsExternallyChanged = true;
+
+        Assert.True(tab.IsExternallyChanged);
+        Assert.Equal([nameof(DocumentTabViewModel.IsExternallyChanged)], changed);
+    }
+
+    [Fact]
+    public async Task Saving_an_externally_changed_tab_asks_before_overwriting()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "one\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("mine ")]);
+        tab.IsExternallyChanged = true;
+
+        dialogs.ConfirmAnswers.Enqueue(false);
+        Assert.False(await tab.SaveAsync(Ct));
+        Assert.Equal("one\n", await File.ReadAllTextAsync(path, Ct));
+        Assert.True(tab.IsDirty);
+        Assert.True(tab.IsExternallyChanged);
+
+        dialogs.ConfirmAnswers.Enqueue(true);
+        Assert.True(await tab.SaveAsync(Ct));
+        Assert.Equal("mine one\n", await File.ReadAllTextAsync(path, Ct));
+        Assert.False(tab.IsDirty);
+        Assert.False(tab.IsExternallyChanged);
+    }
+
+    // ---- revert ----
+
+    [Fact]
+    public async Task Revert_discards_edits_after_confirmation_and_reloads_from_disk()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "disk\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("edit ")]);
+        tab.IsExternallyChanged = true;
+        var causes = new List<DocumentChangeCause>();
+        tab.DocumentChanged += (_, e) => causes.Add(e.Cause);
+
+        dialogs.ConfirmAnswers.Enqueue(true);
+        Assert.True(await tab.RevertAsync(Ct));
+
+        Assert.Equal("disk\n", tab.Document.Text);
+        Assert.False(tab.IsDirty);
+        Assert.False(tab.IsExternallyChanged);
+        Assert.Equal([DocumentChangeCause.Reverted], causes);
+    }
+
+    [Fact]
+    public async Task Revert_declined_keeps_the_edits()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(dir.Write("a.md", "disk\n"), dialogs);
+        tab.ApplyEdits([Insert("edit ")]);
+        dialogs.ConfirmAnswers.Enqueue(false);
+
+        Assert.False(await tab.RevertAsync(Ct));
+
+        Assert.Equal("edit disk\n", tab.Document.Text);
+        Assert.True(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task Revert_of_a_clean_tab_picks_up_the_new_disk_content_without_asking()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "v1\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        await File.WriteAllTextAsync(path, "v2 from an agent\n", Ct);
+
+        Assert.True(await tab.RevertAsync(Ct));
+
+        Assert.Equal("v2 from an agent\n", tab.Document.Text);
+        Assert.False(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task Revert_when_the_file_is_gone_reports_and_keeps_the_buffer()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "disk\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("edit ")]);
+        File.Delete(path);
+        dialogs.ConfirmAnswers.Enqueue(true);
+
+        Assert.False(await tab.RevertAsync(Ct));
+
+        Assert.Equal("edit disk\n", tab.Document.Text);
+        Assert.True(tab.IsDirty);
+        Assert.Single(dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Revert_of_an_untitled_tab_does_nothing()
+    {
+        var tab = DocumentTabViewModel.CreateUntitled(1, new FakeDialogs());
+        Assert.False(tab.CanRevert);
+        Assert.False(await tab.RevertAsync(Ct));
+    }
+
+    // ---- close ----
+
+    [Fact]
+    public async Task Closing_a_clean_tab_needs_no_prompt()
+    {
+        var dialogs = new FakeDialogs();
+        var tab = DocumentTabViewModel.CreateUntitled(1, dialogs);
+        Assert.True(await tab.ConfirmCloseAsync(Ct));
+        Assert.Empty(dialogs.UnsavedPrompts);
+    }
+
+    [Theory]
+    [InlineData(UnsavedChangesChoice.Cancel, false)]
+    [InlineData(UnsavedChangesChoice.DontSave, true)]
+    public async Task Closing_a_dirty_tab_follows_the_prompt_answer(UnsavedChangesChoice answer, bool mayClose)
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "x\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("y")]);
+        dialogs.UnsavedAnswers.Enqueue(answer);
+
+        Assert.Equal(mayClose, await tab.ConfirmCloseAsync(Ct));
+
+        UnsavedDocument shown = Assert.Single(Assert.Single(dialogs.UnsavedPrompts));
+        Assert.Equal("a.md", shown.Title);
+        Assert.Equal(path, shown.FilePath);
+        Assert.Equal("x\n", await File.ReadAllTextAsync(path, Ct));
+    }
+
+    [Fact]
+    public async Task Closing_with_save_saves_first_and_a_failed_save_blocks_closing()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "x\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        tab.ApplyEdits([Insert("y")]);
+
+        dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
+        Assert.True(await tab.ConfirmCloseAsync(Ct));
+        Assert.Equal("yx\n", await File.ReadAllTextAsync(path, Ct));
+
+        tab.ApplyEdits([Insert("z")]);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
+        Assert.False(await tab.ConfirmCloseAsync(Ct));
+        Assert.True(tab.IsDirty);
+        Assert.Equal("zyx\n", tab.Document.Text);
+    }
+}

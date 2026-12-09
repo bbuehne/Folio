@@ -1,0 +1,65 @@
+namespace Folio.ViewModels.Commands;
+
+/// <summary>Ids of the commands the view models register (ADR 0025). Ids are API: the bridge, keybinding settings and the palette use them.</summary>
+public static class CommandIds
+{
+    /// <summary>New untitled tab in the most recent window.</summary>
+    public const string FileNew = "file.new";
+
+    /// <summary>Open files via the Open dialog; or, with a string argument, open that path.</summary>
+    public const string FileOpen = "file.open";
+
+    /// <summary>Open a path from the recent list; the argument is the path.</summary>
+    public const string FileOpenRecent = "file.openRecent";
+
+    /// <summary>Save the active tab.</summary>
+    public const string FileSave = "file.save";
+
+    /// <summary>Save the active tab under a new path.</summary>
+    public const string FileSaveAs = "file.saveAs";
+
+    /// <summary>Save every dirty tab in the window.</summary>
+    public const string FileSaveAll = "file.saveAll";
+
+    /// <summary>Reload the active tab from disk, discarding edits.</summary>
+    public const string FileRevert = "file.revert";
+
+    /// <summary>Copy the active tab's full path to the clipboard.</summary>
+    public const string FileCopyPath = "file.copyPath";
+
+    /// <summary>Close the active tab.</summary>
+    public const string FileClose = "file.close";
+
+    /// <summary>Close the window.</summary>
+    public const string FileCloseWindow = "file.closeWindow";
+
+    /// <summary>Open an empty window.</summary>
+    public const string FileNewWindow = "file.newWindow";
+
+    /// <summary>Exit the application.</summary>
+    public const string FileExit = "file.exit";
+
+    /// <summary>Switch the active tab to Raw view.</summary>
+    public const string ViewRaw = "view.raw";
+
+    /// <summary>Switch the active tab to Rendered view.</summary>
+    public const string ViewRendered = "view.rendered";
+
+    /// <summary>Switch the active tab to Split view.</summary>
+    public const string ViewSplit = "view.split";
+
+    /// <summary>Cycle the active tab's view mode.</summary>
+    public const string ViewCycle = "view.cycle";
+
+    /// <summary>Activate the next tab.</summary>
+    public const string TabNext = "tab.next";
+
+    /// <summary>Activate the previous tab.</summary>
+    public const string TabPrevious = "tab.previous";
+
+    /// <summary>Move the active tab to a new window.</summary>
+    public const string TabMoveToNewWindow = "tab.moveToNewWindow";
+
+    /// <summary>Move every tab of every window into the most recent window.</summary>
+    public const string WindowMergeAll = "window.mergeAll";
+}

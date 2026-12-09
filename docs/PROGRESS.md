@@ -54,5 +54,5 @@ None.
 ### Decisions
 - Owner q1: repository bbuehne/Folio, private, MIT (ADR 0002).
 - Owner q2: bridge, WebView2 hosting and Monaco moved into M1 (ADR 0003; SPEC 7 updated).
-- Open owner question q3: where the auto-update feed lives, given a private repo (needed in M7).
+- Owner q3: make bbuehne/Folio public before M7; Velopack feed = its GitHub Releases (ADR 0033).
 - ADR index: `docs/decisions/README.md`.

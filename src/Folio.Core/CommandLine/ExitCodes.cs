@@ -17,7 +17,8 @@ public static class ExitCodes
     public const int UsageError = 2;
 
     /// <summary>No primary instance could be reached or created before the deadline, or the
-    /// connection was lost before the primary acknowledged the request.</summary>
+    /// connection was lost (or the primary reported it is shutting down) before the primary
+    /// acknowledged the request. Nothing was opened; launching again starts a new primary.</summary>
     public const int InstanceUnavailable = 3;
 
     /// <summary>The primary answered with an error: unsupported protocol version, an invalid

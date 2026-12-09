@@ -273,7 +273,8 @@ public static class CommandLineParser
         return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out line) && line >= 1;
     }
 
-    private static bool TryResolvePath(string raw, string workingDirectory, out string? fullPath, out string? error)
+    // Shared with InstanceServer, which re-validates paths received over the pipe.
+    internal static bool TryResolvePath(string raw, string workingDirectory, out string? fullPath, out string? error)
     {
         fullPath = null;
         if (string.IsNullOrWhiteSpace(raw))

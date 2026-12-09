@@ -1,0 +1,466 @@
+using System.Collections.Concurrent;
+using System.IO.Pipes;
+using Folio.Core.CommandLine;
+
+namespace Folio.Core.Ipc;
+
+/// <summary>Tuning for <see cref="InstanceServer"/>. Defaults suit the real app; tests shorten them.</summary>
+public sealed class InstanceServerOptions
+{
+    /// <summary>How long a connected client may take to send <c>hello</c> and its request. A client
+    /// that stalls is sent <c>error timeout</c> and disconnected, so it cannot pin a pipe instance.</summary>
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Largest accepted message body.</summary>
+    public int MaxMessageBytes { get; init; } = IpcProtocol.MaxMessageBytes;
+
+    /// <summary>Diagnostics hook for per-connection failures (malformed input, broken pipes, handler
+    /// exceptions). Called on a threadpool thread; must not throw. The server keeps running.</summary>
+    public Action<Exception>? ConnectionError { get; init; }
+}
+
+/// <summary>
+/// The primary's pipe server (ARCHITECTURE 9, ADR 0041). Always keeps one listening pipe instance,
+/// creating the next one before handing a connected instance to its handler, so the pipe name never
+/// disappears while the server runs. Every connection runs independently: sequential and concurrent
+/// clients are served, and malformed input only ends that one connection.
+/// </summary>
+public sealed class InstanceServer : IAsyncDisposable
+{
+    private readonly string _pipeName;
+    private readonly OpenRequestHandler _handler;
+    private readonly InstanceServerOptions _options;
+    private readonly CancellationTokenSource _shutdown = new();
+    private readonly ConcurrentDictionary<int, Task> _connections = new();
+    private readonly Task _acceptLoop;
+    private int _nextConnectionId;
+    private int _disposed;
+
+    private InstanceServer(string pipeName, OpenRequestHandler handler, InstanceServerOptions options, NamedPipeServerStream first)
+    {
+        _pipeName = pipeName;
+        _handler = handler;
+        _options = options;
+        _acceptLoop = Task.Run(() => AcceptLoopAsync(first));
+    }
+
+    /// <summary>Completes when the accept loop ends: normally after <see cref="DisposeAsync"/>; faulted
+    /// if creating a further pipe instance failed (the server then no longer accepts clients).</summary>
+    public Task Completion => _acceptLoop;
+
+    /// <summary>
+    /// Creates the first pipe instance with <c>FirstPipeInstance | CurrentUserOnly | Asynchronous</c>
+    /// and starts accepting. Throws if any instance of the pipe already exists.
+    /// </summary>
+    /// <exception cref="IOException">or <see cref="UnauthorizedAccessException"/>: the pipe name is taken.</exception>
+    public static InstanceServer Start(string pipeName, OpenRequestHandler handler, InstanceServerOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
+        ArgumentNullException.ThrowIfNull(handler);
+        options ??= new InstanceServerOptions();
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.HandshakeTimeout, TimeSpan.Zero);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxMessageBytes);
+
+        NamedPipeServerStream first = CreatePipe(pipeName, firstInstance: true);
+        return new InstanceServer(pipeName, handler, options, first);
+    }
+
+    /// <summary>Stops accepting, tells waiting clients <c>error shuttingDown</c>, and waits for every
+    /// connection handler to finish. The pipe name is free when this returns.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await _shutdown.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await _acceptLoop.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Already surfaced through Completion; shutting down regardless.
+        }
+
+        await Task.WhenAll(_connections.Values).ConfigureAwait(false);
+        _shutdown.Dispose();
+    }
+
+    private static NamedPipeServerStream CreatePipe(string pipeName, bool firstInstance)
+    {
+        PipeOptions pipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
+        if (firstInstance)
+        {
+            pipeOptions |= PipeOptions.FirstPipeInstance;
+        }
+
+        return new NamedPipeServerStream(
+            pipeName,
+            PipeDirection.InOut,
+            NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte,
+            pipeOptions);
+    }
+
+    private async Task AcceptLoopAsync(NamedPipeServerStream listening)
+    {
+        CancellationToken shutdown = _shutdown.Token;
+        try
+        {
+            while (true)
+            {
+                try
+                {
+                    await listening.WaitForConnectionAsync(shutdown).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (IOException ex)
+                {
+                    // A client connected and vanished before the connection completed. Replace the
+                    // instance (the new one exists before the old one is disposed, so the name stays).
+                    _options.ConnectionError?.Invoke(ex);
+                    NamedPipeServerStream replacement = CreatePipe(_pipeName, firstInstance: false);
+                    await listening.DisposeAsync().ConfigureAwait(false);
+                    listening = replacement;
+                    continue;
+                }
+
+                NamedPipeServerStream connected = listening;
+                listening = CreatePipe(_pipeName, firstInstance: false);
+                int id = Interlocked.Increment(ref _nextConnectionId);
+                _connections[id] = RunConnectionAsync(id, connected);
+            }
+        }
+        finally
+        {
+            await listening.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunConnectionAsync(int id, NamedPipeServerStream pipe)
+    {
+        await Task.Yield();
+        try
+        {
+            await using (pipe.ConfigureAwait(false))
+            {
+                await new Connection(this, pipe).RunAsync().ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Never let one connection take the server down; report it and move on.
+            _options.ConnectionError?.Invoke(ex);
+        }
+        finally
+        {
+            _connections.TryRemove(id, out _);
+        }
+    }
+
+    private sealed class Connection
+    {
+        private static readonly TimeSpan LingerTimeout = TimeSpan.FromSeconds(2);
+
+        private readonly InstanceServer _server;
+        private readonly IpcChannel _channel;
+        private readonly CancellationToken _shutdown;
+
+        public Connection(InstanceServer server, NamedPipeServerStream pipe)
+        {
+            _server = server;
+            _channel = new IpcChannel(pipe, server._options.MaxMessageBytes);
+            _shutdown = server._shutdown.Token;
+        }
+
+        public async Task RunAsync()
+        {
+            using var handshake = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
+            handshake.CancelAfter(_server._options.HandshakeTimeout);
+
+            try
+            {
+                (int clientPid, OpenPayload? open) = await ReceiveRequestAsync(handshake.Token).ConfigureAwait(false);
+                if (open is null)
+                {
+                    return;
+                }
+
+                await HandleOpenAsync(clientPid, open).ConfigureAwait(false);
+            }
+            catch (IpcProtocolException ex)
+            {
+                await TrySendErrorAsync(ex.Code, ex.Message).ConfigureAwait(false);
+                throw;
+            }
+            catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+            {
+                await TrySendErrorAsync(IpcProtocol.ErrorCodes.ShuttingDown, "Folio is shutting down.").ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (handshake.IsCancellationRequested)
+            {
+                await TrySendErrorAsync(IpcProtocol.ErrorCodes.Timeout, "The request did not arrive in time.").ConfigureAwait(false);
+                throw new TimeoutException("A client connected but did not send its request in time.");
+            }
+            finally
+            {
+                await LingerAsync().ConfigureAwait(false);
+            }
+        }
+
+        // Closing the server end right after the last write could cost the client that message, so
+        // wait (briefly) for the client to hang up first. The client closes as soon as it has read
+        // the final message; a misbehaving client only delays its own connection by LingerTimeout.
+        private async Task LingerAsync()
+        {
+            using var timeout = new CancellationTokenSource(LingerTimeout);
+            try
+            {
+                while (await _channel.ReceiveAsync(timeout.Token).ConfigureAwait(false) is not null)
+                {
+                    // Discard anything a client sends after the conversation ended.
+                }
+            }
+            catch (Exception ex) when (ex is IpcException or OperationCanceledException)
+            {
+                // Broken pipe, garbage or timeout: the connection ends either way.
+            }
+        }
+
+        // Returns (pid, null) when the client hung up cleanly, or after an error reply was sent.
+        private async Task<(int ClientPid, OpenPayload? Open)> ReceiveRequestAsync(CancellationToken cancellationToken)
+        {
+            IpcMessage? message = await _channel.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (message is null)
+            {
+                return (0, null);
+            }
+
+            if (message.Type != IpcProtocol.MessageTypes.Hello)
+            {
+                throw new IpcProtocolException(
+                    IpcProtocol.ErrorCodes.ProtocolViolation, $"Expected 'hello' first, got '{message.Type}'.");
+            }
+
+            HelloPayload hello = IpcChannel.ParsePayload(message, IpcJsonContext.Default.HelloPayload);
+            int version = Math.Min(hello.MaxVersion, IpcProtocol.MaxVersion);
+            if (hello.MinVersion > hello.MaxVersion || version < Math.Max(hello.MinVersion, IpcProtocol.MinVersion))
+            {
+                await _channel.SendErrorAsync(
+                    IpcProtocol.ErrorCodes.UnsupportedVersion,
+                    $"The client speaks protocol {hello.MinVersion}..{hello.MaxVersion}; this Folio speaks {IpcProtocol.MinVersion}..{IpcProtocol.MaxVersion}.",
+                    cancellationToken,
+                    IpcProtocol.MinVersion,
+                    IpcProtocol.MaxVersion).ConfigureAwait(false);
+                return (hello.ClientProcessId, null);
+            }
+
+            _channel.Version = version;
+            await _channel.SendAsync(
+                IpcProtocol.MessageTypes.Welcome,
+                new WelcomePayload
+                {
+                    Version = version,
+                    ServerProcessId = Environment.ProcessId,
+                    Capabilities = [IpcProtocol.OpenCapability],
+                },
+                IpcJsonContext.Default.WelcomePayload,
+                cancellationToken).ConfigureAwait(false);
+
+            message = await _channel.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            if (message is null)
+            {
+                return (hello.ClientProcessId, null);
+            }
+
+            if (message.Version != version)
+            {
+                throw new IpcProtocolException(
+                    IpcProtocol.ErrorCodes.ProtocolViolation,
+                    $"The message uses protocol {message.Version}, but {version} was negotiated.");
+            }
+
+            if (message.Type != IpcProtocol.MessageTypes.Open)
+            {
+                throw new IpcProtocolException(
+                    IsKnownType(message.Type) ? IpcProtocol.ErrorCodes.ProtocolViolation : IpcProtocol.ErrorCodes.UnknownType,
+                    $"Unexpected message type '{message.Type}'.");
+            }
+
+            return (hello.ClientProcessId, IpcChannel.ParsePayload(message, IpcJsonContext.Default.OpenPayload));
+        }
+
+        private async Task HandleOpenAsync(int clientPid, OpenPayload open)
+        {
+            if (!TryValidate(open, out List<OpenTarget>? targets, out string? problem))
+            {
+                await _channel.SendErrorAsync(IpcProtocol.ErrorCodes.InvalidRequest, problem!, _shutdown).ConfigureAwait(false);
+                return;
+            }
+
+            using var clientGone = new CancellationTokenSource();
+            var request = new OpenRequest(
+                Guid.NewGuid().ToString("N"),
+                _channel.Version,
+                clientPid,
+                open.WorkingDirectory,
+                targets!,
+                open.NewWindow,
+                open.Wait,
+                clientGone.Token);
+
+            try
+            {
+                // WaitAsync: a handler that ignores the token must not block server shutdown.
+                await _server._handler(request, _shutdown).WaitAsync(_shutdown).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                await TrySendErrorAsync(IpcProtocol.ErrorCodes.Rejected, "Folio could not open the request: " + ex.Message)
+                    .ConfigureAwait(false);
+                throw new IpcException("The open request handler failed.", ex);
+            }
+
+            // The shell has accepted the request, so the ack goes out even if shutdown has begun; a
+            // waiting client then learns about the shutdown from the next message (exit code 5).
+            using (var ackTimeout = new CancellationTokenSource(LingerTimeout))
+            {
+                await _channel.SendAsync(
+                    IpcProtocol.MessageTypes.Opened,
+                    new OpenedPayload { RequestId = request.RequestId },
+                    IpcJsonContext.Default.OpenedPayload,
+                    ackTimeout.Token).ConfigureAwait(false);
+            }
+
+            if (request.Completion is not { } completion)
+            {
+                return;
+            }
+
+            // Watch the pipe while waiting: the client sends nothing more, so any read result
+            // (end of stream, a broken pipe or a stray message) means it is gone or misbehaving.
+            using var stopWatching = CancellationTokenSource.CreateLinkedTokenSource(_shutdown);
+            Task watch = WatchForDisconnectAsync(stopWatching.Token);
+            Task finished = await Task.WhenAny(completion.Completed, watch, Task.Delay(Timeout.Infinite, _shutdown))
+                .ConfigureAwait(false);
+
+            if (finished == completion.Completed)
+            {
+                await stopWatching.CancelAsync().ConfigureAwait(false);
+                await _channel.SendAsync(
+                    IpcProtocol.MessageTypes.Completed,
+                    new CompletedPayload { RequestId = request.RequestId },
+                    IpcJsonContext.Default.CompletedPayload,
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+            else if (finished == watch)
+            {
+                await clientGone.CancelAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                await stopWatching.CancelAsync().ConfigureAwait(false);
+                await TrySendErrorAsync(IpcProtocol.ErrorCodes.ShuttingDown, "Folio is shutting down; the wait cannot complete.")
+                    .ConfigureAwait(false);
+            }
+
+            await SwallowAsync(watch).ConfigureAwait(false);
+        }
+
+        private async Task WatchForDisconnectAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _channel.ReceiveAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IpcException)
+            {
+                // Broken pipe or garbage: treated as the client going away.
+            }
+        }
+
+        private static async Task SwallowAsync(Task task)
+        {
+            try
+            {
+                await task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected when the watch was stopped.
+            }
+        }
+
+        private async Task TrySendErrorAsync(string code, string message)
+        {
+            try
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await _channel.SendErrorAsync(code, message, timeout.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IpcException or OperationCanceledException)
+            {
+                // Best effort: the client may already be gone.
+            }
+        }
+
+        private static bool IsKnownType(string type) =>
+            type is IpcProtocol.MessageTypes.Hello or IpcProtocol.MessageTypes.Welcome or IpcProtocol.MessageTypes.Open
+                or IpcProtocol.MessageTypes.Opened or IpcProtocol.MessageTypes.Completed or IpcProtocol.MessageTypes.Error;
+
+        private static bool TryValidate(OpenPayload open, out List<OpenTarget>? targets, out string? problem)
+        {
+            targets = null;
+            if (string.IsNullOrWhiteSpace(open.WorkingDirectory) || !Path.IsPathFullyQualified(open.WorkingDirectory))
+            {
+                problem = "workingDirectory must be a fully qualified path.";
+                return false;
+            }
+
+            if (open.Wait && open.Targets.Length == 0)
+            {
+                problem = "wait needs at least one target.";
+                return false;
+            }
+
+            var result = new List<OpenTarget>(open.Targets.Length);
+            foreach (OpenTargetPayload? target in open.Targets)
+            {
+                if (target is null)
+                {
+                    problem = "targets must not contain null.";
+                    return false;
+                }
+
+                if (target.Line is < 1)
+                {
+                    problem = $"line must be 1 or greater, but was {target.Line}.";
+                    return false;
+                }
+
+                // Clients send fully qualified paths; a relative one is resolved against the client's
+                // working directory, never against this process's.
+                if (!CommandLineParser.TryResolvePath(target.Path, open.WorkingDirectory, out string? fullPath, out string? error))
+                {
+                    problem = error;
+                    return false;
+                }
+
+                result.Add(new OpenTarget(fullPath!, target.Line));
+            }
+
+            targets = result;
+            problem = null;
+            return true;
+        }
+    }
+}

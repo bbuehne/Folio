@@ -1,0 +1,47 @@
+using System.Reflection;
+
+namespace Folio.Architecture.Tests;
+
+internal static class ArchitectureRules
+{
+    /// <summary>
+    /// Loads a built Folio assembly (metadata only is needed, but a normal load is fine) from
+    /// <c>src/&lt;name&gt;/bin/&lt;configuration&gt;/&lt;tfm&gt;/&lt;name&gt;.dll</c>. If several target frameworks
+    /// exist, the most recently written build wins.
+    /// </summary>
+    public static Assembly LoadFolioAssembly(string name)
+    {
+        string configuration = typeof(ArchitectureRules).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(a => a.Key == "BuildConfiguration").Value!;
+
+        string binDir = Path.Combine(FindRepoRoot(), "src", name, "bin", configuration);
+        string[] candidates = Directory.Exists(binDir)
+            ? Directory.GetFiles(binDir, name + ".dll", SearchOption.AllDirectories)
+            : [];
+
+        if (candidates.Length == 0)
+        {
+            throw new FileNotFoundException(
+                $"{name}.dll was not found under '{binDir}'. Build the solution first: dotnet build Folio.slnx -c {configuration}");
+        }
+
+        string newest = candidates.OrderByDescending(File.GetLastWriteTimeUtc).First();
+        return Assembly.LoadFrom(newest);
+    }
+
+    private static string FindRepoRoot()
+    {
+        for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "global.json")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "src")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new DirectoryNotFoundException(
+            $"Could not locate the repository root (global.json + src/) above '{AppContext.BaseDirectory}'.");
+    }
+}

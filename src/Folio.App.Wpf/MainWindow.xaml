@@ -1,0 +1,13 @@
+<Window x:Class="Folio.App.Wpf.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Folio"
+        Width="1100"
+        Height="720"
+        AutomationProperties.AutomationId="MainWindow">
+    <Grid>
+        <!-- Tab host. Tabs and the WebView2 editor surface arrive in M1 (folio-7aq). -->
+        <TabControl x:Name="TabHost"
+                    AutomationProperties.AutomationId="TabHost" />
+    </Grid>
+</Window>

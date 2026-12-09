@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+  </ItemGroup>
+
+  <!-- ReferenceOutputAssembly=false: the projects only need to be built first. The tests load
+       their assemblies by path (ArchitectureRules.LoadFolioAssembly), so a rule violation shows up
+       as a failing test rather than as an unrelated compile error (for example a target framework
+       mismatch if Core were ever switched to net10.0-windows). -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Folio.ViewModels\Folio.ViewModels.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Tell the tests which configuration they were built with, to find sibling build output. -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>BuildConfiguration</_Parameter1>
+      <_Parameter2>$(Configuration)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

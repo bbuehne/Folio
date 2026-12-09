@@ -47,6 +47,7 @@ Status meanings:
 | [0030](0030-markdown-module-isolation.md) | Isolated Markdown module; WYSIWYG edits splice serialized blocks by source range | Accepted (revisit) | 2026-12-09 |
 | [0031](0031-save-replace-strategy.md) | Save replace strategy (temp + replace vs in place): deferred to folio-72m.1 | Proposed | 2026-12-09 |
 | [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
+| [0033](0033-repo-public-before-m7-update-feed.md) | Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases (owner q3, amends 0002) | Accepted | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -77,4 +78,3 @@ Status meanings:
 Other sources: repo hygiene (folio-53h.1) -> 0004, 0005, 0006, 0007;
 stack choices -> 0008, 0009, 0012 (SPEC 2) and 0011 (pnpm, not in SPEC); Tectonic (SPEC 5.5) -> 0013;
 owner's repo decision (q1) -> 0002.
-| 0033 | [Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases](0033-repo-public-before-m7-update-feed.md) | Accepted |

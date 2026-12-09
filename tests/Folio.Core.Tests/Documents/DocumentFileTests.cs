@@ -458,6 +458,38 @@ public sealed class DocumentFileTests
         Assert.Equal(doc.Disk!.Sha256, await DocumentFile.ComputeDiskHashAsync(path, Ct));
     }
 
+    [Fact]
+    public async Task LargeFile_50MB_LoadsEditsAndSavesByteExact()
+    {
+        // SPEC 5.10. Timing and peak memory are measured separately (see the folio-72m.1 notes);
+        // this test guards correctness at that size: mixed EOLs, non-ASCII, async all the way.
+        using var temp = new TempDirectory();
+        string path = temp.File("large.md");
+        string[] eols = ["\n", "\r\n", "\r"];
+        var builder = new StringBuilder(52 * 1024 * 1024);
+        for (int i = 0; builder.Length < 50 * 1024 * 1024; i++)
+        {
+            builder.Append("Line ").Append(i).Append(" — café 日本語 😀 lorem ipsum dolor sit amet").Append(eols[i % 7 == 0 ? 2 : i % 2]);
+        }
+
+        byte[] bytes = Encoding.UTF8.GetBytes(builder.ToString());
+        await File.WriteAllBytesAsync(path, bytes, Ct);
+
+        TextDocument doc = await LoadAsync(path);
+
+        Assert.False(doc.IsReadOnly);
+        Assert.Equal(LineEndingStyle.Mixed, doc.LineEndingStyle);
+        Assert.Equal(ContentHash.Compute(bytes), DocumentCodec.Encode(doc).Sha256);
+
+        TextDocument edited = doc.ApplyEdits([TextEdit.Insert(doc.LineCount / 2, 1, "EDIT\n")]);
+        SaveResult saved = await DocumentFile.SaveAsync(edited, Ct);
+
+        byte[] written = await File.ReadAllBytesAsync(path, Ct);
+        Assert.Equal(saved.Disk.Sha256, ContentHash.Compute(written));
+        Assert.Equal(bytes.Length + "EDIT".Length + doc.NewLineEnding.ToText().Length, written.Length);
+        Assert.Equal(["large.md"], temp.Entries());
+    }
+
     private static void RunCmd(string arguments)
     {
         using Process process = Process.Start(new ProcessStartInfo("cmd.exe", "/c " + arguments)

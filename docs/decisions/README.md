@@ -45,9 +45,10 @@ Status meanings:
 | [0028](0028-snap-automation-channel.md) | Folio.Snap drives the app over the instance pipe behind --automation | Accepted (revisit) | 2026-12-09 |
 | [0029](0029-architecture-enforcement.md) | Layering is enforced by target frameworks and a reflection test | Accepted (revisit) | 2026-12-09 |
 | [0030](0030-markdown-module-isolation.md) | Isolated Markdown module; WYSIWYG edits splice serialized blocks by source range | Accepted (revisit) | 2026-12-09 |
-| [0031](0031-save-replace-strategy.md) | Save replace strategy (temp + replace vs in place): deferred to folio-72m.1 | Proposed | 2026-12-09 |
+| [0031](0031-save-replace-strategy.md) | Save replace strategy: temp file + File.Replace with backup, in-place fallback | Accepted (revisit) | 2026-12-09 |
 | [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
 | [0033](0033-repo-public-before-m7-update-feed.md) | Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases (owner q3, amends 0002) | Accepted | 2026-12-09 |
+| [0034](0034-encoding-detection-and-document-model.md) | Encoding detection, binary refusal, Windows-1252 fallback and the line model | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -55,7 +56,7 @@ Status meanings:
 |---|---|---|
 | 1 | Buffer ownership | 0014 |
 | 2 | Line/column edit protocol, per-line terminators, hash check | 0015 |
-| 3 | Non-round-trippable files read-only | 0016 |
+| 3 | Non-round-trippable files read-only | 0016, 0034 |
 | 4 | Virtual host names | 0017 |
 | 5 | Per-tab WebView2 | 0018 |
 | 6 | Tab tear-off | 0019 |

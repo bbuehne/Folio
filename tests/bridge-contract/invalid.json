@@ -1,0 +1,75 @@
+{
+  "description": "Messages both ends must reject. xUnit: EnvelopeCodec.Decode plus typed payload deserialization against the catalogue entry. Vitest: decodeEnvelope plus Ajv validation against bridge.schema.json. 'error' is the code the host answers with when the message is a readable request.",
+  "cases": [
+    {
+      "name": "missing required payload field",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "request", "type": "doc.flush", "payload": {} }
+    },
+    {
+      "name": "integer field as string",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "event", "type": "view.ready", "payload": { "docId": "d", "surface": "editor", "seq": "3" } }
+    },
+    {
+      "name": "integer field with a fraction",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "event", "type": "view.ready", "payload": { "docId": "d", "surface": "editor", "seq": 1.5 } }
+    },
+    {
+      "name": "unknown enum value",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "event", "type": "theme.changed", "payload": { "mode": "sepia", "accent": "#000000", "reducedMotion": false } }
+    },
+    {
+      "name": "null for a required string",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "event", "type": "doc.saved", "payload": { "docId": null, "version": 1, "altVersionId": 1 } }
+    },
+    {
+      "name": "payload is not an object",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "request", "type": "doc.flush", "payload": "d-1" }
+    },
+    {
+      "name": "envelope major version 2",
+      "error": "version_mismatch",
+      "message": { "v": 2, "id": "w-1", "kind": "request", "type": "bridge.hello", "payload": { "protocolVersion": 2, "buildId": "x", "page": "editor" } }
+    },
+    {
+      "name": "unknown kind",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "notify", "type": "view.ready", "payload": { "docId": "d", "surface": "editor", "seq": 1 } }
+    },
+    {
+      "name": "empty id",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "", "kind": "event", "type": "view.ready", "payload": { "docId": "d", "surface": "editor", "seq": 1 } }
+    },
+    {
+      "name": "response without correlationId",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "response", "type": "doc.flush", "payload": { "version": 1, "lfSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "length": 0 } }
+    },
+    {
+      "name": "event with correlationId",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "event", "type": "view.ready", "correlationId": "h-1", "payload": { "docId": "d", "surface": "editor", "seq": 1 } }
+    },
+    {
+      "name": "error response that also carries a payload",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "response", "type": "doc.flush", "correlationId": "h-1", "payload": { "version": 1 }, "error": { "code": "internal", "message": "x" } }
+    },
+    {
+      "name": "transfer sha256 not lowercase hex",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "request", "type": "doc.open", "transfer": { "transferId": "ht-1", "totalLength": 10, "chunkCount": 1, "sha256": "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef" } }
+    },
+    {
+      "name": "payload and transfer together",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "request", "type": "doc.flush", "payload": { "docId": "d" }, "transfer": { "transferId": "ht-1", "totalLength": 10, "chunkCount": 1, "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" } }
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "description": "A chunked doc.getText response (ADR 0045) with chunkChars 8. Both ends reassemble the chunks (in order and shuffled), check length and SHA-256, parse the payload, and re-split payloadJson into exactly these chunks.",
+  "chunkChars": 8,
+  "payloadJson": "{\"version\":4,\"content\":\"abcdefg😀b\\r\\n\\\"quoted\\\" \\\\ é中文 end\"}",
+  "payload": {
+    "version": 4,
+    "content": "abcdefg😀b\r\n\"quoted\" \\ é中文 end"
+  },
+  "carrier": {
+    "v": 1,
+    "id": "w-20",
+    "kind": "response",
+    "type": "doc.getText",
+    "correlationId": "h-7",
+    "transfer": {
+      "transferId": "wt-1",
+      "totalLength": 61,
+      "chunkCount": 8,
+      "sha256": "208b9c7938505de57476565aed3d8d090e60a0950621b9f4af0a876dffc1162b"
+    }
+  },
+  "chunks": [
+    {
+      "v": 1,
+      "id": "w-21",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 0,
+        "data": "{\"versio"
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-22",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 1,
+        "data": "n\":4,\"co"
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-23",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 2,
+        "data": "ntent\":\""
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-24",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 3,
+        "data": "abcdefg"
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-25",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 4,
+        "data": "😀b\\r\\n\\"
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-26",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 5,
+        "data": "\"quoted\\"
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-27",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 6,
+        "data": "\" \\\\ é中文"
+      }
+    },
+    {
+      "v": 1,
+      "id": "w-28",
+      "kind": "event",
+      "type": "transfer.chunk",
+      "payload": {
+        "transferId": "wt-1",
+        "index": 7,
+        "data": " end\"}"
+      }
+    }
+  ]
+}

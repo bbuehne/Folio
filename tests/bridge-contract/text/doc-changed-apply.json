@@ -1,0 +1,47 @@
+{
+  "description": "doc.changed semantics (ADR 0049): monacoChanges are IModelContentChangedEvent.changes as Monaco reports them (old ranges, end of document first); changes are the protocol TextEdits the page sends; after is the text once Core applies changes as one batch to before. Checked by xUnit (TextDocument.ApplyEdits) and Vitest (fromMonacoChanges + sequential reference apply).",
+  "cases": [
+    {
+      "name": "astral columns and an edit on a later line",
+      "before": "a😀b\r\nline2\nline3\rend",
+      "newLineEnding": "crlf",
+      "monacoChanges": [
+        { "range": { "startLineNumber": 3, "startColumn": 1, "endLineNumber": 3, "endColumn": 6 }, "text": "L3" },
+        { "range": { "startLineNumber": 1, "startColumn": 4, "endLineNumber": 1, "endColumn": 4 }, "text": "👍" }
+      ],
+      "changes": [
+        { "range": { "startLine": 3, "startColumn": 1, "endLine": 3, "endColumn": 6 }, "text": "L3" },
+        { "range": { "startLine": 1, "startColumn": 4, "endLine": 1, "endColumn": 4 }, "text": "👍" }
+      ],
+      "after": "a😀👍b\r\nline2\nL3\rend"
+    },
+    {
+      "name": "delete across a lone CR and replace a CRLF, mixed terminators kept",
+      "before": "one\r\ntwo\nthree\rfour",
+      "newLineEnding": "crlf",
+      "monacoChanges": [
+        { "range": { "startLineNumber": 3, "startColumn": 1, "endLineNumber": 4, "endColumn": 1 }, "text": "" },
+        { "range": { "startLineNumber": 1, "startColumn": 4, "endLineNumber": 2, "endColumn": 1 }, "text": " and\r\n" }
+      ],
+      "changes": [
+        { "range": { "startLine": 3, "startColumn": 1, "endLine": 4, "endColumn": 1 }, "text": "" },
+        { "range": { "startLine": 1, "startColumn": 4, "endLine": 2, "endColumn": 1 }, "text": " and\r\n" }
+      ],
+      "after": "one and\r\ntwo\nfour"
+    },
+    {
+      "name": "two inserts on one line (multi-cursor typing)",
+      "before": "abc",
+      "newLineEnding": "lf",
+      "monacoChanges": [
+        { "range": { "startLineNumber": 1, "startColumn": 3, "endLineNumber": 1, "endColumn": 3 }, "text": "X" },
+        { "range": { "startLineNumber": 1, "startColumn": 1, "endLineNumber": 1, "endColumn": 1 }, "text": "Y" }
+      ],
+      "changes": [
+        { "range": { "startLine": 1, "startColumn": 3, "endLine": 1, "endColumn": 3 }, "text": "X" },
+        { "range": { "startLine": 1, "startColumn": 1, "endLine": 1, "endColumn": 1 }, "text": "Y" }
+      ],
+      "after": "YabXc"
+    }
+  ]
+}

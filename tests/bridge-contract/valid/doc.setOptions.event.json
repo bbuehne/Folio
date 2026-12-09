@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-9",
+  "kind": "event",
+  "type": "doc.setOptions",
+  "payload": { "docId": "d-7f3a", "wordWrap": false, "tabSize": 2, "readOnly": true }
+}

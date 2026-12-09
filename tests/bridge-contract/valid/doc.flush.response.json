@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "w-4",
+  "kind": "response",
+  "type": "doc.flush",
+  "correlationId": "h-5",
+  "payload": {
+    "version": 2,
+    "lfSha256": "2751a3a2f303ad21752038085e2b8c5f98ecff61a2e4ebbd43506a941725be80",
+    "length": 12
+  }
+}

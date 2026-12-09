@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "h-2",
+  "kind": "response",
+  "type": "bridge.hello",
+  "correlationId": "w-1",
+  "error": {
+    "code": "version_mismatch",
+    "message": "Host speaks protocol version 1.",
+    "details": { "hostProtocolVersion": 1 }
+  }
+}

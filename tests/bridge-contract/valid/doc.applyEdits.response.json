@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-5",
+  "kind": "response",
+  "type": "doc.applyEdits",
+  "correlationId": "h-6",
+  "payload": { "version": 3 }
+}

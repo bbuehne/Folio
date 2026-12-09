@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-2",
+  "kind": "response",
+  "type": "doc.open",
+  "correlationId": "h-3",
+  "payload": { "version": 1 }
+}

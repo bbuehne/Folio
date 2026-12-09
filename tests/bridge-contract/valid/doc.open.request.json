@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "id": "h-3",
+  "kind": "request",
+  "type": "doc.open",
+  "payload": {
+    "docId": "d-7f3a",
+    "displayName": "notes — draft.md",
+    "languageId": "markdown",
+    "newLineEol": "crlf",
+    "content": "# Title\r\n\r\nSmile: 😀 and 🚀\r\nMixed\nlines\rhere\r\nTab\tquote\" backslash\\ end",
+    "version": 1,
+    "readOnly": false,
+    "viewState": {
+      "cursor": { "line": 3, "column": 9 },
+      "selections": [
+        { "anchor": { "line": 3, "column": 9 }, "active": { "line": 3, "column": 11 } }
+      ],
+      "firstVisibleLine": 1,
+      "scrollTop": 120.5,
+      "zoom": 1.25,
+      "viewMode": "raw"
+    }
+  }
+}

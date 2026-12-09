@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-11",
+  "kind": "event",
+  "type": "log.write",
+  "payload": { "level": "warn", "message": "Font fallback used", "context": { "font": "Cascadia Code" } }
+}

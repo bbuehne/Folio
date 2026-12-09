@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "id": "w-3",
+  "kind": "event",
+  "type": "doc.changed",
+  "payload": {
+    "docId": "d-7f3a",
+    "baseVersion": 1,
+    "version": 2,
+    "altVersionId": 2,
+    "changes": [
+      {
+        "range": { "startLine": 3, "startColumn": 10, "endLine": 3, "endColumn": 10 },
+        "text": "👍"
+      },
+      {
+        "range": { "startLine": 4, "startColumn": 1, "endLine": 5, "endColumn": 1 },
+        "text": "replaced\r\nlines\n"
+      }
+    ],
+    "origin": "user"
+  }
+}

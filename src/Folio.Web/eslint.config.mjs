@@ -17,8 +17,8 @@ export default defineConfig(
     },
   },
   {
-    // Node-side tooling: configs and tests.
-    files: ['*.config.{ts,mjs}', 'tests/**/*.ts'],
+    // Node-side tooling: configs, tests and generator scripts.
+    files: ['*.config.{ts,mjs}', 'tests/**/*.ts', 'scripts/**/*.ts'],
     languageOptions: { globals: { ...globals.node } },
   },
   {

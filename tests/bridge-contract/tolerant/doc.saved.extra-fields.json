@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "h-30",
+  "kind": "event",
+  "type": "doc.saved",
+  "futureEnvelopeField": { "anything": [1, 2, 3] },
+  "payload": { "docId": "d-7f3a", "version": 4, "altVersionId": 5, "futurePayloadField": "ignored" }
+}

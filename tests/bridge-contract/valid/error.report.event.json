@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "w-12",
+  "kind": "event",
+  "type": "error.report",
+  "payload": {
+    "message": "TypeError: x is undefined",
+    "stack": "TypeError: x is undefined\n    at boot (editor.js:1:10)",
+    "source": "unhandledRejection"
+  }
+}

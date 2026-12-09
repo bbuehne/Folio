@@ -52,6 +52,11 @@ Status meanings:
 | [0040](0040-cli-grammar-and-exit-codes.md) | Command-line grammar (`--line` binding, `--`, errors) and exit codes 0-5 | Accepted (revisit) | 2026-12-09 |
 | [0041](0041-single-instance-protocol-and-election.md) | Single-instance election by mutex; pipe protocol v1 with hello/welcome and capabilities (refines 0027) | Accepted (revisit) | 2026-12-09 |
 | [0042](0042-instance-identity-includes-session.md) | Instance identity also includes the logon session; mutex scoped by NamedWaitHandleOptions (refines 0027) | Accepted (revisit) | 2026-12-09 |
+| [0045](0045-bridge-transfer-envelope-chunking.md) | Bridge transfers: envelope-level chunking, 128 Ki chunks, ordered delivery (amends 0024) | Accepted (revisit) | 2026-12-09 |
+| [0046](0046-bridge-validation-split-and-well-formed-strings.md) | Bridge validation: the host checks payloads, the page checks envelopes; strings are well-formed | Accepted (revisit) | 2026-12-09 |
+| [0047](0047-bridge-origin-validator-rules.md) | Bridge origin check: exact app origin, printable ASCII, two parsers must agree | Accepted (revisit) | 2026-12-09 |
+| [0048](0048-bridge-protocol-shape-and-codegen-layout.md) | Bridge v1 protocol shape and codegen layout (deviations from ARCHITECTURE 6.6 to 6.8) | Accepted (revisit) | 2026-12-09 |
+| [0049](0049-doc-changed-uses-monaco-change-semantics.md) | doc.changed carries Monaco's change list: old ranges, one batch | Accepted (revisit) | 2026-12-09 |
 | [0050](0050-settings-schema-and-defaults.md) | Settings schema: sections, defaults, versioning, additive growth | Accepted (revisit) | 2026-12-09 |
 | [0051](0051-settings-file-read-write-contract.md) | Settings file: tolerant read, key-level atomic write, never overwrite a broken file | Accepted (revisit) | 2026-12-09 |
 | [0052](0052-settings-live-reload-watcher.md) | Settings live reload: directory watcher, debounce, hash guard | Accepted (revisit) | 2026-12-09 |
@@ -69,7 +74,7 @@ Status meanings:
 | Item | Topic | ADR |
 |---|---|---|
 | 1 | Buffer ownership | 0014 |
-| 2 | Line/column edit protocol, per-line terminators, hash check | 0015 |
+| 2 | Line/column edit protocol, per-line terminators, hash check | 0015, 0049 |
 | 3 | Non-round-trippable files read-only | 0016, 0034 |
 | 4 | Virtual host names | 0017 |
 | 5 | Per-tab WebView2 | 0018 |
@@ -77,8 +82,8 @@ Status meanings:
 | 7 | Separate user data folder for user content | 0020 |
 | 8 | Remote content in user HTML | 0021 |
 | 9 | Vega relative data via `fs.readRelative` | 0022 |
-| 10 | Bridge codegen | 0023 |
-| 11 | Message size cap and chunking | 0024 |
+| 10 | Bridge codegen | 0023, 0046, 0048 |
+| 11 | Message size cap and chunking | 0024, 0045 |
 | 12 | Keyboard shortcuts | 0025 |
 | 13 | Persistence split | 0026 |
 | 14 | Velopack packId not `Folio` | 0010 |

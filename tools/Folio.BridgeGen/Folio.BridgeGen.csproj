@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Bridge code generator (ADR 0023): bridge.schema.json -> src/Folio.Core/Bridge/Generated/*.g.cs.
+       Run through the gen:bridge pnpm script; see src/Folio.Web/src/bridge/README.md. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Folio.BridgeGen</RootNamespace>
+  </PropertyGroup>
+
+</Project>

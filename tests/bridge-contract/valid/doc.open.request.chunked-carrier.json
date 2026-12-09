@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "h-4",
+  "kind": "request",
+  "type": "doc.open",
+  "transfer": {
+    "transferId": "ht-1",
+    "totalLength": 52428800,
+    "chunkCount": 400,
+    "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+}

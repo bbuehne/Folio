@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "w-1",
+  "kind": "request",
+  "type": "bridge.hello",
+  "payload": {
+    "protocolVersion": 1,
+    "buildId": "1.0.0+abc1234",
+    "page": "editor"
+  }
+}

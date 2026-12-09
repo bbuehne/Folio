@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-7",
+  "kind": "request",
+  "type": "doc.getText",
+  "payload": { "docId": "d-7f3a" }
+}

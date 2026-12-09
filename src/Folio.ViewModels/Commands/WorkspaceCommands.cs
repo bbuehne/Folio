@@ -1,0 +1,159 @@
+using Folio.ViewModels.Documents;
+
+namespace Folio.ViewModels.Commands;
+
+/// <summary>
+/// Registers the commands for everything the window, tab and app view models can do (ADR 0025). Commands
+/// act on the most recent window and its active tab, looked up when they run, so one registry serves every
+/// window. Enabled states are functions of that state; <see cref="AppViewModel"/> refreshes them whenever
+/// it changes.
+/// </summary>
+internal static class WorkspaceCommands
+{
+    private const string File = "File";
+    private const string View = "View";
+    private const string Tab = "Tab";
+    private const string WindowCategory = "Window";
+
+    public static void Register(AppViewModel app, CommandRegistry registry)
+    {
+        WindowViewModel? Window() => app.MostRecentWindow;
+        DocumentTabViewModel? Active() => app.MostRecentWindow?.ActiveTab;
+        WindowViewModel WindowOrNew() => app.MostRecentWindow ?? app.NewWindow();
+
+        registry.Register(new FolioCommand(CommandIds.FileNew, "New File", File, "Ctrl+N",
+            (_, _) =>
+            {
+                WindowOrNew().NewDocument();
+                return Task.CompletedTask;
+            }));
+
+        registry.Register(new FolioCommand(CommandIds.FileOpen, "Open File...", File, "Ctrl+O",
+            async (arg, ct) =>
+            {
+                if (arg is string path)
+                {
+                    await app.OpenPathsAsync([path], newWindow: false, ct).ConfigureAwait(true);
+                    return;
+                }
+
+                string? initial = Active()?.FilePath is { } current ? Path.GetDirectoryName(current) : null;
+                IReadOnlyList<string> picked = await app.Dialogs.PickOpenFilesAsync(
+                    new Shell.OpenFileRequest(FormatInfo.OpenFilters, initial)).ConfigureAwait(true);
+                if (picked.Count > 0)
+                {
+                    await app.OpenPathsAsync(picked, newWindow: false, ct).ConfigureAwait(true);
+                }
+            }));
+
+        registry.Register(new FolioCommand(CommandIds.FileOpenRecent, "Open Recent File", File, null,
+            async (arg, ct) =>
+            {
+                if (arg is not string path)
+                {
+                    throw new ArgumentException($"{CommandIds.FileOpenRecent} needs the file path as its argument.", nameof(arg));
+                }
+
+                await app.OpenPathsAsync([path], newWindow: false, ct).ConfigureAwait(true);
+            }));
+
+        registry.Register(new FolioCommand(CommandIds.FileSave, "Save", File, "Ctrl+S",
+            async (_, ct) => await Active()!.SaveAsync(ct).ConfigureAwait(true),
+            () => Active() is { CanSave: true }));
+
+        registry.Register(new FolioCommand(CommandIds.FileSaveAs, "Save As...", File, "Ctrl+Shift+S",
+            async (_, ct) => await Active()!.SaveAsAsync(ct).ConfigureAwait(true),
+            () => Active() is { CanSaveAs: true }));
+
+        registry.Register(new FolioCommand(CommandIds.FileSaveAll, "Save All", File, "Ctrl+Alt+S",
+            async (_, ct) => await Window()!.SaveAllAsync(ct).ConfigureAwait(true),
+            () => Window() is { HasDirtyTabs: true }));
+
+        registry.Register(new FolioCommand(CommandIds.FileRevert, "Revert File", File, null,
+            async (_, ct) => await Active()!.RevertAsync(ct).ConfigureAwait(true),
+            () => Active() is { CanRevert: true }));
+
+        registry.Register(new FolioCommand(CommandIds.FileCopyPath, "Copy Path", File, null,
+            async (_, _) => await app.Clipboard.SetTextAsync(Active()!.FilePath!).ConfigureAwait(true),
+            () => Active()?.FilePath is not null));
+
+        registry.Register(new FolioCommand(CommandIds.FileClose, "Close Tab", File, "Ctrl+W",
+            async (_, ct) => await Window()!.CloseTabAsync(Active()!, ct).ConfigureAwait(true),
+            () => Active() is not null));
+
+        registry.Register(new FolioCommand(CommandIds.FileCloseWindow, "Close Window", File, "Ctrl+Shift+W",
+            async (_, ct) => await Window()!.CloseAsync(ct).ConfigureAwait(true),
+            () => Window() is not null));
+
+        registry.Register(new FolioCommand(CommandIds.FileNewWindow, "New Window", File, "Ctrl+Shift+N",
+            (_, _) =>
+            {
+                app.NewWindow();
+                return Task.CompletedTask;
+            }));
+
+        registry.Register(new FolioCommand(CommandIds.FileExit, "Exit", File, "Alt+F4",
+            async (_, ct) => await app.ExitAsync(ct).ConfigureAwait(true)));
+
+        RegisterViewMode(registry, CommandIds.ViewRaw, "Raw View", ViewMode.Raw, Active);
+        RegisterViewMode(registry, CommandIds.ViewRendered, "Rendered View", ViewMode.Rendered, Active);
+        RegisterViewMode(registry, CommandIds.ViewSplit, "Split View", ViewMode.Split, Active);
+
+        registry.Register(new FolioCommand(CommandIds.ViewCycle, "Cycle View Mode", View, "Ctrl+Shift+V",
+            (_, _) =>
+            {
+                DocumentTabViewModel tab = Active()!;
+                IReadOnlyList<ViewMode> modes = tab.AvailableViewModes;
+                int index = modes.ToList().IndexOf(tab.ViewMode);
+                tab.ViewMode = modes[(index + 1) % modes.Count];
+                return Task.CompletedTask;
+            },
+            () => Active() is { AvailableViewModes.Count: > 1 }));
+
+        registry.Register(new FolioCommand(CommandIds.TabNext, "Next Tab", Tab, "Ctrl+Tab",
+            (_, _) =>
+            {
+                Window()!.ActivateNextTab();
+                return Task.CompletedTask;
+            },
+            () => Window() is { Tabs.Count: > 1 }));
+
+        registry.Register(new FolioCommand(CommandIds.TabPrevious, "Previous Tab", Tab, "Ctrl+Shift+Tab",
+            (_, _) =>
+            {
+                Window()!.ActivatePreviousTab();
+                return Task.CompletedTask;
+            },
+            () => Window() is { Tabs.Count: > 1 }));
+
+        registry.Register(new FolioCommand(CommandIds.TabMoveToNewWindow, "Move Tab to New Window", Tab, null,
+            (_, _) =>
+            {
+                Window()!.DetachTab(Active()!);
+                return Task.CompletedTask;
+            },
+            () => Window() is { Tabs.Count: > 1, ActiveTab: not null }));
+
+        registry.Register(new FolioCommand(CommandIds.WindowMergeAll, "Merge All Windows", WindowCategory, null,
+            (_, _) =>
+            {
+                app.MergeAllWindows();
+                return Task.CompletedTask;
+            },
+            () => app.Windows.Count > 1));
+    }
+
+    private static void RegisterViewMode(
+        CommandRegistry registry,
+        string id,
+        string name,
+        ViewMode mode,
+        Func<DocumentTabViewModel?> active) =>
+        registry.Register(new FolioCommand(id, name, View, null,
+            (_, _) =>
+            {
+                active()!.ViewMode = mode;
+                return Task.CompletedTask;
+            },
+            () => active() is { } tab && tab.AvailableViewModes.Contains(mode)));
+}

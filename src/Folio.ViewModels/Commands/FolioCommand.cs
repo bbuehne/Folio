@@ -1,0 +1,96 @@
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace Folio.ViewModels.Commands;
+
+/// <summary>
+/// One named action of the application (ADR 0025). It serves three callers with one definition: menus and
+/// buttons (it is an <see cref="ICommand"/>), the command palette (id, name, gesture, enabled state) and
+/// the bridge's <c>command.invoke</c> (<see cref="ICommandRegistry.ExecuteAsync"/>).
+/// </summary>
+public sealed class FolioCommand : ObservableObject, ICommand
+{
+    private readonly Func<object?, CancellationToken, Task> _execute;
+    private readonly Func<bool> _canExecute;
+
+    /// <summary>Creates a command.</summary>
+    /// <param name="id">Stable dotted id such as <c>file.save</c>; never shown, never localized.</param>
+    /// <param name="displayName">Palette and menu text.</param>
+    /// <param name="category">Palette group, for example "File".</param>
+    /// <param name="defaultGesture">Default keyboard shortcut as a framework-neutral string (see <see cref="Gesture"/>), or null.</param>
+    /// <param name="execute">The action; receives the optional argument and a cancellation token.</param>
+    /// <param name="canExecute">Enabled state; evaluated on demand. Null means always enabled.</param>
+    public FolioCommand(
+        string id,
+        string displayName,
+        string category,
+        string? defaultGesture,
+        Func<object?, CancellationToken, Task> execute,
+        Func<bool>? canExecute = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(category);
+        ArgumentNullException.ThrowIfNull(execute);
+        if (defaultGesture is not null)
+        {
+            Gesture.Validate(defaultGesture);
+        }
+
+        Id = id;
+        DisplayName = displayName;
+        Category = category;
+        DefaultGesture = defaultGesture;
+        _execute = execute;
+        _canExecute = canExecute ?? (() => true);
+    }
+
+    /// <inheritdoc />
+    public event EventHandler? CanExecuteChanged;
+
+    /// <summary>Stable id, for example <c>file.save</c>.</summary>
+    public string Id { get; }
+
+    /// <summary>Human-readable name for menus and the palette.</summary>
+    public string DisplayName { get; }
+
+    /// <summary>Group name for the palette.</summary>
+    public string Category { get; }
+
+    /// <summary>Default shortcut such as <c>Ctrl+Shift+S</c>, or null. Users override it through settings.</summary>
+    public string? DefaultGesture { get; }
+
+    /// <summary>Whether the command can run right now. Raises <see cref="ObservableObject.PropertyChanged"/> through <see cref="NotifyEnabledChanged"/>.</summary>
+    public bool IsEnabled => _canExecute();
+
+    /// <summary>Tells listeners that <see cref="IsEnabled"/> may have changed (call after the state it depends on changes).</summary>
+    public void NotifyEnabledChanged()
+    {
+        OnPropertyChanged(nameof(IsEnabled));
+        CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Runs the command.</summary>
+    /// <exception cref="InvalidOperationException">The command is disabled; check <see cref="IsEnabled"/> or use <see cref="ICommandRegistry.ExecuteAsync"/>.</exception>
+    public Task ExecuteAsync(object? argument = null, CancellationToken cancellationToken = default)
+    {
+        if (!IsEnabled)
+        {
+            throw new InvalidOperationException($"Command '{Id}' is disabled.");
+        }
+
+        return _execute(argument, cancellationToken);
+    }
+
+    bool ICommand.CanExecute(object? parameter) => IsEnabled;
+
+    // async void is the ICommand contract (Execute returns nothing); exceptions surface on the UI thread
+    // like any unhandled UI error. Callers that need the result use ExecuteAsync.
+    async void ICommand.Execute(object? parameter)
+    {
+        if (IsEnabled)
+        {
+            await ExecuteAsync(parameter).ConfigureAwait(true);
+        }
+    }
+}

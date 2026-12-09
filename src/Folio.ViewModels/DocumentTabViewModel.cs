@@ -1,0 +1,505 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Documents;
+using Folio.ViewModels.Documents;
+using Folio.ViewModels.Shell;
+
+namespace Folio.ViewModels;
+
+/// <summary>Why a tab's document snapshot was replaced.</summary>
+public enum DocumentChangeCause
+{
+    /// <summary>The user (or a bridge message) edited the text.</summary>
+    Edited = 0,
+
+    /// <summary>Saved to the path it already had.</summary>
+    Saved,
+
+    /// <summary>Saved to a new path (Save As, or the first save of an untitled tab).</summary>
+    SavedAs,
+
+    /// <summary>Reloaded from disk by Revert.</summary>
+    Reverted,
+}
+
+/// <summary>Raised whenever <see cref="DocumentTabViewModel.Document"/> is replaced.</summary>
+public sealed class DocumentChangedEventArgs(TextDocument previous, TextDocument current, DocumentChangeCause cause) : EventArgs
+{
+    /// <summary>The snapshot before the change.</summary>
+    public TextDocument Previous { get; } = previous;
+
+    /// <summary>The snapshot now held by the tab.</summary>
+    public TextDocument Current { get; } = current;
+
+    /// <summary>What replaced the snapshot.</summary>
+    public DocumentChangeCause Cause { get; } = cause;
+}
+
+/// <summary>
+/// One open document (SPEC 5.1). Holds an immutable <see cref="TextDocument"/> snapshot; Core owns the
+/// buffer (ADR 0014) and every text change arrives here as an edit batch applied to the snapshot.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Dirty</b> means the current snapshot's <see cref="TextDocument.Text"/> or
+/// <see cref="TextDocument.Encoding"/> differs (ordinal comparison) from the <em>baseline</em>: the
+/// snapshot as last loaded from or saved to disk, or an empty UTF-8 document for an untitled tab. Editing
+/// back to the baseline text (undo) makes the tab clean again. Only bytes matter: the same characters
+/// with a different internal line structure encode to the same file and are not dirty.
+/// </para>
+/// <para>
+/// Saves never replace the buffer on failure: the snapshot, the dirty state and the file on disk stay as
+/// they were and the error goes to <see cref="IDialogService.ShowErrorAsync"/>. Edits that arrive while a
+/// save is in flight are kept; the tab stays dirty if they differ from what was written.
+/// </para>
+/// <para>Like every view model here, a tab is touched only on the UI thread (<see cref="IUiDispatcher"/>).</para>
+/// </remarks>
+public sealed class DocumentTabViewModel : ObservableObject
+{
+    private static readonly DocumentEncoding UntitledEncoding = DocumentEncoding.Utf8;
+
+    private readonly IDialogService _dialogs;
+    private readonly SemaphoreSlim _ioGate = new(1, 1);
+    private readonly int? _untitledNumber;
+
+    private TextDocument _document;
+    private TextDocument _baseline;
+    private string _title = string.Empty;
+    private string? _filePath;
+    private FormatInfo _format;
+    private ViewMode _viewMode;
+    private bool _isDirty;
+    private bool _isExternallyChanged;
+    private bool _isBusy;
+    private string _encodingDisplay = string.Empty;
+    private string _lineEndingDisplay = string.Empty;
+    private ReadOnlyReason _readOnlyReason;
+
+    /// <summary>
+    /// Creates a tab for an existing snapshot. A snapshot with <see cref="TextDocument.Disk"/> becomes a
+    /// file-backed tab (clean); one without becomes an untitled tab numbered <paramref name="untitledNumber"/>.
+    /// </summary>
+    /// <param name="document">The snapshot to show.</param>
+    /// <param name="dialogs">Dialog seam used for errors and prompts.</param>
+    /// <param name="untitledNumber">Number in "Untitled-N"; required when the document has no file.</param>
+    /// <param name="viewMode">Initial view mode (session restore); must be available for the format.</param>
+    public DocumentTabViewModel(TextDocument document, IDialogService dialogs, int? untitledNumber = null, ViewMode viewMode = ViewMode.Raw)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(dialogs);
+        if (document.Disk is null && untitledNumber is null)
+        {
+            throw new ArgumentException("An untitled document needs an untitled number.", nameof(untitledNumber));
+        }
+
+        _dialogs = dialogs;
+        _document = document;
+        _baseline = document.Disk is null ? EmptyUntitled(document) : document;
+        _untitledNumber = document.Disk is null ? untitledNumber : null;
+        _filePath = document.Disk?.Path;
+        _format = _filePath is null ? FormatInfo.Untitled : FormatInfo.FromPath(_filePath);
+        if (!_format.AvailableViewModes.Contains(viewMode))
+        {
+            throw new ArgumentException($"View mode {viewMode} is not available for {_format.DisplayName}.", nameof(viewMode));
+        }
+
+        _viewMode = viewMode;
+        _title = ComputeTitle();
+        RefreshDerived();
+    }
+
+    /// <summary>Creates a new empty untitled tab.</summary>
+    public static DocumentTabViewModel CreateUntitled(int number, IDialogService dialogs) =>
+        new(TextDocument.Create(string.Empty, UntitledEncoding, LineEnding.Lf), dialogs, number);
+
+    /// <summary>Raised after <see cref="Document"/> was replaced, with the cause. Used by the bridge session and hot exit.</summary>
+    public event EventHandler<DocumentChangedEventArgs>? DocumentChanged;
+
+    /// <summary>Stable identity of the tab, unaffected by Save As or moves between windows.</summary>
+    public Guid Id { get; } = Guid.NewGuid();
+
+    /// <summary>The current snapshot.</summary>
+    public TextDocument Document => _document;
+
+    /// <summary>File name, or "Untitled-N".</summary>
+    public string Title => _title;
+
+    /// <summary>Full path, or null for an untitled tab.</summary>
+    public string? FilePath => _filePath;
+
+    /// <summary>True for a tab that has never been saved.</summary>
+    public bool IsUntitled => _filePath is null;
+
+    /// <summary>True when the text differs from the last loaded or saved state (see the class remarks).</summary>
+    public bool IsDirty => _isDirty;
+
+    /// <summary>True when the document cannot be edited or saved in place (ADR 0016).</summary>
+    public bool IsReadOnly => _readOnlyReason != ReadOnlyReason.None;
+
+    /// <summary>Why the document is read-only, or <see cref="ReadOnlyReason.None"/>.</summary>
+    public ReadOnlyReason ReadOnlyReason => _readOnlyReason;
+
+    /// <summary>The notice to show for a read-only document, or null.</summary>
+    public string? ReadOnlyMessage => _readOnlyReason switch
+    {
+        ReadOnlyReason.None => null,
+        ReadOnlyReason.InvalidEncodedData => "This file contains bytes Folio cannot read as text; editing is disabled so they are not changed.",
+        ReadOnlyReason.NotRoundTrippable => "This file contains bytes Folio cannot preserve; editing is disabled.",
+        _ => "This file is read-only.",
+    };
+
+    /// <summary>
+    /// Marker for "the file changed on disk after it was loaded" (SPEC 5.4). Set and cleared by the change
+    /// monitor integration (M3); this view model only holds the state. Cleared by a successful save or revert,
+    /// and saving while it is set asks before overwriting.
+    /// </summary>
+    public bool IsExternallyChanged
+    {
+        get => _isExternallyChanged;
+        set => SetProperty(ref _isExternallyChanged, value);
+    }
+
+    /// <summary>The document format derived from the extension (untitled tabs are Markdown).</summary>
+    public FormatInfo Format => _format;
+
+    /// <summary>The view modes this tab offers: all three for formats with a rendered view, otherwise raw only.</summary>
+    public IReadOnlyList<ViewMode> AvailableViewModes => _format.AvailableViewModes;
+
+    /// <summary>The current view mode. Setting a mode the format does not offer throws.</summary>
+    /// <exception cref="InvalidOperationException">The mode is not in <see cref="AvailableViewModes"/>.</exception>
+    public ViewMode ViewMode
+    {
+        get => _viewMode;
+        set
+        {
+            if (!_format.AvailableViewModes.Contains(value))
+            {
+                throw new InvalidOperationException($"View mode {value} is not available for {_format.DisplayName}.");
+            }
+
+            SetProperty(ref _viewMode, value);
+        }
+    }
+
+    /// <summary>Encoding for the status bar, for example "UTF-8 with BOM".</summary>
+    public string EncodingDisplay => _encodingDisplay;
+
+    /// <summary>
+    /// Line endings for the status bar: "LF", "CRLF", "CR" or "Mixed". A document with no line break yet
+    /// shows the ending that inserted breaks will use.
+    /// </summary>
+    public string LineEndingDisplay => _lineEndingDisplay;
+
+    /// <summary>True while a save, save as or revert is running.</summary>
+    public bool IsBusy => _isBusy;
+
+    /// <summary>True when Save is meaningful: the document is editable and no I/O is running.</summary>
+    public bool CanSave => !IsReadOnly && !_isBusy;
+
+    /// <summary>True when Save As is possible (read-only documents need an explicit encoding conversion first; not built yet).</summary>
+    public bool CanSaveAs => !IsReadOnly && !_isBusy;
+
+    /// <summary>True when Revert is possible: the tab has a file to reload.</summary>
+    public bool CanRevert => _filePath is not null && !_isBusy;
+
+    /// <summary>
+    /// Applies an edit batch (ADR 0015: ranges refer to the current snapshot) and raises
+    /// <see cref="DocumentChanged"/> with <see cref="DocumentChangeCause.Edited"/>. An empty batch does nothing.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document is read-only.</exception>
+    /// <exception cref="ArgumentException">A range is invalid or ranges overlap; the snapshot is unchanged.</exception>
+    public void ApplyEdits(IReadOnlyList<TextEdit> edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        if (edits.Count == 0)
+        {
+            return;
+        }
+
+        TextDocument previous = _document;
+        Replace(previous.ApplyEdits(edits), DocumentChangeCause.Edited);
+    }
+
+    /// <summary>
+    /// Saves to the current path (untitled tabs go to Save As). Returns true when the document is saved or
+    /// needed no saving; false when it was not saved (cancelled, read-only, or failed: the error was shown
+    /// and the buffer is untouched).
+    /// </summary>
+    public async Task<bool> SaveAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsReadOnly)
+        {
+            return false;
+        }
+
+        if (_filePath is null)
+        {
+            return await SaveAsAsync(cancellationToken).ConfigureAwait(true);
+        }
+
+        await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            if (IsReadOnly)
+            {
+                return false;
+            }
+
+            if (!_isDirty && !_isExternallyChanged)
+            {
+                return true; // Nothing to write; do not touch the file's timestamp for agents watching it.
+            }
+
+            if (_isExternallyChanged && !await _dialogs.ConfirmAsync(new ConfirmRequest(
+                    "File changed on disk",
+                    $"\"{_title}\" was changed on disk after it was loaded. Saving replaces those changes with the content in Folio.",
+                    "Overwrite")).ConfigureAwait(true))
+            {
+                return false;
+            }
+
+            SetBusy(true);
+            TextDocument snapshot = _document;
+            try
+            {
+                SaveResult result = await DocumentFile.SaveAsync(snapshot, cancellationToken).ConfigureAwait(true);
+                CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
+                return true;
+            }
+            catch (Exception ex) when (IsSaveFailure(ex))
+            {
+                await ReportSaveFailureAsync(ex).ConfigureAwait(true);
+                return false;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Asks for a path and saves there; the tab then belongs to that file. Returns true when saved, false
+    /// when cancelled, read-only or failed (the error was shown; the tab keeps its old identity and buffer).
+    /// </summary>
+    public async Task<bool> SaveAsAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsReadOnly)
+        {
+            return false;
+        }
+
+        await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            if (IsReadOnly)
+            {
+                return false;
+            }
+
+            string suggested = _filePath is null ? _title + _format.DefaultExtension : Path.GetFileName(_filePath);
+            string? initialDirectory = _filePath is null ? null : Path.GetDirectoryName(_filePath);
+            string? target = await _dialogs.PickSaveFileAsync(new SaveFileRequest(suggested, initialDirectory, _format.SaveFilters)).ConfigureAwait(true);
+            if (target is null)
+            {
+                return false;
+            }
+
+            SetBusy(true);
+            TextDocument snapshot = _document;
+            try
+            {
+                // The dialog already asked about overwriting an existing file.
+                SaveResult result = await DocumentFile.SaveAsAsync(snapshot, target, overwrite: true, cancellationToken).ConfigureAwait(true);
+                CompleteSave(snapshot, result.Document, DocumentChangeCause.SavedAs);
+                return true;
+            }
+            catch (Exception ex) when (IsSaveFailure(ex))
+            {
+                await ReportSaveFailureAsync(ex).ConfigureAwait(true);
+                return false;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Discards the buffer and reloads the file from disk. With unsaved edits the user is asked first.
+    /// Returns true when the tab now shows the disk content; false when cancelled, the tab is untitled, or
+    /// reloading failed (the error was shown and the buffer is untouched).
+    /// </summary>
+    public async Task<bool> RevertAsync(CancellationToken cancellationToken = default)
+    {
+        if (_filePath is null)
+        {
+            return false;
+        }
+
+        await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(true);
+        try
+        {
+            string path = _filePath;
+            if (_isDirty && !await _dialogs.ConfirmAsync(new ConfirmRequest(
+                    "Revert",
+                    $"Discard your changes to \"{_title}\" and reload it from disk?",
+                    "Revert")).ConfigureAwait(true))
+            {
+                return false;
+            }
+
+            SetBusy(true);
+            try
+            {
+                DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: cancellationToken).ConfigureAwait(true);
+                switch (load.Status)
+                {
+                    case DocumentLoadStatus.Loaded when load.Document is not null:
+                        _baseline = load.Document;
+                        Replace(load.Document, DocumentChangeCause.Reverted);
+                        IsExternallyChanged = false;
+                        return true;
+                    case DocumentLoadStatus.Binary:
+                        await _dialogs.ShowErrorAsync("Cannot revert", $"\"{_title}\" is now a binary file, so it was not reloaded.").ConfigureAwait(true);
+                        return false;
+                    default:
+                        await _dialogs.ShowErrorAsync("Cannot revert", $"\"{_title}\" is too large to reload.").ConfigureAwait(true);
+                        return false;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                await _dialogs.ShowErrorAsync("Cannot revert", $"\"{_title}\" could not be reloaded: {ex.Message}").ConfigureAwait(true);
+                return false;
+            }
+            finally
+            {
+                SetBusy(false);
+            }
+        }
+        finally
+        {
+            _ioGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Decides whether the tab may close. A clean tab may; a dirty tab triggers the unsaved-changes prompt
+    /// for this one document: Save (saving must succeed), Don't save, or Cancel. The tab is not removed
+    /// here; the window does that when this returns true.
+    /// </summary>
+    public async Task<bool> ConfirmCloseAsync(CancellationToken cancellationToken = default) =>
+        await CloseGuard.ConfirmAsync([this], _dialogs, cancellationToken).ConfigureAwait(true);
+
+    private void CompleteSave(TextDocument savedSnapshot, TextDocument saved, DocumentChangeCause cause)
+    {
+        _baseline = saved;
+        // Keep any edit made while the save was running; only bind it to the new disk state.
+        TextDocument next = ReferenceEquals(_document, savedSnapshot) || saved.Disk is null
+            ? saved
+            : _document.WithDisk(saved.Disk);
+
+        if (cause == DocumentChangeCause.SavedAs && saved.Disk is not null)
+        {
+            _filePath = saved.Disk.Path;
+            _format = FormatInfo.FromPath(_filePath);
+            if (!_format.AvailableViewModes.Contains(_viewMode))
+            {
+                _viewMode = ViewMode.Raw; // The new format has no rendered view.
+            }
+
+            _title = ComputeTitle();
+            OnPropertyChanged(nameof(FilePath));
+            OnPropertyChanged(nameof(IsUntitled));
+            OnPropertyChanged(nameof(Title));
+            OnPropertyChanged(nameof(Format));
+            OnPropertyChanged(nameof(AvailableViewModes));
+            OnPropertyChanged(nameof(ViewMode));
+            OnPropertyChanged(nameof(CanRevert));
+        }
+
+        Replace(next, cause);
+        IsExternallyChanged = false;
+    }
+
+    private void Replace(TextDocument next, DocumentChangeCause cause)
+    {
+        TextDocument previous = _document;
+        _document = next;
+        RefreshDerived();
+        OnPropertyChanged(nameof(Document));
+        DocumentChanged?.Invoke(this, new DocumentChangedEventArgs(previous, next, cause));
+    }
+
+    private void RefreshDerived()
+    {
+        bool dirty = !string.Equals(_document.Text, _baseline.Text, StringComparison.Ordinal)
+            || !_document.Encoding.Equals(_baseline.Encoding);
+        SetProperty(ref _isDirty, dirty, nameof(IsDirty));
+
+        if (SetProperty(ref _readOnlyReason, _document.ReadOnlyReason, nameof(ReadOnlyReason)))
+        {
+            OnPropertyChanged(nameof(IsReadOnly));
+            OnPropertyChanged(nameof(ReadOnlyMessage));
+            OnPropertyChanged(nameof(CanSave));
+            OnPropertyChanged(nameof(CanSaveAs));
+        }
+
+        SetProperty(ref _encodingDisplay, _document.Encoding.DisplayName, nameof(EncodingDisplay));
+        SetProperty(ref _lineEndingDisplay, DescribeLineEndings(_document), nameof(LineEndingDisplay));
+    }
+
+    private void SetBusy(bool busy)
+    {
+        if (SetProperty(ref _isBusy, busy, nameof(IsBusy)))
+        {
+            OnPropertyChanged(nameof(CanSave));
+            OnPropertyChanged(nameof(CanSaveAs));
+            OnPropertyChanged(nameof(CanRevert));
+        }
+    }
+
+    private string ComputeTitle() =>
+        _filePath is null ? $"Untitled-{_untitledNumber}" : Path.GetFileName(_filePath);
+
+    private static TextDocument EmptyUntitled(TextDocument document) =>
+        TextDocument.Create(string.Empty, document.Encoding, document.NewLineEnding);
+
+    private static string DescribeLineEndings(TextDocument document) => document.LineEndingStyle switch
+    {
+        LineEndingStyle.Lf => "LF",
+        LineEndingStyle.CrLf => "CRLF",
+        LineEndingStyle.Cr => "CR",
+        LineEndingStyle.Mixed => "Mixed",
+        _ => document.NewLineEnding switch
+        {
+            LineEnding.CrLf => "CRLF",
+            LineEnding.Cr => "CR",
+            _ => "LF",
+        },
+    };
+
+    private static bool IsSaveFailure(Exception ex) =>
+        ex is DocumentSaveException or DocumentEncodingException or IOException or UnauthorizedAccessException;
+
+    private Task ReportSaveFailureAsync(Exception ex)
+    {
+        string detail = ex switch
+        {
+            DocumentEncodingException enc => $"The text contains a character that {_document.Encoding.DisplayName} cannot store (line {enc.Line}, column {enc.Column}). Nothing was written.",
+            DocumentSaveException save => $"{save.Message} ({save.Reason}). Your changes are still in Folio and the file was not replaced.",
+            _ => $"{ex.Message} Your changes are still in Folio.",
+        };
+
+        return _dialogs.ShowErrorAsync($"Could not save \"{_title}\"", detail);
+    }
+}

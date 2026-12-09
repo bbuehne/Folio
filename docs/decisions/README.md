@@ -57,6 +57,9 @@ Status meanings:
 | [0059](0059-recent-path-identity.md) | Recent path identity: normalized, case-insensitive, no disk access | Accepted (revisit) | 2026-12-09 |
 | [0060](0060-recent-file-persistence.md) | recent.json: coalesced atomic writes, corrupt file replaced on next write, last writer wins | Accepted (revisit) | 2026-12-09 |
 | [0061](0061-recent-prune-unknown-keeps-entry.md) | Pruning: explicit, off the caller's thread, "unknown" keeps the entry | Accepted (revisit) | 2026-12-09 |
+| [0062](0062-viewmodel-base-communitytoolkit-mvvm.md) | View model base types: CommunityToolkit.Mvvm 8.4.2 | Accepted (revisit) | 2026-12-09 |
+| [0063](0063-tab-window-app-view-model-semantics.md) | Tab, window and app view model semantics | Accepted (revisit) | 2026-12-09 |
+| [0064](0064-command-registry-and-gestures.md) | Command registry and gesture strings | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

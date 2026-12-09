@@ -7,7 +7,23 @@
     <AssemblyName>Folio</AssemblyName>
     <RootNamespace>Folio.App.Wpf</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Program.Main does the CLI, single-instance and logging startup before any WPF object exists (ADR 0070). -->
+    <StartupObject>Folio.App.Wpf.Program</StartupObject>
+    <!-- LibraryImport (source-generated P/Invoke) emits unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- WPF0001: Application.ThemeMode (Fluent theme) is marked experimental in .NET 10 (ADR 0071). -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Opaque window backgrounds instead of the Fluent Mica backdrop: deterministic screenshots and a plain
+         surface for WebView2 (ADR 0071). -->
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Appearance.DisableFluentThemeWindowBackdrop" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folio.App.Wpf.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Folio.ViewModels\Folio.ViewModels.csproj" />

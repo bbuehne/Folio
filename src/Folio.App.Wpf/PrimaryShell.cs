@@ -1,0 +1,259 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using Folio.App.Wpf.Services;
+using Folio.Core.CommandLine;
+using Folio.Core.Ipc;
+using Folio.Core.Logging;
+using Folio.Core.Paths;
+using Folio.Core.Recent;
+using Folio.Core.Settings;
+using Folio.ViewModels;
+using Microsoft.Extensions.Logging;
+
+namespace Folio.App.Wpf;
+
+/// <summary>
+/// The primary instance's lifetime (ADR 0070): builds the Core services, the shell seams and the
+/// <see cref="AppViewModel"/>, opens the command-line targets, serves open requests from later launches on the UI
+/// thread, completes <c>--wait</c> requests, and shuts down in order (waits, pipe server, recents, settings).
+/// </summary>
+internal sealed class PrimaryShell
+{
+    private readonly AppPaths _paths;
+    private readonly FolioLogging _logging;
+    private readonly ILogger _log;
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private App? _application;
+    private AppViewModel? _appViewModel;
+    private WpfUiDispatcher? _dispatcher;
+    private DialogService? _dialogs;
+    private WaitTracker? _waits;
+    private volatile bool _shuttingDown;
+
+    public PrimaryShell(AppPaths paths, FolioLogging logging, ILogger log)
+    {
+        _paths = paths;
+        _logging = logging;
+        _log = log;
+    }
+
+    /// <summary>
+    /// <see cref="OpenRequestHandler"/> for the pipe server (thread pool). Waits until the shell is up, then hands
+    /// the request to the UI thread and returns: the request is accepted once it is queued there. Opening runs on
+    /// afterwards, so an error dialog for one path never delays the acknowledgement.
+    /// </summary>
+    public async Task HandleOpenRequestAsync(OpenRequest request, CancellationToken cancellationToken)
+    {
+        await _ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (_shuttingDown)
+        {
+            // Accepting now would open nothing. Hold the request until the server's shutdown cancels it; the client
+            // then gets "shutting down" (exit 3: nothing opened, launching again starts a new primary).
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+        }
+
+        _log.LogInformation(
+            "Open request {RequestId} from pid {Pid}: {Count} targets, newWindow {NewWindow}, wait {Wait}",
+            request.RequestId, request.ClientProcessId, request.Targets.Count, request.NewWindow, request.Wait);
+        await _dispatcher!.InvokeAsync(() => _ = ProcessRequestAsync(request)).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
+    public int Run(InstanceLaunch launch, LaunchOptions options)
+    {
+        using var settings = new SettingsStore(_paths, new SettingsStoreOptions
+        {
+            SubscriberFailed = ex => _log.LogError(ex, "A settings subscriber failed"),
+        });
+        foreach (SettingsDiagnostic diagnostic in settings.Diagnostics)
+        {
+            _log.LogWarning("Settings: {Diagnostic}", diagnostic);
+        }
+
+        using var recent = new RecentStore(_paths, new RecentStoreOptions
+        {
+            BackgroundFailure = ex => _log.LogWarning(ex, "Recent list background write failed"),
+        });
+
+        var application = new App();
+        application.InitializeComponent();
+        application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        application.DispatcherUnhandledException += OnDispatcherUnhandledException;
+        _application = application;
+
+        _dispatcher = new WpfUiDispatcher(application.Dispatcher);
+        using var theme = new ThemeService(settings, _dispatcher, _logging.LoggerFactory.CreateLogger("Folio.Theme"));
+        theme.ApplyToApplication();
+        application.ReportMissingThemeResources(_log);
+
+        var windowManager = new WindowManager(_logging.LoggerFactory.CreateLogger("Folio.Window"));
+        _dialogs = new DialogService(() => windowManager.MostRecentWindow);
+        using var appViewModel = new AppViewModel(_dialogs, _dispatcher, new WpfClipboard(), theme, windowManager, recent);
+        windowManager.Attach(appViewModel);
+        _appViewModel = appViewModel;
+        _waits = new WaitTracker(appViewModel, _dispatcher, _log);
+        appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
+
+        try
+        {
+            settings.StartWatching();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(ex, "Settings file watching could not start; external edits apply after restart");
+        }
+
+        application.Startup += (_, _) => _ = StartAsync(options);
+        int exitCode = application.Run();
+
+        _shuttingDown = true;
+        _log.LogInformation("Shutting down (exit code {Code})", exitCode);
+        // Order matters: the server first (pending --wait clients get "completed" or "shutting down"), then state.
+        launch.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (!recent.Flush())
+        {
+            _log.LogWarning("The recent list could not be written at shutdown");
+        }
+
+        _logging.FlushAsync().GetAwaiter().GetResult();
+        return exitCode;
+    }
+
+    private async Task StartAsync(LaunchOptions options)
+    {
+        AppViewModel app = _appViewModel!;
+        try
+        {
+            if (options.Targets.Count == 0)
+            {
+                app.NewWindow();
+                _ready.TrySetResult();
+                return;
+            }
+
+            // OpenTargetsAsync creates the window before its first await, so requests from other launches that
+            // arrive while these files load already find a window.
+            Task<IReadOnlyCollection<DocumentTabViewModel>> initial = OpenTargetsAsync(options.Targets, options.NewWindow);
+            _ready.TrySetResult();
+            await initial.ConfigureAwait(true);
+
+            // A first launch with --wait is the primary itself; its own wait is satisfied when this process exits
+            // (all windows closed). Exiting earlier would close documents opened by other launches. folio-72m.18
+            // decides the real behaviour (ADR 0070).
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Opening the command-line targets failed");
+            _ready.TrySetResult();
+            if (app.Windows.Count == 0)
+            {
+                app.NewWindow();
+            }
+        }
+    }
+
+    private async Task ProcessRequestAsync(OpenRequest request)
+    {
+        IReadOnlyCollection<DocumentTabViewModel> tabs = [];
+        try
+        {
+            if (request.Targets.Count == 0)
+            {
+                // A bare "folio" launch: come to the front (or open a new window with --new-window).
+                AppViewModel app = _appViewModel!;
+                if (request.NewWindow || app.MostRecentWindow is null)
+                {
+                    app.NewWindow();
+                }
+                else
+                {
+                    await app.OpenPathsAsync([], newWindow: false).ConfigureAwait(true); // activates the most recent window
+                }
+            }
+            else
+            {
+                tabs = await OpenTargetsAsync(request.Targets, request.NewWindow).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Never leave a --wait client hanging on a request that failed in the shell; it gets "completed" with
+            // whatever did open (possibly nothing). Logged so the failure is visible.
+            _log.LogError(ex, "Open request {RequestId} failed", request.RequestId);
+        }
+
+        if (request.Wait)
+        {
+            _waits!.Track(request, tabs);
+        }
+    }
+
+    /// <summary>
+    /// Opens file targets (folders are reported: the workspace arrives in M5), stores <c>--line</c> on the tabs for the
+    /// editor, and returns the tabs that now show the targets.
+    /// </summary>
+    private async Task<IReadOnlyCollection<DocumentTabViewModel>> OpenTargetsAsync(IReadOnlyList<OpenTarget> targets, bool newWindow)
+    {
+        AppViewModel app = _appViewModel!;
+        OpenTarget[] files = [.. targets.Where(t => !Directory.Exists(t.Path))];
+        OpenTarget[] folders = [.. targets.Where(t => Directory.Exists(t.Path))];
+
+        var tabs = new HashSet<DocumentTabViewModel>();
+        if (files.Length > 0)
+        {
+            IReadOnlyList<OpenDocumentResult> results = await app.OpenPathsAsync([.. files.Select(f => f.Path)], newWindow).ConfigureAwait(true);
+            for (int i = 0; i < results.Count; i++)
+            {
+                if (results[i].Tab is not { } tab)
+                {
+                    continue;
+                }
+
+                tabs.Add(tab);
+                if (files[i].Line is int line)
+                {
+                    tab.PendingRevealLine = line;
+                }
+            }
+        }
+        else if (newWindow || app.MostRecentWindow is null)
+        {
+            app.NewWindow();
+        }
+
+        if (folders.Length > 0)
+        {
+            string names = string.Join(Environment.NewLine, folders.Select(f => f.Path));
+            await _dialogs!.ShowErrorAsync(
+                "Folders cannot be opened yet",
+                "Opening a folder needs the workspace view, which is not built yet. These folders were not opened:" + Environment.NewLine + names)
+                .ConfigureAwait(true);
+        }
+
+        return tabs;
+    }
+
+    private void BeginShutdown()
+    {
+        _shuttingDown = true;
+        // Every window is closed at this point, so every --wait request's documents are closed: report them now,
+        // before the pipe server stops, so the waiting clients exit 0 rather than 5.
+        _waits?.CheckNow();
+        _application?.Shutdown(0);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        // Keep the app (and the user's unsaved buffers) alive; the crash handler with hot-exit preservation is M8.
+        _log.LogError(e.Exception, "Unhandled exception on the UI thread");
+        e.Handled = true;
+        MessageBox.Show(
+            "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
+            "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".",
+            "Folio",
+            MessageBoxButton.OK,
+            MessageBoxImage.Error);
+    }
+}

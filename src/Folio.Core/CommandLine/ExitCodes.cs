@@ -1,7 +1,7 @@
 namespace Folio.Core.CommandLine;
 
 /// <summary>
-/// Process exit codes of a Folio launch (SPEC 5.9, ADR 0041). They are part of the CLI contract:
+/// Process exit codes of a Folio launch (SPEC 5.9, ADR 0040). They are part of the CLI contract:
 /// scripts and <c>git</c> (which treats any non-zero editor exit as "abort") depend on them.
 /// </summary>
 public static class ExitCodes

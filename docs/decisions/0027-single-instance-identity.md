@@ -1,6 +1,6 @@
 # 0027. Single-instance identity includes user, data dir and elevation
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); refined by 0041 (election by mutex, protocol v1) and 0042 (session in the identity)
 - **Date:** 2026-12-09
 
 ## Context

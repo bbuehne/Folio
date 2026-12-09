@@ -48,6 +48,9 @@ Status meanings:
 | [0031](0031-save-replace-strategy.md) | Save replace strategy (temp + replace vs in place): deferred to folio-72m.1 | Proposed | 2026-12-09 |
 | [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
 | [0033](0033-repo-public-before-m7-update-feed.md) | Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases (owner q3, amends 0002) | Accepted | 2026-12-09 |
+| [0040](0040-cli-grammar-and-exit-codes.md) | Command-line grammar (`--line` binding, `--`, errors) and exit codes 0-5 | Accepted (revisit) | 2026-12-09 |
+| [0041](0041-single-instance-protocol-and-election.md) | Single-instance election by mutex; pipe protocol v1 with hello/welcome and capabilities (refines 0027) | Accepted (revisit) | 2026-12-09 |
+| [0042](0042-instance-identity-includes-session.md) | Instance identity also includes the logon session; mutex scoped by NamedWaitHandleOptions (refines 0027) | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -67,7 +70,7 @@ Status meanings:
 | 12 | Keyboard shortcuts | 0025 |
 | 13 | Persistence split | 0026 |
 | 14 | Velopack packId not `Folio` | 0010 |
-| 15 | Single-instance identity | 0027 |
+| 15 | Single-instance identity | 0027, refined by 0041, 0042 |
 | 16 | Folio.Snap automation channel | 0028 |
 | 17 | Architecture enforcement | 0029 |
 | 18 | Markdown module isolation, WYSIWYG splice | 0030 |

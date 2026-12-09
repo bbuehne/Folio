@@ -10,8 +10,8 @@
     <!-- Test stack: xUnit v3 on Microsoft.Testing.Platform v2 (global.json test.runner). Apache-2.0. -->
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <!-- Logging: ILogger API + LoggerFactory (MIT). ADR 0055. -->
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.14" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <!-- MVVM base types and source generators, UI-framework agnostic (MIT). ADR 0062. -->
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- WebView2 SDK: WPF control + Core API, BSD-3-Clause (LICENSE.txt in the package). ADR 0090. -->

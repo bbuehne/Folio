@@ -6,6 +6,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Folio.Architecture.Tests/Folio.Architecture.Tests.csproj" />
+    <Project Path="tests/Folio.Core.IpcTestHost/Folio.Core.IpcTestHost.csproj" />
     <Project Path="tests/Folio.Core.Tests/Folio.Core.Tests.csproj" />
     <Project Path="tests/Folio.UiTests/Folio.UiTests.csproj" />
   </Folder>

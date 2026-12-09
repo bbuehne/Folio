@@ -1,0 +1,318 @@
+using Folio.Core.CommandLine;
+using Xunit;
+
+namespace Folio.Core.Tests.CommandLine;
+
+public sealed class CommandLineParserTests
+{
+    private const string Cwd = @"C:\work\repo";
+
+    private static CommandLineParseResult Parse(params string[] args) => CommandLineParser.Parse(args, Cwd);
+
+    private static LaunchOptions Ok(params string[] args)
+    {
+        CommandLineParseResult result = Parse(args);
+        Assert.True(result.Action == CommandLineAction.Run, $"Expected Run but got {result.Action}: {result.Error}");
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+        return result.Options!;
+    }
+
+    private static string Fails(params string[] args)
+    {
+        CommandLineParseResult result = Parse(args);
+        Assert.Equal(CommandLineAction.Error, result.Action);
+        Assert.Equal(ExitCodes.UsageError, result.ExitCode);
+        Assert.Null(result.Options);
+        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+        return result.Error!;
+    }
+
+    [Fact]
+    public void NoArguments_RunsWithNothingToOpen()
+    {
+        LaunchOptions options = Ok();
+
+        Assert.Empty(options.Targets);
+        Assert.False(options.NewWindow);
+        Assert.False(options.Wait);
+        Assert.Null(options.DataDir);
+        Assert.Equal(Cwd, options.WorkingDirectory);
+    }
+
+    [Fact]
+    public void RelativePaths_ResolveAgainstTheCallersWorkingDirectory()
+    {
+        LaunchOptions options = Ok("README.md", @"docs\guide.md", @"..\other", ".");
+
+        Assert.Equal(
+            [@"C:\work\repo\README.md", @"C:\work\repo\docs\guide.md", @"C:\work\other", @"C:\work\repo"],
+            options.Targets.Select(t => t.Path));
+        Assert.All(options.Targets, t => Assert.Null(t.Line));
+    }
+
+    [Fact]
+    public void AbsolutePaths_AreKeptAndNormalized()
+    {
+        LaunchOptions options = Ok(@"D:\notes\a.md", @"D:\notes\sub\..\b.md", "D:/x/y.md");
+
+        Assert.Equal([@"D:\notes\a.md", @"D:\notes\b.md", @"D:\x\y.md"], options.Targets.Select(t => t.Path));
+    }
+
+    [Fact]
+    public void Flags_AreRecognizedAnywhereAndMayRepeat()
+    {
+        LaunchOptions options = Ok("a.md", "--new-window", "--wait", "b.md", "--wait");
+
+        Assert.True(options.NewWindow);
+        Assert.True(options.Wait);
+        Assert.Equal(2, options.Targets.Count);
+    }
+
+    [Fact]
+    public void Line_AppliesToTheNextPathOnly()
+    {
+        LaunchOptions options = Ok("--line", "42", "a.md", "b.md");
+
+        Assert.Equal(42, options.Targets[0].Line);
+        Assert.Null(options.Targets[1].Line);
+    }
+
+    [Fact]
+    public void Line_EqualsForm_IsAccepted()
+    {
+        LaunchOptions options = Ok("a.md", "--line=7", "b.md");
+
+        Assert.Null(options.Targets[0].Line);
+        Assert.Equal(7, options.Targets[1].Line);
+    }
+
+    [Fact]
+    public void Line_PerPath_CanDiffer()
+    {
+        LaunchOptions options = Ok("--line", "1", "a.md", "--line", "2", "b.md");
+
+        Assert.Equal([1, 2], options.Targets.Select(t => t.Line!.Value));
+    }
+
+    [Fact]
+    public void Line_AfterTheOnlyPath_AppliesToIt()
+    {
+        LaunchOptions options = Ok("a.md", "--line", "12");
+
+        Assert.Equal(12, Assert.Single(options.Targets).Line);
+    }
+
+    [Fact]
+    public void Line_AfterTheLastOfSeveralPaths_IsAnError()
+    {
+        Assert.Contains("exactly one path", Fails("a.md", "b.md", "--line", "3"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Line_TrailingWhenTheOnlyPathAlreadyHasALine_IsAnError()
+    {
+        Fails("--line", "1", "a.md", "--line", "2");
+    }
+
+    [Fact]
+    public void Line_WithoutAnyPath_IsAnError()
+    {
+        Assert.Contains("needs a path", Fails("--line", "3"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Line_TwiceWithoutPathBetween_IsAnError()
+    {
+        Assert.Contains("twice", Fails("--line", "1", "--line", "2", "a.md"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("+5")]
+    [InlineData("abc")]
+    [InlineData("1.5")]
+    [InlineData(" 5")]
+    [InlineData("2147483648")]
+    [InlineData("99999999999999999999")]
+    public void Line_InvalidNumber_IsAnError(string value)
+    {
+        Assert.Contains("not a valid line number", Fails("--line", value, "a.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Line_MaxInt_IsAccepted()
+    {
+        Assert.Equal(int.MaxValue, Assert.Single(Ok("--line", "2147483647", "a.md").Targets).Line);
+    }
+
+    [Theory]
+    [InlineData("--line")]
+    [InlineData("--line=")]
+    public void Line_MissingValue_IsAnError(string option)
+    {
+        Assert.Contains("needs a line number", Fails(option), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Line_FollowedByAnOption_ReportsMissingValue()
+    {
+        Assert.Contains("needs a line number", Fails("--line", "--wait", "a.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DataDir_RelativeValue_ResolvesAgainstWorkingDirectory()
+    {
+        Assert.Equal(@"C:\work\repo\tmp\data", Ok("--data-dir", @"tmp\data").DataDir);
+        Assert.Equal(@"E:\folio-data", Ok(@"--data-dir=E:\folio-data").DataDir);
+    }
+
+    [Fact]
+    public void DataDir_IsNotTakenAsAPath()
+    {
+        LaunchOptions options = Ok("--data-dir", @"E:\d", "a.md");
+
+        Assert.Equal(@"C:\work\repo\a.md", Assert.Single(options.Targets).Path);
+    }
+
+    [Fact]
+    public void DataDir_Twice_IsAnError()
+    {
+        Assert.Contains("more than once", Fails("--data-dir", @"E:\a", "--data-dir", @"E:\b"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--data-dir")]
+    [InlineData("--data-dir=")]
+    public void DataDir_MissingValue_IsAnError(string option)
+    {
+        Assert.Contains("needs a directory path", Fails(option), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DataDir_FollowedByAnOption_ReportsMissingValue()
+    {
+        Assert.Contains("needs a directory path", Fails("--data-dir", "--wait", "a.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Wait_WithoutPaths_IsAnError()
+    {
+        Assert.Contains("--wait needs at least one path", Fails("--wait"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--bogus")]
+    [InlineData("-x")]
+    [InlineData("--New-Window")]
+    [InlineData("--automation")]
+    public void UnknownOption_IsAnError(string option)
+    {
+        Assert.Contains("Unknown option", Fails(option, "a.md"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("--wait=yes")]
+    [InlineData("--new-window=1")]
+    public void FlagWithValue_IsAnError(string option)
+    {
+        Assert.Contains("does not take a value", Fails(option, "a.md"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LoneDash_IsAnError()
+    {
+        Assert.Contains("standard input", Fails("-"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DoubleDash_MakesLaterDashArgumentsPaths()
+    {
+        LaunchOptions options = Ok("--wait", "--", "-notes.md", "--help", "--line");
+
+        Assert.True(options.Wait);
+        Assert.Equal(
+            [@"C:\work\repo\-notes.md", @"C:\work\repo\--help", @"C:\work\repo\--line"],
+            options.Targets.Select(t => t.Path));
+    }
+
+    [Fact]
+    public void LineBeforeDoubleDash_AppliesToTheFirstPathAfterIt()
+    {
+        Assert.Equal(9, Assert.Single(Ok("--line", "9", "--", "-a.md").Targets).Line);
+    }
+
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("-h")]
+    [InlineData("-?")]
+    [InlineData("/?")]
+    public void Help_WinsOverEverythingIncludingErrors(string help)
+    {
+        CommandLineParseResult result = Parse("--bogus", "--line", "x", help, "--version");
+
+        Assert.Equal(CommandLineAction.ShowHelp, result.Action);
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+    }
+
+    [Fact]
+    public void Version_WinsOverOtherArguments()
+    {
+        CommandLineParseResult result = Parse("a.md", "--wait", "--version");
+
+        Assert.Equal(CommandLineAction.ShowVersion, result.Action);
+        Assert.Equal(ExitCodes.Success, result.ExitCode);
+    }
+
+    [Fact]
+    public void HelpAfterDoubleDash_IsAPath()
+    {
+        Assert.Equal(CommandLineAction.Run, Parse("--", "--help").Action);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void EmptyPath_IsAnError(string path)
+    {
+        Assert.Contains("empty path", Fails(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TrailingBackslashQuoteArtifact_IsExplained()
+    {
+        // cmd.exe: folio "C:\my dir\" yields the argument C:\my dir" (the backslash escapes the quote).
+        Assert.Contains("trailing backslash", Fails("C:\\my dir\""), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("*.md")]
+    [InlineData("a?.md")]
+    [InlineData("a|b")]
+    [InlineData("a<b")]
+    [InlineData("a\u0001b")]
+    public void ForbiddenCharacters_AreAnError(string path)
+    {
+        Assert.Contains("not allowed", Fails(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RelativeWorkingDirectory_IsAProgrammingError()
+    {
+        Assert.Throws<ArgumentException>(() => CommandLineParser.Parse([], @"relative\dir"));
+    }
+
+    [Fact]
+    public void HelpText_DocumentsEveryOptionAndExitCode()
+    {
+        foreach (string token in new[] { "--new-window", "--line", "--wait", "--data-dir", "--help", "--version", "--" })
+        {
+            Assert.Contains(token, CommandLineParser.HelpText, StringComparison.Ordinal);
+        }
+
+        foreach (int code in new[] { ExitCodes.Success, ExitCodes.UsageError, ExitCodes.InstanceUnavailable, ExitCodes.RequestRejected, ExitCodes.WaitAborted })
+        {
+            Assert.Contains($"  {code}  ", CommandLineParser.HelpText, StringComparison.Ordinal);
+        }
+    }
+}

@@ -154,8 +154,8 @@ Agents frequently rewrite open files. This must be rock solid.
 Work in this order. Each milestone ends with every gate in section 8 passing, a commit, a tag (`m1`, `m2`, ...), and a push.
 
 - **M0 Scaffold:** solution and projects per section 3, `CLAUDE.md`, `docs/` (ARCHITECTURE.md, decisions/ ADR folder, PROGRESS.md), Beads issues for every milestone broken into tasks, Graphify set up, GitHub Actions CI on `windows-latest` (build, .NET tests, web tests), and the fixture corpus (section 8.3).
-- **M1 Shell:** windows, tabs, tear-off, open/save with exact preservation, recent files, single instance + CLI + named pipe, settings, theme, session restore, hot exit.
-- **M2 Editor and Markdown:** Monaco integration, message bridge, full Markdown pipeline (4.1), view modes, split view with scroll sync.
+- **M1 Shell:** windows, tabs, tear-off, open/save with exact preservation, recent files, single instance + CLI + named pipe, settings, theme, session restore, hot exit, plus the message bridge, WebView2 hosting and the Monaco raw editor (moved from M2 by owner decision q2, 2026-12-09; see docs/decisions).
+- **M2 Editor and Markdown:** full Markdown pipeline (4.1), view modes, split view with scroll sync.
 - **M3 External change detection:** all of 5.4 including diff view.
 - **M4 HTML and LaTeX:** 5.5 and 5.6.
 - **M5 Workspace:** 5.7.

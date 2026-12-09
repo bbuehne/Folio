@@ -1,0 +1,363 @@
+/**
+ * The Monaco raw editor end to end (folio-7aq.3), against the built bundle served as the real app
+ * origin with a fake host behind `chrome.webview` (see harness.ts).
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import type { DocChangedPayload, DocOpenPayload, EolKind, TextEdit, ViewStatePayload } from '../../src/bridge/protocol';
+import { DEFAULT_HELLO, openEditorPage, waitRendered, type HostMessage } from './harness';
+
+interface RoundTripCase {
+  name: string;
+  before: string;
+  newLineEol: EolKind;
+  actions: ({ goto: [number, number] } | { keys: string[] } | { insert: string })[];
+  events: { origin: string; changes: TextEdit[] }[];
+  after: string;
+  flush: { lfSha256: string; length: number };
+}
+
+const roundTrip = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../tests/bridge-contract/text/editor-roundtrip.json'), 'utf8')) as { cases: RoundTripCase[] };
+
+const READ_ONLY_TEXT = 'This document is read-only. Folio will not change this file.';
+
+function docOpen(overrides: Partial<DocOpenPayload> = {}): DocOpenPayload {
+  return { docId: 'd1', displayName: 'test.txt', languageId: 'plaintext', newLineEol: 'lf', content: 'hello\nworld\n', version: 1, readOnly: false, ...overrides };
+}
+
+async function request(page: Page, type: string, payload: unknown): Promise<HostMessage> {
+  return page.evaluate(([t, p]) => window.__folioHost.request(t, p), [type, payload] as const);
+}
+
+async function open(page: Page, payload: DocOpenPayload, seq: number): Promise<HostMessage> {
+  const reply = await request(page, 'doc.open', payload);
+  await waitRendered(page, seq);
+  return reply;
+}
+
+async function changes(page: Page): Promise<DocChangedPayload[]> {
+  return (await page.evaluate(() => window.__folioHost.events('doc.changed'))) as DocChangedPayload[];
+}
+
+async function focusEditor(page: Page): Promise<void> {
+  await page.locator('.monaco-editor .view-lines').click();
+}
+
+async function goto(page: Page, line: number, column: number): Promise<void> {
+  await page.keyboard.press('Control+Home');
+  for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  for (let i = 1; i < column; i++) await page.keyboard.press('ArrowRight');
+}
+
+test.describe('editor page with a host', () => {
+  test('boots under the app origin, connects, and loads nothing from elsewhere', async ({ page }) => {
+    const env = await openEditorPage(page);
+    await expect(page.locator('html')).toHaveAttribute('data-folio-render-state', 'complete');
+    const hello = await page.evaluate(() => window.__folioHost.received.find((m) => m.type === 'bridge.hello'));
+    expect(hello?.payload).toMatchObject({ protocolVersion: 1, page: 'editor' });
+    const reply = await open(page, docOpen(), 1);
+    expect(reply.payload).toEqual({ version: 1 });
+    await expect(page.locator('.view-lines')).toContainText('hello');
+    expect(env.blocked).toEqual([]);
+    expect(env.errors).toEqual([]);
+  });
+
+  test('render state: pending then complete for the doc.open seq, with view.ready', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen(), 1);
+    await expect(page.locator('html')).toHaveAttribute('data-folio-render-seq', '1');
+    await open(page, docOpen({ content: 'second', version: 5 }), 2);
+    await expect(page.locator('.view-lines')).toContainText('second');
+    const ready = await page.evaluate(() => window.__folioHost.events('view.ready'));
+    expect(ready).toEqual([
+      { docId: 'd1', surface: 'editor', seq: 1 },
+      { docId: 'd1', surface: 'editor', seq: 2 },
+    ]);
+  });
+
+  test('Monaco breaks lines at lone CR as well as CRLF and LF, and opening sends no edit', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: 'a\rb\r\nc\nd\r', newLineEol: 'crlf' }), 1);
+    const text = await request(page, 'doc.getText', { docId: 'd1' });
+    // Five lines (the trailing CR ends line 4), shown with the model's single EOL.
+    expect(text.payload).toEqual({ version: 1, content: 'a\r\nb\r\nc\r\nd\r\n' });
+    await expect(page.locator('.view-line')).toHaveCount(5);
+    expect(await changes(page)).toEqual([]);
+    expect(await page.evaluate(() => window.__folioHost.events('error.report'))).toEqual([]);
+  });
+
+  for (const c of roundTrip.cases) {
+    test(`golden round trip: ${c.name}`, async ({ page }) => {
+      await openEditorPage(page);
+      await open(page, docOpen({ content: c.before, newLineEol: c.newLineEol, version: 10 }), 1);
+      await focusEditor(page);
+      for (const action of c.actions) {
+        if ('goto' in action) await goto(page, action.goto[0], action.goto[1]);
+        else if ('keys' in action) for (const k of action.keys) await page.keyboard.press(k);
+        else await page.keyboard.insertText(action.insert);
+      }
+
+      await expect.poll(async () => (await changes(page)).length).toBe(c.events.length);
+      const sent = await changes(page);
+      expect(sent.map((e) => ({ origin: e.origin, changes: e.changes }))).toEqual(c.events);
+      sent.forEach((e, i) => {
+        expect(e).toMatchObject({ docId: 'd1', baseVersion: 10 + i, version: 11 + i });
+      });
+      const flush = await request(page, 'doc.flush', { docId: 'd1' });
+      expect(flush.payload).toEqual({ version: 10 + c.events.length, ...c.flush });
+      expect(await page.evaluate(() => window.__folioHost.events('error.report'))).toEqual([]);
+    });
+  }
+
+  test('undo back to the opened state reports the opened version as altVersionId', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ version: 4 }), 1);
+    await focusEditor(page);
+    await page.keyboard.press('Control+Home');
+    // Monaco reports typed text one character per content event; undo removes the whole word.
+    await page.keyboard.insertText('abc');
+    await page.keyboard.press('Control+Z');
+    await expect.poll(async () => (await changes(page)).length).toBe(4);
+    const sent = await changes(page);
+    expect(sent.slice(0, 3).map((e) => [e.baseVersion, e.version, e.altVersionId, e.origin])).toEqual([
+      [4, 5, 5, 'user'],
+      [5, 6, 6, 'user'],
+      [6, 7, 7, 'user'],
+    ]);
+    expect(sent[3]).toMatchObject({ baseVersion: 7, version: 8, altVersionId: 4, origin: 'undo', changes: [{ range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 4 }, text: '' }] });
+  });
+
+  test('read-only: typing changes nothing and shows the read-only message', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ readOnly: true }), 1);
+    await focusEditor(page);
+    await page.keyboard.insertText('nope');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.monaco-editor-overlaymessage')).toContainText(READ_ONLY_TEXT);
+    expect(await changes(page)).toEqual([]);
+    const text = await request(page, 'doc.getText', { docId: 'd1' });
+    expect(text.payload).toEqual({ version: 1, content: 'hello\nworld\n' });
+
+    // doc.setOptions lifts it.
+    await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', readOnly: false }));
+    await focusEditor(page);
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('k');
+    await expect.poll(async () => (await changes(page)).length).toBe(1);
+  });
+
+  test('doc.applyEdits applies host edits, echoes one doc.changed tagged host, and refuses a stale base', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: 'one\r\ntwo\nthree', newLineEol: 'crlf', version: 3 }), 1);
+    const ok = await request(page, 'doc.applyEdits', {
+      docId: 'd1',
+      baseVersion: 3,
+      edits: [
+        { range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 4 }, text: 'ONE' },
+        { range: { startLine: 3, startColumn: 6, endLine: 3, endColumn: 6 }, text: '\nfour' },
+      ],
+      reason: 'reload',
+      highlight: true,
+      keepScroll: true,
+    });
+    expect(ok.payload).toEqual({ version: 4 });
+    const sent = await changes(page);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ baseVersion: 3, version: 4, origin: 'host' });
+    expect(sent[0]?.changes.map((e) => e.range)).toEqual([
+      { startLine: 3, startColumn: 6, endLine: 3, endColumn: 6 },
+      { startLine: 1, startColumn: 1, endLine: 1, endColumn: 4 },
+    ]);
+    await expect(page.locator('.folio-host-change').first()).toBeAttached();
+    const text = await request(page, 'doc.getText', { docId: 'd1' });
+    expect(text.payload).toEqual({ version: 4, content: 'ONE\r\ntwo\r\nthree\r\nfour' });
+
+    const stale = await request(page, 'doc.applyEdits', { docId: 'd1', baseVersion: 3, edits: [], reason: 'reload', highlight: false, keepScroll: false });
+    expect(stale.error).toMatchObject({ code: 'conflict', details: { currentVersion: 4 } });
+    const bad = await request(page, 'doc.applyEdits', { docId: 'd1', baseVersion: 4, edits: [{ range: { startLine: 9, startColumn: 1, endLine: 9, endColumn: 1 }, text: 'x' }], reason: 'reload', highlight: false, keepScroll: false });
+    expect(bad.error).toMatchObject({ code: 'bad_request' });
+
+    // Host edits are undoable like any edit, and the undo is a user-side change again.
+    await focusEditor(page);
+    await page.keyboard.press('Control+Z');
+    await expect.poll(async () => (await changes(page)).length).toBe(2);
+    expect((await changes(page))[1]).toMatchObject({ baseVersion: 4, version: 5, altVersionId: 3, origin: 'undo' });
+  });
+
+  test('find and replace with a regular expression', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: 'cat 12\ndog 345\nbird\n' }), 1);
+    await focusEditor(page);
+    await page.keyboard.press('Control+H');
+    const find = page.locator('.find-widget textarea[aria-label="Find"]');
+    await expect(find).toBeFocused();
+    await page.locator('.find-widget [aria-label^="Use Regular Expression"]').click();
+    await find.fill('(\\w+) (\\d+)');
+    await page.locator('.find-widget textarea[aria-label="Replace"]').fill('$2:$1');
+    await expect(page.locator('.find-widget .matchesCount')).toHaveText('1 of 2');
+    await page.locator('.find-widget [aria-label^="Replace All"]').click();
+    const text = await request(page, 'doc.getText', { docId: 'd1' });
+    expect(text.payload).toMatchObject({ content: '12:cat\n345:dog\nbird\n' });
+    await expect.poll(async () => (await changes(page)).length).toBe(1);
+    expect((await changes(page))[0]?.changes).toHaveLength(2);
+  });
+
+  test('forwards host shortcuts as command.invoke and keeps editing keys in Monaco', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen(), 1);
+    await focusEditor(page);
+    await page.keyboard.press('Control+S');
+    await page.keyboard.press('Control+Shift+P');
+    await expect.poll(() => page.evaluate(() => window.__folioHost.events('command.invoke'))).toEqual([{ commandId: 'file.save' }, { commandId: 'app.commandPalette' }]);
+    // Ctrl+F stays Monaco's find.
+    await page.keyboard.press('Control+F');
+    await expect(page.locator('.find-widget.visible')).toBeVisible();
+  });
+
+  test('zoom: Ctrl+wheel and Ctrl+= grow the font, Ctrl+0 resets, view.state reports it', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen(), 1);
+    const fontSize = (): Promise<string> => page.locator('.monaco-editor .view-lines').evaluate((el) => getComputedStyle(el).fontSize);
+    expect(await fontSize()).toBe('14px');
+    await page.locator('.monaco-editor .view-lines').hover();
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect.poll(fontSize).toBe('15.4px');
+    await focusEditor(page);
+    await page.keyboard.press('Control+Equal');
+    await expect.poll(fontSize).toBe('16.8px');
+    await expect
+      .poll(async () => ((await page.evaluate(() => window.__folioHost.events('view.state'))) as ViewStatePayload[]).at(-1)?.state.zoom)
+      .toBe(1.2);
+    await page.keyboard.press('Control+0');
+    await expect.poll(fontSize).toBe('14px');
+    // The page zoom itself did not change.
+    expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
+  });
+
+  test('theme.changed switches Monaco between light, dark and high contrast', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen(), 1);
+    const background = (): Promise<string> => page.locator('.monaco-editor .monaco-editor-background').evaluate((el) => getComputedStyle(el).backgroundColor);
+    const light = await background();
+    await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'dark', accent: '#ff8800', reducedMotion: true }));
+    await expect(page.locator('.monaco-editor')).toHaveClass(/vs-dark/);
+    await expect(page.locator('html')).toHaveAttribute('data-folio-theme', 'dark');
+    const dark = await background();
+    expect(dark).not.toBe(light);
+    await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'highContrast', accent: '#ff8800', reducedMotion: true }));
+    await expect(page.locator('.monaco-editor')).toHaveClass(/hc-black/);
+    await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'light', accent: '#0078d4', reducedMotion: true }));
+    await expect(page.locator('.monaco-editor')).toHaveClass(/vs(\s|$)/);
+    expect(await background()).toBe(light);
+  });
+
+  test('settings.changed and doc.setOptions drive word wrap, minimap and line numbers', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: `${'word '.repeat(400)}\nshort\n` }), 1);
+    await expect(page.locator('.monaco-editor .minimap')).toBeHidden();
+    await expect(page.locator('.line-numbers').first()).toBeVisible();
+    await expect(page.locator('.view-line')).toHaveCount(3);
+    await page.evaluate((s) => window.__folioHost.emit('settings.changed', { ...s, wordWrap: true, minimap: true, lineNumbers: false }), DEFAULT_HELLO.settings);
+    await expect(page.locator('.monaco-editor .minimap')).toBeVisible();
+    await expect(page.locator('.line-numbers')).toHaveCount(0);
+    await expect.poll(() => page.locator('.view-line').count()).toBeGreaterThan(3);
+    await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', wordWrap: false, lineNumbers: true }));
+    await expect(page.locator('.view-line')).toHaveCount(3);
+    await expect(page.locator('.line-numbers').first()).toBeVisible();
+  });
+
+  test('multi-cursor: Alt+click adds a cursor and typing edits both lines in one event', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: 'first\nsecond\n' }), 1);
+    await focusEditor(page);
+    await page.keyboard.press('Control+Home');
+    const second = page.locator('.view-line').nth(1);
+    const box = await second.boundingBox();
+    if (box === null) throw new Error('no second line');
+    await page.keyboard.down('Alt');
+    await page.mouse.click(box.x + 1, box.y + box.height / 2);
+    await page.keyboard.up('Alt');
+    await page.keyboard.insertText('>');
+    await expect.poll(async () => (await changes(page)).length).toBe(1);
+    const [event] = await changes(page);
+    expect(event?.changes).toEqual([
+      { range: { startLine: 2, startColumn: 1, endLine: 2, endColumn: 1 }, text: '>' },
+      { range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 }, text: '>' },
+    ]);
+  });
+
+  test('LaTeX, Markdown and JSON get syntax highlighting', async ({ page }) => {
+    await openEditorPage(page);
+    const tokenClasses = async (): Promise<number> =>
+      page.locator('.view-lines span[class^="mtk"]').evaluateAll((spans: Element[]) => new Set(spans.map((s) => s.getAttribute('class') ?? '')).size);
+    await open(page, docOpen({ languageId: 'latex', content: '\\section{Intro} % note\n$x^2$ text\n' }), 1);
+    await expect.poll(tokenClasses).toBeGreaterThan(2);
+    await open(page, docOpen({ languageId: 'markdown', content: '# Title\n\n**bold** `code`\n' }), 2);
+    await expect.poll(tokenClasses).toBeGreaterThan(2);
+    await open(page, docOpen({ languageId: 'json', content: '{ "key": "value", "n": 1, "b": true }\n' }), 3);
+    await expect.poll(tokenClasses).toBeGreaterThan(2);
+  });
+
+  test('the editor worker loads from the app origin', async ({ page }) => {
+    const env = await openEditorPage(page);
+    const workers: string[] = [];
+    page.on('worker', (w) => workers.push(w.url()));
+    await open(page, docOpen({ content: 'unicode space and word word\n' }), 1);
+    await focusEditor(page);
+    // The unicode highlighter and word highlighter both run in the editor worker.
+    await expect.poll(() => workers.length).toBeGreaterThan(0);
+    expect(workers.every((u) => u.startsWith('https://app.folio.invalid/'))).toBe(true);
+    expect(env.errors).toEqual([]);
+    expect(env.blocked).toEqual([]);
+  });
+
+  test('50 MB document: open time page-side, then a flush hash over all of it', async ({ page }) => {
+    test.setTimeout(240_000);
+    await openEditorPage(page);
+    const timing = await page.evaluate(async () => {
+      const line = 'The quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz\r\n';
+      const content = line.repeat(Math.ceil((50 * 1024 * 1024) / line.length));
+      const started = performance.now();
+      const reply = await window.__folioHost.request('doc.open', { docId: 'big', displayName: 'big.txt', languageId: 'plaintext', newLineEol: 'crlf', content, version: 1, readOnly: false });
+      const answered = performance.now();
+      await new Promise<void>((done) => {
+        const check = (): void => {
+          if (document.documentElement.dataset['folioRenderState'] === 'complete' && document.documentElement.dataset['folioRenderSeq'] === '1') done();
+          else requestAnimationFrame(check);
+        };
+        check();
+      });
+      const rendered = performance.now();
+      const mark = (name: string): number => performance.getEntriesByName(name).at(-1)?.startTime ?? Number.NaN;
+      return {
+        length: content.length,
+        reply,
+        hostRoundTripMs: answered - started,
+        hostToRenderedMs: rendered - started,
+        pageModelMs: mark('folio:doc.open:model') - mark('folio:doc.open:start'),
+        pageOpenToRenderedMs: mark('folio:doc.open:rendered') - mark('folio:doc.open:start'),
+      };
+    });
+    expect(timing.reply.payload).toEqual({ version: 1 });
+    expect(timing.length).toBeGreaterThanOrEqual(50 * 1024 * 1024);
+    test.info().annotations.push({ type: '50MB', description: JSON.stringify({ ...timing, reply: undefined }) });
+    console.log(`[50MB] ${JSON.stringify({ ...timing, reply: undefined })}`);
+    await expect(page.locator('.view-lines')).toContainText('The quick brown fox');
+
+    const flushStarted = Date.now();
+    const flush = await request(page, 'doc.flush', { docId: 'big' });
+    const flushMs = Date.now() - flushStarted;
+    const expected = await page.evaluate(async () => {
+      const line = 'The quick brown fox jumps over the lazy dog 0123456789 abcdefghijklmnopqrstuvwxyz\n';
+      const lf = line.repeat(Math.ceil((50 * 1024 * 1024) / (line.length + 1)));
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(lf));
+      return { lfSha256: Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join(''), length: lf.length };
+    });
+    expect(flush.payload).toEqual({ version: 1, ...expected });
+    console.log(`[50MB] flushMs=${String(flushMs)}`);
+  });
+});

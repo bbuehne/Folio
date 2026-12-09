@@ -200,6 +200,50 @@ public class BridgeContractTests
         }
     }
 
+    /// <summary>
+    /// ADR 0120: the doc.changed events the real editor page sends for typing in a mixed-EOL file
+    /// (asserted by src/Folio.Web/tests/e2e/monaco.spec.ts against Monaco itself) applied to
+    /// TextDocument give the expected text with every untouched terminator kept, and the page's
+    /// doc.flush hash (Monaco's text with LF breaks) equals Core's hash of the result.
+    /// </summary>
+    [Fact]
+    public void Editor_round_trip_golden_keeps_untouched_terminators_and_matches_the_page_flush_hash()
+    {
+        JsonArray cases = Load("text/editor-roundtrip.json")["cases"]!.AsArray();
+        Assert.NotEmpty(cases);
+        foreach (JsonNode? c in cases)
+        {
+            string name = (string)c!["name"]!;
+            LineEnding newLine = (string)c["coreNewLineEnding"]! switch
+            {
+                "crlf" => LineEnding.CrLf,
+                "lf" => LineEnding.Lf,
+                "cr" => LineEnding.Cr,
+                string other => throw new InvalidDataException($"{name}: unknown coreNewLineEnding '{other}'"),
+            };
+            TextDocument document = TextDocument.Create((string)c["before"]!, DocumentEncoding.Utf8, newLine);
+            foreach (JsonNode? e in c["events"]!.AsArray())
+            {
+                var changes = JsonSerializer.Deserialize(e!["changes"]!.ToJsonString(), BridgeJsonContext.Default.IReadOnlyListTextEdit)!;
+                document = document.ApplyEdits(BridgeTextEdits.ToDocumentEdits(changes));
+            }
+
+            Assert.True((string)c["after"]! == document.Text, $"{name}: text");
+            Assert.True((string)c["flush"]!["lfSha256"]! == document.ComputeLfNormalizedSha256(), $"{name}: flush hash");
+        }
+    }
+
+    [Fact]
+    public void Editor_round_trip_keeps_a_cr_before_a_lf_as_two_lines()
+    {
+        // Case "emptying a line between a CR and a LF": after the first event Monaco has three
+        // lines ("x", "", "z"); Core must too, or the second event lands on the wrong line.
+        TextDocument document = TextDocument.Create("x\ry\nz", DocumentEncoding.Utf8, LineEnding.Lf)
+            .ApplyEdits([new Folio.Core.Documents.TextEdit(2, 1, 2, 2, string.Empty)]);
+        Assert.Equal("x\r\nz", document.Text);
+        Assert.Equal(3, document.LineCount);
+    }
+
     [Fact]
     public void Chunked_golden_reassembles_in_any_order_and_resplits_identically()
     {

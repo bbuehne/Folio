@@ -1,0 +1,28 @@
+# Folio must preserve user files byte-exactly (encoding, BOM, CRLF/LF, trailing newline).
+# Test fixtures are encoding/line-ending variants: git must never convert them.
+# "-text" disables all end-of-line conversion and the text heuristics for these paths.
+# They stay diffable (no "-diff" / "binary").
+fixtures/** -text
+
+# Normal source: normalize to LF in the repo, native eol on checkout.
+* text=auto
+
+# Files whose line endings are significant to the tools that read them.
+*.sln  text eol=crlf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.sh   text eol=lf
+.beads/issues.jsonl text eol=lf
+
+# Binary types.
+*.png   binary
+*.ico   binary
+*.pdf   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.zip   binary
+
+# Keep the fixtures rule last so it wins over the patterns above
+# (e.g. a fixtures/*.sh or fixtures/*.png keeps -text / is never converted).
+fixtures/** -text

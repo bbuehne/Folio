@@ -4,3 +4,28 @@
 *.db
 .beads-credential-key
 .beads/proxieddb/
+
+# .NET
+bin/
+obj/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# Node / web build output
+node_modules/
+src/Folio.Web/dist/
+
+# Playwright output
+test-results/
+playwright-report/
+
+# graphify: ignore generated output but keep the report tracked
+graphify-out/*
+!graphify-out/GRAPH_REPORT.md
+
+# App-local scratch space
+/.scratch/
+
+# NOTE: docs/screenshots/ is intentionally tracked (do not ignore).

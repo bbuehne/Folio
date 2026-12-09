@@ -1,0 +1,14 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!-- Add packages here with exact pinned versions, e.g.:
+       <PackageVersion Include="xunit" Version="x.y.z" />
+       Projects then reference them without a Version attribute.
+       Every package must satisfy the license rule in THIRD_PARTY_NOTICES.md. -->
+  <ItemGroup>
+  </ItemGroup>
+
+</Project>

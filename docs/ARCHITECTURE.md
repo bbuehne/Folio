@@ -99,9 +99,9 @@ Rule: anything that would be rewritten for a WinUI 3 shell lives only in `Folio.
 |---|---|---|---|
 | `IUiDispatcher` | ViewModels | `Post`, `InvokeAsync`, `CheckAccess` for marshalling Core events to the UI thread | wraps `Dispatcher` |
 | `IDialogService` | ViewModels | message boxes, the batched "Save / Don't save / Cancel" prompt, open/save file pickers, folder picker, confirmations | WPF windows + common dialogs |
-| `IClipboardService` | ViewModels | text, HTML clipboard format (copy rendered selection), image read for paste-image | `System.Windows.Clipboard` |
+| `IClipboard` | ViewModels | text (M1), HTML clipboard format (copy rendered selection), image read for paste-image | `System.Windows.Clipboard` |
 | `IThemeService` | ViewModels | current `ThemeSnapshot` (light/dark/high contrast, accent color, reduced motion) and a change event | reads Windows settings, listens to system change messages |
-| `IWindowService` | ViewModels | create/activate/close windows, move a tab to a window, merge windows, window bounds for session | creates `MainWindow` instances |
+| `IWindowManager` | ViewModels | create/activate/close windows, move a tab to a window, merge windows, window bounds for session | creates `MainWindow` instances |
 | `IShellIntegration` | ViewModels | reveal in Explorer, open with default app, delete to Recycle Bin, open URL in system browser, jump list update, foreground activation | Win32/shell APIs in App |
 | `IWebSurfaceFactory` / `IWebSurface` | ViewModels | create the per-tab web surface, navigate, post a message, receive messages (with source URI), print to PDF, capture | `WebViewHost` around the WPF `WebView2` control |
 | `IBridgeChannel` | Core | raw string transport: `Send(string json)`, `event Received(string json, string sourceUri)` | implemented by `WebViewHost` |

@@ -68,7 +68,7 @@ internal sealed class FolioApp : IDisposable
     /// built with. The UI test project has a build-order reference to the app, so a normal solution or
     /// project build always produces it first.
     /// </summary>
-    private static string LocateExe()
+    internal static string LocateExe()
     {
         string configuration = typeof(FolioApp).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()

@@ -1,0 +1,133 @@
+<Project>
+
+  <!--
+    Wires the Folio.Web (Vite/pnpm) build into the app output (ARCHITECTURE 1.1, folio-53h.13):
+    src/Folio.Web/dist/** is copied to <OutDir>web\ (and into publish output), so a web\ folder sits
+    beside Folio.exe containing editor.html and its hashed assets.
+
+    Properties
+      FolioSkipWebBuild=true   Skip pnpm install/build for a fast .NET-only loop. dist\editor.html must
+                               already exist, otherwise the build fails (it never produces an app without web\).
+
+    Incrementality
+      pnpm install : stamp obj\folio-web-install.stamp, inputs package.json + pnpm-lock.yaml;
+                     also re-run if node_modules is missing.
+      pnpm build   : stamp obj\folio-web-build.stamp, inputs src\**, editor.html, vite.config.ts, tsconfig.json,
+                     package.json, pnpm-lock.yaml; also re-run if dist\editor.html is missing.
+      The dist -> web\ item list is recomputed on every build (after the web build) and files in
+      <OutDir>web\ that are no longer in dist are deleted, so removed assets never linger.
+  -->
+
+  <PropertyGroup>
+    <FolioWebDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\Folio.Web\'))</FolioWebDir>
+    <FolioWebDistDir>$(FolioWebDir)dist\</FolioWebDistDir>
+  </PropertyGroup>
+
+  <!--
+    Stamp paths are computed inside a target: this file is imported from the project body, where
+    IntermediateOutputPath is not yet defined (the SDK sets it later), so a top-level property would
+    resolve to the project folder.
+  -->
+  <Target Name="_FolioWebPaths">
+    <PropertyGroup>
+      <_FolioWebInstallStamp>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)folio-web-install.stamp'))</_FolioWebInstallStamp>
+      <_FolioWebBuildStamp>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)folio-web-build.stamp'))</_FolioWebBuildStamp>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Fails fast with an actionable message when node or pnpm is not on PATH. -->
+  <Target Name="_FolioWebCheckTools" DependsOnTargets="_FolioWebPaths" Condition="'$(FolioSkipWebBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="node --version" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_FolioNodeExit" />
+    </Exec>
+    <Error Condition="'$(_FolioNodeExit)' != '0'"
+           Text="Node.js was not found on PATH. The Folio web build needs Node.js 24 or newer and pnpm (see src/Folio.Web/package.json). Install them, or pass -p:FolioSkipWebBuild=true to reuse an existing src/Folio.Web/dist." />
+    <Exec Command="pnpm --version" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="_FolioPnpmExit" />
+    </Exec>
+    <Error Condition="'$(_FolioPnpmExit)' != '0'"
+           Text="pnpm was not found on PATH. The Folio web build needs pnpm (see the packageManager field in src/Folio.Web/package.json; 'corepack enable' or 'npm i -g pnpm'). Or pass -p:FolioSkipWebBuild=true to reuse an existing src/Folio.Web/dist." />
+  </Target>
+
+  <Target Name="_FolioWebInstall"
+          DependsOnTargets="_FolioWebPaths;_FolioWebCheckTools"
+          Condition="'$(FolioSkipWebBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'"
+          Inputs="$(FolioWebDir)package.json;$(FolioWebDir)pnpm-lock.yaml"
+          Outputs="$(_FolioWebInstallStamp)">
+    <Exec Command="pnpm install --frozen-lockfile" WorkingDirectory="$(FolioWebDir)" />
+    <Touch Files="$(_FolioWebInstallStamp)" AlwaysCreate="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_FolioWebInstallStamp)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_FolioWebBuild"
+          DependsOnTargets="_FolioWebInstallIfNeeded"
+          Condition="'$(FolioSkipWebBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+    <CallTarget Targets="_FolioWebBuildCore" />
+    <ItemGroup>
+      <FileWrites Include="$(_FolioWebBuildStamp)" />
+      <FileWrites Include="$(_FolioWebInstallStamp)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- node_modules deleted by hand: invalidate the install stamp so _FolioWebInstall reruns. -->
+  <Target Name="_FolioWebInstallIfNeeded" DependsOnTargets="_FolioWebPaths;_FolioWebCheckTools">
+    <Delete Files="$(_FolioWebInstallStamp)" Condition="!Exists('$(FolioWebDir)node_modules')" />
+    <CallTarget Targets="_FolioWebInstall" />
+  </Target>
+
+  <ItemGroup>
+    <_FolioWebBuildInput Include="$(FolioWebDir)src\**;$(FolioWebDir)editor.html;$(FolioWebDir)vite.config.ts;$(FolioWebDir)tsconfig.json;$(FolioWebDir)package.json;$(FolioWebDir)pnpm-lock.yaml" />
+  </ItemGroup>
+
+  <Target Name="_FolioWebBuildCore"
+          DependsOnTargets="_FolioWebPaths"
+          Inputs="@(_FolioWebBuildInput)"
+          Outputs="$(_FolioWebBuildStamp)">
+    <Exec Command="pnpm run build" WorkingDirectory="$(FolioWebDir)" />
+    <Touch Files="$(_FolioWebBuildStamp)" AlwaysCreate="true" />
+  </Target>
+
+  <!--
+    Runs before AssignTargetPaths so the dynamically created Content items are picked up by the normal
+    copy-to-output and publish pipelines. Stamp invalidation when dist is missing happens first.
+  -->
+  <Target Name="_FolioWebInvalidate" DependsOnTargets="_FolioWebPaths" Condition="'$(FolioSkipWebBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
+    <Delete Files="$(_FolioWebBuildStamp)" Condition="!Exists('$(FolioWebDistDir)editor.html')" />
+  </Target>
+
+  <Target Name="FolioWebIncludeContent"
+          BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="_FolioWebInvalidate;_FolioWebBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(FolioWebDistDir)editor.html')"
+           Text="src/Folio.Web/dist/editor.html does not exist. Build without -p:FolioSkipWebBuild=true to run the web build (needs Node.js and pnpm), or run 'pnpm run build' in src/Folio.Web first. Folio must not ship without its web\ folder." />
+
+    <ItemGroup>
+      <_FolioWebDistFile Include="$(FolioWebDistDir)**" />
+      <_FolioWebWanted Include="@(_FolioWebDistFile->'$(OutDir)web\%(RecursiveDir)%(Filename)%(Extension)')" />
+      <_FolioWebExisting Include="$(OutDir)web\**" />
+      <_FolioWebStale Include="@(_FolioWebExisting)" Exclude="@(_FolioWebWanted)" />
+    </ItemGroup>
+
+    <!-- Files removed from dist must not linger in web\. -->
+    <Delete Files="@(_FolioWebStale)" />
+
+    <ItemGroup>
+      <Content Include="@(_FolioWebDistFile)"
+               Link="web\%(RecursiveDir)%(Filename)%(Extension)"
+               CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- dotnet clean: remove web\ (files are tracked via FileWrites; this also drops the empty folders). -->
+  <Target Name="FolioWebClean" AfterTargets="CoreClean" DependsOnTargets="_FolioWebPaths">
+    <RemoveDir Directories="$(OutDir)web" />
+    <Delete Files="$(_FolioWebInstallStamp);$(_FolioWebBuildStamp)" />
+  </Target>
+
+</Project>

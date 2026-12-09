@@ -13,15 +13,18 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "gen:bridge": "node scripts/gen-bridge.ts",
     "ci": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.65.2",
     "@types/node": "24.19.4",
+    "ajv": "8.20.0",
     "eslint": "10.16.0",
     "globals": "17.15.0",
     "happy-dom": "21.0.4",
+    "ts-json-schema-generator": "2.10.0",
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vite": "8.4.2",

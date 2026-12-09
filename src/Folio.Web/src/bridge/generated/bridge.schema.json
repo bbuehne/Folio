@@ -1,0 +1,1405 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Int": {
+      "type": "number",
+      "description": "An integer. JSON numbers without a fraction; BridgeGen maps this definition to C# `long`."
+    },
+    "ProtocolConstants": {
+      "type": "object",
+      "properties": {
+        "protocolVersion": {
+          "type": "number",
+          "const": 1,
+          "description": "Major protocol version carried in every envelope (`v`) and in `bridge.hello`."
+        },
+        "maxMessageBytes": {
+          "type": "number",
+          "const": 1048576,
+          "description": "Maximum UTF-8 size of one serialized envelope (ADR 0024). Larger payloads are chunked."
+        },
+        "chunkChars": {
+          "type": "number",
+          "const": 131072,
+          "description": "Maximum UTF-16 code units of payload JSON per `transfer.chunk` (ADR 0045). 128 Ki units stay under `maxMessageBytes` even if every unit is escaped as `\\uXXXX` (6 bytes)."
+        },
+        "maxTransferChars": {
+          "type": "number",
+          "const": 268435456,
+          "description": "Maximum UTF-16 code units of one chunked payload (256 Mi). Larger transfers are refused."
+        },
+        "maxConcurrentTransfers": {
+          "type": "number",
+          "const": 16,
+          "description": "Maximum number of incomplete transfers a receiver keeps at once."
+        },
+        "transferIdleTimeoutMs": {
+          "type": "number",
+          "const": 10000,
+          "description": "A transfer with no new chunk for this long fails with `timeout`."
+        },
+        "defaultTimeoutMs": {
+          "type": "number",
+          "const": 10000,
+          "description": "Request timeout when the catalogue entry does not set one."
+        },
+        "maxIdLength": {
+          "type": "number",
+          "const": 64,
+          "description": "Longest accepted envelope `id`, `correlationId` and transfer id."
+        }
+      },
+      "required": [
+        "protocolVersion",
+        "maxMessageBytes",
+        "chunkChars",
+        "maxTransferChars",
+        "maxConcurrentTransfers",
+        "transferIdleTimeoutMs",
+        "defaultTimeoutMs",
+        "maxIdLength"
+      ],
+      "description": "Protocol constants. Literal types so BridgeGen can emit them as C# constants; the page reads the same values from `PROTOCOL` in `catalogue.ts`, which the compiler checks against this interface."
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "request",
+        "response",
+        "event"
+      ],
+      "description": "Envelope kinds."
+    },
+    "Envelope": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1,
+          "description": "Protocol major version."
+        },
+        "id": {
+          "type": "string",
+          "description": "Unique per sender: `h-<n>` from the host, `w-<n>` from the page."
+        },
+        "kind": {
+          "$ref": "#/definitions/Kind"
+        },
+        "type": {
+          "type": "string",
+          "description": "`domain.action`, for example `doc.open`. A response repeats its request's type."
+        },
+        "correlationId": {
+          "type": "string",
+          "description": "Response only: the id of the request it answers."
+        },
+        "payload": {
+          "description": "Request params, response result or event data. Absent when `error` or `transfer` is set."
+        },
+        "error": {
+          "$ref": "#/definitions/BridgeError",
+          "description": "Response only. When present, `payload` is absent."
+        },
+        "transfer": {
+          "$ref": "#/definitions/TransferRef",
+          "description": "The payload JSON travels in `transfer.chunk` events instead of inline (ADR 0045). The receiver reassembles it, checks length and SHA-256, then handles this envelope as if the payload had been inline."
+        }
+      },
+      "required": [
+        "v",
+        "id",
+        "kind",
+        "type"
+      ],
+      "description": "Every bridge message, both directions (ARCHITECTURE 6.2)."
+    },
+    "BridgeError": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/ErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "description": "For logs, not for end users."
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "details": {
+          "type": "object",
+          "additionalProperties": {},
+          "description": "Extra machine-readable facts, for example `currentVersion` on `conflict`."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "description": "Error reply of a failed request."
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "bad_request",
+        "unknown_type",
+        "version_mismatch",
+        "not_found",
+        "conflict",
+        "too_large",
+        "timeout",
+        "cancelled",
+        "forbidden",
+        "internal"
+      ],
+      "description": "Error codes (ARCHITECTURE 6.2). Unknown codes from a newer peer are read as `internal`.",
+      "fallback": "internal"
+    },
+    "TransferRef": {
+      "type": "object",
+      "properties": {
+        "transferId": {
+          "type": "string",
+          "description": "Unique per sender: `ht-<n>` from the host, `wt-<n>` from the page."
+        },
+        "totalLength": {
+          "$ref": "#/definitions/Int",
+          "description": "Length of the payload JSON in UTF-16 code units."
+        },
+        "chunkCount": {
+          "$ref": "#/definitions/Int"
+        },
+        "sha256": {
+          "type": "string",
+          "description": "SHA-256 of the UTF-8 bytes of the payload JSON, 64 lowercase hex characters."
+        }
+      },
+      "required": [
+        "transferId",
+        "totalLength",
+        "chunkCount",
+        "sha256"
+      ],
+      "description": "Reference to a payload sent as chunks (ADR 0024, ADR 0045)."
+    },
+    "Position": {
+      "type": "object",
+      "properties": {
+        "line": {
+          "$ref": "#/definitions/Int"
+        },
+        "column": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "line",
+        "column"
+      ],
+      "description": "1-based line and column; columns count UTF-16 code units (ADR 0015)."
+    },
+    "TextRange": {
+      "type": "object",
+      "properties": {
+        "startLine": {
+          "$ref": "#/definitions/Int"
+        },
+        "startColumn": {
+          "$ref": "#/definitions/Int"
+        },
+        "endLine": {
+          "$ref": "#/definitions/Int"
+        },
+        "endColumn": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "startLine",
+        "startColumn",
+        "endLine",
+        "endColumn"
+      ],
+      "description": "A range in Monaco terms: 1-based, end exclusive, UTF-16 columns (ADR 0015)."
+    },
+    "TextEdit": {
+      "type": "object",
+      "properties": {
+        "range": {
+          "$ref": "#/definitions/TextRange"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "range",
+        "text"
+      ],
+      "description": "Replace `range` with `text`. Line breaks in `text` (`\\r\\n`, `\\n`, `\\r`) mean \"new line\"."
+    },
+    "Selection": {
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "$ref": "#/definitions/Position"
+        },
+        "active": {
+          "$ref": "#/definitions/Position"
+        }
+      },
+      "required": [
+        "anchor",
+        "active"
+      ],
+      "description": "A selection; `anchor` is where it started, `active` is the caret."
+    },
+    "ViewMode": {
+      "type": "string",
+      "enum": [
+        "raw",
+        "rendered",
+        "split"
+      ]
+    },
+    "EditorViewState": {
+      "type": "object",
+      "properties": {
+        "cursor": {
+          "$ref": "#/definitions/Position"
+        },
+        "selections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Selection"
+          }
+        },
+        "firstVisibleLine": {
+          "$ref": "#/definitions/Int"
+        },
+        "scrollTop": {
+          "type": "number"
+        },
+        "zoom": {
+          "type": "number"
+        },
+        "viewMode": {
+          "$ref": "#/definitions/ViewMode"
+        }
+      },
+      "required": [
+        "cursor",
+        "selections",
+        "firstVisibleLine",
+        "scrollTop",
+        "zoom",
+        "viewMode"
+      ],
+      "description": "Editor view state kept by Core for the session and restored on `doc.open`."
+    },
+    "ThemeMode": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark",
+        "highContrast"
+      ]
+    },
+    "ThemeInfo": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/definitions/ThemeMode"
+        },
+        "accent": {
+          "type": "string",
+          "description": "CSS color, for example `#0078d4`."
+        },
+        "reducedMotion": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mode",
+        "accent",
+        "reducedMotion"
+      ],
+      "description": "Theme the page must apply."
+    },
+    "EditorSettings": {
+      "type": "object",
+      "properties": {
+        "wordWrap": {
+          "type": "boolean"
+        },
+        "minimap": {
+          "type": "boolean"
+        },
+        "lineNumbers": {
+          "type": "boolean"
+        },
+        "fontFamily": {
+          "type": "string"
+        },
+        "fontSize": {
+          "$ref": "#/definitions/Int"
+        },
+        "tabSize": {
+          "$ref": "#/definitions/Int"
+        },
+        "insertSpaces": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "wordWrap",
+        "minimap",
+        "lineNumbers",
+        "fontFamily",
+        "fontSize",
+        "tabSize",
+        "insertSpaces"
+      ],
+      "description": "The settings the page uses (subset of Core's settings schema)."
+    },
+    "ForwardedShortcut": {
+      "type": "object",
+      "properties": {
+        "chord": {
+          "type": "string"
+        },
+        "commandId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "chord",
+        "commandId"
+      ],
+      "description": "A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025). `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`."
+    },
+    "PageKind": {
+      "type": "string",
+      "const": "editor"
+    },
+    "HelloPayload": {
+      "type": "object",
+      "properties": {
+        "protocolVersion": {
+          "$ref": "#/definitions/Int"
+        },
+        "buildId": {
+          "type": "string"
+        },
+        "page": {
+          "$ref": "#/definitions/PageKind"
+        }
+      },
+      "required": [
+        "protocolVersion",
+        "buildId",
+        "page"
+      ],
+      "description": "`bridge.hello` (W->H request, M1): the page's first message."
+    },
+    "HelloResult": {
+      "type": "object",
+      "properties": {
+        "protocolVersion": {
+          "$ref": "#/definitions/Int"
+        },
+        "buildId": {
+          "type": "string"
+        },
+        "theme": {
+          "$ref": "#/definitions/ThemeInfo"
+        },
+        "settings": {
+          "$ref": "#/definitions/EditorSettings"
+        },
+        "forwardedShortcuts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ForwardedShortcut"
+          }
+        },
+        "locale": {
+          "type": "string",
+          "description": "BCP 47 tag, for example `en-US`."
+        }
+      },
+      "required": [
+        "protocolVersion",
+        "buildId",
+        "theme",
+        "settings",
+        "forwardedShortcuts",
+        "locale"
+      ],
+      "description": "`bridge.hello` result: the host's version and the initial app state."
+    },
+    "EolKind": {
+      "type": "string",
+      "enum": [
+        "lf",
+        "crlf"
+      ],
+      "description": "End-of-line sequence Monaco uses for line breaks the user types (the document's dominant EOL)."
+    },
+    "DocOpenPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "languageId": {
+          "type": "string",
+          "description": "Monaco language id, for example `markdown`."
+        },
+        "newLineEol": {
+          "$ref": "#/definitions/EolKind"
+        },
+        "content": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/definitions/Int"
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "viewState": {
+          "$ref": "#/definitions/EditorViewState"
+        }
+      },
+      "required": [
+        "docId",
+        "displayName",
+        "languageId",
+        "newLineEol",
+        "content",
+        "version",
+        "readOnly"
+      ],
+      "description": "`doc.open` (H->W request, M1): load a document into the page. Large content is chunked."
+    },
+    "DocOpenResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/Int",
+          "description": "The page's model version after loading; equals `DocOpenPayload.version`."
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "description": "`doc.open` result."
+    },
+    "ChangeOrigin": {
+      "type": "string",
+      "enum": [
+        "user",
+        "undo",
+        "redo",
+        "host"
+      ]
+    },
+    "DocChangedPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "baseVersion": {
+          "$ref": "#/definitions/Int"
+        },
+        "version": {
+          "$ref": "#/definitions/Int"
+        },
+        "altVersionId": {
+          "$ref": "#/definitions/Int",
+          "description": "Monaco's alternative version id, used to clear the dirty marker on undo-to-saved."
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TextEdit"
+          },
+          "description": "Applied in array order."
+        },
+        "origin": {
+          "$ref": "#/definitions/ChangeOrigin"
+        }
+      },
+      "required": [
+        "docId",
+        "baseVersion",
+        "version",
+        "altVersionId",
+        "changes",
+        "origin"
+      ],
+      "description": "`doc.changed` (W->H event, M1, ADR 0014/0015): edits applied to the page model, in order."
+    },
+    "DocFlushPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`doc.flush` (H->W request, M1): sent before every save; the page first sends pending `doc.changed`."
+    },
+    "DocFlushResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/Int"
+        },
+        "lfSha256": {
+          "type": "string",
+          "description": "SHA-256 of the UTF-8 bytes of the model text with every line break written as LF."
+        },
+        "length": {
+          "$ref": "#/definitions/Int",
+          "description": "Length of that LF text in UTF-16 code units."
+        }
+      },
+      "required": [
+        "version",
+        "lfSha256",
+        "length"
+      ],
+      "description": "`doc.flush` result: the pre-save consistency check (ARCHITECTURE 4.2)."
+    },
+    "ApplyEditsReason": {
+      "type": "string",
+      "enum": [
+        "reload",
+        "revert",
+        "eolChange",
+        "acceptHunk"
+      ]
+    },
+    "DocApplyEditsPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "baseVersion": {
+          "$ref": "#/definitions/Int"
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TextEdit"
+          }
+        },
+        "reason": {
+          "$ref": "#/definitions/ApplyEditsReason"
+        },
+        "highlight": {
+          "type": "boolean"
+        },
+        "keepScroll": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "docId",
+        "baseVersion",
+        "edits",
+        "reason",
+        "highlight",
+        "keepScroll"
+      ],
+      "description": "`doc.applyEdits` (H->W request, M1): host-initiated edits against `baseVersion`. If the page's model is at another version it answers error `conflict` with `details.currentVersion`."
+    },
+    "DocApplyEditsResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "description": "`doc.applyEdits` result: the model version after applying (the page also sends `doc.changed`)."
+    },
+    "DocGetTextPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`doc.getText` (H->W request, M1): resync after a failed flush check."
+    },
+    "DocGetTextResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/Int"
+        },
+        "content": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "content"
+      ],
+      "description": "`doc.getText` result. Large content is chunked."
+    },
+    "DocSavedPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/definitions/Int"
+        },
+        "altVersionId": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "docId",
+        "version",
+        "altVersionId"
+      ],
+      "description": "`doc.saved` (H->W event, M1)."
+    },
+    "DocSetOptionsPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "languageId": {
+          "type": "string"
+        },
+        "wordWrap": {
+          "type": "boolean"
+        },
+        "minimap": {
+          "type": "boolean"
+        },
+        "lineNumbers": {
+          "type": "boolean"
+        },
+        "fontSize": {
+          "$ref": "#/definitions/Int"
+        },
+        "tabSize": {
+          "$ref": "#/definitions/Int"
+        },
+        "readOnly": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`doc.setOptions` (H->W event, M1): only the present fields change."
+    },
+    "ViewStatePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/EditorViewState"
+        }
+      },
+      "required": [
+        "docId",
+        "state"
+      ],
+      "description": "`view.state` (W->H event, M1): throttled; feeds the status bar and the session."
+    },
+    "ViewRevealPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "line": {
+          "$ref": "#/definitions/Int"
+        },
+        "column": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "docId",
+        "line"
+      ],
+      "description": "`view.reveal` (H->W event, M1): CLI `--line`, outline, error list."
+    },
+    "Surface": {
+      "type": "string",
+      "enum": [
+        "editor",
+        "preview"
+      ]
+    },
+    "ViewReadyPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "surface": {
+          "$ref": "#/definitions/Surface"
+        },
+        "seq": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "docId",
+        "surface",
+        "seq"
+      ],
+      "description": "`view.ready` (W->H event, M1): render-complete signal for `seq` (ARCHITECTURE 10.1)."
+    },
+    "CommandInvokePayload": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "commandId"
+      ],
+      "description": "`command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus."
+    },
+    "LogLevel": {
+      "type": "string",
+      "enum": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    },
+    "LogWritePayload": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "$ref": "#/definitions/LogLevel"
+        },
+        "message": {
+          "type": "string"
+        },
+        "context": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "level",
+        "message"
+      ],
+      "description": "`log.write` (W->H event, M1): written to the Folio log file."
+    },
+    "ErrorSource": {
+      "type": "string",
+      "enum": [
+        "error",
+        "unhandledRejection",
+        "bridge"
+      ]
+    },
+    "ErrorReportPayload": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/definitions/ErrorSource"
+        }
+      },
+      "required": [
+        "message",
+        "source"
+      ],
+      "description": "`error.report` (W->H event, M1): unhandled page errors."
+    },
+    "Direction": {
+      "type": "string",
+      "enum": [
+        "hostToPage",
+        "pageToHost",
+        "both"
+      ]
+    },
+    "Milestone": {
+      "type": "string",
+      "const": "M1"
+    },
+    "ProtocolMap": {
+      "type": "object",
+      "properties": {
+        "bridge.hello": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 10000
+            },
+            "payload": {
+              "$ref": "#/definitions/HelloPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/HelloResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "transfer.chunk": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "both"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/TransferChunk"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "doc.open": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 60000
+            },
+            "payload": {
+              "$ref": "#/definitions/DocOpenPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/DocOpenResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "doc.changed": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/DocChangedPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "doc.flush": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 5000
+            },
+            "payload": {
+              "$ref": "#/definitions/DocFlushPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/DocFlushResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "doc.applyEdits": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 10000
+            },
+            "payload": {
+              "$ref": "#/definitions/DocApplyEditsPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/DocApplyEditsResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "doc.getText": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 60000
+            },
+            "payload": {
+              "$ref": "#/definitions/DocGetTextPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/DocGetTextResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "doc.saved": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/DocSavedPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "doc.setOptions": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/DocSetOptionsPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "view.state": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewStatePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "view.reveal": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewRevealPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "view.ready": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewReadyPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "theme.changed": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/ThemeInfo",
+              "description": "`theme.changed` (H->W event, M1)."
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "settings.changed": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/EditorSettings",
+              "description": "`settings.changed` (H->W event, M1)."
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "command.invoke": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/CommandInvokePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "log.write": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/LogWritePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "error.report": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M1"
+            },
+            "payload": {
+              "$ref": "#/definitions/ErrorReportPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        }
+      },
+      "required": [
+        "bridge.hello",
+        "transfer.chunk",
+        "doc.open",
+        "doc.changed",
+        "doc.flush",
+        "doc.applyEdits",
+        "doc.getText",
+        "doc.saved",
+        "doc.setOptions",
+        "view.state",
+        "view.reveal",
+        "view.ready",
+        "theme.changed",
+        "settings.changed",
+        "command.invoke",
+        "log.write",
+        "error.report"
+      ],
+      "description": "Every message type with its kind, direction, milestone, payload and (requests) result type and timeout. BridgeGen turns this into the C# `BridgeMessages` registry; `catalogue.ts` mirrors it at run time for the page, checked by the compiler."
+    },
+    "TransferChunk": {
+      "type": "object",
+      "properties": {
+        "transferId": {
+          "type": "string"
+        },
+        "index": {
+          "$ref": "#/definitions/Int",
+          "description": "0-based."
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "transferId",
+        "index",
+        "data"
+      ],
+      "description": "`transfer.chunk` (both directions, event, M1): one slice of a chunked payload."
+    }
+  }
+}

@@ -1,0 +1,497 @@
+/**
+ * Folio bridge protocol v1: the single source of truth (ADR 0023, ARCHITECTURE 6).
+ *
+ * `pnpm run gen:bridge` turns this file into `generated/bridge.schema.json` and then into the
+ * C# records in `src/Folio.Core/Bridge/Generated/`. Never edit those by hand.
+ *
+ * Authoring subset (BridgeGen fails loudly on anything else):
+ * - exported interfaces with plain properties, optional properties allowed;
+ * - string-literal unions only as named exported type aliases (they become C# enums);
+ * - `Int` for integers (C# `long`), `number` for doubles, `string`, `boolean`, arrays;
+ * - `Record<string, string>` for string maps, `Record<string, unknown>` only for `BridgeError.details`;
+ * - `unknown` only for `Envelope.payload`;
+ * - no generics, intersections, non-literal unions or nullable types.
+ *
+ * Versioning (ARCHITECTURE 6.3): additive changes (new optional fields, new message types) keep
+ * `v: 1`. Removing or renaming a field, changing a meaning or making an optional field required
+ * is a major change. Every message is tagged with the milestone that introduced it; later
+ * milestones add their messages here (ARCHITECTURE 6.6 lists the planned M2/M3 messages).
+ */
+
+// ---- Primitives ------------------------------------------------------------------------------
+
+/** An integer. JSON numbers without a fraction; BridgeGen maps this definition to C# `long`. */
+export type Int = number;
+
+// ---- Constants shared by both ends -----------------------------------------------------------
+
+/**
+ * Protocol constants. Literal types so BridgeGen can emit them as C# constants; the page reads the
+ * same values from `PROTOCOL` in `catalogue.ts`, which the compiler checks against this interface.
+ */
+export interface ProtocolConstants {
+  /** Major protocol version carried in every envelope (`v`) and in `bridge.hello`. */
+  protocolVersion: 1;
+  /** Maximum UTF-8 size of one serialized envelope (ADR 0024). Larger payloads are chunked. */
+  maxMessageBytes: 1048576;
+  /**
+   * Maximum UTF-16 code units of payload JSON per `transfer.chunk` (ADR 0045). 128 Ki units stay
+   * under `maxMessageBytes` even if every unit is escaped as `\uXXXX` (6 bytes).
+   */
+  chunkChars: 131072;
+  /** Maximum UTF-16 code units of one chunked payload (256 Mi). Larger transfers are refused. */
+  maxTransferChars: 268435456;
+  /** Maximum number of incomplete transfers a receiver keeps at once. */
+  maxConcurrentTransfers: 16;
+  /** A transfer with no new chunk for this long fails with `timeout`. */
+  transferIdleTimeoutMs: 10000;
+  /** Request timeout when the catalogue entry does not set one. */
+  defaultTimeoutMs: 10000;
+  /** Longest accepted envelope `id`, `correlationId` and transfer id. */
+  maxIdLength: 64;
+}
+
+// ---- Envelope --------------------------------------------------------------------------------
+
+/** Envelope kinds. */
+export type Kind = 'request' | 'response' | 'event';
+
+/** Every bridge message, both directions (ARCHITECTURE 6.2). */
+export interface Envelope {
+  /** Protocol major version. */
+  v: 1;
+  /** Unique per sender: `h-<n>` from the host, `w-<n>` from the page. */
+  id: string;
+  kind: Kind;
+  /** `domain.action`, for example `doc.open`. A response repeats its request's type. */
+  type: string;
+  /** Response only: the id of the request it answers. */
+  correlationId?: string;
+  /** Request params, response result or event data. Absent when `error` or `transfer` is set. */
+  payload?: unknown;
+  /** Response only. When present, `payload` is absent. */
+  error?: BridgeError;
+  /**
+   * The payload JSON travels in `transfer.chunk` events instead of inline (ADR 0045). The
+   * receiver reassembles it, checks length and SHA-256, then handles this envelope as if the
+   * payload had been inline.
+   */
+  transfer?: TransferRef;
+}
+
+/**
+ * Error codes (ARCHITECTURE 6.2). Unknown codes from a newer peer are read as `internal`.
+ * @fallback "internal"
+ */
+export type ErrorCode =
+  | 'bad_request'
+  | 'unknown_type'
+  | 'version_mismatch'
+  | 'not_found'
+  | 'conflict'
+  | 'too_large'
+  | 'timeout'
+  | 'cancelled'
+  | 'forbidden'
+  | 'internal';
+
+/** Error reply of a failed request. */
+export interface BridgeError {
+  code: ErrorCode;
+  /** For logs, not for end users. */
+  message: string;
+  retryable?: boolean;
+  /** Extra machine-readable facts, for example `currentVersion` on `conflict`. */
+  details?: Record<string, unknown>;
+}
+
+/** Reference to a payload sent as chunks (ADR 0024, ADR 0045). */
+export interface TransferRef {
+  /** Unique per sender: `ht-<n>` from the host, `wt-<n>` from the page. */
+  transferId: string;
+  /** Length of the payload JSON in UTF-16 code units. */
+  totalLength: Int;
+  chunkCount: Int;
+  /** SHA-256 of the UTF-8 bytes of the payload JSON, 64 lowercase hex characters. */
+  sha256: string;
+}
+
+// ---- Shared value types ----------------------------------------------------------------------
+
+/** 1-based line and column; columns count UTF-16 code units (ADR 0015). */
+export interface Position {
+  line: Int;
+  column: Int;
+}
+
+/** A range in Monaco terms: 1-based, end exclusive, UTF-16 columns (ADR 0015). */
+export interface TextRange {
+  startLine: Int;
+  startColumn: Int;
+  endLine: Int;
+  endColumn: Int;
+}
+
+/** Replace `range` with `text`. Line breaks in `text` (`\r\n`, `\n`, `\r`) mean "new line". */
+export interface TextEdit {
+  range: TextRange;
+  text: string;
+}
+
+/** A selection; `anchor` is where it started, `active` is the caret. */
+export interface Selection {
+  anchor: Position;
+  active: Position;
+}
+
+export type ViewMode = 'raw' | 'rendered' | 'split';
+
+/** Editor view state kept by Core for the session and restored on `doc.open`. */
+export interface EditorViewState {
+  cursor: Position;
+  selections: Selection[];
+  firstVisibleLine: Int;
+  scrollTop: number;
+  zoom: number;
+  viewMode: ViewMode;
+}
+
+export type ThemeMode = 'light' | 'dark' | 'highContrast';
+
+/** Theme the page must apply. */
+export interface ThemeInfo {
+  mode: ThemeMode;
+  /** CSS color, for example `#0078d4`. */
+  accent: string;
+  reducedMotion: boolean;
+}
+
+/** The settings the page uses (subset of Core's settings schema). */
+export interface EditorSettings {
+  wordWrap: boolean;
+  minimap: boolean;
+  lineNumbers: boolean;
+  fontFamily: string;
+  fontSize: Int;
+  tabSize: Int;
+  insertSpaces: boolean;
+}
+
+/**
+ * A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025).
+ * `chord` is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`.
+ */
+export interface ForwardedShortcut {
+  chord: string;
+  commandId: string;
+}
+
+// ---- M1: handshake ---------------------------------------------------------------------------
+
+export type PageKind = 'editor';
+
+/** `bridge.hello` (W->H request, M1): the page's first message. */
+export interface HelloPayload {
+  protocolVersion: Int;
+  buildId: string;
+  page: PageKind;
+}
+
+/** `bridge.hello` result: the host's version and the initial app state. */
+export interface HelloResult {
+  protocolVersion: Int;
+  buildId: string;
+  theme: ThemeInfo;
+  settings: EditorSettings;
+  forwardedShortcuts: ForwardedShortcut[];
+  /** BCP 47 tag, for example `en-US`. */
+  locale: string;
+}
+
+// ---- M1: document ----------------------------------------------------------------------------
+
+/** End-of-line sequence Monaco uses for line breaks the user types (the document's dominant EOL). */
+export type EolKind = 'lf' | 'crlf';
+
+/** `doc.open` (H->W request, M1): load a document into the page. Large content is chunked. */
+export interface DocOpenPayload {
+  docId: string;
+  displayName: string;
+  /** Monaco language id, for example `markdown`. */
+  languageId: string;
+  newLineEol: EolKind;
+  content: string;
+  version: Int;
+  readOnly: boolean;
+  viewState?: EditorViewState;
+}
+
+/** `doc.open` result. */
+export interface DocOpenResult {
+  /** The page's model version after loading; equals `DocOpenPayload.version`. */
+  version: Int;
+}
+
+export type ChangeOrigin = 'user' | 'undo' | 'redo' | 'host';
+
+/** `doc.changed` (W->H event, M1, ADR 0014/0015): edits applied to the page model, in order. */
+export interface DocChangedPayload {
+  docId: string;
+  baseVersion: Int;
+  version: Int;
+  /** Monaco's alternative version id, used to clear the dirty marker on undo-to-saved. */
+  altVersionId: Int;
+  /** Applied in array order. */
+  changes: TextEdit[];
+  origin: ChangeOrigin;
+}
+
+/** `doc.flush` (H->W request, M1): sent before every save; the page first sends pending `doc.changed`. */
+export interface DocFlushPayload {
+  docId: string;
+}
+
+/** `doc.flush` result: the pre-save consistency check (ARCHITECTURE 4.2). */
+export interface DocFlushResult {
+  version: Int;
+  /** SHA-256 of the UTF-8 bytes of the model text with every line break written as LF. */
+  lfSha256: string;
+  /** Length of that LF text in UTF-16 code units. */
+  length: Int;
+}
+
+export type ApplyEditsReason = 'reload' | 'revert' | 'eolChange' | 'acceptHunk';
+
+/**
+ * `doc.applyEdits` (H->W request, M1): host-initiated edits against `baseVersion`. If the page's
+ * model is at another version it answers error `conflict` with `details.currentVersion`.
+ */
+export interface DocApplyEditsPayload {
+  docId: string;
+  baseVersion: Int;
+  edits: TextEdit[];
+  reason: ApplyEditsReason;
+  highlight: boolean;
+  keepScroll: boolean;
+}
+
+/** `doc.applyEdits` result: the model version after applying (the page also sends `doc.changed`). */
+export interface DocApplyEditsResult {
+  version: Int;
+}
+
+/** `doc.getText` (H->W request, M1): resync after a failed flush check. */
+export interface DocGetTextPayload {
+  docId: string;
+}
+
+/** `doc.getText` result. Large content is chunked. */
+export interface DocGetTextResult {
+  version: Int;
+  content: string;
+}
+
+/** `doc.saved` (H->W event, M1). */
+export interface DocSavedPayload {
+  docId: string;
+  version: Int;
+  altVersionId: Int;
+}
+
+/** `doc.setOptions` (H->W event, M1): only the present fields change. */
+export interface DocSetOptionsPayload {
+  docId: string;
+  languageId?: string;
+  wordWrap?: boolean;
+  minimap?: boolean;
+  lineNumbers?: boolean;
+  fontSize?: Int;
+  tabSize?: Int;
+  readOnly?: boolean;
+}
+
+// ---- M1: view --------------------------------------------------------------------------------
+
+/** `view.state` (W->H event, M1): throttled; feeds the status bar and the session. */
+export interface ViewStatePayload {
+  docId: string;
+  state: EditorViewState;
+}
+
+/** `view.reveal` (H->W event, M1): CLI `--line`, outline, error list. */
+export interface ViewRevealPayload {
+  docId: string;
+  line: Int;
+  column?: Int;
+}
+
+export type Surface = 'editor' | 'preview';
+
+/** `view.ready` (W->H event, M1): render-complete signal for `seq` (ARCHITECTURE 10.1). */
+export interface ViewReadyPayload {
+  docId: string;
+  surface: Surface;
+  seq: Int;
+}
+
+// ---- M1: app state, commands, diagnostics ----------------------------------------------------
+
+/** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
+export interface CommandInvokePayload {
+  commandId: string;
+  args?: Record<string, string>;
+}
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
+
+/** `log.write` (W->H event, M1): written to the Folio log file. */
+export interface LogWritePayload {
+  level: LogLevel;
+  message: string;
+  context?: Record<string, string>;
+}
+
+export type ErrorSource = 'error' | 'unhandledRejection' | 'bridge';
+
+/** `error.report` (W->H event, M1): unhandled page errors. */
+export interface ErrorReportPayload {
+  message: string;
+  stack?: string;
+  source: ErrorSource;
+}
+
+// ---- Catalogue -------------------------------------------------------------------------------
+
+export type Direction = 'hostToPage' | 'pageToHost' | 'both';
+
+export type Milestone = 'M1';
+
+/**
+ * Every message type with its kind, direction, milestone, payload and (requests) result type and
+ * timeout. BridgeGen turns this into the C# `BridgeMessages` registry; `catalogue.ts` mirrors it
+ * at run time for the page, checked by the compiler.
+ */
+export interface ProtocolMap {
+  'bridge.hello': {
+    kind: 'request';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    timeoutMs: 10000;
+    payload: HelloPayload;
+    result: HelloResult;
+  };
+  'transfer.chunk': {
+    kind: 'event';
+    direction: 'both';
+    milestone: 'M1';
+    payload: TransferChunk;
+  };
+  'doc.open': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    timeoutMs: 60000;
+    payload: DocOpenPayload;
+    result: DocOpenResult;
+  };
+  'doc.changed': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    payload: DocChangedPayload;
+  };
+  'doc.flush': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    timeoutMs: 5000;
+    payload: DocFlushPayload;
+    result: DocFlushResult;
+  };
+  'doc.applyEdits': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    timeoutMs: 10000;
+    payload: DocApplyEditsPayload;
+    result: DocApplyEditsResult;
+  };
+  'doc.getText': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    timeoutMs: 60000;
+    payload: DocGetTextPayload;
+    result: DocGetTextResult;
+  };
+  'doc.saved': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    payload: DocSavedPayload;
+  };
+  'doc.setOptions': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    payload: DocSetOptionsPayload;
+  };
+  'view.state': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    payload: ViewStatePayload;
+  };
+  'view.reveal': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    payload: ViewRevealPayload;
+  };
+  'view.ready': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    payload: ViewReadyPayload;
+  };
+  'theme.changed': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    /** `theme.changed` (H->W event, M1). */
+    payload: ThemeInfo;
+  };
+  'settings.changed': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M1';
+    /** `settings.changed` (H->W event, M1). */
+    payload: EditorSettings;
+  };
+  'command.invoke': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    payload: CommandInvokePayload;
+  };
+  'log.write': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    payload: LogWritePayload;
+  };
+  'error.report': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M1';
+    payload: ErrorReportPayload;
+  };
+}
+
+/** `transfer.chunk` (both directions, event, M1): one slice of a chunked payload. */
+export interface TransferChunk {
+  transferId: string;
+  /** 0-based. */
+  index: Int;
+  data: string;
+}

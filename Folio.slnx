@@ -9,4 +9,7 @@
     <Project Path="tests/Folio.Core.Tests/Folio.Core.Tests.csproj" />
     <Project Path="tests/Folio.UiTests/Folio.UiTests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Folio.BridgeGen/Folio.BridgeGen.csproj" />
+  </Folder>
 </Solution>

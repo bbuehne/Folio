@@ -109,6 +109,86 @@ public sealed class TextDocument
             : new TextDocument(text, starts, encoding, dominant, disk, readOnlyReason);
     }
 
+    /// <summary>
+    /// Rebuilds a snapshot exactly as it was in memory (hot exit, ADR 0080): <paramref name="text"/> with its
+    /// terminators, plus the offsets where a lone CR line ending is directly followed by a line that ends in LF.
+    /// Those are the only places where the in-memory line structure differs from what parsing the text would give
+    /// (parsing reads <c>\r\n</c> as one terminator); see <see cref="GetSplitCrLfOffsets"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">An offset is out of range, not increasing, or not between a CR and an LF.</exception>
+    internal static TextDocument Restore(
+        string text,
+        ReadOnlySpan<int> splitCrLfOffsets,
+        DocumentEncoding encoding,
+        LineEnding newLineEnding,
+        DiskState? disk,
+        ReadOnlyReason readOnlyReason)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(encoding);
+        ValidateNewLineEnding(newLineEnding);
+        if (!Enum.IsDefined(readOnlyReason))
+        {
+            throw new ArgumentOutOfRangeException(nameof(readOnlyReason), readOnlyReason, "Unknown read-only reason.");
+        }
+
+        int[] parsed = ParseLineStarts(text);
+        if (splitCrLfOffsets.IsEmpty)
+        {
+            return new TextDocument(text, parsed, encoding, newLineEnding, disk, readOnlyReason);
+        }
+
+        var merged = new int[parsed.Length + splitCrLfOffsets.Length];
+        int p = 0;
+        int m = 0;
+        int previous = 0;
+        foreach (int offset in splitCrLfOffsets)
+        {
+            if (offset <= previous || offset >= text.Length || text[offset - 1] != '\r' || text[offset] != '\n')
+            {
+                throw new ArgumentException(
+                    $"Split line offset {offset} is not increasing or does not sit between a CR and an LF.",
+                    nameof(splitCrLfOffsets));
+            }
+
+            // Parsed starts never equal a split offset: parsing puts the start after the LF, not before it.
+            while (p < parsed.Length && parsed[p] < offset)
+            {
+                merged[m++] = parsed[p++];
+            }
+
+            merged[m++] = offset;
+            previous = offset;
+        }
+
+        while (p < parsed.Length)
+        {
+            merged[m++] = parsed[p++];
+        }
+
+        return new TextDocument(text, merged, encoding, newLineEnding, disk, readOnlyReason);
+    }
+
+    /// <summary>
+    /// Offsets of line starts that parsing <see cref="Text"/> would not produce: a line that ended with a lone CR
+    /// followed by a line that begins with the LF of its own terminator (ADR 0015 keeps these two lines apart).
+    /// Empty for every document read from disk.
+    /// </summary>
+    internal int[] GetSplitCrLfOffsets()
+    {
+        List<int>? splits = null;
+        for (int i = 1; i < _lineStarts.Length; i++)
+        {
+            int start = _lineStarts[i];
+            if (start < Text.Length && Text[start] == '\n' && Text[start - 1] == '\r')
+            {
+                (splits ??= []).Add(start);
+            }
+        }
+
+        return splits is null ? [] : [.. splits];
+    }
+
     /// <summary>The content of a line without its terminator.</summary>
     /// <param name="lineNumber">1-based line number.</param>
     public ReadOnlySpan<char> GetLineContent(int lineNumber)

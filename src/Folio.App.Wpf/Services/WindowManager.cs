@@ -27,6 +27,7 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
         AppViewModel app = _app ?? throw new InvalidOperationException("Attach the AppViewModel before creating windows.");
         var view = new MainWindow(app, window, log);
         _windows[window] = view;
+        WindowPlacementTracker.Attach(view, window); // restored placement before Show (session restore, ADR 0102)
         view.Show();
     }
 

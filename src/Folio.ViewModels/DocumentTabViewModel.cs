@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
+using Folio.Core.Session;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Shell;
 
@@ -63,6 +64,8 @@ public sealed class DocumentTabViewModel : ObservableObject
 
     private TextDocument _document;
     private TextDocument _baseline;
+    private bool _baselineUnknown;
+    private TabViewState _viewState = TabViewState.Empty;
     private string _title = string.Empty;
     private string? _filePath;
     private FormatInfo _format;
@@ -84,6 +87,18 @@ public sealed class DocumentTabViewModel : ObservableObject
     /// <param name="untitledNumber">Number in "Untitled-N"; required when the document has no file.</param>
     /// <param name="viewMode">Initial view mode (session restore); must be available for the format.</param>
     public DocumentTabViewModel(TextDocument document, IDialogService dialogs, int? untitledNumber = null, ViewMode viewMode = ViewMode.Raw)
+        : this(document, document, baselineUnknown: false, dialogs, untitledNumber, viewMode, id: null)
+    {
+    }
+
+    private DocumentTabViewModel(
+        TextDocument document,
+        TextDocument? baseline,
+        bool baselineUnknown,
+        IDialogService dialogs,
+        int? untitledNumber,
+        ViewMode viewMode,
+        Guid? id)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(dialogs);
@@ -92,9 +107,11 @@ public sealed class DocumentTabViewModel : ObservableObject
             throw new ArgumentException("An untitled document needs an untitled number.", nameof(untitledNumber));
         }
 
+        Id = id ?? Guid.NewGuid();
         _dialogs = dialogs;
         _document = document;
-        _baseline = document.Disk is null ? EmptyUntitled(document) : document;
+        _baseline = document.Disk is null || baseline is null ? EmptyUntitled(document) : baseline;
+        _baselineUnknown = document.Disk is not null && baselineUnknown;
         _untitledNumber = document.Disk is null ? untitledNumber : null;
         _filePath = document.Disk?.Path;
         _format = _filePath is null ? FormatInfo.Untitled : FormatInfo.FromPath(_filePath);
@@ -111,6 +128,52 @@ public sealed class DocumentTabViewModel : ObservableObject
     /// <summary>Creates a new empty untitled tab.</summary>
     public static DocumentTabViewModel CreateUntitled(int number, IDialogService dialogs) =>
         new(TextDocument.Create(string.Empty, UntitledEncoding, LineEnding.Lf), dialogs, number);
+
+    /// <summary>
+    /// Recreates a tab from session restore or hot exit (ADR 0080, 0100). <paramref name="document"/> is the restored
+    /// buffer (its <see cref="TextDocument.Disk"/> names the file it belongs to, if any). Dirty state is computed as
+    /// usual against a baseline (ADR 0063):
+    /// <list type="bullet">
+    /// <item>untitled: the empty document, so restored text is dirty;</item>
+    /// <item>a file with <paramref name="diskBaseline"/>: that snapshot (the file as read from disk at restore);</item>
+    /// <item>a file without a baseline (it changed, vanished or could not be read while Folio was closed): the tab is
+    /// dirty until it is saved or reverted, because nothing shows the buffer equals the file
+    /// (<see cref="IsBaselineUnknown"/>).</item>
+    /// </list>
+    /// A view mode the format does not offer falls back to <see cref="ViewMode.Raw"/>.
+    /// </summary>
+    /// <param name="document">The restored buffer.</param>
+    /// <param name="diskBaseline">The file as currently on disk; ignored for untitled documents.</param>
+    /// <param name="dialogs">Dialog seam.</param>
+    /// <param name="id">The tab id from the session, or null for a new one.</param>
+    /// <param name="untitledNumber">The "Untitled-N" number; required when the document has no file.</param>
+    /// <param name="viewMode">The view mode to restore.</param>
+    public static DocumentTabViewModel CreateRestored(
+        TextDocument document,
+        TextDocument? diskBaseline,
+        IDialogService dialogs,
+        Guid? id,
+        int? untitledNumber,
+        ViewMode viewMode)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        FormatInfo format = document.Disk is null ? FormatInfo.Untitled : FormatInfo.FromPath(document.Disk.Path);
+        ViewMode mode = format.AvailableViewModes.Contains(viewMode) ? viewMode : ViewMode.Raw;
+        return new DocumentTabViewModel(document, diskBaseline, baselineUnknown: diskBaseline is null, dialogs, untitledNumber, mode, id);
+    }
+
+    /// <summary>Recreates a clean file tab from session restore with its saved id and view mode (unavailable modes fall back to Raw).</summary>
+    public static DocumentTabViewModel CreateRestoredClean(TextDocument loaded, IDialogService dialogs, Guid? id, ViewMode viewMode)
+    {
+        ArgumentNullException.ThrowIfNull(loaded);
+        if (loaded.Disk is null)
+        {
+            throw new ArgumentException("A clean restored tab needs a document loaded from a file.", nameof(loaded));
+        }
+
+        ViewMode mode = FormatInfo.FromPath(loaded.Disk.Path).AvailableViewModes.Contains(viewMode) ? viewMode : ViewMode.Raw;
+        return new DocumentTabViewModel(loaded, loaded, baselineUnknown: false, dialogs, untitledNumber: null, mode, id);
+    }
 
     /// <summary>
     /// Set by the owning window: finds another tab (not the one passed) showing a path, activates it and
@@ -138,8 +201,34 @@ public sealed class DocumentTabViewModel : ObservableObject
     /// <summary>Raised after <see cref="Document"/> was replaced, with the cause. Used by the bridge session and hot exit.</summary>
     public event EventHandler<DocumentChangedEventArgs>? DocumentChanged;
 
-    /// <summary>Stable identity of the tab, unaffected by Save As or moves between windows.</summary>
-    public Guid Id { get; } = Guid.NewGuid();
+    /// <summary>
+    /// Stable identity of the tab, unaffected by Save As or moves between windows. It is the session tab id, so a
+    /// restored tab keeps it across restarts.
+    /// </summary>
+    public Guid Id { get; }
+
+    /// <summary>The number in "Untitled-N" for an untitled tab; null once the tab has a file.</summary>
+    public int? UntitledNumber => _filePath is null ? _untitledNumber : null;
+
+    /// <summary>
+    /// Caret, scroll and opaque per-view state for session restore (SPEC 5.1). Restored from the session; the editor
+    /// and preview integrations update it and read it when they first show the tab. Not part of the dirty state.
+    /// </summary>
+    public TabViewState ViewState
+    {
+        get => _viewState;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            SetProperty(ref _viewState, value);
+        }
+    }
+
+    /// <summary>
+    /// True for a tab restored with unsaved text whose file changed, vanished or could not be read while Folio was
+    /// closed: nothing shows the text equals the file, so the tab stays dirty until it is saved or reverted.
+    /// </summary>
+    public bool IsBaselineUnknown => _baselineUnknown;
 
     /// <summary>The current snapshot.</summary>
     public TextDocument Document => _document;
@@ -420,6 +509,7 @@ public sealed class DocumentTabViewModel : ObservableObject
                 {
                     case DocumentLoadStatus.Loaded when load.Document is not null:
                         _baseline = load.Document;
+                        SetBaselineKnown();
                         Replace(load.Document, DocumentChangeCause.Reverted);
                         IsExternallyChanged = false;
                         return true;
@@ -458,6 +548,7 @@ public sealed class DocumentTabViewModel : ObservableObject
     private void CompleteSave(TextDocument savedSnapshot, TextDocument saved, DocumentChangeCause cause)
     {
         _baseline = saved;
+        SetBaselineKnown();
         // Keep any edit made while the save was running; only bind it to the new disk state.
         TextDocument next = ReferenceEquals(_document, savedSnapshot) || saved.Disk is null
             ? saved
@@ -475,6 +566,7 @@ public sealed class DocumentTabViewModel : ObservableObject
             _title = ComputeTitle();
             OnPropertyChanged(nameof(FilePath));
             OnPropertyChanged(nameof(IsUntitled));
+            OnPropertyChanged(nameof(UntitledNumber));
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(Format));
             OnPropertyChanged(nameof(AvailableViewModes));
@@ -495,9 +587,19 @@ public sealed class DocumentTabViewModel : ObservableObject
         DocumentChanged?.Invoke(this, new DocumentChangedEventArgs(previous, next, cause));
     }
 
+    private void SetBaselineKnown()
+    {
+        if (_baselineUnknown)
+        {
+            _baselineUnknown = false;
+            OnPropertyChanged(nameof(IsBaselineUnknown));
+        }
+    }
+
     private void RefreshDerived()
     {
-        bool dirty = !string.Equals(_document.Text, _baseline.Text, StringComparison.Ordinal)
+        bool dirty = _baselineUnknown
+            || !string.Equals(_document.Text, _baseline.Text, StringComparison.Ordinal)
             || !_document.Encoding.Equals(_baseline.Encoding);
         SetProperty(ref _isDirty, dirty, nameof(IsDirty));
 

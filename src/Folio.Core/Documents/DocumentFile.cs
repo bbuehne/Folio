@@ -1,3 +1,4 @@
+using Folio.Core.IO;
 using Folio.Core.Text;
 using Microsoft.Win32.SafeHandles;
 
@@ -8,7 +9,7 @@ namespace Folio.Core.Documents;
 /// the way of agents that rewrite the same files (SPEC 5.4).
 /// </summary>
 /// <remarks>
-/// Reads open the file with <c>FileShare.ReadWrite | FileShare.Delete</c> and close it before
+/// Reads open the file with <c>FileShare.ReadWrite | FileShare.Delete</c> (<c>SharedFile.Sharing</c>) and close it before
 /// returning, so another process can write, rename or delete the file at any time (the agent
 /// simulator showed that holding a handle without <c>FileShare.Delete</c> breaks atomic saves).
 /// Writes follow ADR 0031. All work runs on the thread pool; nothing here blocks the caller.
@@ -39,7 +40,7 @@ public static class DocumentFile
             fullPath,
             FileMode.Open,
             FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete,
+            SharedFile.Sharing,
             FileOptions.Asynchronous | FileOptions.SequentialScan))
         {
             long length = RandomAccess.GetLength(handle);
@@ -172,7 +173,7 @@ public static class DocumentFile
             path,
             FileMode.Open,
             FileAccess.Read,
-            FileShare.ReadWrite | FileShare.Delete,
+            SharedFile.Sharing,
             bufferSize: 0,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
         return await ContentHash.ComputeAsync(stream, cancellationToken).ConfigureAwait(false);

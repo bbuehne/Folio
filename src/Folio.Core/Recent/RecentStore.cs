@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Folio.Core.IO;
 using Folio.Core.Paths;
 
 namespace Folio.Core.Recent;
@@ -31,7 +32,6 @@ namespace Folio.Core.Recent;
 public sealed class RecentStore : IDisposable
 {
     private const int SchemaVersion = 1;
-    private const string TempSuffix = ".tmp";
     private const string CorruptSuffix = ".corrupt";
 
     private readonly string _filePath;
@@ -489,10 +489,7 @@ public sealed class RecentStore : IDisposable
         byte[] bytes;
         try
         {
-            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var buffer = new MemoryStream();
-            stream.CopyTo(buffer);
-            bytes = buffer.ToArray();
+            bytes = SharedFile.ReadAllBytes(_filePath);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -616,45 +613,7 @@ public sealed class RecentStore : IDisposable
             }
         }
 
-        string temp = Path.Combine(_directory, $"{_fileName}.{Guid.NewGuid():N}{TempSuffix}");
-        try
-        {
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(data);
-                stream.Flush(flushToDisk: true);
-            }
-
-            for (int attempt = 0; ; attempt++)
-            {
-                bool existed = File.Exists(_filePath);
-                try
-                {
-                    if (existed)
-                    {
-                        File.Replace(temp, _filePath, destinationBackupFileName: null);
-                    }
-                    else
-                    {
-                        File.Move(temp, _filePath, overwrite: false);
-                    }
-
-                    return;
-                }
-                catch (FileNotFoundException) when (existed && attempt < 2)
-                {
-                    // Deleted between the check and the replace (another process); retry as a plain move.
-                }
-                catch (IOException) when (!existed && attempt < 2 && File.Exists(_filePath))
-                {
-                    // Created by another process in the meantime; retry as a replace.
-                }
-            }
-        }
-        finally
-        {
-            TryDelete(temp);
-        }
+        AtomicFile.WriteAllBytes(_filePath, data);
     }
 
     private static JsonArray ToJson(RecentEntry[] entries)
@@ -671,17 +630,5 @@ public sealed class RecentStore : IDisposable
         }
 
         return array;
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A leftover temp file has a unique name and is never read.
-        }
     }
 }

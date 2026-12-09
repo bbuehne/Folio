@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Folio.Core.IO;
 using Microsoft.Win32.SafeHandles;
 
 namespace Folio.Core.Documents;
@@ -21,7 +22,7 @@ internal static partial class FileLinks
         try
         {
             using SafeFileHandle handle = File.OpenHandle(
-                path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                path, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
             return GetLinkCountWindows(handle);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

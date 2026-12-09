@@ -74,6 +74,11 @@ Status meanings:
 | [0080](0080-session-and-hot-exit-store.md) | Session and hot exit: content-addressed buffers, buffers before session, cleanup last | Accepted (revisit) | 2026-12-09 |
 | [0081](0081-window-placement-in-session.md) | Window placement stored in DIPs with its work area, fitted on restore | Accepted (revisit) | 2026-12-09 |
 | [0082](0082-hot-exit-setting-off.md) | Turning hot exit off keeps existing buffers until the next clean exit | Accepted (revisit) | 2026-12-09 |
+| [0110](0110-automation-channel-protocol.md) | Automation channel: six versioned pipe commands, only with --automation and a data-dir override | Accepted (revisit) | 2026-12-09 |
+| [0111](0111-window-capture-printwindow.md) | Window capture: PrintWindow, cropped to the visible frame, web surface overlays, captured until stable | Accepted (revisit) | 2026-12-09 |
+| [0112](0112-render-complete-contract-automation-surface.md) | Render-complete for automation: shell idle now, IAutomationSurface for web views | Accepted (revisit) | 2026-12-09 |
+| [0113](0113-folio-snap-cli-and-manifest.md) | Folio.Snap: a console tool driven by a JSON manifest, temp copies only, light and dark per shot | Accepted (revisit) | 2026-12-09 |
+| [0114](0114-no-activate-mode-for-automation-and-tests.md) | No-activate mode: automation and UI test runs never take the foreground | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

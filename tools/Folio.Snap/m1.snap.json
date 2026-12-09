@@ -1,0 +1,42 @@
+// Folio.Snap manifest for milestone M1 (shell): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m1 --manifest tools/Folio.Snap/m1.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      "name": "markdown-alerts",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "raw"
+    },
+    {
+      "name": "utf8-bom-crlf",
+      "files": [ { "path": "../../fixtures/encoding/utf8-bom-crlf.md" } ]
+    },
+    {
+      // Not a fixture: invalid UTF-8 next to valid UTF-8, which Folio opens read-only (ADR 0016).
+      "name": "damaged-read-only",
+      "files": [
+        {
+          "name": "damaged.md",
+          "base64": "IyBEYW1hZ2VkIGZpbGUKClZhbGlkIFVURi04IGZpcnN0OiBjYWbDqSwgbmHDr3ZlLgpUaGVuIGEgYnl0ZSB0aGF0IGlzIG5vdCBVVEYtODogYeliLgo="
+        }
+      ]
+    },
+    {
+      "name": "three-tabs",
+      "files": [
+        { "path": "../../fixtures/markdown/alerts.md" },
+        { "path": "../../fixtures/encoding/utf16le-bom-lf.md" },
+        { "path": "../../fixtures/data/sample.csv" }
+      ]
+    },
+    {
+      "name": "empty-window",
+      "files": [],
+      "width": 1024,
+      "height": 640
+    }
+  ]
+}

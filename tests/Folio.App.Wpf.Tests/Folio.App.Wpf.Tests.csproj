@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- In-process tests of the WPF shell's WebView2 hosting (folio-7aq.2, ADR 0090-0092): pure
+       policy unit tests, and integration tests that create real WebView2 controls on an STA
+       dispatcher thread in an off-screen window. They need the WebView2 Runtime (installed on
+       Windows 11 and on windows-latest CI runners) and a desktop session. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Folio.App.Wpf\Folio.App.Wpf.csproj" />
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\bridge-contract\valid\bridge.hello.response.json" Link="bridge-contract\bridge.hello.response.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

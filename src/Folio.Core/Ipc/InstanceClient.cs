@@ -16,6 +16,7 @@ public sealed class InstanceClient : IAsyncDisposable
     private readonly IpcChannel _channel;
     private OpenAcknowledgement? _acknowledged;
     private bool _waitRequested;
+    private bool _requestSent;
 
     private InstanceClient(NamedPipeClientStream pipe, IpcChannel channel, int version, int serverProcessId, IReadOnlyList<string> capabilities)
     {
@@ -109,10 +110,12 @@ public sealed class InstanceClient : IAsyncDisposable
     public async Task<OpenAcknowledgement> SendOpenAsync(LaunchOptions options, TimeSpan ackTimeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (_acknowledged is not null)
+        if (_acknowledged is not null || _requestSent)
         {
             throw new InvalidOperationException("A connection carries one open request.");
         }
+
+        _requestSent = true;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(ackTimeout);
@@ -224,6 +227,31 @@ public sealed class InstanceClient : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _pipe.DisposeAsync();
+
+    /// <summary>Sends one request (an automation command) and returns the reply; an <c>error</c> reply throws
+    /// <see cref="IpcRemoteErrorException"/>, a reply of another type than <paramref name="expectedType"/> throws
+    /// <see cref="IpcProtocolException"/>, no reply within <paramref name="timeout"/> throws <see cref="TimeoutException"/>.</summary>
+    internal async Task<IpcMessage> RequestAsync<T>(
+        string type, T payload, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo, string expectedType, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (_acknowledged is not null || _requestSent)
+        {
+            throw new InvalidOperationException("A connection carries one request.");
+        }
+
+        _requestSent = true;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        linked.CancelAfter(timeout);
+        await SendWithTimeoutAsync(linked.Token, cancellationToken, type, ct => _channel.SendAsync(type, payload, typeInfo, ct)).ConfigureAwait(false);
+        IpcMessage reply = await ReceiveRequiredAsync(_channel, linked.Token, cancellationToken, expectedType).ConfigureAwait(false);
+        ThrowIfError(reply);
+        if (reply.Type != expectedType)
+        {
+            throw new IpcProtocolException(IpcProtocol.ErrorCodes.ProtocolViolation, $"Expected '{expectedType}', got '{reply.Type}'.");
+        }
+
+        return reply;
+    }
 
     // Receives one message; end of stream becomes IpcConnectionLostException and the local timeout
     // (as opposed to the caller's cancellation) becomes TimeoutException.

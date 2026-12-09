@@ -10,7 +10,8 @@ public sealed class LaunchOptions
         IReadOnlyList<OpenTarget> targets,
         bool newWindow,
         bool wait,
-        string? dataDir)
+        string? dataDir,
+        bool automation = false)
     {
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(targets);
@@ -19,7 +20,12 @@ public sealed class LaunchOptions
         NewWindow = newWindow;
         Wait = wait;
         DataDir = dataDir;
+        Automation = automation;
     }
+
+    /// <summary><c>--automation</c> (hidden): the primary accepts the Folio.Snap automation commands on its pipe
+    /// (ADR 0110). Only allowed with an overridden data directory; see <see cref="AutomationLaunchPolicy"/>.</summary>
+    public bool Automation { get; }
 
     /// <summary>The launching process's working directory (fully qualified). Sent to the primary,
     /// whose own working directory is unrelated.</summary>

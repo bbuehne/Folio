@@ -201,11 +201,29 @@ public sealed class CommandLineParserTests
         Assert.Contains("--wait needs at least one path", Fails("--wait"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Automation_IsAHiddenFlag_OffByDefault()
+    {
+        Assert.False(Ok("a.md").Automation);
+        LaunchOptions options = Ok("--automation", "--data-dir", @"D:\snap", "--automation");
+
+        Assert.True(options.Automation);
+        Assert.Equal(@"D:\snap", options.DataDir);
+        Assert.Empty(options.Targets);
+        Assert.DoesNotContain("--automation", CommandLineParser.HelpText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Automation_WithWait_IsAnError()
+    {
+        Assert.Contains("--automation cannot be combined with --wait", Fails("--automation", "--wait", "a.md"), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("--bogus")]
     [InlineData("-x")]
     [InlineData("--New-Window")]
-    [InlineData("--automation")]
+    [InlineData("--Automation")]
     public void UnknownOption_IsAnError(string option)
     {
         Assert.Contains("Unknown option", Fails(option, "a.md"), StringComparison.Ordinal);
@@ -214,6 +232,7 @@ public sealed class CommandLineParserTests
     [Theory]
     [InlineData("--wait=yes")]
     [InlineData("--new-window=1")]
+    [InlineData("--automation=1")]
     public void FlagWithValue_IsAnError(string option)
     {
         Assert.Contains("does not take a value", Fails(option, "a.md"), StringComparison.Ordinal);

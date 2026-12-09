@@ -17,6 +17,10 @@ public sealed class InstanceServerOptions
     /// <summary>Diagnostics hook for per-connection failures (malformed input, broken pipes, handler
     /// exceptions). Called on a threadpool thread; must not throw. The server keeps running.</summary>
     public Action<Exception>? ConnectionError { get; init; }
+
+    /// <summary>When set, the server also accepts the automation commands (<see cref="AutomationProtocol"/>) and
+    /// announces <see cref="AutomationProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
+    public AutomationEndpoint? Automation { get; init; }
 }
 
 /// <summary>
@@ -185,13 +189,21 @@ public sealed class InstanceServer : IAsyncDisposable
 
             try
             {
-                (int clientPid, OpenPayload? open) = await ReceiveRequestAsync(handshake.Token).ConfigureAwait(false);
-                if (open is null)
+                (int clientPid, IpcMessage? request) = await ReceiveRequestAsync(handshake.Token).ConfigureAwait(false);
+                if (request is null)
                 {
                     return;
                 }
 
-                await HandleOpenAsync(clientPid, open).ConfigureAwait(false);
+                if (request.Type == IpcProtocol.MessageTypes.Open)
+                {
+                    await HandleOpenAsync(clientPid, IpcChannel.ParsePayload(request, IpcJsonContext.Default.OpenPayload)).ConfigureAwait(false);
+                }
+                else
+                {
+                    // ReceiveRequestAsync only lets automation requests through when automation is enabled.
+                    await _server._options.Automation!.HandleAsync(_channel, request, _shutdown).ConfigureAwait(false);
+                }
             }
             catch (IpcProtocolException ex)
             {
@@ -232,8 +244,9 @@ public sealed class InstanceServer : IAsyncDisposable
             }
         }
 
-        // Returns (pid, null) when the client hung up cleanly, or after an error reply was sent.
-        private async Task<(int ClientPid, OpenPayload? Open)> ReceiveRequestAsync(CancellationToken cancellationToken)
+        // Returns (pid, null) when the client hung up cleanly, or after an error reply was sent. Otherwise the request:
+        // an 'open', or (only when automation is enabled) an automation request.
+        private async Task<(int ClientPid, IpcMessage? Request)> ReceiveRequestAsync(CancellationToken cancellationToken)
         {
             IpcMessage? message = await _channel.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             if (message is null)
@@ -267,7 +280,9 @@ public sealed class InstanceServer : IAsyncDisposable
                 {
                     Version = version,
                     ServerProcessId = Environment.ProcessId,
-                    Capabilities = [IpcProtocol.OpenCapability],
+                    Capabilities = _server._options.Automation is null
+                        ? [IpcProtocol.OpenCapability]
+                        : [IpcProtocol.OpenCapability, AutomationProtocol.Capability],
                 },
                 IpcJsonContext.Default.WelcomePayload,
                 cancellationToken).ConfigureAwait(false);
@@ -285,14 +300,24 @@ public sealed class InstanceServer : IAsyncDisposable
                     $"The message uses protocol {message.Version}, but {version} was negotiated.");
             }
 
-            if (message.Type != IpcProtocol.MessageTypes.Open)
+            if (message.Type == IpcProtocol.MessageTypes.Open)
             {
-                throw new IpcProtocolException(
-                    IsKnownType(message.Type) ? IpcProtocol.ErrorCodes.ProtocolViolation : IpcProtocol.ErrorCodes.UnknownType,
-                    $"Unexpected message type '{message.Type}'.");
+                return (hello.ClientProcessId, message);
             }
 
-            return (hello.ClientProcessId, IpcChannel.ParsePayload(message, IpcJsonContext.Default.OpenPayload));
+            // Without automation the automation types are unknown here, exactly as on a build that predates them
+            // (ADR 0041 extension rule): the client cannot tell "disabled" from "not implemented", and need not.
+            bool automationEnabled = _server._options.Automation is not null;
+            if (automationEnabled && AutomationProtocol.MessageTypes.IsRequest(message.Type))
+            {
+                return (hello.ClientProcessId, message);
+            }
+
+            throw new IpcProtocolException(
+                IsKnownType(message.Type) || (automationEnabled && AutomationProtocol.MessageTypes.IsKnown(message.Type))
+                    ? IpcProtocol.ErrorCodes.ProtocolViolation
+                    : IpcProtocol.ErrorCodes.UnknownType,
+                $"Unexpected message type '{message.Type}'.");
         }
 
         private async Task HandleOpenAsync(int clientPid, OpenPayload open)

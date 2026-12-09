@@ -1,0 +1,305 @@
+using System.Globalization;
+
+namespace Folio.Core.CommandLine;
+
+/// <summary>
+/// Parses the Folio command line (SPEC 5.9, ARCHITECTURE 9, ADR 0040). Pure: no file system,
+/// environment or console access; the caller passes the working directory.
+/// <para>Grammar, left to right:</para>
+/// <list type="bullet">
+/// <item><c>--help</c>, <c>-h</c>, <c>-?</c>, <c>/?</c> anywhere before <c>--</c>: show help (wins over everything,
+/// including errors elsewhere on the line). Otherwise <c>--version</c> anywhere before <c>--</c>: show the version.</item>
+/// <item><c>--new-window</c>, <c>--wait</c>: flags; repeating one is harmless.</item>
+/// <item><c>--line N</c> or <c>--line=N</c>: N is a decimal integer from 1 to 2147483647. It applies to the
+/// next path on the line. If no path follows it, it applies to the only path when exactly one path was
+/// given; otherwise it is an error. Two <c>--line</c> options with no path between them are an error.</item>
+/// <item><c>--data-dir PATH</c> or <c>--data-dir=PATH</c>: at most once; relative values resolve against
+/// the working directory.</item>
+/// <item><c>--</c>: every later argument is a path, even if it starts with <c>-</c>.</item>
+/// <item>Any other argument starting with <c>-</c> is an unknown option (error). A lone <c>-</c> (stdin) is
+/// not supported (error).</item>
+/// <item>Everything else is a file or folder path, resolved against the working directory. Wildcards
+/// and the characters <c>" &lt; &gt; |</c> and control characters are rejected.</item>
+/// <item><c>--wait</c> needs at least one path.</item>
+/// </list>
+/// </summary>
+public static class CommandLineParser
+{
+    public const string HelpText =
+        """
+        Usage: folio [options] [--] [path ...]
+
+        Opens files and folders in Folio. If Folio is already running for this user,
+        the paths are sent to the running instance and open as tabs there.
+
+        Options:
+          --new-window      Open the paths in a new window instead of the most recent one.
+          --line N          Reveal line N (1-based) in the next path. Placed after the
+                            last path, it applies to that path only if it is the only one.
+          --wait            Wait until the opened documents are closed (for use as
+                            $EDITOR or the git editor). Needs at least one path.
+          --data-dir PATH   Keep all settings, state and caches under PATH. Instances with
+                            different data directories are independent.
+          --help, -h        Show this help and exit.
+          --version         Show the version and exit.
+          --                Treat every following argument as a path.
+
+        Exit codes:
+          0  success
+          2  invalid command line
+          3  no Folio instance could be reached or started
+          4  the running instance rejected the request
+          5  --wait: the running instance exited before the documents were closed
+        """;
+
+    private const string LineOption = "--line";
+    private const string DataDirOption = "--data-dir";
+    private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
+
+    /// <param name="args">Arguments without the program name, as the OS split them.</param>
+    /// <param name="workingDirectory">The launching process's working directory; must be fully qualified.</param>
+    /// <exception cref="ArgumentException"><paramref name="workingDirectory"/> is not fully qualified.</exception>
+    public static CommandLineParseResult Parse(IReadOnlyList<string> args, string workingDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(workingDirectory);
+        if (!Path.IsPathFullyQualified(workingDirectory))
+        {
+            throw new ArgumentException(
+                $"The working directory must be fully qualified, but was '{workingDirectory}'.", nameof(workingDirectory));
+        }
+
+        CommandLineAction? shortCircuit = FindHelpOrVersion(args);
+        if (shortCircuit == CommandLineAction.ShowHelp)
+        {
+            return CommandLineParseResult.Help();
+        }
+
+        if (shortCircuit == CommandLineAction.ShowVersion)
+        {
+            return CommandLineParseResult.Version();
+        }
+
+        var targets = new List<OpenTarget>();
+        bool newWindow = false;
+        bool wait = false;
+        string? dataDir = null;
+        int? pendingLine = null;
+        bool pathsOnly = false;
+
+        for (int i = 0; i < args.Count; i++)
+        {
+            string arg = args[i] ?? string.Empty;
+
+            if (!pathsOnly && arg.StartsWith('-'))
+            {
+                if (arg == "--")
+                {
+                    pathsOnly = true;
+                    continue;
+                }
+
+                if (arg == "-")
+                {
+                    return CommandLineParseResult.Fail("Reading a document from standard input ('-') is not supported.");
+                }
+
+                (string name, string? inlineValue) = SplitOption(arg);
+                switch (name)
+                {
+                    case "--new-window":
+                    case "--wait":
+                        if (inlineValue is not null)
+                        {
+                            return CommandLineParseResult.Fail($"The option {name} does not take a value.");
+                        }
+
+                        if (name == "--wait")
+                        {
+                            wait = true;
+                        }
+                        else
+                        {
+                            newWindow = true;
+                        }
+
+                        break;
+
+                    case LineOption:
+                    {
+                        if (!TryTakeValue(args, ref i, inlineValue, out string? raw))
+                        {
+                            return CommandLineParseResult.Fail("The option --line needs a line number, for example --line 42.");
+                        }
+
+                        if (!TryParseLine(raw, out int line))
+                        {
+                            return CommandLineParseResult.Fail(
+                                $"'{raw}' is not a valid line number for --line. Use a whole number from 1 to {int.MaxValue}.");
+                        }
+
+                        if (pendingLine is not null)
+                        {
+                            return CommandLineParseResult.Fail(
+                                "--line was given twice with no path between them. Put each --line right before its path.");
+                        }
+
+                        pendingLine = line;
+                        break;
+                    }
+
+                    case DataDirOption:
+                    {
+                        if (dataDir is not null)
+                        {
+                            return CommandLineParseResult.Fail("--data-dir was given more than once.");
+                        }
+
+                        if (!TryTakeValue(args, ref i, inlineValue, out string? raw) || string.IsNullOrWhiteSpace(raw))
+                        {
+                            return CommandLineParseResult.Fail("The option --data-dir needs a directory path.");
+                        }
+
+                        if (!TryResolvePath(raw, workingDirectory, out dataDir, out string? pathError))
+                        {
+                            return CommandLineParseResult.Fail($"Invalid --data-dir: {pathError}");
+                        }
+
+                        break;
+                    }
+
+                    default:
+                        return CommandLineParseResult.Fail($"Unknown option '{arg}'. Use --help to see the options.");
+                }
+
+                continue;
+            }
+
+            if (!TryResolvePath(arg, workingDirectory, out string? fullPath, out string? error))
+            {
+                return CommandLineParseResult.Fail(error!);
+            }
+
+            targets.Add(new OpenTarget(fullPath!, pendingLine));
+            pendingLine = null;
+        }
+
+        if (pendingLine is not null)
+        {
+            if (targets.Count == 1 && targets[0].Line is null)
+            {
+                targets[0] = targets[0] with { Line = pendingLine };
+            }
+            else if (targets.Count == 0)
+            {
+                return CommandLineParseResult.Fail("--line needs a path to apply to.");
+            }
+            else
+            {
+                return CommandLineParseResult.Fail(
+                    "--line after the last path is only allowed when exactly one path is given. Put --line right before its path.");
+            }
+        }
+
+        if (wait && targets.Count == 0)
+        {
+            return CommandLineParseResult.Fail("--wait needs at least one path to wait for.");
+        }
+
+        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir));
+    }
+
+    private static CommandLineAction? FindHelpOrVersion(IReadOnlyList<string> args)
+    {
+        bool version = false;
+        foreach (string arg in args)
+        {
+            if (arg == "--")
+            {
+                break;
+            }
+
+            switch (arg)
+            {
+                case "--help":
+                case "-h":
+                case "-?":
+                case "/?":
+                    return CommandLineAction.ShowHelp;
+                case "--version":
+                    version = true;
+                    break;
+            }
+        }
+
+        return version ? CommandLineAction.ShowVersion : null;
+    }
+
+    private static (string Name, string? InlineValue) SplitOption(string arg)
+    {
+        int equals = arg.IndexOf('=', StringComparison.Ordinal);
+        return equals < 0 ? (arg, null) : (arg[..equals], arg[(equals + 1)..]);
+    }
+
+    private static bool TryTakeValue(IReadOnlyList<string> args, ref int index, string? inlineValue, out string? value)
+    {
+        if (inlineValue is not null)
+        {
+            value = inlineValue;
+            return inlineValue.Length > 0;
+        }
+
+        // A following option (anything starting with "--") is never taken as a value, so
+        // "--data-dir --wait" reports a missing value instead of using "--wait" as a directory.
+        if (index + 1 < args.Count && args[index + 1] is { Length: > 0 } next && !next.StartsWith("--", StringComparison.Ordinal))
+        {
+            index++;
+            value = next;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
+
+    private static bool TryParseLine(string? raw, out int line)
+    {
+        line = 0;
+        if (string.IsNullOrEmpty(raw) || !raw.All(char.IsAsciiDigit))
+        {
+            return false;
+        }
+
+        return int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out line) && line >= 1;
+    }
+
+    private static bool TryResolvePath(string raw, string workingDirectory, out string? fullPath, out string? error)
+    {
+        fullPath = null;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            error = "An empty path was given.";
+            return false;
+        }
+
+        if (raw.IndexOfAny(ForbiddenPathChars) >= 0 || raw.Any(char.IsControl))
+        {
+            error = raw.Contains('"', StringComparison.Ordinal)
+                ? $"The path '{raw}' contains a quote character. A trailing backslash before a closing quote (\"C:\\dir\\\") escapes the quote; drop the trailing backslash."
+                : $"The path '{raw}' contains a character that is not allowed in Windows paths (wildcards are not supported).";
+            return false;
+        }
+
+        try
+        {
+            fullPath = Path.GetFullPath(raw, workingDirectory);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"The path '{raw}' is not valid: {ex.Message}";
+            return false;
+        }
+    }
+}

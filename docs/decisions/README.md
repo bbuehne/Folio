@@ -51,6 +51,10 @@ Status meanings:
 | [0050](0050-settings-schema-and-defaults.md) | Settings schema: sections, defaults, versioning, additive growth | Accepted (revisit) | 2026-12-09 |
 | [0051](0051-settings-file-read-write-contract.md) | Settings file: tolerant read, key-level atomic write, never overwrite a broken file | Accepted (revisit) | 2026-12-09 |
 | [0052](0052-settings-live-reload-watcher.md) | Settings live reload: directory watcher, debounce, hash guard | Accepted (revisit) | 2026-12-09 |
+| [0058](0058-recent-lists-limits-pins-and-trimming.md) | Recent lists: 20 files, 10 folders, pins are exempt from the limit | Accepted (revisit) | 2026-12-09 |
+| [0059](0059-recent-path-identity.md) | Recent path identity: normalized, case-insensitive, no disk access | Accepted (revisit) | 2026-12-09 |
+| [0060](0060-recent-file-persistence.md) | recent.json: coalesced atomic writes, corrupt file replaced on next write, last writer wins | Accepted (revisit) | 2026-12-09 |
+| [0061](0061-recent-prune-unknown-keeps-entry.md) | Pruning: explicit, off the caller's thread, "unknown" keeps the entry | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

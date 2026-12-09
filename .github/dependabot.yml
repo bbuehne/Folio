@@ -1,0 +1,27 @@
+# Keeps pinned action SHAs, NuGet packages, and npm/pnpm packages current (weekly, one grouped PR each).
+# Folio pins exact versions (Directory.Packages.props, package.json), so these PRs are the only way pins move.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      nuget:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /src/Folio.Web
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]

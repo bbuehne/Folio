@@ -68,6 +68,9 @@ Status meanings:
 | [0062](0062-viewmodel-base-communitytoolkit-mvvm.md) | View model base types: CommunityToolkit.Mvvm 8.4.2 | Accepted (revisit) | 2026-12-09 |
 | [0063](0063-tab-window-app-view-model-semantics.md) | Tab, window and app view model semantics | Accepted (revisit) | 2026-12-09 |
 | [0064](0064-command-registry-and-gestures.md) | Command registry and gesture strings | Accepted (revisit) | 2026-12-09 |
+| [0090](0090-webview2-app-page-hosting-and-lockdown.md) | WebView2 app-page hosting: one lazy environment, per-tab lockdown, recovery from Core | Accepted (revisit) | 2026-12-09 |
+| [0091](0091-suspended-pages-resume-before-host-messages.md) | Messages to a suspended page: resume first, suspend again after a quiet period | Accepted (revisit) | 2026-12-09 |
+| [0092](0092-50mb-doc-open-through-webview2-and-pre-monaco-page.md) | 50 MB doc.open through real WebView2 meets "no freeze" with chunking; pre-Monaco page host | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

@@ -25,6 +25,8 @@ same change that introduces it.
 | vite | 8.4.2 | MIT | web build | https://github.com/vitejs/vite |
 | vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |
 | happy-dom | 21.0.4 | MIT | web tests | https://github.com/capricorn86/happy-dom |
+| ts-json-schema-generator | 2.10.0 | MIT | bridge schema generation (gen:bridge) | https://github.com/vega/ts-json-schema-generator |
+| ajv | 8.20.0 | MIT | bridge schema validation in web tests | https://github.com/ajv-validator/ajv |
 | @playwright/test | 1.65.2 | Apache-2.0 | web e2e | https://github.com/microsoft/playwright |
 | typescript | 6.0.3 | Apache-2.0 | web build | https://github.com/microsoft/TypeScript |
 | eslint, @eslint/js | 10.16.0, 10.0.1 | MIT | web lint | https://github.com/eslint/eslint |

@@ -63,6 +63,9 @@ Status meanings:
 | [0062](0062-viewmodel-base-communitytoolkit-mvvm.md) | View model base types: CommunityToolkit.Mvvm 8.4.2 | Accepted (revisit) | 2026-12-09 |
 | [0063](0063-tab-window-app-view-model-semantics.md) | Tab, window and app view model semantics | Accepted (revisit) | 2026-12-09 |
 | [0064](0064-command-registry-and-gestures.md) | Command registry and gesture strings | Accepted (revisit) | 2026-12-09 |
+| [0070](0070-shell-startup-and-open-request-routing.md) | Shell startup, open-request routing and `--wait` in the WPF shell | Accepted (revisit) | 2026-12-09 |
+| [0071](0071-wpf-fluent-theme-and-theme-service.md) | WPF Fluent theme without Mica; how IThemeService resolves the theme | Accepted (revisit) | 2026-12-09 |
+| [0072](0072-shell-ui-testing-without-foreground-input.md) | Shell UI tests never send real input to the foreground window | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

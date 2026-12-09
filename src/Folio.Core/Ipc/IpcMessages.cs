@@ -74,6 +74,65 @@ internal sealed class ErrorPayload
     public int? SupportedMaxVersion { get; init; }
 }
 
+// Automation commands (AutomationProtocol, ADR 0110).
+
+internal sealed class AutomationOpenWindowPayload
+{
+    public required string[] Paths { get; init; }
+
+    public string? ViewMode { get; init; }
+
+    public required int Width { get; init; }
+
+    public required int Height { get; init; }
+}
+
+internal sealed class AutomationWindowOpenedPayload
+{
+    public required string WindowId { get; init; }
+
+    public required int TabCount { get; init; }
+
+    public string? ActiveViewMode { get; init; }
+}
+
+internal sealed class AutomationSetThemePayload
+{
+    public required string Theme { get; init; }
+}
+
+internal sealed class AutomationWindowPayload
+{
+    public required string WindowId { get; init; }
+}
+
+internal sealed class AutomationWaitRenderedPayload
+{
+    public required string WindowId { get; init; }
+
+    public required int TimeoutMs { get; init; }
+}
+
+internal sealed class AutomationRenderedPayload
+{
+    public required string WindowId { get; init; }
+
+    public required int SurfaceCount { get; init; }
+}
+
+internal sealed class AutomationCapturedPayload
+{
+    public required string Path { get; init; }
+
+    public required int PixelWidth { get; init; }
+
+    public required int PixelHeight { get; init; }
+
+    public required bool Stable { get; init; }
+}
+
+internal sealed class AutomationEmptyPayload;
+
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -86,4 +145,12 @@ internal sealed class ErrorPayload
 [JsonSerializable(typeof(OpenedPayload))]
 [JsonSerializable(typeof(CompletedPayload))]
 [JsonSerializable(typeof(ErrorPayload))]
+[JsonSerializable(typeof(AutomationOpenWindowPayload))]
+[JsonSerializable(typeof(AutomationWindowOpenedPayload))]
+[JsonSerializable(typeof(AutomationSetThemePayload))]
+[JsonSerializable(typeof(AutomationWindowPayload))]
+[JsonSerializable(typeof(AutomationWaitRenderedPayload))]
+[JsonSerializable(typeof(AutomationRenderedPayload))]
+[JsonSerializable(typeof(AutomationCapturedPayload))]
+[JsonSerializable(typeof(AutomationEmptyPayload))]
 internal sealed partial class IpcJsonContext : JsonSerializerContext;

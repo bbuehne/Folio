@@ -63,7 +63,8 @@ internal sealed class PrimaryShell
     }
 
     /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
-    public int Run(InstanceLaunch launch, LaunchOptions options)
+    /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
+    public int Run(InstanceLaunch launch, LaunchOptions options, Automation.AutomationHost? automation = null)
     {
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
@@ -102,6 +103,7 @@ internal sealed class PrimaryShell
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
+        automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
 
         try
         {
@@ -265,11 +267,15 @@ internal sealed class PrimaryShell
         // Keep the app (and the user's unsaved buffers) alive; the crash handler with hot-exit preservation is M8.
         _log.LogError(e.Exception, "Unhandled exception on the UI thread");
         e.Handled = true;
-        MessageBox.Show(
-            "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
-            "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".",
-            "Folio",
-            MessageBoxButton.OK,
-            MessageBoxImage.Error);
+        string message = "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
+            "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".";
+        if (Services.ShellActivation.NoActivate)
+        {
+            // MessageBox always activates (ADR 0114).
+            Dialogs.ShellDialog.Show(null, "Folio", message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
+            return;
+        }
+
+        MessageBox.Show(message, "Folio", MessageBoxButton.OK, MessageBoxImage.Error);
     }
 }

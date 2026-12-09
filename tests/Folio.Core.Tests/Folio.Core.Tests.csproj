@@ -17,6 +17,8 @@
     <ProjectReference Include="..\Folio.Core.IpcTestHost\Folio.Core.IpcTestHost.csproj" />
     <!-- Bridge/BridgeGenTests: the generator's schema subset and the committed-output check (ADR 0023). -->
     <ProjectReference Include="..\..\tools\Folio.BridgeGen\Folio.BridgeGen.csproj" />
+    <!-- Snap/SnapManifestTests: manifest validation and the committed m1 manifest (ADR 0113). -->
+    <ProjectReference Include="..\..\tools\Folio.Snap\Folio.Snap.csproj" />
   </ItemGroup>
 
 </Project>

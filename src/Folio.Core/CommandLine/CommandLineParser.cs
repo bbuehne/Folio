@@ -9,7 +9,8 @@ namespace Folio.Core.CommandLine;
 /// <list type="bullet">
 /// <item><c>--help</c>, <c>-h</c>, <c>-?</c>, <c>/?</c> anywhere before <c>--</c>: show help (wins over everything,
 /// including errors elsewhere on the line). Otherwise <c>--version</c> anywhere before <c>--</c>: show the version.</item>
-/// <item><c>--new-window</c>, <c>--wait</c>: flags; repeating one is harmless.</item>
+/// <item><c>--new-window</c>, <c>--wait</c>, <c>--automation</c> (hidden, ADR 0110): flags; repeating one is harmless.
+/// <c>--automation</c> with <c>--wait</c> is an error.</item>
 /// <item><c>--line N</c> or <c>--line=N</c>: N is a decimal integer from 1 to 2147483647. It applies to the
 /// next path on the line. If no path follows it, it applies to the only path when exactly one path was
 /// given; otherwise it is an error. Two <c>--line</c> options with no path between them are an error.</item>
@@ -54,6 +55,9 @@ public static class CommandLineParser
 
     private const string LineOption = "--line";
     private const string DataDirOption = "--data-dir";
+
+    /// <summary>Hidden option (not in <see cref="HelpText"/>): enables the Folio.Snap automation channel (ADR 0110).</summary>
+    public const string AutomationOption = "--automation";
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
@@ -83,6 +87,7 @@ public static class CommandLineParser
         var targets = new List<OpenTarget>();
         bool newWindow = false;
         bool wait = false;
+        bool automation = false;
         string? dataDir = null;
         int? pendingLine = null;
         bool pathsOnly = false;
@@ -109,6 +114,7 @@ public static class CommandLineParser
                 {
                     case "--new-window":
                     case "--wait":
+                    case AutomationOption:
                         if (inlineValue is not null)
                         {
                             return CommandLineParseResult.Fail($"The option {name} does not take a value.");
@@ -117,6 +123,10 @@ public static class CommandLineParser
                         if (name == "--wait")
                         {
                             wait = true;
+                        }
+                        else if (name == AutomationOption)
+                        {
+                            automation = true;
                         }
                         else
                         {
@@ -206,7 +216,12 @@ public static class CommandLineParser
             return CommandLineParseResult.Fail("--wait needs at least one path to wait for.");
         }
 
-        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir));
+        if (automation && wait)
+        {
+            return CommandLineParseResult.Fail("--automation cannot be combined with --wait.");
+        }
+
+        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir, automation));
     }
 
     private static CommandLineAction? FindHelpOrVersion(IReadOnlyList<string> args)

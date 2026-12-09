@@ -1,4 +1,5 @@
 using System.Reflection;
+using Folio.App.Wpf.Automation;
 using Folio.App.Wpf.Interop;
 using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
@@ -50,6 +51,15 @@ internal static class Program
             return ExitCodes.InternalError;
         }
 
+        if (AutomationLaunchPolicy.Validate(options, paths) is { } automationError)
+        {
+            ConsoleOutput.WriteError($"folio: {automationError}");
+            return ExitCodes.UsageError;
+        }
+
+        // Automation and UI test runs never take the foreground (ADR 0114).
+        Services.ShellActivation.Configure(AutomationLaunchPolicy.NoActivate(options, paths, Environment.GetEnvironmentVariable));
+
         using FolioLogging logging = FolioLogging.Create(paths);
         ILogger log = logging.LoggerFactory.CreateLogger("Folio.App");
         try
@@ -79,6 +89,8 @@ internal static class Program
         // The handler exists before the election so the server can be started by StartAsync; it waits until
         // the shell is ready before touching any UI. It is only ever called when this process is the primary.
         var shell = new PrimaryShell(paths, logging, log);
+        // Folio.Snap's channel (ADR 0110); null unless --automation with an overridden data directory (checked in Main).
+        AutomationHost? automation = options.Automation ? new AutomationHost(paths, logging.LoggerFactory.CreateLogger("Folio.Automation")) : null;
 
         InstanceLaunch launch;
         try
@@ -86,7 +98,14 @@ internal static class Program
             launch = SingleInstance.StartAsync(
                 InstanceIdentity.ForCurrentProcess(paths),
                 shell.HandleOpenRequestAsync,
-                new SingleInstanceOptions { Server = new InstanceServerOptions { ConnectionError = ex => log.LogWarning(ex, "IPC connection failed") } },
+                new SingleInstanceOptions
+                {
+                    Server = new InstanceServerOptions
+                    {
+                        ConnectionError = ex => log.LogWarning(ex, "IPC connection failed"),
+                        Automation = automation?.Endpoint,
+                    },
+                },
                 CancellationToken.None).GetAwaiter().GetResult();
         }
         catch (InstanceUnavailableException ex)
@@ -108,7 +127,7 @@ internal static class Program
         }
 
         log.LogInformation("Primary instance (previous primary crashed: {Crashed})", launch.PreviousPrimaryCrashed);
-        return shell.Run(launch, options);
+        return shell.Run(launch, options, automation);
     }
 
     private static int Forward(InstanceLaunch launch, LaunchOptions options, ILogger log)
@@ -116,14 +135,16 @@ internal static class Program
         try
         {
             // Lets the primary bring its window to the front (Windows only allows the foreground process to do so).
-            if (!NativeMethods.AllowSetForegroundWindow(launch.Client!.ServerProcessId))
+            // Not in no-activate mode (ADR 0114): the primary will not take the foreground anyway.
+            InstanceClient client = launch.Client!;
+            if (!Services.ShellActivation.NoActivate && !NativeMethods.AllowSetForegroundWindow(client.ServerProcessId))
             {
-                log.LogDebug("AllowSetForegroundWindow failed for pid {Pid}", launch.Client.ServerProcessId);
+                log.LogDebug("AllowSetForegroundWindow failed for pid {Pid}", client.ServerProcessId);
             }
 
             // With --wait this blocks until the primary reports the documents closed (or goes away: exit 5).
             int code = launch.ForwardAsync(options, CancellationToken.None).GetAwaiter().GetResult();
-            log.LogInformation("Forwarded to primary pid {Pid}; exit code {Code}", launch.Client.ServerProcessId, code);
+            log.LogInformation("Forwarded to primary pid {Pid}; exit code {Code}", client.ServerProcessId, code);
             string? problem = code switch
             {
                 ExitCodes.InstanceUnavailable => "the running Folio went away before it accepted the request; nothing was opened.",

@@ -94,6 +94,13 @@ internal sealed class DialogService(Func<Window?> owner) : IDialogService
 
     public Task ShowErrorAsync(string title, string message)
     {
+        if (ShellActivation.NoActivate)
+        {
+            // MessageBox always activates; the shell's own dialog can be shown without taking the foreground (ADR 0114).
+            ShellDialog.Show(owner(), title, message, null, [new DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
+            return Task.CompletedTask;
+        }
+
         if (owner() is { IsLoaded: true } window)
         {
             MessageBox.Show(window, message, title, MessageBoxButton.OK, MessageBoxImage.Error);

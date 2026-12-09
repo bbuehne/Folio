@@ -21,31 +21,38 @@ None.
 
 ---
 
-## M0 Scaffold  (status: in progress)
+## M0 Scaffold  (status: gate passed, tag m0, 2026-12-09)
 
 ### Built
-- folio-53h.1 repo hygiene, build props, MIT license (commit 2d2c57b)
-- folio-53h.7 fixture corpus (commit 0ac2376)
-- folio-53h.4 `docs/ARCHITECTURE.md` with bridge v1 design (commit d3df14b)
-- folio-53h.6 `CLAUDE.md`, `AGENTS.md` and this file (uncommitted at time of writing)
+- Repo hygiene: global.json (SDK 10.0.302), build props with warnings as errors, central package pins, .gitattributes keeping `fixtures/**` byte-exact, MIT license (folio-53h.1).
+- `docs/ARCHITECTURE.md` with bridge v1 design (folio-53h.4); 32 ADRs in `docs/decisions/` (folio-53h.5).
+- `CLAUDE.md`, `AGENTS.md`, this file (folio-53h.6). `docs/EXECUTION_PLAN.md`. Beads graph for M0-M8 (92 issues).
+- Fixture corpus, 68 files incl. 13 byte-exact encoding variants with SHA-256 manifest (folio-53h.7).
+- Agent simulator (11 save patterns) and large-file generator, 42 tests (folio-53h.8).
+- `Folio.slnx`: Folio.Core (ContentHash), Folio.ViewModels (empty), Folio.App.Wpf (launchable window), tests: Core 7, Architecture 4, FlaUI UI 2 (folio-53h.2). xUnit v3 on Microsoft.Testing.Platform v2.
+- Folio.Web: Vite 8 / TS 6 / pnpm, ESLint markdown isolation rule, Vitest 8 tests, Playwright e2e asserting no non-local requests (folio-53h.3).
+- Web bundle built into the app output as `web/` by MSBuild, incremental (folio-53h.13).
+- Graphify graph and `.graphifyignore` (folio-53h.10).
+- GitHub Actions CI on windows-latest + Dependabot (folio-53h.9); repo bbuehne/Folio (folio-53h.11). First CI run green, including FlaUI on the hosted runner.
 
-### In progress
-- .NET solution and projects
-- Web scaffold (`Folio.Web`)
-- ADRs from ARCHITECTURE section 11 (folio-53h.5)
-- Agent simulator
-- Remaining M0 tasks (CI, Graphify setup, gate folio-53h.12): see `bd ready --label m0`
+### Gate M0 results (2026-12-09)
+- `dotnet build Folio.slnx`: 0 warnings, 0 errors.
+- .NET tests 13/13 (Core 7, Architecture 4, UI 2); Vitest 8/8; Playwright 1/1; tools 42/42. CI run 48414371026 green.
+- Screenshots: not applicable in M0 (Folio.Snap is an M1 task, folio-72m.12).
 
 ### Deferred
 None.
 
 ### Known issues / follow-ups
-- Remark plugin syntax needs to be checked against `fixtures/markdown/emoji-deflist-subsup-mark-abbr.md` (folio-7aq.4).
-- `error.tex` line 10 (deliberate LaTeX error) is unverified against real Tectonic output (folio-7kw.3).
-- Web build output wiring into the app output as `web/` is not done yet (folio-53h.13).
-- Build/test commands in `CLAUDE.md` follow ARCHITECTURE and must be confirmed once the scaffold lands.
+- `Folio.ViewModels.Tests` removed until ViewModels has code: MTP fails zero-test runs (exit 8). Recreated in folio-72m.7.
+- `graphify path` cannot prove absence of WPF references; layering is enforced by the architecture test only (ADR 0029).
+- Remark plugins must accept the syntax in `fixtures/markdown/emoji-deflist-subsup-mark-abbr.md` (folio-7aq.4).
+- `error.tex` line 10 unverified against real Tectonic output (folio-7kw.3).
+- Windows: readers without FileShare.Delete break agents' atomic saves; Folio must open files with ReadWrite|Delete sharing (notes on folio-72m.1, folio-e33.1).
+- Commits use the GitHub noreply author email (repo-local git config), because the owner's account blocks pushes exposing the private email.
 
 ### Decisions
-- Owner q1 (2026-12-09): repository is `bbuehne/Folio`, private, MIT license.
-- Owner q2 (2026-12-09): message bridge, WebView2 hosting and Monaco moved from M2 into M1 (ARCHITECTURE header, item 21; recorded as an ADR in folio-53h.5).
-- ADR index: `docs/decisions/` (to be created by folio-53h.5).
+- Owner q1: repository bbuehne/Folio, private, MIT (ADR 0002).
+- Owner q2: bridge, WebView2 hosting and Monaco moved into M1 (ADR 0003; SPEC 7 updated).
+- Open owner question q3: where the auto-update feed lives, given a private repo (needed in M7).
+- ADR index: `docs/decisions/README.md`.

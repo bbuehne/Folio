@@ -13,3 +13,22 @@ same change that introduces it.
 
 | Component | Version | License | Used by | Source URL |
 |-----------|---------|---------|---------|------------|
+| _(none yet: no third-party component ships in the app as of M0)_ | | | | |
+
+## Development and test only (not shipped)
+
+| Component | Version | License | Used by | Source URL |
+|-----------|---------|---------|---------|------------|
+| xunit.v3.mtp-v2 | 4.0.4 | Apache-2.0 | .NET tests | https://github.com/xunit/xunit |
+| FlaUI.Core / FlaUI.UIA3 | 5.0.0 | MIT | UI tests | https://github.com/FlaUI/FlaUI |
+| vite | 8.4.2 | MIT | web build | https://github.com/vitejs/vite |
+| vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |
+| happy-dom | 21.0.4 | MIT | web tests | https://github.com/capricorn86/happy-dom |
+| @playwright/test | 1.65.2 | Apache-2.0 | web e2e | https://github.com/microsoft/playwright |
+| typescript | 6.0.3 | Apache-2.0 | web build | https://github.com/microsoft/TypeScript |
+| eslint, @eslint/js | 10.16.0, 10.0.1 | MIT | web lint | https://github.com/eslint/eslint |
+| typescript-eslint | 8.75.0 | MIT | web lint | https://github.com/typescript-eslint/typescript-eslint |
+| globals | 17.15.0 | MIT | web lint | https://github.com/sindresorhus/globals |
+| @types/node | 24.19.4 | MIT | web build | https://github.com/DefinitelyTyped/DefinitelyTyped |
+
+Transitive dev dependencies in `src/Folio.Web/pnpm-lock.yaml` (142 packages at M0) are MIT, Apache-2.0, BSD-2/3-Clause, ISC, MPL-2.0 (lightningcss) and BlueOak-1.0.0 (minimatch); none ship.

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Folio.App.Wpf.Controls;
 using Folio.App.Wpf.Input;
+using Folio.App.Wpf.Tests.Infrastructure;
 using Folio.ViewModels;
 using Xunit;
 
@@ -31,17 +32,12 @@ public sealed class DocumentTabControlTests
                     return Task.CompletedTask;
                 }),
             };
-            var host = new Window
+            var host = TestWindows.MakeNonActivating(new Window
             {
                 Content = control,
                 Width = 400,
                 Height = 200,
-                ShowActivated = false,
-                ShowInTaskbar = false,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Left = -10000,
-                Top = -10000,
-            };
+            });
             host.Show();
             try
             {

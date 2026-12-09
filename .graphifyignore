@@ -1,0 +1,9 @@
+# Graphify knowledge-graph scope: product code, tests and tools only.
+# fixtures/ holds sample inputs (incl. .cs/.ts/.py samples) that are not Folio code.
+fixtures/
+docs/screenshots/
+src/Folio.Web/dist/
+src/Folio.Web/node_modules/
+**/bin/
+**/obj/
+.beads/

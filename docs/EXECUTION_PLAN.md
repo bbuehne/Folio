@@ -19,7 +19,7 @@ How Folio gets built from `SPEC.md`. The work queue itself lives in Beads (`bd r
 - After every merged task: `graphify update .` (fast, AST only, no API cost).
 - Subagent briefs tell the agent to use `graphify query` / `graphify affected` / `graphify path` for structure questions before grepping, and to check that `GRAPH_REPORT.md` matches `git rev-parse HEAD`.
 - The orchestrator runs `graphify affected "<symbol>"` before dispatching any task that changes a shared contract (bridge schema, document model, settings schema) to list the tasks and files that must be re-tested.
-- Layering check at each gate: `graphify path "Folio.Core" "System.Windows"` must find no path (backs up the architecture test that Core and ViewModels never reference WPF).
+- Layering: `graphify path` was tried in M0 and is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
 
 ## 3. Who does what (subagent model policy)
 

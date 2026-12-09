@@ -10,7 +10,7 @@ Read in this order: `SPEC.md` (product + operating rules; wins over everything),
 - `Folio.App.Wpf` (net10.0-windows): thin shell, WebView2 hosting, dialogs. Everything a WinUI 3 port would rewrite stays here.
 - `Folio.Web` (TS/Vite/pnpm): Monaco, renderers, preview, diff, outline. Talks to the host only through the versioned bridge. The Markdown module (`src/markdown/`) stays isolated (no Monaco/bridge/DOM imports) for the future WYSIWYG editor.
 - Bridge is exposed only to app pages (origin check). User HTML never gets it.
-- Enforced by: `net10.0` targets, `tests/Folio.Architecture.Tests` (reference rules), ESLint `no-restricted-imports` on the markdown module, and `graphify path "Folio.Core" "System.Windows"` finding no path (ARCHITECTURE 1.2).
+- Enforced by: `net10.0` targets, `tests/Folio.Architecture.Tests` (reference rules), ESLint `no-restricted-imports` on the markdown module (ARCHITECTURE 1.2). A `graphify path` query is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
 - Layout: `src/` projects, `tests/`, `tools/` (Folio.Snap, Folio.BridgeGen, agent simulator), `fixtures/`, `docs/` (ADRs in `docs/decisions/NNNN-title.md`, screenshots in `docs/screenshots/mN/`). Generated `Bridge/Generated/*.g.cs` is committed and never hand-edited.
 
 ## File preservation (SPEC 5.3, 9.9)
@@ -62,7 +62,8 @@ Bare `graphify` is the **global knowledge-graph CLI**. Never run it via `uv run`
 - Structure questions: `graphify query "<question>"`, `graphify path "A" "B"`, `graphify explain "X"`, `graphify affected "X"` (what is impacted if X changes). Grep is fine for string literals and prose.
 - Freshness: `graphify-out/GRAPH_REPORT.md` records the commit it was built from; if it differs from `git rev-parse HEAD`, run `graphify update .` (AST only, no API cost). Run it after every merged change. No `graph.json` yet: `graphify update .`, or `/graphify .` for the first named build.
 - Before changing a shared contract (bridge schema, document model, settings schema) run `graphify affected "<symbol>"` and list what must be re-tested.
-- At each gate: `graphify path "Folio.Core" "System.Windows"` and `graphify path "Folio.ViewModels" "System.Windows"` must find no path.
+- At each gate: run `graphify update .` and commit the refreshed `graphify-out/GRAPH_REPORT.md`. Layering is enforced by `tests/Folio.Architecture.Tests`, not by graphify.
+- Scope is set by `.graphifyignore` (excludes fixtures/, build output, node_modules, .beads/).
 
 ## Orchestration and model policy (EXECUTION_PLAN 3-5)
 - The main session is the orchestrator (Opus 5.5): picks ready tasks, writes briefs, dispatches, reviews, merges, runs gates, inspects screenshots, writes ADRs.

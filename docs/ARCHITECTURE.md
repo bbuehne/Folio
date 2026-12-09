@@ -86,7 +86,7 @@ Web build output: `src/Folio.Web/dist/` is copied into the app output as `web/` 
    - `Folio.Core` references no `Folio.*` assembly and none of `PresentationFramework`, `PresentationCore`, `WindowsBase`, `System.Xaml`, `Microsoft.Web.WebView2.*`, `Microsoft.WindowsAppSDK*`.
    - `Folio.ViewModels` references `Folio.Core` and nothing from the same deny list.
    - `Folio.PreviewHandler` does not reference `Folio.App.Wpf` or `Folio.ViewModels`.
-3. **Graphify check** at every gate (EXECUTION_PLAN section 2): `graphify path "Folio.Core" "System.Windows"` and `graphify path "Folio.ViewModels" "System.Windows"` must find no path.
+3. **Graphify** (EXECUTION_PLAN section 2): a `graphify path` query was evaluated in M0 and is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
 4. **Web isolation:** an ESLint `no-restricted-imports` override on `src/Folio.Web/src/markdown/**` forbids imports of `monaco-editor`, `../bridge`, `../render`, `../views`, and the Vitest suite for that folder runs in the `node` environment (no DOM). If the module ever needs the DOM, those tests fail.
 
 ---
@@ -514,7 +514,7 @@ Each item below is a judgment call made in this file. `folio-53h.5` records them
 14. **Velopack packId not `Folio`** (proposed `FolioApp`) so uninstall cannot delete `%LOCALAPPDATA%\Folio`; uninstall hook clears only `Cache`.
 15. **Single-instance identity includes data dir and elevation.**
 16. **Folio.Snap automation channel** on the instance pipe behind `--automation`, plus a UIA render-status property.
-17. **Architecture enforcement** by `net10.0` targets plus a reflection test (no third-party architecture library) plus the graphify path check.
+17. **Architecture enforcement** by `net10.0` targets plus a reflection test (no third-party architecture library). The graphify path check was dropped as a gate in M0 (it cannot prove absence; see 1.2).
 18. **Markdown module isolation** enforced by ESLint `no-restricted-imports` and node-environment tests; WYSIWYG edits splice serialized blocks by source position.
 19. **Save replace strategy** (temp + `File.Replace` vs in-place) left to `folio-72m.1`.
 20. **Markdown parse on main thread vs worker** left to `folio-7aq.4` by measurement.

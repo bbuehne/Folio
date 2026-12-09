@@ -54,6 +54,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         recent.Changed += OnRecentChanged;
         themeService.Changed += OnThemeChanged;
         _windows.CollectionChanged += (_, _) => _commands.NotifyAllEnabledChanged();
+        _commands.FailureReporter = (command, ex) =>
+            Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message);
         WorkspaceCommands.Register(this, _commands);
     }
 
@@ -313,11 +315,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     /// Finds an open tab for <paramref name="fullPath"/> in any window, makes it active, brings its window
     /// forward and returns it; null when the path is not open.
     /// </summary>
-    internal DocumentTabViewModel? ActivateExisting(string fullPath)
+    internal DocumentTabViewModel? ActivateExisting(string fullPath, DocumentTabViewModel? except = null)
     {
         foreach (WindowViewModel window in _windows)
         {
-            if (window.FindTab(fullPath) is { } tab)
+            if (window.FindTab(fullPath, except) is { } tab)
             {
                 window.ActiveTab = tab;
                 _windowManager.ActivateWindow(window);

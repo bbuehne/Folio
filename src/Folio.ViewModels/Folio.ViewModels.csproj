@@ -9,6 +9,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Save-writer test seams on DocumentTabViewModel are internal. -->
+    <InternalsVisibleTo Include="Folio.ViewModels.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Folio.Core\Folio.Core.csproj" />
   </ItemGroup>
 

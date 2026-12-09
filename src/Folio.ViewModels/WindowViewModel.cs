@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
+using Folio.Core.Recent;
 
 namespace Folio.ViewModels;
 
@@ -113,7 +114,8 @@ public sealed class WindowViewModel : ObservableObject
     {
         ThrowIfClosed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        string fullPath = Path.GetFullPath(path);
+        string fullPath = IdentityOf(path)
+            ?? throw new ArgumentException($"'{path}' is not a usable file path.", nameof(path));
 
         if (_app.ActivateExisting(fullPath) is { } existing)
         {
@@ -273,14 +275,32 @@ public sealed class WindowViewModel : ObservableObject
     public void ActivatePreviousTab() => Cycle(-1);
 
     /// <summary>The tab showing <paramref name="fullPath"/> in this window, or null.</summary>
-    internal DocumentTabViewModel? FindTab(string fullPath) =>
-        _tabs.FirstOrDefault(t => t.FilePath is not null && PathsEqual(t.FilePath, fullPath));
+    internal DocumentTabViewModel? FindTab(string fullPath, DocumentTabViewModel? except = null) =>
+        _tabs.FirstOrDefault(t => !ReferenceEquals(t, except) && t.FilePath is not null && PathsEqual(t.FilePath, fullPath));
 
-    internal static bool PathsEqual(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// Path identity shared with the recent lists (ADR 0059): <see cref="RecentPath.Normalize"/> after making the
+    /// path absolute. Null for a path that cannot be normalized.
+    /// </summary>
+    internal static string? IdentityOf(string path)
+    {
+        try
+        {
+            return RecentPath.TryNormalize(Path.GetFullPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool PathsEqual(string a, string b) =>
+        IdentityOf(a) is { } na && IdentityOf(b) is { } nb && string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
 
     internal void AddTab(DocumentTabViewModel tab, int index)
     {
         ThrowIfClosed();
+        tab.OtherTabLocator = _app.ActivateExisting;
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.DocumentChanged += OnTabDocumentChanged;
         _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), tab);

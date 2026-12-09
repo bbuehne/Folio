@@ -162,6 +162,99 @@ public sealed class CommandTests
         Assert.True(canExecuteChanged > 0);
     }
 
+    // ---- ICommand.Execute is async void: failures must be caught, raised and shown (folio-72m.19) ----
+
+    [Fact]
+    public async Task Command_started_through_ICommand_that_throws_after_yielding_is_raised_on_Failed_not_thrown()
+    {
+        var failure = new InvalidOperationException("boom");
+        var command = new FolioCommand("x.fail", "Fail", "Test", null, async (_, _) =>
+        {
+            await Task.Yield();
+            throw failure;
+        });
+        var raised = new TaskCompletionSource<CommandFailedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        command.Failed += (_, e) => raised.TrySetResult(e);
+
+        ((ICommand)command).Execute(null); // returns immediately; the exception must not escape the async void
+
+        CommandFailedEventArgs args = await raised.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Same(command, args.Command);
+        Assert.Same(failure, args.Exception);
+    }
+
+    [Fact]
+    public async Task Failure_from_a_menu_style_execute_is_shown_through_the_error_dialog()
+    {
+        using var t = new TestApp();
+        var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        FolioCommand openRecent = t.App.Commands.Commands.Single(c => c.Id == CommandIds.FileOpenRecent);
+        openRecent.Failed += (_, _) => shown.TrySetResult();
+
+        ((ICommand)openRecent).Execute(null); // needs a path argument, so it throws
+
+        await shown.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        (string title, string message) = Assert.Single(t.Dialogs.Errors);
+        Assert.Contains("Open Recent File", title, StringComparison.Ordinal);
+        Assert.Contains("path", message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Cancellation_from_ICommand_is_not_reported()
+    {
+        using var t = new TestApp();
+        var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registry = new CommandRegistry { FailureReporter = (c, ex) => t.Dialogs.ShowErrorAsync(c.Id, ex.Message) };
+        var command = new FolioCommand("x.cancel", "Cancel", "Test", null, async (_, _) =>
+        {
+            await Task.Yield();
+            ran.SetResult();
+            throw new OperationCanceledException();
+        });
+        registry.Register(command);
+        bool failed = false;
+        command.Failed += (_, _) => failed = true;
+
+        ((ICommand)command).Execute(null);
+        await ran.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await Task.Yield(); // let the continuation after the throw run
+
+        Assert.False(failed);
+        Assert.Empty(t.Dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task A_failing_error_reporter_does_not_escape_the_async_void()
+    {
+        var command = new FolioCommand("x.fail", "Fail", "Test", null, (_, _) => throw new InvalidOperationException("boom"))
+        {
+            FailureReporter = (_, _) => throw new InvalidOperationException("dialog broke"),
+        };
+        var raised = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        command.Failed += (_, _) => raised.TrySetResult();
+
+        ((ICommand)command).Execute(null);
+
+        await raised.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        // Reaching here without the test host crashing is the point: the reporter's exception was swallowed (and traced).
+        await Task.Yield();
+    }
+
+    [Fact]
+    public void Disabled_command_through_ICommand_does_nothing()
+    {
+        bool ran = false;
+        var command = new FolioCommand("x.off", "Off", "Test", null, (_, _) =>
+        {
+            ran = true;
+            return Task.CompletedTask;
+        }, () => false);
+
+        ((ICommand)command).Execute(null);
+
+        Assert.False(ran);
+    }
+
     [Fact]
     public void Typing_does_not_flood_enablement_notifications()
     {

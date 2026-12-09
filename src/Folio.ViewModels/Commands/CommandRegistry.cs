@@ -38,6 +38,9 @@ public sealed class CommandRegistry : ICommandRegistry
     private readonly Dictionary<string, FolioCommand> _byId = new(StringComparer.Ordinal);
     private IReadOnlyList<FolioCommand>? _sorted;
 
+    /// <summary>Shows a command failure (from <see cref="System.Windows.Input.ICommand.Execute"/>) to the user; assigned to every command registered afterwards.</summary>
+    internal Func<FolioCommand, Exception, Task>? FailureReporter { get; set; }
+
     /// <inheritdoc />
     public IReadOnlyList<FolioCommand> Commands =>
         _sorted ??= [.. _byId.Values.OrderBy(c => c.Category, StringComparer.CurrentCulture).ThenBy(c => c.DisplayName, StringComparer.CurrentCulture)];
@@ -52,6 +55,7 @@ public sealed class CommandRegistry : ICommandRegistry
             throw new ArgumentException($"A command with id '{command.Id}' is already registered.", nameof(command));
         }
 
+        command.FailureReporter = FailureReporter;
         _sorted = null;
     }
 

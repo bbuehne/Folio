@@ -1,0 +1,79 @@
+# Architecture decision records
+
+Why Folio is built the way it is. One file per decision, `NNNN-kebab-title.md`,
+using [0000-adr-template.md](0000-adr-template.md). Rules are in
+[ADR 0001](0001-record-decisions-as-adrs.md).
+
+Status meanings:
+
+- **Accepted**: the owner decided it, or SPEC.md fixes it.
+- **Accepted (revisit)**: an agent's judgment call (SPEC 9.3); the owner should review it.
+- **Proposed**: deferred to the named Beads task.
+- **Superseded by NNNN**: replaced; kept for history.
+
+## Index
+
+| No. | Title | Status | Date |
+|---|---|---|---|
+| [0001](0001-record-decisions-as-adrs.md) | Record decisions as ADRs in docs/decisions | Accepted | 2026-12-09 |
+| [0002](0002-github-repo-private-mit.md) | Repository: GitHub bbuehne/Folio, private, MIT license | Accepted | 2026-12-09 |
+| [0003](0003-bridge-webview2-monaco-in-m1.md) | Bridge, WebView2 hosting and Monaco move into M1 | Accepted | 2026-12-09 |
+| [0004](0004-dotnet-sdk-pin.md) | Pin the .NET SDK with global.json (10.0.302, latestPatch, no prerelease) | Accepted (revisit) | 2026-12-09 |
+| [0005](0005-analyzer-baseline.md) | Analyzer baseline: AnalysisLevel=latest, AnalysisMode not Recommended (yet) | Accepted (revisit) | 2026-12-09 |
+| [0006](0006-byte-exact-fixtures.md) | Keep the fixture corpus byte-exact in git and in editors | Accepted | 2026-12-09 |
+| [0007](0007-graphify-output-in-git.md) | Ignore graphify-out/ except GRAPH_REPORT.md | Accepted (revisit) | 2026-12-09 |
+| [0008](0008-markdown-pipeline-unified.md) | Markdown pipeline: unified / remark / rehype, not markdown-it | Accepted | 2026-12-09 |
+| [0009](0009-velopack-installer.md) | Installer and updates: Velopack | Accepted | 2026-12-09 |
+| [0010](0010-velopack-packid-not-folio.md) | Velopack packId must not be "Folio"; uninstall clears only the cache | Accepted (revisit) | 2026-12-09 |
+| [0011](0011-pnpm-for-web-layer.md) | pnpm as the package manager for Folio.Web | Accepted (revisit) | 2026-12-09 |
+| [0012](0012-test-stack.md) | Test stack: xUnit v3 on MTP, Vitest, Playwright, FlaUI | Accepted | 2026-12-09 |
+| [0013](0013-tectonic-acquisition.md) | Tectonic: download a pinned release on first use, verify SHA-256 | Accepted (revisit) | 2026-12-09 |
+| [0014](0014-core-owns-document-buffer.md) | Core owns the authoritative document; Monaco is the in-page linearization point | Accepted (revisit) | 2026-12-09 |
+| [0015](0015-line-column-edit-protocol.md) | Edit protocol in line/column ranges; per-line terminators in Core; hash check before save | Accepted (revisit) | 2026-12-09 |
+| [0016](0016-non-round-trip-files-read-only.md) | Files that do not round-trip open read-only | Accepted (revisit) | 2026-12-09 |
+| [0017](0017-virtual-host-names.md) | Virtual host names under .invalid, with minimal access kinds | Accepted (revisit) | 2026-12-09 |
+| [0018](0018-per-tab-webview2.md) | One WebView2 per tab, created lazily, with a spare and suspension | Accepted (revisit) | 2026-12-09 |
+| [0019](0019-tab-tear-off-webview2.md) | Tab tear-off: try reparenting the WebView2, fall back to recreating from Core | Accepted (revisit) | 2026-12-09 |
+| [0020](0020-separate-udf-for-user-content.md) | Separate WebView2 user data folder (not a profile) for user content | Accepted | 2026-12-09 |
+| [0021](0021-remote-content-in-user-html.md) | Remote content in user HTML: blocked by default, one-click allow per document | Accepted (revisit) | 2026-12-09 |
+| [0022](0022-vega-relative-data-via-bridge.md) | Vega relative data files are read through the bridge, not CORS | Accepted (revisit) | 2026-12-09 |
+| [0023](0023-bridge-codegen.md) | Bridge protocol: TypeScript types are the source; C# records are generated | Accepted (revisit) | 2026-12-09 |
+| [0024](0024-bridge-message-size-and-chunking.md) | Bridge messages capped at 1 MiB; larger payloads are chunked | Accepted (revisit) | 2026-12-09 |
+| [0025](0025-keybindings-owned-by-core.md) | Core owns keybindings; the page forwards app shortcuts | Accepted (revisit) | 2026-12-09 |
+| [0026](0026-persistence-locations.md) | Persistence: settings roaming, state and caches local, one override for tests | Accepted (revisit) | 2026-12-09 |
+| [0027](0027-single-instance-identity.md) | Single-instance identity includes user, data dir and elevation | Accepted (revisit) | 2026-12-09 |
+| [0028](0028-snap-automation-channel.md) | Folio.Snap drives the app over the instance pipe behind --automation | Accepted (revisit) | 2026-12-09 |
+| [0029](0029-architecture-enforcement.md) | Layering is enforced by target frameworks and a reflection test | Accepted (revisit) | 2026-12-09 |
+| [0030](0030-markdown-module-isolation.md) | Isolated Markdown module; WYSIWYG edits splice serialized blocks by source range | Accepted (revisit) | 2026-12-09 |
+| [0031](0031-save-replace-strategy.md) | Save replace strategy (temp + replace vs in place): deferred to folio-72m.1 | Proposed | 2026-12-09 |
+| [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
+
+## ARCHITECTURE.md section 11 -> ADR
+
+| Item | Topic | ADR |
+|---|---|---|
+| 1 | Buffer ownership | 0014 |
+| 2 | Line/column edit protocol, per-line terminators, hash check | 0015 |
+| 3 | Non-round-trippable files read-only | 0016 |
+| 4 | Virtual host names | 0017 |
+| 5 | Per-tab WebView2 | 0018 |
+| 6 | Tab tear-off | 0019 |
+| 7 | Separate user data folder for user content | 0020 |
+| 8 | Remote content in user HTML | 0021 |
+| 9 | Vega relative data via `fs.readRelative` | 0022 |
+| 10 | Bridge codegen | 0023 |
+| 11 | Message size cap and chunking | 0024 |
+| 12 | Keyboard shortcuts | 0025 |
+| 13 | Persistence split | 0026 |
+| 14 | Velopack packId not `Folio` | 0010 |
+| 15 | Single-instance identity | 0027 |
+| 16 | Folio.Snap automation channel | 0028 |
+| 17 | Architecture enforcement | 0029 |
+| 18 | Markdown module isolation, WYSIWYG splice | 0030 |
+| 19 | Save replace strategy | 0031 |
+| 20 | Markdown parse thread | 0032 |
+| 21 | Bridge, WebView2 hosting, Monaco in M1 | 0003 |
+
+Other sources: repo hygiene (folio-53h.1) -> 0004, 0005, 0006, 0007;
+stack choices -> 0008, 0009, 0012 (SPEC 2) and 0011 (pnpm, not in SPEC); Tectonic (SPEC 5.5) -> 0013;
+owner's repo decision (q1) -> 0002.

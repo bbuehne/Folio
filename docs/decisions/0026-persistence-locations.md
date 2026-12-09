@@ -20,7 +20,7 @@ uninstall (ADR 0010).
 | Custom CSS | `%APPDATA%\Folio\styles\*.css` (sent via the bridge, never mapped as a host) |
 | Session | `%LOCALAPPDATA%\Folio\State\session.json` |
 | Recent files/folders | `%LOCALAPPDATA%\Folio\State\recent.json` |
-| Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\<docId>.meta.json` + `.buf` (UTF-16LE) |
+| Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\` (file layout refined by ADR 0080: one `<sha256>.fhx` per buffer) |
 | Logs, crash reports | `%LOCALAPPDATA%\Folio\Logs\`, `...\Crash\` |
 | WebView2 data, Tectonic | `%LOCALAPPDATA%\Folio\Cache\WebView2\{App,UserContent}`, `...\Cache\Tectonic\` |
 

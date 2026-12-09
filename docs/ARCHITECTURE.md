@@ -434,7 +434,7 @@ Guards:
 
 Core events reach ViewModels on background threads; ViewModels marshal with `IUiDispatcher`. Bridge flow: `WebMessageReceived` (UI thread) -> parse and validate (cheap, inline) -> route to the per-document queue -> response posted back through `WebViewHost`, which marshals to the UI thread before `PostWebMessageAsJson`.
 
-Cancellation and shutdown: app exit cancels a root token, waits briefly for document queues to drain, writes hot-exit snapshots, closes WebView2 controllers, then exits. Hot-exit writes never wait on a WebView (Core already has the text).
+Cancellation and shutdown: app exit cancels a root token, waits briefly for document queues to drain, writes hot-exit snapshots, closes WebView2 controllers, then exits. Hot-exit writes never wait on a WebView (Core already has the text). `SessionStore.Update` only records an immutable snapshot and arms a timer; encoding, hashing and file writes run on the thread pool, one write at a time (section 8.1).
 
 ---
 
@@ -448,13 +448,24 @@ Core's `AppPaths` service is the only code that knows these paths. All roots can
 | Custom CSS for rendered view | `%APPDATA%\Folio\styles\*.css` | "Settings folder" from SPEC 4.1; sent to pages via the bridge, never mapped as a host |
 | Session (windows, tabs, view modes, scroll) | `%LOCALAPPDATA%\Folio\State\session.json` | Machine-specific paths and window geometry |
 | Recent files and folders | `%LOCALAPPDATA%\Folio\State\recent.json` | Machine-specific paths |
-| Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\<docId>.meta.json` + `<docId>.buf` (raw UTF-16LE of the buffer, lossless) | Unsaved work: must survive restarts, updates and crashes; can be large, so not roaming. Written with temp file + flush + rename, debounced about 1 s after the last edit and on shutdown |
+| Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\<sha256>.fhx`, one self-describing, content-addressed file per dirty tab (ADR 0080) | Unsaved work: must survive restarts, updates and crashes; can be large, so not roaming. Written with `AtomicFile`, never rewritten in place, debounced about 1 s after the last update and on shutdown **[implemented: `Folio.Core.Session`, folio-72m.4]** |
 | Logs and crash reports | `%LOCALAPPDATA%\Folio\Logs\`, `%LOCALAPPDATA%\Folio\Crash\` | Rolling files (SPEC 5.10) |
 | WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent` | Regenerable cache |
 | Tectonic binary (if downloaded) and its package cache | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
 | Installed app (Velopack) | `%LOCALAPPDATA%\<packId>\` with `current\` | Velopack replaces `current\` on update and deletes the whole `%LOCALAPPDATA%\{packId}` folder on uninstall **[verified: Velopack docs, "Uninstalling", "How updates work"]** |
 
 Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` only. **[intent: confirm in folio-4x5.1]** Dev builds use the same data paths as installed builds.
+
+### 8.1 Session restore and hot exit (`Folio.Core.Session`, ADR 0080 to 0082)
+
+**[implemented: folio-72m.4; shell wiring is a later task]**
+
+- **Model.** `session.json` (schema 1) holds windows in creation order with placement (DIPs plus the monitor's work area, fitted to the current monitors with `WindowPlacement.FitTo`, ADR 0081), the active window, ordered tabs and the active tab. A tab has an id, a path or untitled number, the view mode string, view state (caret, first visible line, bounded opaque blobs such as Monaco's view state), the last known `DiskState`, and a reference to its hot-exit buffer when it was dirty.
+- **Buffers.** One `<sha256>.fhx` file per dirty tab: header JSON (encoding, BOM, new-line ending, read-only reason, disk state, sizes) + decoded text + the split CR/LF offsets, so restore rebuilds the identical `TextDocument` and a save after restore writes the same bytes it would have before (SPEC 5.3).
+- **Crash safety.** Buffers are written first, then `session.json` is replaced atomically, then unreferenced buffers are deleted. A crash at any step leaves the previous session and its buffers intact; buffers newer than the session are offered back as `RecoveredBuffers`.
+- **Restore.** `RestoreAsync` never throws for file problems; per tab it returns `Clean`, `DirtyRestored` (with `DiskChange`: unchanged, changed, missing, unknown), `Missing` or `BufferUnavailable`. No buffer that exists at restore is deleted before `CompleteRestore()`.
+- **Setting.** With `hotExit` off, files and view state are still restored, no buffers are written, and existing buffers live until the next clean exit (ADR 0082). Tabs whose text is not protected (setting off, size limits, write failure) are listed in `UnprotectedTabIds` so the shell prompts for them on exit.
+- **Threading.** `Update` and `HotExitEnabled` never block; writes are serialized on the thread pool; `WriteCompleted` is raised off the UI thread.
 
 ---
 

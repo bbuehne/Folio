@@ -32,7 +32,7 @@ public sealed class DocumentLoadResult
     /// <summary>The document when <see cref="Status"/> is <see cref="DocumentLoadStatus.Loaded"/>, otherwise null.</summary>
     public TextDocument? Document { get; }
 
-    /// <summary>Disk state of what was read (hash is null-free for Loaded and Binary; null when TooLarge or decoded from memory).</summary>
+    /// <summary>Disk state of the bytes read (set for Loaded and Binary results of a file load; null when TooLarge or when decoding bytes from memory).</summary>
     public DiskState? Disk { get; }
 }
 

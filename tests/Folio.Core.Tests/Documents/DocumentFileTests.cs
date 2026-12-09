@@ -461,8 +461,9 @@ public sealed class DocumentFileTests
     [Fact]
     public async Task LargeFile_50MB_LoadsEditsAndSavesByteExact()
     {
-        // SPEC 5.10. Timing and peak memory are measured separately (see the folio-72m.1 notes);
-        // this test guards correctness at that size: mixed EOLs, non-ASCII, async all the way.
+        // SPEC 5.10. Timing and peak memory were measured outside the suite (a Release console run
+        // over tools/largefile output; figures in the folio-72m.1 report). This test guards
+        // correctness at that size: mixed EOLs, non-ASCII, async all the way.
         using var temp = new TempDirectory();
         string path = temp.File("large.md");
         string[] eols = ["\n", "\r\n", "\r"];

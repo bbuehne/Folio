@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+    <!-- Bridge/BridgeGenTests: the generator's schema subset and the committed-output check (ADR 0023). -->
+    <ProjectReference Include="..\..\tools\Folio.BridgeGen\Folio.BridgeGen.csproj" />
   </ItemGroup>
 
 </Project>

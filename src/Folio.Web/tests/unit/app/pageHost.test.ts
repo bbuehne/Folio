@@ -3,8 +3,10 @@ import { BridgeClient } from '../../../src/bridge/client';
 import type { DocOpenPayload, HelloResult } from '../../../src/bridge/protocol';
 import { lfSha256 } from '../../../src/bridge/text';
 import { TestTransport } from '../../../src/bridge/transport';
-import { PlainTextDocument, startPageHost } from '../../../src/host/pageHost';
+import { EditorSession } from '../../../src/editor/session';
+import { bridgeEmitter, startPageHost } from '../../../src/host/pageHost';
 import { readJson } from '../bridge/fixtures';
+import { FakeEditor } from '../editor/fakeEditor';
 
 type Sent = Record<string, unknown>;
 
@@ -20,15 +22,20 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(): Promise<{ transport: TestTransport; doc: PlainTextDocument }> {
+async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; shortcuts: unknown[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
-  const doc = new PlainTextDocument();
-  const started = startPageHost(client, doc);
+  const editor = new FakeEditor();
+  const session = new EditorSession(editor, { emit: bridgeEmitter(client), setRenderState: () => undefined });
+  const shortcuts: unknown[] = [];
+  const started = startPageHost(client, session, { onShortcuts: (s) => shortcuts.push(...s) });
   const hello = await transport.next((m) => m['type'] === 'bridge.hello');
   transport.deliver({ v: 1, id: 'h-1', kind: 'response', type: 'bridge.hello', correlationId: hello['id'], payload: helloResult });
+  // ADR 0092: the host may send doc.open right behind its hello reply.
+  transport.deliver({ v: 1, id: 'h-2', kind: 'request', type: 'doc.open', payload: openPayload });
   await started;
-  return { transport, doc };
+  await transport.next((m) => m['kind'] === 'response' && m['correlationId'] === 'h-2');
+  return { transport, editor, shortcuts };
 }
 
 function request(transport: TestTransport, id: string, type: string, payload: unknown): Promise<Sent> {
@@ -37,32 +44,61 @@ function request(transport: TestTransport, id: string, type: string, payload: un
 }
 
 describe('page host', () => {
-  it('registers handlers before the handshake so doc.open right behind hello is answered', async () => {
-    const { transport, doc } = await connected();
-    const reply = await request(transport, 'h-2', 'doc.open', openPayload);
-    expect(reply['payload']).toEqual({ version: 7 });
-    expect(doc.current?.content).toBe(openPayload.content);
+  it('answers a doc.open that arrives right behind the hello reply', async () => {
+    const { transport, editor } = await connected();
+    const reply = transport.sent.find((m) => m['correlationId'] === 'h-2');
+    expect(reply?.['payload']).toEqual({ version: 7 });
+    expect(editor.model?.getText()).toBe(openPayload.content);
   });
 
-  it('answers doc.getText and doc.flush from the opened text', async () => {
-    const { transport } = await connected();
-    await request(transport, 'h-2', 'doc.open', openPayload);
+  it('applies the hello theme, settings and forwarded shortcuts', async () => {
+    const { editor, shortcuts } = await connected();
+    expect(editor.theme).toEqual(helloResult.theme);
+    expect(editor.options).toMatchObject({ wordWrap: helloResult.settings.wordWrap, minimap: helloResult.settings.minimap, fontFamily: helloResult.settings.fontFamily });
+    expect(shortcuts).toEqual(helloResult.forwardedShortcuts);
+  });
+
+  it('sends doc.changed for a model edit, before the doc.flush reply that follows it', async () => {
+    const { transport, editor } = await connected();
+    editor.model?.userEdit([{ range: { startLine: 2, startColumn: 5, endLine: 2, endColumn: 5 }, text: '!' }]);
+    const flush = await request(transport, 'h-3', 'doc.flush', { docId: 'd1' });
+    expect(flush['payload']).toEqual({ version: 8, ...(await lfSha256('# Title\nline!\n')) });
+    const changedIndex = transport.sent.findIndex((m) => m['type'] === 'doc.changed');
+    expect(changedIndex).toBeGreaterThanOrEqual(0);
+    expect(changedIndex).toBeLessThan(transport.sent.indexOf(flush));
+    expect(transport.sent[changedIndex]?.['payload']).toMatchObject({ docId: 'd1', baseVersion: 7, version: 8, origin: 'user' });
+  });
+
+  it('answers doc.getText and maps a conflict to the bridge error with currentVersion', async () => {
+    const { transport, editor } = await connected();
     const text = await request(transport, 'h-3', 'doc.getText', { docId: 'd1' });
     expect(text['payload']).toEqual({ version: 7, content: openPayload.content });
-    const flush = await request(transport, 'h-4', 'doc.flush', { docId: 'd1' });
-    expect(flush['payload']).toEqual({ version: 7, ...(await lfSha256(openPayload.content)) });
+    editor.model?.userEdit([{ range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 }, text: 'x' }]);
+    const reply = await request(transport, 'h-4', 'doc.applyEdits', { docId: 'd1', baseVersion: 7, edits: [], reason: 'reload', highlight: false, keepScroll: false });
+    expect(reply['error']).toMatchObject({ code: 'conflict', details: { currentVersion: 8 } });
   });
 
   it('answers not_found for a document that is not open', async () => {
     const { transport } = await connected();
-    const reply = await request(transport, 'h-2', 'doc.getText', { docId: 'nope' });
+    const reply = await request(transport, 'h-3', 'doc.getText', { docId: 'nope' });
     expect((reply['error'] as { code: string }).code).toBe('not_found');
   });
 
-  it('a later doc.open replaces the text (reload or crash recovery)', async () => {
-    const { transport, doc } = await connected();
-    await request(transport, 'h-2', 'doc.open', openPayload);
+  it('routes theme.changed, settings.changed, doc.setOptions and view.reveal', async () => {
+    const { transport, editor } = await connected();
+    transport.deliver({ v: 1, id: 'h-3', kind: 'event', type: 'theme.changed', payload: { mode: 'dark', accent: '#112233', reducedMotion: false } });
+    transport.deliver({ v: 1, id: 'h-4', kind: 'event', type: 'settings.changed', payload: { ...helloResult.settings, fontSize: 18 } });
+    transport.deliver({ v: 1, id: 'h-5', kind: 'event', type: 'doc.setOptions', payload: { docId: 'd1', readOnly: true } });
+    transport.deliver({ v: 1, id: 'h-6', kind: 'event', type: 'view.reveal', payload: { docId: 'd1', line: 2, column: 3 } });
+    expect(editor.theme?.mode).toBe('dark');
+    expect(editor.options).toMatchObject({ fontSize: 18, readOnly: true });
+    expect(editor.revealed).toEqual([{ line: 2, column: 3 }]);
+  });
+
+  it('a later doc.open replaces the model (reload or crash recovery)', async () => {
+    const { transport, editor } = await connected();
     await request(transport, 'h-3', 'doc.open', { ...openPayload, content: 'new', version: 9 });
-    expect(doc.current).toMatchObject({ content: 'new', version: 9 });
+    expect(editor.model?.getText()).toBe('new');
+    expect(editor.models[0]?.disposed).toBe(true);
   });
 });

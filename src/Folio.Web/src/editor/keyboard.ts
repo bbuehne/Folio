@@ -1,0 +1,152 @@
+/**
+ * Keyboard routing in front of Monaco (ADR 0025, ADR 0123).
+ *
+ * A capture-phase `keydown` listener on the window sees every key before Monaco's textarea does.
+ * Chords the host listed in `bridge.hello` `forwardedShortcuts` are swallowed and sent as
+ * `command.invoke`; the page's own view zoom keys (Ctrl+=, Ctrl+-, Ctrl+0, SPEC 5.2) come next;
+ * everything else reaches Monaco unchanged. The forwarded table wins over both, so the host can
+ * take any key, including zoom.
+ */
+import type { ForwardedShortcut } from '../bridge/protocol';
+
+/** The `KeyboardEvent` fields a chord is built from. */
+export interface KeyLike {
+  readonly code: string;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly shiftKey: boolean;
+  readonly metaKey: boolean;
+}
+
+const MODIFIER_CODES = new Set([
+  'ControlLeft',
+  'ControlRight',
+  'AltLeft',
+  'AltRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'MetaLeft',
+  'MetaRight',
+]);
+
+/**
+ * The chord of a key event in the `ForwardedShortcut.chord` format:
+ * `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`. Undefined for a bare modifier, an empty code (IME)
+ * or a Windows-key chord (the OS owns those).
+ */
+export function chordOf(e: KeyLike): string | undefined {
+  if (e.code === '' || MODIFIER_CODES.has(e.code) || e.metaKey) return undefined;
+  return `${e.ctrlKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${e.code}`;
+}
+
+/** Normalizes a chord from the host: modifier order and case do not matter, the code does. */
+export function normalizeChord(chord: string): string | undefined {
+  const parts = chord.split('+').map((p) => p.trim());
+  const code = parts.pop();
+  if (code === undefined || code === '') return undefined;
+  const mods = new Set(parts.map((p) => p.toLowerCase()));
+  for (const m of mods) if (m !== 'ctrl' && m !== 'alt' && m !== 'shift') return undefined;
+  return `${mods.has('ctrl') ? 'Ctrl+' : ''}${mods.has('alt') ? 'Alt+' : ''}${mods.has('shift') ? 'Shift+' : ''}${code}`;
+}
+
+/** Chord to command id; later entries for the same chord win. */
+export function buildShortcutTable(shortcuts: readonly ForwardedShortcut[]): Map<string, string> {
+  const table = new Map<string, string>();
+  for (const s of shortcuts) {
+    const chord = normalizeChord(s.chord);
+    if (chord !== undefined && s.commandId !== '') table.set(chord, s.commandId);
+  }
+
+  return table;
+}
+
+export type ZoomKey = 'in' | 'out' | 'reset';
+
+/** Ctrl+= / Ctrl+Shift+= / Ctrl+NumpadAdd zoom in, Ctrl+- zooms out, Ctrl+0 resets (SPEC 5.2). */
+export function zoomKeyOf(chord: string): ZoomKey | undefined {
+  switch (chord) {
+    case 'Ctrl+Equal':
+    case 'Ctrl+Shift+Equal':
+    case 'Ctrl+NumpadAdd':
+      return 'in';
+    case 'Ctrl+Minus':
+    case 'Ctrl+NumpadSubtract':
+      return 'out';
+    case 'Ctrl+Digit0':
+    case 'Ctrl+Numpad0':
+      return 'reset';
+    default:
+      return undefined;
+  }
+}
+
+export const ZOOM_MIN = 0.25;
+export const ZOOM_MAX = 5;
+export const ZOOM_STEP = 0.1;
+
+/** The next zoom factor, clamped to the settings range (ADR 0050: 0.25..5) and rounded to two decimals so repeated steps do not drift. */
+export function stepZoom(zoom: number, key: ZoomKey): number {
+  if (key === 'reset') return 1;
+  const next = zoom + (key === 'in' ? ZOOM_STEP : -ZOOM_STEP);
+  return clampZoom(next);
+}
+
+export function clampZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 1;
+  return Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) * 100) / 100;
+}
+
+export interface KeyboardRouterOptions {
+  /** Called for a forwarded chord. */
+  onCommand: (commandId: string) => void;
+  /** Called for a zoom key or Ctrl+wheel. */
+  onZoom: (key: ZoomKey) => void;
+}
+
+/**
+ * Installs the capture-phase key and wheel listeners on `target` (the window). Returns a handle
+ * to replace the forwarded table (`bridge.hello`, later `settings.changed`) and to uninstall.
+ */
+export function installKeyboardRouter(target: Window, options: KeyboardRouterOptions): { setShortcuts(shortcuts: readonly ForwardedShortcut[]): void; dispose(): void } {
+  let table = new Map<string, string>();
+
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (e.isComposing) return;
+    const chord = chordOf(e);
+    if (chord === undefined) return;
+    const commandId = table.get(chord);
+    if (commandId !== undefined) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      options.onCommand(commandId);
+      return;
+    }
+
+    const zoom = zoomKeyOf(chord);
+    if (zoom !== undefined) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      options.onZoom(zoom);
+    }
+  };
+
+  const onWheel = (e: WheelEvent): void => {
+    if (!e.ctrlKey || e.deltaY === 0) return;
+    // Also stops the browser's page zoom.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    options.onZoom(e.deltaY < 0 ? 'in' : 'out');
+  };
+
+  target.addEventListener('keydown', onKeyDown, { capture: true });
+  target.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  return {
+    setShortcuts(shortcuts) {
+      table = buildShortcutTable(shortcuts);
+    },
+    dispose() {
+      target.removeEventListener('keydown', onKeyDown, { capture: true });
+      target.removeEventListener('wheel', onWheel, { capture: true });
+    },
+  };
+}

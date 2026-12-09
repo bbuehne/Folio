@@ -1,0 +1,447 @@
+/**
+ * The page end of one tab's document session (folio-7aq.3). Owns the Monaco model for the open
+ * document and turns bridge requests into model operations and model events into bridge events.
+ *
+ * Rules (ADR 0120, 0122):
+ * - Core owns the text and every line terminator (ADR 0014, 0034). Monaco keeps one EOL per model,
+ *   so the model is a *view* of Core's lines: same line structure, terminators not represented.
+ *   The page only ever reports line/column ranges plus inserted text, so lines the user did not
+ *   touch keep their original terminators in Core.
+ * - The page's `version` starts at `doc.open.version` and goes up by exactly one per forwarded
+ *   content event. It is not Monaco's version id: EOL switches and flushes, which are never
+ *   forwarded, would move that one.
+ * - Monaco EOL changes (`isEolChange`) are never forwarded: Monaco reports them as one change that
+ *   replaces the whole document with itself, which Core would apply as "rewrite every terminator".
+ *   The page never switches EOL after `doc.open`; if Monaco does anyway, it is reported as an error.
+ * - Flushes (`isFlush`, a `setValue`) are never forwarded either. The page never calls `setValue`
+ *   (a new `doc.open` creates a new model); if one happens it is reported and the next
+ *   `doc.flush` hash check catches the difference (ARCHITECTURE 4.3 resync).
+ * - Edits the host sends with `doc.applyEdits` come back as one `doc.changed` with origin `host`
+ *   (the version must advance in one ordered stream). Core must not re-apply that event's text: it
+ *   already holds the exact edits, terminators included (ADR 0122).
+ */
+import { BridgeRequestError } from '../bridge/client';
+import { fromMonacoChanges } from '../bridge/monaco';
+import type {
+  ChangeOrigin,
+  CommandInvokePayload,
+  DocApplyEditsPayload,
+  DocApplyEditsResult,
+  DocChangedPayload,
+  DocFlushResult,
+  DocGetTextResult,
+  DocOpenPayload,
+  DocOpenResult,
+  DocSavedPayload,
+  DocSetOptionsPayload,
+  EditorSettings,
+  EditorViewState,
+  ErrorReportPayload,
+  Selection,
+  TextEdit,
+  ThemeInfo,
+  ViewReadyPayload,
+  ViewRevealPayload,
+  ViewStatePayload,
+} from '../bridge/protocol';
+import { lfSha256 } from '../bridge/text';
+import type { RenderState } from '../renderState';
+import { clampZoom, stepZoom, type ZoomKey } from './keyboard';
+import { resolveLanguageId } from './languageIds';
+import type { ContentChangeEvent, Disposable, EditorPort, TextModelPort, ViewOptions } from './ports';
+
+/** The page events the editor page sends (all but the bridge's own). */
+export interface SessionEvents {
+  'doc.changed': DocChangedPayload;
+  'view.state': ViewStatePayload;
+  'view.ready': ViewReadyPayload;
+  'error.report': ErrorReportPayload;
+  'command.invoke': CommandInvokePayload;
+}
+
+export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;
+
+export interface SessionOptions {
+  emit: EmitFn;
+  setRenderState: (state: RenderState, seq: number) => void;
+  /** Delay of the trailing `view.state` event after cursor or scroll changes. */
+  viewStateDelayMs?: number;
+  /** Optional timing marks (`performance.mark`), for the 50 MB measurement. */
+  mark?: (name: string) => void;
+}
+
+/** Defaults until `bridge.hello` delivers the host's settings (mirror Core's defaults, ADR 0050). */
+export const DEFAULT_SETTINGS: EditorSettings = {
+  wordWrap: true,
+  minimap: false,
+  lineNumbers: true,
+  fontFamily: "'Cascadia Mono', Consolas, 'Courier New', monospace",
+  fontSize: 14,
+  tabSize: 4,
+  insertSpaces: true,
+};
+
+export const DEFAULT_THEME: ThemeInfo = { mode: 'light', accent: '#0078d4', reducedMotion: false };
+
+/** Message shown when the user tries to type into a read-only document. */
+export const READ_ONLY_MESSAGE = 'This document is read-only. Folio will not change this file.';
+
+interface OpenDocument {
+  docId: string;
+  displayName: string;
+  model: TextModelPort;
+  subscription: Disposable;
+  version: number;
+  /** Monaco alternative version id -> page version, so undo back to a state reports its version. */
+  altToVersion: Map<number, number>;
+  readOnly: boolean;
+  overrides: DocSetOptionsPayload;
+}
+
+export class EditorSession {
+  readonly #editor: EditorPort;
+  readonly #emit: EmitFn;
+  readonly #setRenderState: (state: RenderState, seq: number) => void;
+  readonly #viewStateDelayMs: number;
+  readonly #mark: (name: string) => void;
+  #doc: OpenDocument | undefined;
+  #settings: EditorSettings = DEFAULT_SETTINGS;
+  #theme: ThemeInfo = DEFAULT_THEME;
+  #zoom = 1;
+  #seq = 0;
+  /** Set while the page applies `doc.applyEdits`, so the resulting event is tagged `host`. */
+  #applyingHostEdits = false;
+  #lastSaved: DocSavedPayload | undefined;
+  #hostEventCount = 0;
+  #viewStateTimer: ReturnType<typeof setTimeout> | undefined;
+  readonly #viewSubscription: Disposable;
+
+  constructor(editor: EditorPort, options: SessionOptions) {
+    this.#editor = editor;
+    this.#emit = options.emit;
+    this.#setRenderState = options.setRenderState;
+    this.#viewStateDelayMs = options.viewStateDelayMs ?? 200;
+    this.#mark = options.mark ?? ((): void => undefined);
+    this.#viewSubscription = editor.onDidChangeView(() => {
+      this.#scheduleViewState();
+    });
+    this.#applyView();
+    editor.setTheme(this.#theme);
+  }
+
+  /** The open document's id and page version, for tests and diagnostics. */
+  get current(): { docId: string; version: number } | undefined {
+    const doc = this.#doc;
+    return doc === undefined ? undefined : { docId: doc.docId, version: doc.version };
+  }
+
+  get zoom(): number {
+    return this.#zoom;
+  }
+
+  get seq(): number {
+    return this.#seq;
+  }
+
+  // ---- Host requests ---------------------------------------------------------------------------
+
+  /** `doc.open`: replaces any open document with a new model. */
+  open(payload: DocOpenPayload): DocOpenResult {
+    this.#mark('folio:doc.open:start');
+    const seq = ++this.#seq;
+    this.#setRenderState('pending', seq);
+    this.#close();
+
+    const model = this.#editor.createModel({ text: payload.content, languageId: resolveLanguageId(payload.languageId), eol: payload.newLineEol });
+    model.setIndentation(this.#settings.tabSize, this.#settings.insertSpaces, true);
+    const doc: OpenDocument = {
+      docId: payload.docId,
+      displayName: payload.displayName,
+      model,
+      subscription: { dispose: (): void => undefined },
+      version: payload.version,
+      altToVersion: new Map([[model.getAlternativeVersionId(), payload.version]]),
+      readOnly: payload.readOnly,
+      overrides: { docId: payload.docId },
+    };
+    doc.subscription = model.onDidChangeContent((e) => {
+      this.#onContentChanged(doc, e);
+    });
+    this.#doc = doc;
+    this.#mark('folio:doc.open:model');
+
+    const viewState = payload.viewState;
+    if (viewState !== undefined) this.#zoom = clampZoom(viewState.zoom);
+    this.#applyView();
+    this.#editor.setModel(model);
+    if (viewState !== undefined) this.#editor.restoreView(viewState.selections, viewState.scrollTop);
+
+    void this.#completeRender(doc.docId, seq);
+    return { version: doc.version };
+  }
+
+  /** `doc.getText`: the model text with its single EOL (Core's resync path, ARCHITECTURE 4.3). */
+  getText(docId: string): DocGetTextResult {
+    const doc = this.#require(docId);
+    return { version: doc.version, content: doc.model.getText() };
+  }
+
+  /**
+   * `doc.flush`: version plus the SHA-256 of the text with LF breaks. Every `doc.changed` is sent
+   * synchronously from the model event, so nothing is pending; the client's send queue puts this
+   * reply after them.
+   */
+  async flush(docId: string): Promise<DocFlushResult> {
+    const doc = this.#require(docId);
+    const version = doc.version;
+    const hash = await lfSha256(doc.model.getLfText());
+    return { version, ...hash };
+  }
+
+  /** `doc.applyEdits`: host edits against `baseVersion`, or `conflict`. */
+  applyEdits(payload: DocApplyEditsPayload): DocApplyEditsResult {
+    const doc = this.#require(payload.docId);
+    if (payload.baseVersion !== doc.version) {
+      throw new BridgeRequestError({
+        code: 'conflict',
+        message: `Model is at version ${String(doc.version)}, not ${String(payload.baseVersion)}.`,
+        details: { currentVersion: doc.version },
+      });
+    }
+
+    validateHostEdits(doc.model, payload.edits);
+    if (payload.edits.length === 0) return { version: doc.version };
+
+    const scrollTop = payload.keepScroll ? this.#editor.getViewSnapshot().scrollTop : undefined;
+    const selections = payload.keepScroll ? this.#editor.getViewSnapshot().selections : undefined;
+    this.#applyingHostEdits = true;
+    this.#hostEventCount = 0;
+    let ranges;
+    try {
+      ranges = doc.model.applyEdits(payload.edits);
+    } finally {
+      this.#applyingHostEdits = false;
+    }
+
+    if (this.#hostEventCount > 1) {
+      this.#report(`doc.applyEdits produced ${String(this.#hostEventCount)} content events; expected one.`);
+    }
+
+    if (selections !== undefined) this.#editor.restoreView(selections, scrollTop);
+    if (payload.highlight) this.#editor.highlight(ranges);
+    return { version: doc.version };
+  }
+
+  // ---- Host events -----------------------------------------------------------------------------
+
+  /** The last `doc.saved` (diagnostics only: Core owns the dirty state, ARCHITECTURE 4.2). */
+  get lastSaved(): DocSavedPayload | undefined {
+    return this.#lastSaved;
+  }
+
+  /** `doc.saved`: recorded; the editor itself has nothing to change. */
+  saved(payload: DocSavedPayload): void {
+    if (this.#doc?.docId === payload.docId) this.#lastSaved = payload;
+  }
+
+  /** `doc.setOptions`: per-document overrides; only present fields change. */
+  setOptions(payload: DocSetOptionsPayload): void {
+    const doc = this.#doc;
+    if (doc?.docId !== payload.docId) return;
+    const { docId, languageId, readOnly, ...rest } = payload;
+    if (doc.docId !== docId) return;
+    if (languageId !== undefined) doc.model.setLanguage(resolveLanguageId(languageId));
+    if (readOnly !== undefined) doc.readOnly = readOnly;
+    if (rest.tabSize !== undefined) doc.model.setIndentation(rest.tabSize, this.#settings.insertSpaces, false);
+    doc.overrides = { ...doc.overrides, ...rest };
+    this.#applyView();
+  }
+
+  /** `settings.changed` and the `bridge.hello` settings. */
+  setSettings(settings: EditorSettings): void {
+    const previous = this.#settings;
+    this.#settings = settings;
+    const doc = this.#doc;
+    if (doc !== undefined && doc.overrides.tabSize === undefined && (previous.tabSize !== settings.tabSize || previous.insertSpaces !== settings.insertSpaces)) {
+      doc.model.setIndentation(settings.tabSize, settings.insertSpaces, false);
+    }
+
+    this.#applyView();
+  }
+
+  /** `theme.changed` and the `bridge.hello` theme. */
+  setTheme(theme: ThemeInfo): void {
+    this.#theme = theme;
+    this.#editor.setTheme(theme);
+    this.#applyView();
+  }
+
+  /** `view.reveal`. */
+  reveal(payload: ViewRevealPayload): void {
+    if (this.#doc?.docId !== payload.docId) return;
+    this.#editor.reveal(payload.line, payload.column ?? 1);
+  }
+
+  /** Ctrl+wheel, Ctrl+=, Ctrl+-, Ctrl+0 (SPEC 5.2: zoom per view). */
+  zoomBy(key: ZoomKey): void {
+    const next = stepZoom(this.#zoom, key);
+    if (next === this.#zoom) return;
+    this.#zoom = next;
+    this.#applyView();
+    this.#scheduleViewState();
+  }
+
+  dispose(): void {
+    this.#close();
+    this.#viewSubscription.dispose();
+    if (this.#viewStateTimer !== undefined) clearTimeout(this.#viewStateTimer);
+  }
+
+  // ---- Internals -------------------------------------------------------------------------------
+
+  #require(docId: string): OpenDocument {
+    const doc = this.#doc;
+    if (doc?.docId !== docId) {
+      throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
+    }
+
+    return doc;
+  }
+
+  #close(): void {
+    const doc = this.#doc;
+    if (doc === undefined) return;
+    this.#doc = undefined;
+    this.#lastSaved = undefined;
+    doc.subscription.dispose();
+    this.#editor.setModel(undefined);
+    doc.model.dispose();
+  }
+
+  #onContentChanged(doc: OpenDocument, e: ContentChangeEvent): void {
+    if (this.#doc !== doc) return;
+    if (e.isEolChange) {
+      this.#report('Monaco switched the model EOL after doc.open; not forwarded (ADR 0120).');
+      return;
+    }
+
+    if (e.isFlush) {
+      this.#report('Monaco replaced the whole model (flush); not forwarded, the next doc.flush check will fail (ADR 0120).');
+      return;
+    }
+
+    if (e.changes.length === 0) return;
+    if (this.#applyingHostEdits) this.#hostEventCount++;
+    const origin: ChangeOrigin = this.#applyingHostEdits ? 'host' : e.isUndoing ? 'undo' : e.isRedoing ? 'redo' : 'user';
+    const baseVersion = doc.version;
+    doc.version = baseVersion + 1;
+    const alt = doc.model.getAlternativeVersionId();
+    // After an undo Monaco restores an earlier alternative id; report the version it stood for.
+    const altVersionId = doc.altToVersion.get(alt) ?? doc.version;
+    if (!doc.altToVersion.has(alt)) doc.altToVersion.set(alt, doc.version);
+    this.#emit('doc.changed', {
+      docId: doc.docId,
+      baseVersion,
+      version: doc.version,
+      altVersionId,
+      changes: fromMonacoChanges(e.changes),
+      origin,
+    });
+  }
+
+  async #completeRender(docId: string, seq: number): Promise<void> {
+    try {
+      await this.#editor.whenRendered();
+    } catch (e) {
+      this.#report(`Editor render failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+
+    // A newer doc.open superseded this one: it never reports complete (ARCHITECTURE 10.1).
+    if (seq !== this.#seq || this.#doc?.docId !== docId) return;
+    this.#mark('folio:doc.open:rendered');
+    this.#setRenderState('complete', seq);
+    this.#emit('view.ready', { docId, surface: 'editor', seq });
+  }
+
+  #viewOptions(): ViewOptions {
+    const doc = this.#doc;
+    const o: Partial<DocSetOptionsPayload> = doc?.overrides ?? {};
+    const baseFontSize = o.fontSize ?? this.#settings.fontSize;
+    return {
+      readOnly: doc?.readOnly ?? true,
+      wordWrap: o.wordWrap ?? this.#settings.wordWrap,
+      minimap: o.minimap ?? this.#settings.minimap,
+      lineNumbers: o.lineNumbers ?? this.#settings.lineNumbers,
+      fontFamily: this.#settings.fontFamily,
+      fontSize: Math.max(4, Math.round(baseFontSize * this.#zoom * 10) / 10),
+      ariaLabel: doc === undefined ? 'Editor' : `${doc.displayName} (${doc.readOnly ? 'read-only ' : ''}editor)`,
+      reducedMotion: this.#theme.reducedMotion,
+    };
+  }
+
+  #applyView(): void {
+    this.#editor.updateOptions(this.#viewOptions());
+  }
+
+  #scheduleViewState(): void {
+    if (this.#doc === undefined) return;
+    if (this.#viewStateTimer !== undefined) clearTimeout(this.#viewStateTimer);
+    this.#viewStateTimer = setTimeout(() => {
+      this.#viewStateTimer = undefined;
+      this.#sendViewState();
+    }, this.#viewStateDelayMs);
+  }
+
+  #sendViewState(): void {
+    const doc = this.#doc;
+    if (doc === undefined) return;
+    const snap = this.#editor.getViewSnapshot();
+    const first: Selection | undefined = snap.selections[0];
+    const state: EditorViewState = {
+      cursor: first?.active ?? { line: 1, column: 1 },
+      selections: snap.selections,
+      firstVisibleLine: snap.firstVisibleLine,
+      scrollTop: snap.scrollTop,
+      zoom: this.#zoom,
+      viewMode: 'raw',
+    };
+    this.#emit('view.state', { docId: doc.docId, state });
+  }
+
+  #report(message: string): void {
+    this.#emit('error.report', { message, source: 'error' });
+  }
+}
+
+/**
+ * Rejects host edits Monaco would silently clamp or reorder: positions outside the model, start
+ * after end, overlapping ranges, or two inserts at the same point (their order is ambiguous).
+ */
+export function validateHostEdits(model: Pick<TextModelPort, 'getLineCount' | 'getLineMaxColumn'>, edits: readonly TextEdit[]): void {
+  const lineCount = model.getLineCount();
+  const bad = (i: number, why: string): never => {
+    throw new BridgeRequestError({ code: 'bad_request', message: `Edit ${String(i)}: ${why}.` });
+  };
+  const valid = (line: number, column: number): boolean =>
+    Number.isSafeInteger(line) && Number.isSafeInteger(column) && line >= 1 && line <= lineCount && column >= 1 && column <= model.getLineMaxColumn(line);
+
+  const sorted = edits.map((edit, index) => ({ edit, index }));
+  for (const { edit, index } of sorted) {
+    const r = edit.range;
+    if (!valid(r.startLine, r.startColumn) || !valid(r.endLine, r.endColumn)) bad(index, 'position outside the document');
+    if (r.startLine > r.endLine || (r.startLine === r.endLine && r.startColumn > r.endColumn)) bad(index, 'start after end');
+  }
+
+  const before = (a: TextEdit['range'], b: TextEdit['range']): number => a.startLine - b.startLine || a.startColumn - b.startColumn;
+  sorted.sort((a, b) => before(a.edit.range, b.edit.range));
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const next = sorted[i];
+    if (prev === undefined || next === undefined) continue;
+    const p = prev.edit.range;
+    const n = next.edit.range;
+    const endAfterStart = p.endLine > n.startLine || (p.endLine === n.startLine && p.endColumn > n.startColumn);
+    const samePointInserts = p.startLine === p.endLine && p.startColumn === p.endColumn && n.startLine === n.endLine && n.startColumn === n.endColumn && p.startLine === n.startLine && p.startColumn === n.startColumn;
+    if (endAfterStart || samePointInserts) bad(next.index, `overlaps edit ${String(prev.index)}`);
+  }
+}

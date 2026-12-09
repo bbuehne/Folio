@@ -1,0 +1,213 @@
+/**
+ * `EditorPort` over a real Monaco standalone editor (monaco-editor 0.58.0). Thin on purpose:
+ * every rule about versions, EOLs and echoes lives in `session.ts`; this file only translates.
+ */
+import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
+import type { Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+import type { ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
+import { READ_ONLY_MESSAGE } from './session';
+import type { Monaco } from './monacoSetup';
+import { applyFolioThemes, themeNameOf } from './themes';
+
+const HIGHLIGHT_MS = 1500;
+
+class MonacoModelPort implements TextModelPort {
+  constructor(
+    private readonly monaco: Monaco,
+    readonly model: MonacoEditor.ITextModel,
+  ) {}
+
+  getLineCount(): number {
+    return this.model.getLineCount();
+  }
+
+  getLineMaxColumn(line: number): number {
+    return this.model.getLineMaxColumn(line);
+  }
+
+  getText(): string {
+    return this.model.getValue();
+  }
+
+  getLfText(): string {
+    return this.model.getValue(this.monaco.editor.EndOfLinePreference.LF);
+  }
+
+  getAlternativeVersionId(): number {
+    return this.model.getAlternativeVersionId();
+  }
+
+  onDidChangeContent(listener: (e: ContentChangeEvent) => void): Disposable {
+    return this.model.onDidChangeContent(listener);
+  }
+
+  applyEdits(edits: readonly TextEdit[]): TextRange[] {
+    const ranges: TextRange[] = [];
+    this.model.pushStackElement();
+    this.model.pushEditOperations(
+      [],
+      edits.map((e) => ({
+        range: new this.monaco.Range(e.range.startLine, e.range.startColumn, e.range.endLine, e.range.endColumn),
+        text: e.text,
+        forceMoveMarkers: true,
+      })),
+      (inverse) => {
+        // The inverse operations' ranges are where the new text now sits.
+        for (const op of inverse) {
+          ranges.push({ startLine: op.range.startLineNumber, startColumn: op.range.startColumn, endLine: op.range.endLineNumber, endColumn: op.range.endColumn });
+        }
+
+        return null;
+      },
+    );
+    this.model.pushStackElement();
+    return ranges;
+  }
+
+  setLanguage(languageId: string): void {
+    this.monaco.editor.setModelLanguage(this.model, languageId);
+  }
+
+  setIndentation(tabSize: number, insertSpaces: boolean, detect: boolean): void {
+    if (detect) this.model.detectIndentation(insertSpaces, tabSize);
+    else this.model.updateOptions({ tabSize, insertSpaces });
+  }
+
+  dispose(): void {
+    this.model.dispose();
+  }
+}
+
+export interface MonacoEditorPort extends EditorPort {
+  readonly editor: MonacoEditor.IStandaloneCodeEditor;
+}
+
+/** Creates the editor in `container` and returns the port the session drives. */
+export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): MonacoEditorPort {
+  applyFolioThemes(monaco, { mode: 'light', accent: '#0078d4', reducedMotion: false });
+  const editor = monaco.editor.create(container, {
+    model: null,
+    automaticLayout: true,
+    // SPEC 5.3: never change bytes the user did not edit. The contribution that removes
+    // U+2028/U+2029 is not bundled; this keeps it off should it ever be.
+    unusualLineTerminators: 'off',
+    readOnlyMessage: { value: READ_ONLY_MESSAGE },
+    mouseWheelZoom: false,
+    // The app owns the context of links; Monaco must not open anything.
+    links: false,
+    renderControlCharacters: true,
+    renderFinalNewline: 'on',
+    accessibilitySupport: 'auto',
+    fixedOverflowWidgets: true,
+    'semanticHighlighting.enabled': false,
+    wordBasedSuggestions: 'off',
+    quickSuggestions: false,
+    suggestOnTriggerCharacters: false,
+  });
+
+  const highlights = editor.createDecorationsCollection();
+  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const port: MonacoEditorPort = {
+    editor,
+
+    createModel(spec: ModelSpec): TextModelPort {
+      const model = monaco.editor.createModel(spec.text, spec.languageId);
+      // Monaco picks the EOL from the content; inserted line breaks must use the document's
+      // dominant EOL (ADR 0034). Set it before the session subscribes, so no event is seen.
+      model.setEOL(spec.eol === 'crlf' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+      return new MonacoModelPort(monaco, model);
+    },
+
+    setModel(model: TextModelPort | undefined): void {
+      highlights.clear();
+      editor.setModel(model instanceof MonacoModelPort ? model.model : null);
+    },
+
+    updateOptions(o: ViewOptions): void {
+      editor.updateOptions({
+        readOnly: o.readOnly,
+        wordWrap: o.wordWrap ? 'on' : 'off',
+        minimap: { enabled: o.minimap },
+        lineNumbers: o.lineNumbers ? 'on' : 'off',
+        fontFamily: o.fontFamily,
+        fontSize: o.fontSize,
+        ariaLabel: o.ariaLabel,
+        cursorBlinking: o.reducedMotion ? 'solid' : 'blink',
+        smoothScrolling: !o.reducedMotion,
+        cursorSmoothCaretAnimation: o.reducedMotion ? 'off' : 'on',
+      });
+    },
+
+    setTheme(theme: ThemeInfo): void {
+      applyFolioThemes(monaco, theme);
+      monaco.editor.setTheme(themeNameOf(theme.mode));
+      document.documentElement.dataset['folioTheme'] = theme.mode;
+    },
+
+    getViewSnapshot(): ViewSnapshot {
+      const selections: WireSelection[] = (editor.getSelections() ?? []).map((s) => ({
+        anchor: { line: s.selectionStartLineNumber, column: s.selectionStartColumn },
+        active: { line: s.positionLineNumber, column: s.positionColumn },
+      }));
+      const visible = editor.getVisibleRanges()[0];
+      return { selections, firstVisibleLine: visible?.startLineNumber ?? 1, scrollTop: editor.getScrollTop() };
+    },
+
+    restoreView(selections: readonly WireSelection[], scrollTop: number | undefined): void {
+      const model = editor.getModel();
+      if (model === null) return;
+      const valid = selections.map((s) => {
+        const anchor = model.validatePosition({ lineNumber: s.anchor.line, column: s.anchor.column });
+        const active = model.validatePosition({ lineNumber: s.active.line, column: s.active.column });
+        return new monaco.Selection(anchor.lineNumber, anchor.column, active.lineNumber, active.column);
+      });
+      if (valid.length > 0) editor.setSelections(valid);
+      if (scrollTop !== undefined && Number.isFinite(scrollTop)) editor.setScrollTop(scrollTop);
+    },
+
+    reveal(line: number, column: number): void {
+      const model = editor.getModel();
+      if (model === null) return;
+      const p = model.validatePosition({ lineNumber: line, column });
+      editor.setPosition(p);
+      editor.revealPositionInCenter(p);
+      editor.focus();
+    },
+
+    highlight(ranges: readonly TextRange[]): void {
+      if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+      highlights.set(
+        ranges.map((r) => ({
+          range: new monaco.Range(r.startLine, r.startColumn, r.endLine, r.endColumn),
+          options: { className: 'folio-host-change', isWholeLine: r.startLine !== r.endLine || r.startColumn === r.endColumn, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
+        })),
+      );
+      highlightTimer = setTimeout(() => {
+        highlights.clear();
+      }, HIGHLIGHT_MS);
+    },
+
+    whenRendered(): Promise<void> {
+      // Monaco renders view lines on the next animation frame after a model or layout change;
+      // the second frame runs after that paint.
+      return new Promise((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      });
+    },
+
+    onDidChangeView(listener: () => void): Disposable {
+      const subs: IDisposable[] = [editor.onDidChangeCursorSelection(listener), editor.onDidScrollChange(listener)];
+      return {
+        dispose(): void {
+          for (const s of subs) s.dispose();
+        },
+      };
+    },
+  };
+  return port;
+}

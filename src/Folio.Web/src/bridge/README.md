@@ -53,8 +53,8 @@ Register handlers before `connect()`: the host may send requests right behind it
 
 The host feeds `WebMessageReceived` into `BridgeEndpoint.ReceiveAsync(args.Source,
 args.WebMessageAsJson)` and sends with `PostWebMessageAsJson` (`src/Folio.App.Wpf/WebHost`, folio-7aq.2,
-ADR 0090). `src/host/pageHost.ts` registers the document handlers before `connect()`; wiring Monaco is
-`folio-7aq.3`.
+ADR 0090). `src/host/pageHost.ts` registers the document handlers before `connect()` and routes them to the Monaco
+`EditorSession` (`src/editor/`, ADR 0120 to 0124).
 
 ## Tests
 

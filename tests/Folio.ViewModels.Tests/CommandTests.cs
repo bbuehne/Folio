@@ -1,0 +1,355 @@
+using System.Reflection;
+using System.Windows.Input;
+using Folio.Core.Documents;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Documents;
+using Folio.ViewModels.Shell;
+using Xunit;
+using static Folio.ViewModels.Tests.TestToken;
+using static Folio.ViewModels.Tests.WindowViewModelTests;
+
+namespace Folio.ViewModels.Tests;
+
+public sealed class CommandTests
+{
+    private static readonly string[] NeedsActiveTab =
+    [
+        CommandIds.FileSave, CommandIds.FileSaveAs, CommandIds.FileClose, CommandIds.ViewRaw, CommandIds.ViewRendered,
+        CommandIds.ViewSplit, CommandIds.ViewCycle, CommandIds.FileRevert, CommandIds.FileCopyPath,
+    ];
+
+    private static bool Enabled(TestApp t, string id)
+    {
+        Assert.True(t.App.Commands.TryGet(id, out FolioCommand? command), $"{id} is not registered");
+        return command!.IsEnabled;
+    }
+
+    // ---- registry shape ----
+
+    [Fact]
+    public void Every_command_id_constant_is_registered_exactly_once_with_a_valid_gesture()
+    {
+        using var t = new TestApp();
+        string[] ids = [.. typeof(CommandIds)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Select(f => (string)f.GetRawConstantValue()!)];
+
+        Assert.Equal(ids.Order(), t.App.Commands.Commands.Select(c => c.Id).Order());
+        Assert.All(t.App.Commands.Commands, c =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(c.DisplayName));
+            Assert.False(string.IsNullOrWhiteSpace(c.Category));
+            Assert.True(c.DefaultGesture is null || Gesture.IsValid(c.DefaultGesture), c.Id);
+        });
+    }
+
+    [Fact]
+    public void Default_gestures_do_not_collide()
+    {
+        using var t = new TestApp();
+        string[] gestures = [.. t.App.Commands.Commands.Where(c => c.DefaultGesture is not null).Select(c => c.DefaultGesture!)];
+        Assert.Equal(gestures.Length, gestures.Distinct(StringComparer.Ordinal).Count());
+        Assert.DoesNotContain("Ctrl+Shift+P", gestures); // reserved for the palette (ADR 0064)
+    }
+
+    [Fact]
+    public void Registering_a_duplicate_id_throws_and_commands_are_listed_by_category_then_name()
+    {
+        var registry = new CommandRegistry();
+        static Task Noop(object? a, CancellationToken c) => Task.CompletedTask;
+        registry.Register(new FolioCommand("b.two", "Zed", "B", null, Noop));
+        registry.Register(new FolioCommand("a.one", "Beta", "A", null, Noop));
+        registry.Register(new FolioCommand("a.two", "Alpha", "A", "Ctrl+Q", Noop));
+
+        Assert.Throws<ArgumentException>(() => registry.Register(new FolioCommand("a.one", "Again", "A", null, Noop)));
+        Assert.Equal(["a.two", "a.one", "b.two"], registry.Commands.Select(c => c.Id));
+    }
+
+    [Theory]
+    [InlineData("Ctrl+S", true)]
+    [InlineData("Ctrl+Shift+S", true)]
+    [InlineData("Ctrl+Alt+Shift+F12", true)]
+    [InlineData("Alt+F4", true)]
+    [InlineData("Ctrl+Tab", true)]
+    [InlineData("A", true)]
+    [InlineData("", false)]
+    [InlineData("Shift+Ctrl+S", false)]
+    [InlineData("Ctrl+Ctrl+S", false)]
+    [InlineData("Ctrl+s", false)]
+    [InlineData("Ctrl+", false)]
+    [InlineData("Ctrl+F25", false)]
+    [InlineData("Control+S", false)]
+    [InlineData("Ctrl+Foo", false)]
+    public void Gesture_format(string gesture, bool valid)
+    {
+        Assert.Equal(valid, Gesture.IsValid(gesture));
+        if (!valid)
+        {
+            Assert.Throws<ArgumentException>(() => Gesture.Validate(gesture));
+        }
+    }
+
+    // ---- enablement ----
+
+    [Fact]
+    public void With_no_window_only_the_window_independent_commands_are_enabled()
+    {
+        using var t = new TestApp();
+
+        foreach (string id in NeedsActiveTab.Concat([CommandIds.FileSaveAll, CommandIds.FileCloseWindow, CommandIds.TabNext,
+                     CommandIds.TabPrevious, CommandIds.TabMoveToNewWindow, CommandIds.WindowMergeAll]))
+        {
+            Assert.False(Enabled(t, id), id);
+        }
+
+        foreach (string id in new[] { CommandIds.FileNew, CommandIds.FileOpen, CommandIds.FileOpenRecent, CommandIds.FileNewWindow, CommandIds.FileExit })
+        {
+            Assert.True(Enabled(t, id), id);
+        }
+    }
+
+    [Fact]
+    public async Task Executing_a_disabled_or_unknown_command_reports_it_and_does_nothing()
+    {
+        using var t = new TestApp();
+
+        Assert.Equal(CommandExecutionResult.Disabled, await t.App.Commands.ExecuteAsync(CommandIds.FileSave, null, Ct));
+        Assert.Equal(CommandExecutionResult.UnknownCommand, await t.App.Commands.ExecuteAsync("nope.nothing", null, Ct));
+        Assert.Empty(t.App.Windows);
+
+        FolioCommand save = t.App.Commands.Commands.Single(c => c.Id == CommandIds.FileSave);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => save.ExecuteAsync(null, Ct));
+    }
+
+    [Fact]
+    public async Task New_file_creates_a_window_when_none_exists_and_enables_the_tab_commands()
+    {
+        using var t = new TestApp();
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.FileNew, null, Ct));
+
+        DocumentTabViewModel tab = Assert.Single(Assert.Single(t.App.Windows).Tabs);
+        Assert.True(tab.IsUntitled);
+        Assert.True(Enabled(t, CommandIds.FileSave));
+        Assert.True(Enabled(t, CommandIds.FileSaveAs));
+        Assert.True(Enabled(t, CommandIds.FileClose));
+        Assert.True(Enabled(t, CommandIds.FileCloseWindow));
+        Assert.False(Enabled(t, CommandIds.FileRevert)); // untitled: nothing to reload
+        Assert.False(Enabled(t, CommandIds.FileCopyPath));
+        Assert.False(Enabled(t, CommandIds.FileSaveAll)); // nothing dirty
+        Assert.False(Enabled(t, CommandIds.TabNext)); // one tab
+        Assert.False(Enabled(t, CommandIds.TabMoveToNewWindow));
+        Assert.False(Enabled(t, CommandIds.WindowMergeAll)); // one window
+    }
+
+    [Fact]
+    public void Save_all_follows_dirty_state_and_listeners_are_notified()
+    {
+        using var t = new TestApp();
+        DocumentTabViewModel tab = t.App.NewWindow().NewDocument();
+        FolioCommand saveAll = t.App.Commands.Commands.Single(c => c.Id == CommandIds.FileSaveAll);
+        var notified = new List<string?>();
+        saveAll.PropertyChanged += (_, e) => notified.Add(e.PropertyName);
+        int canExecuteChanged = 0;
+        ((ICommand)saveAll).CanExecuteChanged += (_, _) => canExecuteChanged++;
+        Assert.False(((ICommand)saveAll).CanExecute(null));
+
+        tab.ApplyEdits([TextEdit.Insert(1, 1, "x")]);
+
+        Assert.True(saveAll.IsEnabled);
+        Assert.True(((ICommand)saveAll).CanExecute(null));
+        Assert.Contains(nameof(FolioCommand.IsEnabled), notified);
+        Assert.True(canExecuteChanged > 0);
+    }
+
+    [Fact]
+    public void Typing_does_not_flood_enablement_notifications()
+    {
+        using var t = new TestApp();
+        DocumentTabViewModel tab = t.App.NewWindow().NewDocument();
+        tab.ApplyEdits([TextEdit.Insert(1, 1, "x")]); // first edit flips IsDirty
+        FolioCommand save = t.App.Commands.Commands.Single(c => c.Id == CommandIds.FileSave);
+        int count = 0;
+        ((ICommand)save).CanExecuteChanged += (_, _) => count++;
+
+        for (int i = 0; i < 20; i++)
+        {
+            tab.ApplyEdits([TextEdit.Insert(1, 1, "y")]);
+        }
+
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public async Task View_commands_depend_on_the_format_of_the_active_tab()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        await OpenAsync(window, t.Temp.Write("a.md", "# a\n"));
+        Assert.True(Enabled(t, CommandIds.ViewRendered));
+        Assert.True(Enabled(t, CommandIds.ViewSplit));
+        Assert.True(Enabled(t, CommandIds.ViewCycle));
+
+        await OpenAsync(window, t.Temp.Write("b.txt", "b\n"));
+        Assert.True(Enabled(t, CommandIds.ViewRaw));
+        Assert.False(Enabled(t, CommandIds.ViewRendered));
+        Assert.False(Enabled(t, CommandIds.ViewSplit));
+        Assert.False(Enabled(t, CommandIds.ViewCycle));
+        Assert.Equal(CommandExecutionResult.Disabled, await t.App.Commands.ExecuteAsync(CommandIds.ViewRendered, null, Ct));
+    }
+
+    [Fact]
+    public async Task Read_only_documents_have_save_commands_disabled_but_can_be_closed()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("bad.txt", [.. "caf"u8, 0xC3, 0xA9, 0x20, 0xFF, 0x20, .. "ok"u8]);
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenAsync(window, path);
+        Assert.True(tab.IsReadOnly);
+
+        Assert.False(Enabled(t, CommandIds.FileSave));
+        Assert.False(Enabled(t, CommandIds.FileSaveAs));
+        Assert.False(Enabled(t, CommandIds.FileSaveAll));
+        Assert.True(Enabled(t, CommandIds.FileClose));
+        Assert.True(Enabled(t, CommandIds.FileRevert)); // reloading is harmless
+        Assert.True(Enabled(t, CommandIds.FileCopyPath));
+    }
+
+    [Fact]
+    public async Task Tab_and_window_commands_follow_counts()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        w1.NewDocument();
+        w1.NewDocument();
+        Assert.True(Enabled(t, CommandIds.TabNext));
+        Assert.True(Enabled(t, CommandIds.TabPrevious));
+        Assert.True(Enabled(t, CommandIds.TabMoveToNewWindow));
+        Assert.False(Enabled(t, CommandIds.WindowMergeAll));
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.TabMoveToNewWindow, null, Ct));
+        Assert.Equal(2, t.App.Windows.Count);
+        Assert.True(Enabled(t, CommandIds.WindowMergeAll));
+        Assert.False(Enabled(t, CommandIds.TabMoveToNewWindow)); // new most-recent window has one tab
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.WindowMergeAll, null, Ct));
+        Assert.Single(t.App.Windows);
+        Assert.Equal(2, t.App.Windows[0].Tabs.Count);
+    }
+
+    // ---- execution ----
+
+    [Fact]
+    public async Task Save_runs_the_save_flow_through_the_registry()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenDirtyAsync(window, path);
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.FileSave, null, Ct));
+
+        Assert.False(tab.IsDirty);
+        Assert.Equal("edit a\n", await File.ReadAllTextAsync(path, Ct));
+    }
+
+    [Fact]
+    public async Task Open_uses_the_path_argument_or_the_dialog()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "b\n");
+        string c = t.Temp.Write("c.md", "c\n");
+
+        await t.App.Commands.ExecuteAsync(CommandIds.FileOpen, a, Ct);
+        Assert.Empty(t.Dialogs.OpenRequests);
+
+        t.Dialogs.OpenAnswers.Enqueue([b, c]);
+        await t.App.Commands.ExecuteAsync(CommandIds.FileOpen, null, Ct);
+        Assert.Equal(["a.md", "b.md", "c.md"], t.App.Windows.Single().Tabs.Select(x => x.Title));
+        Assert.Equal("Supported documents", t.Dialogs.OpenRequests.Single().Filters[0].Name);
+
+        // Cancelled dialog: empty answer, nothing opens.
+        await t.App.Commands.ExecuteAsync(CommandIds.FileOpen, null, Ct);
+        Assert.Equal(3, t.App.Windows.Single().Tabs.Count);
+    }
+
+    [Fact]
+    public async Task Open_recent_needs_a_path_argument_and_opens_it()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => t.App.Commands.ExecuteAsync(CommandIds.FileOpenRecent, null, Ct));
+
+        await t.App.Commands.ExecuteAsync(CommandIds.FileOpenRecent, a, Ct);
+        Assert.Equal("a.md", t.App.MostRecentWindow!.ActiveTab!.Title);
+    }
+
+    [Fact]
+    public async Task View_cycle_steps_through_the_modes_of_the_format()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenAsync(window, t.Temp.Write("a.md", "# a\n"));
+
+        var seen = new List<ViewMode> { tab.ViewMode };
+        for (int i = 0; i < 3; i++)
+        {
+            await t.App.Commands.ExecuteAsync(CommandIds.ViewCycle, null, Ct);
+            seen.Add(tab.ViewMode);
+        }
+
+        Assert.Equal([ViewMode.Raw, ViewMode.Rendered, ViewMode.Split, ViewMode.Raw], seen);
+
+        await t.App.Commands.ExecuteAsync(CommandIds.ViewSplit, null, Ct);
+        Assert.Equal(ViewMode.Split, tab.ViewMode);
+    }
+
+    [Fact]
+    public async Task Copy_path_puts_the_full_path_on_the_clipboard()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        await OpenAsync(t.App.NewWindow(), path);
+
+        await t.App.Commands.ExecuteAsync(CommandIds.FileCopyPath, null, Ct);
+
+        Assert.Equal(path, t.Clipboard.Text);
+    }
+
+    [Fact]
+    public async Task Close_commands_use_the_batched_prompt_and_exit_goes_through_the_app()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+        await OpenDirtyAsync(window, a);
+
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Cancel);
+        await t.App.Commands.ExecuteAsync(CommandIds.FileClose, null, Ct);
+        Assert.Single(window.Tabs);
+
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Cancel);
+        await t.App.Commands.ExecuteAsync(CommandIds.FileCloseWindow, null, Ct);
+        Assert.False(window.IsClosed);
+
+        t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.DontSave);
+        await t.App.Commands.ExecuteAsync(CommandIds.FileExit, null, Ct);
+        Assert.Empty(t.App.Windows);
+        Assert.Equal(3, t.Dialogs.UnsavedPrompts.Count);
+    }
+
+    [Fact]
+    public void Format_info_maps_extensions_case_insensitively_with_a_plain_text_fallback()
+    {
+        Assert.Equal(FormatKind.Markdown, FormatInfo.FromPath(@"C:\x\README.MD").Kind);
+        Assert.Equal(FormatKind.Markdown, FormatInfo.FromPath("a.mdx").Kind);
+        Assert.Equal(FormatKind.Html, FormatInfo.FromPath("a.htm").Kind);
+        Assert.Equal(FormatKind.LaTeX, FormatInfo.FromPath("paper.tex").Kind);
+        Assert.Equal("tsv", FormatInfo.FromPath("a.tsv").LanguageId);
+        Assert.Equal(FormatKind.Text, FormatInfo.FromPath("a.weird").Kind);
+        Assert.Equal(FormatKind.Text, FormatInfo.FromPath(null).Kind);
+        Assert.Equal(".md", FormatInfo.Untitled.DefaultExtension);
+    }
+}

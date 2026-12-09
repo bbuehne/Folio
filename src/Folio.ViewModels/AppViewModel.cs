@@ -26,6 +26,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     private readonly ObservableCollection<WindowViewModel> _windows = [];
     private readonly List<WindowViewModel> _mostRecentFirst = [];
     private readonly CommandRegistry _commands = new();
+    private readonly Dictionary<string, Task<OpenDocumentResult>> _opening = new(StringComparer.OrdinalIgnoreCase);
     private int _untitledCounter;
     private bool _shutdownRequested;
     private bool _disposed;
@@ -204,6 +205,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
             return 0;
         }
 
+        DocumentTabViewModel? keepActive = target.ActiveTab;
         int moved = 0;
         foreach (WindowViewModel window in _windows.Where(w => !ReferenceEquals(w, target)).ToArray())
         {
@@ -217,6 +219,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
             {
                 RemoveWindow(window); // It had no tabs to begin with.
             }
+        }
+
+        if (keepActive is not null)
+        {
+            target.ActiveTab = keepActive; // Merging must not change what the user is looking at.
         }
 
         _windowManager.ActivateWindow(target);
@@ -256,6 +263,46 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         _disposed = true;
         _recent.Changed -= OnRecentChanged;
         _themeService.Changed -= OnThemeChanged;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="open"/> unless the same path is already being opened; then waits for that open and
+    /// activates its tab, so two overlapping requests never produce two tabs.
+    /// </summary>
+    internal async Task<OpenDocumentResult> OpenOnceAsync(string fullPath, Func<Task<OpenDocumentResult>> open)
+    {
+        TaskCompletionSource<OpenDocumentResult>? mine = null;
+        Task<OpenDocumentResult>? running;
+        lock (_opening)
+        {
+            if (!_opening.TryGetValue(fullPath, out running))
+            {
+                mine = new TaskCompletionSource<OpenDocumentResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _opening[fullPath] = mine.Task;
+            }
+        }
+
+        if (mine is null)
+        {
+            OpenDocumentResult first = await running!.ConfigureAwait(true);
+            return ActivateExisting(fullPath) is { } tab ? new OpenDocumentResult(OpenStatus.Activated, tab) : first;
+        }
+
+        OpenDocumentResult result = new(OpenStatus.Failed, null);
+        try
+        {
+            result = await open().ConfigureAwait(true);
+            return result;
+        }
+        finally
+        {
+            lock (_opening)
+            {
+                _opening.Remove(fullPath);
+            }
+
+            mine.SetResult(result); // followers of a cancelled or faulted open see Failed
+        }
     }
 
     internal int NextUntitledNumber() => ++_untitledCounter;

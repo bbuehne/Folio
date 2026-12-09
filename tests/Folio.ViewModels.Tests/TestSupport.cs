@@ -201,6 +201,12 @@ internal sealed class TempDir : IDisposable
     }
 }
 
+internal static class TestToken
+{
+    /// <summary>The xUnit cancellation token (analyzer xUnit1051 asks tests to pass it).</summary>
+    public static CancellationToken Ct => Xunit.TestContext.Current.CancellationToken;
+}
+
 /// <summary>A complete app view model wired to fakes and a temp data directory.</summary>
 internal sealed class TestApp : IDisposable
 {

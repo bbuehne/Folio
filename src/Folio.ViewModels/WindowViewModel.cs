@@ -121,6 +121,12 @@ public sealed class WindowViewModel : ObservableObject
             return new OpenDocumentResult(OpenStatus.Activated, existing);
         }
 
+        // Overlapping requests for the same path (command line plus a second launch) share one load.
+        return await _app.OpenOnceAsync(fullPath, () => LoadIntoNewTabAsync(fullPath, cancellationToken)).ConfigureAwait(true);
+    }
+
+    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(string fullPath, CancellationToken cancellationToken)
+    {
         DocumentLoadResult load;
         try
         {

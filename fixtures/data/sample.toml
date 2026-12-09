@@ -1,0 +1,16 @@
+name = "sample"
+version = 1
+enabled = true
+tags = ["a", "b"]
+
+[nested]
+pi = 3.14159
+text = "café"
+
+[[items]]
+id = 1
+label = "first"
+
+[[items]]
+id = 2
+label = "second"

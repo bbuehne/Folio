@@ -1,0 +1,8 @@
+id,name,city,score,price,notes
+1,"Smith, John",Dallas,88,12.50,"Likes ""quotes"" and, commas"
+2,Alice,Austin,95,7.25,plain
+3,"O'Brien, Mary",Boston,72,100.00,"multi
+line note"
+4,Zoë Müller,Zürich,88,0.99,unicode
+5,Bob,"Portland, OR",100,1234.56,
+10,Carol,Denver,9,5,"ends with comma,"

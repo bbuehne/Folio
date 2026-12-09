@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<catalog>
+  <!-- sample catalog -->
+  <book id="b1" available="true">
+    <title>The Pragmatic Programmer</title>
+    <price currency="USD">39.95</price>
+  </book>
+  <book id="b2" available="false">
+    <title>Caf&#233; Culture</title>
+    <price currency="EUR">12.00</price>
+  </book>
+</catalog>

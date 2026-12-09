@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>External links fixture</title>
+</head>
+<body>
+<h1>External links, popups and downloads</h1>
+<p>Expected: links open in the system browser and never navigate the preview away; popups and downloads are blocked.</p>
+<ul>
+  <li><a id="plain" href="https://example.com/">Plain https link</a></li>
+  <li><a id="blank" href="https://example.org/" target="_blank" rel="noopener">target=_blank link</a></li>
+  <li><a id="download" href="data:text/plain;charset=utf-8,blocked-download" download="blocked.txt">Download link (must be blocked)</a></li>
+  <li><a id="anchor" href="#section-two">In-page anchor (must stay in the preview)</a></li>
+</ul>
+<p><button id="popup" onclick="window.open('https://example.net/', '_blank')">window.open popup (must be blocked)</button></p>
+<p><button id="nav" onclick="location.href='https://example.com/navigated-away'">location.href navigation (must not leave the preview)</button></p>
+<div style="height:1200px"></div>
+<h2 id="section-two">Section two</h2>
+<p>In-page anchor target.</p>
+</body>
+</html>

@@ -1,0 +1,33 @@
+# Fixtures
+
+Test inputs for Folio (SPEC 8.3). Git never converts line endings here (`fixtures/** -text` in `.gitattributes`, and `.editorconfig` skips this folder), so bytes on disk are the bytes in the repo.
+
+## Rule: never modify the originals
+
+Tests and tools **must copy fixtures to a temp directory before opening, saving, rewriting or building them**. Never edit, save over or build inside `fixtures/` itself. Encoding tests assert against `encoding/MANIFEST.json` hashes; a modified original breaks every later test.
+
+## Folders
+
+| Folder | Purpose |
+|---|---|
+| `markdown/` | `kitchen-sink.md` (every SPEC 4.1 item) plus one focused file per feature: tables, task lists, footnotes, alerts, front matter, math, Mermaid (all 12 listed types), Vega-Lite, Vega (each with inline data and a relative data file in `data/`), GeoJSON, TopoJSON, code blocks, emoji/deflist/sub-sup/mark/abbr, raw HTML (hostile content labelled "should NOT execute"), relative links/images plus a remote image (blocking test), heading outline, and `long-document.md` (about 4000 lines, scroll sync). |
+| `broken/` | Malformed Mermaid, bad KaTeX, invalid Vega-Lite, invalid Vega, malformed GeoJSON/TopoJSON, and `mixed-valid-and-broken.md` (valid blocks around broken ones must still render). |
+| `encoding/` | Byte-exact variants: UTF-8 with/without BOM, UTF-16 LE/BE with BOM, CRLF, LF, mixed, no trailing newline, empty. All non-empty files contain accents, CJK, emoji and RTL text. `MANIFEST.json` lists encoding, BOM, line ending, trailing newline and SHA-256 for each. |
+| `latex/` | `simple.tex` (compiles), `error.tex` (deliberate error at line 10), `project/` (multi-file with `\input`, `\include`, `.bib`, and a `% !TEX root` magic comment). See `latex/README.md`. |
+| `html/` | `static.html` (no scripts), `scripted.html` (inline JS draws visible output), `external-links.html` (links, `target=_blank`, `window.open`, download; must be blocked or sent to the system browser), `relative-assets.html` (sibling CSS and PNG). |
+| `data/` | `sample.csv` (quoted commas, embedded quotes, a multi-line field, numeric and text columns), `sample.tsv`, JSON, YAML, TOML, XML, and `.cs`, `.ts`, `.py` for language detection. |
+| `binary/` | `sample.bin`: PNG signature followed by seeded random bytes with NULs, for "refuse politely" binary detection. |
+
+## Regenerating generated files
+
+All generators are deterministic (no timestamps, fixed seeds). Run from the repo root:
+
+```
+node fixtures/encoding/generate.mjs        # encoding variants + MANIFEST.json
+node fixtures/markdown/generate-assets.mjs # markdown/images/sample.png and long-document.md
+node fixtures/binary/generate.mjs          # binary/sample.bin
+```
+
+`html/sample.png` is a plain copy of `markdown/images/sample.png`. Re-copy it if the PNG generator changes.
+
+The large-file generator and agent simulator are a separate task (folio-53h.8) and live elsewhere.

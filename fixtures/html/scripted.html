@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scripted HTML fixture</title>
+<style>
+  body { font-family: Segoe UI, sans-serif; margin: 2rem; }
+  #status { font-weight: bold; padding: .5rem; background: #fee; border: 1px solid #c00; }
+  #status.ok { background: #efe; border-color: #090; }
+  canvas { border: 1px solid #666; display: block; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<h1>Scripted page</h1>
+<div id="status">Scripts did NOT run (script-disabled state)</div>
+<div id="out"></div>
+<canvas id="chart" width="320" height="160"></canvas>
+<noscript><p>Scripts are disabled for this document.</p></noscript>
+<script>
+  (function () {
+    var s = document.getElementById('status');
+    s.textContent = 'Scripts ran: JavaScript is enabled';
+    s.className = 'ok';
+    var out = document.getElementById('out');
+    var total = 0;
+    for (var i = 1; i <= 10; i++) total += i;
+    out.textContent = 'Computed by script: sum(1..10) = ' + total;
+    var ctx = document.getElementById('chart').getContext('2d');
+    var data = [40, 90, 60, 120, 80, 100];
+    ctx.fillStyle = '#4c78a8';
+    data.forEach(function (v, i) { ctx.fillRect(15 + i * 50, 150 - v, 35, v); });
+    ctx.fillStyle = '#000';
+    ctx.fillText('canvas chart drawn by inline JS', 10, 12);
+    document.documentElement.setAttribute('data-script-ran', 'true');
+  })();
+</script>
+</body>
+</html>

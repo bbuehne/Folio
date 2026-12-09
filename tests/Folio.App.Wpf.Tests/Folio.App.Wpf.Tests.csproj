@@ -31,7 +31,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..ridge-contractalidridge.hello.response.json" Link="bridge-contractridge.hello.response.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\bridge-contract\valid\bridge.hello.response.json" Link="bridge-contract\bridge.hello.response.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

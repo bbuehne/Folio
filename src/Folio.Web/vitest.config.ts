@@ -1,0 +1,33 @@
+import { defineConfig } from 'vitest/config';
+
+// ARCHITECTURE 1.2 item 4: the markdown module is DOM-free, so its tests run in the plain
+// `node` environment. If that module ever touches the DOM, those tests fail.
+const nodeTests = [
+  'tests/unit/markdown/**/*.test.ts',
+  'src/markdown/**/*.test.ts',
+  'tests/unit/tooling/**/*.test.ts',
+];
+
+export default defineConfig({
+  test: {
+    projects: [
+      {
+        extends: false,
+        test: {
+          name: { label: 'node', color: 'green' },
+          environment: 'node',
+          include: nodeTests,
+        },
+      },
+      {
+        extends: false,
+        test: {
+          name: { label: 'dom', color: 'blue' },
+          environment: 'happy-dom',
+          include: ['tests/unit/**/*.test.ts', 'src/**/*.test.ts'],
+          exclude: [...nodeTests, '**/node_modules/**'],
+        },
+      },
+    ],
+  },
+});

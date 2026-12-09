@@ -237,6 +237,47 @@ public sealed class CommandTests
         Assert.Equal(2, t.App.Windows[0].Tabs.Count);
     }
 
+    [Fact]
+    public async Task Move_tab_left_and_right_reorder_the_active_tab_and_stop_at_the_ends()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel a = window.NewDocument();
+        DocumentTabViewModel b = window.NewDocument();
+        DocumentTabViewModel c = window.NewDocument();
+        window.ActiveTab = a;
+        Assert.False(Enabled(t, CommandIds.TabMoveLeft)); // already first
+        Assert.True(Enabled(t, CommandIds.TabMoveRight));
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.TabMoveRight, null, Ct));
+        Assert.Equal([b, a, c], window.Tabs);
+        Assert.Same(a, window.ActiveTab);
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.TabMoveRight, null, Ct));
+        Assert.Equal([b, c, a], window.Tabs);
+        Assert.False(Enabled(t, CommandIds.TabMoveRight)); // now last
+        Assert.Equal(CommandExecutionResult.Disabled, await t.App.Commands.ExecuteAsync(CommandIds.TabMoveRight, null, Ct));
+
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.TabMoveLeft, null, Ct));
+        Assert.Equal([b, a, c], window.Tabs);
+        Assert.True(Enabled(t, CommandIds.TabMoveLeft));
+    }
+
+    [Fact]
+    public void Pending_reveal_line_accepts_positive_lines_and_null_only()
+    {
+        using var t = new TestApp();
+        DocumentTabViewModel tab = t.App.NewWindow().NewDocument();
+        Assert.Null(tab.PendingRevealLine);
+
+        tab.PendingRevealLine = 42;
+        Assert.Equal(42, tab.PendingRevealLine);
+        Assert.Throws<ArgumentOutOfRangeException>(() => tab.PendingRevealLine = 0);
+        Assert.Equal(42, tab.PendingRevealLine);
+        tab.PendingRevealLine = null;
+        Assert.Null(tab.PendingRevealLine);
+    }
+
     // ---- execution ----
 
     [Fact]

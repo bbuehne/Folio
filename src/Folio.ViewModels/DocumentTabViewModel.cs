@@ -73,6 +73,7 @@ public sealed class DocumentTabViewModel : ObservableObject
     private string _encodingDisplay = string.Empty;
     private string _lineEndingDisplay = string.Empty;
     private ReadOnlyReason _readOnlyReason;
+    private int? _pendingRevealLine;
 
     /// <summary>
     /// Creates a tab for an existing snapshot. A snapshot with <see cref="TextDocument.Disk"/> becomes a
@@ -156,6 +157,25 @@ public sealed class DocumentTabViewModel : ObservableObject
     {
         get => _isExternallyChanged;
         set => SetProperty(ref _isExternallyChanged, value);
+    }
+
+    /// <summary>
+    /// A 1-based line the editor should reveal when it next shows this tab (from <c>--line N</c>, SPEC 5.9), or null.
+    /// The shell sets it when it opens a path with a line; the editor integration (Monaco, folio-7aq.3) consumes it
+    /// and sets it back to null. Not persisted.
+    /// </summary>
+    public int? PendingRevealLine
+    {
+        get => _pendingRevealLine;
+        set
+        {
+            if (value is < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "A line number is 1 or greater.");
+            }
+
+            SetProperty(ref _pendingRevealLine, value);
+        }
     }
 
     /// <summary>The document format derived from the extension (untitled tabs are Markdown).</summary>

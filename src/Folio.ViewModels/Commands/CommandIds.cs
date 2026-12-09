@@ -57,6 +57,12 @@ public static class CommandIds
     /// <summary>Activate the previous tab.</summary>
     public const string TabPrevious = "tab.previous";
 
+    /// <summary>Move the active tab one place to the left (keyboard tab reorder).</summary>
+    public const string TabMoveLeft = "tab.moveLeft";
+
+    /// <summary>Move the active tab one place to the right (keyboard tab reorder).</summary>
+    public const string TabMoveRight = "tab.moveRight";
+
     /// <summary>Move the active tab to a new window.</summary>
     public const string TabMoveToNewWindow = "tab.moveToNewWindow";
 

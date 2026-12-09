@@ -9,6 +9,7 @@ using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.Core.Settings;
 using Folio.ViewModels;
+using Folio.ViewModels.Session;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
@@ -30,6 +31,7 @@ internal sealed class PrimaryShell
     private WpfUiDispatcher? _dispatcher;
     private DialogService? _dialogs;
     private WaitTracker? _waits;
+    private ShellSession? _session;
     private volatile bool _shuttingDown;
 
     public PrimaryShell(AppPaths paths, FolioLogging logging, ILogger log)
@@ -77,6 +79,10 @@ internal sealed class PrimaryShell
             BackgroundFailure = ex => _log.LogWarning(ex, "Recent list background write failed"),
         });
 
+        // Starts reading the previous session now; windows are created from it in StartAsync (ADR 0100).
+        using var session = new ShellSession(_paths, settings, _logging.LoggerFactory);
+        _session = session;
+
         var application = new App();
         application.InitializeComponent();
         application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -92,6 +98,7 @@ internal sealed class PrimaryShell
         _dialogs = new DialogService(() => windowManager.MostRecentWindow);
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, new WpfClipboard(), theme, windowManager, recent);
         windowManager.Attach(appViewModel);
+        session.Attach(appViewModel, _dispatcher);
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
@@ -126,10 +133,18 @@ internal sealed class PrimaryShell
         AppViewModel app = _appViewModel!;
         try
         {
+            // The previous session first: its windows exist before any command-line file opens, so those files go
+            // into the restored most recent window (ADR 0100). Open requests from other launches wait on _ready.
+            SessionRestoreReport restored = await _session!.RestoreAsync().ConfigureAwait(true);
             if (options.Targets.Count == 0)
             {
-                app.NewWindow();
+                if (app.Windows.Count == 0 || options.NewWindow)
+                {
+                    app.NewWindow();
+                }
+
                 _ready.TrySetResult();
+                await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
                 return;
             }
 
@@ -138,6 +153,7 @@ internal sealed class PrimaryShell
             Task<IReadOnlyCollection<DocumentTabViewModel>> initial = OpenTargetsAsync(options.Targets, options.NewWindow);
             _ready.TrySetResult();
             await initial.ConfigureAwait(true);
+            await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
 
             // A first launch with --wait is the primary itself; its own wait is satisfied when this process exits
             // (all windows closed). Exiting earlier would close documents opened by other launches. folio-72m.18

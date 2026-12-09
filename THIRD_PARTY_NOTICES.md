@@ -13,7 +13,7 @@ same change that introduces it.
 
 | Component | Version | License | Used by | Source URL |
 |-----------|---------|---------|---------|------------|
-| _(none yet: no third-party component ships in the app as of M0)_ | | | | |
+| Microsoft.Extensions.Logging (+ .Abstractions, and transitive Microsoft.Extensions.* DI/Options/Primitives) | 10.0.14 | MIT | Folio.Core logging | https://github.com/dotnet/runtime |
 
 ## Development and test only (not shipped)
 

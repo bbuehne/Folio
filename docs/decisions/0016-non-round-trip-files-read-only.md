@@ -18,7 +18,7 @@ the document opens **read-only** with a notice explaining why ("This file
 contains bytes Folio cannot preserve; editing is disabled"). Save As to a
 chosen encoding remains available as an explicit user action.
 
-Which non-Unicode encodings Folio supports is decided in folio-72m.1.
+Which non-Unicode encodings Folio supports was decided in folio-72m.1: ADR 0034 (Windows-1252 fallback).
 
 ## Consequences
 

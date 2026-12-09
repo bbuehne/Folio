@@ -7,3 +7,4 @@ src/Folio.Web/node_modules/
 **/bin/
 **/obj/
 .beads/
+.claude/

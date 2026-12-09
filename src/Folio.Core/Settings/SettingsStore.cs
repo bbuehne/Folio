@@ -1,0 +1,433 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Folio.Core.Paths;
+using Folio.Core.Text;
+
+namespace Folio.Core.Settings;
+
+/// <summary>
+/// The live settings store (SPEC 5.10, ADR 0050 to 0052). Loads <see cref="AppPaths.SettingsFile"/>,
+/// validates it key by key, writes UI changes back atomically, and re-reads the file when it is edited
+/// outside Folio.
+/// <para>
+/// File contract: a missing file means defaults and is not created until a setting changes. Comments and
+/// trailing commas are accepted when reading. Writing edits only the changed keys of the parsed JSON tree
+/// and keeps every other key, known or unknown, in order; comments are NOT preserved on write (the JSON
+/// DOM does not keep them). A file that is not valid JSON is never overwritten: the last good settings stay
+/// in effect, <see cref="Diagnostics"/> explains why, and <see cref="Update"/> refuses until the user fixes it.
+/// </para>
+/// <para>
+/// Threading: <see cref="Current"/> and <see cref="Diagnostics"/> are immutable snapshots, safe to read from
+/// any thread with no locking. <see cref="Update"/> may be called from any thread; it serializes internally and
+/// raises <see cref="Changed"/> on the calling thread. Changes found by the file watcher raise
+/// <see cref="Changed"/> and <see cref="DiagnosticsChanged"/> on a thread-pool thread, never the UI thread: the
+/// shell must marshal. Handlers must not call back into <see cref="Update"/> synchronously from the same
+/// event on a path that could loop. The store never keeps a file handle open between operations and opens
+/// the file with <c>FileShare.ReadWrite | FileShare.Delete</c>, so agents and editors can save over it atomically.
+/// </para>
+/// </summary>
+public sealed class SettingsStore : IDisposable
+{
+    private const string MissingHash = "<missing>";
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
+    private readonly string _filePath;
+    private readonly string _directory;
+    private readonly string _fileName;
+    private readonly SettingsStoreOptions _options;
+    private readonly IReadOnlyList<SettingsMigration> _migrations;
+    private readonly object _gate = new();
+
+    private FolioSettings _current = FolioSettings.Defaults;
+    private IReadOnlyList<SettingsDiagnostic> _diagnostics = [];
+    private string? _lastHash;
+    private FileSystemWatcher? _watcher;
+    private Timer? _timer;
+    private bool _disposed;
+    private int _retries;
+    private int _fileReads;
+    private int _unchangedSkips;
+
+    /// <summary>Loads the settings file once, synchronously. Does not watch; call <see cref="StartWatching"/> for live reload.</summary>
+    public SettingsStore(AppPaths paths, SettingsStoreOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        _options = options ?? new SettingsStoreOptions();
+        _migrations = _options.Migrations ?? SettingsSchema.DefaultMigrations;
+        _filePath = paths.SettingsFile;
+        _directory = Path.GetDirectoryName(_filePath)!;
+        _fileName = Path.GetFileName(_filePath);
+
+        List<Action> ignored = [];
+        lock (_gate)
+        {
+            ProcessDisk(SettingsChangeSource.ExternalEdit, force: true, ignored);
+        }
+    }
+
+    /// <summary>The effective settings. A cheap, immutable snapshot; never null.</summary>
+    public FolioSettings Current => Volatile.Read(ref _current);
+
+    /// <summary>Problems found in the last load (invalid keys, unreadable or invalid file). Empty when everything is fine.</summary>
+    public IReadOnlyList<SettingsDiagnostic> Diagnostics => Volatile.Read(ref _diagnostics);
+
+    /// <summary>Path of the settings file (from <see cref="AppPaths.SettingsFile"/>).</summary>
+    public string FilePath => _filePath;
+
+    public SettingsStoreStatistics Statistics => new(Volatile.Read(ref _fileReads), Volatile.Read(ref _unchangedSkips));
+
+    /// <summary>Raised when the effective settings differ from before, from <see cref="Update"/> or an external edit. See the class remarks for threading.</summary>
+    public event EventHandler<SettingsChangedEventArgs>? Changed;
+
+    /// <summary>Raised when <see cref="Diagnostics"/> changes. Raised on the watcher thread for external edits.</summary>
+    public event EventHandler<SettingsDiagnosticsChangedEventArgs>? DiagnosticsChanged;
+
+    /// <summary>
+    /// Starts watching the settings folder for external edits. Creates the folder if it does not exist (never the
+    /// file). Re-reads once immediately to close the gap since construction. Safe to call more than once.
+    /// </summary>
+    public void StartWatching()
+    {
+        List<Action> pending = [];
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_watcher is not null)
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(_directory);
+            _timer = new Timer(_ => OnDebounceElapsed(), null, Timeout.Infinite, Timeout.Infinite);
+            var watcher = new FileSystemWatcher(_directory)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.CreationTime,
+                InternalBufferSize = 32 * 1024,
+            };
+            watcher.Created += (_, e) => OnFileEvent(e.Name, null);
+            watcher.Changed += (_, e) => OnFileEvent(e.Name, null);
+            watcher.Deleted += (_, e) => OnFileEvent(e.Name, null);
+            watcher.Renamed += (_, e) => OnFileEvent(e.Name, e.OldName);
+            watcher.Error += (_, _) => Schedule(resetRetries: true);
+            _watcher = watcher;
+            watcher.EnableRaisingEvents = true;
+
+            ProcessDisk(SettingsChangeSource.ExternalEdit, force: false, pending);
+        }
+
+        RaiseAll(pending, onWatcherThread: false);
+    }
+
+    /// <summary>
+    /// Applies <paramref name="change"/> to the current settings and writes only the keys that changed. Returns a result
+    /// instead of throwing for validation, sharing or invalid-file problems. Nothing is written when no key changed.
+    /// <paramref name="change"/> runs under the store's lock: keep it a pure function of its argument.
+    /// </summary>
+    public SettingsUpdateResult Update(Func<FolioSettings, FolioSettings> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        List<Action> pending = [];
+        SettingsUpdateResult result;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            result = UpdateLocked(change, pending);
+        }
+
+        RaiseAll(pending, onWatcherThread: false);
+        return result;
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            if (_watcher is not null)
+            {
+                _watcher.EnableRaisingEvents = false;
+                _watcher.Dispose();
+                _watcher = null;
+            }
+
+            _timer?.Dispose();
+            _timer = null;
+        }
+    }
+
+    // ---- update ----
+
+    private SettingsUpdateResult UpdateLocked(Func<FolioSettings, FolioSettings> change, List<Action> pending)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            FileRead read;
+            try
+            {
+                read = ReadFile();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return SettingsUpdateResult.Fail($"The settings file could not be read: {ex.Message}");
+            }
+
+            JsonObject root;
+            if (read.Exists)
+            {
+                SettingsSchema.TreeResult tree = SettingsSchema.LoadTree(read.Bytes, _migrations);
+                if (tree.Root is null)
+                {
+                    return SettingsUpdateResult.Fail(
+                        $"The settings file was left untouched because it cannot be used: {tree.Fatal!.Message} Fix or delete it, then try again.");
+                }
+
+                root = tree.Root;
+            }
+            else
+            {
+                root = [];
+            }
+
+            FolioSettings before = _current;
+            FolioSettings after = change(before) ?? throw new InvalidOperationException("The settings change function returned null.");
+            List<SettingDescriptor> changed = [.. SettingsSchema.All.Where(d => d.Differs(before, after))];
+            List<string> problems = [.. changed.Select(d => d.Validate(after)).OfType<string>()];
+            if (problems.Count > 0)
+            {
+                return SettingsUpdateResult.Fail("Invalid setting value: " + string.Join("; ", problems));
+            }
+
+            if (changed.Count == 0)
+            {
+                return SettingsUpdateResult.Ok(written: false);
+            }
+
+            foreach (SettingDescriptor d in changed)
+            {
+                SettingsSchema.SetValue(root, d.Segments, d.ToJson(after));
+            }
+
+            if (!(root[SettingsSchema.SchemaVersionKey] is JsonValue v && v.TryGetValue(out int existing) && existing > FolioSettings.CurrentSchemaVersion))
+            {
+                root[SettingsSchema.SchemaVersionKey] = FolioSettings.CurrentSchemaVersion;
+            }
+
+            byte[] data = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+                .GetBytes(root.ToJsonString(WriteOptions) + Environment.NewLine);
+
+            Directory.CreateDirectory(_directory);
+            string temp = Path.Combine(_directory, $"{_fileName}.{Guid.NewGuid():N}.tmp");
+            try
+            {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(data);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                // Optimistic check: another program may have saved since we merged into its content.
+                if (ReadFile().Hash != read.Hash)
+                {
+                    continue;
+                }
+
+                if (read.Exists)
+                {
+                    File.Replace(temp, _filePath, destinationBackupFileName: null);
+                }
+                else
+                {
+                    File.Move(temp, _filePath, overwrite: false);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return SettingsUpdateResult.Fail($"The settings file could not be written: {ex.Message}");
+            }
+            finally
+            {
+                TryDelete(temp);
+            }
+
+            _lastHash = ContentHash.Compute(data);
+            SettingsSchema.ParseResult parsed = SettingsSchema.Parse(data, exists: true, _migrations);
+            Apply(parsed, SettingsChangeSource.Update, pending);
+            return SettingsUpdateResult.Ok(written: true);
+        }
+
+        return SettingsUpdateResult.Fail("The settings file kept changing while it was being updated; try again.");
+    }
+
+    // ---- reading ----
+
+    private sealed record FileRead(bool Exists, byte[] Bytes, string Hash);
+
+    private FileRead ReadFile()
+    {
+        try
+        {
+            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            byte[] bytes = buffer.ToArray();
+            return new FileRead(true, bytes, ContentHash.Compute(bytes));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new FileRead(false, [], MissingHash);
+        }
+    }
+
+    /// <summary>Re-reads the file and applies it. Returns true when the read failed and a retry was scheduled.</summary>
+    private bool ProcessDisk(SettingsChangeSource source, bool force, List<Action> pending)
+    {
+        FileRead read;
+        try
+        {
+            read = ReadFile();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!force && _timer is not null && _retries < _options.ReadRetries)
+            {
+                _retries++;
+                _timer.Change(_options.Debounce, Timeout.InfiniteTimeSpan);
+                return true;
+            }
+
+            _retries = 0;
+            SetDiagnostics(
+                [new SettingsDiagnostic(SettingsDiagnosticSeverity.Error, SettingsDiagnosticCode.UnreadableFile, null,
+                    $"The settings file could not be read: {ex.Message}")],
+                pending);
+            return false;
+        }
+
+        _retries = 0;
+        Interlocked.Increment(ref _fileReads);
+        if (!force && read.Hash == _lastHash)
+        {
+            Interlocked.Increment(ref _unchangedSkips);
+            return false;
+        }
+
+        _lastHash = read.Hash;
+        Apply(SettingsSchema.Parse(read.Bytes, read.Exists, _migrations), source, pending);
+        return false;
+    }
+
+    private void Apply(SettingsSchema.ParseResult parsed, SettingsChangeSource source, List<Action> pending)
+    {
+        if (parsed.Settings is not null)
+        {
+            FolioSettings old = _current;
+            FolioSettings next = parsed.Settings;
+            if (old != next)
+            {
+                Volatile.Write(ref _current, next);
+                string[] keys = [.. SettingsSchema.All.Where(d => d.Differs(old, next)).Select(d => d.Path)];
+                var args = new SettingsChangedEventArgs(old, next, source, keys);
+                pending.Add(() => Changed?.Invoke(this, args));
+            }
+        }
+
+        SetDiagnostics(parsed.Diagnostics, pending);
+    }
+
+    private void SetDiagnostics(IReadOnlyList<SettingsDiagnostic> diagnostics, List<Action> pending)
+    {
+        if (_diagnostics.SequenceEqual(diagnostics))
+        {
+            return;
+        }
+
+        Volatile.Write(ref _diagnostics, diagnostics);
+        var args = new SettingsDiagnosticsChangedEventArgs(diagnostics);
+        pending.Add(() => DiagnosticsChanged?.Invoke(this, args));
+    }
+
+    // ---- watching ----
+
+    private void OnFileEvent(string? name, string? oldName)
+    {
+        if (IsSettingsFile(name) || IsSettingsFile(oldName))
+        {
+            Schedule(resetRetries: true);
+        }
+    }
+
+    private bool IsSettingsFile(string? name) => string.Equals(name, _fileName, StringComparison.OrdinalIgnoreCase);
+
+    private void Schedule(bool resetRetries)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _timer is null)
+            {
+                return;
+            }
+
+            if (resetRetries)
+            {
+                _retries = 0;
+            }
+
+            _timer.Change(_options.Debounce, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnDebounceElapsed()
+    {
+        List<Action> pending = [];
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            ProcessDisk(SettingsChangeSource.ExternalEdit, force: false, pending);
+        }
+
+        RaiseAll(pending, onWatcherThread: true);
+    }
+
+    private void RaiseAll(List<Action> pending, bool onWatcherThread)
+    {
+        foreach (Action raise in pending)
+        {
+            if (!onWatcherThread)
+            {
+                raise();
+                continue;
+            }
+
+            try
+            {
+                raise();
+            }
+            catch (Exception ex) when (_options.SubscriberFailed is not null)
+            {
+                _options.SubscriberFailed(ex);
+            }
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover temp file is harmless; it is never read and has a unique name.
+        }
+    }
+}

@@ -401,4 +401,153 @@ public sealed class WindowViewModelTests
 
         Assert.True(t.Recent.Contains(RecentKind.File, target));
     }
+
+    // ---- path identity shared with the recent lists (ADR 0059, folio-72m.19) ----
+
+    [Fact]
+    public async Task Tabs_and_recents_agree_on_extended_prefix_separators_dot_segments_and_trailing_separators()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel first = await OpenAsync(window, path);
+        string dir = Path.GetDirectoryName(path)!;
+
+        string[] spellings =
+        [
+            @"\\?\" + path,
+            path.Replace('\\', '/'),
+            Path.Combine(dir, "sub", "..", "a.md"),
+            path + @"\",
+            path.ToUpperInvariant(),
+        ];
+
+        foreach (string spelling in spellings)
+        {
+            OpenDocumentResult again = await window.OpenDocumentAsync(spelling, Ct);
+            Assert.True(again.Status == OpenStatus.Activated, spelling);
+            Assert.Same(first, again.Tab);
+        }
+
+        Assert.Single(window.Tabs);
+        // One recent entry, whichever spelling was used last.
+        Assert.Single(t.Recent.Files);
+        Assert.All(spellings, s => Assert.True(t.Recent.Contains(RecentKind.File, s), s));
+    }
+
+    [Fact]
+    public async Task Overlapping_opens_in_different_spellings_share_one_load()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult[] results = await Task.WhenAll(
+            window.OpenDocumentAsync(path, Ct),
+            window.OpenDocumentAsync(@"\\?\" + path, Ct),
+            window.OpenDocumentAsync(path.Replace('\\', '/'), Ct));
+
+        Assert.Single(window.Tabs);
+        Assert.All(results, r => Assert.Same(window.Tabs[0], r.Tab));
+    }
+
+    [Fact]
+    public async Task Opening_a_path_open_elsewhere_with_an_extended_prefix_activates_the_other_window()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenAsync(w1, path);
+
+        OpenDocumentResult again = await w2.OpenDocumentAsync(@"\\?\" + path, Ct);
+
+        Assert.Equal(OpenStatus.Activated, again.Status);
+        Assert.Same(tab, again.Tab);
+        Assert.Empty(w2.Tabs);
+        Assert.Contains(w1, t.WindowManager.Activated);
+    }
+
+    // ---- Save As onto a path another tab has open (ADR 0063 amendment) ----
+
+    [Fact]
+    public async Task Save_as_onto_a_path_another_tab_has_open_is_refused_and_shows_that_tab()
+    {
+        using var t = new TestApp();
+        string taken = t.Temp.Write("taken.md", "taken\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel owner = await OpenAsync(window, taken);
+        DocumentTabViewModel untitled = window.NewDocument();
+        untitled.ApplyEdits([TextEdit.Insert(1, 1, "mine")]);
+        Assert.Same(untitled, window.ActiveTab);
+        t.Dialogs.SaveAsAnswers.Enqueue(taken.ToUpperInvariant().Replace('\\', '/'));
+
+        bool saved = await untitled.SaveAsAsync(Ct);
+
+        Assert.False(saved);
+        (string title, string message) = Assert.Single(t.Dialogs.Errors);
+        Assert.Contains("Untitled-1", title, StringComparison.Ordinal);
+        Assert.Contains("taken.md", message, StringComparison.Ordinal);
+        Assert.Same(owner, window.ActiveTab);
+        Assert.True(untitled.IsUntitled);
+        Assert.True(untitled.IsDirty);
+        Assert.Equal("taken\n", await File.ReadAllTextAsync(taken, Ct));
+        Assert.False(untitled.IsBusy);
+    }
+
+    [Fact]
+    public async Task Save_as_onto_a_path_open_in_another_window_activates_that_window()
+    {
+        using var t = new TestApp();
+        string taken = t.Temp.Write("taken.md", "taken\n");
+        string mine = t.Temp.Write("mine.md", "mine\n");
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel owner = await OpenAsync(w1, taken);
+        DocumentTabViewModel tab = await OpenDirtyAsync(w2, mine);
+        t.Dialogs.SaveAsAnswers.Enqueue(@"\\?\" + taken);
+
+        Assert.False(await tab.SaveAsAsync(Ct));
+
+        Assert.Single(t.Dialogs.Errors);
+        Assert.Same(owner, w1.ActiveTab);
+        Assert.Contains(w1, t.WindowManager.Activated);
+        Assert.Equal("taken\n", await File.ReadAllTextAsync(taken, Ct));
+        Assert.Equal(mine, tab.FilePath);
+        Assert.True(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task Save_as_onto_the_tabs_own_path_in_another_spelling_still_saves()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "a\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenDirtyAsync(window, path);
+        t.Dialogs.SaveAsAnswers.Enqueue(path.Replace('\\', '/'));
+
+        Assert.True(await tab.SaveAsAsync(Ct));
+
+        Assert.Empty(t.Dialogs.Errors);
+        Assert.False(tab.IsDirty);
+        Assert.StartsWith("edit ", await File.ReadAllTextAsync(path, Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Save_as_to_a_free_path_works_after_the_other_tab_closed()
+    {
+        using var t = new TestApp();
+        string taken = t.Temp.Write("taken.md", "taken\n");
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel owner = await OpenAsync(window, taken);
+        DocumentTabViewModel untitled = window.NewDocument();
+        untitled.ApplyEdits([TextEdit.Insert(1, 1, "mine")]);
+        Assert.True(await window.CloseTabAsync(owner, Ct));
+        t.Dialogs.SaveAsAnswers.Enqueue(taken);
+
+        Assert.True(await untitled.SaveAsAsync(Ct));
+
+        Assert.Empty(t.Dialogs.Errors);
+        Assert.Equal("mine", await File.ReadAllTextAsync(taken, Ct));
+    }
 }

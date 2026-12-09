@@ -111,6 +111,29 @@ public sealed class DocumentTabViewModel : ObservableObject
     public static DocumentTabViewModel CreateUntitled(int number, IDialogService dialogs) =>
         new(TextDocument.Create(string.Empty, UntitledEncoding, LineEnding.Lf), dialogs, number);
 
+    /// <summary>
+    /// Set by the owning window: finds another tab (not the one passed) showing a path, activates it and
+    /// returns it. Null when the tab is not in a window (tests of a lone tab).
+    /// </summary>
+    internal Func<string, DocumentTabViewModel?, DocumentTabViewModel?>? OtherTabLocator { get; set; }
+
+    /// <summary>
+    /// Test seam: replaces the write performed by Save (default: <see cref="DocumentFile.SaveAsync"/>) so a test
+    /// can hold a save mid-flight deterministically. Production code never sets it.
+    /// </summary>
+    internal Func<TextDocument, CancellationToken, Task<SaveResult>>? SaveWriter { get; set; }
+
+    /// <summary>Test seam for Save As, like <see cref="SaveWriter"/> (default: <see cref="DocumentFile.SaveAsAsync"/> with overwrite).</summary>
+    internal Func<TextDocument, string, CancellationToken, Task<SaveResult>>? SaveAsWriter { get; set; }
+
+    private Task<SaveResult> SaveToFileAsync(TextDocument snapshot, CancellationToken cancellationToken) =>
+        SaveWriter is { } writer ? writer(snapshot, cancellationToken) : DocumentFile.SaveAsync(snapshot, cancellationToken);
+
+    private Task<SaveResult> SaveAsToFileAsync(TextDocument snapshot, string target, CancellationToken cancellationToken) =>
+        SaveAsWriter is { } writer
+            ? writer(snapshot, target, cancellationToken)
+            : DocumentFile.SaveAsAsync(snapshot, target, overwrite: true, cancellationToken);
+
     /// <summary>Raised after <see cref="Document"/> was replaced, with the cause. Used by the bridge session and hot exit.</summary>
     public event EventHandler<DocumentChangedEventArgs>? DocumentChanged;
 
@@ -261,7 +284,7 @@ public sealed class DocumentTabViewModel : ObservableObject
             TextDocument snapshot = _document;
             try
             {
-                SaveResult result = await DocumentFile.SaveAsync(snapshot, cancellationToken).ConfigureAwait(true);
+                SaveResult result = await SaveToFileAsync(snapshot, cancellationToken).ConfigureAwait(true);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
                 return true;
             }
@@ -308,12 +331,24 @@ public sealed class DocumentTabViewModel : ObservableObject
                 return false;
             }
 
+            // Two tabs must never show one file (ADR 0063 amendment): refuse and show the tab that has it.
+            if (OtherTabLocator is { } locate
+                && WindowViewModel.IdentityOf(target) is { } identity
+                && !(_filePath is not null && WindowViewModel.PathsEqual(_filePath, identity))
+                && locate(identity, this) is { } other)
+            {
+                await _dialogs.ShowErrorAsync(
+                    $"Could not save \"{_title}\"",
+                    $"\"{other.Title}\" is already open in another tab for {identity}. Close that tab first, or save under a different name. Nothing was written.").ConfigureAwait(true);
+                return false;
+            }
+
             SetBusy(true);
             TextDocument snapshot = _document;
             try
             {
                 // The dialog already asked about overwriting an existing file.
-                SaveResult result = await DocumentFile.SaveAsAsync(snapshot, target, overwrite: true, cancellationToken).ConfigureAwait(true);
+                SaveResult result = await SaveAsToFileAsync(snapshot, target, cancellationToken).ConfigureAwait(true);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.SavedAs);
                 return true;
             }

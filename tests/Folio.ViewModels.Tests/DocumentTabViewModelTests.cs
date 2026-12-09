@@ -538,4 +538,141 @@ public sealed class DocumentTabViewModelTests
         Assert.True(tab.IsDirty);
         Assert.Equal("zyx\n", tab.Document.Text);
     }
+
+    // ---- edits while a save is in flight (folio-72m.19) ----
+
+    /// <summary>Holds a save after it took its snapshot until the test releases it; no sleeps.</summary>
+    private sealed class HeldSave
+    {
+        private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TextDocument? Snapshot { get; private set; }
+
+        public Task Started => _started.Task;
+
+        public void Release() => _release.SetResult();
+
+        public async Task<SaveResult> WriteAsync(TextDocument snapshot, CancellationToken cancellationToken)
+        {
+            Snapshot = snapshot;
+            _started.SetResult();
+            await _release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return await DocumentFile.SaveAsync(snapshot, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    [Fact]
+    public async Task Edit_applied_while_a_save_is_in_flight_keeps_the_tab_dirty_and_is_not_lost()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "base\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        var held = new HeldSave();
+        tab.SaveWriter = held.WriteAsync;
+        tab.ApplyEdits([Insert("one ")]);
+
+        Task<bool> save = tab.SaveAsync(Ct);
+        await held.Started;
+        Assert.True(tab.IsBusy);
+        Assert.False(tab.CanSave);
+        tab.ApplyEdits([Insert("two ")]); // typed while the write is running
+        held.Release();
+        Assert.True(await save);
+
+        Assert.Equal("two one base\n", tab.Document.Text);   // later edit kept
+        Assert.True(tab.IsDirty);                             // differs from what was written
+        Assert.Equal("one base\n", await File.ReadAllTextAsync(path, Ct));
+        Assert.Equal("one base\n", held.Snapshot!.Text);
+        Assert.NotNull(tab.Document.Disk);                    // bound to the new disk state
+        Assert.False(tab.IsBusy);
+
+        // The next save writes the later edit too, and the tab is then clean.
+        tab.SaveWriter = null;
+        Assert.True(await tab.SaveAsync(Ct));
+        Assert.False(tab.IsDirty);
+        Assert.Equal("two one base\n", await File.ReadAllTextAsync(path, Ct));
+        Assert.Empty(dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Undoing_back_to_the_pre_save_text_while_saving_leaves_the_tab_dirty_against_the_saved_baseline()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "base\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        var held = new HeldSave();
+        tab.SaveWriter = held.WriteAsync;
+        tab.ApplyEdits([Insert("one ")]);
+
+        Task<bool> save = tab.SaveAsync(Ct);
+        await held.Started;
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 5, string.Empty)]); // back to "base\n", which is no longer on disk
+        held.Release();
+        Assert.True(await save);
+
+        Assert.Equal("base\n", tab.Document.Text);
+        Assert.True(tab.IsDirty);
+        Assert.Equal("one base\n", await File.ReadAllTextAsync(path, Ct));
+    }
+
+    [Fact]
+    public async Task Edit_during_a_failing_save_is_kept_and_the_tab_stays_dirty()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "base\n");
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tab.SaveWriter = async (_, _) =>
+        {
+            started.SetResult();
+            await release.Task;
+            throw new IOException("disk full");
+        };
+        tab.ApplyEdits([Insert("one ")]);
+
+        Task<bool> save = tab.SaveAsync(Ct);
+        await started.Task;
+        tab.ApplyEdits([Insert("two ")]);
+        release.SetResult();
+
+        Assert.False(await save);
+        Assert.Equal("two one base\n", tab.Document.Text);
+        Assert.True(tab.IsDirty);
+        Assert.Single(dialogs.Errors);
+        Assert.Equal("base\n", await File.ReadAllTextAsync(path, Ct));
+    }
+
+    [Fact]
+    public async Task Edit_during_save_as_is_kept_and_the_tab_is_dirty_against_the_new_file()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = DocumentTabViewModel.CreateUntitled(1, dialogs);
+        string target = dir.File("new.md");
+        dialogs.SaveAsAnswers.Enqueue(target);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tab.SaveAsWriter = async (snapshot, path, ct) =>
+        {
+            started.SetResult();
+            await release.Task;
+            return await DocumentFile.SaveAsAsync(snapshot, path, overwrite: true, ct);
+        };
+        tab.ApplyEdits([Insert("one")]);
+
+        Task<bool> save = tab.SaveAsync(Ct);
+        await started.Task;
+        tab.ApplyEdits([Insert("two")]);
+        release.SetResult();
+
+        Assert.True(await save);
+        Assert.Equal(target, tab.FilePath);
+        Assert.Equal("twoone", tab.Document.Text);
+        Assert.True(tab.IsDirty);
+        Assert.Equal("one", await File.ReadAllTextAsync(target, Ct));
+    }
 }

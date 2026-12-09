@@ -84,13 +84,65 @@ public sealed class FolioCommand : ObservableObject, ICommand
 
     bool ICommand.CanExecute(object? parameter) => IsEnabled;
 
-    // async void is the ICommand contract (Execute returns nothing); exceptions surface on the UI thread
-    // like any unhandled UI error. Callers that need the result use ExecuteAsync.
+    /// <summary>
+    /// Raised when a command started through <see cref="ICommand.Execute"/> (menus, buttons, gestures) throws.
+    /// The exception is not rethrown (an <c>async void</c> rethrow would take the process down); it goes to
+    /// this event and to the registry's failure reporter, which shows it through <c>IDialogService.ShowErrorAsync</c>.
+    /// </summary>
+    public event EventHandler<CommandFailedEventArgs>? Failed;
+
+    /// <summary>Set by <see cref="CommandRegistry.Register"/>: shows an unhandled command failure to the user.</summary>
+    internal Func<FolioCommand, Exception, Task>? FailureReporter { get; set; }
+
+    // async void is the ICommand contract (Execute returns nothing), so nothing can await it. An exception
+    // would be rethrown on the synchronization context and crash the process, so it is caught here, raised
+    // as Failed and shown to the user. Cancellation is a normal outcome and is not reported. Callers that
+    // need the result or the exception use ExecuteAsync.
     async void ICommand.Execute(object? parameter)
     {
-        if (IsEnabled)
+        if (!IsEnabled)
+        {
+            return;
+        }
+
+        try
         {
             await ExecuteAsync(parameter).ConfigureAwait(true);
         }
+        catch (OperationCanceledException)
+        {
+            // Cancelled: a normal outcome.
+        }
+        catch (Exception ex)
+        {
+            await ReportFailureAsync(ex).ConfigureAwait(true);
+        }
     }
+
+    private async Task ReportFailureAsync(Exception ex)
+    {
+        try
+        {
+            Failed?.Invoke(this, new CommandFailedEventArgs(this, ex));
+            if (FailureReporter is { } reporter)
+            {
+                await reporter(this, ex).ConfigureAwait(true);
+            }
+        }
+        catch (Exception reporting)
+        {
+            // A failing handler or error dialog must not become the crash it was meant to prevent.
+            System.Diagnostics.Trace.TraceError($"Reporting the failure of command '{Id}' failed: {reporting}");
+        }
+    }
+}
+
+/// <summary>Describes a command that threw when started through <see cref="ICommand.Execute"/>.</summary>
+public sealed class CommandFailedEventArgs(FolioCommand command, Exception exception) : EventArgs
+{
+    /// <summary>The command that failed.</summary>
+    public FolioCommand Command { get; } = command;
+
+    /// <summary>What it threw.</summary>
+    public Exception Exception { get; } = exception;
 }

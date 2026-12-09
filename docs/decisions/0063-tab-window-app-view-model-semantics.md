@@ -45,7 +45,7 @@ cancelled; nothing closes, tabs saved before it stay saved. *Don't save* closes.
 Closing the last tab leaves an empty window (the shell may show a start page); closing the last window raises
 `AppViewModel.ShutdownRequested`.
 
-**Open.** Paths are compared case-insensitively on their full path. A path open in any window is activated there
+**Open.** Paths are compared with the recent-list identity (ADR 0059; see the amendment below). A path open in any window is activated there
 (and its window brought forward) instead of opened twice, also if the same file is requested again while it loads.
 Binary, too-large and unreadable files show a message and open nothing. Opening records the path in `RecentStore`;
 so does Save As.
@@ -64,8 +64,7 @@ others in creation order).
 - No path through the view models discards a buffer without an explicit Don't save or Revert confirmation.
 - The shell's close handler must call `WindowViewModel.CloseAsync`, cancel the native close, and close the view only
   through `IWindowManager.CloseWindow` (documented on the interface).
-- Save As to a path that another tab has open is not checked yet; two tabs could then show one file. Tracked as a
-  follow-up in the task report.
+- Save As onto a path another tab has open is refused (see the amendment below).
 - The binary-file message does not yet offer "Open with default app" (SPEC 4): that needs `IShellIntegration`.
 
 ## Alternatives considered
@@ -84,3 +83,27 @@ others in creation order).
 - ARCHITECTURE 2, 4.2, 4.3, 7
 - ADR 0014, 0016, 0019, 0031, 0034, 0058
 - Beads: folio-72m.7
+
+## Amendment 2026-12-09 (folio-72m.19)
+
+- **Path identity.** Tabs, the open pipeline and the in-flight open table use `RecentPath.Normalize` (after
+  `Path.GetFullPath` makes a relative path absolute), compared `OrdinalIgnoreCase`: the same file spelled with a
+  `\?\` prefix, forward slashes, `.`/`..` segments or a trailing separator is one tab and one recent entry. A path
+  that cannot be normalized throws `ArgumentException` from `OpenDocumentAsync`; a tab path that cannot be
+  normalized never matches anything. Like ADR 0059 this does no disk access, so 8.3 names, junctions and subst
+  drives are still different identities.
+- **Save As onto an open path: refuse.** If another tab (any window) already shows the chosen path, Save As writes
+  nothing, shows an error naming the other tab ("Could not save ..."), activates that tab and its window, and
+  returns false; the saving tab keeps its identity and buffer. Saving a tab onto its own path (any spelling) is
+  allowed. Rejected alternatives: *merge* (silently discarding or overwriting one of two buffers risks data loss
+  and has no obvious right answer) and *close the other tab* (destroys its unsaved edits). The check runs after
+  the dialog returns and before any write; a tab that opens the same path during the write itself is not guarded
+  (the open pipeline sees the old path until the save completes).
+- **Command failures.** `ICommand.Execute` is `async void`: an exception would be rethrown on the UI
+  synchronization context and end the process. `FolioCommand` now catches it, ignores cancellation, raises
+  `FolioCommand.Failed` and the registry's failure reporter (the app wires it to `IDialogService.ShowErrorAsync`,
+  title `"<command>" failed`, message the exception message). A reporter or handler that throws is swallowed and
+  traced so the safety net cannot itself crash. `ExecuteAsync` (palette, bridge) still propagates exceptions to its
+  caller.
+- **Test seams.** `DocumentTabViewModel.SaveWriter` / `SaveAsWriter` (internal, visible to the test assembly)
+  replace the write so a test can hold a save mid-flight deterministically.

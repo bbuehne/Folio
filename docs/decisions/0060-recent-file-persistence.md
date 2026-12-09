@@ -17,6 +17,8 @@ other tools can touch files in the state folder, so the same sharing rules as `s
 - Atomic write: temp file `recent.json.<guid>.tmp` in the same folder, flushed to disk, then `File.Replace`
   (or `File.Move` when no file exists, retrying once as the other if another process raced us). The temp file is
   always deleted. The file is read with `FileShare.ReadWrite | FileShare.Delete`; no handle is kept.
+  Both the write and the read are the shared `Folio.Core.IO.AtomicFile` / `SharedFile` helpers (also used by settings
+  and documents); last-writer-wins and the `.corrupt` backup stay in this store.
 - Mutations change memory immediately and queue one coalesced thread-pool write; `Flush()` writes synchronously
   and `Dispose()` flushes. The UI thread never waits on disk. A failed write (sharing, permissions, disk) sets a
   `WriteFailed` diagnostic, keeps the in-memory list, and is retried by the next change or `Flush()`.

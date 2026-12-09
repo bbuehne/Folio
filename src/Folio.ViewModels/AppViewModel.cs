@@ -1,7 +1,9 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Recent;
+using Folio.Core.Session;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
 
 namespace Folio.ViewModels;
@@ -28,6 +30,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     private readonly CommandRegistry _commands = new();
     private readonly Dictionary<string, Task<OpenDocumentResult>> _opening = new(StringComparer.OrdinalIgnoreCase);
     private int _untitledCounter;
+    private SessionCoordinator? _session;
     private bool _shutdownRequested;
     private bool _disposed;
 
@@ -83,11 +86,20 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
 
     internal IClipboard Clipboard => _clipboard;
 
+    /// <summary>The session coordinator, once one is attached (session restore and hot exit, ADR 0100).</summary>
+    public SessionCoordinator? Session => _session;
+
     /// <summary>Creates, registers and shows a new empty window; it becomes the most recent window.</summary>
-    public WindowViewModel NewWindow()
+    public WindowViewModel NewWindow() => NewWindow(null);
+
+    /// <summary>
+    /// Creates, registers and shows a new empty window at <paramref name="placement"/> (session restore; null for the
+    /// shell's default placement). It becomes the most recent window.
+    /// </summary>
+    public WindowViewModel NewWindow(WindowPlacement? placement)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var window = new WindowViewModel(this);
+        var window = new WindowViewModel(this) { Placement = placement };
         window.StateChanged += OnWindowStateChanged;
         _windows.Add(window);
         _mostRecentFirst.Insert(0, window);
@@ -233,16 +245,29 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Exits the application: if any tab in any window is dirty ONE prompt lists them all; Save saves them
-    /// all and the first failure aborts. Returns true after all windows were closed and
-    /// <see cref="ShutdownRequested"/> was raised; false when the user cancelled or a save failed (nothing is closed).
+    /// Exits the application. Without a session: if any tab in any window is dirty ONE prompt lists them all;
+    /// Save saves them all and the first failure aborts. With a session (ADR 0101): hot exit on writes the final
+    /// session with every dirty buffer and prompts only for tabs hot exit could not protect; hot exit off prompts as
+    /// above and then writes the final session (windows and file tabs, no buffers). Returns true after all windows were
+    /// closed and <see cref="ShutdownRequested"/> was raised; false when the user cancelled or a save failed (nothing
+    /// is closed).
     /// </summary>
     public async Task<bool> ExitAsync(CancellationToken cancellationToken = default)
     {
-        DocumentTabViewModel[] all = [.. _windows.SelectMany(w => w.Tabs)];
-        if (!await CloseGuard.ConfirmAsync(all, Dialogs, cancellationToken).ConfigureAwait(true))
+        if (_session is { } session)
         {
-            return false;
+            if (!await session.ConfirmExitAsync(cancellationToken).ConfigureAwait(true))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            DocumentTabViewModel[] all = [.. _windows.SelectMany(w => w.Tabs)];
+            if (!await CloseGuard.ConfirmAsync(all, Dialogs, cancellationToken).ConfigureAwait(true))
+            {
+                return false;
+            }
         }
 
         foreach (WindowViewModel window in _windows.ToArray())
@@ -308,6 +333,46 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     }
 
     internal int NextUntitledNumber() => ++_untitledCounter;
+
+    /// <summary>Makes sure later untitled tabs get numbers above <paramref name="number"/> (a restored "Untitled-N").</summary>
+    internal void ReserveUntitledNumber(int number) => _untitledCounter = Math.Max(_untitledCounter, number);
+
+    internal void AttachSession(SessionCoordinator session)
+    {
+        if (_session is not null && !ReferenceEquals(_session, session))
+        {
+            throw new InvalidOperationException("A session coordinator is already attached.");
+        }
+
+        _session = session;
+    }
+
+    /// <summary>True when <paramref name="window"/> is the only open window and a session is attached: closing it is exiting.</summary>
+    internal bool IsLastWindowWithSession(WindowViewModel window) =>
+        _session is not null && _windows.Count == 1 && ReferenceEquals(_windows[0], window);
+
+    /// <summary>The tab showing <paramref name="fullPath"/> in any window, or null. Does not activate anything.</summary>
+    internal DocumentTabViewModel? FindOpenTab(string fullPath) =>
+        _windows.Select(w => w.FindTab(fullPath)).FirstOrDefault(t => t is not null);
+
+    /// <summary>Puts <paramref name="window"/> first in the most-recent order without asking the shell to activate it.</summary>
+    internal void MarkMostRecent(WindowViewModel window)
+    {
+        int index = _mostRecentFirst.IndexOf(window);
+        if (index > 0)
+        {
+            _mostRecentFirst.RemoveAt(index);
+            _mostRecentFirst.Insert(0, window);
+            OnPropertyChanged(nameof(MostRecentWindow));
+        }
+    }
+
+    /// <summary>Activates <paramref name="window"/> through the shell and makes it the most recent window.</summary>
+    internal void ActivateWindow(WindowViewModel window)
+    {
+        _windowManager.ActivateWindow(window);
+        NotifyWindowActivated(window);
+    }
 
     internal void RecordRecent(string fullPath) => _recent.AddFile(fullPath);
 

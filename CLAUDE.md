@@ -78,14 +78,16 @@ Format: `<Mn>: <summary> (<beads-id>)`, e.g. `M0: repo hygiene, build props, MIT
 The Beads block below defaults to "do not commit unless authorized". In this repo the orchestrator's instructions and SPEC 9.6 authorize small task commits; a current "do not commit" from the orchestrator or owner still wins, so subagents commit only when their brief says so.
 
 ## Build and test
-Per ARCHITECTURE; confirm once the scaffold lands (projects are being created in M0), then fix this section:
+Verified in M0:
 ```bash
-dotnet build Folio.slnx -warnaserror
-dotnet test Folio.slnx
+dotnet build Folio.slnx -c Debug                      # TreatWarningsAsErrors is on in Directory.Build.props
+dotnet test --solution Folio.slnx -c Debug --no-build # xUnit v3 on Microsoft.Testing.Platform (global.json test.runner); UI tests need a desktop session
 pnpm --dir src/Folio.Web install --frozen-lockfile
-pnpm --dir src/Folio.Web run ci          # lint + typecheck + Vitest (+ build)
-pnpm --dir src/Folio.Web run test:e2e    # Playwright against the built bundle
+pnpm --dir src/Folio.Web run ci          # typecheck + lint + Vitest + build
+pnpm --dir src/Folio.Web run test:e2e    # Playwright (msedge channel) against dist/; run after build
+node --test "tools/**/*.test.mjs"        # agent simulator + large file generator
 ```
+MTP fails a test run that discovers zero tests (exit 8): never add an empty test project, and never mask it with `--ignore-exit-code`.
 Use `uv` for any Python (never pip/venv directly).
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:6cd5cc61 -->

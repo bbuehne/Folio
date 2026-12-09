@@ -7,10 +7,8 @@
   <!-- Exact pinned versions. Projects reference packages without a Version attribute.
        Every package must satisfy the license rule in THIRD_PARTY_NOTICES.md. -->
   <ItemGroup>
-    <!-- Test stack: xUnit v3 with Microsoft.Testing.Platform support off, so `dotnet test` uses VSTest on SDK 10 without a global.json change (xunit.v3.mtp-off, Apache-2.0). -->
-    <PackageVersion Include="xunit.v3.mtp-off" Version="4.0.4" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <!-- Test stack: xUnit v3 on Microsoft.Testing.Platform v2 (global.json test.runner). Apache-2.0. -->
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
     <!-- UI automation (MIT) -->
     <PackageVersion Include="FlaUI.Core" Version="5.0.0" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />

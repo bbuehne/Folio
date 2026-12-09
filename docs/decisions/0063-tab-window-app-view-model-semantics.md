@@ -88,7 +88,7 @@ others in creation order).
 
 - **Path identity.** Tabs, the open pipeline and the in-flight open table use `RecentPath.Normalize` (after
   `Path.GetFullPath` makes a relative path absolute), compared `OrdinalIgnoreCase`: the same file spelled with a
-  `\?\` prefix, forward slashes, `.`/`..` segments or a trailing separator is one tab and one recent entry. A path
+  `\\?\` prefix, forward slashes, `.`/`..` segments or a trailing separator is one tab and one recent entry. A path
   that cannot be normalized throws `ArgumentException` from `OpenDocumentAsync`; a tab path that cannot be
   normalized never matches anything. Like ADR 0059 this does no disk access, so 8.3 names, junctions and subst
   drives are still different identities.

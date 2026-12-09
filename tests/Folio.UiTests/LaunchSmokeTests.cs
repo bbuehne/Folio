@@ -4,15 +4,15 @@ namespace Folio.UiTests;
 
 public class LaunchSmokeTests
 {
-    private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(30);
-
     [Fact]
     public void App_launches_and_shows_main_window_titled_Folio()
     {
-        using FolioApp app = FolioApp.Launch();
+        using var workspace = new TestWorkspace();
+        using FolioApp app = FolioApp.Launch(workspace.Args());
 
-        var window = app.WaitForWindow("MainWindow", WindowTimeout);
+        var window = app.WaitForWindow();
 
         Assert.Equal("Folio", window.Title);
+        Assert.NotNull(window.FindFirstDescendant(cf => cf.ByAutomationId("EmptyState")));
     }
 }

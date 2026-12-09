@@ -126,6 +126,27 @@ internal static class WorkspaceCommands
             },
             () => Window() is { Tabs.Count: > 1 }));
 
+        // Keyboard reorder (SPEC 5.1 "reorder"; drag reorder is folio-72m.10). No wrap-around: the ends stay put.
+        registry.Register(new FolioCommand(CommandIds.TabMoveLeft, "Move Tab Left", Tab, "Ctrl+Shift+PageUp",
+            (_, _) =>
+            {
+                WindowViewModel window = Window()!;
+                DocumentTabViewModel tab = window.ActiveTab!;
+                window.MoveTab(tab, window.Tabs.IndexOf(tab) - 1);
+                return Task.CompletedTask;
+            },
+            () => Window() is { ActiveTab: { } tab } w && w.Tabs.IndexOf(tab) > 0));
+
+        registry.Register(new FolioCommand(CommandIds.TabMoveRight, "Move Tab Right", Tab, "Ctrl+Shift+PageDown",
+            (_, _) =>
+            {
+                WindowViewModel window = Window()!;
+                DocumentTabViewModel tab = window.ActiveTab!;
+                window.MoveTab(tab, window.Tabs.IndexOf(tab) + 1);
+                return Task.CompletedTask;
+            },
+            () => Window() is { ActiveTab: { } tab } w && w.Tabs.IndexOf(tab) < w.Tabs.Count - 1));
+
         registry.Register(new FolioCommand(CommandIds.TabMoveToNewWindow, "Move Tab to New Window", Tab, null,
             (_, _) =>
             {

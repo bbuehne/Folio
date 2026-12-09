@@ -1,11 +1,174 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Folio.App.Wpf.Input;
+using Folio.Core.Recent;
+using Folio.ViewModels;
+using Folio.ViewModels.Commands;
+using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
 
+/// <summary>Binding source of a <see cref="MainWindow"/>.</summary>
+/// <param name="App">The application view model (commands, recent files, theme).</param>
+/// <param name="Window">The window's own view model (tabs, active tab, title).</param>
+/// <param name="CloseTab">Closes the tab passed as parameter (tab close button, middle click).</param>
+public sealed record MainWindowModel(AppViewModel App, WindowViewModel Window, ICommand CloseTab);
+
+/// <summary>
+/// One top-level window (SPEC 5.1). A thin view over <see cref="WindowViewModel"/>: the view models decide what
+/// happens, this class wires menus and key bindings to the command registry and forwards window events.
+/// </summary>
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    private readonly ILogger _log;
+    private bool _closeApproved;
+
+    internal MainWindow(AppViewModel app, WindowViewModel window, ILogger log)
     {
+        _log = log;
+        Model = new MainWindowModel(app, window, new DelegateCommand<DocumentTabViewModel>(CloseTabAsync));
+        DataContext = Model;
         InitializeComponent();
+
+        WireMenuCommands(this);
+        AddKeyBindings(app.Commands);
+        RebuildRecentMenu();
+        app.PropertyChanged += OnAppPropertyChanged;
+    }
+
+    internal MainWindowModel Model { get; }
+
+    /// <summary>Closes the window because the view model decided so (<see cref="Services.WindowManager.CloseWindow"/>).</summary>
+    internal void CloseFromViewModel()
+    {
+        _closeApproved = true;
+        Model.App.PropertyChanged -= OnAppPropertyChanged;
+        Close();
+    }
+
+    /// <summary>Restores a minimized window and brings it to the foreground (single-instance opens, ADR 0041).</summary>
+    internal void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Show();
+        Activate();
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        Model.App.NotifyWindowActivated(Model.Window);
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_closeApproved)
+        {
+            base.OnClosing(e);
+            return;
+        }
+
+        // The title-bar X, Alt+Space > Close or the taskbar: ask the view model, which prompts for unsaved changes
+        // and closes the view through the window manager when it is fine to (ADR 0063).
+        e.Cancel = true;
+        Dispatcher.BeginInvoke(async () =>
+        {
+            try
+            {
+                await Model.Window.CloseAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Closing the window failed");
+                throw;
+            }
+        });
+    }
+
+    private Task CloseTabAsync(DocumentTabViewModel tab) =>
+        Model.Window.Tabs.Contains(tab) ? Model.Window.CloseTabAsync(tab) : Task.CompletedTask;
+
+    /// <summary>Menu items carry a command id in Tag; bind them to the registry entry, show its gesture, use the id as AutomationId.</summary>
+    private void WireMenuCommands(DependencyObject root)
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is MenuItem { Tag: string id } item)
+            {
+                if (!Model.App.Commands.TryGet(id, out FolioCommand? command))
+                {
+                    throw new InvalidOperationException($"Menu item '{item.Header}' refers to unknown command '{id}'.");
+                }
+
+                item.Command = command;
+                item.InputGestureText = command!.DefaultGesture ?? string.Empty;
+                AutomationProperties.SetAutomationId(item, id);
+                if (command.DefaultGesture is { } gesture)
+                {
+                    // Screen readers announce the shortcut from the UIA AcceleratorKey property.
+                    AutomationProperties.SetAcceleratorKey(item, gesture);
+                }
+            }
+
+            if (child is DependencyObject node)
+            {
+                WireMenuCommands(node);
+            }
+        }
+    }
+
+    /// <summary>Every registry command with a default gesture becomes a window key binding (ADR 0025, 0064).</summary>
+    private void AddKeyBindings(ICommandRegistry commands)
+    {
+        foreach (KeyBinding binding in KeyGestures.CreateKeyBindings(
+            commands.Commands,
+            c => _log.LogWarning("Gesture {Gesture} of {Command} cannot be a WPF key binding", c.DefaultGesture, c.Id)))
+        {
+            InputBindings.Add(binding);
+        }
+    }
+
+    private void OnAppPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(AppViewModel.RecentFiles))
+        {
+            RebuildRecentMenu();
+        }
+    }
+
+    private void RebuildRecentMenu()
+    {
+        OpenRecentMenu.Items.Clear();
+        IReadOnlyList<RecentEntry> recent = Model.App.RecentFiles;
+        if (recent.Count == 0)
+        {
+            var none = new MenuItem { Header = "No recent files", IsEnabled = false };
+            AutomationProperties.SetAutomationId(none, "RecentFile_None");
+            OpenRecentMenu.Items.Add(none);
+            return;
+        }
+
+        Model.App.Commands.TryGet(CommandIds.FileOpenRecent, out FolioCommand? openRecent);
+        for (int i = 0; i < recent.Count; i++)
+        {
+            RecentEntry entry = recent[i];
+            // A TextBlock header so underscores in paths are not taken as access keys.
+            var item = new MenuItem
+            {
+                Header = new TextBlock { Text = entry.Path },
+                Command = openRecent,
+                CommandParameter = entry.Path,
+            };
+            AutomationProperties.SetAutomationId(item, $"RecentFile_{i}");
+            AutomationProperties.SetName(item, entry.Path);
+            OpenRecentMenu.Items.Add(item);
+        }
     }
 }

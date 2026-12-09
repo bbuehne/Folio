@@ -66,13 +66,21 @@ public sealed class ProcessSingleInstanceTests
             InstanceIdentity.ForCurrentProcess(PathsFor(dataDir)), new FakeShell().HandleAsync, null, Ct);
         Assert.False(launch.IsPrimary);
 
-        Task<int> forward = launch.ForwardAsync(Launch(wait: true, paths: @"C:\work\edit.md"), Ct);
+        // Kill the primary only after the client holds the 'opened' acknowledgement. The host prints
+        // OPEN when its handler runs, which is before the acknowledgement is sent, so killing on OPEN
+        // alone races: the client then (correctly, ADR 0040) reports InstanceUnavailable (3), because
+        // nothing was acknowledged. That race failed CI run 48421772791. ForwardAsync is the two
+        // phases below; the wait phase is what this test is about.
+        InstanceClient client = launch.Client!;
+        await client.SendOpenAsync(Launch(wait: true, paths: @"C:\work\edit.md"), Guard, Ct);
         Assert.StartsWith("OPEN ", await primary.ReadLineAsync(), StringComparison.Ordinal);
-        Assert.False(forward.IsCompleted);
+
+        Task<int> waiting = client.WaitForCompletionExitCodeAsync(Ct);
+        Assert.False(waiting.IsCompleted);
 
         primary.Kill();
 
-        Assert.Equal(ExitCodes.WaitAborted, await forward.WaitAsync(Guard, Ct));
+        Assert.Equal(ExitCodes.WaitAborted, await waiting.WaitAsync(Guard, Ct));
     }
 
     [Fact]

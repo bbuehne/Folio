@@ -202,6 +202,16 @@ public sealed class InstanceClient : IAsyncDisposable
             return ExitCodes.Success;
         }
 
+        return await WaitForCompletionExitCodeAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The wait phase of <see cref="ForwardAsync"/> on its own, for an acknowledged <c>--wait</c>
+    /// request: 0 when the primary reports completion, 5 (<see cref="ExitCodes.WaitAborted"/>) when
+    /// the primary went away, shut down or broke the protocol during the wait.
+    /// </summary>
+    public async Task<int> WaitForCompletionExitCodeAsync(CancellationToken cancellationToken)
+    {
         try
         {
             await WaitForCompletionAsync(cancellationToken).ConfigureAwait(false);

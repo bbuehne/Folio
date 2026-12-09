@@ -120,7 +120,9 @@ jobs:
         shell: pwsh
         run: |
           $failed = @()
-          $projects = Get-ChildItem -Path tests -Recurse -Filter *.csproj |
+          # Only *.Tests projects: tests/ also holds helper executables (Folio.Core.IpcTestHost)
+          # that are not test projects and fail under dotnet test.
+          $projects = Get-ChildItem -Path tests -Recurse -Filter *.Tests.csproj |
             Where-Object { $_.BaseName -ne 'Folio.UiTests' } | Sort-Object FullName
           if ($projects.Count -eq 0) { throw 'No non-UI test projects found under tests/.' }
           foreach ($p in $projects) {

@@ -48,6 +48,9 @@ Status meanings:
 | [0031](0031-save-replace-strategy.md) | Save replace strategy (temp + replace vs in place): deferred to folio-72m.1 | Proposed | 2026-12-09 |
 | [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
 | [0033](0033-repo-public-before-m7-update-feed.md) | Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases (owner q3, amends 0002) | Accepted | 2026-12-09 |
+| [0050](0050-settings-schema-and-defaults.md) | Settings schema: sections, defaults, versioning, additive growth | Accepted (revisit) | 2026-12-09 |
+| [0051](0051-settings-file-read-write-contract.md) | Settings file: tolerant read, key-level atomic write, never overwrite a broken file | Accepted (revisit) | 2026-12-09 |
+| [0052](0052-settings-live-reload-watcher.md) | Settings live reload: directory watcher, debounce, hash guard | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

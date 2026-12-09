@@ -52,12 +52,15 @@ public partial class MainWindow : Window
     /// <summary>Restores a minimized window and brings it to the foreground (single-instance opens, ADR 0041).</summary>
     internal void BringToFront()
     {
-        if (WindowState == WindowState.Minimized)
+        Services.ShellActivation.Restore(this);
+        Show();
+        if (Services.ShellActivation.NoActivate)
         {
-            WindowState = WindowState.Normal;
+            // No foreground in automation and UI tests (ADR 0114); record it as the active window instead.
+            Model.App.NotifyWindowActivated(Model.Window);
+            return;
         }
 
-        Show();
         Activate();
     }
 

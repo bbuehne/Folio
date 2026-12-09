@@ -93,6 +93,7 @@ internal sealed class ShellDialog : Window
             dialog.WindowStartupLocation = WindowStartupLocation.CenterScreen;
         }
 
+        Services.ShellActivation.PrepareToShow(dialog);
         return dialog.ShowDialog() == true ? dialog.Result : dialog._cancelResult;
     }
 }

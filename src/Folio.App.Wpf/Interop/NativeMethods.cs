@@ -28,4 +28,12 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AllowSetForegroundWindow(int processId);
+
+    /// <summary>ShowWindow command: show in the most recent size and position without activating (restores a minimized window).</summary>
+    public const int SwShowNoActivate = 4;
+
+    /// <summary>ShowWindow; the return value is the previous visibility, not an error.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ShowWindow(nint hwnd, int command);
 }

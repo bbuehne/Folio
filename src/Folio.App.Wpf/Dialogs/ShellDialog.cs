@@ -80,6 +80,16 @@ internal sealed class ShellDialog : Window
     /// <summary>The pressed button's result, or the cancel button's result when the dialog was dismissed.</summary>
     public object Result { get; private set; }
 
+    /// <summary>The dialog that is open now (the newest when dialogs nest), or null. UI thread only. For the automation
+    /// channel, which captures and dismisses a dialog it cannot reach any other way (ADR 0110).</summary>
+    public static ShellDialog? Current { get; private set; }
+
+    /// <summary>Raised on the UI thread when a dialog has loaded (its first layout is done). UI thread only.</summary>
+    public static event EventHandler<ShellDialog>? DialogLoaded;
+
+    /// <summary>Closes the dialog as if it was cancelled (Escape): <see cref="Result"/> stays the cancel button's.</summary>
+    public void Dismiss() => DialogResult = false;
+
     /// <summary>Shows the dialog modally over <paramref name="owner"/> (if any) and returns the chosen result.</summary>
     public static object Show(Window? owner, string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons)
     {
@@ -94,6 +104,16 @@ internal sealed class ShellDialog : Window
         }
 
         Services.ShellActivation.PrepareToShow(dialog);
-        return dialog.ShowDialog() == true ? dialog.Result : dialog._cancelResult;
+        ShellDialog? outer = Current;
+        Current = dialog;
+        dialog.Loaded += (_, _) => DialogLoaded?.Invoke(null, dialog);
+        try
+        {
+            return dialog.ShowDialog() == true ? dialog.Result : dialog._cancelResult;
+        }
+        finally
+        {
+            Current = outer;
+        }
     }
 }

@@ -52,6 +52,13 @@ public interface IAutomationHandler
 
     Task<AutomationCaptured> CaptureAsync(string windowId, CancellationToken cancellationToken);
 
+    /// <summary>Waits up to <paramref name="timeout"/> for a modal shell dialog (the session-restore notice, an error) and
+    /// captures it. Throw <see cref="AutomationException"/> with <see cref="IpcProtocol.ErrorCodes.Timeout"/> when none appears.</summary>
+    Task<AutomationCaptured> CaptureDialogAsync(TimeSpan timeout, CancellationToken cancellationToken);
+
+    /// <summary>Closes the open shell dialog as if its cancel button was pressed.</summary>
+    Task DismissDialogAsync(CancellationToken cancellationToken);
+
     Task CloseWindowAsync(string windowId, CancellationToken cancellationToken);
 
     /// <summary>Starts exiting Folio and returns without waiting for it: the reply must still reach the client.</summary>

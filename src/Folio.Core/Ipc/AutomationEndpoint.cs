@@ -113,6 +113,40 @@ public sealed class AutomationEndpoint
                     break;
                 }
 
+                case AutomationProtocol.MessageTypes.CaptureDialog:
+                {
+                    TimeSpan timeout = ValidateTimeout(IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationDialogPayload).TimeoutMs);
+                    AutomationCaptured result = await RunAsync(
+                        ct => Handler.CaptureDialogAsync(timeout, ct), timeout + WaitRenderedGrace, shutdown).ConfigureAwait(false);
+                    await ReplyAsync(
+                        channel,
+                        AutomationProtocol.MessageTypes.Captured,
+                        new AutomationCapturedPayload
+                        {
+                            Path = result.Path,
+                            PixelWidth = result.PixelWidth,
+                            PixelHeight = result.PixelHeight,
+                            Stable = result.Stable,
+                        },
+                        IpcJsonContext.Default.AutomationCapturedPayload).ConfigureAwait(false);
+                    break;
+                }
+
+                case AutomationProtocol.MessageTypes.DismissDialog:
+                {
+                    IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationEmptyPayload);
+                    await RunAsync(
+                        async ct =>
+                        {
+                            await Handler.DismissDialogAsync(ct).ConfigureAwait(false);
+                            return true;
+                        },
+                        AutomationProtocol.CommandTimeout,
+                        shutdown).ConfigureAwait(false);
+                    await ReplyDoneAsync(channel).ConfigureAwait(false);
+                    break;
+                }
+
                 case AutomationProtocol.MessageTypes.CloseWindow:
                 {
                     string windowId = ValidateWindow(IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationWindowPayload));
@@ -226,15 +260,17 @@ public sealed class AutomationEndpoint
         _ => throw Invalid($"theme '{payload.Theme}' is not one of light, dark."),
     };
 
-    internal static (string WindowId, TimeSpan Timeout) ValidateWaitRendered(AutomationWaitRenderedPayload payload)
+    internal static (string WindowId, TimeSpan Timeout) ValidateWaitRendered(AutomationWaitRenderedPayload payload) =>
+        (ValidateWindowId(payload.WindowId), ValidateTimeout(payload.TimeoutMs));
+
+    internal static TimeSpan ValidateTimeout(int timeoutMs)
     {
-        string windowId = ValidateWindowId(payload.WindowId);
-        if (payload.TimeoutMs is < 1 or > AutomationProtocol.MaxWaitTimeoutMs)
+        if (timeoutMs is < 1 or > AutomationProtocol.MaxWaitTimeoutMs)
         {
-            throw Invalid($"timeoutMs {payload.TimeoutMs} is outside 1..{AutomationProtocol.MaxWaitTimeoutMs}.");
+            throw Invalid($"timeoutMs {timeoutMs} is outside 1..{AutomationProtocol.MaxWaitTimeoutMs}.");
         }
 
-        return (windowId, TimeSpan.FromMilliseconds(payload.TimeoutMs));
+        return TimeSpan.FromMilliseconds(timeoutMs);
     }
 
     internal static string ValidateWindow(AutomationWindowPayload payload) => ValidateWindowId(payload.WindowId);

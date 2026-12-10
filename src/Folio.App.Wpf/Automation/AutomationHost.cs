@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Folio.App.Wpf.Dialogs;
 using Folio.App.Wpf.Services;
 using Folio.Core.Documents;
 using Folio.Core.Ipc;
@@ -208,6 +209,73 @@ internal sealed class AutomationHost : IAutomationHandler
             },
             cancellationToken);
 
+    public Task<AutomationCaptured> CaptureDialogAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async _ =>
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limit.CancelAfter(timeout);
+                try
+                {
+                    ShellDialog dialog = await WaitForDialogAsync(limit.Token).ConfigureAwait(true);
+                    await RenderWait.ShellRenderedAsync(dialog, limit.Token).ConfigureAwait(true);
+                    BitmapSource previous = CaptureComposed(dialog, []);
+                    bool stable = false;
+                    for (int attempt = 0; attempt < MaxStabilityAttempts && !stable; attempt++)
+                    {
+                        await RenderWait.FramesAsync(2, limit.Token).ConfigureAwait(true);
+                        BitmapSource current = CaptureComposed(dialog, []);
+                        stable = WindowCapture.SamePixels(previous, current);
+                        previous = current;
+                    }
+
+                    string path = Path.Combine(_paths.AutomationCapturesDirectory, Guid.NewGuid().ToString("N") + ".png");
+                    WindowCapture.SavePng(previous, path);
+                    _log.LogInformation(
+                        "Automation: captured dialog '{Title}' to {Path} ({Width}x{Height}, stable {Stable})",
+                        dialog.Title, path, previous.PixelWidth, previous.PixelHeight, stable);
+                    return new AutomationCaptured(path, previous.PixelWidth, previous.PixelHeight, stable);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new AutomationException(IpcProtocol.ErrorCodes.Timeout, $"No dialog was open within {timeout.TotalMilliseconds:0} ms.");
+                }
+            },
+            cancellationToken);
+
+    public Task DismissDialogAsync(CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            _ =>
+            {
+                ShellDialog dialog = ShellDialog.Current
+                    ?? throw new AutomationException(IpcProtocol.ErrorCodes.InvalidRequest, "No dialog is open.");
+                _log.LogInformation("Automation: dismissing dialog '{Title}'", dialog.Title);
+                dialog.Dismiss();
+                return Task.FromResult(true);
+            },
+            cancellationToken);
+
+    /// <summary>The dialog that is open now, or the next one to finish loading.</summary>
+    private static async Task<ShellDialog> WaitForDialogAsync(CancellationToken cancellationToken)
+    {
+        if (ShellDialog.Current is { } open)
+        {
+            return open;
+        }
+
+        var opened = new TaskCompletionSource<ShellDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventHandler<ShellDialog> handler = (_, dialog) => opened.TrySetResult(dialog);
+        ShellDialog.DialogLoaded += handler;
+        try
+        {
+            return await opened.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            ShellDialog.DialogLoaded -= handler;
+        }
+    }
+
     public Task CloseWindowAsync(string windowId, CancellationToken cancellationToken) =>
         OnUiThreadAsync(
             async shell =>
@@ -243,7 +311,7 @@ internal sealed class AutomationHost : IAutomationHandler
             },
             cancellationToken);
 
-    private static BitmapSource CaptureComposed(MainWindow view, List<(IAutomationSurface Surface, BitmapSource Image)> surfaces)
+    private static BitmapSource CaptureComposed(Window view, List<(IAutomationSurface Surface, BitmapSource Image)> surfaces)
     {
         BitmapSource frame = WindowCapture.CaptureFrame(view, out Int32Rect frameOnScreen);
         if (surfaces.Count == 0)

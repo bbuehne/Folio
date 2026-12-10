@@ -72,6 +72,30 @@ public sealed class AutomationClient(string pipeName, TimeSpan connectTimeout, T
         return new AutomationCaptured(captured.Path, captured.PixelWidth, captured.PixelHeight, captured.Stable);
     }
 
+    /// <param name="timeout">How long the shell waits for a dialog to appear (sent as <c>timeoutMs</c>; the reply is awaited a
+    /// little longer so the server's own <c>error timeout</c> arrives).</param>
+    public async Task<AutomationCaptured> CaptureDialogAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        IpcMessage reply = await RequestAsync(
+            AutomationProtocol.MessageTypes.CaptureDialog,
+            new AutomationDialogPayload { TimeoutMs = (int)Math.Ceiling(timeout.TotalMilliseconds) },
+            IpcJsonContext.Default.AutomationDialogPayload,
+            AutomationProtocol.MessageTypes.Captured,
+            timeout + WaitRenderedReplyGrace,
+            cancellationToken).ConfigureAwait(false);
+        AutomationCapturedPayload captured = IpcChannel.ParsePayload(reply, IpcJsonContext.Default.AutomationCapturedPayload);
+        return new AutomationCaptured(captured.Path, captured.PixelWidth, captured.PixelHeight, captured.Stable);
+    }
+
+    public async Task DismissDialogAsync(CancellationToken cancellationToken) =>
+        await RequestAsync(
+            AutomationProtocol.MessageTypes.DismissDialog,
+            new AutomationEmptyPayload(),
+            IpcJsonContext.Default.AutomationEmptyPayload,
+            AutomationProtocol.MessageTypes.Done,
+            commandTimeout,
+            cancellationToken).ConfigureAwait(false);
+
     public async Task CloseWindowAsync(string windowId, CancellationToken cancellationToken) =>
         await RequestAsync(
             AutomationProtocol.MessageTypes.CloseWindow,

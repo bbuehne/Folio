@@ -105,6 +105,19 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
         Assert.Equal(1, _automation.QuitCount);
     }
 
+    [Fact]
+    public async Task CaptureDialog_And_DismissDialog_RoundTrip()
+    {
+        AutomationClient client = Client;
+
+        AutomationCaptured captured = await client.CaptureDialogAsync(TimeSpan.FromMilliseconds(2500), Ct);
+        await client.DismissDialogAsync(Ct);
+
+        Assert.Equal(new AutomationCaptured(@"C:\data\dialog.png", 420, 260, true), captured);
+        Assert.Equal(TimeSpan.FromMilliseconds(2500), Assert.Single(_automation.DialogWaits));
+        Assert.Equal(1, _automation.DismissCount);
+    }
+
     [Theory]
     [InlineData(AutomationProtocol.MessageTypes.OpenWindow, """{"paths":["relative\\a.md"],"width":800,"height":600}""")]
     [InlineData(AutomationProtocol.MessageTypes.OpenWindow, """{"paths":["C:\\a*.md"],"width":800,"height":600}""")]
@@ -119,6 +132,8 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
     [InlineData(AutomationProtocol.MessageTypes.WaitRendered, """{"windowId":"0123456789abcdef0123456789abcdef","timeoutMs":600001}""")]
     [InlineData(AutomationProtocol.MessageTypes.WaitRendered, """{"windowId":"0123456789ABCDEF0123456789ABCDEF","timeoutMs":10}""")]
     [InlineData(AutomationProtocol.MessageTypes.Capture, """{"windowId":"not-a-window"}""")]
+    [InlineData(AutomationProtocol.MessageTypes.CaptureDialog, """{"timeoutMs":0}""")]
+    [InlineData(AutomationProtocol.MessageTypes.CaptureDialog, """{"timeoutMs":600001}""")]
     [InlineData(AutomationProtocol.MessageTypes.CloseWindow, """{"windowId":"0123456789abcdef0123456789abcde"}""")]
     public async Task InvalidArguments_AreRejectedBeforeTheShellSeesThem(string type, string payload)
     {
@@ -142,6 +157,8 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
     [InlineData(AutomationProtocol.MessageTypes.OpenWindow, """{"paths":[],"width":"800","height":600}""")]
     [InlineData(AutomationProtocol.MessageTypes.SetTheme, """{}""")]
     [InlineData(AutomationProtocol.MessageTypes.WaitRendered, """{"windowId":"0123456789abcdef0123456789abcdef"}""")]
+    [InlineData(AutomationProtocol.MessageTypes.CaptureDialog, """{}""")]
+    [InlineData(AutomationProtocol.MessageTypes.DismissDialog, """null""")]
     [InlineData(AutomationProtocol.MessageTypes.Quit, """null""")]
     public async Task MissingOrMistypedFields_AreMalformed(string type, string payload)
     {
@@ -226,6 +243,12 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
 
         public ConcurrentQueue<string> Closed { get; } = new();
 
+        public ConcurrentQueue<TimeSpan> DialogWaits { get; } = new();
+
+        private int _dismissCount;
+
+        public int DismissCount => Volatile.Read(ref _dismissCount);
+
         private int _quitCount;
 
         public int QuitCount => Volatile.Read(ref _quitCount);
@@ -264,6 +287,19 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
         {
             await EnterAsync(cancellationToken);
             return new AutomationCaptured(@"C:\data\capture.png", 640, 480, true);
+        }
+
+        public async Task<AutomationCaptured> CaptureDialogAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            await EnterAsync(cancellationToken);
+            DialogWaits.Enqueue(timeout);
+            return new AutomationCaptured(@"C:\data\dialog.png", 420, 260, true);
+        }
+
+        public async Task DismissDialogAsync(CancellationToken cancellationToken)
+        {
+            await EnterAsync(cancellationToken);
+            Interlocked.Increment(ref _dismissCount);
         }
 
         public async Task CloseWindowAsync(string windowId, CancellationToken cancellationToken)
@@ -325,6 +361,8 @@ public sealed class AutomationDisabledTests : IAsyncLifetime
     [InlineData(AutomationProtocol.MessageTypes.SetTheme, """{"theme":"dark"}""")]
     [InlineData(AutomationProtocol.MessageTypes.WaitRendered, """{"windowId":"0123456789abcdef0123456789abcdef","timeoutMs":10}""")]
     [InlineData(AutomationProtocol.MessageTypes.Capture, """{"windowId":"0123456789abcdef0123456789abcdef"}""")]
+    [InlineData(AutomationProtocol.MessageTypes.CaptureDialog, """{"timeoutMs":10}""")]
+    [InlineData(AutomationProtocol.MessageTypes.DismissDialog, """{}""")]
     [InlineData(AutomationProtocol.MessageTypes.CloseWindow, """{"windowId":"0123456789abcdef0123456789abcdef"}""")]
     [InlineData(AutomationProtocol.MessageTypes.Quit, """{}""")]
     [InlineData(AutomationProtocol.MessageTypes.Done, """{}""")]
@@ -429,6 +467,10 @@ public sealed class AutomationPolicyTests
         public Task<AutomationRendered> WaitRenderedAsync(string windowId, TimeSpan timeout, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<AutomationCaptured> CaptureAsync(string windowId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<AutomationCaptured> CaptureDialogAsync(TimeSpan timeout, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task DismissDialogAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task CloseWindowAsync(string windowId, CancellationToken cancellationToken) => throw new NotSupportedException();
 

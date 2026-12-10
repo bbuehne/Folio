@@ -131,6 +131,11 @@ internal sealed class AutomationCapturedPayload
     public required bool Stable { get; init; }
 }
 
+internal sealed class AutomationDialogPayload
+{
+    public required int TimeoutMs { get; init; }
+}
+
 internal sealed class AutomationEmptyPayload;
 
 [JsonSourceGenerationOptions(
@@ -152,5 +157,6 @@ internal sealed class AutomationEmptyPayload;
 [JsonSerializable(typeof(AutomationWaitRenderedPayload))]
 [JsonSerializable(typeof(AutomationRenderedPayload))]
 [JsonSerializable(typeof(AutomationCapturedPayload))]
+[JsonSerializable(typeof(AutomationDialogPayload))]
 [JsonSerializable(typeof(AutomationEmptyPayload))]
 internal sealed partial class IpcJsonContext : JsonSerializerContext;

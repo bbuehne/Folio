@@ -88,6 +88,8 @@ export interface ObservedDocument {
   readonly seq: number;
   readonly version: number;
   readonly languageId: string;
+  /** The document's read-only state now (`doc.open`, `doc.setOptions`); the task toggles follow it. */
+  readonly readOnly: boolean;
   getText(): string;
 }
 
@@ -98,6 +100,8 @@ export interface DocumentObserver {
   changed(doc: ObservedDocument): void;
   /** `doc.setOptions` changed the language. */
   languageChanged(doc: ObservedDocument): void;
+  /** `doc.setOptions` changed the read-only state. */
+  readOnlyChanged?(doc: ObservedDocument): void;
   /** The document was closed (replaced by another `doc.open` or the session disposed). */
   closed(): void;
 }
@@ -308,7 +312,11 @@ export class EditorSession {
       }
     }
 
-    if (readOnly !== undefined) doc.readOnly = readOnly;
+    if (readOnly !== undefined && readOnly !== doc.readOnly) {
+      doc.readOnly = readOnly;
+      this.#observer?.readOnlyChanged?.(observed(doc));
+    }
+
     if (eol !== undefined) this.#setEol(doc, eol);
     if (rest.tabSize !== undefined) doc.model.setIndentation(rest.tabSize, this.#settings.insertSpaces, false);
     doc.overrides = { ...doc.overrides, ...rest };
@@ -520,6 +528,7 @@ function observed(doc: OpenDocument): ObservedDocument {
     seq: doc.seq,
     version: doc.version,
     languageId: doc.languageId,
+    readOnly: doc.readOnly,
     getText: () => model.getText(),
   };
 }

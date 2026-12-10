@@ -17,7 +17,7 @@ export interface CheckedElement {
 const TAGS = new Set(ALLOWED_TAGS);
 const FOLIO_DATA = new Set([
   'data-source-start', 'data-source-end', 'data-source-offset-start', 'data-source-offset-end',
-  'data-folio-blocked-src', 'data-folio-blocked-href', 'data-folio-remote-src',
+  'data-task-marker', 'data-folio-blocked-src', 'data-folio-blocked-href', 'data-folio-remote-src',
   'data-footnote-ref', 'data-footnote-backref', 'data-footnotes',
 ]);
 const ALLOWED_CLASS = /^(?:markdown-alert(?:-(?:note|tip|important|warning|caution|title))?|task-list-item|contains-task-list|language-[A-Za-z0-9_+#.-]{1,64}|footnotes|data-footnote-backref|sr-only|folio-blocked-image)$/;
@@ -30,6 +30,7 @@ export function violations(elements: readonly CheckedElement[], policy: ContentP
     for (const [name, value] of el.attrs) {
       const where = `<${el.tag} ${name}="${value}">`;
       if (name.startsWith('on')) out.push(`handler ${where}`);
+      else if (name === 'data-task-marker' && (el.tag !== 'input' || !/^\d{1,10}$/.test(value))) out.push(`spoofed ${where}`);
       else if (name.startsWith('data-') && !FOLIO_DATA.has(name)) out.push(`data attribute ${where}`);
       else if (['srcset', 'srcdoc', 'formaction', 'action', 'xlink:href', 'ping', 'background', 'poster', 'lowsrc', 'dynsrc', 'target', 'rel'].includes(name)) out.push(`attribute ${where}`);
       else if (name === 'href' && (el.tag !== 'a' || !isSafeHref(value))) out.push(`href ${where}`);

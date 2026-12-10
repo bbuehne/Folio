@@ -14,6 +14,8 @@ export type { SerializeOptions } from './processor';
 export { markdownExtensions } from './processor';
 export type { AlertType, HastTransform, RawHtmlPolicy, RenderOptions } from './toHast';
 export { addSourcePositions, alertTypes, toHast } from './toHast';
+export type { TaskRefusal, TaskToggleEdit, TaskTogglePlan } from './tasks';
+export { addTaskMarkers, planTaskToggle, taskMarkerOffset } from './tasks';
 
 /** Result of {@link parse}. */
 export interface ParseResult {

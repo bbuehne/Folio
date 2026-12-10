@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+// Clickable task checkboxes in the live preview (folio-7aq.12, ADR 0280-0283): which boxes are enabled,
+// what a click asks the editor for, refusal of a stale preview, and the offsets surviving a keyed patch.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TaskToggleOutcome, TaskToggleRequest } from '../../../src/editor/taskToggle';
+import { LivePreview, type PreviewDocument, type RenderBackend } from '../../../src/render/preview';
+import { MarkdownRenderer, type RenderRequest, type RenderResponse } from '../../../src/render/renderer';
+
+class Backend implements RenderBackend {
+  readonly renderer = new MarkdownRenderer();
+  render(request: RenderRequest): Promise<RenderResponse> {
+    return Promise.resolve(this.renderer.render(request));
+  }
+
+  dispose(): void {
+    // nothing to release
+  }
+}
+
+const SOURCE = '# Tasks\n\n- [ ] one\n- [x] two\n  - [ ] nested\n\ntext <input type="checkbox" disabled> raw\n';
+
+function doc(text: string, version: number, readOnly: boolean | undefined): PreviewDocument {
+  return { docId: 'd1', seq: 1, version, languageId: 'markdown', getText: () => text, ...(readOnly === undefined ? {} : { readOnly }) };
+}
+
+interface Setup {
+  root: HTMLElement;
+  preview: LivePreview;
+  requests: TaskToggleRequest[];
+  answer: { outcome: TaskToggleOutcome };
+}
+
+function setup(withHandler = true): Setup {
+  document.body.replaceChildren();
+  const root = document.createElement('div');
+  document.body.append(root);
+  const requests: TaskToggleRequest[] = [];
+  const answer: { outcome: TaskToggleOutcome } = { outcome: { toggled: true, checked: true } };
+  const preview = new LivePreview({
+    root,
+    backend: new Backend(),
+    emit: () => undefined,
+    setPending: () => undefined,
+    schedule: (fn) => {
+      fn();
+    },
+    ...(withHandler
+      ? {
+          toggleTask: (request: TaskToggleRequest): TaskToggleOutcome => {
+            requests.push(request);
+            return answer.outcome;
+          },
+        }
+      : {}),
+  });
+  return { root, preview, requests, answer };
+}
+
+const boxes = (root: HTMLElement): HTMLInputElement[] => [...root.querySelectorAll<HTMLInputElement>('.folio-markdown input')];
+const taskBoxes = (root: HTMLElement): HTMLInputElement[] => boxes(root).filter((b) => b.hasAttribute('data-task-marker'));
+
+async function shown(s: Setup, readOnly: boolean | undefined, version = 1, text = SOURCE): Promise<void> {
+  s.preview.setMode('rendered');
+  s.preview.open(doc(text, version, readOnly));
+  await vi.runAllTimersAsync();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('task checkboxes in the preview', () => {
+  it('enables only the worker-marked checkboxes of a writable document; a raw checkbox stays disabled', async () => {
+    const s = setup();
+    await shown(s, false);
+    const marked = taskBoxes(s.root);
+    expect(marked).toHaveLength(3);
+    expect(marked.every((b) => !b.disabled)).toBe(true);
+    const raw = boxes(s.root).filter((b) => !b.hasAttribute('data-task-marker'));
+    expect(raw).toHaveLength(1);
+    expect(raw[0]?.disabled).toBe(true);
+  });
+
+  it('keeps every checkbox disabled for a read-only document, without a handler, and in raw mode', async () => {
+    const readOnly = setup();
+    await shown(readOnly, true);
+    expect(boxes(readOnly.root).every((b) => b.disabled)).toBe(true);
+
+    const unknown = setup();
+    await shown(unknown, undefined);
+    expect(boxes(unknown.root).every((b) => b.disabled)).toBe(true);
+
+    const noHandler = setup(false);
+    await shown(noHandler, false);
+    expect(boxes(noHandler.root).every((b) => b.disabled)).toBe(true);
+
+    const raw = setup();
+    await shown(raw, false);
+    raw.preview.setMode('raw');
+    expect(boxes(raw.root).every((b) => b.disabled)).toBe(true);
+    raw.preview.setMode('split');
+    expect(taskBoxes(raw.root).every((b) => !b.disabled)).toBe(true);
+  });
+
+  it('follows a read-only change without rendering again', async () => {
+    const s = setup();
+    await shown(s, false);
+    s.preview.readOnlyChanged(doc(SOURCE, 1, true));
+    expect(boxes(s.root).every((b) => b.disabled)).toBe(true);
+    s.preview.readOnlyChanged(doc(SOURCE, 1, false));
+    expect(taskBoxes(s.root).every((b) => !b.disabled)).toBe(true);
+  });
+
+  it('gives each checkbox an accessible name from its item text', async () => {
+    const s = setup();
+    await shown(s, false);
+    expect(taskBoxes(s.root)[0]?.getAttribute('aria-label')).toBe('one');
+  });
+
+  it('asks the editor to toggle the clicked marker, shows the version and state, and never flips the box itself', async () => {
+    const s = setup();
+    await shown(s, false, 7);
+    const [first, second] = taskBoxes(s.root);
+    first?.click();
+    second?.click();
+    expect(s.requests).toEqual([
+      { docId: 'd1', version: 7, offset: SOURCE.indexOf('[ ] one'), checked: false },
+      { docId: 'd1', version: 7, offset: SOURCE.indexOf('[x] two'), checked: true },
+    ]);
+    expect(first?.checked).toBe(false);
+    expect(second?.checked).toBe(true);
+  });
+
+  it('refuses a click while the preview lags the document, and renders the newest text instead', async () => {
+    const s = setup();
+    await shown(s, false, 1);
+    s.preview.changed(doc('new first line\n\n' + SOURCE, 2, false)); // render is scheduled, not applied yet
+    taskBoxes(s.root)[0]?.click();
+    expect(s.requests).toEqual([]);
+    await vi.runAllTimersAsync();
+    expect(taskBoxes(s.root)[0]?.getAttribute('data-task-marker')).toBe(String(SOURCE.indexOf('[ ] one') + 'new first line\n\n'.length));
+  });
+
+  it('draws the preview again when the editor refuses a toggle, and leaves it alone for read-only', async () => {
+    const s = setup();
+    await shown(s, false);
+    const firstRender = s.preview.lastRender?.id;
+    s.answer.outcome = { toggled: false, reason: 'stale-preview' };
+    taskBoxes(s.root)[0]?.click();
+    await vi.runAllTimersAsync();
+    expect(s.preview.lastRender?.id).not.toBe(firstRender);
+
+    const again = s.preview.lastRender?.id;
+    s.answer.outcome = { toggled: false, reason: 'read-only' };
+    taskBoxes(s.root)[0]?.click();
+    await vi.runAllTimersAsync();
+    expect(s.preview.lastRender?.id).toBe(again);
+  });
+
+  it('does not ask for a toggle when the document is read-only, even if the box is clicked programmatically', async () => {
+    const s = setup();
+    await shown(s, true);
+    taskBoxes(s.root)[0]?.click();
+    expect(s.requests).toEqual([]);
+  });
+
+  it('shows the new state after the edit arrives, and moves the offsets of kept blocks with the text', async () => {
+    const s = setup();
+    await shown(s, false, 1);
+    const edited = SOURCE.replace('[ ] one', '[x] one');
+    s.preview.changed(doc(edited, 2, false));
+    await vi.runAllTimersAsync();
+    expect(taskBoxes(s.root)[0]?.hasAttribute('checked')).toBe(true);
+
+    const shifted = 'x\n\n' + edited;
+    s.preview.changed(doc(shifted, 3, false));
+    await vi.runAllTimersAsync();
+    expect(taskBoxes(s.root).map((b) => shifted.slice(Number(b.getAttribute('data-task-marker')), Number(b.getAttribute('data-task-marker')) + 3))).toEqual(['[x]', '[x]', '[ ]']);
+  });
+
+  it('puts focus back on the same checkbox after a re-render replaced it', async () => {
+    const s = setup();
+    await shown(s, false, 1);
+    const box = taskBoxes(s.root)[0];
+    box?.focus();
+    expect(document.activeElement).toBe(box);
+    const edited = SOURCE.replace('[ ] one', '[x] one');
+    s.preview.changed(doc(edited, 2, false));
+    await vi.runAllTimersAsync();
+    const now = taskBoxes(s.root)[0];
+    expect(now).not.toBe(box);
+    expect(document.activeElement).toBe(now);
+  });
+});

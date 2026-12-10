@@ -1,6 +1,6 @@
 # 0234. Remote images: blocked by default, a per-document bar, a global setting, enforced in three places
 
-- **Status:** Accepted (revisit); amended by [ADR 0310](0310-chart-data-files-through-a-bridge-request.md): when remote content is allowed, chart data may also be remote, fetched by the host (public addresses only), never by the page
+- **Status:** Accepted (revisit); amended by [ADR 0310](0310-chart-data-files-through-a-bridge-request.md): when remote content is allowed, chart data may also be remote, fetched by the host (public addresses only), never by the page; amended 2026-12-10 by [ADR 0407](0407-remote-content-public-addresses-through-a-host-proxy.md): allowed remote images are fetched by the host and reach public addresses only
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.5
 
@@ -32,8 +32,19 @@ with the settings window checkbox).
   influence). Tested: Playwright (no request until Load, then the image loads; a refused Load keeps it
   blocked), App.Wpf `ContentPolicyTests` (the real filter blocks, then passes only image requests, then
   blocks again), ViewModels `BridgeSessionContentTests` (setting, Load, policy before the answer).
-- **Known limit:** when remote content is allowed, loopback and private-network addresses are allowed
-  too (`http://127.0.0.1/...`, `http://192.168.x.x/...`). An allowed image request to a local service is
-  a GET with no readable response; revisit (block private ranges) if that proves to matter.
+- **Known limit (closed 2026-12-10 by ADR 0407):** when remote content was allowed, loopback and private-network
+  addresses were allowed too (`http://127.0.0.1/...`, `http://192.168.x.x/...`).
 - The bar's text differs slightly from the brief ("Remote content is blocked (1 remote image)." plus
   the button "Load for this document").
+
+## Amendment 2026-12-10 (ADR 0407; folio-nbp, folio-s47)
+
+- The filter no longer passes an allowed remote image to Chromium's network stack. It answers it with what the host
+  fetched (`RemoteContentProxies.Images`): GET only; the name resolved in the host with a 5 s timeout; only public
+  addresses that are not this machine's (loopback, private, link-local, CGNAT, unique-local, IPv4-mapped and similar forms
+  refused); the connection made to exactly the address that was checked, so DNS rebinding cannot redirect it; redirects
+  followed by the host with each hop checked; 20 MiB; 20 s; no cookies. A refusal is answered 403 and reported as
+  `RemoteImageRefused`.
+- `AppPagePolicy.IsRemoteImageUri` uses the shared rule (`RemoteAddressPolicy.CheckUrl`): private literals in any spelling,
+  `localhost`, `.local`, `home.arpa`, `.internal` and single-label names are refused by the filter before any fetch.
+- Remote images and chart data (ADR 0310) now follow the same address rule.

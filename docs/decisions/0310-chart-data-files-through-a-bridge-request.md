@@ -99,3 +99,10 @@ charts on a policy change).
   `charts.spec.ts` and `preview.spec.ts`; App.Wpf `TabEditorTests` (a real tab: `data.csv` renders, `../outside.csv` is
   an error box although the file exists).
 - Revisit if: maps need binary data, a CSP-level route becomes preferable, or watching data files is wanted.
+
+## Amendment 2026-12-10 (ADR 0407; folio-s47)
+
+`RemoteDataFetcher` now uses the shared rule of ADR 0407 (`Folio.Core.Net.RemoteAddressGuard`) instead of its own copy:
+the same resolve-check-connect callback, plus a 5 s bound on name resolution, this machine's own addresses refused, the
+extended IPv6 ranges (only `2000::/3`, 6to4 judged by its IPv4 address), and `.local`, `home.arpa`, `.internal` and
+single-label names refused before any lookup. Remote images (ADR 0234) and HTML view requests (ADR 0404) follow the same rule.

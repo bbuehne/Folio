@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Text;
+using Folio.Core.Net;
 
 namespace Folio.Core.Preview;
 
@@ -10,9 +11,9 @@ namespace Folio.Core.Preview;
 /// Unlike a remote image, the response is readable by the page, so the fetch is narrower:
 /// <list type="bullet">
 /// <item>GET over http or https only, to a DNS name or IP literal, with no user name, never a Folio host;</item>
-/// <item>only to public addresses: every connection (redirects included) goes through a connect callback that resolves
-/// the name itself and refuses loopback, private, link-local, carrier-grade NAT, multicast, reserved and documentation
-/// ranges (<see cref="IsPublicAddress"/>), so a document cannot read a local service, also not through DNS rebinding;</item>
+/// <item>only to public addresses, by the shared rule of ADR 0407 (<see cref="RemoteAddressGuard"/>): every connection
+/// (redirects included) resolves the name in the host, keeps the allowed addresses and connects to exactly those, so a
+/// document cannot read a local service, also not through DNS rebinding;</item>
 /// <item>no proxy (a proxy would connect for us and bypass that check), no cookies, no credentials, at most 3 redirects
 /// (never https to http);</item>
 /// <item>at most <see cref="DocumentDataFiles.MaxFileBytes"/> and <see cref="DefaultTimeout"/>.</item>
@@ -24,32 +25,30 @@ public sealed class RemoteDataFetcher : IDisposable
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(8);
 
     private readonly HttpClient _client;
-    private readonly Func<IPAddress, bool> _isAllowedAddress;
+    private readonly RemoteAddressGuard _guard;
 
-    /// <param name="isAllowedAddress">Which addresses may be connected to; default <see cref="IsPublicAddress"/>. Tests only.</param>
+    /// <param name="isAllowedAddress">Which addresses may be connected to; default: public and not this machine's
+    /// (<see cref="RemoteAddressGuard"/>). Tests only.</param>
     /// <param name="timeout">Default <see cref="DefaultTimeout"/>.</param>
     public RemoteDataFetcher(Func<IPAddress, bool>? isAllowedAddress = null, TimeSpan? timeout = null)
+        : this(new RemoteAddressGuard(isAllowedAddress), timeout)
     {
-        _isAllowedAddress = isAllowedAddress ?? IsPublicAddress;
-        var handler = new SocketsHttpHandler
-        {
-            UseProxy = false,
-            UseCookies = false,
-            Credentials = null,
-            PreAuthenticate = false,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 3,
-            AutomaticDecompression = DecompressionMethods.All,
-            ConnectTimeout = TimeSpan.FromSeconds(5),
-            ConnectCallback = ConnectAsync,
-        };
-        _client = new HttpClient(handler, disposeHandler: true) { Timeout = timeout ?? DefaultTimeout };
+    }
+
+    /// <param name="guard">Resolves and checks every connection (ADR 0407).</param>
+    /// <param name="timeout">Default <see cref="DefaultTimeout"/>.</param>
+    public RemoteDataFetcher(RemoteAddressGuard guard, TimeSpan? timeout = null)
+    {
+        _guard = guard ?? throw new ArgumentNullException(nameof(guard));
+        _client = new HttpClient(_guard.CreateHandler(maxRedirects: 3), disposeHandler: true) { Timeout = timeout ?? DefaultTimeout };
         _client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Folio", "1.0"));
     }
 
     /// <summary>
     /// Checks <paramref name="url"/> without any network access: an absolute http or https URL with a host, no user
-    /// name and not a Folio virtual host. Returns null when acceptable, else the reason.
+    /// name, and a host name <see cref="RemoteAddressPolicy.CheckHostName"/> accepts (not a Folio host, <c>localhost</c>,
+    /// <c>.local</c> or single-label name). IP literals are judged by the fetcher's address rule. Returns null when
+    /// acceptable, else the reason.
     /// </summary>
     public static string? CheckUrl(string url, out Uri? uri)
     {
@@ -69,70 +68,23 @@ public sealed class RemoteDataFetcher : IDisposable
             return "not a plain http or https URL";
         }
 
-        string host = parsed.Host.TrimEnd('.').ToLowerInvariant();
-        if (host == "folio.invalid" || host.EndsWith(".folio.invalid", StringComparison.Ordinal) || host.EndsWith(".folio-user.invalid", StringComparison.Ordinal)
-            || host == "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal))
+        string host = RemoteAddressPolicy.HostOf(parsed);
+        if (!RemoteAddressPolicy.TryParseLiteral(host, out _) && RemoteAddressPolicy.CheckHostName(host) is { } problem)
         {
-            return "a local or Folio address";
+            return problem;
         }
 
         uri = parsed;
         return null;
     }
 
-    /// <summary>True for a public unicast address: not loopback, private, link-local, CGNAT, multicast, reserved or documentation.</summary>
-    public static bool IsPublicAddress(IPAddress address)
-    {
-        ArgumentNullException.ThrowIfNull(address);
-        if (address.IsIPv4MappedToIPv6)
-        {
-            address = address.MapToIPv4();
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetwork)
-        {
-            byte[] b = address.GetAddressBytes();
-            return !(b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224
-                || (b[0] == 100 && b[1] >= 64 && b[1] <= 127)
-                || (b[0] == 169 && b[1] == 254)
-                || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
-                || (b[0] == 192 && b[1] == 0 && (b[2] == 0 || b[2] == 2))
-                || (b[0] == 192 && b[1] == 168)
-                || (b[0] == 198 && (b[1] == 18 || b[1] == 19))
-                || (b[0] == 198 && b[1] == 51 && b[2] == 100)
-                || (b[0] == 203 && b[1] == 0 && b[2] == 113));
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            if (address.Equals(IPAddress.IPv6Any) || address.Equals(IPAddress.IPv6Loopback) || address.IsIPv6LinkLocal || address.IsIPv6SiteLocal
-                || address.IsIPv6Multicast || address.IsIPv6UniqueLocal || address.IsIPv6Teredo)
-            {
-                return false;
-            }
-
-            byte[] b = address.GetAddressBytes();
-            // 2001:db8::/32 documentation; 64:ff9b::/96 NAT64 carries an IPv4 address: judge that one.
-            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8)
-            {
-                return false;
-            }
-
-            if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b.AsSpan(4, 8).IndexOfAnyExcept((byte)0) < 0)
-            {
-                return IsPublicAddress(new IPAddress(b.AsSpan(12, 4)));
-            }
-
-            return true;
-        }
-
-        return false;
-    }
+    /// <summary>True for a public unicast address; the shared rule <see cref="RemoteAddressPolicy.IsPublicAddress"/> (ADR 0407).</summary>
+    public static bool IsPublicAddress(IPAddress address) => RemoteAddressPolicy.IsPublicAddress(address);
 
     /// <summary>Fetches <paramref name="url"/> as text; never throws for a network, HTTP or size problem.</summary>
     public async Task<DataReadResult> FetchTextAsync(string url, CancellationToken cancellationToken = default)
     {
-        if (CheckUrl(url, out Uri? uri) is { } problem)
+        if ((CheckUrl(url, out Uri? uri) ?? _guard.CheckUrl(uri)) is { } problem)
         {
             return DataReadResult.Fail(DocumentFileProblem.Refused, problem);
         }
@@ -186,32 +138,6 @@ public sealed class RemoteDataFetcher : IDisposable
         catch (ArgumentException)
         {
             return null;
-        }
-    }
-
-    /// <summary>Resolves the host itself and connects only to an allowed address (every connection, redirects included).</summary>
-    private async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
-    {
-        DnsEndPoint endPoint = context.DnsEndPoint;
-        IPAddress[] addresses = IPAddress.TryParse(endPoint.Host, out IPAddress? literal)
-            ? [literal]
-            : await Dns.GetHostAddressesAsync(endPoint.Host, cancellationToken).ConfigureAwait(false);
-        IPAddress[] allowed = Array.FindAll(addresses, a => _isAllowedAddress(a));
-        if (allowed.Length == 0)
-        {
-            throw new HttpRequestException($"{endPoint.Host} is not a public address; Folio does not load chart data from local or private networks");
-        }
-
-        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-        try
-        {
-            await socket.ConnectAsync(allowed, endPoint.Port, cancellationToken).ConfigureAwait(false);
-            return new NetworkStream(socket, ownsSocket: true);
-        }
-        catch
-        {
-            socket.Dispose();
-            throw;
         }
     }
 }

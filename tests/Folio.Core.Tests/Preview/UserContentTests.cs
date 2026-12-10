@@ -242,6 +242,23 @@ public sealed class UserContentTests : IDisposable
     [InlineData("ftp://example.com/a.png", true, UserRequestAction.Block)]
     [InlineData("wss://example.com/socket", true, UserRequestAction.Block)]
     [InlineData("https://user@example.com/a.png", true, UserRequestAction.Block)]
+    // The shared address rule (ADR 0407): odd spellings of local addresses are refused before any request.
+    [InlineData("http://0x7f.1/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://2130706433/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://127.1/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://0177.0.0.1/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://127.0.0.1./a.png", true, UserRequestAction.Block)]
+    [InlineData("http://[::ffff:127.0.0.1]/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://[::ffff:c0a8:101]/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://[64:ff9b::7f00:1]/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://[2002:c0a8:101::1]/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://[fd00::1]/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://100.64.0.1/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://localhost./a.png", true, UserRequestAction.Block)]
+    [InlineData("http://ｌｏｃａｌｈｏｓｔ/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://printer.local/a.png", true, UserRequestAction.Block)]
+    [InlineData("http://nas.home.arpa/a.png", true, UserRequestAction.Block)]
+    [InlineData("https://bücher.example/a.png", true, UserRequestAction.Network)]
     public void Classifies_requests(string format, bool remoteAllowed, UserRequestAction expected)
     {
         string uri = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, _host);

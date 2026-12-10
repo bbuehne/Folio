@@ -1,6 +1,6 @@
 # 0404. Remote content in the HTML view: off by default, allowed per document or by a setting; the request filter decides, CSP is a second gate
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); amended 2026-12-10 by [ADR 0407](0407-remote-content-public-addresses-through-a-host-proxy.md): allowed remote requests are fetched by the host and reach public addresses only (closes the DNS gap below)
 - **Date:** 2026-12-10
 - **Task:** folio-7kw.6
 
@@ -40,3 +40,17 @@ them (ADR 0234). A rendered page fetching from the network reveals that the docu
 
 - SPEC 5.6; ADR 0234; ARCHITECTURE 5.3.
 - https://developer.mozilla.org/docs/Web/HTTP/Headers/Content-Security-Policy/sandbox
+
+## Amendment 2026-12-10 (ADR 0407; folio-7kw.11)
+
+- The known gap is closed. An allowed remote request is no longer passed to Chromium's network stack: the filter answers it
+  with what the host fetched (`RemoteContentProxies.Pages`), which resolves the name itself (5 s timeout; a failure blocks),
+  keeps only public addresses that are not this machine's, and connects to exactly those, so a public name resolving to a
+  private address, or rebinding to one between checks, is refused (403, activity `RemoteRefused`). Methods GET, HEAD, POST,
+  PUT, PATCH, DELETE, OPTIONS; request bodies up to 8 MiB; answers up to 64 MiB, buffered; 30 s; no cookies or
+  `Authorization` sent, no `Set-Cookie` kept; redirects are passed back to the view, which asks again through the filter.
+- `IsRemoteWebUri` uses the shared rule (`RemoteAddressPolicy.CheckUrl`) plus its own `.invalid` rule: also `0x7f.1`,
+  `2130706433`, `[::ffff:127.0.0.1]`, `127.0.0.1.`, `.local`, `home.arpa` and `.internal` are refused before any fetch.
+- Every proxied answer carries an extra `Content-Security-Policy: connect-src https: http: data: blob:`, so a remote frame or
+  worker cannot open a WebSocket (which never reaches the filter). Remote service worker scripts are refused.
+- Still not covered (folio-qd3): WebTransport, WebRTC and `<link rel=preconnect>`, which never raise `WebResourceRequested`.

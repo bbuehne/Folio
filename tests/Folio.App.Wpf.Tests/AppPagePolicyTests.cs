@@ -72,7 +72,17 @@ public class AppPagePolicyTests
     [Theory]
     [InlineData("https://example.com/a.png", true, true, true)]
     [InlineData("http://example.com/a.png", true, true, true)]
-    [InlineData("https://192.0.2.1/a.png", true, true, true)]
+    [InlineData("https://93.184.215.14/a.png", true, true, true)]
+    // Local, private and reserved addresses never pass, in any spelling (ADR 0407; was allowed before folio-nbp).
+    [InlineData("https://192.0.2.1/a.png", true, true, false)]
+    [InlineData("http://127.0.0.1/a.png", true, true, false)]
+    [InlineData("http://2130706433/a.png", true, true, false)]
+    [InlineData("http://[::ffff:127.0.0.1]/a.png", true, true, false)]
+    [InlineData("http://192.168.1.1/a.png", true, true, false)]
+    [InlineData("http://169.254.169.254/a.png", true, true, false)]
+    [InlineData("http://localhost/a.png", true, true, false)]
+    [InlineData("http://printer.local/a.png", true, true, false)]
+    [InlineData("http://router/a.png", true, true, false)]
     [InlineData("https://example.com/a.png", true, false, false)] // not allowed by the policy
     [InlineData("https://example.com/a.js", false, true, false)] // not an image request
     [InlineData("https://user@example.com/a.png", true, true, false)]

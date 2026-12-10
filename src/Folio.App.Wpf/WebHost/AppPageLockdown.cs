@@ -1,4 +1,5 @@
 using System.IO;
+using Folio.Core.Net;
 using Folio.Core.Preview;
 using Folio.ViewModels.Editor;
 using Microsoft.Web.WebView2.Core;
@@ -58,7 +59,10 @@ internal static class AppPageLockdown
 /// <item>Image requests to the document's folder host (<c>doc-&lt;hash&gt;.folio.invalid</c>) are answered here with the
 /// file, read-only, after <see cref="DocumentFolderFiles.Resolve"/> refused every way out of the folder (ADR 0233).
 /// Any other request to that host gets 403; a refused file gets 404.</item>
-/// <item>Image requests to a remote http(s) host pass to the network when the policy allows remote content (ADR 0234).</item>
+/// <item>Image requests to a remote http(s) host, when the policy allows remote content (ADR 0234), are fetched by the host
+/// (<see cref="RemoteContentProxies.Images"/>, ADR 0407) and answered with its result: the host resolves the name, refuses
+/// loopback, private and other non-public addresses, and connects to the address it checked, so Chromium never resolves or
+/// connects to a remote host itself.</item>
 /// </list>
 /// </summary>
 internal sealed class RequestBlocker : IDisposable
@@ -68,14 +72,18 @@ internal sealed class RequestBlocker : IDisposable
     private readonly CoreWebView2Environment _environment;
     private readonly Action<WebHostActivity> _report;
     private readonly Func<PreviewContentPolicy> _policy;
+    private readonly RemoteResourceProxy _remote;
+    private readonly CancellationTokenSource _disposed = new();
 
     /// <param name="policy">Read per request: the tab's content policy. Null: nothing beyond the app origin.</param>
-    public RequestBlocker(CoreWebView2 core, CoreWebView2Environment environment, Action<WebHostActivity> report, Func<PreviewContentPolicy>? policy = null)
+    /// <param name="remote">Fetches allowed remote images; default <see cref="RemoteContentProxies.Images"/>.</param>
+    public RequestBlocker(CoreWebView2 core, CoreWebView2Environment environment, Action<WebHostActivity> report, Func<PreviewContentPolicy>? policy = null, RemoteResourceProxy? remote = null)
     {
         _core = core ?? throw new ArgumentNullException(nameof(core));
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _report = report ?? throw new ArgumentNullException(nameof(report));
         _policy = policy ?? (static () => PreviewContentPolicy.None);
+        _remote = remote ?? RemoteContentProxies.Images;
         _core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         _core.WebResourceRequested += OnWebResourceRequested;
     }
@@ -97,11 +105,55 @@ internal sealed class RequestBlocker : IDisposable
         else if (AppPagePolicy.IsAllowedRequest(uri, isImage, policy.RemoteAllowed))
         {
             _report(new WebHostActivity(WebHostActivityKind.RemoteImageAllowed, uri));
-            return; // not answered here: WebView2 fetches it from the network
+            FetchRemoteImage(e, uri);
+            return;
         }
 
         e.Response = _environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
         _report(new WebHostActivity(WebHostActivityKind.RequestBlocked, uri, e.ResourceContext.ToString()));
+    }
+
+    /// <summary>
+    /// Answers an allowed remote image with what the host's fetcher got (ADR 0407). The fetch, name resolution included, runs on
+    /// the thread pool; the answer is set back on this WebView2 thread (its dispatcher context) before the deferral completes.
+    /// </summary>
+    private async void FetchRemoteImage(CoreWebView2WebResourceRequestedEventArgs e, string uri)
+    {
+        // Every path sets a response: a deferral completed without one would let WebView2 fetch the request itself.
+        CoreWebView2Deferral deferral = e.GetDeferral();
+        try
+        {
+            List<KeyValuePair<string, string>> headers = [.. e.Request.Headers];
+            CancellationToken stop = _disposed.Token;
+            RemoteFetchResponse answer = await Task.Run(() => _remote.FetchAsync(new RemoteFetchRequest("GET", uri, headers), stop), stop).ConfigureAwait(true);
+            Stream? body = answer.Body is { } bytes ? new MemoryStream(bytes, writable: false) : null;
+            e.Response = _environment.CreateWebResourceResponse(body, answer.StatusCode, answer.ReasonPhrase, answer.HeadersText);
+            if (answer.Outcome != RemoteFetchOutcome.Fetched)
+            {
+                _report(new WebHostActivity(WebHostActivityKind.RemoteImageRefused, uri, answer.Problem));
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            // The blocker was disposed or the view closed while the image was fetched: refuse if the request still exists.
+            try
+            {
+                e.Response = _environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
+            }
+            catch (Exception gone) when (gone is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+            }
+        }
+        finally
+        {
+            try
+            {
+                deferral.Complete();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+            }
+        }
     }
 
     private void ServeDocumentFile(CoreWebView2WebResourceRequestedEventArgs e, string folder, string host, string uri)
@@ -138,6 +190,7 @@ internal sealed class RequestBlocker : IDisposable
     public void Dispose()
     {
         _core.WebResourceRequested -= OnWebResourceRequested;
+        _disposed.Cancel(); // not disposed: a fetch still in flight reads its token
     }
 }
 

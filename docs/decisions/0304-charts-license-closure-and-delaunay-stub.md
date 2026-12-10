@@ -1,6 +1,6 @@
 # 0304. Charts: license closure and the d3-delaunay stub
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); the d3-delaunay stub part is superseded by [0306](0306-charts-voronoi-enabled-unlicense-accepted.md) (folio-7aq.22)
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.8
 

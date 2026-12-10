@@ -318,4 +318,33 @@ test.describe('Vega and Vega-Lite charts', () => {
     expect(violations).toEqual([]);
     expect(env.errors).toEqual([]);
   });
+
+  test('the voronoi transform draws its cells (d3-delaunay shipped, owner accepted the Unlicense; folio-7aq.22, ADR 0306)', async ({ page }) => {
+    const env = await openEditorPage(page);
+    await forbidEvalInChartWorker(page);
+    const spec = {
+      width: 120,
+      height: 120,
+      data: [{ name: 'p', values: [{ x: 10, y: 10 }, { x: 100, y: 30 }, { x: 50, y: 110 }, { x: 60, y: 60 }] }],
+      marks: [
+        { type: 'symbol', name: 'pts', from: { data: 'p' }, encode: { enter: { x: { field: 'x' }, y: { field: 'y' } } } },
+        {
+          type: 'path',
+          from: { data: 'pts' },
+          encode: { enter: { stroke: { value: '#888888' }, fill: { value: 'transparent' } } },
+          transform: [{ type: 'voronoi', x: 'datum.x', y: 'datum.y', size: [120, 120] }],
+        },
+      ],
+    };
+    await open(page, `# Voronoi\n\n${fence('vega', spec)}`);
+    await expect(charts(page)).toHaveCount(1);
+    await expect(page.locator('#folio-preview .folio-block-error')).toHaveCount(0);
+    const cells = await page
+      .locator('#folio-preview .folio-vega svg .mark-path path')
+      .evaluateAll((paths) => paths.map((p) => p.getAttribute('d') ?? ''));
+    expect(cells).toHaveLength(4);
+    for (const d of cells) expect(d).toMatch(/^M[\d.,\- ]+(?:L[\d.,\- ]+)+Z$/);
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ version: 1, blockErrors: 0 }));
+    expect(env.errors).toEqual([]);
+  });
 });

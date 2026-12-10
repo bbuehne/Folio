@@ -151,6 +151,7 @@ Status meanings:
 | [0303](0303-charts-theme-config-cache-and-errors.md) | Charts: theme config, caching, errors | Accepted (revisit) | 2026-12-10 |
 | [0304](0304-charts-license-closure-and-delaunay-stub.md) | Charts: license closure and the d3-delaunay stub | Accepted (revisit) | 2026-12-10 |
 | [0305](0305-charts-relative-data-interaction-deferred.md) | Charts: relative-file data, interaction and links deferred | Accepted (revisit); relative data superseded by 0310 | 2026-12-10 |
+| [0306](0306-charts-voronoi-enabled-unlicense-accepted.md) | Charts: voronoi enabled, robust-predicates (Unlicense) accepted by the owner | Accepted | 2026-12-10 |
 | [0310](0310-chart-data-files-through-a-bridge-request.md) | Chart data next to the document: read by the host through `content.readData`, not fetched by the page | Accepted (revisit) | 2026-12-10 |
 | [0305](0305-charts-relative-data-interaction-deferred.md) | Charts: relative-file data, interaction and links deferred | Accepted (revisit) | 2026-12-10 |
 | [0320](0320-render-complete-waits-for-images.md) | Render-complete waits for images | Accepted (revisit) | 2026-12-10 |

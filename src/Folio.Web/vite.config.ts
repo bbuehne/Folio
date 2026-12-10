@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -95,6 +95,20 @@ function renderNotices(): Plugin {
  */
 const VEGA_LICENSES: ReadonlySet<string> = new Set(['BSD-3-Clause', 'BSD-2-Clause', 'ISC', 'MIT', '0BSD', 'Apache-2.0', 'MPL-2.0']);
 
+/**
+ * Packages accepted by the owner outside the general allowlist, by exact name and version (folio-7aq.22, ADR 0306):
+ * robust-predicates is Unlicense (a public domain dedication), needed by d3-delaunay for Vega's voronoi transform.
+ * A new version must be accepted again.
+ */
+const VEGA_ACCEPTED: ReadonlyMap<string, string> = new Map([['robust-predicates@3.0.3', 'Unlicense']]);
+
+/**
+ * Packages whose published bundle inlines its dependencies, so they never appear in the module list: the chain of
+ * dependency names to follow from the package's own folder (d3-delaunay's .mjs contains delaunator, which contains
+ * robust-predicates). Their licenses are checked and shipped like any other.
+ */
+const VEGA_INLINED: ReadonlyMap<string, readonly string[]> = new Map([['d3-delaunay@6.0.6', ['delaunator', 'robust-predicates']]]);
+
 function vegaNotices(): Plugin {
   const slashes = (path: string): string => path.split(String.fromCharCode(92)).join('/');
   const packageOf = (id: string): string | null => {
@@ -123,10 +137,20 @@ function vegaNotices(): Plugin {
       const rule = '='.repeat(78);
       const bad: string[] = [];
       const entries: string[] = [];
+      for (const dir of [...dirs]) {
+        const own = JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8')) as { name: string; version: string };
+        let from = realpathSync(dir);
+        for (const name of VEGA_INLINED.get(`${own.name}@${own.version}`) ?? []) {
+          from = realpathSync(resolve(from, '..', name)); // pnpm links a package's dependencies beside it
+          dirs.add(from);
+        }
+      }
+
       for (const dir of [...dirs].sort()) {
         const pj = JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8')) as { name: string; version: string; license?: string };
         const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license'].map((f) => resolve(dir, f)).find((f) => existsSync(f));
-        if (!VEGA_LICENSES.has(pj.license ?? '')) bad.push(`${pj.name} ${pj.version} (${pj.license ?? 'no license field'})`);
+        const accepted = VEGA_ACCEPTED.get(`${pj.name}@${pj.version}`) === pj.license;
+        if (!VEGA_LICENSES.has(pj.license ?? '') && !accepted) bad.push(`${pj.name} ${pj.version} (${pj.license ?? 'no license field'})`);
         const text = file === undefined ? `(this package ships no license file; its package.json declares: ${pj.license ?? 'unknown'})` : readFileSync(file, 'utf8').trim();
         entries.push([rule, `${pj.name} ${pj.version} (${pj.license ?? 'unknown'})`, rule, text, ''].join('\n'));
       }
@@ -244,31 +268,6 @@ function mermaidNotices(): Plugin {
 }
 
 /**
- * `d3-delaunay` 6.0.6 ships its dependencies inlined, including `robust-predicates` (Unlicense: a public domain
- * dedication). That is not on the project's license allowlist (CLAUDE.md), and the only user is Vega's `voronoi`
- * transform, so the chart worker gets a stand-in whose constructor says so instead of the real package (ADR 0304).
- * To ship the transform, accept the Unlicense for the shipped code and delete this plugin.
- */
-function noDelaunay(): Plugin {
-  const ID = '\0folio-no-delaunay';
-  return {
-    name: 'folio-no-delaunay',
-    enforce: 'pre',
-    resolveId(source, importer) {
-      return source === 'd3-delaunay' && importer?.includes('vega-voronoi') === true ? ID : null;
-    },
-    load(id) {
-      if (id !== ID) return null;
-      return [
-        "const refused = () => { throw new Error('The voronoi transform is not available in Folio (its d3-delaunay dependency carries a license outside the allowlist; ADR 0304).'); };",
-        'export class Delaunay { constructor() { refused(); } static from() { return refused(); } }',
-        'export class Voronoi { constructor() { refused(); } }',
-      ].join('\n');
-    },
-  };
-}
-
-/**
  * The map chunk (folio-7aq.9, ADR 0333) may bundle exactly one third-party package, topojson-client (ISC), whose license
  * `renderNotices` ships. The build fails if the chunk is missing or pulls in anything else, so THIRD_PARTY_NOTICES.md
  * and dist/licenses cannot fall behind the code.
@@ -346,7 +345,7 @@ export default defineConfig({
     // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk
     // on first use; the classic (iife) format cannot split chunks and would inline every grammar.
     format: 'es',
-    plugins: () => [workerSafeEntityDecoder(), noDelaunay(), vegaNotices()],
+    plugins: () => [workerSafeEntityDecoder(), vegaNotices()],
   },
   build: {
     outDir: 'dist',

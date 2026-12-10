@@ -33,3 +33,20 @@ connection drops; on `\\wsl$` / `\\wsl.localhost` (the 9P file server) change no
   notification. Accepted: such writes are not a pattern agents use.
 - `DriveInfo` for a disconnected mapped drive may report `NoRootDirectory`; such a path is then treated as local, its
   watcher fails to start and it is polled at the poll-only rate anyway.
+
+## Amendment 2026-12-10 (folio-53e): stat-only polling, a rare hash sweep
+
+Every read of a watched file can make another program's rename over it fail on Windows (ADR 0375). The 30 s sweep read every
+watched file up to 16 MB twice a minute even when nothing changed (for 10 MB about 8 ms open per sweep, about 1 in 3,700
+renames at a random moment). Now:
+
+- The stat poll is unchanged (2 s; 1 s on poll-only paths) and stays a stat by path: it opens the file for a few
+  microseconds (about 3 in a million renames). A directory-entry query would not open it, but on NTFS it does not show the
+  writes of a process that keeps the file open (measured, ADR 0375). Only a size or time difference leads to a read.
+- **Hash sweep:** `HashSweepInterval` is 10 minutes (was 30 s) and every probe restarts it, so a file read because of a
+  change is not swept again for 10 minutes; an idle file is read at most every 10 minutes. `HashSweepMaxBytes` stays 16 MB.
+  It is kept, rare, for the case it exists for: a notification was lost and the rewrite kept size and time (same size
+  within the file system's time resolution: NTFS records the coarse system time, FAT 2 s), or a hard link was written
+  through another name. Such a rewrite is now found within 10 minutes instead of 30 s.
+- Consequence update: worst-case detection without any notification stays about 2 s for local files with a size or time
+  change; 10 minutes (was 30 s) for a same-size same-time rewrite.

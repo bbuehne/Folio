@@ -68,3 +68,18 @@ grace window) is folio-e33.3 and consumes this monitor's events.
   scanned. M5 should add its ignore rules through the exclude predicate and measure.
 - A file symlink is stat'ed and read through its final target, and the target's folder is watched too. Not covered by a
   test (creating symlinks needs Developer Mode or elevation).
+
+## Amendment 2026-12-10 (folio-53e): a read can make another program's atomic save fail
+
+The probe's "read with `FileShare.ReadWrite | FileShare.Delete`" does not keep out of agents' way: on Windows a rename
+*over* a file (temp + `File.Move(overwrite)`, `fs.rename`, `os.replace`) fails with "access denied" while any process has
+the file open, whatever its sharing mode. Folio cannot avoid that; it keeps the window short and rare (ADR 0375):
+
+- **Probe:** one open, length and time through the handle, the whole read in one call into a buffer sized (and allocated
+  before the open) from the last known length, length and time again, close; hash after the close. No stat by path before
+  or after (each was another open). A torn read is detected through the handle (`FileReadResult.Changing`), and retried as
+  before. After a failed read, a stat tells a folder or a vanished file (missing) from an unreadable one.
+- **Coalescing:** an event on another name in the same folder (an agent's temp file) pushes a pending probe back by the
+  quiet period, never past `MaxDelay` after it was first due, so the probe does not land in the save's rename.
+- Measured before and after in ADR 0375: a 10 MB file saved at a random pace went from 13% to 23% blocked saves to 0;
+  a continuous burst is still probed every 400 ms and can collide (0 to 2.5%).

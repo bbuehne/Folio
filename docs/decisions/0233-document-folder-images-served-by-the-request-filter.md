@@ -57,3 +57,9 @@ need a page reload, which costs the Monaco view state and a re-handshake.
   folder even in a loaded page; 19 traversal and absolute-path attempts fail; a new folder replaces the
   old), Playwright `content.spec.ts`, FlaUI `PreviewTests` (a relative image loads in the real app).
 - ARCHITECTURE 5.1/5.2 updated. Revisit if WebView2 starts applying mapping changes to live pages.
+
+## Amendment 2026-12-10 (folio-53e)
+
+"An agent rewriting the image is never blocked" is not true: the response is an open `FileStream` that WebView2 reads and
+disposes later, and while it is open another program's rename over the image fails on Windows (ADR 0375). The fix (read
+the bytes and close, serve a `MemoryStream`) is folio-64r.

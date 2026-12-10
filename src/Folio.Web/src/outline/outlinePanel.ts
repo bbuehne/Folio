@@ -1,0 +1,335 @@
+/**
+ * The outline panel (folio-y2u.2, ADR 0530, 0531, SPEC 5.7): the open document's headings, in a column at the right edge of
+ * the editor page. A click (or Enter) on an entry calls `navigate`, which moves the editor and the preview.
+ *
+ * - It follows the session as a {@link DocumentObserver}: the list is rebuilt from the live model text a short while after
+ *   the last edit (Markdown parses on the main thread, so edits are coalesced), and at once on open and on a language
+ *   change. A result for text that has since changed is dropped.
+ * - Only Markdown and HTML have an outline (`outlineKindFor`); for other documents the panel and its toggle are hidden.
+ * - The panel is closed until the user opens it, and the choice is remembered in `localStorage`. While it is closed it takes
+ *   no room: a small button floats at the top-right corner of the page, and Alt+Shift+O toggles it. Open, it takes the
+ *   right 240 px and has its own close button. The page cannot add a menu item (that is the shell's), so both controls
+ *   are page-local (ADR 0530).
+ * - Nothing here touches Monaco or the preview: `navigate` is supplied by main.ts.
+ */
+import type { DocumentObserver, ObservedDocument } from '../editor/session';
+import { extractOutline, outlineKindFor, type OutlineEntry, type OutlineKind, type OutlineResult } from './extract';
+
+export const OUTLINE_STORAGE_KEY = 'folio.outline.open';
+export const OUTLINE_DEBOUNCE_MS = 250;
+
+export interface OutlinePanelOptions {
+  /** The page's view host (`.folio-views`, a flex row): the panel and the toggle are appended to it. */
+  readonly host: HTMLElement;
+  /** Called when the user picks an entry. */
+  readonly navigate: (entry: OutlineEntry, kind: OutlineKind) => void;
+  /** Remembers whether the panel is open; `undefined` keeps it for this page only. */
+  readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined;
+  readonly debounceMs?: number;
+  /** Replaceable in tests. */
+  readonly extract?: (text: string, languageId: string) => Promise<OutlineResult>;
+}
+
+export class OutlinePanel implements DocumentObserver {
+  readonly #host: HTMLElement;
+  readonly #navigate: (entry: OutlineEntry, kind: OutlineKind) => void;
+  readonly #storage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
+  readonly #debounceMs: number;
+  readonly #extract: (text: string, languageId: string) => Promise<OutlineResult>;
+  readonly #panel: HTMLElement;
+  readonly #close: HTMLButtonElement;
+  readonly #toggle: HTMLButtonElement;
+  readonly #status: HTMLElement;
+  readonly #list: HTMLElement;
+  #doc: ObservedDocument | undefined;
+  #open: boolean;
+  /** The text the list shows is older than the document: build it when the panel is open. */
+  #dirty = false;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #ticket = 0;
+  #entries: readonly OutlineEntry[] = [];
+  #kind: OutlineKind | undefined;
+  #disposed = false;
+
+  constructor(options: OutlinePanelOptions) {
+    this.#host = options.host;
+    this.#navigate = options.navigate;
+    this.#storage = options.storage;
+    this.#debounceMs = options.debounceMs ?? OUTLINE_DEBOUNCE_MS;
+    this.#extract = options.extract ?? extractOutline;
+    this.#open = readOpen(this.#storage);
+
+    const doc = this.#host.ownerDocument;
+    this.#panel = doc.createElement('aside');
+    this.#panel.id = 'folio-outline';
+    this.#panel.className = 'folio-outline';
+    this.#panel.setAttribute('aria-label', 'Outline');
+
+    const title = doc.createElement('div');
+    title.className = 'folio-outline-title';
+    const heading = doc.createElement('span');
+    heading.textContent = 'Outline';
+    this.#close = doc.createElement('button');
+    this.#close.type = 'button';
+    this.#close.id = 'folio-outline-close';
+    this.#close.className = 'folio-outline-close';
+    this.#close.textContent = '×';
+    this.#close.title = 'Hide the outline (Alt+Shift+O)';
+    this.#close.setAttribute('aria-label', 'Hide the outline');
+    this.#close.addEventListener('click', this.#onToggle);
+    title.append(heading, this.#close);
+    this.#status = doc.createElement('div');
+    this.#status.className = 'folio-outline-status';
+    this.#status.setAttribute('role', 'status');
+    this.#list = doc.createElement('ul');
+    this.#list.className = 'folio-outline-list';
+    this.#list.setAttribute('aria-label', 'Headings');
+    this.#panel.append(title, this.#status, this.#list);
+
+    // Floats over the page's top-right corner while the panel is closed; no layout space.
+    this.#toggle = doc.createElement('button');
+    this.#toggle.type = 'button';
+    this.#toggle.id = 'folio-outline-toggle';
+    this.#toggle.className = 'folio-outline-toggle';
+    this.#toggle.setAttribute('aria-controls', this.#panel.id);
+    this.#toggle.setAttribute('aria-label', 'Show the outline');
+    const glyph = doc.createElement('span');
+    glyph.className = 'folio-outline-glyph';
+    glyph.setAttribute('aria-hidden', 'true');
+    this.#toggle.append(glyph);
+    this.#toggle.addEventListener('click', this.#onToggle);
+
+    this.#list.addEventListener('click', this.#onListClick);
+    this.#list.addEventListener('keydown', this.#onListKey);
+    doc.defaultView?.addEventListener('keydown', this.#onWindowKey);
+    this.#host.append(this.#panel, this.#toggle);
+    this.#apply();
+  }
+
+  /** True while the panel is open (it may still be hidden: no document with an outline). */
+  get isOpen(): boolean {
+    return this.#open;
+  }
+
+  /** The entries the list shows now (tests, diagnostics). */
+  get entries(): readonly OutlineEntry[] {
+    return this.#entries;
+  }
+
+  setOpen(open: boolean): void {
+    if (open === this.#open) return;
+    this.#open = open;
+    try {
+      this.#storage?.setItem(OUTLINE_STORAGE_KEY, open ? '1' : '0');
+    } catch {
+      // Storage full or unavailable: the choice holds for this page.
+    }
+
+    this.#apply();
+    if (open && this.#dirty) this.#schedule(0);
+  }
+
+  // ---- DocumentObserver ---------------------------------------------------------------------------
+
+  opened(doc: ObservedDocument): void {
+    this.#doc = doc;
+    this.#kind = outlineKindFor(doc.languageId);
+    this.#entries = [];
+    this.#dirty = true;
+    this.#apply();
+    this.#schedule(0);
+  }
+
+  changed(doc: ObservedDocument): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#doc = doc;
+    this.#dirty = true;
+    this.#ticket++; // a build of the older text, still running, is dropped when it ends
+    this.#schedule(this.#debounceMs);
+  }
+
+  languageChanged(doc: ObservedDocument): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#doc = doc;
+    this.#kind = outlineKindFor(doc.languageId);
+    this.#entries = [];
+    this.#dirty = true;
+    this.#apply();
+    this.#schedule(0);
+  }
+
+  closed(): void {
+    this.#doc = undefined;
+    this.#kind = undefined;
+    this.#entries = [];
+    this.#dirty = false;
+    this.#ticket++;
+    this.#cancelTimer();
+    this.#apply();
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#ticket++;
+    this.#cancelTimer();
+    this.#toggle.removeEventListener('click', this.#onToggle);
+    this.#close.removeEventListener('click', this.#onToggle);
+    this.#list.removeEventListener('click', this.#onListClick);
+    this.#list.removeEventListener('keydown', this.#onListKey);
+    this.#host.ownerDocument.defaultView?.removeEventListener('keydown', this.#onWindowKey);
+    this.#panel.remove();
+    this.#toggle.remove();
+    delete this.#host.dataset['folioOutline'];
+  }
+
+  // ---- Building the list --------------------------------------------------------------------------
+
+  #schedule(ms: number): void {
+    this.#cancelTimer();
+    if (this.#doc === undefined || this.#kind === undefined || !this.#open) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      void this.#rebuild();
+    }, ms);
+  }
+
+  #cancelTimer(): void {
+    if (this.#timer !== undefined) clearTimeout(this.#timer);
+    this.#timer = undefined;
+  }
+
+  async #rebuild(): Promise<void> {
+    const doc = this.#doc;
+    if (doc === undefined || this.#kind === undefined || this.#disposed) return;
+    const ticket = ++this.#ticket;
+    const version = doc.version;
+    this.#dirty = false;
+    this.#panel.dataset['folioOutlineState'] = 'building';
+    const result = await this.#extract(doc.getText(), doc.languageId);
+    // A newer request, a closed document or a newer version owns the list now.
+    if (ticket !== this.#ticket) return;
+    this.#show(result, version);
+  }
+
+  #show(result: OutlineResult, version: number): void {
+    const doc = this.#host.ownerDocument;
+    this.#list.replaceChildren();
+    this.#entries = [];
+    this.#status.textContent = '';
+    this.#panel.dataset['folioOutlineState'] = result.status;
+    this.#panel.dataset['folioOutlineVersion'] = String(version);
+
+    if (result.status === 'ok') {
+      this.#entries = result.entries;
+      if (result.entries.length === 0) this.#status.textContent = 'No headings';
+      result.entries.forEach((entry, index) => {
+        const item = doc.createElement('li');
+        item.className = 'folio-outline-row';
+        const button = doc.createElement('button');
+        button.type = 'button';
+        button.className = 'folio-outline-item';
+        button.dataset['index'] = String(index);
+        button.dataset['depth'] = String(entry.depth);
+        button.dataset['line'] = String(entry.line);
+        button.style.setProperty('--folio-outline-level', String(entry.level));
+        const empty = entry.text === '';
+        button.textContent = empty ? '(empty heading)' : entry.text;
+        if (empty) button.classList.add('folio-outline-empty');
+        button.title = `${empty ? 'Empty heading' : entry.text} (H${String(entry.depth)}, line ${String(entry.line)})`;
+        item.append(button);
+        this.#list.append(item);
+      });
+    } else if (result.status === 'too-large') {
+      this.#status.textContent = 'The outline is not built for very large documents.';
+    } else if (result.status === 'failed') {
+      this.#status.textContent = `The outline could not be built: ${result.message}`;
+    }
+  }
+
+  #apply(): void {
+    const available = this.#doc !== undefined && this.#kind !== undefined;
+    this.#toggle.hidden = !available || this.#open;
+    this.#panel.hidden = !available || !this.#open;
+    this.#toggle.setAttribute('aria-expanded', String(available && this.#open));
+    this.#toggle.title = 'Show the outline of headings (Alt+Shift+O)';
+    if (available) this.#host.dataset['folioOutline'] = this.#open ? 'open' : 'closed';
+    else delete this.#host.dataset['folioOutline'];
+    if (!available) {
+      this.#list.replaceChildren();
+      this.#status.textContent = '';
+      delete this.#panel.dataset['folioOutlineState'];
+      delete this.#panel.dataset['folioOutlineVersion'];
+    }
+  }
+
+  // ---- Events -------------------------------------------------------------------------------------
+
+  readonly #onToggle = (): void => {
+    this.setOpen(!this.#open);
+  };
+
+  /** Alt+Shift+O. The host's forwarded chords are handled first (the keyboard router swallows them), so they win. */
+  readonly #onWindowKey = (e: KeyboardEvent): void => {
+    if (e.code !== 'KeyO' || !e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+    if (this.#doc === undefined || this.#kind === undefined) return;
+    e.preventDefault();
+    this.setOpen(!this.#open);
+  };
+
+  readonly #onListClick =(e: Event): void => {
+    const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button.folio-outline-item') : null;
+    if (button === null || this.#kind === undefined) return;
+    const entry = this.#entries[Number(button.dataset['index'])];
+    if (entry === undefined) return;
+    for (const other of this.#list.querySelectorAll('[aria-current]')) other.removeAttribute('aria-current');
+    button.setAttribute('aria-current', 'location');
+    this.#navigate(entry, this.#kind);
+  };
+
+  readonly #onListKey = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const items = [...this.#list.querySelectorAll<HTMLButtonElement>('button.folio-outline-item')];
+    const at = items.indexOf(this.#host.ownerDocument.activeElement as HTMLButtonElement);
+    let next: number;
+    if (e.key === 'ArrowDown') next = Math.min(items.length - 1, at + 1);
+    else if (e.key === 'ArrowUp') next = Math.max(0, at - 1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = items.length - 1;
+    else return;
+    items[next]?.focus();
+    e.preventDefault();
+    e.stopPropagation();
+  };
+}
+
+function readOpen(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(OUTLINE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Fans one session observer slot out to several observers, in the order given. */
+export function combineObservers(...observers: readonly DocumentObserver[]): DocumentObserver {
+  return {
+    opened: (doc) => {
+      for (const o of observers) o.opened(doc);
+    },
+    changed: (doc) => {
+      for (const o of observers) o.changed(doc);
+    },
+    languageChanged: (doc) => {
+      for (const o of observers) o.languageChanged(doc);
+    },
+    readOnlyChanged: (doc) => {
+      for (const o of observers) o.readOnlyChanged?.(doc);
+    },
+    highlighted: (doc, lineRanges) => {
+      for (const o of observers) o.highlighted?.(doc, lineRanges);
+    },
+    closed: () => {
+      for (const o of observers) o.closed();
+    },
+  };
+}

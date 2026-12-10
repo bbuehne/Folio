@@ -495,6 +495,29 @@ export class LivePreview {
     this.#refresh(0);
   }
 
+  /**
+   * Scrolls the Markdown preview so source line `line` (a heading's, from the outline, folio-y2u.2, ADR 0531) is at the
+   * top. The element is the heading whose `data-source-start` is that line; when the shown render has none (the text
+   * changed since, or a table is shown) the scroll map places the line. Returns false when nothing is shown to scroll.
+   * The scroll counts as programmatic, so Split-mode sync does not treat it as the user's.
+   */
+  revealLine(line: number): boolean {
+    if (!this.#visible() || this.#kind !== 'markdown' || this.#mounted.length === 0) return false;
+    const rootBox = this.#root.getBoundingClientRect();
+    const base = rootBox.top - this.#root.scrollTop;
+    let target: number | undefined;
+    for (const el of this.#content.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+      if (Number(el.getAttribute('data-source-start')) !== line) continue;
+      target = el.getBoundingClientRect().top - base;
+      break;
+    }
+
+    target ??= yForLine(this.#scrollMap(), line);
+    if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', target);
+    else this.#root.scrollTop = target;
+    return true;
+  }
+
   /** `largeFile.previewThresholdBytes` from `bridge.hello` / `settings.changed`. */
   setThresholdBytes(bytes: number | undefined): void {
     const next = bytes !== undefined && Number.isFinite(bytes) && bytes > 0 ? bytes : DEFAULT_PREVIEW_THRESHOLD_BYTES;

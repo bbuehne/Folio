@@ -86,6 +86,25 @@ internal sealed class UiaDriver : IDisposable
             },
             cancellationToken);
 
+    /// <summary>Waits for the element as <see cref="WaitForElementAsync"/>, then sets its value with the UIA Value pattern (a text box).</summary>
+    public Task SetValueAsync(SnapElement element, string value, TimeSpan timeout, CancellationToken cancellationToken) =>
+        Task.Run(
+            () =>
+            {
+                AutomationElement found = FindWithin(element, timeout, cancellationToken);
+                try
+                {
+                    var pattern = found.Patterns.Value.PatternOrDefault
+                        ?? throw new SnapException($"The element ({element}) does not support Value.");
+                    pattern.SetValue(value);
+                }
+                catch (Exception ex) when (ex is COMException or FlaUI.Core.Exceptions.FlaUIException)
+                {
+                    throw new SnapException($"Setting the value of the element ({element}) failed: {ex.Message}");
+                }
+            },
+            cancellationToken);
+
     /// <summary>Waits for the document tab with the title and selects it (UIA SelectionItem pattern).</summary>
     public Task SelectTabAsync(string title, TimeSpan timeout, CancellationToken cancellationToken) =>
         Task.Run(

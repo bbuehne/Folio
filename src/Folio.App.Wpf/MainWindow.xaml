@@ -184,6 +184,7 @@
                 <DockPanel>
                     <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="10,6,4,4">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="search.findInFiles" Content="&#xE721;" />
                             <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFile" Content="&#xE8A5;" />
                             <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFolder" Content="&#xE8F4;" />
                             <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.refresh" Content="&#xE72C;" />

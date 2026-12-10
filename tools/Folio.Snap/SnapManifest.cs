@@ -44,7 +44,7 @@ internal sealed class SnapStepSpec
     /// <summary>writeFile, editFile, deleteFile: a plain file name inside the shot's input folder.</summary>
     public string? File { get; init; }
 
-    /// <summary>writeFile: the new content as UTF-8 text (no BOM; write <c>\r\n</c> for CRLF).</summary>
+    /// <summary>writeFile: the new content as UTF-8 text (no BOM; write <c>\r\n</c> for CRLF). setValue: the value to set.</summary>
     public string? Text { get; init; }
 
     /// <summary>writeFile: the new content as exact bytes.</summary>
@@ -188,6 +188,12 @@ internal sealed record WaitElementStep(int Number, SnapElement Element, TimeSpan
 internal sealed record InvokeStep(int Number, SnapElement Element, TimeSpan? Timeout) : SnapStep(Number)
 {
     public override string Describe() => $"invoke {Element}";
+}
+
+/// <summary>Wait for the element as <see cref="WaitElementStep"/>, then set its value (UIA Value pattern; a text box).</summary>
+internal sealed record SetValueStep(int Number, SnapElement Element, string Value, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"setValue {Element}";
 }
 
 internal sealed record SelectTabStep(int Number, string TabName, TimeSpan? Timeout) : SnapStep(Number)
@@ -650,6 +656,11 @@ internal sealed partial class SnapManifest
                     break;
                 }
 
+                case "setValue":
+                    Allow("id", "name", "nameContains", "timeoutSeconds", "text");
+                    steps.Add(new SetValueStep(number, RequireElement(), spec.Text ?? throw new SnapException($"{at}: needs 'text' (the value to set)."), Timeout()));
+                    break;
+
                 case "selectTab":
                     Allow("name", "timeoutSeconds");
                     steps.Add(new SelectTabStep(number, string.IsNullOrEmpty(spec.Name) ? throw new SnapException($"{at}: needs 'name' (the tab title).") : spec.Name, Timeout()));
@@ -662,7 +673,7 @@ internal sealed partial class SnapManifest
 
                 default:
                     throw new SnapException(
-                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, selectTab or waitRendered.");
+                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, selectTab or waitRendered.");
             }
         }
 

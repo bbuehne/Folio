@@ -97,6 +97,7 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 | `deleteFile` | `file` | Deletes `file` |
 | `waitElement` | `id` and/or `name` / `nameContains`, `inPage`, `timeoutSeconds` | Waits until a shown UI Automation element matches |
 | `invoke` | as `waitElement` | Waits for the element, then invokes it (UIA Invoke pattern; buttons, status bar items, dialog choices) |
+| `setValue` | as `waitElement` (no `inPage`), `text` | Waits for the element, then sets its value (UIA Value pattern; a text box such as the Find in Files query) |
 | `selectTab` | `name`, `timeoutSeconds` | Selects the document tab with that title (UIA SelectionItem) |
 | `waitRendered` | `timeoutSeconds` | Waits for the page render-complete signal again (`data-folio-render-state="complete"`, ARCHITECTURE 10.1) |
 

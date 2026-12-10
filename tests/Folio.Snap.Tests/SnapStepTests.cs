@@ -44,7 +44,8 @@ public sealed class SnapStepTests : IDisposable
               { "step": "waitElement", "id": "ExternalChangeBanner", "timeoutSeconds": 30 },
               { "step": "invoke", "id": "ExternalChange_ShowChanges", "nameContains": "Show" },
               { "step": "selectTab", "name": "a.md" },
-              { "step": "waitRendered" }
+              { "step": "waitRendered" },
+              { "step": "setValue", "id": "FindQuery", "text": "needle" }
             ]
             """)).Shots);
 
@@ -52,9 +53,10 @@ public sealed class SnapStepTests : IDisposable
         Assert.Equal(["autoReloadWhenClean", "editor.zoom"], shot.Settings.Select(s => s.Key));
         Assert.False(shot.Settings[0].Value.GetBoolean());
         Assert.Equal(
-            [typeof(WriteFileStep), typeof(WriteFileStep), typeof(EditFileStep), typeof(DeleteFileStep), typeof(WaitElementStep), typeof(InvokeStep), typeof(SelectTabStep), typeof(WaitRenderedStep)],
+            [typeof(WriteFileStep), typeof(WriteFileStep), typeof(EditFileStep), typeof(DeleteFileStep), typeof(WaitElementStep), typeof(InvokeStep), typeof(SelectTabStep), typeof(WaitRenderedStep), typeof(SetValueStep)],
             shot.AfterLoad.Select(s => s.GetType()));
-        Assert.Equal(Enumerable.Range(1, 8), shot.AfterLoad.Select(s => s.Number));
+        Assert.Equal(Enumerable.Range(1, 9), shot.AfterLoad.Select(s => s.Number));
+        Assert.Equal(("FindQuery", "needle"), (((SetValueStep)shot.AfterLoad[8]).Element.Id, ((SetValueStep)shot.AfterLoad[8]).Value));
         Assert.Equal("x\r\ny", ((WriteFileStep)shot.AfterLoad[0]).Text);
         Assert.Equal(Path.Combine(_dir, "new.md"), ((WriteFileStep)shot.AfterLoad[1]).SourcePath);
         Assert.Equal(TimeSpan.FromSeconds(30), ((WaitElementStep)shot.AfterLoad[4]).Timeout);
@@ -130,6 +132,7 @@ public sealed class SnapStepTests : IDisposable
     [InlineData("\"settings\": { \"editor.zoom\": true }", "a number")]
     [InlineData("\"afterLoad\": []", "afterLoad is empty")]
     [InlineData("\"afterLoad\": [ { \"step\": \"sleep\" } ]", "unknown step")]
+    [InlineData("\"afterLoad\": [ { \"step\": \"setValue\", \"id\": \"FindQuery\" } ]", "needs 'text'")]
     [InlineData("\"afterLoad\": [ { \"step\": \"writeFile\", \"file\": \"a.md\" } ]", "exactly one of 'text'")]
     [InlineData("\"afterLoad\": [ { \"step\": \"writeFile\", \"file\": \"a.md\", \"text\": \"x\", \"base64\": \"AA==\" } ]", "exactly one of 'text'")]
     [InlineData("\"afterLoad\": [ { \"step\": \"writeFile\", \"file\": \"a.md\", \"base64\": \"!!\" } ]", "base64 is not valid")]

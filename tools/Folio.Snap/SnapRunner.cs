@@ -339,6 +339,10 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                         await StepAsync(label, ct => uia.WaitForElementAsync(wait.Element, wait.Timeout ?? _timeouts.Step, ct), Bound(wait.Timeout), cancellationToken)
                             .ConfigureAwait(false);
                         break;
+                    case SetValueStep set:
+                        await StepAsync(label, ct => uia.SetValueAsync(set.Element, set.Value, set.Timeout ?? _timeouts.Step, ct), Bound(set.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
                     case InvokeStep invoke:
                         await StepAsync(label, ct => uia.InvokeAsync(invoke.Element, invoke.Timeout ?? _timeouts.Step, ct), Bound(invoke.Timeout), cancellationToken)
                             .ConfigureAwait(false);

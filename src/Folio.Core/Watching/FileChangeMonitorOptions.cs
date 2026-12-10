@@ -7,7 +7,8 @@ public sealed record FileChangeMonitorOptions
 {
     /// <summary>
     /// Quiet period after the last watcher event for a path before it is probed (trailing debounce). A burst of events
-    /// shorter than this, such as one atomic save, costs one probe.
+    /// shorter than this, such as one atomic save, costs one probe. Events on other names in the same folder (an agent's
+    /// temp file) push a pending probe back by this much too, within <see cref="MaxDelay"/> (ADR 0375).
     /// </summary>
     public TimeSpan QuietPeriod { get; init; } = TimeSpan.FromMilliseconds(75);
 
@@ -36,7 +37,10 @@ public sealed record FileChangeMonitorOptions
     /// </summary>
     public int MaxReadAttempts { get; init; } = 10;
 
-    /// <summary>Stat poll (existence, size, last write time) of every watched file that has a working watcher.</summary>
+    /// <summary>
+    /// Stat poll (existence, size, last write time) of every watched file that has a working watcher. A stat does not read
+    /// the file; it opens it for a few microseconds. Only a difference from the known size or time leads to a read.
+    /// </summary>
     public TimeSpan LocalPollInterval { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
@@ -46,10 +50,12 @@ public sealed record FileChangeMonitorOptions
     public TimeSpan PollOnlyInterval { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// Every watched file up to <see cref="HashSweepMaxBytes"/> is read and hashed at least this often, even when its
-    /// size and last write time look unchanged (a same-size rewrite within the file system's time resolution).
+    /// A watched file up to <see cref="HashSweepMaxBytes"/> that has not been read for this long is read and hashed even when
+    /// its size and last write time look unchanged (a same-size rewrite within the file system's time resolution whose
+    /// notification was lost). Any probe restarts the interval. Rare on purpose: every read can make another program's
+    /// replace-rename of the file fail (ADR 0342 amendment, ADR 0375).
     /// </summary>
-    public TimeSpan HashSweepInterval { get; init; } = TimeSpan.FromSeconds(30);
+    public TimeSpan HashSweepInterval { get; init; } = TimeSpan.FromMinutes(10);
 
     /// <summary>Files larger than this are left out of the hash sweep; size and time polling still covers them.</summary>
     public long HashSweepMaxBytes { get; init; } = 16L * 1024 * 1024;

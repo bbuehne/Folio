@@ -371,6 +371,8 @@ internal sealed class ChangeMonitorEngine : IDisposable
             entry.DueAt = due < cap ? due : cap;
         }
 
+        DeferProbesNear(key, now);
+
         foreach (FolderEntry folder in FoldersContaining(key))
         {
             folder.Pending.Add(key);
@@ -378,6 +380,38 @@ internal sealed class ChangeMonitorEngine : IDisposable
             DateTimeOffset due = now + _options.QuietPeriod;
             DateTimeOffset cap = folder.FirstEventAt.Value + _options.MaxDelay;
             folder.DueAt = due < cap ? due : cap;
+        }
+    }
+
+    /// <summary>
+    /// Activity on another name in a watched file's folder (typically an agent writing the temp file it is about to rename
+    /// over the watched file) pushes that file's pending probe back by the quiet period, never past
+    /// <see cref="FileChangeMonitorOptions.MaxDelay"/> after it was first due. Reading the file while a save is under way next
+    /// to it is what makes the save's rename fail (ADR 0375); after the rename the file's own event schedules the probe.
+    /// </summary>
+    private void DeferProbesNear(string key, DateTimeOffset now)
+    {
+        string? directory = Path.GetDirectoryName(key);
+        if (directory is null)
+        {
+            return;
+        }
+
+        foreach (FileEntry other in _files.Values)
+        {
+            if (other.DueAt is not { } due || PathPolicy.Comparer.Equals(other.Key, key) || !PathPolicy.Comparer.Equals(other.Directory, directory))
+            {
+                continue;
+            }
+
+            other.FirstEventAt ??= now;
+            DateTimeOffset quiet = now + _options.QuietPeriod;
+            DateTimeOffset cap = other.FirstEventAt.Value + _options.MaxDelay;
+            DateTimeOffset deferred = quiet < cap ? quiet : cap;
+            if (deferred > due)
+            {
+                other.DueAt = deferred;
+            }
         }
     }
 
@@ -419,30 +453,33 @@ internal sealed class ChangeMonitorEngine : IDisposable
         entry.DueAt = null;
         entry.FirstEventAt = null;
 
-        FileStat stat = _fs.Stat(entry.Key);
-        if (!stat.Exists || stat.IsDirectory)
-        {
-            HandleMissing(entry, now);
-            return;
-        }
-
-        FileReadResult read = _fs.Read(entry.Key, _options.MaxContentBytes, _cancellation);
+        // One open of the file per probe: no stat by path before or after (each would open it too, ADR 0375). The read reports
+        // a missing file, and whether size or time moved while it was read, through its own handle.
+        FileReadResult read = _fs.Read(entry.Key, _options.MaxContentBytes, entry.KnownLength, _cancellation);
         if (read.Status == ReadStatus.NotFound)
         {
             HandleMissing(entry, now);
             return;
         }
 
-        entry.MissingSince = null;
         if (read.Status != ReadStatus.Ok || read.Content is null)
         {
+            // A folder now has the name, or the file vanished between the open and the error: that is a missing file.
+            FileStat stat = _fs.Stat(entry.Key);
+            if (!stat.Exists || stat.IsDirectory)
+            {
+                HandleMissing(entry, now);
+                return;
+            }
+
+            entry.MissingSince = null;
             HandleUnreadable(entry, now, read.Error ?? read.Status.ToString());
             return;
         }
 
+        entry.MissingSince = null;
         FileContentSnapshot content = read.Content;
-        FileStat after = _fs.Stat(entry.Key);
-        if (after.Exists && (after.Length != content.Length || after.LastWriteTimeUtc != content.LastWriteTimeUtc) && entry.UnstableReads < 5)
+        if (read.Changing && entry.UnstableReads < 5)
         {
             // Still being written while it was read: look again once it is quiet, rather than report a torn state.
             entry.UnstableReads++;
@@ -450,6 +487,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             return;
         }
 
+        entry.NextHashAt = now + _options.HashSweepInterval; // The sweep is only for files nothing made us read (ADR 0342 amendment).
         entry.UnstableReads = 0;
         entry.ReadAttempts = 0;
         entry.UnreadableReported = false;

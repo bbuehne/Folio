@@ -9,6 +9,25 @@ namespace Folio.ViewModels.Tests;
 public sealed class RestoredTabTests
 {
     [Fact]
+    public async Task A_restored_lossily_converted_buffer_does_not_compare_clean_against_the_lossy_file()
+    {
+        // folio-75j: "Save with Encoding" on a read-only lossy document turns its U+FFFD view into editable text in the same
+        // encoding. After hot exit the restored buffer has the same text and encoding as a fresh lossy decode of the file,
+        // but saving it writes different bytes; it must stay dirty so the user's conversion is not silently dropped.
+        using var dir = new TempDir();
+        string path = dir.Write("lossy.txt", [0xEF, 0xBB, 0xBF, (byte)'a', 0xFF, (byte)'\n']);
+        TextDocument disk = (await DocumentFile.LoadAsync(path, cancellationToken: Ct)).Document!;
+        Assert.True(disk.IsReadOnly);
+        Assert.True(disk.TryConvertEncoding(disk.Encoding, out TextDocument? converted, out _));
+        Assert.False(converted!.IsReadOnly);
+        Assert.Equal(disk.Text, converted.Text);
+
+        DocumentTabViewModel tab = DocumentTabViewModel.CreateRestored(converted, disk, new FakeDialogs(), Guid.NewGuid(), null, ViewMode.Raw);
+
+        Assert.True(tab.IsDirty);
+    }
+
+    [Fact]
     public void A_restored_untitled_buffer_keeps_its_id_and_number_and_is_dirty()
     {
         var dialogs = new FakeDialogs();

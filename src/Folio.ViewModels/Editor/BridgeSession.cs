@@ -959,8 +959,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// Core, dirty tracking and hot exit need nothing special. Returns false when no page document is open or the page refused;
     /// nothing is thrown for a page that is gone. Call on the UI thread.
     /// </summary>
-    /// <remarks>Not yet called by any command or banner: that wiring belongs to the change monitor (folio-e33.5) and to
-    /// "What changed" (folio-e33.7) (ADR 0350).</remarks>
+    /// <remarks>Called by <c>ExternalChangeViewModel.ShowChangesCommand</c> (ADR 0348); the banner that shows that command is
+    /// folio-e33.5 (ADR 0350).</remarks>
     /// <param name="diskText">The text on disk.</param>
     /// <param name="diskLabel">Optional caption for the disk side, for example <c>On disk, changed 14:03</c>.</param>
     /// <param name="cancellationToken">Cancels the wait for the page's answer.</param>

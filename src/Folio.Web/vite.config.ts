@@ -58,11 +58,15 @@ function katexWoff2Only(): Plugin {
   };
 }
 
-/** License texts that must travel with the minified copies of KaTeX and Shiki (MIT). */
+/**
+ * License texts that must travel with the minified copies of KaTeX and Shiki (MIT) and of topojson-client (ISC; in the
+ * map chunk, folio-7aq.9, ADR 0333).
+ */
 function renderNotices(): Plugin {
   const files: [string, string][] = [
     ['node_modules/katex/LICENSE', 'licenses/katex/LICENSE.txt'],
     ['node_modules/shiki/LICENSE', 'licenses/shiki/LICENSE.txt'],
+    ['node_modules/topojson-client/LICENSE', 'licenses/topojson-client/LICENSE.txt'],
   ];
   return {
     name: 'folio-render-notices',
@@ -264,6 +268,34 @@ function noDelaunay(): Plugin {
   };
 }
 
+/**
+ * The map chunk (folio-7aq.9, ADR 0333) may bundle exactly one third-party package, topojson-client (ISC), whose license
+ * `renderNotices` ships. The build fails if the chunk is missing or pulls in anything else, so THIRD_PARTY_NOTICES.md
+ * and dist/licenses cannot fall behind the code.
+ */
+function mapClosure(): Plugin {
+  return {
+    name: 'folio-map-closure',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+      if (!chunks.some((c) => c.isEntry && c.name === 'editor')) return; // worker builds
+      const map = chunks.find((c) => c.moduleIds.some((id) => /[\\/]src[\\/]render[\\/]mapDraw\.ts$/.test(id)));
+      if (map === undefined) this.error('mapClosure: no chunk holds render/mapDraw.ts; maps are no longer lazy-loaded.');
+      if (map.isEntry || map.name === 'editor') this.error('mapClosure: render/mapDraw.ts is in the entry chunk; it must stay a lazy chunk.');
+      const packages = new Set<string>();
+      for (const id of map.moduleIds) {
+        const m = /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?((?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/.exec(id.replace(/\0/g, ''));
+        if (m?.[1] !== undefined) packages.add(m[1].replace(/\\/g, '/'));
+      }
+
+      const unexpected = [...packages].filter((p) => p !== 'topojson-client');
+      if (unexpected.length > 0) this.error(`mapClosure: the map chunk bundles ${unexpected.join(', ')}; add its notice and license (THIRD_PARTY_NOTICES.md) and update this check.`);
+      if (!packages.has('topojson-client')) this.error('mapClosure: the map chunk no longer bundles topojson-client; drop its notice and update this check.');
+    },
+  };
+}
+
 const BUILD_ID = process.env.FOLIO_BUILD_ID ?? 'dev';
 
 /**
@@ -308,7 +340,7 @@ export default defineConfig({
   define: {
     __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
-  plugins: [katexWoff2Only(), mermaidStubs(), monacoNotices(), renderNotices(), mermaidNotices(), buildIdFile()],
+  plugins: [katexWoff2Only(), mermaidStubs(), monacoNotices(), renderNotices(), mermaidNotices(), mapClosure(), buildIdFile()],
   // Worker bundles (Monaco's editor worker, the Markdown render worker) are built separately.
   worker: {
     // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk

@@ -15,6 +15,7 @@ import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { AsyncBlockHost } from './render/asyncBlockHost';
 import { createDataReader } from './render/chartData';
+import { MapBlocks } from './render/map';
 import { MermaidBlocks } from './render/mermaid';
 import { CodeTools, mathFontsRenderer } from './render/pageBlocks';
 import { LivePreview } from './render/preview';
@@ -69,7 +70,10 @@ const vegaBlocks = new VegaBlocks({
     );
   },
 });
-const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer(), mermaidBlocks.renderer(), vegaBlocks.renderer()] });
+// GeoJSON and TopoJSON maps (folio-7aq.9, ADR 0330): drawn on the page as SVG from inline data; the drawing code is a chunk
+// loaded by the first map. No tiles, nothing fetched.
+const mapBlocks = new MapBlocks();
+const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer(), mermaidBlocks.renderer(), vegaBlocks.renderer(), mapBlocks.renderer()] });
 // Set once the session exists; the preview and the session refer to each other through it (folio-7aq.12).
 const tasks: { toggler?: TaskToggler } = {};
 

@@ -197,6 +197,60 @@ public sealed class PreviewRenderTests(WpfUiThread ui) : IDisposable
         Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
     });
 
+    /// <summary>
+    /// GeoJSON and TopoJSON maps (folio-7aq.9, ADR 0330 to 0333) in the real page under the real host: the map chunk loads
+    /// from the app host, the shapes are drawn as SVG before render-complete, a malformed fence becomes an inline error
+    /// box counted in blockErrors, and not one request reached the host's request filter (no blocked request, no
+    /// document file served, no remote image): there are no tiles and nothing is fetched.
+    /// </summary>
+    [Fact]
+    public Task GeoJSON_and_TopoJSON_maps_render_before_render_complete_with_no_network_request() => ui.RunAsync(async () =>
+    {
+        const string geo = "{\"type\":\"FeatureCollection\",\"features\":[" +
+            "{\"type\":\"Feature\",\"properties\":{\"name\":\"Dallas\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[-96.797,32.7767]}}," +
+            "{\"type\":\"Feature\",\"properties\":{\"name\":\"Box\"},\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[-97.5,32.4],[-96,32.4],[-96,33.2],[-97.5,33.2],[-97.5,32.4]]]}}]}";
+        const string topo = "{\"type\":\"Topology\",\"objects\":{\"sq\":{\"type\":\"Polygon\",\"arcs\":[[0]]}},\"arcs\":[[[0,0],[0,10],[10,10],[10,0],[0,0]]]}";
+        string text = "# Maps\r\n\r\n```geojson\r\n" + geo + "\r\n```\r\n\r\n```topojson\r\n" + topo + "\r\n```\r\n\r\n```geojson\r\n{\"type\": \"Teleporter\"}\r\n```\r\n";
+        var completed = new EventLog<RenderCompletedPayload>();
+        await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, text, beforeInitialize: harness =>
+            harness.Editor.Endpoint.OnEvent(BridgeMessages.RenderCompleted, completed.Add));
+        await h.WaitForOpenAsync(1);
+        await h.Rendered.WaitForAsync(r => r.Value.Seq == 1, EditorHarness.Timeout, "view.ready for the open");
+
+        await h.Editor.Endpoint.SendEventAsync(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = h.DocId, Mode = ViewMode.Rendered });
+        RenderCompletedPayload done = await completed.WaitForAsync(c => c.DocId == h.DocId, EditorHarness.Timeout, "render.completed");
+        Assert.Equal(h.DocumentVersion, done.Version);
+        Assert.Equal(1, done.BlockErrors);
+
+        // Read at once after render.completed: the maps must already be drawn then.
+        JsonElement state = await h.EvaluateAsync(
+            "JSON.stringify({ state: document.documentElement.dataset.folioRenderState, " +
+            "svgs: document.querySelectorAll('#folio-preview .folio-map > svg.folio-map-svg').length, " +
+            "areas: document.querySelectorAll('#folio-preview .folio-map svg path.folio-map-area').length, " +
+            "points: document.querySelectorAll('#folio-preview .folio-map svg circle.folio-map-point').length, " +
+            "label: document.querySelector('#folio-preview .folio-map svg')?.getAttribute('aria-label') ?? null, " +
+            "width: document.querySelector('#folio-preview .folio-map svg')?.getBoundingClientRect().width ?? 0, " +
+            "pending: document.querySelectorAll('#folio-preview [data-folio-block-state=\"pending\"]').length, " +
+            "errors: [...document.querySelectorAll('#folio-preview .folio-map.folio-block-error')].map(e => e.textContent), " +
+            "loads: document.querySelectorAll('#folio-preview .folio-map a, #folio-preview .folio-map image, #folio-preview .folio-map img').length })");
+        using JsonDocument page = JsonDocument.Parse(state.GetString()!);
+        JsonElement root = page.RootElement;
+        TestContext.Current.TestOutputHelper?.WriteLine($"page: {root}; render.completed after {done.DurationMs:0.0} ms");
+        Assert.Equal("complete", root.GetProperty("state").GetString());
+        Assert.Equal(2, root.GetProperty("svgs").GetInt32());
+        Assert.Equal(2, root.GetProperty("areas").GetInt32());
+        Assert.Equal(1, root.GetProperty("points").GetInt32());
+        Assert.Equal("Map of 2 features: 1 area, 1 point. Dallas; Box", root.GetProperty("label").GetString());
+        Assert.True(root.GetProperty("width").GetDouble() > 100, $"map drawn: {root}");
+        Assert.Equal(0, root.GetProperty("pending").GetInt32());
+        string[] errors = [.. root.GetProperty("errors").EnumerateArray().Select(t => t.GetString()!)];
+        Assert.Single(errors);
+        Assert.Contains("is not a GeoJSON geometry type", errors[0], StringComparison.Ordinal);
+        Assert.Equal(0, root.GetProperty("loads").GetInt32());
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed or WebHostActivityKind.ProcessFailed);
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.RequestBlocked or WebHostActivityKind.DocumentFileServed or WebHostActivityKind.RemoteImageAllowed);
+    });
+
     [Fact]
     public Task A_CSV_page_in_Rendered_mode_shows_the_table_and_reaches_render_complete() => ui.RunAsync(async () =>
     {

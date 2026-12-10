@@ -158,6 +158,10 @@ Status meanings:
 | [0322](0322-snapshot-baselines-in-ci.md) | Snapshot baselines compared in CI with a tolerance | Accepted (revisit) | 2026-12-10 |
 | [0323](0323-snapshots-neutralize-relative-data-charts.md) | Snapshots neutralize charts with relative data (temporary) | Superseded | 2026-12-10 |
 | [0324](0324-host-confirms-page-render-state.md) | Host confirms the page render state before capture | Accepted (revisit) | 2026-12-10 |
+| [0330](0330-maps-drawn-as-folio-built-svg-not-leaflet.md) | Maps: GeoJSON/TopoJSON fences drawn as Folio-built SVG, not with Leaflet | Accepted (revisit) | 2026-12-10 |
+| [0331](0331-maps-static-inline-data-properties-as-text.md) | Maps: static, inline data only, properties as plain text, checked input with limits | Accepted (revisit) | 2026-12-10 |
+| [0332](0332-map-scope-allowlist.md) | The map scope allowlist | Accepted (revisit) | 2026-12-10 |
+| [0333](0333-map-chunk-topojson-client-and-license-closure.md) | Map chunk: topojson-client, lazy loading and the license closure | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

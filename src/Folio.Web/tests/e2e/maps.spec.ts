@@ -115,7 +115,9 @@ test.describe('GeoJSON and TopoJSON maps', () => {
     const env = await openEditorPage(page);
     await open(page, fixture('markdown', 'geojson.md'), 1);
     const svg = page.locator('#folio-preview .folio-map svg').first();
-    await svg.evaluate((el) => el.setAttribute('data-test-mark', 'first'));
+    await svg.evaluate((el) => {
+      el.setAttribute('data-test-mark', 'first');
+    });
     const seen: Record<string, Awaited<ReturnType<typeof mapColours>>> = {};
     for (const mode of ['light', 'dark', 'highContrast'] as const) {
       await setTheme(page, mode);
@@ -123,7 +125,7 @@ test.describe('GeoJSON and TopoJSON maps', () => {
     }
 
     const rgb = (hex: string): string => {
-      const digits = hex.length === 4 ? [...hex.slice(1)].map((d) => d + d).join('') : hex.slice(1); // #ff0 is #ffff00
+      const digits = hex.length === 4 ? hex.slice(1).replace(/(.)/g, '$1$1') : hex.slice(1); // #ff0 is #ffff00
       const n = Number.parseInt(digits, 16);
       return `rgb(${String(n >> 16)}, ${String((n >> 8) & 255)}, ${String(n & 255)})`;
     };

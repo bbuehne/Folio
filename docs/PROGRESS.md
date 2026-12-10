@@ -257,3 +257,38 @@ Gate run 1, 2026-12-10, on `909df40` plus the gate's own changes (Folio.Snap `su
 - Owner q10 (2026-12-10): accept the Unlicense for robust-predicates and enable voronoi (ADR 0306).
 - Owner q11 (2026-12-10): keep Folio's static SVG maps instead of Leaflet (ADR 0330).
 - ADR ranges added in M2, all indexed in `docs/decisions/README.md`: 0170 (view modes); 0210 to 0217 (pipeline, preview); 0220 to 0222 (encoding, status); 0230 to 0235 (sanitization, links, remote content); 0240 to 0245 (editing helpers); 0250 to 0253 (CSV); 0260 to 0266 (async blocks, KaTeX, Shiki); 0270 to 0274 (themes, custom CSS); 0280 to 0283 (tasks); 0290 to 0295 (Mermaid); 0300 to 0306 (charts); 0310 (chart data); 0320 to 0324 (render-complete, snapshots); 0330 to 0333 (maps). Amended in M2: 0022, 0234, 0245, 0301, 0304, 0305.
+
+## M3 External change detection  (status: gate in progress)
+
+Written for Gate M3 (`folio-e33.9`) on 2026-12-10 from the Beads closes, notes and ADRs. Gate results are only in "Gate M3 results"; other figures are as reported when each task closed.
+
+### Built
+
+**Core**
+- `folio-e33.1`: one `FileChangeMonitor` per app: FileSystemWatcher into a channel, a coalescer (75 ms quiet, 400 ms cap, 300 ms delete confirmation), a probe that reads and hashes the whole file and retries sharing violations, overflow rescans, polling fallback, poll-only UNC/WSL/mapped paths. Events: Changed, Deleted, Reappeared, Unreadable. ADRs 0340, 0342, 0348.
+- `folio-e33.2`: self-save suppression. A save registers its expected hash before the first byte is written; events during the save are held and rechecked when it completes; no time window. ADR 0341.
+- `folio-e33.3`: a pure per-document state machine (injected clock) with five notice kinds (ChangedOnDisk, Diverged, LineEndingsOnly, Deleted, Unreadable). Reloads are a line diff sent as one edit, at most one per 250 ms, newest content wins; deleted files get a 3 s grace window; content equal to the buffer is adopted silently. ADRs 0343 to 0349.
+- `folio-4mr` (partly): an automatic reload never discards input. It is applied in the page first and Core takes it from the echo, so a racing keystroke turns it into a Diverged notice (ADR 0347). Revert and line-ending host edits still use the old path (open, P3).
+- `folio-e33.4`: Core tests for atomic save patterns, bursts, overflow, reordering and self-saves, on a fake clock and file system, plus a smaller set on real watchers.
+- `folio-53e`: Folio's reads hold a file open only for the read itself, hash after closing, wait 75 ms while a neighbouring file is busy (the agent's temp file), and the full hash sweep of unchanged files runs every 10 minutes instead of 30 s. ADR 0375; ADRs 0031, 0340, 0342 amended.
+
+**Shell and page**
+- `folio-e33.5`: the change banner (actions exactly as the notice offers them, theme brushes, UIA live region, never takes focus, dialog owned by its window) and the tab marker. ADR 0360. `folio-ojg`: one marker per state; "Differs from disk" shows only when the user's version is kept over a changed file.
+- `folio-e33.6`: Show changes opens a Monaco diff of disk against the live buffer with per-hunk and accept-all as undoable edits. Bridge `diff.open`, `diff.close`, `diff.state` (protocol stays v1, additive). ADRs 0350, 0351.
+- `folio-e33.7`: changed lines highlighted in the editor and the rendered pane after a reload (1.8 s fade; reduced motion removes only the animation), the same text kept in view, and a page-local "What changed" bar that opens the diff of the previous text. ADRs 0352 to 0359. `folio-2ep`: CSV/TSV rows highlighted by source line. ADR 0370.
+
+**Verification**
+- `folio-e33.8`: six FlaUI tests drive the real agent simulator (`tools/agent-sim`) against the running app: streaming into a clean file, into a tab with unsaved text, delete+create inside and outside the grace window, background tabs with auto-reload on and off. The simulator now logs every rename retry.
+- `folio-e33.10`: Folio.Snap gained per-shot `settings` and `afterLoad` steps (write, edit, delete a file; wait for and invoke UIA elements), so `tools/Folio.Snap/m3.snap.json` captures the external-change states. Snap is now net10.0-windows and its tests moved to `tests/Folio.Snap.Tests`. ADR 0376.
+
+### Deferred (each item: what, why, Beads id)
+- Revert and line-ending host edits still drop a keystroke that races them (the reload path is fixed). `folio-4mr`, P3.
+- The WPF image request filter hands WebView2 an open stream, so an agent's rename over an image shown in the preview fails until WebView2 releases it. `folio-64r`, P2.
+- The reload rate limit (ADR 0345) is unit tested but not asserted end to end: the app exposes no reload count.
+
+### Known issues
+- **Folio's reads can make another program's atomic save fail on Windows.** A rename that replaces a file fails while any process has it open, even with FileShare.Delete (verified with .NET, Node and Python). Folio now reads less and for less time. Measured on one machine without retry, it went from 13-23% blocked saves to 0 when an agent saves a 10 MB file at random intervals. A continuous burst still sees 0-2.5%, because Folio checks at least every 400 ms to stay live. Robust writers retry; writers that do not can still fail. ADR 0375.
+- A file is reported up to 400 ms later while a neighbouring file in the same folder is busy (the deferral above).
+- Reload loads the newest version Folio has read; if an agent's last save is still settling, the banner returns for it (by design; the test follows it).
+- Not verified: a real screen reader on the banner and the What changed bar, real high contrast, Tab order by real keyboard, network shares, WSL paths, ReFS, antivirus other than Defender.
+- WebView2 sometimes handles a message posted to a suspended page (seen once on CI). Folio does not rely on either behaviour (ADR 0091 amended).

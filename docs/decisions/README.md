@@ -185,6 +185,8 @@ Status meanings:
 | [0359](0359-what-changed-memory-and-deferred-items.md) | What the reload highlight does not do yet: memory, tables, unverified surfaces | Accepted (revisit) | 2026-12-10 |
 | [0360](0360-change-banner-and-tab-marker.md) | The change banner and the tab marker: actions by notice, theme brushes, live region, no focus, dialog owner | Accepted (revisit) | 2026-12-10 |
 | [0370](0370-csv-table-reload-highlight.md) | CSV/TSV table: rows changed by a reload are highlighted by source line (sort-safe, shown page only) | Accepted (revisit) | 2026-12-10 |
+| [0375](0375-reads-and-other-programs-replace-renames.md) | Folio's reads can make another program's atomic save fail; keep them short and rare (measured) | Accepted (revisit) | 2026-12-10 |
+| [0376](0376-snap-settings-afterload-steps-and-windows-tfm.md) | Folio.Snap: per-shot settings and afterLoad steps through UI Automation; Snap becomes net10.0-windows | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

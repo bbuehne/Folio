@@ -155,6 +155,90 @@ describe('task checkboxes in the preview', () => {
     expect(s.requests).toEqual([{ docId: 'd1', version: 3, offset: SOURCE.indexOf('[ ] one'), checked: false }]);
   });
 
+  it('accepts a click while the same text renders again for another threshold: the mounted offsets are still right', async () => {
+    // folio-6e8: a re-render of unchanged text (settings.changed with a new preview threshold, a refused toggle) cleared
+    // what the preview "shows" until the worker answered, and a click in that window was refused and lost.
+    const held: (() => void)[] = [];
+    const renderer = new MarkdownRenderer();
+    const backend: RenderBackend = {
+      render: (request) =>
+        new Promise((resolve) => {
+          held.push(() => {
+            resolve(renderer.render(request));
+          });
+        }),
+      dispose: () => undefined,
+    };
+    const requests: TaskToggleRequest[] = [];
+    const reports: string[] = [];
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const preview = new LivePreview({
+      root,
+      backend,
+      emit: () => undefined,
+      setPending: () => undefined,
+      schedule: (fn) => {
+        fn();
+      },
+      toggleTask: (request) => {
+        requests.push(request);
+        return { toggled: true, checked: true };
+      },
+      reportTaskClick: (message) => reports.push(message),
+    });
+    preview.setMode('rendered');
+    preview.open(doc(SOURCE, 4, false));
+    await vi.runAllTimersAsync();
+    held.shift()?.();
+    await vi.runAllTimersAsync();
+    expect(taskBoxes(root)).toHaveLength(3);
+
+    preview.setThresholdBytes(64 * 1024); // the same text is rendered again; the worker has not answered yet
+    await vi.runAllTimersAsync();
+    expect(held).toHaveLength(1);
+    taskBoxes(root)[0]?.click();
+    expect(requests).toEqual([{ docId: 'd1', version: 4, offset: SOURCE.indexOf('[ ] one'), checked: false }]);
+    expect(reports).toEqual([]);
+  });
+
+  it('reports why a click did not become an edit', async () => {
+    const reports: string[] = [];
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    let outcome: TaskToggleOutcome = { toggled: false, reason: 'stale-preview' };
+    const reporting = new LivePreview({
+      root,
+      backend: new Backend(),
+      emit: () => undefined,
+      setPending: () => undefined,
+      schedule: (fn) => {
+        fn();
+      },
+      toggleTask: () => outcome,
+      reportTaskClick: (message) => reports.push(message),
+    });
+    reporting.setMode('rendered');
+    reporting.open(doc(SOURCE, 1, false));
+    await vi.runAllTimersAsync();
+
+    taskBoxes(root)[0]?.click();
+    expect(reports.at(-1)).toContain('refused by the editor: stale-preview');
+
+    await vi.runAllTimersAsync();
+    reporting.changed(doc('x\n\n' + SOURCE, 2, false)); // scheduled, not rendered yet
+    taskBoxes(root)[0]?.click();
+    expect(reports.at(-1)).toContain('the preview shows open 1 version 1, the document is at open 1 version 2');
+
+    await vi.runAllTimersAsync();
+    outcome = { toggled: true, checked: true };
+    const count = reports.length;
+    taskBoxes(root)[0]?.click();
+    expect(reports).toHaveLength(count); // an applied toggle reports nothing
+  });
+
   it('draws the preview again when the editor refuses a toggle, and leaves it alone for read-only', async () => {
     const s = setup();
     await shown(s, false);

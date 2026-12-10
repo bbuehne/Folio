@@ -106,6 +106,11 @@ export interface PreviewOptions {
    * flips a checkbox by itself.
    */
   readonly toggleTask?: (request: TaskToggleRequest) => TaskToggleOutcome;
+  /**
+   * A task checkbox click that did not become an edit, and why (folio-6e8): written to the Folio log so a lost toggle
+   * says where it stopped. Absent: nothing is reported.
+   */
+  readonly reportTaskClick?: (message: string) => void;
 }
 
 /** Statistics of the last applied render, for tests and diagnostics. */
@@ -202,6 +207,7 @@ export class LivePreview {
   readonly #openLink: ((docId: string, href: string) => void) | undefined;
   readonly #requestRemote: ((docId: string) => Promise<boolean>) | undefined;
   readonly #toggleTask: ((request: TaskToggleRequest) => TaskToggleOutcome) | undefined;
+  readonly #reportTaskClick: ((message: string) => void) | undefined;
   readonly #policies = new Map<string, ContentPolicy>();
   #shownPolicy: ContentPolicy | undefined;
   #remoteBlocked = 0;
@@ -226,6 +232,13 @@ export class LivePreview {
   #mounted: MountedBlock[] = [];
   #mountedId: number | null = null;
   #mountedDocId: string | undefined;
+  /**
+   * The text (document, open and version) the mounted Markdown blocks were rendered from, and so the text their task
+   * markers' offsets belong to. Unlike `#shown` it stays set while a render of the same text runs again (another
+   * threshold or language, a refused toggle), because the DOM, and every offset in it, is unchanged until that render
+   * is patched in (folio-6e8).
+   */
+  #mountedText: Shown | undefined;
   /** What the pane shows: Markdown blocks or the CSV/TSV table. */
   #kind: 'markdown' | 'table' | undefined;
   #tableEpoch = 0;
@@ -266,6 +279,7 @@ export class LivePreview {
     this.#requestRemote = options.requestRemote;
     this.#asyncBlocks = options.asyncBlocks;
     this.#toggleTask = options.toggleTask;
+    this.#reportTaskClick = options.reportTaskClick;
 
     const doc = this.#root.ownerDocument;
     // The remote-content bar (ADR 0234): app UI, outside the document's content and painted above it
@@ -549,12 +563,6 @@ export class LivePreview {
     return this.#mode !== 'raw';
   }
 
-  /** True when the pane shows a render of exactly this text (document, open and version), whatever the policy. */
-  #showsTextOf(doc: PreviewDocument): boolean {
-    const shown = this.#shown;
-    return shown !== undefined && shown.docId === doc.docId && shown.seq === doc.seq && shown.version === doc.version;
-  }
-
   #isCurrent(): boolean {
     const doc = this.#doc;
     const shown = this.#shown;
@@ -679,6 +687,7 @@ export class LivePreview {
       this.#refocusTask(focusedTask);
       this.#mountedId = response.id;
       this.#mountedDocId = request.docId;
+      this.#mountedText = { docId: request.docId, seq: request.seq, version: request.version };
       this.#lineCount = response.lineCount;
       this.#map = undefined;
       this.#restoreScroll(anchor, request.docId);
@@ -941,6 +950,7 @@ export class LivePreview {
     this.#mounted = [];
     this.#mountedId = null;
     this.#mountedDocId = undefined;
+    this.#mountedText = undefined;
     this.#map = undefined;
   }
 
@@ -1081,16 +1091,31 @@ export class LivePreview {
     e.preventDefault();
     const doc = this.#doc;
     const marker = box.getAttribute('data-task-marker');
-    if (marker === null || box.disabled || !this.#tasksEnabled() || doc === undefined || this.#toggleTask === undefined) return true;
-    // The marker offsets belong to the text the preview shows: the same document, open and version is
-    // enough. A pending re-render for another reason (a new content policy, async blocks settling) does
-    // not move them, so the click is not lost then (folio-7aq.12 merge). The toggler checks the buffer again.
-    if (!this.#showsTextOf(doc)) {
+    if (marker === null) {
+      this.#reportTaskClick?.('Checkbox click ignored: not a task checkbox of the document');
+      return true;
+    }
+
+    if (box.disabled || !this.#tasksEnabled() || doc === undefined || this.#toggleTask === undefined) {
+      this.#reportTaskClick?.(`Task checkbox click ignored: task toggling is off (disabled=${String(box.disabled)}, mode=${this.#mode}, readOnly=${String(doc?.readOnly)})`);
+      return true;
+    }
+
+    // The marker offsets belong to the text the mounted blocks were rendered from: the same document, open
+    // and version is enough. A pending re-render for another reason (a new content policy or threshold,
+    // async blocks settling) does not move them, so the click is not lost then (folio-7aq.12 merge,
+    // folio-6e8). The toggler checks the buffer again.
+    const mounted = this.#mountedText;
+    if (mounted?.docId !== doc.docId || mounted.seq !== doc.seq || mounted.version !== doc.version || doc.languageId.trim().toLowerCase() !== 'markdown') {
+      this.#reportTaskClick?.(
+        `Task checkbox click refused: the preview shows ${mounted === undefined ? 'nothing' : `open ${String(mounted.seq)} version ${String(mounted.version)}`}, the document is at open ${String(doc.seq)} version ${String(doc.version)} (${doc.languageId})`,
+      );
       this.#refresh(0);
       return true;
     }
 
     const outcome = this.#toggleTask({ docId: doc.docId, version: doc.version, offset: Number(marker), checked: box.hasAttribute('checked') });
+    if (!outcome.toggled) this.#reportTaskClick?.(`Task checkbox click refused by the editor: ${outcome.reason} (version ${String(doc.version)}, offset ${marker})`);
     if (!outcome.toggled && outcome.reason !== 'read-only') {
       // The buffer and the preview disagree: draw the preview again from the buffer.
       this.#shown = undefined;

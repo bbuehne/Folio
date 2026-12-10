@@ -41,9 +41,9 @@ public class SessionRestoreTests
         Assert.True(Retry.WhileFalse(() => window.Title == "utf8-bom-crlf.md* - Folio", FolioApp.Timeout).Result, window.Title);
         Assert.True(HasDirtyMarker(tabs[0]), "the restored file tab must show the unsaved marker");
         Assert.True(HasDirtyMarker(tabs[1]), "the restored untitled tab must show the unsaved marker");
-        FolioApp.WaitForElement(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
-        FolioApp.WaitForElement(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name == "View mode: Split");
+        FolioApp.WaitForStatus(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
+        FolioApp.WaitForStatus(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
 
         Assert.Equal(fileBytes, await File.ReadAllBytesAsync(file, Ct)); // restoring never writes the user's file
         Assert.NotNull(seed.Edited);
@@ -305,5 +305,5 @@ public class SessionRestoreTests
 
     /// <summary>True when the tab's unsaved-changes marker is shown (a collapsed marker is not exposed or is off screen).</summary>
     private static bool HasDirtyMarker(AutomationElement tab) =>
-        tab.FindAllDescendants(cf => cf.ByAutomationId("DirtyMarker")).Any(m => !m.IsOffscreen);
+        FolioApp.HasVisibleChild(tab, "DirtyMarker");
 }

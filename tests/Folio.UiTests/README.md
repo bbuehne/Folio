@@ -10,6 +10,22 @@ Rules every test here follows:
 - `ForegroundGuard.cs` is an assembly-level before/after-test attribute: a test fails if a window of a `Folio.exe`
   started during the run becomes the foreground window (folio-72m.32, ADR 0114).
 - The project runs serially.
+- UIA search rule (folio-72m.35): never search the whole window, a tab, or the desktop by descendants. A main
+  window hosts WebView2s, and walking into Chromium's accessibility tree is slow and can time out
+  (`COMException 0x80131505`) when the browser processes are starved, as on the 2-core CI runner. Search the
+  smallest stable container, by AutomationId, children first:
+  - Main window regions are direct children of the window: `FolioApp.WaitForRegion/TryRegion(window, "MainMenu" | "StatusBar" | "TabHost" | "EmptyState")`.
+  - Tabs are the children of `TabHost` (`FolioApp.Tabs`, `WaitForTabs`); a tab's close button, markers and read-only
+    banner are children of the tab (`FindChild`, `HasVisibleChild`); `EditorHost` is a child of the selected tab
+    (`TryEditorHost`).
+  - Status bar items: `FolioApp.WaitForStatus`. Top-level menus: `FolioApp.TopMenu`.
+  - `FolioApp.Find` and `WaitForElement` search descendants and refuse a root of `MainWindow`, `TabHost`,
+    `DocumentTab` or `EditorHost`. Use them only under WPF-only roots: the settings window, the command palette,
+    shell dialogs and menus.
+  - A test about page content (the WebView2 host is present) uses a bounded search, e.g. `FolioApp.HasChromeHost`
+    (three levels below `EditorHost`, never into the page).
+  - `FolioApp` sets modest UIA timeouts (connection 5 s, transaction 30 s). That is a backstop, not a substitute
+    for scoping. There is deliberately no retry wrapper around UIA calls.
 
 ## M1 feature to test map (folio-72m.13)
 

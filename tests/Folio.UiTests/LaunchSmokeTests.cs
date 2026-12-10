@@ -13,6 +13,6 @@ public class LaunchSmokeTests
         var window = app.WaitForWindow();
 
         Assert.Equal("Folio", window.Title);
-        Assert.NotNull(window.FindFirstDescendant(cf => cf.ByAutomationId("EmptyState")));
+        Assert.NotNull(FolioApp.TryRegion(window, "EmptyState"));
     }
 }

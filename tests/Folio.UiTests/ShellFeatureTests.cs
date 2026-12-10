@@ -42,8 +42,8 @@ public class ShellFeatureTests
         WaitForDirtyMarker(FolioApp.WaitForTabs(window, "utf8-bom-crlf.md")[0], shown: false);
         Assert.Equal(expected, await File.ReadAllBytesAsync(file, Ct));
         Assert.Equal([0xEF, 0xBB, 0xBF], expected.Take(3).ToArray()); // BOM kept
-        FolioApp.WaitForElement(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
-        FolioApp.WaitForElement(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
+        FolioApp.WaitForStatus(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
+        FolioApp.WaitForStatus(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
     }
 
     [Fact]
@@ -103,10 +103,10 @@ public class ShellFeatureTests
         using FolioApp app = FolioApp.Launch(workspace.Args(file));
         Window window = app.WaitForWindow();
         AutomationElement[] tabs = FolioApp.WaitForTabs(window, "alerts.md");
-        FolioApp.Find(tabs[0], "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(tabs[0], "CloseTabButton").AsButton().Invoke();
         FolioApp.WaitForTabs(window);
 
-        MenuItem fileMenu = FolioApp.Find(window, "Menu_File").AsMenuItem();
+        MenuItem fileMenu = FolioApp.TopMenu(window, "Menu_File");
         fileMenu.Expand();
         MenuItem recent = FolioApp.WaitForElement(fileMenu, "Menu_File_OpenRecent").AsMenuItem();
         recent.Expand();
@@ -124,7 +124,7 @@ public class ShellFeatureTests
         using FolioApp app = FolioApp.Launch(workspace.Args());
         Window window = app.WaitForWindow();
 
-        MenuItem fileMenu = FolioApp.Find(window, "Menu_File").AsMenuItem();
+        MenuItem fileMenu = FolioApp.TopMenu(window, "Menu_File");
         fileMenu.Expand();
         MenuItem recent = FolioApp.WaitForElement(fileMenu, "Menu_File_OpenRecent").AsMenuItem();
         recent.Expand();
@@ -145,7 +145,7 @@ public class ShellFeatureTests
         FolioApp.InvokeMenu(first, "Menu_File", "file.newWindow");
         Window[] both = app.WaitForMainWindows(2);
         Window second = both.Single(w => w.Title == "Folio"); // the new window is empty
-        FolioApp.WaitForElement(second, "EmptyState");
+        FolioApp.WaitForRegion(second, "EmptyState");
 
         FolioApp.InvokeMenu(second, "Menu_File", "file.closeWindow");
 
@@ -186,10 +186,10 @@ public class ShellFeatureTests
             AutomationElement tab = Assert.Single(FolioApp.WaitForTabs(window, "alerts.md"));
 
             Assert.True(
-                Retry.WhileFalse(() => tab.FindAllDescendants(cf => cf.ByAutomationId("ReadOnlyMarker")).Any(m => !m.IsOffscreen), FolioApp.Timeout).Result,
+                Retry.WhileFalse(() => FolioApp.HasVisibleChild(tab, "ReadOnlyMarker"), FolioApp.Timeout).Result,
                 "the tab must show the read-only marker");
-            FolioApp.WaitForElement(window, "StatusReadOnly");
-            Assert.NotNull(window.FindFirstDescendant(cf => cf.ByAutomationId("ReadOnlyBanner")));
+            FolioApp.WaitForStatus(window, "StatusReadOnly");
+            Assert.NotNull(tab.FindFirstChild(cf => cf.ByAutomationId("ReadOnlyBanner")));
             Assert.Equal(before, File.ReadAllBytes(file));
         }
         finally
@@ -206,19 +206,19 @@ public class ShellFeatureTests
         using FolioApp app = FolioApp.Launch(workspace.Args(file));
         Window window = app.WaitForWindow();
         FolioApp.WaitForTabs(window, "alerts.md");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name == "View mode: Raw");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Raw");
 
         FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         FolioApp.InvokeMenu(window, "Menu_View", "view.split");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name == "View mode: Split");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
 
         FolioApp.InvokeMenu(window, "Menu_View", "view.raw");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name == "View mode: Raw");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Raw");
 
         FolioApp.InvokeMenu(window, "Menu_View", "view.cycle");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name != "View mode: Raw");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name != "View mode: Raw");
     }
 
     // ---- helpers ----
@@ -251,7 +251,7 @@ public class ShellFeatureTests
     private static void WaitForDirtyMarker(AutomationElement tab, bool shown) =>
         Assert.True(
             Retry.WhileFalse(
-                () => tab.FindAllDescendants(cf => cf.ByAutomationId("DirtyMarker")).Any(m => !m.IsOffscreen) == shown,
+                () => FolioApp.HasVisibleChild(tab, "DirtyMarker") == shown,
                 FolioApp.Timeout,
                 TimeSpan.FromMilliseconds(100)).Result,
             shown ? "the tab must show the unsaved marker" : "the tab must not show the unsaved marker");

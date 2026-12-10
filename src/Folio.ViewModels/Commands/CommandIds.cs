@@ -95,4 +95,46 @@ public static class CommandIds
 
     /// <summary>"Format Markdown Table": align the pipes of the GFM table at the caret in the active Markdown tab (ADR 0243).</summary>
     public const string MarkdownFormatTable = "markdown.formatTable";
+
+    /// <summary>"Open Folder...": pick a folder and show it in the window's sidebar (SPEC 5.7). With a path argument, opens it.</summary>
+    public const string WorkspaceOpenFolder = "workspace.openFolder";
+
+    /// <summary>"Close Folder": close the window's folder; tabs stay open.</summary>
+    public const string WorkspaceCloseFolder = "workspace.closeFolder";
+
+    /// <summary>"Toggle Sidebar": show or hide the workspace sidebar of the window.</summary>
+    public const string WorkspaceToggleSidebar = "workspace.toggleSidebar";
+
+    /// <summary>"New File...": create an empty file in the selected folder (or the selected file's folder, or the root) and open it.</summary>
+    public const string WorkspaceNewFile = "workspace.newFile";
+
+    /// <summary>"New Folder...": create a folder beside or in the selection.</summary>
+    public const string WorkspaceNewFolder = "workspace.newFolder";
+
+    /// <summary>"Rename...": rename the selected file or folder; never overwrites (ADR 0521); open tabs follow (ADR 0524).</summary>
+    public const string WorkspaceRename = "workspace.rename";
+
+    /// <summary>"Delete": move the selected file or folder to the Recycle Bin after confirmation (ADR 0522).</summary>
+    public const string WorkspaceDelete = "workspace.delete";
+
+    /// <summary>"Reveal in File Explorer": show the selection (or the folder) in Explorer.</summary>
+    public const string WorkspaceRevealInExplorer = "workspace.revealInExplorer";
+
+    /// <summary>"Copy Path" of the selected tree row (or the folder).</summary>
+    public const string WorkspaceCopyPath = "workspace.copyPath";
+
+    /// <summary>"Refresh Folder": re-list the tree.</summary>
+    public const string WorkspaceRefresh = "workspace.refresh";
+
+    /// <summary>"Collapse Folders" in the tree.</summary>
+    public const string WorkspaceCollapseAll = "workspace.collapseAll";
+
+    /// <summary>"Show Hidden Files" on or off (ADR 0520).</summary>
+    public const string WorkspaceToggleHidden = "workspace.toggleHidden";
+
+    /// <summary>"Show Only Supported Files" on or off (ADR 0520).</summary>
+    public const string WorkspaceToggleSupportedOnly = "workspace.toggleSupportedOnly";
+
+    /// <summary>"Show Ignored Files" on or off (ADR 0520).</summary>
+    public const string WorkspaceToggleIgnored = "workspace.toggleIgnored";
 }

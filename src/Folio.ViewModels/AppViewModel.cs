@@ -5,6 +5,7 @@ using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
 using Folio.Core.Watching;
+using Folio.Core.Workspace;
 using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
@@ -47,6 +48,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private SettingsViewModel? _settingsViewModel;
     private AutosaveService? _autosave;
     private ExternalChangeService? _externalChanges;
+    private IFolderChangeSource? _folderSource;
+    private IWorkspaceShell? _workspaceShell;
+    private IRecycleBin? _recycleBin;
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -130,9 +134,71 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _externalChanges = service;
+        _folderSource = service.Source as IFolderChangeSource;
+        service.FolderChanged += OnFolderChanged;
         foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
         {
             service.Track(tab);
+        }
+    }
+
+    /// <summary>
+    /// Connects the shell services of the workspace tree (folio-y2u.1): the folder picker, text prompt and Explorer, and the
+    /// Recycle Bin used by Delete (ADR 0522). Call once at startup. Without them Open Folder still works from paths (command
+    /// line, automation), but the tree cannot ask for names, reveal in Explorer or delete.
+    /// </summary>
+    public void AttachWorkspaceServices(IWorkspaceShell shell, IRecycleBin recycleBin)
+    {
+        ArgumentNullException.ThrowIfNull(shell);
+        ArgumentNullException.ThrowIfNull(recycleBin);
+        if (_workspaceShell is not null)
+        {
+            throw new InvalidOperationException("Workspace services are already attached.");
+        }
+
+        _workspaceShell = shell;
+        _recycleBin = recycleBin;
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    internal IWorkspaceShell? WorkspaceShell => _workspaceShell;
+
+    internal IRecycleBin? RecycleBin => _recycleBin;
+
+    /// <summary>Starts watching a workspace folder through the app's change monitor; null when none is attached.</summary>
+    internal IDisposable? WatchFolder(string root, Func<string, bool> exclude) => _folderSource?.WatchFolder(root, exclude);
+
+    internal IDisposable? PauseAutosave() => _autosave?.Pause();
+
+    internal void RecordRecentFolder(string fullPath) => _recent.AddFolder(fullPath);
+
+    /// <summary>Open tabs, in every window, whose file is <paramref name="path"/> or inside it.</summary>
+    internal IReadOnlyList<DocumentTabViewModel> TabsUnder(string path) =>
+        [.. _windows.SelectMany(w => w.Tabs).Where(t => t.FilePath is { } file && WorkspaceFileOperations.IsSameOrUnder(file, path))];
+
+    /// <summary>
+    /// Folio moved <paramref name="oldPath"/> to <paramref name="newPath"/> (the tree's Rename, ADR 0524): every tab showing it,
+    /// or a file inside it, now belongs to the new place. Unsaved text is kept.
+    /// </summary>
+    internal void FollowMove(string oldPath, string newPath)
+    {
+        foreach (DocumentTabViewModel tab in TabsUnder(oldPath))
+        {
+            if (WorkspaceFileOperations.MapMovedPath(tab.FilePath!, oldPath, newPath) is { } moved)
+            {
+                tab.FollowMove(moved);
+            }
+        }
+    }
+
+    private void OnFolderChanged(object? sender, FolderEntryChange change)
+    {
+        foreach (WindowViewModel window in _windows.ToArray())
+        {
+            if (window.Workspace is { } workspace && PathPolicy.Comparer.Equals(PathPolicy.Normalize(workspace.Root), change.Root))
+            {
+                workspace.OnFolderChange(change);
+            }
         }
     }
 
@@ -428,6 +494,16 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _themeService.Changed -= OnThemeChanged;
         _settingsViewModel?.Dispose();
         _autosave?.Dispose();
+        if (_externalChanges is { } changes)
+        {
+            changes.FolderChanged -= OnFolderChanged;
+        }
+
+        foreach (WindowViewModel window in _windows)
+        {
+            window.Workspace?.Dispose(); // stops the folder watches
+        }
+
         _externalChanges?.Dispose(); // the monitor itself belongs to the composition root
     }
 

@@ -177,6 +177,7 @@ internal static class WorkspaceCommands
             () => Window() is { Tabs.Count: > 1, ActiveTab: not null }));
 
         RegisterEncodingAndLineEndings(registry, Active);
+        WorkspaceTreeCommands.Register(app, registry);
 
         // No default gesture: palette and menus only (SPEC 5.1 "table formatting command"; ADR 0243).
         registry.Register(new FolioCommand(CommandIds.MarkdownFormatTable, "Format Markdown Table", MarkdownCategory, null,

@@ -4,7 +4,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Recent;
 using Folio.Core.Session;
+using Folio.Core.Workspace;
 using Folio.ViewModels.Autosave;
+using Folio.ViewModels.Shell;
+using Folio.ViewModels.Workspace;
 
 namespace Folio.ViewModels;
 
@@ -26,7 +29,10 @@ public enum OpenStatus
     /// <summary>The file could not be read (missing, access denied, I/O error); the error was shown.</summary>
     Failed,
 
-    /// <summary>The path is a folder. Opening folders arrives with the workspace (M5, ADR 0181); a message was shown and nothing opened.</summary>
+    /// <summary>
+    /// The path is a folder: it was opened as a window's workspace (the sidebar tree, folio-y2u.1, ADR 0525), not as a tab.
+    /// <see cref="OpenDocumentResult.Tab"/> is null.
+    /// </summary>
     Folder,
 }
 
@@ -46,6 +52,8 @@ public sealed class WindowViewModel : ObservableObject
     private DocumentTabViewModel? _activeTab;
     private WindowPlacement? _placement;
     private bool _isClosed;
+    private WorkspaceViewModel? _workspace;
+    private bool _sidebarVisible = true;
 
     internal WindowViewModel(AppViewModel app)
     {
@@ -93,6 +101,12 @@ public sealed class WindowViewModel : ObservableObject
                     // The file's read-only attribute may have changed since the tab was last in front (ADR 0180).
                     _ = value.RefreshFileAttributesAsync();
                 }
+
+                if (value?.FilePath is { } shown && _workspace is { } workspace)
+                {
+                    // The tree follows the tab in front (ADR 0520): its folders open down to the file and the file is selected.
+                    _ = workspace.RevealAsync(shown);
+                }
             }
         }
     }
@@ -120,6 +134,105 @@ public sealed class WindowViewModel : ObservableObject
     /// <summary>True once the window has been closed; a closed window accepts no more tabs.</summary>
     public bool IsClosed => _isClosed;
 
+    /// <summary>The folder open in this window's sidebar (Open Folder, SPEC 5.7), or null.</summary>
+    public WorkspaceViewModel? Workspace => _workspace;
+
+    /// <summary>
+    /// The window's current workspace root: the open folder as an absolute path without a trailing separator, or null when no
+    /// folder is open. Quick Open (folio-y2u.3) and Find in Files (folio-y2u.6) search under it; listen to
+    /// <see cref="ObservableObject.PropertyChanged"/> for changes.
+    /// </summary>
+    public string? WorkspaceRoot => _workspace?.Root;
+
+    /// <summary>Whether the workspace sidebar is shown (it is only shown while a folder is open).</summary>
+    public bool IsSidebarVisible
+    {
+        get => _sidebarVisible && _workspace is not null;
+        set
+        {
+            if (_sidebarVisible != value)
+            {
+                _sidebarVisible = value;
+                OnPropertyChanged();
+                RaiseStateChanged();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Opens <paramref name="folder"/> as this window's workspace: the sidebar tree lists it and follows changes made by other
+    /// programs. A folder already open here is kept (the sidebar is shown again); another folder replaces it. Recorded in the
+    /// recent folders.
+    /// </summary>
+    /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
+    public async Task OpenFolderAsync(string folder)
+    {
+        ThrowIfClosed();
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        string fullPath = IdentityOf(folder) ?? throw new ArgumentException($"'{folder}' is not a usable folder path.", nameof(folder));
+        if (!Directory.Exists(fullPath))
+        {
+            throw new DirectoryNotFoundException($"The folder does not exist: {fullPath}");
+        }
+
+        if (_workspace is { } current && PathsEqual(current.Root, fullPath))
+        {
+            IsSidebarVisible = true;
+            return;
+        }
+
+        CloseFolderCore();
+        var workspace = new WorkspaceViewModel(fullPath, new Host(this));
+        workspace.PropertyChanged += OnWorkspacePropertyChanged;
+        _workspace = workspace;
+        _sidebarVisible = true;
+        OnPropertyChanged(nameof(Workspace));
+        OnPropertyChanged(nameof(WorkspaceRoot));
+        OnPropertyChanged(nameof(IsSidebarVisible));
+        RaiseStateChanged();
+        _app.RecordRecentFolder(fullPath);
+        await workspace.StartAsync().ConfigureAwait(true);
+        if (ReferenceEquals(_workspace, workspace) && _activeTab?.FilePath is { } active)
+        {
+            await workspace.RevealAsync(active).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Closes the window's folder (the sidebar goes away; open tabs stay).</summary>
+    public void CloseFolder()
+    {
+        if (_workspace is null)
+        {
+            return;
+        }
+
+        CloseFolderCore();
+        OnPropertyChanged(nameof(Workspace));
+        OnPropertyChanged(nameof(WorkspaceRoot));
+        OnPropertyChanged(nameof(IsSidebarVisible));
+        RaiseStateChanged();
+    }
+
+    private void CloseFolderCore()
+    {
+        WorkspaceViewModel? old = _workspace;
+        _workspace = null;
+        if (old is not null)
+        {
+            old.PropertyChanged -= OnWorkspacePropertyChanged;
+            old.Dispose();
+        }
+    }
+
+    private void OnWorkspacePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(WorkspaceViewModel.SelectedItem) or nameof(WorkspaceViewModel.ShowHidden)
+            or nameof(WorkspaceViewModel.ShowIgnored) or nameof(WorkspaceViewModel.ShowSupportedOnly))
+        {
+            RaiseStateChanged(); // the tree commands' enabled and checked states
+        }
+    }
+
     /// <summary>Opens a new untitled tab and activates it.</summary>
     public DocumentTabViewModel NewDocument()
     {
@@ -146,7 +259,10 @@ public sealed class WindowViewModel : ObservableObject
 
         if (Directory.Exists(fullPath))
         {
-            await _app.Dialogs.ShowErrorAsync(FolderNotice.Title, FolderNotice.MessageFor(fullPath)).ConfigureAwait(true);
+            // A folder becomes the workspace of this window, or of a new window when this one already shows another folder
+            // (ADR 0525): opening a folder never replaces the folder a window was opened on.
+            WindowViewModel target = _workspace is null || WindowViewModel.PathsEqual(_workspace.Root, fullPath) ? this : _app.NewWindow();
+            await target.OpenFolderAsync(fullPath).ConfigureAwait(true);
             return new OpenDocumentResult(OpenStatus.Folder, null);
         }
 
@@ -397,7 +513,36 @@ public sealed class WindowViewModel : ObservableObject
         _tabs.Clear();
         ActiveTab = null;
         AutosaveStatus.Dispose();
+        CloseFolderCore();
         OnPropertyChanged(nameof(IsClosed));
+    }
+
+    /// <summary>The workspace's view of this window and the app.</summary>
+    private sealed class Host(WindowViewModel window) : IWorkspaceHost
+    {
+        public IDialogService Dialogs => window._app.Dialogs;
+
+        public IWorkspaceShell? Shell => window._app.WorkspaceShell;
+
+        public IRecycleBin? RecycleBin => window._app.RecycleBin;
+
+        public IClipboard Clipboard => window._app.Clipboard;
+
+        public async Task OpenFileAsync(string path)
+        {
+            if (!window._isClosed)
+            {
+                await window.OpenDocumentAsync(path).ConfigureAwait(true);
+            }
+        }
+
+        public IReadOnlyList<DocumentTabViewModel> TabsUnder(string path) => window._app.TabsUnder(path);
+
+        public void FollowMove(string oldPath, string newPath) => window._app.FollowMove(oldPath, newPath);
+
+        public IDisposable? WatchFolder(string root, Func<string, bool> exclude) => window._app.WatchFolder(root, exclude);
+
+        public IDisposable? PauseAutosave() => window._app.PauseAutosave();
     }
 
     private void Cycle(int step)
@@ -435,7 +580,7 @@ public sealed class WindowViewModel : ObservableObject
 
     private void OnTabDocumentChanged(object? sender, DocumentChangedEventArgs e)
     {
-        if (e.Cause == DocumentChangeCause.SavedAs && e.Current.Disk is not null)
+        if (e.Cause is DocumentChangeCause.SavedAs or DocumentChangeCause.Moved && e.Current.Disk is not null)
         {
             _app.RecordRecent(e.Current.Disk.Path);
         }

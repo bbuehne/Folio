@@ -1122,6 +1122,12 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             SendSaved(e);
         }
+        else if (e.Cause == DocumentChangeCause.Moved)
+        {
+            // Renamed in the workspace tree (ADR 0524): nothing was saved, but the extension, and so the language and the
+            // available views, may differ. The folder change reaches the page through the FilePath property (content policy).
+            SendFormatChanged();
+        }
 
         TextDocument pageHad = _pageDocument ?? e.Previous;
         if (!string.Equals(e.Previous.Text, e.Current.Text, StringComparison.Ordinal))
@@ -1149,10 +1155,15 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         Send(BridgeMessages.DocSaved, new DocSavedPayload { DocId = DocId, Version = _version, AltVersionId = _altVersionId });
         if (e.Cause == DocumentChangeCause.SavedAs)
         {
-            Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, LanguageId = _tab.Format.LanguageId });
-            SendViewMode(); // the new format may be HTML, whose rendered view is not the page's (ADR 0406)
-            SignalRender();
+            SendFormatChanged();
         }
+    }
+
+    private void SendFormatChanged()
+    {
+        Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, LanguageId = _tab.Format.LanguageId });
+        SendViewMode(); // the new format may be HTML, whose rendered view is not the page's (ADR 0406)
+        SignalRender();
     }
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)

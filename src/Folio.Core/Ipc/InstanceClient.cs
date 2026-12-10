@@ -37,8 +37,8 @@ public sealed class InstanceClient : IAsyncDisposable
     public IReadOnlyList<string> ServerCapabilities { get; }
 
     /// <summary>
-    /// Connects to the primary's pipe with <c>CurrentUserOnly | Asynchronous</c> and performs the
-    /// hello/welcome handshake.
+    /// Connects to the primary's pipe, checks that it belongs to the current user alone (<see cref="CurrentUserPipe"/>),
+    /// and performs the hello/welcome handshake.
     /// </summary>
     /// <param name="connectTimeout">How long to wait for the pipe to exist and accept the connection.</param>
     /// <param name="responseTimeout">How long to wait for <c>welcome</c>.</param>
@@ -46,7 +46,8 @@ public sealed class InstanceClient : IAsyncDisposable
     /// <exception cref="IpcRemoteErrorException">The server refused (e.g. <c>unsupportedVersion</c>).</exception>
     /// <exception cref="IpcConnectionLostException">The server closed the connection during the handshake.</exception>
     /// <exception cref="IpcProtocolException">The server's reply was malformed.</exception>
-    /// <exception cref="UnauthorizedAccessException">A pipe of that name belongs to another user or elevation level.</exception>
+    /// <exception cref="UnauthorizedAccessException">A pipe of that name is not owned by the current user, or lets
+    /// others in.</exception>
     public static async Task<InstanceClient> ConnectAsync(
         string pipeName,
         TimeSpan connectTimeout,
@@ -56,11 +57,11 @@ public sealed class InstanceClient : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
 
-        var pipe = new NamedPipeClientStream(
-            ".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream pipe = CurrentUserPipe.CreateClient(pipeName);
         try
         {
-            await pipe.ConnectAsync(connectTimeout, cancellationToken).ConfigureAwait(false);
+            // Checks the server's owner and DACL against the token's user SID before anything is sent (folio-72m.33).
+            await CurrentUserPipe.ConnectAsync(pipe, connectTimeout, cancellationToken).ConfigureAwait(false);
 
             var channel = new IpcChannel(pipe, maxMessageBytes);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

@@ -53,8 +53,8 @@ public sealed class InstanceServer : IAsyncDisposable
     public Task Completion => _acceptLoop;
 
     /// <summary>
-    /// Creates the first pipe instance with <c>FirstPipeInstance | CurrentUserOnly | Asynchronous</c>
-    /// and starts accepting. Throws if any instance of the pipe already exists.
+    /// Creates the first pipe instance with <c>FirstPipeInstance | Asynchronous</c>, owned by and open only to the
+    /// current user (<see cref="CurrentUserPipe"/>), and starts accepting. Throws if any instance of the pipe already exists.
     /// </summary>
     /// <exception cref="IOException">or <see cref="UnauthorizedAccessException"/>: the pipe name is taken.</exception>
     public static InstanceServer Start(string pipeName, OpenRequestHandler handler, InstanceServerOptions? options = null)
@@ -92,21 +92,9 @@ public sealed class InstanceServer : IAsyncDisposable
         _shutdown.Dispose();
     }
 
-    private static NamedPipeServerStream CreatePipe(string pipeName, bool firstInstance)
-    {
-        PipeOptions pipeOptions = PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly;
-        if (firstInstance)
-        {
-            pipeOptions |= PipeOptions.FirstPipeInstance;
-        }
-
-        return new NamedPipeServerStream(
-            pipeName,
-            PipeDirection.InOut,
-            NamedPipeServerStream.MaxAllowedServerInstances,
-            PipeTransmissionMode.Byte,
-            pipeOptions);
-    }
+    // Owner and only allowed user: the token's user SID, not PipeOptions.CurrentUserOnly's default owner (folio-72m.33).
+    private static NamedPipeServerStream CreatePipe(string pipeName, bool firstInstance) =>
+        CurrentUserPipe.CreateServer(pipeName, firstInstance);
 
     private async Task AcceptLoopAsync(NamedPipeServerStream listening)
     {
@@ -172,12 +160,14 @@ public sealed class InstanceServer : IAsyncDisposable
         private static readonly TimeSpan LingerTimeout = TimeSpan.FromSeconds(2);
 
         private readonly InstanceServer _server;
+        private readonly NamedPipeServerStream _pipe;
         private readonly IpcChannel _channel;
         private readonly CancellationToken _shutdown;
 
         public Connection(InstanceServer server, NamedPipeServerStream pipe)
         {
             _server = server;
+            _pipe = pipe;
             _channel = new IpcChannel(pipe, server._options.MaxMessageBytes);
             _shutdown = server._shutdown.Token;
         }
@@ -252,6 +242,13 @@ public sealed class InstanceServer : IAsyncDisposable
             if (message is null)
             {
                 return (0, null);
+            }
+
+            // The DACL lets in the user SID only; this also requires the same elevation (folio-72m.33). Checked after the
+            // first read (Windows captures the client's identity with its data) and before anything is sent back.
+            if (!CurrentUserPipe.IsClientSameUserAndElevation(_pipe))
+            {
+                throw new UnauthorizedAccessException("A client of another user or elevation level connected; it was disconnected.");
             }
 
             if (message.Type != IpcProtocol.MessageTypes.Hello)

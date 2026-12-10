@@ -66,6 +66,18 @@ Design (a).
 - `ShellSession`, `WaitTracker` and the open-request routing are unchanged; `PrimaryShell` only gains the
   no-initial-window start and the idle exit, guarded by a lock against requests in flight.
 
+## Amendment (2026-12-10, folio-72m.33): the started primary's token
+
+The background primary inherits the token of whoever ran the `--wait` launch. When git runs the editor
+through its MSYS2 `sh.exe`, that token's default owner has been changed to the user SID (MSYS2 does this at
+startup); a process started otherwise by the same elevated user has BUILTIN\Administrators. With
+`PipeOptions.CurrentUserOnly` that made the primary's pipe unusable for other processes of the same user
+and elevation (CI failure in the git editor test). Starting the primary with a different token was not
+chosen: the launch cannot obtain a "normal" token without privileges, and any other launcher (scripts, other
+shells) could change the default owner too. Instead the pipe security no longer depends on the default
+owner (ADR 0041 amendment): owner and ACE are the user SID, the server checks each client's user and
+elevation.
+
 ## Not verified
 
 - Ctrl+C / Ctrl+Break in a real console: generating console control events from a test would hit the test runner

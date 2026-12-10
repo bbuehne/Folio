@@ -40,6 +40,7 @@ import type {
   EditorViewState,
   ErrorReportPayload,
   EolKind,
+  LogWritePayload,
   RenderCompletedPayload,
   Selection,
   TextEdit,
@@ -68,6 +69,8 @@ export interface SessionEvents {
   'render.completed': RenderCompletedPayload;
   /** Sent by the diff view (folio-e33.6), through the same emitter. */
   'diff.state': DiffStatePayload;
+  /** Page diagnostics for the Folio log (task clicks that did not become an edit, folio-6e8), through the same emitter. */
+  'log.write': LogWritePayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;

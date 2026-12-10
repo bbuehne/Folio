@@ -132,7 +132,7 @@ public sealed class SnapIntegrationTests : IDisposable
         string configuration = typeof(SnapIntegrationTests).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(a => a.Key == "BuildConfiguration").Value!;
-        string exe = Path.Combine(FolioApp.RepoRoot, "tools", "Folio.Snap", "bin", configuration, "net10.0", "Folio.Snap.exe");
+        string exe = Path.Combine(FolioApp.RepoRoot, "tools", "Folio.Snap", "bin", configuration, "net10.0-windows", "Folio.Snap.exe");
         return File.Exists(exe)
             ? exe
             : throw new FileNotFoundException($"Folio.Snap.exe was not found at '{exe}'. Build the solution first.");

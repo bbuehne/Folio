@@ -113,6 +113,10 @@ const preview = new LivePreview({
   },
   // A clicked task checkbox becomes a one-character edit in the Monaco model (folio-7aq.12, ADR 0280).
   toggleTask: (request) => tasks.toggler?.toggle(request) ?? { toggled: false, reason: 'no-document' },
+  // A click that does not become an edit says why in the Folio log (folio-6e8).
+  reportTaskClick: (message) => {
+    emit('log.write', { level: 'warn', message });
+  },
 });
 
 // The "What changed" bar (folio-e33.7, ADR 0356) hears about reloads and user edits from the session; it is created below,

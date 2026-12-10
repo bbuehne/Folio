@@ -40,7 +40,7 @@ public class TaskListTests
         bool dirty = Retry.WhileFalse(() => FolioApp.HasVisibleChild(tab, "DirtyMarker"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result;
         if (!dirty)
         {
-            Assert.Fail("the toggle must reach the tab as an edit and mark it unsaved. " + Diagnose(window, host, tab, first)); // folio-6e8
+            Assert.Fail("the toggle must reach the tab as an edit and mark it unsaved. " + Diagnose(window, host, tab, first, workspace)); // folio-6e8
         }
         Assert.Equal(Before, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file, ct))); // nothing is written until Save
 
@@ -53,7 +53,7 @@ public class TaskListTests
     }
 
     /// <summary>What the page and the tab show when the toggle did not arrive, so an intermittent failure says where it stopped (folio-6e8).</summary>
-    private static string Diagnose(Window window, AutomationElement host, AutomationElement tab, CheckBox clicked)
+    private static string Diagnose(Window window, AutomationElement host, AutomationElement tab, CheckBox clicked, TestWorkspace workspace)
     {
         string Safe(Func<string> read)
         {
@@ -71,6 +71,21 @@ public class TaskListTests
         string refound = Safe(() => FolioApp.WaitForPageControl(host, "folio-preview", ControlType.CheckBox).AsCheckBox().ToggleState.ToString());
         string markers = Safe(() => string.Join(",", new[] { "DirtyMarker", "ChangedOnDiskMarker", "ExternallyChangedMarker" }.Where(m => FolioApp.HasVisibleChild(tab, m))));
         string mode = Safe(() => FolioApp.TryRegion(window, "StatusBar")?.FindAllChildren(cf => cf.ByAutomationId("StatusViewMode")).FirstOrDefault()?.Name ?? "(none)");
-        return $"Clicked checkbox now: {clickedState}; first checkbox found again: {refound}; tab markers: [{markers}]; {mode}.";
+        // The page logs every task click that did not become an edit, with the reason (preview.ts reportTaskClick); no such
+        // line means the click never reached the page.
+        string pageLog = Safe(() =>
+        {
+            string logs = Path.Combine(workspace.DataDir, "local", "Logs");
+            var lines = new List<string>();
+            foreach (string path in Directory.Exists(logs) ? Directory.GetFiles(logs, "*.log") : [])
+            {
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                lines.AddRange(reader.ReadToEnd().Split('\n').Where(l => l.Contains("checkbox click", StringComparison.OrdinalIgnoreCase) || l.Contains("[ERR]", StringComparison.Ordinal)).Select(l => l.TrimEnd()));
+            }
+
+            return lines.Count == 0 ? "(no task click or error in the Folio log)" : string.Join(" | ", lines);
+        });
+        return $"Clicked checkbox now: {clickedState}; first checkbox found again: {refound}; tab markers: [{markers}]; {mode}; Folio log: {pageLog}.";
     }
 }

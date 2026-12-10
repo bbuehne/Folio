@@ -103,13 +103,14 @@ describe('page barrier on hostile light trees (worker bypassed)', () => {
 
 describe('XSS corpus through the whole pipeline (worker + page)', () => {
   for (const policy of [{ remoteAllowed: false }, { resourceBase: BASE, remoteAllowed: true }] satisfies ContentPolicy[]) {
-    it(`leaves nothing executable (${policy.remoteAllowed ? 'remote allowed' : 'nothing allowed'})`, () => {
+    it(`leaves nothing executable (${policy.remoteAllowed ? 'remote allowed' : 'nothing allowed'})`, async () => {
       const renderer = new MarkdownRenderer();
       for (const c of XSS_CORPUS) {
-        const r = renderer.render({ id: 1, text: c.markdown, baseId: null, policy });
+        // renderAsync: KaTeX and Shiki output (ADR 0260) goes through the page barrier too.
+        const r = await renderer.renderAsync({ id: 1, text: c.markdown, baseId: null, policy });
         const root = mount(r.blocks.flatMap((b) => (b.node === undefined ? [] : [b.node])), policy);
         expect(violations(fromDom(root), policy), c.name).toEqual([]);
-        expect(root.querySelector('script, iframe, svg, math, form, object, embed, base, meta, link, style'), c.name).toBeNull();
+        expect(root.querySelector('script, iframe, svg, math, form, object, embed, base, meta, link, style'), c.name).toBeNull(); // no corpus formula draws SVG
       }
     });
   }

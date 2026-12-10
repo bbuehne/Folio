@@ -45,7 +45,7 @@ export function isAllowedAttributeName(name: string): boolean {
 export const CLOBBER_PREFIX = 'user-content-';
 
 /** Classes Folio's own Markdown output uses; any other class is dropped (no app class can be borrowed). */
-export const ALLOWED_CLASS = /^(?:markdown-alert(?:-(?:note|tip|important|warning|caution|title))?|task-list-item|contains-task-list|language-[A-Za-z0-9_+#.-]{1,64}|footnotes|data-footnote-backref|sr-only)$/;
+export const ALLOWED_CLASS = /^(?:markdown-alert(?:-(?:note|tip|important|warning|caution|title))?|task-list-item|contains-task-list|language-[A-Za-z0-9_+#.-]{1,64}|math-inline|math-display|footnotes|data-footnote-backref|sr-only)$/;
 
 /** The worker's marker on an image it did not load (added after the class filter). */
 export const BLOCKED_IMAGE_CLASS = 'folio-blocked-image';

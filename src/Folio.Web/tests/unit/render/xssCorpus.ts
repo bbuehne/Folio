@@ -118,4 +118,17 @@ export const XSS_CORPUS: readonly XssCase[] = [
   { name: 'image absolute paths', markdown: '<img src="/C:/Windows/win.ini"> <img src="file:///C:/Windows/win.ini"> <img src="\\\\server\\share\\x.png">' },
   { name: 'background attribute', markdown: '<table background="https://evil.test/a.png"><tr><td background="https://evil.test/b.png">x</td></tr></table>' },
   { name: 'video poster', markdown: '<video poster="https://evil.test/p.png"></video>' },
+  // Math (KaTeX, trust: false; ADR 0260, 0262): commands that could make links, images, ids, classes or styles
+  { name: 'math href javascript', markdown: `$\\href{javascript:${P}}{x}$ and\n\n$$\n\\href{javascript:${P}}{x}\n$$` },
+  { name: 'math url and includegraphics', markdown: '$\\url{javascript:alert(1)}$ $\\includegraphics{https://evil.test/x.png}$' },
+  { name: 'math html extensions', markdown: '$\\htmlClass{folio-remote-bar}{a}\\htmlId{app}{b}\\htmlStyle{position:fixed;background:url(https://evil.test/)}{c}\\htmlData{pwned=1}{d}$' },
+  { name: 'math color injection', markdown: '$\\color{red;background:url(https://evil.test/)}{x}\\textcolor{expression(alert(1))}{y}$' },
+  { name: 'math text with markup', markdown: `$\\text{<img src=x onerror="${P}">}$` },
+  { name: 'math fence with markup', markdown: `\`\`\`math\n\\text{<script>${P}</script>}\n\`\`\`` },
+  // Code blocks (Shiki; ADR 0260, 0264): the fence language is a class name, the code is text
+  { name: 'code fence language breakout', markdown: `\`\`\`"><img src=x onerror="${P}">\nx\n\`\`\`` },
+  { name: 'code fence app class as language', markdown: '```folio-remote-bar\nx\n```' },
+  { name: 'highlighted html with handlers', markdown: `\`\`\`html\n<img src=x onerror="${P}"><script>${P}</script>\n\`\`\`` },
+  { name: 'raw pre code shaped like a code block', markdown: `<pre data-folio-block="code" style="--sl:url(x)"><code class="language-html" onclick="${P}"><b>bold</b></code></pre>` },
+  { name: 'forged math scope in raw html', markdown: '<span data-folio-block="math" class="katex"><svg onload="window.__pwned=1"><path d="M0 0"/></svg></span>' },
 ];

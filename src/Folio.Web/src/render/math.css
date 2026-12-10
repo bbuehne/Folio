@@ -1,0 +1,54 @@
+/*
+ * Math in the preview (folio-7aq.6, ADR 0262, 0263). KaTeX's own stylesheet with its fonts bundled
+ * locally (woff2 only: vite.config.ts drops the woff/ttf fallbacks, WebView2 reads woff2), then Folio's
+ * wrappers and the inline error box. Colours come from the preview's CSS variables (preview.css).
+ */
+.folio-math-display {
+  margin: 0 0 16px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+.folio-math-display > .katex-display {
+  margin: 0;
+}
+
+.folio-math .katex {
+  font-size: 1.1em;
+}
+
+/* An inline error box (SPEC 4.1: never a blank or a crashed preview). Used by every async block kind. */
+.folio-block-error {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--folio-md-caution, #d1242f);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--folio-md-caution, #d1242f) 8%, transparent);
+  color: var(--folio-md-fg, #1f2328);
+  font: 13px/1.5 'Segoe UI', system-ui, sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+div.folio-block-error {
+  display: block;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+}
+
+.folio-block-error-title {
+  font-weight: 600;
+  color: var(--folio-md-caution, #d1242f);
+}
+
+.folio-block-error-source {
+  font-family: Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+}
+
+div.folio-block-error > .folio-block-error-source {
+  display: block;
+  margin-top: 4px;
+}

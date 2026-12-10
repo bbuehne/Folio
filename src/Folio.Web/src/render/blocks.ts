@@ -13,8 +13,8 @@
  *
  * DOM-free and Monaco-free; tested in the node Vitest project.
  */
-import type { ElementContent, Root as HastRoot, RootContent } from 'hast';
-import { find, html } from 'property-information';
+import type { Element, ElementContent, Root as HastRoot, RootContent } from 'hast';
+import { find, html, svg } from 'property-information';
 
 /** An element: tag, attributes as `[name, value]` pairs in hast order, children. */
 export interface LightElement {
@@ -53,8 +53,8 @@ export const SOURCE_OFFSET_ATTRS = ['data-source-offset-start', 'data-source-off
  * Attribute name and string value of a hast property, or null when the property must not be set
  * (`false`, `null`, `undefined`, NaN). Mirrors hast-util-to-html's rules for HTML.
  */
-export function attributeOf(property: string, value: unknown): readonly [string, string] | null {
-  const info = find(html, property);
+export function attributeOf(property: string, value: unknown, space: 'html' | 'svg' = 'html'): readonly [string, string] | null {
+  const info = find(space === 'svg' ? svg : html, property);
   if (value === null || value === undefined || value === false) return null;
   if (typeof value === 'number' && Number.isNaN(value)) return null;
   let text: string;
@@ -71,22 +71,54 @@ export function attributeOf(property: string, value: unknown): readonly [string,
   return [info.attribute, text];
 }
 
-function lightOf(node: ElementContent | RootContent): LightNode | null {
+/**
+ * hast elements whose subtree never changes once built and holds no source positions: async-block
+ * renderings shared through the worker's caches (`asyncBlocks.ts`). Their light tree and its
+ * serialization are computed once, so a long highlighted block costs (almost) nothing on renders that
+ * do not change it (ADR 0260).
+ */
+const stableHast = new WeakMap<Element, LightElement>();
+/** Serializations of stable light subtrees (position-free, so independent of the block's bases). */
+const stableText = new WeakMap<LightNode, string>();
+
+function convert(node: ElementContent | RootContent, space: 'html' | 'svg'): LightNode | null {
   if (node.type === 'text') return { t: 'x', text: node.value };
   if (node.type !== 'element') return null; // comments, doctypes; `raw` never reaches the preview (ADR 0212)
+  const stable = stableHast.get(node);
+  if (stable !== undefined) return stable;
+  const inner = space === 'svg' || node.tagName === 'svg' ? 'svg' : 'html';
   const attrs: (readonly [string, string])[] = [];
   for (const [property, value] of Object.entries(node.properties)) {
-    const attr = attributeOf(property, value);
+    const attr = attributeOf(property, value, inner);
     if (attr !== null) attrs.push(attr);
   }
 
   const children: LightNode[] = [];
   for (const child of node.children) {
-    const light = lightOf(child);
+    const light = convert(child, inner);
     if (light !== null) children.push(light);
   }
 
   return { t: 'e', tag: node.tagName, attrs, children };
+}
+
+function lightOf(node: ElementContent | RootContent): LightNode | null {
+  return convert(node, 'html');
+}
+
+/**
+ * Marks `el` as stable: its light tree and serialization are computed now and reused whenever `el`
+ * appears in a later tree. The caller must never change `el` or its subtree afterwards, and it must hold
+ * no `data-source-*` attributes.
+ */
+export function markStable(el: Element): void {
+  if (stableHast.has(el)) return;
+  const light = convert(el, el.tagName === 'svg' ? 'svg' : 'html');
+  if (light === null || light.t !== 'e') return;
+  const out: string[] = [];
+  serialize(light, null, null, out);
+  stableText.set(light, out.join(''));
+  stableHast.set(el, light);
 }
 
 /**
@@ -113,6 +145,12 @@ function numberAttr(node: LightNode, name: string): number | null {
 
 /** Serializes `node` for the fingerprint, with source lines/offsets relative to the given bases. */
 function serialize(node: LightNode, baseLine: number | null, baseOffset: number | null, out: string[]): void {
+  const memo = stableText.get(node);
+  if (memo !== undefined) {
+    out.push(memo);
+    return;
+  }
+
   if (node.t === 'x') {
     out.push('"', node.text.length.toString(36), ':', node.text);
     return;

@@ -30,6 +30,49 @@ function monacoNotices(): Plugin {
   };
 }
 
+/**
+ * KaTeX's stylesheet lists each font as woff2, woff and ttf. WebView2 (Chromium) always takes woff2, so
+ * the woff and ttf fallbacks would only add about 950 KB of unused files to dist (ADR 0263). This drops
+ * them from the `src:` lists before Vite resolves the URLs, so only the woff2 files are emitted.
+ */
+function katexWoff2Only(): Plugin {
+  return {
+    name: 'folio-katex-woff2-only',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]katex[\\/]dist[\\/]katex(?:\.min)?\.css$/.test(id)) return null;
+      const out = code.replace(/,\s*url\([^)]*\.(?:woff|ttf)\)\s*format\("(?:woff|truetype)"\)/g, '');
+      if (/\.(?:woff|ttf)\)/.test(out)) throw new Error('katexWoff2Only: a woff/ttf font URL is left in katex.css; the stylesheet format changed.');
+      return { code: out, map: null };
+    },
+  };
+}
+
+/** License texts that must travel with the minified copies of KaTeX and Shiki (MIT). */
+function renderNotices(): Plugin {
+  const files: [string, string][] = [
+    ['node_modules/katex/LICENSE', 'licenses/katex/LICENSE.txt'],
+    ['node_modules/shiki/LICENSE', 'licenses/shiki/LICENSE.txt'],
+  ];
+  return {
+    name: 'folio-render-notices',
+    apply: 'build',
+    generateBundle() {
+      for (const [from, to] of files) this.emitFile({ type: 'asset', fileName: to, source: readFileSync(resolve(import.meta.dirname, from), 'utf8') });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/katex/FONTS.txt',
+        source:
+          'The KaTeX fonts (assets/KaTeX_*.woff2) are licensed under the SIL Open Font License, Version 1.1,\n' +
+          'with Reserved Font Names KaTeX_*. Copyright (c) 2009-2010, Design Science, Inc. (www.mathjax.org);\n' +
+          'Copyright (c) 2014-2018 Khan Academy (www.khanacademy.org). The copyright notice and license\n' +
+          'statement are embedded in each font file (name table, IDs 0, 13 and 14). License: https://openfontlicense.org\n' +
+          'The fonts are shipped unmodified, as published in the katex npm package (ADR 0263).\n',
+      });
+    },
+  };
+}
+
 const BUILD_ID = process.env.FOLIO_BUILD_ID ?? 'dev';
 
 /**
@@ -74,9 +117,12 @@ export default defineConfig({
   define: {
     __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
-  plugins: [monacoNotices(), buildIdFile()],
+  plugins: [katexWoff2Only(), monacoNotices(), renderNotices(), buildIdFile()],
   // Worker bundles (Monaco's editor worker, the Markdown render worker) are built separately.
   worker: {
+    // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk
+    // on first use; the classic (iife) format cannot split chunks and would inline every grammar.
+    format: 'es',
     plugins: () => [workerSafeEntityDecoder()],
   },
   build: {

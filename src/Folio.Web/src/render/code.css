@@ -1,0 +1,89 @@
+/*
+ * Highlighted code blocks in the preview (folio-7aq.10, ADR 0264, 0266). Token colours are custom
+ * properties written by the worker (`--sl` light, `--sd` dark, `--sh` high contrast); the app theme
+ * (`html[data-folio-theme]`) picks one, so a theme change re-renders nothing. Block chrome uses the
+ * preview's variables (preview.css).
+ */
+.folio-markdown pre.folio-code {
+  position: relative;
+}
+
+.folio-code span[style] {
+  color: var(--sl);
+}
+
+html[data-folio-theme='dark'] .folio-code span[style] {
+  color: var(--sd);
+}
+
+html[data-folio-theme='highContrast'] .folio-code span[style] {
+  color: var(--sh);
+}
+
+.folio-code .fi { font-style: italic; }
+.folio-code .fb { font-weight: 600; }
+.folio-code .fu { text-decoration: underline; }
+.folio-code .fs { text-decoration: line-through; }
+.folio-code .fu.fs { text-decoration: underline line-through; }
+
+/* Line numbers (one page-wide toggle, ADR 0266): a counter, so the numbers are never copied. */
+.folio-code-line-numbers .folio-code > code {
+  counter-reset: folio-line;
+}
+
+.folio-code-line-numbers .folio-code .line::before {
+  counter-increment: folio-line;
+  content: counter(folio-line);
+  display: inline-block;
+  min-width: 2.5ch;
+  margin-right: 1.5ch;
+  padding-right: 1ch;
+  border-right: 1px solid var(--folio-md-border);
+  color: var(--folio-md-muted);
+  text-align: right;
+  user-select: none;
+}
+
+/* The toolbar: app UI, no text nodes (labels are generated content), never selected or copied. */
+.folio-code-tools {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.1s;
+  user-select: none;
+}
+
+.folio-code:hover > .folio-code-tools,
+.folio-code:focus-within > .folio-code-tools {
+  opacity: 1;
+}
+
+.folio-code-button {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--folio-md-border);
+  border-radius: 4px;
+  background: var(--folio-md-pre-bg);
+  color: var(--folio-md-muted);
+  font: 12px/22px 'Segoe UI', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.folio-code-button:hover,
+.folio-code-button:focus-visible {
+  color: var(--folio-md-fg);
+}
+
+.folio-code-copy::before { content: 'Copy'; }
+.folio-code-copy[data-folio-copied='true']::before { content: 'Copied'; }
+.folio-code-copy[data-folio-copied='failed']::before { content: 'Copy failed'; }
+.folio-code-lines::before { content: '#'; }
+
+.folio-code-lines[aria-pressed='true'] {
+  color: var(--folio-md-fg);
+  border-color: var(--folio-md-link);
+}

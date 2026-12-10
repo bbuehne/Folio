@@ -26,6 +26,7 @@
  */
 import type { ContentPolicy, RenderCompletedPayload, ViewMode } from '../bridge/protocol';
 import type { DocumentObserver } from '../editor/session';
+import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
 import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
 import type { RenderRequest, RenderResponse } from './renderer';
 import { TableView } from '../csv/tableView';
@@ -88,6 +89,11 @@ export interface PreviewOptions {
    * host answered; the new policy arrives through {@link LivePreview.setContentPolicy}.
    */
   readonly requestRemote?: (docId: string) => Promise<boolean>;
+  /**
+   * Page renderers of async blocks (math fonts, code toolbars; later diagrams, ADR 0260). When given,
+   * a render completes (`render.completed`, the page render state) only after its blocks settled.
+   */
+  readonly asyncBlocks?: AsyncBlockHost;
 }
 
 /** Statistics of the last applied render, for tests and diagnostics. */
@@ -215,6 +221,11 @@ export class LivePreview {
   #saveScheduled = false;
   #last: PreviewRenderInfo | undefined;
   #disposed = false;
+  readonly #asyncBlocks: AsyncBlockHost | undefined;
+  /** The request whose async blocks are still settling (the preview stays pending meanwhile). */
+  #settling: number | undefined;
+  /** `blockErrors` of the shown render (re-sent when the pane is shown again). */
+  #shownErrors = 0;
 
   constructor(options: PreviewOptions) {
     this.#root = options.root;
@@ -228,6 +239,7 @@ export class LivePreview {
     this.#idPrefix = options.idPrefix ?? 'user-content-';
     this.#openLink = options.openLink;
     this.#requestRemote = options.requestRemote;
+    this.#asyncBlocks = options.asyncBlocks;
 
     const doc = this.#root.ownerDocument;
     // The remote-content bar (ADR 0234): app UI, outside the document's content and painted above it
@@ -405,7 +417,7 @@ export class LivePreview {
 
     if (this.#isCurrent()) {
       this.#update();
-      if (!wasVisible) this.#complete(this.#shown, 0, 0);
+      if (!wasVisible && this.#settling === undefined) this.#complete(this.#shown, 0, this.#shownErrors);
       if (enteringSplit) this.#schedule(() => this.#sync?.sync(this.#sync.lastSource));
       return;
     }
@@ -478,7 +490,7 @@ export class LivePreview {
 
   /** Pending when the pane is shown and lags the document. */
   #update(): void {
-    const pending = this.#visible() && this.#doc !== undefined && !this.#isCurrent();
+    const pending = this.#visible() && this.#doc !== undefined && (!this.#isCurrent() || this.#settling !== undefined);
     if (pending !== this.#pending) {
       this.#pending = pending;
       this.#setPending(pending);
@@ -555,8 +567,9 @@ export class LivePreview {
       return;
     }
 
-    let blockErrors = 0;
+    let blockErrors: number;
     let stats: PatchStats = { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 };
+    let blocks: BlockRunResult | Promise<BlockRunResult> | undefined;
     if (response.error !== undefined) {
       blockErrors = 1;
       this.#clearContent();
@@ -586,9 +599,11 @@ export class LivePreview {
       this.#lineCount = response.lineCount;
       this.#map = undefined;
       this.#restoreScroll(anchor, request.docId);
+      blockErrors = response.blockErrors ?? 0;
+      blocks = this.#asyncBlocks?.run(this.#content);
     }
 
-    this.#finish(request, stats, blockErrors);
+    this.#finish(request, stats, blockErrors, blocks);
   }
 
   // ---- CSV / TSV -------------------------------------------------------------------------------
@@ -656,9 +671,26 @@ export class LivePreview {
     if (this.#table !== undefined && kind === 'markdown') this.#table.element.hidden = true;
   }
 
-  #finish(request: InFlight, stats: PatchStats, blockErrors: number): void {
+  #finish(request: InFlight, stats: PatchStats, blockErrors: number, blocks?: BlockRunResult | Promise<BlockRunResult>): void {
     this.#shown = { docId: request.docId, seq: request.seq, version: request.version };
     this.#shownPolicy = request.policy;
+    this.#settling = undefined;
+    let errors = blockErrors;
+    if (blocks instanceof Promise) {
+      // Async blocks still settling (ADR 0260): stay pending; complete when they are done, if still current.
+      this.#settling = request.id;
+      blocks.then(
+        (result) => {
+          this.#settled(request, stats, blockErrors + result.errors);
+        },
+        () => {
+          this.#settled(request, stats, blockErrors + 1);
+        },
+      );
+    } else if (blocks !== undefined) {
+      errors += blocks.errors;
+    }
+
     if (request.epoch !== this.#tableEpoch) {
       // The table options changed while this render ran: it shows the old options, so render again.
       this.#shown = undefined;
@@ -671,15 +703,28 @@ export class LivePreview {
     this.#last = { id: request.id, version: request.version, workMs, durationMs, stats };
     this.#root.dataset['folioPreviewVersion'] = String(request.version);
     this.#updateSyncEnabled();
-    if (this.#isCurrent()) {
-      this.#complete(this.#shown, durationMs, blockErrors);
-    } else {
+    if (!this.#isCurrent()) {
       this.#refresh(0); // a newer version arrived meanwhile
+    } else if (this.#settling === undefined) {
+      this.#complete(this.#shown, durationMs, errors);
+    } else {
+      this.#update();
     }
+  }
+
+  /** The async blocks of `request` settled. Completes it if it is still what the pane shows and current. */
+  #settled(request: InFlight, stats: PatchStats, blockErrors: number): void {
+    if (this.#settling !== request.id || this.#disposed) return; // superseded
+    this.#settling = undefined;
+    const durationMs = this.#now() - (this.#dirtySince ?? request.startedAt);
+    this.#last = { id: request.id, version: request.version, workMs: this.#now() - request.startedAt, durationMs, stats };
+    if (this.#isCurrent()) this.#complete(this.#shown, durationMs, blockErrors);
+    else this.#refresh(0);
   }
 
   #complete(shown: Shown | undefined, durationMs: number, blockErrors: number): void {
     if (shown === undefined) return;
+    this.#shownErrors = blockErrors;
     this.#dirtySince = undefined;
     this.#update();
     this.#emit({ docId: shown.docId, seq: shown.seq, version: shown.version, durationMs: Math.round(durationMs * 10) / 10, blockErrors });
@@ -742,6 +787,8 @@ export class LivePreview {
   }
 
   #clearContent(): void {
+    this.#settling = undefined;
+    this.#asyncBlocks?.reset();
     this.#content.replaceChildren();
     this.#content.hidden = false;
     this.#table?.clear();

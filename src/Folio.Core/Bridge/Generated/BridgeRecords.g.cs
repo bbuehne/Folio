@@ -633,6 +633,66 @@ public sealed record RenderCompletedPayload
 }
 
 /// <summary>
+/// <c>diff.open</c> (H-&gt;W request, M3, ADR 0350): show the Monaco diff editor for the open document, the text on disk (original, read-only) against the page's live model (modified). The page keeps its model: edits, undo and <c>doc.changed</c> work as usual, and accepting a change is an ordinary undoable edit that comes back as <c>doc.changed</c> (origin <c>user</c>). Opening again replaces the shown disk text. A large <c>diskText</c> is chunked like <c>doc.open</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page).
+/// </summary>
+public sealed record DiffOpenPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// The file's text on disk as Core decoded it (same form as <c>doc.open</c> content: any line terminators).
+    /// </summary>
+    [JsonPropertyName("diskText")]
+    public required string DiskText { get; init; }
+
+    /// <summary>
+    /// Short caption for the disk side, for example <c>On disk, changed 14:03</c>. Absent: the page says <c>On disk</c>.
+    /// </summary>
+    [JsonPropertyName("diskLabel")]
+    public string? DiskLabel { get; init; }
+}
+
+/// <summary>
+/// <c>diff.open</c> result. The diff itself is computed afterwards; <c>diff.state</c> reports the hunk count.
+/// </summary>
+public sealed record DiffOpenResult
+{
+    /// <summary>
+    /// The page's model version when the diff opened.
+    /// </summary>
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+}
+
+/// <summary>
+/// <c>diff.close</c> (H-&gt;W event, M3, ADR 0350): hide the diff view and show the editor or preview again. Ignored when none is open.
+/// </summary>
+public sealed record DiffClosePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// <c>diff.state</c> (W-&gt;H event, M3, ADR 0350): the diff view opened, its number of changes changed (the user accepted one, or the buffer changed) or it closed. <c>hunkCount</c> is the number of changed blocks the diff editor computed; it is 0 once the buffer equals the disk text, and while a closed view reports 0 with <c>closeReason</c> set.
+/// </summary>
+public sealed record DiffStatePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("open")]
+    public required bool Open { get; init; }
+
+    [JsonPropertyName("hunkCount")]
+    public required long HunkCount { get; init; }
+
+    [JsonPropertyName("closeReason")]
+    public DiffCloseReason? CloseReason { get; init; }
+}
+
+/// <summary>
 /// <c>clipboard.pasteImage</c> (W-&gt;H request, M2, ADR 0244): the page saw an image and no text on the clipboard during a paste. The host reads the clipboard image itself (no pixels cross the bridge), saves it as a new file under <c>assets/</c> beside the document and answers with the path. Errors: <c>not_found</c> (no image on the clipboard any more), <c>forbidden</c> (untitled or read-only document; the host has already told the user), <c>too_large</c>, <c>internal</c> (the file could not be written; the host has told the user).
 /// </summary>
 public sealed record ClipboardPasteImagePayload

@@ -1,0 +1,11 @@
+{
+  "v": 1,
+  "id": "h-14",
+  "kind": "request",
+  "type": "diff.open",
+  "payload": {
+    "docId": "d-7f3a",
+    "diskText": "# Title\r\nrewritten by an agent\r\n",
+    "diskLabel": "On disk, changed 14:03"
+  }
+}

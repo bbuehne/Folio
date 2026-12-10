@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-21",
+  "kind": "response",
+  "type": "diff.open",
+  "correlationId": "h-14",
+  "payload": { "version": 9 }
+}

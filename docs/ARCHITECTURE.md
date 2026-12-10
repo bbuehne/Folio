@@ -265,6 +265,29 @@ flowchart TD
 - `doc.open` content above the chunk limit is sent in chunks (section 6.5). A 50 MB document opens through real WebView2 without a freeze (longest UI wait 9 to 32 ms, end to end about 2 to 3.4 s) **[implemented and measured: `LargeDocumentTests`, ADR 0092, 0124, 0134]**. Whether Monaco's own large-file mode engages for very large models was not checked: Folio sets no large-file option and the page was not profiled beyond the numbers in ADR 0124. **[intent: M8 measures it]**
 - Core reading, hashing and diffing of large files happen off the UI thread with cancellation.
 
+### 4.6 Workspace enumeration and Find in Files (SPEC 5.7, M5)
+
+**Built in Core (folio-y2u.4, ADR 0500 to 0503); the panel, Ctrl+Shift+F and open-at-line are not built (folio-y2u.6).**
+
+- `Folio.Core.Workspace` is the shared file-list component for Find in Files, Quick Open (folio-y2u.3) and the tree
+  (folio-y2u.1): `WorkspaceFileEnumerator` (lazy, depth first, never lists a skipped folder, does not follow folder links),
+  `IgnoreRules` / `GitIgnoreFile` (our own gitignore matcher: nested files, negation, anchoring, folder-only rules, `**`,
+  brackets, escapes, `.git/info/exclude`, parent `.gitignore` files up to the repository root; case-insensitive; no
+  `core.excludesFile`, no POSIX classes; ADR 0500), `PathGlobSet` (include/exclude boxes), `WorkspaceDefaults`
+  (`node_modules`, `.git`, `bin`, `obj`; a constant, not a settings key yet, ADR 0501) and `IWorkspaceFileSystem` (tests count
+  and hold reads through it). Listings are directory queries and do not open files (ADR 0375).
+- `Folio.Core.Search`: `FindInFilesEngine.Start(query)` returns a `FindInFilesRun` at once; a producer lists files into a
+  bounded channel and up to min(cores, 8) thread-pool workers read each file in one `SharedFile` call (closed before decoding,
+  ADR 0375), decode it with the editor's own detection (`DocumentCodec.TryDecodeText`, ADR 0502), and match it with one
+  compiled `Regex` (text or regex, case, whole word; regex line by line unless it mentions a line break). Results stream per
+  file (`Results`, completion order); `Completion` gives a summary that never throws (status, truncation at 10,000 matches,
+  skipped binary / over 10 MiB / unreadable files, files where the 1 s regex timeout hit, ignored folders). `FindInFilesSession`
+  cancels the previous run when a new one starts (ADR 0503). Positions are 1-based lines and UTF-16 columns with CRLF/CR/LF
+  breaks, a Monaco range (ADR 0502).
+- Measured (ADR 0501): 20,000 files searched in about 0.3 s, first result after about 33 ms, with 20,000 more files in
+  `node_modules` and a `.gitignore`d folder never listed or read (warm cache, Debug, 8 workers; cold disk not measured).
+- Not built: the view model and WPF panel (folio-y2u.6), a settings key for the skipped-folder list, `core.excludesFile`.
+
 ---
 
 ## 5. WebView2 process model

@@ -170,7 +170,10 @@ public static class UserContentPolicy
 
     /// <summary>The <c>Content-Security-Policy</c> header sent with every response of the view (ADR 0404).</summary>
     /// <remarks>
-    /// A second gate behind the request filter, which is authoritative. <c>sandbox</c> leaves out <c>allow-modals</c> (no
+    /// A second gate behind the request filter, which is authoritative for addresses: the fetch directives list
+    /// <c>https: http:</c> whether or not remote content is allowed, so that a remote request reaches the filter, which refuses it
+    /// (and counts it for the remote-content bar) or passes it on. Without them Chromium would drop the request before the host
+    /// sees it, and the bar could never offer to load it (the Markdown preview's pages do the same, ARCHITECTURE 5.3). <c>sandbox</c> leaves out <c>allow-modals</c> (no
     /// alert/confirm/prompt/print), <c>allow-downloads</c>, <c>allow-top-navigation*</c>, <c>allow-popups-to-escape-sandbox</c>,
     /// <c>allow-pointer-lock</c>, <c>allow-presentation</c> and <c>allow-orientation-lock</c>; it keeps
     /// <c>allow-same-origin</c> (the page may read its own folder), <c>allow-forms</c> (script-driven forms; <c>form-action
@@ -178,9 +181,9 @@ public static class UserContentPolicy
     /// host's new-window handler, which opens it in the system browser and never opens a window). <c>allow-scripts</c> only while
     /// scripts are on.
     /// </remarks>
-    public static string ContentSecurityPolicy(bool scriptsEnabled, bool remoteAllowed)
+    public static string ContentSecurityPolicy(bool scriptsEnabled)
     {
-        string remote = remoteAllowed ? " https: http:" : string.Empty;
+        const string remote = " https: http:";
         string local = "'self' data: blob:" + remote;
         string sandbox = "sandbox allow-same-origin allow-forms allow-popups" + (scriptsEnabled ? " allow-scripts" : string.Empty);
         return string.Join("; ",

@@ -264,12 +264,12 @@ public sealed class UserContentTests : IDisposable
     }
 
     [Fact]
-    public void Content_security_policy_follows_the_scripts_and_remote_choices()
+    public void Content_security_policy_follows_the_scripts_choice_and_leaves_addresses_to_the_filter()
     {
-        string locked = UserContentPolicy.ContentSecurityPolicy(scriptsEnabled: false, remoteAllowed: false);
+        string locked = UserContentPolicy.ContentSecurityPolicy(scriptsEnabled: false);
         Assert.Contains("script-src 'none'", locked, StringComparison.Ordinal);
         Assert.DoesNotContain("allow-scripts", locked, StringComparison.Ordinal);
-        Assert.DoesNotContain("https:", locked, StringComparison.Ordinal);
+        Assert.Contains("img-src 'self' data: blob: https: http:", locked, StringComparison.Ordinal); // the filter decides (ADR 0404)
         Assert.Contains("form-action 'none'", locked, StringComparison.Ordinal);
         Assert.Contains("object-src 'none'", locked, StringComparison.Ordinal);
         Assert.DoesNotContain("allow-downloads", locked, StringComparison.Ordinal);
@@ -277,9 +277,9 @@ public sealed class UserContentTests : IDisposable
         Assert.DoesNotContain("allow-modals", locked, StringComparison.Ordinal);
         Assert.DoesNotContain("allow-popups-to-escape-sandbox", locked, StringComparison.Ordinal);
 
-        string open = UserContentPolicy.ContentSecurityPolicy(scriptsEnabled: true, remoteAllowed: true);
+        string open = UserContentPolicy.ContentSecurityPolicy(scriptsEnabled: true);
         Assert.Contains("allow-scripts", open, StringComparison.Ordinal);
-        Assert.Contains("img-src 'self' data: blob: https: http:", open, StringComparison.Ordinal);
+        Assert.Contains("script-src 'self' data: blob: https: http: 'unsafe-inline' 'unsafe-eval'", open, StringComparison.Ordinal);
         Assert.Contains("form-action 'none'", open, StringComparison.Ordinal);
         Assert.Contains("geolocation=()", UserContentPolicy.PermissionsPolicy, StringComparison.Ordinal);
         Assert.Contains("camera=()", UserContentPolicy.PermissionsPolicy, StringComparison.Ordinal);

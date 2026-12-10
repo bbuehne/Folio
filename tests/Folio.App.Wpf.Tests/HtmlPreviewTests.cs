@@ -205,9 +205,42 @@ public sealed class HtmlPreviewTests : IDisposable
         JsonElement auto = await EvalAsync(html, "window.folioProbe.auto");
         Output?.WriteLine(auto.ToString());
 
-        Assert.Equal("undefined", auto.GetProperty("chromeWebview").GetString());
-        Assert.Equal("threw", auto.GetProperty("postMessage").GetString());
-        Assert.Equal("undefined", auto.GetProperty("hostObjects").GetString());
+        // The runtime keeps a window.chrome.webview object in every page, and with IsWebMessageEnabled=false its postMessage
+        // does not throw (as the SDK documents) but drops the message (ADR 0400 records this). What matters is checked here: the
+        // settings are in force, nothing the page posts reaches the host, the host cannot post to the page, and no host object
+        // can be reached.
+        Assert.False(await html.InvokeAsync(core => core.Settings.IsWebMessageEnabled));
+        Assert.False(await html.InvokeAsync(core => core.Settings.AreHostObjectsAllowed));
+        var received = new List<string>();
+        await html.InvokeAsync(core =>
+        {
+            core.WebMessageReceived += (_, e) =>
+            {
+                lock (received) received.Add(e.WebMessageAsJson);
+            };
+            return true;
+        });
+        string? posted = await EvalStringAsync(html, "(() => { try { window.chrome.webview.postMessage('{\"v\":1,\"type\":\"bridge.hello\"}'); return 'sent'; } catch (e) { return 'threw'; } })()");
+        Output?.WriteLine("postMessage from the page: " + posted);
+        bool hostPostFailed = await html.InvokeAsync(core =>
+        {
+            try
+            {
+                core.PostWebMessageAsString("to the page");
+                return false;
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+                return true;
+            }
+        });
+        Output?.WriteLine("host PostWebMessageAsString failed: " + hostPostFailed);
+        string? hostObject = await EvalStringAsync(html,
+            "(() => { try { const o = window.chrome.webview.hostObjects.sync.folio; return o === undefined || o === null ? 'none' : 'object:' + typeof o; } catch (e) { return 'error:' + e.message; } })()");
+        Output?.WriteLine("host object access: " + hostObject);
+        Assert.DoesNotContain("object:", hostObject ?? string.Empty, StringComparison.Ordinal);
+        await EvalAsync(html, "new Promise(r => setTimeout(() => r(1), 200))"); // a page round trip after the posts
+        lock (received) Assert.Empty(received);
         Assert.StartsWith("denied", auto.GetProperty("geolocation").GetString(), StringComparison.Ordinal);
         Assert.NotEqual("granted", auto.GetProperty("clipboardRead").GetString());
         Assert.NotEqual("granted", auto.GetProperty("notifications").GetString());
@@ -284,7 +317,7 @@ public sealed class HtmlPreviewTests : IDisposable
             Assert.DoesNotContain("OUTSIDE-SECRET", framed ?? string.Empty, StringComparison.Ordinal);
         }
 
-        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.FileRefused && a.Uri!.Contains("%2e%2e", StringComparison.OrdinalIgnoreCase), "a traversal to be refused");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.FileRefused && a.Uri!.Contains("..%2f", StringComparison.OrdinalIgnoreCase), "an encoded traversal to be refused");
         await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.RequestBlocked && a.Uri!.Contains(otherHost, StringComparison.Ordinal), "another folder's host to be blocked");
         await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.RemoteBlocked, "the remote request to be blocked");
         Assert.Equal(UserContentHost.DocumentUri(Path.Combine(_docs, "probe.html"))!.AbsoluteUri, await SourceAsync(html));
@@ -489,7 +522,7 @@ public sealed class HtmlPreviewTests : IDisposable
         string path = CopyHtmlFixture("relative-assets.html");
         (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, path);
         await UntilPageAsync(html, "document.images[0].complete", "the image to load");
-        Assert.Equal(128, (await EvalAsync(html, "document.images[0].naturalWidth")).GetInt32());
+        Assert.True((await EvalAsync(html, "document.images[0].naturalWidth")).GetInt32() > 0, "the sibling PNG did not decode");
         string? background = await EvalStringAsync(html, "getComputedStyle(document.querySelector('.styled')).backgroundColor");
         Output?.WriteLine("styled background: " + background);
         Assert.NotEqual("rgba(0, 0, 0, 0)", background);

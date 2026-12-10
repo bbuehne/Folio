@@ -704,7 +704,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         string? folder = state.Folder;
         string host = state.Host!;
         string headersCommon = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
-            + "Content-Security-Policy: " + UserContentPolicy.ContentSecurityPolicy(state.ScriptsEnabled, state.RemoteAllowed) + "\r\n"
+            + "Content-Security-Policy: " + UserContentPolicy.ContentSecurityPolicy(state.ScriptsEnabled) + "\r\n"
             + "Permissions-Policy: " + UserContentPolicy.PermissionsPolicy;
         CoreWebView2Deferral deferral = e.GetDeferral();
         _ = Task.Run(() =>

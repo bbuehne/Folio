@@ -275,6 +275,7 @@ public sealed partial class DocumentTabViewModel
                 return false;
             }
 
+            TextDocument confirmed = _document; // what the user agreed to discard (ADR 0511), as for Revert
             SetBusy(true);
             try
             {
@@ -283,12 +284,7 @@ public sealed partial class DocumentTabViewModel
                 switch (load.Status)
                 {
                     case DocumentLoadStatus.Loaded when load.Document is not null:
-                        _baseline = load.Document;
-                        SetBaselineKnown();
-                        Replace(load.Document, DocumentChangeCause.Reopened);
-                        IsExternallyChanged = false;
-                        await RefreshFileAttributesAsync().ConfigureAwait(true);
-                        return true;
+                        return await ReplaceFromDiskAsync(confirmed, load.Document, DocumentChangeCause.Reopened, "Reopen with Encoding").ConfigureAwait(true);
                     case DocumentLoadStatus.Binary:
                         await _dialogs.ShowErrorAsync(
                             $"Cannot reopen \"{_title}\" as {name}",

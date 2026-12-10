@@ -35,6 +35,10 @@ namespace Folio.Core.Changes;
 /// </remarks>
 public sealed class DocumentChangeStateMachine
 {
+    /// <summary>The notice's extra sentence when an explicit Reload found edits made after the user chose it (ADR 0511).</summary>
+    public const string ExplicitReloadOvertakenDetail =
+        "Not reloaded: the document changed after you chose Reload. Your latest edits are kept; choose Reload again to discard them.";
+
     private readonly DocumentChangeOptions _options;
     private readonly TimeProvider _time;
     private bool _autoReload;
@@ -268,7 +272,8 @@ public sealed class DocumentChangeStateMachine
 
             case ReloadOutcome.BufferDirty:
                 _retries = 0;
-                Evaluate(_pending ?? content, buffer, effects, now);
+                // An explicit Reload that found edits made after the user confirmed it keeps them and says so (ADR 0511).
+                Evaluate(_pending ?? content, buffer, effects, now, wasExplicit ? ExplicitReloadOvertakenDetail : null);
                 break;
 
             default:
@@ -419,7 +424,7 @@ public sealed class DocumentChangeStateMachine
         return effects;
     }
 
-    private void Evaluate(DiskContent content, BufferState buffer, List<DocumentChangeEffect> effects, DateTimeOffset now)
+    private void Evaluate(DiskContent content, BufferState buffer, List<DocumentChangeEffect> effects, DateTimeOffset now, string? noticeDetail = null)
     {
         if (content.Document is not { } disk)
         {
@@ -465,9 +470,9 @@ public sealed class DocumentChangeStateMachine
 
         _pending = null;
         _reloadDueAt = null;
-        string? detail = clean && _autoReload && !editable
+        string? detail = noticeDetail ?? (clean && _autoReload && !editable
             ? "The new content contains bytes Folio cannot keep, so reloading would open it read-only."
-            : null;
+            : null);
         SetNotice(NoticeFor(content, buffer, now, clean, detail), effects);
     }
 

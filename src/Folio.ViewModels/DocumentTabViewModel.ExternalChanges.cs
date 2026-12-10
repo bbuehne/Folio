@@ -43,6 +43,58 @@ public sealed partial class DocumentTabViewModel
     }
 
     /// <summary>
+    /// Revert and Reopen with Encoding (ADR 0511): makes <paramref name="loaded"/> (the file as just read) the buffer and the
+    /// baseline, but only if the buffer is still <paramref name="confirmed"/>, the text the user agreed to discard. With an
+    /// editor page the change goes to the page first and Core takes it from the page's echo (as an automatic reload does,
+    /// ADR 0347), so a keystroke typed meanwhile reaches Core first. Any edit after <paramref name="confirmed"/> cancels the
+    /// action: the edit is kept and the user is told. Returns true when the tab now shows <paramref name="loaded"/>.
+    /// </summary>
+    private async Task<bool> ReplaceFromDiskAsync(TextDocument confirmed, TextDocument loaded, DocumentChangeCause cause, string action)
+    {
+        void Commit()
+        {
+            _baseline = loaded;
+            SetBaselineKnown();
+            Replace(loaded, cause);
+            IsExternallyChanged = false;
+        }
+
+        PageEditOutcome outcome;
+        if (PageLink is { } page)
+        {
+            outcome = await page.ReplaceThroughPageAsync(
+                new PageReplacement(confirmed, loaded, Folio.Core.Bridge.Protocol.ApplyEditsReason.Revert, Highlight: false, Commit, WaitWhileBusy: true),
+                CancellationToken.None).ConfigureAwait(true);
+        }
+        else if (!ReferenceEquals(_document, confirmed))
+        {
+            outcome = PageEditOutcome.Overtaken;
+        }
+        else
+        {
+            Commit();
+            outcome = PageEditOutcome.Applied;
+        }
+
+        switch (outcome)
+        {
+            case PageEditOutcome.Applied:
+                await RefreshFileAttributesAsync().ConfigureAwait(true);
+                return true;
+            case PageEditOutcome.Overtaken:
+                await _dialogs.ShowErrorAsync(
+                    $"{action} cancelled",
+                    $"\"{_title}\" changed after you chose {action}, so nothing was discarded. Your latest edits are kept; choose {action} again to discard them.").ConfigureAwait(true);
+                return false;
+            default:
+                await _dialogs.ShowErrorAsync(
+                    $"{action} did not complete",
+                    $"The editor of \"{_title}\" did not take the file's content, so nothing was changed. Try again.").ConfigureAwait(true);
+                return false;
+        }
+    }
+
+    /// <summary>
     /// The file on disk holds exactly the buffer's content (<paramref name="disk"/> compares <c>Same</c>): its disk state and
     /// document become the baseline, so the tab is clean, without touching the text the editor shows.
     /// </summary>

@@ -61,6 +61,17 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, awaited when a <c>doc.applyEdits</c> arrives, before the page looks at it (a test can type first: a racing keystroke).</summary>
     public Func<DocApplyEditsPayload, Task>? BeforeApplyEdits { get; set; }
 
+    /// <summary>When set, awaited after the page applied a <c>doc.applyEdits</c> and sent its echo, before its reply (a keystroke
+    /// right after the host edit).</summary>
+    public Func<DocApplyEditsPayload, Task>? AfterApplyEdits { get; set; }
+
+    /// <summary>When true the page replies to <c>doc.applyEdits</c> before it sends the echo (a late echo; the real page sends the
+    /// echo first, ADR 0122).</summary>
+    public bool EchoAfterReply { get; set; }
+
+    /// <summary>With <see cref="EchoAfterReply"/>: awaited between the reply and the late echo.</summary>
+    public Func<DocApplyEditsPayload, Task>? BetweenReplyAndEcho { get; set; }
+
     /// <summary>The <c>doc.applyEdits</c> payloads the host sent, in order.</summary>
     public ConcurrentQueue<DocApplyEditsPayload> ApplyEdits { get; } = new();
 
@@ -128,7 +139,11 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     }
 
     /// <summary>The user edits the model: one <c>doc.changed</c> with these changes (old ranges, end of document first).</summary>
-    public Task TypeAsync(ChangeOrigin origin, params TextEdit[] changes)
+    public Task TypeAsync(ChangeOrigin origin, params TextEdit[] changes) =>
+        SendEventAsync(BridgeMessages.DocChanged, ApplyLocally(origin, changes));
+
+    /// <summary>Changes the model and returns the <c>doc.changed</c> that reports it, without sending it.</summary>
+    private DocChangedPayload ApplyLocally(ChangeOrigin origin, TextEdit[] changes)
     {
         long baseVersion;
         lock (_gate)
@@ -138,10 +153,10 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
             Version++;
         }
 
-        return SendEventAsync(BridgeMessages.DocChanged, new DocChangedPayload
+        return new DocChangedPayload
         {
             DocId = DocId!, BaseVersion = baseVersion, Version = baseVersion + 1, AltVersionId = baseVersion + 1, Changes = changes, Origin = origin,
-        });
+        };
     }
 
     /// <summary>Changes the model without telling the host (an unforwarded Monaco event).</summary>
@@ -356,9 +371,27 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                     break;
                 }
 
+                if (edits.Edits.Count > 0 && EchoAfterReply)
+                {
+                    // A late echo: the model changes, the reply goes out, and only then the doc.changed (origin host).
+                    DocChangedPayload echo = ApplyLocally(ChangeOrigin.Host, [.. edits.Edits]);
+                    await ReplyAsync(request, new DocApplyEditsResult { Version = echo.Version }, BridgeJsonContext.Default.DocApplyEditsResult);
+                    if (BetweenReplyAndEcho is { } between)
+                    {
+                        await between(edits);
+                    }
+
+                    await SendEventAsync(BridgeMessages.DocChanged, echo);
+                    break;
+                }
+
                 if (edits.Edits.Count > 0)
                 {
                     await TypeAsync(ChangeOrigin.Host, [.. edits.Edits]);
+                    if (AfterApplyEdits is { } after)
+                    {
+                        await after(edits); // the user types right after the page applied it (behind the echo)
+                    }
                 }
 
                 long now;

@@ -53,7 +53,7 @@ Human log by default; the last line is `final sha256: <hex>`. With `--json`, one
 {"type":"final","path":"...","writes":30,"finalSha256":"...","targetExists":true,"stoppedEarly":false}
 ```
 
-After each write the tool reads the file back and verifies it matches what it intended to write (it fails with exit 1 if something else modified it). `finalSha256` is the hash the app should end up showing; it is `null` after `rename-away`. A write that needed retries also carries `retries` and `transientErrors`.
+After each write the tool reads the file back and verifies it matches what it intended to write (it fails with exit 1 if something else modified it). `finalSha256` is the hash the app should end up showing; it is `null` after `rename-away`. Each retry also emits a `retry` event (so a collision is never hidden). A write that needed retries also carries `retries` and `transientErrors`.
 
 ## Windows behaviour (observed, Windows 11, Node 24)
 
@@ -65,7 +65,7 @@ Everything above runs on Windows. With nothing else holding the file, all patter
 | `temp-rename` | `EPERM` on the rename over the target. |
 | `temp-delete-rename`, `delete-create`, `git-checkout`, `rename-away`, `vim` | `EBUSY` on the delete or rename. |
 
-The simulator retries `EPERM`/`EBUSY`/`EACCES` (`--retries`, default 20, `--retry-delay-ms`, default 25, reported in events) and exits 1 with the error if retries run out. Real agents hit the same errors, and the app must cope: open watched files with `FileShare.ReadWrite | FileShare.Delete`, read quickly, and never hold handles open across saves. Node's own readers already share delete access, so these errors only appear when the app (or an antivirus/indexer) holds a handle without it.
+The simulator retries `EPERM`/`EBUSY`/`EACCES` (`--retries`, default 200 so a 5 s budget with `--retry-delay-ms` default 25; every retry is emitted as a `{"type":"retry","seq","label","code","attempt","maxRetries"}` event) and exits 1 with the error if retries run out. Real agents hit the same errors, and the app must cope: open watched files with `FileShare.ReadWrite | FileShare.Delete`, read quickly, and never hold handles open across saves. Node's own readers already share delete access, so these errors only appear when the app (or an antivirus/indexer) holds a handle without it.
 
 Other Windows notes: `fs.watch` reports a rename as a `rename` event for both names; polling an absent file with `existsSync` during `delete-create`/`vim` sees the gap reliably for gaps of a few ms or more; a failed `temp-*` write cleans up its temp file.
 

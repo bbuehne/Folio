@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { PATTERNS, decodeText, detectEncoding } from './agent-sim.mjs';
+import { PATTERNS, decodeText, detectEncoding, withRetry } from './agent-sim.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SIM = path.join(HERE, 'agent-sim.mjs');
@@ -208,4 +208,29 @@ test('burst writes back-to-back; mixed cycles through all non-terminal patterns'
   assert.equal(r.status, 0, r.stderr);
   const used = new Set(r.events.filter((e) => e.type === 'write').map((e) => e.pattern));
   assert.equal(used.size, PATTERNS.length - 1);
+});
+
+test('withRetry emits a retry event for every EPERM/EBUSY/EACCES retry, then succeeds', async () => {
+  const events = [];
+  const ctx = { retries: 5, retryDelayMs: 1, seq: 7, retriesThisWrite: 0, errorCodesThisWrite: new Set(), emit: (e) => events.push(e) };
+  const codes = ['EPERM', 'EBUSY', 'EACCES'];
+  let calls = 0;
+  const result = await withRetry(ctx, 'rename temp over target', () => {
+    if (calls < codes.length) { const err = new Error('locked'); err.code = codes[calls++]; throw err; }
+    return 'ok';
+  });
+  assert.equal(result, 'ok');
+  assert.equal(ctx.retriesThisWrite, 3);
+  assert.deepEqual(
+    events.map((e) => [e.type, e.seq, e.code, e.attempt, e.maxRetries, e.label]),
+    codes.map((c, i) => ['retry', 7, c, i + 1, 5, 'rename temp over target']));
+});
+
+test('withRetry gives up after the bounded budget, naming the retries; other errors are not retried', async () => {
+  const events = [];
+  const ctx = { retries: 2, retryDelayMs: 1, seq: 1, retriesThisWrite: 0, errorCodesThisWrite: new Set(), emit: (e) => events.push(e) };
+  await assert.rejects(withRetry(ctx, 'rename', () => { const e = new Error('denied'); e.code = 'EPERM'; throw e; }), /rename failed after 2 retries/);
+  assert.equal(events.length, 2);
+  await assert.rejects(withRetry(ctx, 'write', () => { const e = new Error('nope'); e.code = 'ENOENT'; throw e; }), /nope/);
+  assert.equal(events.length, 2); // ENOENT emitted nothing
 });

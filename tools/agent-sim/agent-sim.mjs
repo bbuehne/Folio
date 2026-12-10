@@ -167,7 +167,7 @@ export function mutateLines(lines, kind, seq, rng) {
 const TRANSIENT = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 /** Runs a sync fs op, retrying on EPERM/EBUSY/EACCES (a watcher or the app holding the file without FILE_SHARE_DELETE). */
-async function withRetry(ctx, label, fn) {
+export async function withRetry(ctx, label, fn) {
   for (let attempt = 0; ; attempt++) {
     try { return fn(); } catch (err) {
       if (!TRANSIENT.has(err.code) || attempt >= ctx.retries) {
@@ -176,6 +176,8 @@ async function withRetry(ctx, label, fn) {
       }
       ctx.retriesThisWrite++;
       ctx.errorCodesThisWrite.add(err.code);
+      // Every retry is reported (folio-53e: a collision is never hidden); the budget is bounded and ends in a thrown error.
+      ctx.emit?.({ type: 'retry', seq: ctx.seq, label, code: err.code, attempt: attempt + 1, maxRetries: ctx.retries, timestamp: new Date().toISOString() });
       await sleep(ctx.retryDelayMs);
     }
   }
@@ -270,7 +272,7 @@ export async function run(opts, emit = () => {}) {
   const {
     pattern = 'mixed', mutation = 'mixed', count = 5, intervalMs = 500, burst = 1, jitterMs = 0,
     seed = 1, gapMs = 50, delayMs = 500, streamChunks = 20, streamGapMs = 20,
-    mutateEncoding = false, mutateEol = false, retries = 20, retryDelayMs = 25,
+    mutateEncoding = false, mutateEol = false, retries = 200, retryDelayMs = 25,
   } = opts;
   if (pattern !== 'mixed' && !PATTERNS.includes(pattern)) throw new UsageError(`unknown --pattern "${pattern}". Valid: mixed, ${PATTERNS.join(', ')}`);
   if (mutation !== 'mixed' && !MUTATIONS.includes(mutation)) throw new UsageError(`unknown --mutation "${mutation}". Valid: mixed, ${MUTATIONS.join(', ')}`);
@@ -295,7 +297,7 @@ export async function run(opts, emit = () => {}) {
   target = assertOutsideFixtures(target); // real path
 
   const rng = mulberry32(seed);
-  const ctx = { gapMs, delayMs, streamChunks, streamGapMs, retries, retryDelayMs };
+  const ctx = { gapMs, delayMs, streamChunks, streamGapMs, retries, retryDelayMs, emit, seq: 0 };
   let bytes = fs.readFileSync(target);
   const origEnc = detectEncoding(bytes);
   let seq = 0, mixedIdx = 0, lastHash = sha256(bytes), terminal = false;
@@ -325,7 +327,7 @@ export async function run(opts, emit = () => {}) {
         newBytes = encodeText(joinLines(lines), outEnc);
         mutationUsed = mut;
       }
-      ctx.retriesThisWrite = 0; ctx.errorCodesThisWrite = new Set(); ctx.note = undefined;
+      ctx.seq = seq; ctx.retriesThisWrite = 0; ctx.errorCodesThisWrite = new Set(); ctx.note = undefined;
       await PATTERN_IMPL[pat](ctx, target, newBytes, seq, oldBytes);
       const exists = fs.existsSync(target);
       let after = null, size = 0;
@@ -373,7 +375,7 @@ Refuses to touch anything inside the repo's fixtures/ folder.
   --stream-chunks <n>   appends per stream-append save (default 20); --stream-gap-ms <n> (default 20)
   --mutate-encoding     rotate encoding (utf8, utf8bom, utf16le, utf16be) each write; default keeps encoding/BOM
   --mutate-eol          alternate CRLF/LF each write; default keeps each line's original EOL
-  --retries <n>         retries on EPERM/EBUSY/EACCES (default 20), --retry-delay-ms <n> (default 25); retries are reported in events
+  --retries <n>         retries on EPERM/EBUSY/EACCES (default 200, 25 ms apart: a 5 s budget), --retry-delay-ms <n> (default 25); every retry is reported as a retry event
   --json                one JSON event per line (types: start, write, final)
   --help
 
@@ -409,13 +411,14 @@ async function main(argv) {
     count: num(v.count, 'count', 5), intervalMs: num(v['interval-ms'], 'interval-ms', 500), burst: Math.max(1, num(v.burst, 'burst', 1)),
     jitterMs: num(v['jitter-ms'], 'jitter-ms', 0), seed: num(v.seed, 'seed', 1), gapMs: num(v['gap-ms'], 'gap-ms', 50),
     delayMs: num(v['delay-ms'], 'delay-ms', 500), streamChunks: Math.max(1, num(v['stream-chunks'], 'stream-chunks', 20)),
-    streamGapMs: num(v['stream-gap-ms'], 'stream-gap-ms', 20), retries: num(v.retries, 'retries', 20), retryDelayMs: num(v['retry-delay-ms'], 'retry-delay-ms', 25),
+    streamGapMs: num(v['stream-gap-ms'], 'stream-gap-ms', 20), retries: num(v.retries, 'retries', 200), retryDelayMs: num(v['retry-delay-ms'], 'retry-delay-ms', 25),
     mutateEncoding: !!v['mutate-encoding'], mutateEol: !!v['mutate-eol'],
   };
   const json = !!v.json;
   const emit = (ev) => {
     if (json) { console.log(JSON.stringify(ev)); return; }
     if (ev.type === 'start') console.log(`[agent-sim] target ${ev.path} (${ev.bytes} bytes, ${ev.encoding}, sha256 ${ev.sha256})`);
+    else if (ev.type === 'retry') console.log(`[agent-sim] #${ev.seq} retry ${ev.attempt}/${ev.maxRetries} ${ev.label}: ${ev.code}`);
     else if (ev.type === 'write') console.log(`[agent-sim] #${ev.seq} ${ev.pattern}/${ev.mutation} ${ev.timestamp} ${ev.targetExists ? `${ev.bytes} bytes sha256 ${ev.sha256AfterWrite}` : 'target absent'}${ev.retries ? ` (retried ${ev.retries}x: ${ev.transientErrors.join(',')})` : ''}${ev.note ? ` ${ev.note}` : ''}`);
   };
   const final = await run(opts, emit);

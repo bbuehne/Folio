@@ -21,9 +21,9 @@ public class ExternalChangeBannerTests
     private const string AutoReloadOff = """{ "autoReloadWhenClean": false }""";
     private const string Original = "alpha beta gamma\n";
     private const string Changed = "alpha beta gamma delta epsilon\n";
-    private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
+    internal static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    internal static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task A_clean_file_changed_by_another_process_reloads_by_itself_when_auto_reload_is_on_and_shows_no_banner()
@@ -173,14 +173,14 @@ public class ExternalChangeBannerTests
         return path;
     }
 
-    private static void WaitUntil(Func<bool> condition, string failure) =>
+    internal static void WaitUntil(Func<bool> condition, string failure) =>
         Assert.True(Retry.WhileFalse(condition, FolioApp.Timeout, Poll).Result, failure);
 
     /// <summary>The banner of a tab when it is shown, else null. Children-only (UIA search rule).</summary>
-    private static AutomationElement? VisibleBanner(AutomationElement tab) =>
+    internal static AutomationElement? VisibleBanner(AutomationElement tab) =>
         tab.FindAllChildren(cf => cf.ByAutomationId("ExternalChangeBanner")).FirstOrDefault(b => !b.IsOffscreen);
 
-    private static AutomationElement WaitForBanner(Window window, string tabTitle)
+    internal static AutomationElement WaitForBanner(Window window, string tabTitle)
     {
         AutomationElement? banner = Retry.WhileNull(
             () => FolioApp.Tabs(window).Where(t => t.Name == tabTitle).Select(VisibleBanner).FirstOrDefault(b => b is not null),
@@ -190,12 +190,12 @@ public class ExternalChangeBannerTests
     }
 
     /// <summary>The accessible names of the banner's shown buttons, in order (the dismiss button is not listed unless shown).</summary>
-    private static string[] ButtonNames(AutomationElement banner) =>
+    internal static string[] ButtonNames(AutomationElement banner) =>
     [
         .. banner.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button)).Where(b => !b.IsOffscreen).Select(b => b.Name),
     ];
 
-    private static async Task SeedDirtyFileAsync(TestWorkspace workspace, string file)
+    internal static async Task SeedDirtyFileAsync(TestWorkspace workspace, string file)
     {
         TextDocument loaded = (await DocumentFile.LoadAsync(file, cancellationToken: Ct)).Document
             ?? throw new InvalidOperationException("The test file did not load.");

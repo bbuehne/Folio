@@ -72,6 +72,22 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>With <see cref="EchoAfterReply"/>: awaited between the reply and the late echo.</summary>
     public Func<DocApplyEditsPayload, Task>? BetweenReplyAndEcho { get; set; }
 
+    /// <summary>When set, the next <c>doc.applyEdits</c> (after <see cref="BeforeApplyEdits"/>) is answered with this error and not
+    /// applied; then it is cleared (a page that refuses one edit: <c>bad_request</c>, or a failed request).</summary>
+    public BridgeError? ApplyEditsErrorOnce { get; set; }
+
+    /// <summary>When set, awaited when a <c>doc.getText</c> arrives, before the page reads its model (a keystroke just before).</summary>
+    public Func<Task>? BeforeGetText { get; set; }
+
+    /// <summary>When set, <c>doc.getText</c> is answered with this error (a page that cannot report its text).</summary>
+    public BridgeError? GetTextError { get; set; }
+
+    /// <summary>When set, awaited when a <c>doc.open</c> arrives, before the page replaces its model (a keystroke on the old model).</summary>
+    public Func<DocOpenPayload, Task>? BeforeOpen { get; set; }
+
+    /// <summary>When set, awaited after the page answered a <c>doc.open</c> (a keystroke on the new model).</summary>
+    public Func<DocOpenPayload, Task>? AfterOpen { get; set; }
+
     /// <summary>The <c>doc.applyEdits</c> payloads the host sent, in order.</summary>
     public ConcurrentQueue<DocApplyEditsPayload> ApplyEdits { get; } = new();
 
@@ -141,6 +157,14 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>The user edits the model: one <c>doc.changed</c> with these changes (old ranges, end of document first).</summary>
     public Task TypeAsync(ChangeOrigin origin, params TextEdit[] changes) =>
         SendEventAsync(BridgeMessages.DocChanged, ApplyLocally(origin, changes));
+
+    /// <summary>The user edits the model, but the <c>doc.changed</c> reports a base version <paramref name="baseOffset"/> away from
+    /// the model's (a page whose counter went out of step with the host's).</summary>
+    public Task TypeOnWrongBaseAsync(long baseOffset, params TextEdit[] changes)
+    {
+        DocChangedPayload change = ApplyLocally(ChangeOrigin.User, changes);
+        return SendEventAsync(BridgeMessages.DocChanged, change with { BaseVersion = change.BaseVersion + baseOffset, Version = change.Version + baseOffset });
+    }
 
     /// <summary>Changes the model and returns the <c>doc.changed</c> that reports it, without sending it.</summary>
     private DocChangedPayload ApplyLocally(ChangeOrigin origin, TextEdit[] changes)
@@ -293,6 +317,11 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
             case "doc.open":
             {
                 DocOpenPayload open = payload.Deserialize(BridgeJsonContext.Default.DocOpenPayload)!;
+                if (BeforeOpen is { } beforeOpen)
+                {
+                    await beforeOpen(open);
+                }
+
                 int seq;
                 lock (_gate)
                 {
@@ -303,6 +332,11 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 }
 
                 await ReplyAsync(request, new DocOpenResult { Version = open.Version }, BridgeJsonContext.Default.DocOpenResult);
+                if (AfterOpen is { } afterOpen)
+                {
+                    await afterOpen(open);
+                }
+
                 if (AutoReady)
                 {
                     await SendEventAsync(BridgeMessages.ViewReady, new ViewReadyPayload { DocId = open.DocId, Surface = Surface.Editor, Seq = seq });
@@ -342,6 +376,17 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
 
             case "doc.getText":
             {
+                if (BeforeGetText is { } beforeGetText)
+                {
+                    await beforeGetText();
+                }
+
+                if (GetTextError is { } getTextError)
+                {
+                    await ReplyErrorAsync(request, getTextError);
+                    break;
+                }
+
                 string text;
                 long version;
                 lock (_gate)
@@ -361,6 +406,13 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 if (BeforeApplyEdits is { } hold)
                 {
                     await hold(edits);
+                }
+
+                if (ApplyEditsErrorOnce is { } refusal)
+                {
+                    ApplyEditsErrorOnce = null;
+                    await ReplyErrorAsync(request, refusal);
+                    break;
                 }
 
                 long baseVersion;

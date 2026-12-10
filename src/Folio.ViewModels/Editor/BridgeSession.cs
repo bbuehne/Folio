@@ -198,6 +198,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             _corePush = null; // the new page never saw it; its doc.open carries Core's text
             _pageEdit = null; // the new page never saw it; the caller sees Busy and retries or reports (ADR 0347, 0511)
             _echoTakenFromReply = null;
+            _loadGeneration++; // a reopen in flight belongs to the old load; this load's doc.open carries Core's text
+            _lateModel = null;
             Interlocked.Exchange(ref _resyncing, 0);
             SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
             UpdateRenderState();
@@ -370,6 +372,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
         _pageEdit = null;
         _corePush = null;
+        _lateModel = null;
         SignalIdle();
 
         _context.ThemeChanged -= OnThemeChanged;
@@ -664,42 +667,6 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
     }
 
-    /// <summary>Re-sends <c>doc.open</c> with Core's text: the page is out of step and Core is authoritative.</summary>
-    private async Task ReopenFromCoreAsync(string reason)
-    {
-        if (_disposed || _endpoint is not { IsReady: true } endpoint)
-        {
-            return;
-        }
-
-        if (Interlocked.Exchange(ref _resyncing, 1) == 1)
-        {
-            return; // One resync at a time; it already brings the page to Core's current text.
-        }
-
-        _log.LogWarning("Reloading the editor of {Title} from Folio's copy: {Reason}", _tab.Title, reason);
-        try
-        {
-            // The page gets Core's text: it holds every user edit Core took, and not a page-first edit that had no echo yet.
-            _corePush = null;
-            _pageEdit = null;
-            _echoTakenFromReply = null;
-            DocOpenPayload payload = BuildOpenPayload();
-            DocOpenResult result = await endpoint.RequestAsync(BridgeMessages.DocOpen, payload).ConfigureAwait(true);
-            OnDocumentOpened(result.Version);
-        }
-        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
-        {
-            // A reload or crash recovery will send its own doc.open from Core.
-            _log.LogWarning("Reloading the editor of {Title} failed: {Message}", _tab.Title, e.Message);
-        }
-        finally
-        {
-            Interlocked.Exchange(ref _resyncing, 0);
-            SignalIdle();
-        }
-    }
-
     // ---- Page -> Core -----------------------------------------------------------------------------
 
     private void OnDocChanged(DocChangedPayload change)
@@ -709,23 +676,21 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return;
         }
 
+        if (_lateModel is { } late && !_documentOpen && string.Equals(change.DocId, DocId, StringComparison.Ordinal))
+        {
+            // A reopen's doc.open is on its way and the page still shows its old model (ADR 0513).
+            OnLateDocChanged(change, late);
+            return;
+        }
+
         if (!string.Equals(change.DocId, DocId, StringComparison.Ordinal) || !_documentOpen)
         {
             _log.LogWarning("Ignored doc.changed for {DocId} (open {Open}) in the editor of {Title}", change.DocId, _documentOpen, _tab.Title);
             return;
         }
 
-        if (Volatile.Read(ref _resyncing) == 1)
-        {
-            // The page is being rebuilt from Core because the two were found out of step (an error path, not a host edit:
-            // ADR 0512). The page's text this edit was made on is not known, so it cannot be placed safely.
-            _log.Log(
-                change.Origin == ChangeOrigin.Host ? LogLevel.Debug : LogLevel.Warning,
-                "Dropped doc.changed {Version} ({Origin}) of {Title} while the editor was being reloaded from Folio's copy",
-                change.Version, change.Origin, _tab.Title);
-            return;
-        }
-
+        // While a reopen reads the page's text (ADR 0513), edits are still handled as usual where they fit Core's version; one that
+        // does not fit is part of the text being read (the page answers after it), so it is not lost.
         if (change.Origin == ChangeOrigin.Host)
         {
             OnHostEcho(change);
@@ -736,6 +701,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         if (change.BaseVersion != _version)
         {
             _ = ReopenFromCoreAsync($"doc.changed based on version {change.BaseVersion}, Core is at {_version}");
+            NoteUnappliedEdit(change);
             return;
         }
 
@@ -750,6 +716,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             _log.LogError("Could not apply doc.changed {Version} to {Title}: {Message}", change.Version, _tab.Title, e.Message);
             _ = ReopenFromCoreAsync("an edit from the page could not be applied");
+            NoteUnappliedEdit(change);
             return;
         }
         finally
@@ -880,7 +847,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             string coreHash = await Task.Run(_tab.Document.ComputeLfNormalizedSha256).ConfigureAwait(true);
             if (!string.Equals(coreHash, result.LfSha256, StringComparison.Ordinal))
             {
-                await ReopenFromCoreAsync($"page error left it out of step (page {result.LfSha256}, Core {coreHash})").ConfigureAwait(true);
+                // The page's model changed without telling Core (ADR 0120): that is not user input, so Core's text is shown
+                // again; edits typed meanwhile are still kept (ADR 0513).
+                await ReopenFromCoreAsync($"page error left it out of step (page {result.LfSha256}, Core {coreHash})", takePageText: false).ConfigureAwait(true);
             }
         }
         catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
@@ -903,7 +872,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
         if (_tab.IsReadOnly)
         {
-            await ReopenFromCoreAsync("read-only document differed from the editor").ConfigureAwait(true);
+            await ReopenFromCoreAsync("read-only document differed from the editor", takePageText: false).ConfigureAwait(true);
             return false;
         }
 

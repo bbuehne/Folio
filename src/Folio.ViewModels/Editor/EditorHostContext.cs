@@ -28,6 +28,7 @@ public sealed class EditorHostContext
     private WireEditorSettings _settings;
     private double _zoom;
     private bool _allowRemoteContent;
+    private HtmlViewSettings _html;
     private readonly object _styleGate = new();
     private string _userCss = string.Empty;
     private bool _customCssEnabled;
@@ -47,6 +48,7 @@ public sealed class EditorHostContext
         _settings = MapSettings(settings);
         _zoom = settings.Editor.Zoom;
         _allowRemoteContent = settings.Markdown.AllowRemoteContent;
+        _html = new HtmlViewSettings(settings.Html.ScriptsEnabledByDefault, settings.Html.AllowRemoteContent);
         _customCssEnabled = settings.Markdown.CustomCss;
         ForwardedShortcuts = EditorShortcuts.FromCommands(commands.Commands);
         Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
@@ -162,9 +164,21 @@ public sealed class EditorHostContext
     /// <summary>Opens local preview links in Folio; null refuses them (ADR 0232). Set by the shell once the app exists.</summary>
     public IDocumentLinkOpener? LinkOpener { get; set; }
 
+    /// <summary>The <c>html.*</c> settings the isolated HTML view follows (SPEC 5.6, ADR 0404, 0405).</summary>
+    public HtmlViewSettings Html => Volatile.Read(ref _html);
+
+    /// <summary>Raised after <see cref="Html"/> changed.</summary>
+    public event EventHandler? HtmlSettingsChanged;
+
     public void UpdateSettings(CoreSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        var html = new HtmlViewSettings(settings.Html.ScriptsEnabledByDefault, settings.Html.AllowRemoteContent);
+        if (Interlocked.Exchange(ref _html, html) != html)
+        {
+            HtmlSettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         if (Interlocked.Exchange(ref _allowRemoteContent, settings.Markdown.AllowRemoteContent) != settings.Markdown.AllowRemoteContent)
         {
             ContentSettingsChanged?.Invoke(this, EventArgs.Empty);
@@ -215,6 +229,9 @@ public sealed class EditorHostContext
         return string.IsNullOrEmpty(name) ? "en-US" : name;
     }
 }
+
+/// <summary>The <c>html.*</c> settings (SPEC 5.6): whether scripts run by default and whether remote content loads everywhere.</summary>
+public sealed record HtmlViewSettings(bool ScriptsEnabledByDefault, bool AllowRemoteContent);
 
 /// <summary>
 /// Translates the command registry's gestures (ADR 0064: <c>Ctrl+Shift+S</c>) to the page's chord format

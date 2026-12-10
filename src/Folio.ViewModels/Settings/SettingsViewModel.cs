@@ -269,6 +269,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Html.ScriptsEnabledByDefault == value, s => s with { Html = s.Html with { ScriptsEnabledByDefault = value } }, nameof(ScriptsEnabledByDefault));
     }
 
+    /// <summary>Load remote content in every HTML document without asking per document (ADR 0404).</summary>
+    public bool HtmlAllowRemoteContent
+    {
+        get => _shown.Html.AllowRemoteContent;
+        set => Commit(_shown.Html.AllowRemoteContent == value, s => s with { Html = s.Html with { AllowRemoteContent = value } }, nameof(HtmlAllowRemoteContent));
+    }
+
     // ---- large files ----
 
     /// <summary>Files larger than this many MiB open without live preview, as typed.</summary>

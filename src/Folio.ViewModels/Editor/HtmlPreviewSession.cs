@@ -1,0 +1,375 @@
+using System.ComponentModel;
+using System.Text;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
+using Folio.Core.Preview;
+
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
+
+namespace Folio.ViewModels.Editor;
+
+/// <summary>
+/// What the isolated HTML view must show and allow right now (SPEC 5.6; folio-7kw.6, ADR 0400 to 0405). Immutable; a new
+/// <see cref="Revision"/> means "load the document again".
+/// </summary>
+/// <param name="Folder">The document's folder as served (normalized), or null when nothing can be served (untitled, odd path).</param>
+/// <param name="Host">The folder's <c>&lt;hash&gt;.folio-user.invalid</c> host, or null.</param>
+/// <param name="DocumentUri">The URL the view navigates to, or null when there is nothing to show (see <see cref="Notice"/>).</param>
+/// <param name="ScriptsEnabled">Scripts run in the page (the per-document toggle, else <c>html.scriptsEnabledByDefault</c>).</param>
+/// <param name="RemoteAllowed">Remote http(s) requests pass to the network (the per-document bar, or <c>html.allowRemoteContent</c>).</param>
+/// <param name="Revision">Increases whenever the view must reload: content, folder, scripts or remote changed, or a reload was asked for.</param>
+/// <param name="Notice">Why nothing is shown, or null.</param>
+public sealed record HtmlViewState(
+    string? Folder,
+    string? Host,
+    Uri? DocumentUri,
+    bool ScriptsEnabled,
+    bool RemoteAllowed,
+    long Revision,
+    string? Notice)
+{
+    /// <summary>Before the first update.</summary>
+    public static HtmlViewState Empty { get; } = new(null, null, null, true, false, 0, null);
+}
+
+/// <summary>What happened to a link the page asked to follow (for the log and tests).</summary>
+public enum HtmlLinkOutcome
+{
+    /// <summary>Handed to the system browser or mail client.</summary>
+    OpenedExternally,
+
+    /// <summary>Opened as a Folio tab (a file of the same folder).</summary>
+    OpenedInFolio,
+
+    /// <summary>Not opened: no user gesture, too soon after the last one, refused by the shell, or a file Folio would not open.</summary>
+    Refused,
+}
+
+/// <summary>Settings of <see cref="HtmlPreviewSession"/>.</summary>
+public sealed record HtmlPreviewSessionOptions
+{
+    /// <summary>
+    /// How long typing must pause before the rendered view loads the edited text (Split mode, ADR 0402). Longer than the
+    /// Markdown preview's debounce: every update reloads the page and re-runs its scripts.
+    /// </summary>
+    public TimeSpan EditDelay { get; init; } = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>Clock for the edit delay and the link gate; tests use a fake one.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+}
+
+/// <summary>
+/// The view model behind one tab's isolated HTML view (SPEC 5.6; folio-7kw.6). Owns no WebView2: the WPF view
+/// (<c>HtmlPreviewView</c>) reads <see cref="State"/>, serves <see cref="GetDocumentContent"/> for the document URL, reports
+/// blocked remote requests and link clicks back, and reloads when <see cref="StateChanged"/> says so.
+/// </summary>
+/// <remarks>
+/// <para>The view shows Core's buffer, not the file (ADR 0402): what an agent wrote arrives through the change monitor and the
+/// state machine (SPEC 5.4) as a reload of the buffer, so the banner rules (a dirty buffer is never replaced) hold for the
+/// rendered view too, and Folio never reads the document again for the view (ADR 0375). Non-typing changes (open, external
+/// reload, revert, Save As) reload at once; typing reloads after <see cref="HtmlPreviewSessionOptions.EditDelay"/> of quiet.</para>
+/// <para>UI thread, except the members marked "any thread".</para>
+/// </remarks>
+public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
+{
+    private readonly DocumentTabViewModel _tab;
+    private readonly EditorHostContext _context;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ILogger _log;
+    private readonly HtmlPreviewSessionOptions _options;
+    private readonly ExternalLinkGate _links;
+    private readonly Lock _contentGate = new();
+    private HtmlViewState _state = HtmlViewState.Empty;
+    private TextDocument _served;
+    private byte[]? _servedBytes;
+    private long _servedRevision;
+    private ITimer? _editTimer;
+    private int _blockedRemote;
+    private bool _disposed;
+
+    public HtmlPreviewSession(
+        DocumentTabViewModel tab,
+        EditorHostContext context,
+        IUiDispatcher dispatcher,
+        ILogger log,
+        HtmlPreviewSessionOptions? options = null)
+    {
+        _tab = tab ?? throw new ArgumentNullException(nameof(tab));
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+        _options = options ?? new HtmlPreviewSessionOptions();
+        _links = new ExternalLinkGate(_options.TimeProvider);
+        _served = tab.Document;
+        ToggleScriptsCommand = new RelayCommand(() => ScriptsDisabled = !ScriptsDisabled);
+        LoadRemoteCommand = new RelayCommand(AllowRemoteForDocument);
+        ReloadCommand = new RelayCommand(Reload);
+        _tab.PropertyChanged += OnTabPropertyChanged;
+        _tab.DocumentChanged += OnDocumentChanged;
+        _context.HtmlSettingsChanged += OnHtmlSettingsChanged;
+        Recompute(reload: true, why: "opened");
+    }
+
+    /// <summary>The tab this view shows.</summary>
+    public DocumentTabViewModel Tab => _tab;
+
+    /// <summary>The current state. Any thread.</summary>
+    public HtmlViewState State => Volatile.Read(ref _state);
+
+    /// <summary>The state changed (UI thread). A higher <see cref="HtmlViewState.Revision"/> means reload.</summary>
+    public event EventHandler<HtmlViewState>? StateChanged;
+
+    /// <summary>
+    /// The "Disable scripts" toggle of this document (SPEC 5.6, ADR 0405): true when scripts do not run. Setting it stores a
+    /// per-document choice on the tab (<see cref="DocumentTabViewModel.HtmlScriptsOverride"/>) and reloads the view.
+    /// </summary>
+    public bool ScriptsDisabled
+    {
+        get => !State.ScriptsEnabled;
+        set
+        {
+            if (value == ScriptsDisabled)
+            {
+                return;
+            }
+
+            // A choice equal to the default is stored as "follow the default", so a later settings change applies again.
+            bool enable = !value;
+            _tab.HtmlScriptsOverride = enable == _context.Html.ScriptsEnabledByDefault ? null : enable;
+        }
+    }
+
+    /// <summary>Flips <see cref="ScriptsDisabled"/>.</summary>
+    public IRelayCommand ToggleScriptsCommand { get; }
+
+    /// <summary>"Load remote content for this document" (ADR 0404).</summary>
+    public IRelayCommand LoadRemoteCommand { get; }
+
+    /// <summary>Loads the document again (F5 in the view).</summary>
+    public IRelayCommand ReloadCommand { get; }
+
+    /// <summary>Remote requests the filter refused since the last load (UI thread).</summary>
+    public int BlockedRemoteCount => _blockedRemote;
+
+    /// <summary>True while the remote-content bar should show: something remote was refused and remote content is off.</summary>
+    public bool IsRemoteBarVisible => _blockedRemote > 0 && !State.RemoteAllowed;
+
+    /// <summary>The bar's text.</summary>
+    public string RemoteBarText => _blockedRemote == 1
+        ? "Remote content is blocked (1 request)."
+        : $"Remote content is blocked ({_blockedRemote} requests).";
+
+    /// <summary>Why the view shows nothing (untitled document, folder that cannot be served), or null.</summary>
+    public string? Notice => State.Notice;
+
+    /// <summary>
+    /// The bytes served for the document URL of <paramref name="revision"/> (ADR 0402): the buffer as UTF-8 (the response says
+    /// <c>charset=utf-8</c>, which overrides a <c>&lt;meta charset&gt;</c> in the text, so the text is shown exactly as Folio decoded
+    /// it). A request for an older revision gets the newest content. Any thread.
+    /// </summary>
+    public byte[] GetDocumentContent()
+    {
+        lock (_contentGate)
+        {
+            return _servedBytes ??= Encoding.UTF8.GetBytes(_served.Text);
+        }
+    }
+
+    /// <summary>The page asked for something remote while remote content is off. Any thread.</summary>
+    public void NoteBlockedRemote(string uri) => _dispatcher.Post(() =>
+    {
+        if (_disposed || State.RemoteAllowed)
+        {
+            return;
+        }
+
+        _blockedRemote++;
+        if (_blockedRemote == 1)
+        {
+            _log.LogInformation("HTML view of {Title}: remote content blocked ({Uri})", _tab.Title, uri);
+        }
+
+        OnPropertyChanged(nameof(BlockedRemoteCount));
+        OnPropertyChanged(nameof(IsRemoteBarVisible));
+        OnPropertyChanged(nameof(RemoteBarText));
+    });
+
+    /// <summary>
+    /// A navigation the view cancelled that may be a link to follow (<see cref="UserNavigationAction.OpenExternal"/> or
+    /// <see cref="UserNavigationAction.OpenInFolio"/>). Follows it only for a user gesture, and at most once per second
+    /// (<see cref="ExternalLinkGate"/>), so a page can never open things on its own or in a loop. UI thread.
+    /// </summary>
+    public async Task<HtmlLinkOutcome> FollowLinkAsync(Uri target, UserNavigationAction action, bool isUserInitiated)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (_disposed || action is not (UserNavigationAction.OpenExternal or UserNavigationAction.OpenInFolio))
+        {
+            return HtmlLinkOutcome.Refused;
+        }
+
+        ExternalLinkVerdict verdict = _links.TryPass(isUserInitiated);
+        if (verdict != ExternalLinkVerdict.Open)
+        {
+            _log.LogInformation("HTML view of {Title}: link to {Uri} not followed ({Verdict})", _tab.Title, target, verdict);
+            return HtmlLinkOutcome.Refused;
+        }
+
+        if (action == UserNavigationAction.OpenExternal)
+        {
+            bool opened = _context.ExternalLauncher?.TryOpen(target) ?? false;
+            _log.LogInformation("HTML view of {Title}: external link {Uri} opened {Opened}", _tab.Title, target, opened);
+            return opened ? HtmlLinkOutcome.OpenedExternally : HtmlLinkOutcome.Refused;
+        }
+
+        HtmlViewState state = State;
+        if (state.Folder is not { } folder || state.Host is not { } host || _context.LinkOpener is not { } opener)
+        {
+            return HtmlLinkOutcome.Refused;
+        }
+
+        DocumentFileResult file = UserContentFiles.Resolve(folder, host, target.GetLeftPart(UriPartial.Path));
+        if (!file.IsServed)
+        {
+            _log.LogInformation("HTML view of {Title}: local link {Uri} refused: {Reason}", _tab.Title, target, file.Reason);
+            return HtmlLinkOutcome.Refused;
+        }
+
+        LinkOpenOutcome outcome = await opener.OpenLinkedDocumentAsync(_tab, file.Path!).ConfigureAwait(true);
+        return outcome == LinkOpenOutcome.Document ? HtmlLinkOutcome.OpenedInFolio : HtmlLinkOutcome.Refused;
+    }
+
+    /// <summary>Loads the document again (a new revision with the same content).</summary>
+    public void Reload()
+    {
+        if (!_disposed)
+        {
+            Recompute(reload: true, why: "reload requested");
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _editTimer?.Dispose();
+        _editTimer = null;
+        _tab.PropertyChanged -= OnTabPropertyChanged;
+        _tab.DocumentChanged -= OnDocumentChanged;
+        _context.HtmlSettingsChanged -= OnHtmlSettingsChanged;
+    }
+
+    private void AllowRemoteForDocument()
+    {
+        if (!_disposed)
+        {
+            _tab.RemoteContentAllowed = true; // Recompute follows from the property change
+        }
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(DocumentTabViewModel.FilePath):
+            case nameof(DocumentTabViewModel.HtmlScriptsOverride):
+            case nameof(DocumentTabViewModel.RemoteContentAllowed):
+                Recompute(reload: false, why: e.PropertyName);
+                break;
+        }
+    }
+
+    private void OnHtmlSettingsChanged(object? sender, EventArgs e) => _dispatcher.Post(() =>
+    {
+        if (!_disposed)
+        {
+            Recompute(reload: false, why: "settings changed");
+        }
+    });
+
+    private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (e.Cause != DocumentChangeCause.Edited)
+        {
+            _editTimer?.Dispose();
+            _editTimer = null;
+            Recompute(reload: false, why: e.Cause.ToString());
+            return;
+        }
+
+        // Typing: reload once the edits pause, never on every keystroke (each load re-runs the page's scripts).
+        _editTimer?.Dispose();
+        _editTimer = _options.TimeProvider.CreateTimer(
+            _ => _dispatcher.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    Recompute(reload: false, why: "edited");
+                }
+            }),
+            null,
+            _options.EditDelay,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Builds the state from the tab, the settings and the buffer; raises <see cref="StateChanged"/> if anything changed.</summary>
+    /// <param name="reload">Load again even if nothing changed.</param>
+    private void Recompute(bool reload, string why)
+    {
+        HtmlViewState previous = State;
+        string? path = _tab.FilePath;
+        string? folder = path is null ? null : DocumentFolderHost.Normalize(Path.GetDirectoryName(path));
+        string? host = folder is null ? null : UserContentHost.HostFor(folder);
+        Uri? documentUri = host is null ? null : UserContentHost.DocumentUri(path);
+        string? notice = path is null
+            ? "Save this document to see it rendered: the rendered view loads it from its folder."
+            : documentUri is null ? "This document's folder cannot be served to the rendered view." : null;
+        bool scripts = _tab.HtmlScriptsOverride ?? _context.Html.ScriptsEnabledByDefault;
+        bool remote = _tab.RemoteContentAllowed || _context.Html.AllowRemoteContent;
+        TextDocument current = _tab.Document;
+        bool contentChanged;
+        lock (_contentGate)
+        {
+            contentChanged = !string.Equals(current.Text, _served.Text, StringComparison.Ordinal);
+            if (contentChanged)
+            {
+                _served = current;
+                _servedBytes = null;
+            }
+        }
+
+        bool changed = reload || contentChanged || previous == HtmlViewState.Empty
+            || !string.Equals(folder, previous.Folder, StringComparison.Ordinal) || documentUri != previous.DocumentUri
+            || scripts != previous.ScriptsEnabled || remote != previous.RemoteAllowed || notice != previous.Notice;
+        if (!changed)
+        {
+            return;
+        }
+
+        var next = new HtmlViewState(folder, host, documentUri, scripts, remote, ++_servedRevision, notice);
+        Volatile.Write(ref _state, next);
+        if (_blockedRemote != 0)
+        {
+            _blockedRemote = 0; // a new load counts its own refusals
+            OnPropertyChanged(nameof(BlockedRemoteCount));
+            OnPropertyChanged(nameof(RemoteBarText));
+        }
+
+        _log.LogDebug("HTML view of {Title}: revision {Revision} ({Why}; scripts {Scripts}, remote {Remote})", _tab.Title, next.Revision, why, scripts, remote);
+        OnPropertyChanged(nameof(ScriptsDisabled));
+        OnPropertyChanged(nameof(IsRemoteBarVisible));
+        OnPropertyChanged(nameof(Notice));
+        StateChanged?.Invoke(this, next);
+    }
+}

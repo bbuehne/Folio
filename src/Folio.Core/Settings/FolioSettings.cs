@@ -42,6 +42,13 @@ public sealed record HtmlSettings
 {
     /// <summary>Default true: scripts run in HTML documents; the per-document "Disable scripts" toggle overrides.</summary>
     public bool ScriptsEnabledByDefault { get; init; } = true;
+
+    /// <summary>
+    /// Default false: remote (http, https) content in HTML documents is blocked, with a per-document "load remote content"
+    /// bar (ADR 0404). True loads it for every HTML document. Separate from <see cref="MarkdownSettings.AllowRemoteContent"/>:
+    /// an HTML page can run script, so letting it reach the network is a bigger step than showing a remote image.
+    /// </summary>
+    public bool AllowRemoteContent { get; init; }
 }
 
 /// <summary>Editor basics (Monaco).</summary>

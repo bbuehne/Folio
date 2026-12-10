@@ -53,6 +53,8 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(ContentRequestRemoteResult))]
 [JsonSerializable(typeof(LinkOpenPayload))]
 [JsonSerializable(typeof(LinkOpenResult))]
+[JsonSerializable(typeof(ContentReadDataPayload))]
+[JsonSerializable(typeof(ContentReadDataResult))]
 [JsonSerializable(typeof(CommandInvokePayload))]
 [JsonSerializable(typeof(LogWritePayload))]
 [JsonSerializable(typeof(ErrorReportPayload))]

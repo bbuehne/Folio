@@ -464,6 +464,28 @@ export interface LinkOpenResult {
   outcome: LinkOpenOutcome;
 }
 
+/**
+ * `content.readData` (W->H request, M2, folio-7aq.20, ADR 0310): a chart (or map) of the preview reads its data.
+ * The host checks again under the document's current content policy: a relative path is read from the document's
+ * folder with the ADR 0233 rules (data extensions only, 20 MiB); an http(s) URL is fetched only when remote content
+ * is allowed, and only from a public address. Errors: `not_found`, `forbidden`, `too_large`, with a reader-facing
+ * message.
+ */
+export interface ContentReadDataPayload {
+  docId: string;
+  /**
+   * A percent-encoded path relative to the document's folder, `/`-separated, without a leading `/`, query or
+   * fragment (`data/my%20cars.csv`), or an absolute http or https URL.
+   */
+  url: string;
+}
+
+/** `content.readData` result. */
+export interface ContentReadDataResult {
+  /** The data as text (decoded by byte order mark, the HTTP charset, else UTF-8). */
+  text: string;
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -617,6 +639,14 @@ export interface ProtocolMap {
     timeoutMs: 30000;
     payload: LinkOpenPayload;
     result: LinkOpenResult;
+  };
+  'content.readData': {
+    kind: 'request';
+    direction: 'pageToHost';
+    milestone: 'M2';
+    timeoutMs: 30000;
+    payload: ContentReadDataPayload;
+    result: ContentReadDataResult;
   };
   'theme.changed': {
     kind: 'event';

@@ -726,6 +726,33 @@ public sealed record LinkOpenResult
 }
 
 /// <summary>
+/// <c>content.readData</c> (W-&gt;H request, M2, folio-7aq.20, ADR 0310): a chart (or map) of the preview reads its data. The host checks again under the document's current content policy: a relative path is read from the document's folder with the ADR 0233 rules (data extensions only, 20 MiB); an http(s) URL is fetched only when remote content is allowed, and only from a public address. Errors: <c>not_found</c>, <c>forbidden</c>, <c>too_large</c>, with a reader-facing message.
+/// </summary>
+public sealed record ContentReadDataPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// A percent-encoded path relative to the document's folder, <c>/</c>-separated, without a leading <c>/</c>, query or fragment (<c>data/my%20cars.csv</c>), or an absolute http or https URL.
+    /// </summary>
+    [JsonPropertyName("url")]
+    public required string Url { get; init; }
+}
+
+/// <summary>
+/// <c>content.readData</c> result.
+/// </summary>
+public sealed record ContentReadDataResult
+{
+    /// <summary>
+    /// The data as text (decoded by byte order mark, the HTTP charset, else UTF-8).
+    /// </summary>
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+}
+
+/// <summary>
 /// <c>command.invoke</c> (W-&gt;H event, M1, ADR 0025): an app shortcut pressed while the page had focus.
 /// </summary>
 public sealed record CommandInvokePayload

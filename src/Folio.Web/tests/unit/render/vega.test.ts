@@ -11,6 +11,7 @@ import { buildNode } from '../../../src/render/patch';
 import { MarkdownRenderer } from '../../../src/render/renderer';
 import { type ChartBackend, sanitizeChartSvg, THEME_ATTRIBUTE, VegaBlocks } from '../../../src/render/vega';
 import { vegaAttributeValue } from '../../../src/render/vegaPolicy';
+import { createDataReader } from '../../../src/render/chartData';
 import { type ChartTheme, renderChartSvg } from '../../../src/render/vegaRender';
 import { fromDom, violations } from './xssChecks';
 import { MORE_SPECS } from './vegaMoreSpecs';
@@ -441,5 +442,84 @@ describe('VegaBlocks behind AsyncBlockHost', () => {
     await host.run(root);
     expect(clone.querySelectorAll('svg')).toHaveLength(1);
     expect(backend.calls).toHaveLength(1);
+  });
+});
+
+describe('VegaBlocks with data files (folio-7aq.20, ADR 0310)', () => {
+  const CSV = 'Horsepower,Miles_per_Gallon\n130,18\n165,15\n';
+  const scatter = (url: string): unknown => ({
+    width: 100,
+    height: 80,
+    data: { url },
+    mark: 'point',
+    encoding: { x: { field: 'Horsepower', type: 'quantitative' }, y: { field: 'Miles_per_Gallon', type: 'quantitative' } },
+  });
+
+  function dataSetup(files: Record<string, string>): { root: HTMLElement; blocks: VegaBlocks; host: AsyncBlockHost; requests: string[] } {
+    const root = document.createElement('div');
+    document.body.replaceChildren(root);
+    const requests: string[] = [];
+    const backend: ChartBackend = {
+      render: (request) => {
+        const data = request.data;
+        return renderChartSvg(request, data === undefined ? undefined : (url) => data.read(url));
+      },
+      dispose: () => undefined,
+    };
+    const blocks = new VegaBlocks({
+      root,
+      backend,
+      readTheme: () => LIGHT,
+      dataReader: () =>
+        createDataReader(POLICY, (path) => {
+          requests.push(path);
+          const text = files[path];
+          return text === undefined ? Promise.reject(new Error('no such file next to the document')) : Promise.resolve(text);
+        }),
+    });
+    return { root, blocks, host: new AsyncBlockHost({ renderers: [blocks.renderer()] }), requests };
+  }
+
+  it('a chart with a relative data file renders, is never cached, and reads the file again next time', async () => {
+    const { root, blocks, host, requests } = dataSetup({ 'data.csv': CSV });
+    const el = chartBlock(scatter('data.csv'));
+    root.append(el);
+    expect(await host.run(root)).toEqual({ blocks: 1, errors: 0 });
+    expect(el.querySelector(':scope > svg')).not.toBeNull();
+    expect(violations(checked(root), POLICY)).toEqual([]);
+    expect(requests).toEqual(['data.csv']);
+    expect(blocks.cacheSize()).toBe(0);
+    const again = chartBlock(scatter('data.csv'));
+    root.append(again);
+    expect(await host.run(root)).toEqual({ blocks: 1, errors: 0 });
+    expect(requests).toEqual(['data.csv', 'data.csv']);
+  });
+
+  it('a ../ data URL and a missing file are inline error boxes; inline charts still render and are cached', async () => {
+    const { root, blocks, host, requests } = dataSetup({});
+    const outside = chartBlock(scatter('../x.csv'));
+    const missing = chartBlock(scatter('missing.csv'));
+    const inline = chartBlock(BAR_VEGA_LITE);
+    root.append(outside, missing, inline);
+    expect(await host.run(root)).toEqual({ blocks: 3, errors: 2 });
+    expect(outside.textContent).toMatch(/cannot load data from \.\.\/x\.csv: the file is outside/);
+    expect(missing.textContent).toMatch(/no such file next to the document/);
+    expect(inline.getAttribute(BLOCK_STATE_ATTRIBUTE)).toBe('done');
+    expect(requests).toEqual(['missing.csv']);
+    expect(blocks.cacheSize()).toBe(1);
+  });
+
+  it('markup inside a data file stays text after sanitizing', async () => {
+    const hostile = 'name,v\n"<img src=x onerror=alert(1)>",1\n"</text><script>alert(2)</script>",2\n"javascript:alert(3)",3\n';
+    const { root, host } = dataSetup({ 'evil.csv': hostile });
+    const el = chartBlock({
+      data: { url: 'evil.csv' },
+      mark: 'bar',
+      encoding: { x: { field: 'name', type: 'nominal' }, y: { field: 'v', type: 'quantitative' }, href: { field: 'name', type: 'nominal' } },
+    });
+    root.append(el);
+    expect(await host.run(root)).toEqual({ blocks: 1, errors: 0 });
+    expect(el.querySelectorAll('img, script, a, foreignObject')).toHaveLength(0);
+    expect(violations(checked(root), POLICY)).toEqual([]);
   });
 });

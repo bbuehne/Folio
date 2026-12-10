@@ -142,6 +142,7 @@ public sealed class BridgeSession : IDisposable
         _policyTarget = policyTarget;
         endpoint.HandleRequest(BridgeMessages.LinkOpen, (p, _) => new ValueTask<LinkOpenResult>(OnUiAsync(() => OpenLinkAsync(p))));
         endpoint.HandleRequest(BridgeMessages.ContentRequestRemote, (p, _) => new ValueTask<ContentRequestRemoteResult>(OnUiAsync(() => AllowRemoteAsync(p))));
+        endpoint.HandleRequest(BridgeMessages.ContentReadData, ReadDataAsync);
         _context.ContentSettingsChanged += OnContentSettingsChanged;
         endpoint.OnEvent(BridgeMessages.DocChanged, p => Post(() => OnDocChanged(p)));
         endpoint.OnEvent(BridgeMessages.ViewState, p => Post(() => OnViewState(p)));
@@ -490,6 +491,71 @@ public sealed class BridgeSession : IDisposable
             default:
                 _log.LogInformation("Refused a link from the preview of {Title}: {Reason}", _tab.Title, target.Reason ?? "no handler");
                 return new LinkOpenResult { Opened = false, Outcome = LinkOpenOutcome.Refused };
+        }
+    }
+
+    /// <summary>
+    /// <c>content.readData</c> (folio-7aq.20, ADR 0310): a chart or map reads its data. Decided again here under the policy
+    /// the page was given: a relative path only from the document's folder (<see cref="DocumentDataFiles"/>), an http(s)
+    /// URL only when remote content is allowed and only through <see cref="EditorHostContext.RemoteData"/>. The read runs
+    /// off the UI thread.
+    /// </summary>
+    private async ValueTask<ContentReadDataResult> ReadDataAsync(ContentReadDataPayload request, CancellationToken cancellationToken)
+    {
+        var state = new TaskCompletionSource<(bool Known, PreviewContentPolicy Policy, string Title)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.Post(() => state.TrySetResult((
+            !_disposed && string.Equals(request.DocId, DocId, StringComparison.Ordinal), _policy ?? PreviewContentPolicy.None, _tab.Title)));
+        (bool known, PreviewContentPolicy policy, string title) = await state.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!known)
+        {
+            throw new BridgeException(ErrorCode.NotFound, $"No document '{request.DocId}' in this editor.");
+        }
+
+        string url = request.Url ?? string.Empty;
+        bool remote = url.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https:", StringComparison.OrdinalIgnoreCase);
+        DataReadResult result;
+        if (remote)
+        {
+            if (!policy.RemoteAllowed)
+            {
+                throw Refused("remote content is blocked for this document");
+            }
+
+            if (_context.RemoteData is not { } fetcher)
+            {
+                throw Refused("remote data is not available");
+            }
+
+            result = await fetcher.FetchTextAsync(url, cancellationToken).ConfigureAwait(false);
+        }
+        else if (policy.Folder is not { } folder)
+        {
+            throw Refused("save the document first; data files are read from its folder");
+        }
+        else
+        {
+            result = await Task.Run(() => DocumentDataFiles.ReadTextAsync(folder, url, cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (result.IsRead)
+        {
+            return new ContentReadDataResult { Text = result.Text! };
+        }
+
+        _log.LogInformation("Chart data for {Title} not read ({Url}): {Reason}", title, url.Length > 300 ? url[..300] : url, result.Reason);
+        throw new BridgeException(
+            result.Problem switch
+            {
+                DocumentFileProblem.NotFound => ErrorCode.NotFound,
+                DocumentFileProblem.TooLarge => ErrorCode.TooLarge,
+                _ => ErrorCode.Forbidden,
+            },
+            result.Reason ?? "refused");
+
+        BridgeException Refused(string reason)
+        {
+            _log.LogInformation("Chart data for {Title} refused: {Reason}", title, reason);
+            return new BridgeException(ErrorCode.Forbidden, reason);
         }
     }
 

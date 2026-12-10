@@ -8,11 +8,12 @@
  * - **Expressions** are parsed to an AST (`ast: true`) and run by `vega-interpreter`, never compiled with
  *   `new Function`, so no `unsafe-eval` is needed or used and the page CSP is unchanged. The interpreter
  *   reaches only Vega's own expression functions and constants.
- * - **Loading** is refused: the view gets a loader whose `load`, `http` and `file` reject and whose
- *   `sanitize` (the hook for `href` and `image` URLs) returns no URL. A spec's `data.url`, `image` marks and
- *   `href` encodings therefore cannot make any request, from the worker or anywhere else. Data must be
- *   inline (`values`). The page's CSP (`connect-src 'self'`) and the host's request filter are two more
- *   gates behind this one.
+ * - **Loading** goes only through the caller (ADR 0301, 0310): the view's loader hands a `data.url` to the
+ *   `load` function given to {@link renderChartSvg} (in the worker: a message to the page, which applies
+ *   `chartData.ts` and asks the host over the bridge) and otherwise rejects; `http` and `file` always reject,
+ *   and `sanitize` (the hook for `href` and `image` URLs) returns no URL. So `image` marks and `href`
+ *   encodings make no request, and data never comes from the worker's own network access. The page's CSP
+ *   (`connect-src 'self'`) and the host's request filter are two more gates behind this one.
  * - **Interaction** does not exist: the view is headless (`renderer: 'none'`) and only serialised once.
  *   No event listeners, no tooltips, no navigation.
  * - **Pathological specs** (huge `sequence`, `bin` or `range`, catastrophic regular expressions) are
@@ -44,11 +45,29 @@ export interface ChartRequest {
   readonly language: ChartLanguage;
   readonly source: string;
   readonly theme: ChartTheme;
+  /** True when the page answers data loads for this render (ADR 0310); false: every load is refused in the worker. */
+  readonly canLoad?: boolean;
+}
+
+/** Page -> worker: the answer to a {@link ChartLoadRequest}. */
+export type ChartDataReply =
+  | { readonly kind: 'data'; readonly id: number; readonly loadId: number; readonly ok: true; readonly text: string }
+  | { readonly kind: 'data'; readonly id: number; readonly loadId: number; readonly ok: false; readonly error: string };
+
+/** Worker -> page: the render `id` asks for the data at `url` (the page decides, ADR 0310). */
+export interface ChartLoadRequest {
+  readonly kind: 'load';
+  readonly id: number;
+  readonly loadId: number;
+  readonly url: string;
 }
 
 export type ChartResponse =
   | { readonly id: number; readonly ok: true; readonly svg: string; readonly ms: number }
   | { readonly id: number; readonly ok: false; readonly error: string };
+
+/** Loads the text at a data URL for one render, or rejects with a reader-facing message (the page's `DataReader`). */
+export type ChartDataLoad = (url: string) => Promise<string>;
 
 // ---- Theme -> config -----------------------------------------------------------------------------------------------
 
@@ -125,25 +144,47 @@ function authorSetsBackground(spec: Record<string, unknown>): boolean {
   return typeof value === 'string' && value !== '' && value.toLowerCase() !== 'transparent';
 }
 
-// ---- Loading is refused --------------------------------------------------------------------------------------------
+// ---- Loading goes through the caller only --------------------------------------------------------------------------
 
 export const LOAD_REFUSED =
   'Charts in Folio cannot load data or images from a URL or a file. Put the data inline (data.values) in the spec.';
 
 /**
- * The loader every view gets. `sanitize` resolves with no `href` (Vega's SVG renderer needs a result there:
- * a rejection crashes it), which turns link and image URLs into nothing. `load`, `http` and `file` reject.
+ * The loader every view gets (ADR 0301, 0310). `sanitize` resolves with no `href` (Vega's SVG renderer needs a
+ * result there: a rejection crashes it), which turns link and image URLs into nothing. `http` and `file` reject.
+ * `load` hands the URL to `load` when given (text formats only), else rejects. Each rejection's message is also
+ * pushed to `failures`, because Vega only logs "Loading failed" and drops the error.
  */
-export function refusingLoader(): Loader {
+export function chartLoader(load: ChartDataLoad | undefined, failures: string[] = []): Loader {
   const refuse = (): Promise<never> => Promise.reject(new Error(LOAD_REFUSED));
   const loader = {
     options: {},
-    load: refuse,
+    load: async (uri: unknown, options?: { response?: string }): Promise<string> => {
+      try {
+        if (load === undefined) throw new Error(LOAD_REFUSED);
+        if (typeof uri !== 'string') throw new Error('Folio cannot load data: the data URL is not a string.');
+        // Text and JSON formats get the text (Vega parses a JSON string itself); binary ones (Arrow...) are not supported.
+        if (options?.response !== undefined && options.response !== 'text' && options.response !== 'json') {
+          throw new Error(`Folio cannot load data from ${uri.slice(0, 200)}: only text formats (CSV, TSV, JSON, TopoJSON) are supported.`);
+        }
+
+        return await load(uri);
+      } catch (e) {
+        const error = e instanceof Error ? e : new Error(String(e));
+        failures.push(error.message);
+        throw error;
+      }
+    },
     http: refuse,
     file: refuse,
     sanitize: (): Promise<{ href: null }> => Promise.resolve({ href: null }),
   };
   return loader as unknown as Loader;
+}
+
+/** A loader that loads nothing (no `load` function). */
+export function refusingLoader(): Loader {
+  return chartLoader(undefined);
 }
 
 // ---- Parsing -------------------------------------------------------------------------------------------------------
@@ -174,10 +215,11 @@ const text = (args: unknown[]): string => args.map((a) => (a instanceof Error ? 
 
 /**
  * Collects what Vega would log. An error becomes the chart's error (a logged error leaves a half chart).
- * A failed load is only a warning to Vega ("Loading failed: <url>"), and the chart would silently be empty:
- * with every load refused, that warning is the error the reader needs to see.
+ * A failed load or unreadable data is only a warning to Vega ("Loading failed: <url>", "Data ingestion failed"),
+ * and the chart would silently be empty: that warning is the error the reader needs to see. For a failed load the
+ * loader's own message (`loadFailures`, in order) says why.
  */
-function collectingLogger(errors: string[]): LoggerInterface {
+function collectingLogger(errors: string[], loadFailures: string[]): LoggerInterface {
   const logger: LoggerInterface = {
     level: () => logger,
     error: (...args: unknown[]) => {
@@ -185,7 +227,9 @@ function collectingLogger(errors: string[]): LoggerInterface {
       return logger;
     },
     warn: (...args: unknown[]) => {
-      if (/^Loading failed/.test(text(args))) errors.push(LOAD_REFUSED);
+      const message = text(args);
+      if (/^Loading failed/.test(message)) errors.push(loadFailures.shift() ?? LOAD_REFUSED);
+      else if (/^Data ingestion failed/.test(message)) errors.push(`Folio could not read the chart data: ${message.replace(/^Data ingestion failed\s*/, '')}`);
       return logger;
     },
     info: () => logger,
@@ -198,8 +242,11 @@ function truncate(text: string): string {
   return text.length > 600 ? `${text.slice(0, 600)}...` : text;
 }
 
-/** Renders `request` to an SVG string, or throws an Error whose message is meant for the reader. */
-export async function renderChartSvg(request: Pick<ChartRequest, 'language' | 'source' | 'theme'>): Promise<string> {
+/**
+ * Renders `request` to an SVG string, or throws an Error whose message is meant for the reader. `load` answers the
+ * spec's data URLs (ADR 0310); without it every `data.url` is refused.
+ */
+export async function renderChartSvg(request: Pick<ChartRequest, 'language' | 'source' | 'theme'>, load?: ChartDataLoad): Promise<string> {
   try {
     const spec = parseSpec(request.source);
     const theme = authorSetsBackground(spec) ? { ...FALLBACK.light, font: checkedTheme(request.theme).font } : request.theme;
@@ -225,11 +272,12 @@ export async function renderChartSvg(request: Pick<ChartRequest, 'language' | 's
 
     const runtime = vega.parse(vegaSpec, config, { ast: true });
     const errors: string[] = [];
+    const loadFailures: string[] = [];
     const view = new vega.View(runtime, {
       expr: expressionInterpreter,
       renderer: 'none',
-      loader: refusingLoader(),
-      logger: collectingLogger(errors),
+      loader: chartLoader(load, loadFailures),
+      logger: collectingLogger(errors, loadFailures),
     });
     try {
       await view.runAsync();

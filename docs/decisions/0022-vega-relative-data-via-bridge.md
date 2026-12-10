@@ -1,6 +1,6 @@
 # 0022. Vega relative data files are read through the bridge, not CORS
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); built by [ADR 0310](0310-chart-data-files-through-a-bridge-request.md) (folio-7aq.20) as `content.readData {docId, url} -> {text}` instead of `fs.readRelative`: text only (no base64), and also remote data when the document allows remote content
 - **Date:** 2026-12-09
 
 ## Context

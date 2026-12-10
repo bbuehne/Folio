@@ -14,6 +14,7 @@ import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { AsyncBlockHost } from './render/asyncBlockHost';
+import { createDataReader } from './render/chartData';
 import { MermaidBlocks } from './render/mermaid';
 import { CodeTools, mathFontsRenderer } from './render/pageBlocks';
 import { LivePreview } from './render/preview';
@@ -52,8 +53,22 @@ const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
 const codeTools = new CodeTools({ root: layout.previewPane, clipboard: navigator.clipboard, storage: localStorageOrUndefined() });
 // Mermaid (folio-7aq.7, ADR 0290): drawn on the page; Mermaid itself is a chunk loaded by the first diagram.
 const mermaidBlocks = new MermaidBlocks();
-// Charts (folio-7aq.8, ADR 0300): Vega renders in its own worker and the SVG is sanitized on the page.
-const vegaBlocks = new VegaBlocks({ root: layout.previewPane, backend: createChartWorkerBackend() });
+// Charts (folio-7aq.8, ADR 0300): Vega renders in its own worker and the SVG is sanitized on the page. Data files next
+// to the document (and remote data when allowed) are read by the host (`content.readData`, folio-7aq.20, ADR 0310).
+// `deps` is filled in below: the preview and the session are created after the chart blocks.
+const deps: { preview?: LivePreview; session?: EditorSession } = {};
+const vegaBlocks = new VegaBlocks({
+  root: layout.previewPane,
+  backend: createChartWorkerBackend(),
+  dataReader: () => {
+    const docId = deps.session?.current?.docId;
+    if (docId === undefined || deps.preview === undefined) return undefined;
+    return createDataReader(
+      deps.preview.contentPolicy(docId),
+      client === undefined ? undefined : async (url) => (await client.request('content.readData', { docId, url })).text,
+    );
+  },
+});
 const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer(), mermaidBlocks.renderer(), vegaBlocks.renderer()] });
 // Set once the session exists; the preview and the session refer to each other through it (folio-7aq.12).
 const tasks: { toggler?: TaskToggler } = {};
@@ -105,6 +120,8 @@ const session = new EditorSession(editorPort, {
   observer: preview.observer,
 });
 
+deps.preview = preview;
+deps.session = session;
 tasks.toggler = new TaskToggler(monaco, editorPort.editor, () => session.current);
 
 // Ctrl+B/I/K, paste URL/image and the table formatter (folio-7aq.15). The image comes from the host, which reads

@@ -18,6 +18,7 @@
  * done and error states, the 10 s timeout and the inline error box.
  */
 import type { PageBlockRenderer } from './asyncBlockHost';
+import type { DataReader } from './chartData';
 import { purifyScope } from './purify';
 import { type ChartLanguage, type ChartScheme, type ChartTheme, MAX_CHART_DIMENSION } from './vegaRender';
 import { VEGA_SOURCE_CLASS } from './vegaPolicy';
@@ -25,7 +26,8 @@ import './vega.css';
 
 /** Renders a spec to an SVG string off the main thread (`vegaBackend.ts`; a fake in tests). */
 export interface ChartBackend {
-  render(request: { language: ChartLanguage; source: string; theme: ChartTheme }): Promise<string>;
+  /** `data` answers the spec's data URLs (ADR 0310); absent: every `data.url` is refused. */
+  render(request: { language: ChartLanguage; source: string; theme: ChartTheme; data?: DataReader }): Promise<string>;
   dispose(): void;
 }
 
@@ -37,6 +39,11 @@ export interface VegaBlocksOptions {
   readonly readTheme?: (el: Element) => ChartTheme;
   /** Entries kept in the result cache (default 32). */
   readonly cacheEntries?: number;
+  /**
+   * A data reader for one render of a chart (folio-7aq.20, ADR 0310): the shown document's policy and the host's
+   * `content.readData`. Absent or undefined: every `data.url` is refused.
+   */
+  readonly dataReader?: () => DataReader | undefined;
 }
 
 export const THEME_ATTRIBUTE = 'data-folio-vega-theme';
@@ -133,7 +140,8 @@ export class VegaBlocks {
   readonly #readTheme: (el: Element) => ChartTheme;
   readonly #cache = new Map<string, string>();
   /** Renders in flight, so charts with the same spec on one page ask the worker once. */
-  readonly #inflight = new Map<string, Promise<string>>();
+  readonly #inflight = new Map<string, { readonly svg: Promise<string>; readonly data: DataReader | undefined }>();
+  readonly #dataReader: (() => DataReader | undefined) | undefined;
   readonly #cacheEntries: number;
   readonly #tokens = new WeakMap<Element, number>();
   readonly #observer: MutationObserver | undefined;
@@ -144,6 +152,7 @@ export class VegaBlocks {
     this.#backend = options.backend;
     this.#readTheme = options.readTheme ?? readCssTheme;
     this.#cacheEntries = options.cacheEntries ?? 32;
+    this.#dataReader = options.dataReader;
     const doc = options.root.ownerDocument;
     if (typeof MutationObserver !== 'undefined') {
       this.#observer = new MutationObserver(() => {
@@ -181,18 +190,21 @@ export class VegaBlocks {
       return { svg: hit, scheme: theme.scheme };
     }
 
-    let pending = this.#inflight.get(key);
-    if (pending === undefined) {
-      pending = this.#backend.render({ language, source, theme });
-      this.#inflight.set(key, pending);
+    let entry = this.#inflight.get(key);
+    if (entry === undefined) {
+      const data = this.#dataReader?.();
+      entry = { svg: this.#backend.render(data === undefined ? { language, source, theme } : { language, source, theme, data }), data };
+      this.#inflight.set(key, entry);
       const forget = (): void => {
         this.#inflight.delete(key);
       };
-      pending.then(forget, forget);
+      entry.svg.then(forget, forget);
     }
 
-    const svg = await pending;
-    if (svg.length <= MAX_CACHED_SVG) {
+    const svg = await entry.svg;
+    // A chart that read data depends on files (or remote content) that change without its spec changing: it is
+    // drawn from the data again next time, never from the cache (ADR 0310).
+    if (svg.length <= MAX_CACHED_SVG && entry.data?.used !== true) {
       this.#cache.set(key, svg);
       while (this.#cache.size > this.#cacheEntries) {
         const oldest = this.#cache.keys().next().value;

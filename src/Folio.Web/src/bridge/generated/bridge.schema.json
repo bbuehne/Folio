@@ -996,6 +996,36 @@
       ],
       "description": "`link.open` result."
     },
+    "ContentReadDataPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "description": "A percent-encoded path relative to the document's folder, `/`-separated, without a leading `/`, query or fragment (`data/my%20cars.csv`), or an absolute http or https URL."
+        }
+      },
+      "required": [
+        "docId",
+        "url"
+      ],
+      "description": "`content.readData` (W->H request, M2, folio-7aq.20, ADR 0310): a chart (or map) of the preview reads its data. The host checks again under the document's current content policy: a relative path is read from the document's folder with the ADR 0233 rules (data extensions only, 20 MiB); an http(s) URL is fetched only when remote content is allowed, and only from a public address. Errors: `not_found`, `forbidden`, `too_large`, with a reader-facing message."
+    },
+    "ContentReadDataResult": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "The data as text (decoded by byte order mark, the HTTP charset, else UTF-8)."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "description": "`content.readData` result."
+    },
     "CommandInvokePayload": {
       "type": "object",
       "properties": {
@@ -1595,6 +1625,41 @@
             "result"
           ]
         },
+        "content.readData": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 30000
+            },
+            "payload": {
+              "$ref": "#/definitions/ContentReadDataPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/ContentReadDataResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
         "theme.changed": {
           "type": "object",
           "properties": {
@@ -1833,6 +1898,7 @@
         "content.policy",
         "content.requestRemote",
         "link.open",
+        "content.readData",
         "theme.changed",
         "theme.customCss",
         "settings.changed",

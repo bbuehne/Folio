@@ -215,6 +215,52 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.NotEqual("dev", BuildInfo.Id);
     });
 
+    /// <summary>
+    /// SPEC 4.1 relative chart data, end to end (folio-7aq.20, ADR 0310): a saved document's Vega-Lite chart with
+    /// <c>"data":{"url":"data.csv"}</c> renders in the real page from the file next to it (chart worker -> page -> bridge
+    /// <c>content.readData</c> -> <see cref="BridgeSession"/> -> Core), and one with <c>../outside.csv</c> becomes an
+    /// inline error box although that file exists. No request reaches the request filter for either.
+    /// </summary>
+    [Fact]
+    public Task A_chart_reads_its_data_file_next_to_the_document_and_a_parent_path_is_an_error_box() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        const string spec = "{{\"width\":150,\"height\":100,\"data\":{{\"url\":\"{0}\"}},\"mark\":\"point\"," +
+            "\"encoding\":{{\"x\":{{\"field\":\"Horsepower\",\"type\":\"quantitative\"}},\"y\":{{\"field\":\"Miles_per_Gallon\",\"type\":\"quantitative\"}}}}}}";
+        string doc = "# Data\n\n```vega-lite\n" + string.Format(System.Globalization.CultureInfo.InvariantCulture, spec, "data.csv") +
+            "\n```\n\n```vega-lite\n" + string.Format(System.Globalization.CultureInfo.InvariantCulture, spec, "../outside.csv") + "\n```\n";
+        Directory.CreateDirectory(Path.Combine(_dir, "doc"));
+        string path = WriteFile(Path.Combine("doc", "charts.md"), doc);
+        CopyFixture(Path.Combine("markdown", "data"), "cars.csv", Path.Combine("doc", "data.csv"));
+        CopyFixture(Path.Combine("markdown", "data"), "cars.csv", "outside.csv");
+
+        DocumentTabViewModel tab = await OpenAsync(shell, path);
+        TabEditor editor = await RenderedAsync(shell, tab);
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        async Task<JsonElement> StateAsync() => await Cdp.EvaluateAsync(editor.View,
+            "JSON.stringify({ done: document.querySelectorAll('#folio-preview .folio-vega[data-folio-block-state=\"done\"] > svg').length, " +
+            "pending: document.querySelectorAll('#folio-preview [data-folio-block-state=\"pending\"]').length, " +
+            "texts: [...document.querySelectorAll('#folio-preview .folio-vega svg text')].map(t => t.textContent), " +
+            "errors: [...document.querySelectorAll('#folio-preview .folio-vega.folio-block-error')].map(e => e.textContent) })");
+        await UntilAsync(async () =>
+        {
+            using JsonDocument s = JsonDocument.Parse((await StateAsync()).GetString()!);
+            return s.RootElement.GetProperty("done").GetInt32() + s.RootElement.GetProperty("errors").GetArrayLength() == 2;
+        }, "both charts to settle");
+        await RenderedAsync(shell, tab);
+
+        using JsonDocument state = JsonDocument.Parse((await StateAsync()).GetString()!);
+        JsonElement root = state.RootElement;
+        Output?.WriteLine($"page: {root}");
+        Assert.Equal(1, root.GetProperty("done").GetInt32());
+        Assert.Equal(0, root.GetProperty("pending").GetInt32());
+        Assert.Contains("Horsepower", root.GetProperty("texts").EnumerateArray().Select(t => t.GetString()));
+        string error = Assert.Single(root.GetProperty("errors").EnumerateArray()).GetString()!;
+        Assert.Contains("cannot load data from ../outside.csv", error, StringComparison.Ordinal);
+        Assert.Contains("outside the document's folder", error, StringComparison.Ordinal);
+        Assert.False(tab.IsDirty);
+    });
+
     [Fact]
     public Task A_view_mode_change_reaches_the_page_and_a_restored_mode_is_applied_after_open() => ui.RunAsync(async () =>
     {

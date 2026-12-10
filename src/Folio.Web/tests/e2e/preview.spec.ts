@@ -14,6 +14,7 @@ import { DEFAULT_HELLO, openEditorPage, waitRendered } from './harness';
 
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures/markdown');
 const fixture = (name: string): string => readFileSync(resolve(FIXTURES, name), 'utf8');
+const FOLDER = 'https://doc-0123456789abcdef.folio.invalid/';
 
 function payload(content: string, docId = 'd1', version = 1): DocOpenPayload {
   return { docId, displayName: 'test.md', languageId: 'markdown', newLineEol: 'lf', content, version, readOnly: false };
@@ -118,21 +119,32 @@ const median = (values: number[]): number => [...values].sort((a, b) => a - b)[M
 
 test.describe('live preview', () => {
   test('a Rendered page reaches render-complete with the rendered fixture and reports render.completed', async ({ page }) => {
-    const env = await openEditorPage(page);
-    await open(page, fixture('kitchen-sink.md'), 'rendered');
+    // The document has a folder (as a saved file does): its relative image is served from the fixtures and its
+    // Vega-Lite chart's data file (data/cars.csv) is answered by the fake host's content.readData (folio-7aq.20).
+    const env = await openEditorPage(page, {
+      answers: { 'content.readData': { result: { text: readFileSync(resolve(FIXTURES, 'data/cars.csv'), 'utf8') } } },
+      serve: (url) =>
+        url.origin + '/' === FOLDER && url.pathname === '/images/sample.png' ? { body: readFileSync(resolve(FIXTURES, 'images/sample.png')), contentType: 'image/png' } : undefined,
+    });
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), { ...payload(fixture('kitchen-sink.md')), contentPolicy: { resourceBase: FOLDER, remoteAllowed: false } });
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
+    await waitRendered(page, 1);
     const pane = page.locator('#folio-preview');
     await expect(pane.locator('h1')).toHaveText('Kitchen sink');
     await expect(pane.locator('table')).toHaveCount(1);
     await expect(pane.locator('.markdown-alert')).not.toHaveCount(0);
-    // Raw HTML is sanitized (folio-7aq.5); no content policy was sent, so images do not load (no request at all).
+    // Raw HTML is sanitized (folio-7aq.5); the remote image stays without src (remote content is not allowed).
     await expect(pane.locator('iframe, script')).toHaveCount(0);
     expect(await pane.locator('img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')))).toEqual(expect.arrayContaining([null]));
     const done = await completed(page);
-    // kitchen-sink.md has two inline error boxes: its "Broken block" section is a deliberately invalid Mermaid diagram
-    // (folio-7aq.7), and its Vega-Lite chart reads relative-file data, which is refused until folio-7aq.20 (ADR 0305).
-    // When folio-7aq.20 lands, only the Mermaid box remains: expect 1.
-    await expect(pane.locator('.folio-block-error')).toHaveCount(2);
-    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 2 })]);
+    // kitchen-sink.md has one inline error box: its "Broken block" section is a deliberately invalid Mermaid diagram
+    // (folio-7aq.7). Its Vega-Lite chart reads the relative data file data/cars.csv and renders (folio-7aq.20, ADR 0310).
+    await expect(pane.locator('.folio-block-error')).toHaveCount(1);
+    await expect(pane.locator('.folio-block-error.folio-mermaid, .folio-block-error[data-folio-block="mermaid"]')).toHaveCount(1);
+    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 1 })]);
+    const readData = await page.evaluate(() => window.__folioHost.received.filter((m) => m.kind === 'request' && m.type === 'content.readData').map((m) => m.payload));
+    expect(readData).toEqual([{ docId: 'd1', url: 'data/cars.csv' }]);
+    await expect(pane.locator('.folio-vega[data-folio-block-state="done"] svg').first()).toBeVisible();
     expect(env.blocked).toEqual([]);
     expect(env.errors).toEqual([]);
   });

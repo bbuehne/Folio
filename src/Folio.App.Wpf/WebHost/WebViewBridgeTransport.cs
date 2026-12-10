@@ -11,10 +11,13 @@ namespace Folio.App.Wpf.WebHost;
 /// <summary>
 /// Host-to-page half of the bridge transport over <c>PostWebMessageAsJson</c> (ARCHITECTURE 6.1,
 /// 7). Serialization and chunking happen on the caller's (thread-pool) thread inside
-/// <see cref="BridgeEndpoint"/>; only the post itself runs on the UI thread, one message per UI
-/// message-loop turn, so input and rendering interleave with a large transfer.
+/// <see cref="BridgeEndpoint"/>; only the post itself runs on the thread that owns the WebView2 (since
+/// ADR 0135 the dedicated WebView2 thread, not the UI thread), one message per message-loop turn.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Below, "UI thread" means the thread of the dispatcher given to the constructor, which owns the WebView2.
+/// </para>
 /// <para>
 /// Waking the UI thread (folio-72m.29, ADR 0134): the caller queues the message in a lock-free queue
 /// and wakes the UI thread with a Win32 <c>PostMessage</c> to a message-only window this transport
@@ -42,11 +45,15 @@ internal sealed class WebViewBridgeTransport : IBridgeTransport, IDisposable
     private readonly Action? _onResumedForSend;
     private readonly Action<string> _post;
     private readonly ConcurrentQueue<PendingPost> _queue = new();
-    private readonly HwndSource _wakeWindow;
-    private readonly nint _wakeHandle;
+    private HwndSource? _wakeWindow;
+    private nint _wakeHandle;
     private volatile bool _disposed;
 
-    /// <summary>Creates the transport. Call on the UI thread of <paramref name="dispatcher"/>.</summary>
+    /// <summary>
+    /// Creates the transport for the thread of <paramref name="dispatcher"/> (the WebView2 thread, ADR 0135). Any
+    /// thread; the wake window is created by <see cref="Start"/> on the dispatcher's thread (at once when constructed
+    /// there). Until then a send falls back to the dispatcher queue.
+    /// </summary>
     public WebViewBridgeTransport(Dispatcher dispatcher, Func<CoreWebView2?> currentCore, Action? onResumedForSend = null)
         : this(dispatcher, (Action<string>?)null)
     {
@@ -55,20 +62,28 @@ internal sealed class WebViewBridgeTransport : IBridgeTransport, IDisposable
         _onResumedForSend = onResumedForSend;
     }
 
-    /// <summary>Test seam: <paramref name="post"/> stands in for posting to the page (runs on the UI thread).</summary>
+    /// <summary>Test seam: <paramref name="post"/> stands in for posting to the page (runs on the dispatcher's thread).</summary>
     internal WebViewBridgeTransport(Dispatcher dispatcher, Action<string>? post)
     {
         ArgumentNullException.ThrowIfNull(dispatcher);
-        dispatcher.VerifyAccess();
         _dispatcher = dispatcher;
         _post = post ?? PostToPage;
-        _wakeWindow = new HwndSource(new HwndSourceParameters("Folio bridge transport")
+        if (dispatcher.CheckAccess()) Start();
+    }
+
+    /// <summary>Creates the message-only wake window. Call on the dispatcher's thread; later calls do nothing.</summary>
+    public void Start()
+    {
+        _dispatcher.VerifyAccess();
+        if (_wakeWindow is not null || _disposed) return;
+        var window = new HwndSource(new HwndSourceParameters("Folio bridge transport")
         {
             ParentWindow = NativeMethods.HwndMessage,
             WindowStyle = 0,
         });
-        _wakeWindow.AddHook(WakeHook);
-        _wakeHandle = _wakeWindow.Handle;
+        window.AddHook(WakeHook);
+        _wakeWindow = window;
+        Volatile.Write(ref _wakeHandle, window.Handle);
     }
 
     public ValueTask SendAsync(string json, CancellationToken cancellationToken)
@@ -79,9 +94,10 @@ internal sealed class WebViewBridgeTransport : IBridgeTransport, IDisposable
 
         var pending = new PendingPost(json, cancellationToken);
         _queue.Enqueue(pending);
-        if (!NativeMethods.PostMessage(_wakeHandle, WakeMessage, 0, 0))
+        nint wake = Volatile.Read(ref _wakeHandle);
+        if (wake == 0 || !NativeMethods.PostMessage(wake, WakeMessage, 0, 0))
         {
-            // The window is gone (UI thread shutting down) or its queue is full: fall back to the
+            // No window yet, the window is gone (thread shutting down) or its queue is full: fall back to the
             // dispatcher, and fail everything queued if it no longer runs anything.
             DispatcherOperation fallback = _dispatcher.BeginInvoke(DispatcherPriority.Normal, PostNext);
             if (fallback.Status == DispatcherOperationStatus.Aborted) FailQueued();
@@ -90,13 +106,20 @@ internal sealed class WebViewBridgeTransport : IBridgeTransport, IDisposable
         return new ValueTask(pending.Task);
     }
 
-    /// <summary>Stops the transport and fails messages not yet posted. Call on the UI thread.</summary>
+    /// <summary>Stops the transport and fails messages not yet posted. Call on the dispatcher's thread.</summary>
     public void Dispose()
     {
+        _dispatcher.VerifyAccess();
         if (_disposed) return;
         _disposed = true;
-        _wakeWindow.RemoveHook(WakeHook);
-        _wakeWindow.Dispose();
+        if (_wakeWindow is { } window)
+        {
+            Volatile.Write(ref _wakeHandle, 0);
+            window.RemoveHook(WakeHook);
+            window.Dispose();
+            _wakeWindow = null;
+        }
+
         FailQueued();
     }
 
@@ -108,7 +131,7 @@ internal sealed class WebViewBridgeTransport : IBridgeTransport, IDisposable
         return 0;
     }
 
-    /// <summary>On the UI thread: posts the oldest live queued message (one per wake).</summary>
+    /// <summary>On the dispatcher's thread: posts the oldest live queued message (one per wake).</summary>
     private void PostNext()
     {
         if (_disposed)

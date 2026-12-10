@@ -21,7 +21,7 @@ public sealed class EditorWebViewTests(WpfUiThread ui) : IDisposable
         DocumentOpenedInfo opened = await h.WaitForOpenAsync(1);
         Assert.Equal(h.DocumentVersion, opened.Version);
         Assert.True(h.Editor.Endpoint.IsReady);
-        Assert.StartsWith("https://app.folio.invalid/editor.html?build=dev", h.Editor.CoreWebView2!.Source, StringComparison.Ordinal);
+        Assert.StartsWith("https://app.folio.invalid/editor.html?build=dev", await h.Editor.InvokeAsync(c => c.Source), StringComparison.Ordinal);
         Assert.NotNull(_env.Environment.LastCreation);
         Assert.True(Directory.Exists(_env.Paths.WebView2AppDataDirectory));
         Assert.StartsWith(_env.Root, _env.Environment.UserDataFolder, StringComparison.OrdinalIgnoreCase);

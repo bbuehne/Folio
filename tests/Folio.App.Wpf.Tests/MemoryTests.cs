@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Windows;
 using Folio.App.Wpf.Tests.Infrastructure;
+using Folio.App.Wpf.WebHost;
 using Microsoft.Web.WebView2.Core;
 
 namespace Folio.App.Wpf.Tests;
@@ -15,18 +16,20 @@ public sealed class MemoryTests(WpfUiThread ui) : IDisposable
     public void Dispose() => _env.Dispose();
 
     /// <summary>Private bytes and working set of every process of <paramref name="environment"/>, by kind.</summary>
-    internal static string Measure(CoreWebView2Environment environment)
+    internal static async Task<string> MeasureAsync(AppWebEnvironment environment)
     {
         long privateBytes = 0, workingSet = 0;
         var byKind = new SortedDictionary<string, (int Count, long Private)>(StringComparer.Ordinal);
-        foreach (CoreWebView2ProcessInfo info in environment.GetProcessInfos())
+        // Process infos belong to the WebView2 thread (ADR 0135): copy the ids and kinds there.
+        (int ProcessId, CoreWebView2ProcessKind Kind)[] infos = await environment.InvokeAsync(e => e.GetProcessInfos().Select(i => (i.ProcessId, i.Kind)).ToArray());
+        foreach ((int processId, CoreWebView2ProcessKind processKind) in infos)
         {
             try
             {
-                using Process p = Process.GetProcessById(info.ProcessId);
+                using Process p = Process.GetProcessById(processId);
                 privateBytes += p.PrivateMemorySize64;
                 workingSet += p.WorkingSet64;
-                string kind = info.Kind.ToString();
+                string kind = processKind.ToString();
                 byKind.TryGetValue(kind, out var sum);
                 byKind[kind] = (sum.Count + 1, sum.Private + p.PrivateMemorySize64);
             }
@@ -52,8 +55,7 @@ public sealed class MemoryTests(WpfUiThread ui) : IDisposable
         {
             for (int i = 0; i < Tabs; i++) tabs.Add(await EditorHarness.StartAsync(_env.Environment, text));
             foreach (EditorHarness tab in tabs) await tab.WaitForOpenAsync(1);
-            CoreWebView2Environment environment = await _env.Environment.GetAsync();
-            string allVisible = Measure(environment);
+            string allVisible = await MeasureAsync(_env.Environment);
 
             int suspended = 0;
             foreach (EditorHarness tab in tabs.Skip(1))
@@ -63,7 +65,7 @@ public sealed class MemoryTests(WpfUiThread ui) : IDisposable
                 if (await tab.Editor.TrySuspendAsync()) suspended++;
             }
 
-            string afterSuspend = Measure(environment);
+            string afterSuspend = await MeasureAsync(_env.Environment);
             ITestOutputHelper? output = TestContext.Current.TestOutputHelper;
             output?.WriteLine($"{Tabs} tabs, all visible: {allVisible}");
             output?.WriteLine($"{Tabs} tabs, {Tabs - 1} hidden, {suspended} suspended: {afterSuspend}");

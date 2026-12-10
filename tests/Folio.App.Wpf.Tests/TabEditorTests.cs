@@ -129,8 +129,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         return LfText.Normalize(result.Content);
     }
 
-    private static async Task<string> CdpAsync(CoreWebView2 core, string method, object parameters) =>
-        await core.CallDevToolsProtocolMethodAsync(method, JsonSerializer.Serialize(parameters));
+    private static Task<string> CdpAsync(EditorWebView view, string method, object parameters) => Cdp.CallAsync(view, method, parameters);
 
     /// <summary>
     /// Types <paramref name="text"/> at the start of the document through DevTools input (synthetic events inside
@@ -138,7 +137,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
     /// </summary>
     private static async Task TypeAtStartAsync(TabEditor editor, string text)
     {
-        CoreWebView2 core = editor.View.CoreWebView2!;
+        EditorWebView core = editor.View;
         await CdpAsync(core, "Emulation.setFocusEmulationEnabled", new { enabled = true });
         JsonElement point = await Cdp.EvaluateAsync(core,
             "(() => { const r = document.querySelector('.monaco-editor .view-lines').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 5 }; })()");
@@ -164,6 +163,17 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
 
     private static Task UntilAsync(Func<bool> condition, string what) => UntilAsync(condition, () => what);
 
+    /// <summary>Waits for an asynchronous <paramref name="condition"/> (one evaluated on the WebView2 thread, ADR 0135).</summary>
+    private static async Task UntilAsync(Func<Task<bool>> condition, string what)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!await condition())
+        {
+            if (sw.Elapsed > EditorHarness.Timeout) throw new TimeoutException("Timed out waiting for " + what);
+            await Task.Delay(10);
+        }
+    }
+
     /// <summary>Waits for <paramref name="condition"/>; <paramref name="what"/> is evaluated on timeout so the message shows the state reached.</summary>
     private static async Task UntilAsync(Func<bool> condition, Func<string> what)
     {
@@ -178,7 +188,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
     /// <summary>Time until the shown page painted a frame (rAF runs only in a visible page, ADR 0124).</summary>
     private static async Task<TimeSpan> PaintedAsync(TabEditor editor, long start)
     {
-        await Cdp.EvaluateAsync(editor.View.CoreWebView2!, "new Promise(r => requestAnimationFrame(() => r(1)))");
+        await Cdp.EvaluateAsync(editor.View, "new Promise(r => requestAnimationFrame(() => r(1)))");
         return Stopwatch.GetElapsedTime(start);
     }
 
@@ -193,7 +203,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Output?.WriteLine($"open to render-complete: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:0} ms (cold browser process)");
 
         Assert.Equal("# Hello\n\nFrom Core.\n", (await PageTextAsync(editor)));
-        JsonElement shown = await Cdp.EvaluateAsync(editor.View.CoreWebView2!, "document.querySelector('.view-lines').innerText");
+        JsonElement shown = await Cdp.EvaluateAsync(editor.View, "document.querySelector('.view-lines').innerText");
         Assert.Contains("From Core.", shown.GetString()!.Replace('\u00a0', ' '), StringComparison.Ordinal); // Monaco renders spaces as NBSP
         Assert.Same(editor, Assert.Single(shell.Host.Editors));
         Assert.Contains(editor, Automation.AutomationSurfaces.VisibleIn(shell.Window));
@@ -201,7 +211,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
 
         // Host and page carry one build id (ADR 0133): the page's hello matched, so no mismatch was reported.
         Assert.DoesNotContain(_logs.Messages, m => m.Contains("differs from host build", StringComparison.Ordinal));
-        Assert.StartsWith("https://app.folio.invalid/editor.html?build=" + Uri.EscapeDataString(BuildInfo.Id), editor.View.CoreWebView2!.Source, StringComparison.Ordinal);
+        Assert.StartsWith("https://app.folio.invalid/editor.html?build=" + Uri.EscapeDataString(BuildInfo.Id), await editor.View.InvokeAsync(c => c.Source), StringComparison.Ordinal);
         Assert.NotEqual("dev", BuildInfo.Id);
     });
 
@@ -223,8 +233,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.StartsWith("Edited: ", tab.Document.Text, StringComparison.Ordinal);
 
         // A renderer crash: the page comes back from Core's text, the edit included.
-        CoreWebView2Environment environment = await _env.Environment.GetAsync();
-        int[] renderers = [.. environment.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId)];
+        int[] renderers = await _env.Environment.InvokeAsync(e => e.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId).ToArray());
         Assert.NotEmpty(renderers);
         foreach (int pid in renderers) Process.GetProcessById(pid).Kill();
         await UntilAsync(() => !editor.Session.IsRenderComplete, "the crash to be noticed");
@@ -263,8 +272,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.All(tabs.Take(Count - 8), t => Assert.Null(shell.Service.Find(t)));
         Assert.Equal(8, shell.Host.Editors.Count);
 
-        CoreWebView2Environment environment = await _env.Environment.GetAsync();
-        string hiddenAwake = MemoryTests.Measure(environment);
+        string hiddenAwake = await MemoryTests.MeasureAsync(_env.Environment);
 
         // Switch between live tabs (hidden, not yet suspended).
         var switchTimes = new List<double>();
@@ -277,7 +285,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
 
         // Suspend the hidden ones now rather than after the 30 s delay, and measure again.
         foreach (TabEditor hidden in shell.Service.LiveEditors.Where(e => !e.IsShown)) await hidden.View.TrySuspendAsync();
-        string suspended = MemoryTests.Measure(environment);
+        string suspended = await MemoryTests.MeasureAsync(_env.Environment);
         DocumentTabViewModel suspendedTab = tabs[Count - 1];
         long resumeStart = Stopwatch.GetTimestamp();
         shell.Model.ActiveTab = suspendedTab;
@@ -320,7 +328,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.Single(shell.Host.Editors);
         // Release is immediate; disposing the WebView2 completes asynchronously (seen on CI). A leak still fails here
         // when the wait times out.
-        await UntilAsync(() => editor.View.CoreWebView2 is null, "the released editor's WebView2 to be disposed");
+        await UntilAsync(() => !editor.View.HasWebView, "the released editor's WebView2 to be disposed");
     });
 
     [Fact]
@@ -412,7 +420,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
 
     private static async Task PressCtrlEndAsync(TabEditor editor)
     {
-        CoreWebView2 core = editor.View.CoreWebView2!;
+        EditorWebView core = editor.View;
         await CdpAsync(core, "Emulation.setFocusEmulationEnabled", new { enabled = true });
         JsonElement point = await Cdp.EvaluateAsync(core,
             "(() => { const r = document.querySelector('.monaco-editor .view-lines').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 5 }; })()");
@@ -429,7 +437,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
     /// <summary>The text of the lines Monaco currently renders (NBSP back to spaces).</summary>
     private static async Task<string[]> RenderedLinesAsync(TabEditor editor)
     {
-        JsonElement lines = await Cdp.EvaluateAsync(editor.View.CoreWebView2!,
+        JsonElement lines = await Cdp.EvaluateAsync(editor.View,
             "Array.from(document.querySelectorAll('.monaco-editor .view-line')).map(e => e.textContent)");
         return [.. lines.EnumerateArray().Select(l => l.GetString()!.Replace(' ', ' '))];
     }
@@ -452,7 +460,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
 
         // Type and move at once: the edit is still on its way from the old page when the tab leaves the window, so the
         // old editor must hand it over before it goes (ADR 0140).
-        await CdpAsync(before.View.CoreWebView2!, "Input.insertText", new { text = "Z" });
+        await CdpAsync(before.View, "Input.insertText", new { text = "Z" });
         _app.App.MoveTabToWindow(tab, second.Model, 0);
         Assert.Same(second.Model, _app.App.Windows.Single(w => w.Tabs.Contains(tab)));
 
@@ -461,7 +469,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.Same(second.Host, after.Owner);
         Assert.Same(after, second.Service.Find(tab));
         Assert.Contains(after, Automation.AutomationSurfaces.VisibleIn(second.Window));
-        await UntilAsync(() => before.View.CoreWebView2 is null, "the old editor to be drained and disposed");
+        await UntilAsync(() => !before.View.HasWebView, "the old editor to be drained and disposed");
         Assert.DoesNotContain(before, first.Host.Editors);
         Assert.Single(first.Host.Editors); // stay.md's
 
@@ -500,7 +508,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         await RenderedAsync(shell, shown);
         Assert.False(editor.IsShown);
         Assert.True(await editor.View.TrySuspendAsync(), "The hidden page could not be suspended.");
-        Assert.True(editor.View.IsSuspended);
+        Assert.True(await editor.View.IsSuspendedAsync());
 
         // One edit from Folio's side (an agent's rewrite, an auto-reload) while the page sleeps: doc.applyEdits, which
         // the transport delivers after resuming the page (ADR 0091). Nothing is read from the page before the echo, so
@@ -512,7 +520,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.Equal(LfText.Of(hidden.Document), await PageTextAsync(editor));
 
         // It goes back to sleep after the quiet period (still hidden).
-        await UntilAsync(() => editor.View.IsSuspended, "the page to be suspended again");
+        await UntilAsync(() => editor.View.IsSuspendedAsync(), "the page to be suspended again");
 
         // A burst while it sleeps: changes that overlap an unanswered doc.applyEdits make the session reload the page
         // from Core (ADR 0122). Either way no edit is lost and page and Core agree.
@@ -539,7 +547,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.Same(editor, shell.Service.Find(hidden));
         await RenderedAsync(shell, hidden);
         await PaintedAsync(editor, Stopwatch.GetTimestamp());
-        Assert.False(editor.View.IsSuspended);
+        Assert.False(await editor.View.IsSuspendedAsync());
         Assert.Equal(expected, await PageTextAsync(editor));
         Assert.Contains("19,18,17,", string.Join("\n", await RenderedLinesAsync(editor)), StringComparison.Ordinal);
     });

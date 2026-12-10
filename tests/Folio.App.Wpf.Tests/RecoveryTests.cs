@@ -17,14 +17,13 @@ public sealed class RecoveryTests(WpfUiThread ui) : IDisposable
     {
         await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "before the crash");
         await h.WaitForOpenAsync(1);
-        CoreWebView2 core = h.Editor.CoreWebView2!;
+        CoreWebView2 core = await h.Editor.InvokeAsync(c => c); // compared by reference only, never used here
 
         // Core's text moved on (e.g. an auto-reload) and the page never got it before dying.
         h.DocumentText = "after the crash, from Core";
         h.DocumentVersion = 2;
 
-        CoreWebView2Environment environment = await _env.Environment.GetAsync();
-        int[] renderers = [.. environment.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId)];
+        int[] renderers = await _env.Environment.InvokeAsync(e => e.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId).ToArray());
         Assert.NotEmpty(renderers);
         foreach (int pid in renderers) Process.GetProcessById(pid).Kill();
 
@@ -35,7 +34,7 @@ public sealed class RecoveryTests(WpfUiThread ui) : IDisposable
         DocumentOpenedInfo reopened = await h.WaitForOpenAsync(2);
 
         Assert.Equal(2, reopened.Version);
-        Assert.Same(core, h.Editor.CoreWebView2); // same WebView, reloaded page
+        Assert.Same(core, await h.Editor.InvokeAsync(c => c)); // same WebView, reloaded page
         Assert.Equal("after the crash, from Core", (await h.GetPageTextAsync()).Content);
         TestContext.Current.TestOutputHelper?.WriteLine($"reported: {failed.Detail}");
     });
@@ -45,8 +44,9 @@ public sealed class RecoveryTests(WpfUiThread ui) : IDisposable
     {
         await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "browser crash");
         await h.WaitForOpenAsync(1);
-        CoreWebView2 before = h.Editor.CoreWebView2!;
-        Process.GetProcessById((int)before.BrowserProcessId).Kill(entireProcessTree: true);
+        CoreWebView2 before = await h.Editor.InvokeAsync(c => c); // compared by reference only
+        object hostBefore = h.Editor.Child;
+        Process.GetProcessById((int)await h.Editor.InvokeAsync(c => c.BrowserProcessId)).Kill(entireProcessTree: true);
 
         await h.WaitForActivityAsync(
             a => a.Kind == WebHostActivityKind.ProcessFailed && a.Detail!.StartsWith(nameof(CoreWebView2ProcessFailedKind.BrowserProcessExited), StringComparison.Ordinal),
@@ -54,10 +54,11 @@ public sealed class RecoveryTests(WpfUiThread ui) : IDisposable
         await h.WaitForActivityAsync(a => a.Kind == WebHostActivityKind.Recovered, "the WebView to be recreated");
         await h.WaitForOpenAsync(2);
 
-        Assert.NotSame(before, h.Editor.CoreWebView2);
+        Assert.NotSame(before, await h.Editor.InvokeAsync(c => c));
         Assert.Equal("browser crash", (await h.GetPageTextAsync()).Content);
-        // The new control replaced the old one inside the same EditorWebView element.
-        var child = Assert.IsType<Microsoft.Web.WebView2.Wpf.WebView2>(h.Editor.Child);
-        Assert.Same(h.Editor.CoreWebView2, child.CoreWebView2);
+        // The new controller lives in the same host window of the same EditorWebView element (ADR 0135).
+        Assert.IsType<WebViewHostWindow>(h.Editor.Child);
+        Assert.Same(hostBefore, h.Editor.Child);
+        Assert.True(h.Editor.HasWebView);
     });
 }

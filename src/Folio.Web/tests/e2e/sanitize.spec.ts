@@ -1,0 +1,68 @@
+/**
+ * The XSS corpus (tests/unit/render/xssCorpus.ts) in real Edge (folio-7aq.5, ADR 0230): each case is opened
+ * as a document in the built page; nothing may run (`window.__pwned`, `body[data-pwned]`), the page may
+ * not navigate or open frames or windows, no non-app request may be made, and the shown DOM must pass the
+ * same structural checks as the unit tests. Handlers are provoked by hovering, focusing and clicking every
+ * element of the preview.
+ */
+import { expect, test } from '@playwright/test';
+import type { ContentPolicy, DocOpenPayload } from '../../src/bridge/protocol';
+import { XSS_CORPUS } from '../unit/render/xssCorpus';
+import { violations, type CheckedElement } from '../unit/render/xssChecks';
+import { openEditorPage, waitRendered } from './harness';
+
+const POLICY: ContentPolicy = { resourceBase: 'https://doc-0123456789abcdef.folio.invalid/', remoteAllowed: false };
+
+test('no case of the XSS corpus runs, navigates, loads or survives in the shown DOM', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  const env = await openEditorPage(page, { answers: { 'link.open': { result: { opened: false, outcome: 'refused' } } } });
+  const url = page.url();
+  const popups: string[] = [];
+  context.on('page', (p) => popups.push(p.url()));
+  const failures: string[] = [];
+
+  let seq = 0;
+  for (const c of XSS_CORPUS) {
+    seq++;
+    const payload: DocOpenPayload = {
+      docId: `d${String(seq)}`, displayName: 'xss.md', languageId: 'markdown', newLineEol: 'lf', content: c.markdown, version: 1, readOnly: false, contentPolicy: POLICY,
+    };
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+    await page.evaluate((d) => window.__folioHost.emit('view.setMode', { docId: d, mode: 'rendered' }), payload.docId);
+    await waitRendered(page, seq);
+
+    const shown = await page.evaluate(() => {
+      const content = document.querySelector('#folio-preview .folio-markdown');
+      if (content === null) return [];
+      for (const el of content.querySelectorAll('*')) {
+        for (const type of ['mouseover', 'mouseenter', 'focus', 'focusin', 'animationstart', 'toggle']) el.dispatchEvent(new Event(type, { bubbles: true }));
+        if (el instanceof HTMLElement) {
+          el.focus();
+          el.click();
+        }
+      }
+
+      const convert = (el: Element): CheckedElement => ({
+        tag: el.tagName.toLowerCase(),
+        attrs: el.getAttributeNames().map((n) => [n, el.getAttribute(n) ?? ''] as const),
+        children: [...el.children].map(convert),
+      });
+      return [...content.children].map(convert);
+    });
+
+    for (const v of violations(shown, POLICY)) failures.push(`${c.name}: ${v}`);
+  }
+
+  // Let any timer or late handler fire before the verdict (a turn of the event loop, then a frame).
+  await page.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(r), 50)));
+  const pwned = await page.evaluate(() => (Reflect.get(window, '__pwned') as unknown) ?? document.body.dataset['pwned'] ?? null);
+  expect(pwned).toBeNull();
+  expect(failures).toEqual([]);
+  expect(page.url()).toBe(url);
+  expect(page.frames()).toHaveLength(1);
+  expect(popups).toEqual([]);
+  // A relative `src` (`<img src=x>`) is a file of the document's folder: requested there (the real host
+  // answers 404 for a missing file); nothing else may be requested.
+  expect(env.blocked.filter((u) => !u.startsWith(POLICY.resourceBase ?? '\0'))).toEqual([]);
+  expect(env.served).toEqual([]);
+});

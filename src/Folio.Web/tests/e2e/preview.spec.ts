@@ -124,7 +124,7 @@ test.describe('live preview', () => {
     await expect(pane.locator('h1')).toHaveText('Kitchen sink');
     await expect(pane.locator('table')).toHaveCount(1);
     await expect(pane.locator('.markdown-alert')).not.toHaveCount(0);
-    // Raw HTML is dropped until folio-7aq.5; images do not load (no network request at all).
+    // Raw HTML is sanitized (folio-7aq.5); no content policy was sent, so images do not load (no request at all).
     await expect(pane.locator('iframe, script')).toHaveCount(0);
     expect(await pane.locator('img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')))).toEqual(expect.arrayContaining([null]));
     const done = await completed(page);

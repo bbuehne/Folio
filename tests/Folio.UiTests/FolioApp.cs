@@ -59,6 +59,13 @@ internal sealed class TestWorkspace : IDisposable
 
     public void Dispose()
     {
+        // Diagnosis (folio-6e8): FOLIO_UITEST_KEEP_WORKSPACE=1 keeps the folder, logs included, and prints where it is.
+        if (Environment.GetEnvironmentVariable("FOLIO_UITEST_KEEP_WORKSPACE") == "1")
+        {
+            Console.WriteLine($"Kept UI test workspace: {Root}");
+            return;
+        }
+
         try
         {
             Directory.Delete(Root, recursive: true);

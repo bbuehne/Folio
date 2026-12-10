@@ -92,6 +92,14 @@ internal static class WorkspaceCommands
                 return Task.CompletedTask;
             }));
 
+        registry.Register(new FolioCommand(CommandIds.AppSettings, "Settings...", "App", "Ctrl+Comma",
+            (_, _) =>
+            {
+                app.ShowSettings();
+                return Task.CompletedTask;
+            },
+            () => app.CanShowSettings));
+
         registry.Register(new FolioCommand(CommandIds.FileExit, "Exit", File, "Alt+F4",
             async (_, ct) => await app.ExitAsync(ct).ConfigureAwait(true)));
 

@@ -39,6 +39,9 @@ public static class CommandIds
     /// <summary>Exit the application.</summary>
     public const string FileExit = "file.exit";
 
+    /// <summary>Open the settings window (File menu, Ctrl+,).</summary>
+    public const string AppSettings = "app.settings";
+
     /// <summary>Switch the active tab to Raw view.</summary>
     public const string ViewRaw = "view.raw";
 

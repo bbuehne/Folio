@@ -32,6 +32,8 @@
                 <MenuItem Header="_Close Tab" Tag="file.close" />
                 <MenuItem Header="Close Win_dow" Tag="file.closeWindow" />
                 <Separator />
+                <MenuItem Header="Se_ttings..." Tag="app.settings" />
+                <Separator />
                 <MenuItem Header="E_xit" Tag="file.exit" />
             </MenuItem>
             <MenuItem Header="_View" AutomationProperties.AutomationId="Menu_View">

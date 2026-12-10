@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-12",
+  "kind": "event",
+  "type": "render.completed",
+  "payload": { "docId": "d-7f3a", "seq": 3, "version": 17, "durationMs": 42.5, "blockErrors": 0 }
+}

@@ -66,6 +66,8 @@ public sealed class BridgeSession : IDisposable
     private bool _documentOpen;
     private int _opensSinceHello;
     private long _readySeq;
+    private long _previewSeq;
+    private long _previewVersion = -1;
     private bool _applyingFromPage;
     private int _resyncing;
     private bool _disposed;
@@ -102,9 +104,17 @@ public sealed class BridgeSession : IDisposable
 
     /// <summary>
     /// True when the page reported render-complete (<c>view.ready</c>) for the newest <c>doc.open</c> of its current
-    /// load (ARCHITECTURE 10.1). The page only renders while shown, so a hidden editor stays false.
+    /// load (ARCHITECTURE 10.1). The page only renders while shown, so a hidden editor stays false. In Rendered and
+    /// Split mode the preview must also have reported <c>render.completed</c> for that <c>doc.open</c> and for the
+    /// version Core is in step with (ADR 0215), so a waiter never sees a stale preview as complete.
     /// </summary>
-    public bool IsRenderComplete => _documentOpen && _opensSinceHello > 0 && _readySeq == _opensSinceHello;
+    public bool IsRenderComplete =>
+        _documentOpen && _opensSinceHello > 0 && _readySeq == _opensSinceHello && IsPreviewCurrent;
+
+    /// <summary>True in Raw mode, otherwise when the page's last <c>render.completed</c> covers the newest
+    /// <c>doc.open</c> and the current version (UI thread).</summary>
+    private bool IsPreviewCurrent =>
+        _tab.ViewMode == TabViewMode.Raw || (_previewSeq == _opensSinceHello && _previewVersion == _version);
 
     /// <summary>Registers the bridge handlers on <paramref name="endpoint"/> and starts tracking the tab. Call once,
     /// before the page can receive <c>doc.open</c>: before the web view navigates, or, for a pre-warmed spare that has
@@ -124,6 +134,7 @@ public sealed class BridgeSession : IDisposable
         endpoint.OnEvent(BridgeMessages.DocChanged, p => Post(() => OnDocChanged(p)));
         endpoint.OnEvent(BridgeMessages.ViewState, p => Post(() => OnViewState(p)));
         endpoint.OnEvent(BridgeMessages.ViewReady, p => Post(() => OnViewReady(p)));
+        endpoint.OnEvent(BridgeMessages.RenderCompleted, p => Post(() => OnRenderCompleted(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
         endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
@@ -147,6 +158,8 @@ public sealed class BridgeSession : IDisposable
             _openingVersion = null;
             _opensSinceHello = 0;
             _readySeq = 0;
+            _previewSeq = 0;
+            _previewVersion = -1;
             _pendingHostBatches.Clear();
             Interlocked.Exchange(ref _resyncing, 0);
         }).ConfigureAwait(false);
@@ -498,6 +511,25 @@ public sealed class BridgeSession : IDisposable
         SignalRender();
     }
 
+    /// <summary><c>render.completed</c> (ADR 0215): the preview shows <c>version</c> of the page's <c>doc.open</c>
+    /// number <c>seq</c>. Events arrive in order behind the <c>doc.changed</c> that produced the version.</summary>
+    private void OnRenderCompleted(RenderCompletedPayload payload)
+    {
+        if (_disposed || !string.Equals(payload.DocId, DocId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _previewSeq = payload.Seq;
+        _previewVersion = payload.Version;
+        if (payload.BlockErrors > 0)
+        {
+            _log.LogInformation("The preview of {Title} rendered version {Version} with {Errors} block error(s)", _tab.Title, payload.Version, payload.BlockErrors);
+        }
+
+        SignalRender();
+    }
+
     private async Task InvokeCommandAsync(CommandInvokePayload payload)
     {
         if (_disposed)
@@ -718,6 +750,7 @@ public sealed class BridgeSession : IDisposable
         else if (e.PropertyName == nameof(DocumentTabViewModel.ViewMode))
         {
             SendViewMode();
+            SignalRender(); // Raw needs no preview: a waiter may be done now (ADR 0215).
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {

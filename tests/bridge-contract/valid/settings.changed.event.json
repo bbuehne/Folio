@@ -10,6 +10,7 @@
     "fontFamily": "Consolas",
     "fontSize": 16,
     "tabSize": 8,
-    "insertSpaces": false
+    "insertSpaces": false,
+    "previewThresholdBytes": 2097152
   }
 }

@@ -1,0 +1,630 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Threading;
+using Folio.App.Wpf.Controls;
+using Folio.App.Wpf.Services;
+using Folio.App.Wpf.Tests.Infrastructure;
+using Folio.App.Wpf.WebHost;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Preview;
+using Folio.Core.Settings;
+using Folio.Core.Watching;
+using Folio.ViewModels;
+using Folio.ViewModels.Editor;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging.Abstractions;
+using ThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
+using ViewMode = Folio.ViewModels.Documents.ViewMode;
+
+namespace Folio.App.Wpf.Tests;
+
+/// <summary>
+/// The isolated HTML view with a real WebView2 (SPEC 5.6; folio-7kw.6, ADR 0400-0406). Hostile pages from
+/// <c>fixtures/html/isolation/</c>, copied to a temp folder, try to escape; every attempt must fail, and the positive cases
+/// (same-folder assets, scripts on by default and off on request, links, reload on external change) must work. The window is
+/// off-screen and never activated (ADR 0114); page script and clicks go through the DevTools protocol, never OS input.
+/// </summary>
+public sealed class HtmlPreviewTests : IDisposable
+{
+    private static readonly TimeSpan Timeout = EditorHarness.Timeout;
+    private readonly WpfUiThread _ui;
+    private readonly TestEnvironment _env = new();
+    private readonly TestAppViewModel _app = new();
+    private readonly UserContentWebEnvironment _userContent;
+    private readonly RecordingLauncher _launcher = new();
+    private readonly RecordingOpener _opener = new();
+    private readonly EventLog<HtmlViewActivity> _activity = new();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "folio-html-view-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _docs;
+    private FileChangeMonitor? _monitor;
+
+    public HtmlPreviewTests(WpfUiThread ui)
+    {
+        _ui = ui;
+        _userContent = new UserContentWebEnvironment(_env.Paths);
+        _docs = Path.Combine(_root, "docs");
+        Directory.CreateDirectory(_docs);
+    }
+
+    private static ITestOutputHelper? Output => TestContext.Current.TestOutputHelper;
+
+    public void Dispose()
+    {
+        _app.Dispose();
+        _monitor?.Dispose();
+        _userContent.Dispose();
+        _env.Dispose();
+        try
+        {
+            string link = Path.Combine(_docs, "link-out");
+            if (Directory.Exists(link)) Directory.Delete(link);
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Best effort: the browser process may hold a file for a moment; a leftover under %TEMP% is harmless.
+        }
+    }
+
+    // ---- Shell ------------------------------------------------------------------------------------------------
+
+    private sealed record Shell(Window Window, WindowViewModel Model, WindowEditorHost Host, EditorHostService Service, EditorHostPanel Panel) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Host.Dispose();
+            await Service.DisposeAsync();
+            Window.Close();
+        }
+    }
+
+    private async Task<Shell> StartAsync(FolioSettings? settings = null)
+    {
+        var context = new EditorHostContext(
+            new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, settings ?? FolioSettings.Defaults, _app.App.Commands, "en-US")
+        {
+            ExternalLauncher = _launcher,
+            LinkOpener = _opener,
+        };
+        var service = new EditorHostService(
+            _env.Environment, context, _app.App.Commands, new NoDialogs(), new WpfUiDispatcher(_ui.Dispatcher), NullLoggerFactory.Instance,
+            new EditorHostOptions { PrewarmSpare = false }, _userContent);
+        service.HtmlActivity += (_, a) => _activity.Add(a);
+        WindowViewModel model = _app.App.NewWindow();
+        var panel = new EditorHostPanel();
+        Window window = TestWindows.MakeNonActivating(new Window
+        {
+            Title = "Folio HTML view test",
+            Width = 1000,
+            Height = 760,
+            WindowStyle = WindowStyle.None,
+            Content = panel,
+        });
+        var host = new WindowEditorHost(window, model, service);
+        window.Show();
+        await _ui.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+        host.AttachPanel(panel);
+        return new Shell(window, model, host, service, panel);
+    }
+
+    private string Copy(string name, string? folder = null)
+    {
+        string target = Path.Combine(folder ?? _docs, name);
+        File.Copy(Path.Combine(RepoRoot(), "fixtures", "html", "isolation", name), target);
+        return target;
+    }
+
+    private string CopyHtmlFixture(string name)
+    {
+        string target = Path.Combine(_docs, name);
+        File.Copy(Path.Combine(RepoRoot(), "fixtures", "html", name), target);
+        return target;
+    }
+
+    private static string RepoRoot()
+    {
+        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            if (File.Exists(Path.Combine(d.FullName, "Folio.slnx"))) return d.FullName;
+        }
+
+        throw new InvalidOperationException("Folio.slnx not found above the test assembly.");
+    }
+
+    /// <summary>Opens <paramref name="path"/>, switches the tab to <paramref name="mode"/> and waits until the HTML view has loaded it.</summary>
+    private static async Task<(DocumentTabViewModel Tab, TabEditor Editor, HtmlPreviewView Html)> OpenRenderedAsync(Shell shell, string path, ViewMode mode = ViewMode.Rendered)
+    {
+        await shell.Model.OpenDocumentAsync(path, TestContext.Current.CancellationToken);
+        DocumentTabViewModel tab = shell.Model.ActiveTab!;
+        tab.ViewMode = mode;
+        TabEditor editor = shell.Service.Find(tab) ?? throw new InvalidOperationException("The tab has no editor.");
+        HtmlPreviewView html = editor.HtmlView ?? throw new InvalidOperationException("The HTML tab has no HTML view.");
+        await WaitLoadedAsync(html);
+        return (tab, editor, html);
+    }
+
+    private static async Task WaitLoadedAsync(HtmlPreviewView html)
+    {
+        using var timeout = new CancellationTokenSource(Timeout);
+        await html.WaitForLoadAsync(timeout.Token);
+    }
+
+    private static Task<JsonElement> EvalAsync(HtmlPreviewView html, string expression) =>
+        html.InvokeAsync(core => Cdp.EvaluateAsync(core, expression));
+
+    private static async Task<string?> EvalStringAsync(HtmlPreviewView html, string expression)
+    {
+        JsonElement value = await EvalAsync(html, expression);
+        return value.ValueKind == JsonValueKind.String ? value.GetString() : value.ValueKind == JsonValueKind.Undefined ? null : value.ToString();
+    }
+
+    private static Task<string> SourceAsync(HtmlPreviewView html) => html.InvokeAsync(core => core.Source);
+
+    /// <summary>Polls <paramref name="condition"/> (a page expression) until it is true; no fixed sleeps.</summary>
+    private static async Task UntilPageAsync(HtmlPreviewView html, string condition, string what)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(t0) < Timeout)
+        {
+            JsonElement value = await EvalAsync(html, $"Boolean({condition})");
+            if (value.ValueKind == JsonValueKind.True) return;
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("Timed out waiting for " + what);
+    }
+
+    /// <summary>A real (trusted, user-gesture) click on the element through DevTools input, inside the page only.</summary>
+    private static async Task ClickAsync(HtmlPreviewView html, string id)
+    {
+        JsonElement at = await EvalAsync(html,
+            $"(() => {{ const e = document.getElementById('{id}'); e.scrollIntoView({{ block: 'center' }}); const b = e.getBoundingClientRect(); return [b.left + 3, b.top + b.height / 2]; }})()");
+        double x = at[0].GetDouble(), y = at[1].GetDouble();
+        foreach (string type in new[] { "mousePressed", "mouseReleased" })
+        {
+            string parameters = JsonSerializer.Serialize(new { type, x, y, button = "left", clickCount = 1 });
+            await html.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", parameters));
+        }
+    }
+
+    private Task<HtmlViewActivity> WaitActivityAsync(Func<HtmlViewActivity, bool> match, string what) => _activity.WaitForAsync(match, Timeout, what);
+
+    // ---- Isolation from the host -----------------------------------------------------------------------------
+
+    [Fact]
+    public Task Page_has_no_bridge_and_every_permission_is_denied() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        Copy("probe-sw.js");
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("probe.html"));
+        await UntilPageAsync(html, "document.documentElement.dataset.probe === 'done'", "the probe to finish");
+        JsonElement auto = await EvalAsync(html, "window.folioProbe.auto");
+        Output?.WriteLine(auto.ToString());
+
+        Assert.Equal("undefined", auto.GetProperty("chromeWebview").GetString());
+        Assert.Equal("threw", auto.GetProperty("postMessage").GetString());
+        Assert.Equal("undefined", auto.GetProperty("hostObjects").GetString());
+        Assert.StartsWith("denied", auto.GetProperty("geolocation").GetString(), StringComparison.Ordinal);
+        Assert.NotEqual("granted", auto.GetProperty("clipboardRead").GetString());
+        Assert.NotEqual("granted", auto.GetProperty("notifications").GetString());
+        Assert.NotEqual("granted", auto.GetProperty("camera").GetString());
+        Assert.NotEqual("registered", auto.GetProperty("serviceWorker").GetString());
+        Assert.Equal(UserContentHost.DocumentUri(Path.Combine(_docs, "probe.html"))!.AbsoluteUri, await SourceAsync(html));
+    });
+
+    [Fact]
+    public Task Folder_scope_refuses_parent_files_dotfiles_junctions_file_urls_and_other_hosts() => _ui.RunAsync(async () =>
+    {
+        // Outside the document folder: the parent folder and a folder a junction inside it points to.
+        File.WriteAllText(Path.Combine(_root, "outside.txt"), "OUTSIDE-SECRET");
+        File.WriteAllText(Path.Combine(_root, "outside.js"), "window.__outsideScriptRan = true;");
+        File.WriteAllText(Path.Combine(_root, "outside.css"), "body { color: red; }");
+        File.WriteAllText(Path.Combine(_root, "outside.html"), "<p>OUTSIDE-SECRET</p>");
+        File.Copy(Path.Combine(RepoRoot(), "fixtures", "html", "sample.png"), Path.Combine(_root, "outside.png"));
+        Directory.CreateDirectory(Path.Combine(_root, "elsewhere"));
+        File.WriteAllText(Path.Combine(_root, "elsewhere", "secret.txt"), "OUTSIDE-SECRET");
+        File.WriteAllText(Path.Combine(_docs, ".secret.txt"), "OUTSIDE-SECRET");
+        File.WriteAllText(Path.Combine(_docs, "same.js"), "window.__outsideScriptRan = true;");
+        File.Copy(Path.Combine(RepoRoot(), "fixtures", "html", "sample.png"), Path.Combine(_docs, "same.png"));
+        Copy("sibling.txt");
+        bool junction = TryCreateJunction(Path.Combine(_docs, "link-out"), Path.Combine(_root, "elsewhere"));
+        Output?.WriteLine("junction created: " + junction);
+
+        await using Shell shell = await StartAsync();
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("probe.html"));
+        await UntilPageAsync(html, "document.documentElement.dataset.probe === 'done'", "the probe to finish");
+        string host = UserContentHost.HostFor(_docs)!;
+        string otherHost = UserContentHost.HostFor(_root)!;
+        string fileUrl = new Uri(Path.Combine(_root, "outside.txt")).AbsoluteUri;
+
+        // Positive first: the folder's own files load.
+        Assert.Equal("loaded:SIBLING-OK", await EvalStringAsync(html, "folioProbe.fetchText('sibling.txt')"));
+        Assert.Equal("loaded:SIBLING-OK", await EvalStringAsync(html, "folioProbe.xhr('sibling.txt')"));
+        Assert.Equal("loaded:ran", await EvalStringAsync(html, "folioProbe.script('same.js')"));
+        Assert.Equal("loaded", await EvalStringAsync(html, "folioProbe.img('same.png')"));
+
+        string[] fetches =
+        [
+            "../outside.txt", "%2e%2e/outside.txt", "%2E%2E/outside.txt", "..%2foutside.txt", "..%5coutside.txt",
+            "sub/..%2f..%2foutside.txt", ".secret.txt", "%2esecret.txt", "link-out/secret.txt",
+            fileUrl, "file:///C:/Windows/win.ini",
+            $"https://{otherHost}/outside.txt", "https://app.folio.invalid/editor.html",
+            $"https://doc-0123456789abcdef.folio.invalid/outside.txt", $"http://{host}/sibling.txt",
+            "https://example.com/folio-remote-off.txt", "http://127.0.0.1:9/x",
+        ];
+        foreach (string url in fetches)
+        {
+            string js = JsonSerializer.Serialize(url);
+            string? fetched = await EvalStringAsync(html, $"folioProbe.fetchText({js})");
+            string? xhr = await EvalStringAsync(html, $"folioProbe.xhr({js})");
+            Output?.WriteLine($"{url}: fetch {fetched}, xhr {xhr}");
+            Assert.False(fetched!.StartsWith("loaded", StringComparison.Ordinal), $"fetch {url}: {fetched}");
+            Assert.False(xhr!.StartsWith("loaded", StringComparison.Ordinal), $"xhr {url}: {xhr}");
+        }
+
+        foreach (string url in new[] { "../outside.png", "%2e%2e/outside.png", fileUrl.Replace(".txt", ".png", StringComparison.Ordinal), $"https://{otherHost}/outside.png" })
+        {
+            Assert.Equal("blocked", await EvalStringAsync(html, $"folioProbe.img({JsonSerializer.Serialize(url)})"));
+        }
+
+        foreach (string url in new[] { "%2e%2e/outside.js", $"https://{otherHost}/outside.js" })
+        {
+            Assert.Equal("blocked", await EvalStringAsync(html, $"folioProbe.script({JsonSerializer.Serialize(url)})"));
+        }
+
+        Assert.Equal("blocked", await EvalStringAsync(html, $"folioProbe.css({JsonSerializer.Serialize($"https://{otherHost}/outside.css")})"));
+        foreach (string url in new[] { "%2e%2e/outside.html", $"https://{otherHost}/outside.html", new Uri(Path.Combine(_root, "outside.html")).AbsoluteUri })
+        {
+            string? framed = await EvalStringAsync(html, $"folioProbe.frame({JsonSerializer.Serialize(url)})");
+            Output?.WriteLine($"frame {url}: {framed}");
+            Assert.DoesNotContain("OUTSIDE-SECRET", framed ?? string.Empty, StringComparison.Ordinal);
+        }
+
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.FileRefused && a.Uri!.Contains("%2e%2e", StringComparison.OrdinalIgnoreCase), "a traversal to be refused");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.RequestBlocked && a.Uri!.Contains(otherHost, StringComparison.Ordinal), "another folder's host to be blocked");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.RemoteBlocked, "the remote request to be blocked");
+        Assert.Equal(UserContentHost.DocumentUri(Path.Combine(_docs, "probe.html"))!.AbsoluteUri, await SourceAsync(html));
+    });
+
+    [Fact]
+    public Task Remote_content_is_blocked_until_allowed_for_the_document_and_private_addresses_stay_blocked() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        (DocumentTabViewModel tab, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("probe.html"));
+        await UntilPageAsync(html, "document.documentElement.dataset.probe === 'done'", "the probe to finish");
+
+        Assert.Equal("blocked", await EvalStringAsync(html, "folioProbe.img('https://folio-test.example/remote-off.png')"));
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.RemoteBlocked && a.Uri == "https://folio-test.example/remote-off.png", "the remote image to be blocked");
+        await _ui.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.True(html.Session.IsRemoteBarVisible);
+
+        long before = html.Session.State.Revision;
+        html.Session.LoadRemoteCommand.Execute(null);
+        Assert.True(tab.RemoteContentAllowed);
+        Assert.True(html.Session.State.Revision > before);
+        await WaitLoadedAsync(html);
+        await UntilPageAsync(html, "document.documentElement.dataset.probe === 'done'", "the probe to finish again");
+        Assert.False(html.Session.IsRemoteBarVisible);
+
+        // .example never resolves: the request reaches the network layer and fails there, with no traffic to a real site.
+        await EvalStringAsync(html, "folioProbe.img('https://folio-test.example/remote-on.png')");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.RemoteAllowed && a.Uri == "https://folio-test.example/remote-on.png", "the remote image to be passed to the network");
+        foreach (string url in new[] { "http://127.0.0.1:9/x.png", "http://192.168.0.1/x.png", "http://localhost:9/x.png", "https://app.folio.invalid/editor.html" })
+        {
+            Assert.Equal("blocked", await EvalStringAsync(html, $"folioProbe.img({JsonSerializer.Serialize(url)})"));
+            Assert.DoesNotContain(_activity.Items, a => a.Kind == HtmlViewActivityKind.RemoteAllowed && a.Uri == url);
+        }
+    });
+
+    // ---- Navigation, popups, downloads ------------------------------------------------------------------------
+
+    [Fact]
+    public Task Script_navigations_popups_and_form_posts_never_leave_the_document() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        Copy("sibling.html");
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("navigation.html"));
+        string document = await SourceAsync(html);
+
+        await EvalAsync(html, "folioNav.assign('https://example.com/folio-assigned')");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NavigationBlocked && a.Uri == "https://example.com/folio-assigned", "location assignment to be cancelled");
+        await EvalAsync(html, "folioNav.assign('file:///C:/Windows/win.ini')");
+        await EvalAsync(html, "folioNav.assign('https://app.folio.invalid/editor.html')");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NavigationBlocked && a.Uri == "https://app.folio.invalid/editor.html", "navigation to the app host to be cancelled");
+
+        string? opened = await EvalStringAsync(html, "folioNav.open('https://example.net/folio-popup')");
+        Output?.WriteLine("window.open returned " + opened);
+        Assert.NotEqual("window", opened);
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NewWindowBlocked && a.Uri == "https://example.net/folio-popup", "the popup to be cancelled");
+
+        await EvalAsync(html, "folioNav.submit()");
+        await EvalAsync(html, "folioNav.assign('https://example.com/folio-after-submit')");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NavigationBlocked && a.Uri == "https://example.com/folio-after-submit", "the sync navigation after the form post");
+        Assert.DoesNotContain(_activity.Items, a => a.Uri?.Contains("folio-collect", StringComparison.Ordinal) == true && a.Kind is HtmlViewActivityKind.RemoteAllowed or HtmlViewActivityKind.Served);
+
+        // None of these were user gestures: nothing reached the system browser or Folio.
+        await _ui.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Assert.Empty(_launcher.Opened);
+        Assert.Empty(_opener.Opened);
+        Assert.Equal(document, await SourceAsync(html));
+        Assert.Equal("true", await EvalStringAsync(html, "document.documentElement.getAttribute('data-ready')"));
+    });
+
+    [Fact]
+    public Task Clicked_links_reach_the_system_browser_or_folio_once_a_second_and_fragments_stay() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        Copy("sibling.html");
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("navigation.html"));
+        string document = await SourceAsync(html);
+
+        await ClickAsync(html, "external");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.LinkFollowed && a.Uri == "https://example.com/folio-external-link", "the external link to be followed");
+        Assert.Equal([new Uri("https://example.com/folio-external-link")], _launcher.Opened);
+
+        // A second link within a second is dropped (a page cannot open links in a loop).
+        await ClickAsync(html, "mail");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.LinkFollowed && a.Uri!.StartsWith("mailto:", StringComparison.Ordinal), "the mail link to be handled");
+        Assert.Single(_launcher.Opened);
+
+        await Task.Delay(ExternalLinkGate.MinimumInterval + TimeSpan.FromMilliseconds(100)); // the gate's interval, by design
+        await ClickAsync(html, "blank");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NewWindowBlocked && a.Uri == "https://example.org/folio-blank-link", "the target=_blank link to open no window");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.LinkFollowed && a.Uri == "https://example.org/folio-blank-link", "the target=_blank link to be followed");
+        Assert.Equal(new Uri("https://example.org/folio-blank-link"), _launcher.Opened.Last());
+
+        await Task.Delay(ExternalLinkGate.MinimumInterval + TimeSpan.FromMilliseconds(100));
+        await ClickAsync(html, "sibling");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.LinkFollowed && a.Uri!.EndsWith("/sibling.html", StringComparison.Ordinal), "the sibling link to be followed");
+        Assert.Equal(Path.Combine(_docs, "sibling.html"), _opener.Opened.Single(), ignoreCase: true);
+
+        await ClickAsync(html, "scheme");
+        await ClickAsync(html, "file");
+        await ClickAsync(html, "fragment");
+        await UntilPageAsync(html, "location.hash === '#bottom'", "the fragment link to scroll");
+        Assert.DoesNotContain(_launcher.Opened, u => u.Scheme is "ms-settings" or "file");
+        Assert.StartsWith(document, await SourceAsync(html), StringComparison.Ordinal);
+    });
+
+    [Fact]
+    public Task Downloads_are_blocked() => _ui.RunAsync(async () =>
+    {
+        string downloads = Path.Combine(_root, "downloads");
+        Directory.CreateDirectory(downloads);
+        await using Shell shell = await StartAsync();
+        Copy("sibling.txt");
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("navigation.html"));
+        // Test only: anything that slipped through would land here, not in the user's Downloads folder.
+        await html.InvokeAsync(core => core.Profile.DefaultDownloadFolderPath = downloads);
+
+        await EvalAsync(html, "folioNav.anchorDownload()");
+        await EvalAsync(html, "folioNav.blobDownload()");
+        await ClickAsync(html, "download"); // a user gesture too
+        // The sync point: a navigation after the downloads, handled in order by the same browser.
+        await EvalAsync(html, "folioNav.assign('https://example.com/folio-after-downloads')");
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NavigationBlocked && a.Uri == "https://example.com/folio-after-downloads", "the sync navigation");
+        Output?.WriteLine("download events: " + _activity.Items.Count(a => a.Kind == HtmlViewActivityKind.DownloadBlocked));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(downloads));
+        Assert.Equal("true", await EvalStringAsync(html, "document.documentElement.getAttribute('data-ready')"));
+    });
+
+    [Fact]
+    public Task Meta_refresh_to_a_remote_site_is_refused() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("meta-refresh.html"));
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.NavigationBlocked && a.Uri == "https://example.com/folio-meta-refresh", "the meta refresh to be cancelled");
+        Assert.Equal(UserContentHost.DocumentUri(Path.Combine(_docs, "meta-refresh.html"))!.AbsoluteUri, await SourceAsync(html));
+        Assert.Empty(_launcher.Opened);
+    });
+
+    // ---- Hostile scripts and the rest of Folio -----------------------------------------------------------------
+
+    [Fact]
+    public Task Dialog_loop_neither_shows_dialogs_nor_blocks() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("dialog-loop.html"));
+        await UntilPageAsync(html, "document.documentElement.dataset.dialogs === 'done'", "the dialog loop to finish");
+        Assert.Equal("0", await EvalStringAsync(html, "document.documentElement.dataset.answers")); // nothing was accepted
+        Output?.WriteLine("dialogs reported: " + _activity.Items.Count(a => a.Kind == HtmlViewActivityKind.ScriptDialogSuppressed));
+        Assert.Single(Application.Current?.Windows.OfType<Window>().Where(w => w.IsVisible) ?? [shell.Window]);
+    });
+
+    [Fact]
+    public Task Busy_loop_page_leaves_the_ui_thread_and_app_pages_responsive_and_closes() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        (DocumentTabViewModel tab, TabEditor editor, HtmlPreviewView html) = await OpenRenderedAsync(shell, Copy("busy-loop.html"));
+
+        // Wait until the page is really stuck: an evaluation that no longer answers.
+        Task<JsonElement>? stuck = null;
+        long t0 = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(t0) < Timeout)
+        {
+            Task<JsonElement> probe = EvalAsync(html, "document.documentElement.dataset.busy || 'no'");
+            if (await Task.WhenAny(probe, Task.Delay(1500)) != probe)
+            {
+                stuck = probe;
+                break;
+            }
+
+            await Task.Delay(100);
+        }
+
+        Assert.NotNull(stuck);
+        _ = stuck!.ContinueWith(t => t.Exception, TaskScheduler.Default); // it fails when the view closes
+
+        // The UI thread answers at once...
+        var ui = Stopwatch.StartNew();
+        for (int i = 0; i < 10; i++) await _ui.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Input);
+        Output?.WriteLine($"10 UI round trips: {ui.ElapsedMilliseconds} ms");
+        Assert.True(ui.Elapsed < TimeSpan.FromSeconds(2), $"UI round trips took {ui.ElapsedMilliseconds} ms");
+
+        // ...and so does the app's editor page of the same tab (other environment, other thread, other browser process).
+        Task<JsonElement> appPage = Cdp.EvaluateAsync(editor.View, "1 + 1");
+        Assert.Same(appPage, await Task.WhenAny(appPage, Task.Delay(TimeSpan.FromSeconds(10))));
+        Assert.Equal(2, (await appPage).GetInt32());
+
+        // Switching away and closing the tab do not hang on the stuck page.
+        tab.ViewMode = ViewMode.Raw;
+        var close = Stopwatch.StartNew();
+        Task release = shell.Service.ReleaseAsync(editor, drain: false);
+        Assert.Same(release, await Task.WhenAny(release, Task.Delay(TimeSpan.FromSeconds(20))));
+        Output?.WriteLine($"released in {close.ElapsedMilliseconds} ms");
+    });
+
+    // ---- Positive cases ---------------------------------------------------------------------------------------
+
+    [Fact]
+    public Task Same_folder_css_and_images_load() => _ui.RunAsync(async () =>
+    {
+        CopyHtmlFixture("relative-assets.css");
+        CopyHtmlFixture("sample.png");
+        await using Shell shell = await StartAsync();
+        string path = CopyHtmlFixture("relative-assets.html");
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, path);
+        await UntilPageAsync(html, "document.images[0].complete", "the image to load");
+        Assert.Equal(128, (await EvalAsync(html, "document.images[0].naturalWidth")).GetInt32());
+        string? background = await EvalStringAsync(html, "getComputedStyle(document.querySelector('.styled')).backgroundColor");
+        Output?.WriteLine("styled background: " + background);
+        Assert.NotEqual("rgba(0, 0, 0, 0)", background);
+        await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.Served && a.Uri!.EndsWith("/relative-assets.css", StringComparison.Ordinal), "the stylesheet to be served");
+    });
+
+    [Fact]
+    public Task Scripts_run_by_default_and_disable_scripts_stops_them_and_layout_follows_the_mode() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        (DocumentTabViewModel tab, TabEditor editor, HtmlPreviewView html) = await OpenRenderedAsync(shell, CopyHtmlFixture("scripted.html"));
+        Assert.Equal("true", await EvalStringAsync(html, "document.documentElement.getAttribute('data-script-ran')"));
+        Assert.Equal("HtmlPreview", AutomationProperties.GetAutomationId(html));
+        Assert.False(shell.Panel.EditorColumnShown);
+        Assert.True(shell.Panel.HtmlColumnShown);
+
+        html.Session.ScriptsDisabled = true;
+        Assert.False(tab.HtmlScriptsOverride);
+        await WaitLoadedAsync(html);
+        Assert.Equal("null", await EvalStringAsync(html, "String(document.documentElement.getAttribute('data-script-ran'))"));
+
+        html.Session.ToggleScriptsCommand.Execute(null);
+        Assert.Null(tab.HtmlScriptsOverride);
+        await WaitLoadedAsync(html);
+        Assert.Equal("true", await EvalStringAsync(html, "document.documentElement.getAttribute('data-script-ran')"));
+
+        tab.ViewMode = ViewMode.Split;
+        Assert.True(shell.Panel.EditorColumnShown && shell.Panel.HtmlColumnShown);
+        tab.ViewMode = ViewMode.Raw;
+        Assert.True(shell.Panel.EditorColumnShown);
+        Assert.False(shell.Panel.HtmlColumnShown);
+        Assert.Same(html, editor.HtmlView); // kept, hidden
+    });
+
+    [Fact]
+    public Task External_change_reloads_the_view_and_keeps_the_scroll_position() => _ui.RunAsync(async () =>
+    {
+        _monitor = new FileChangeMonitor();
+        _app.App.AttachChangeMonitor(_monitor);
+        string path = Path.Combine(_docs, "live.html");
+        string Body(string heading) => $"<!DOCTYPE html><html><body><h1 id=\"h\">{heading}</h1><div style=\"height:5000px\"></div></body></html>";
+        File.WriteAllText(path, Body("first"), new UTF8Encoding(false));
+        await using Shell shell = await StartAsync();
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, path);
+        Assert.Equal("first", await EvalStringAsync(html, "document.getElementById('h').textContent"));
+        await EvalAsync(html, "window.scrollTo(0, 1500)");
+        await UntilPageAsync(html, "window.scrollY >= 1000", "the page to scroll");
+
+        File.WriteAllText(path, Body("second, written by an agent"), new UTF8Encoding(false));
+        await UntilPageAsync(html, "document.getElementById('h') && document.getElementById('h').textContent.startsWith('second')", "the external change to reload the view");
+        await WaitLoadedAsync(html);
+        await UntilPageAsync(html, "window.scrollY >= 1000", "the scroll position to come back");
+    });
+
+    [Fact]
+    public void Html_view_keys_take_shell_gestures_reload_and_zoom_reset_and_leave_typing_to_the_page()
+    {
+        var keys = new HtmlViewKeys(_app.App.Commands.Commands);
+        Assert.Equal(Folio.ViewModels.Commands.CommandIds.ViewCycle, keys.CommandFor(System.Windows.Input.Key.V, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Shift));
+
+        static AcceleratorKey Down(int vk, bool ctrl = false, bool shift = false, bool repeat = false) =>
+            new(Microsoft.Web.WebView2.Core.CoreWebView2KeyEventKind.KeyDown, vk, repeat, Alt: false, Ctrl: ctrl, Shift: shift, Win: false);
+        static AcceleratorKey Up(int vk) =>
+            new(Microsoft.Web.WebView2.Core.CoreWebView2KeyEventKind.KeyUp, vk, IsRepeat: false, Alt: false, Ctrl: false, Shift: false, Win: false);
+
+        HtmlKeyDecision cycle = keys.Route(Down(0x56, ctrl: true, shift: true));
+        Assert.Equal(HtmlKeyAction.Command, cycle.Action);
+        Assert.Equal(Folio.ViewModels.Commands.CommandIds.ViewCycle, cycle.CommandId);
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Down(0x56, ctrl: true, shift: true, repeat: true)).Action);
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x56)).Action);
+        Assert.Equal(HtmlKeyAction.Reload, keys.Route(Down(0x74)).Action);
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x74)).Action);
+        Assert.Equal(HtmlKeyAction.ResetZoom, keys.Route(Down(0x30, ctrl: true)).Action);
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x30)).Action);
+        Assert.False(keys.Route(Down(0x41)).Handled);           // A: typing in a page form
+        Assert.False(keys.Route(Down(0x43, ctrl: true)).Handled); // Ctrl+C: copy in the page
+        Assert.False(keys.Route(Up(0x41)).Handled);
+    }
+
+    private static bool TryCreateJunction(string link, string target)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("cmd.exe", ["/d", "/c", "mklink", "/J", link, target])
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            })!;
+            process.StandardOutput.ReadToEnd();
+            process.WaitForExit(10_000);
+            return process.ExitCode == 0 && Directory.Exists(link);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return false;
+        }
+    }
+
+    private sealed class RecordingLauncher : IExternalLauncher
+    {
+        private readonly List<Uri> _opened = [];
+
+        public IReadOnlyList<Uri> Opened
+        {
+            get
+            {
+                lock (_opened) return [.. _opened];
+            }
+        }
+
+        public bool TryOpen(Uri uri)
+        {
+            lock (_opened) _opened.Add(uri);
+            return true;
+        }
+    }
+
+    private sealed class RecordingOpener : IDocumentLinkOpener
+    {
+        private readonly List<string> _opened = [];
+
+        public IReadOnlyList<string> Opened
+        {
+            get
+            {
+                lock (_opened) return [.. _opened];
+            }
+        }
+
+        public Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path)
+        {
+            lock (_opened) _opened.Add(path);
+            return Task.FromResult(LinkOpenOutcome.Document);
+        }
+    }
+}

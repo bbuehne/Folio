@@ -29,6 +29,7 @@ import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
 import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
+import { whenImagesSettled } from './imageSettle';
 import type { RenderRequest, RenderResponse } from './renderer';
 import { TableView } from '../csv/tableView';
 import type { TableBackend, TableResponse } from '../csv/table';
@@ -163,6 +164,12 @@ export function exceedsUtf8Bytes(text: string, limit: number): boolean {
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${String(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
   return `${String(Math.round(bytes / 1024))} KB`;
+}
+
+/** The async blocks' result, held back until the images still loading have settled too (ARCHITECTURE 10.1). */
+function withImages(blocks: BlockRunResult | Promise<BlockRunResult> | undefined, images: Promise<void> | undefined): BlockRunResult | Promise<BlockRunResult> | undefined {
+  if (images === undefined) return blocks;
+  return Promise.all([blocks, images]).then(([result]) => result ?? { blocks: 0, errors: 0 });
 }
 
 /** Stand-in response for a failed table render. */
@@ -654,7 +661,7 @@ export class LivePreview {
       this.#map = undefined;
       this.#restoreScroll(anchor, request.docId);
       blockErrors = response.blockErrors ?? 0;
-      blocks = this.#asyncBlocks?.run(this.#content);
+      blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
     }
 
     this.#finish(request, stats, blockErrors, blocks);

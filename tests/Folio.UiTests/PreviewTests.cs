@@ -31,4 +31,39 @@ public class PreviewTests
         // Showing a preview never writes the file.
         Assert.Equal(before, File.ReadAllBytes(file));
     }
+
+    /// <summary>
+    /// A document with a remote image shows the remote-content bar (folio-7aq.5, ADR 0234), and its relative image is
+    /// served from the document's folder (ADR 0233). The Load button is only looked at, never pressed: pressing it would
+    /// let the image request reach the network.
+    /// </summary>
+    [Fact]
+    public void A_remote_image_shows_the_remote_content_bar_and_relative_images_load()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("markdown", "relative-links-images.md");
+        Directory.CreateDirectory(Path.Combine(workspace.Root, "images"));
+        workspace.CopyFixture(Path.Combine("markdown", "images"), "sample.png", Path.Combine("images", "sample.png"));
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "relative-links-images.md");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        AutomationElement load = FolioApp.WaitForPageElementText(host, "folio-preview", "Load for this document");
+        Assert.False(load.IsOffscreen);
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Remote content is blocked (1 remote image).");
+
+        // The 64x64 sample loads; the image the fixture leaves missing on purpose shows its one-line alt text. Comparing
+        // the two in the same page keeps the check independent of the display scale.
+        AutomationElement loaded = FolioApp.WaitForPageElementText(host, "folio-preview", "Local sample");
+        AutomationElement missing = FolioApp.WaitForPageElementText(host, "folio-preview", "Spaced");
+        bool grown = FlaUI.Core.Tools.Retry.WhileFalse(
+            () => loaded.BoundingRectangle.Height > 1.8 * missing.BoundingRectangle.Height,
+            FolioApp.Timeout,
+            TimeSpan.FromMilliseconds(250)).Result;
+        Assert.True(grown, $"The relative image did not load: {loaded.BoundingRectangle} vs the missing one {missing.BoundingRectangle}.");
+    }
 }

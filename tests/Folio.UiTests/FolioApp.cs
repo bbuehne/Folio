@@ -370,8 +370,12 @@ internal sealed class FolioApp : IDisposable
         return found ?? throw new TimeoutException($"No element named '{name}' appeared in the page element '#{pageElementId}'.");
     }
 
-    /// <summary>EditorHost, HwndHost, Chrome_WidgetWin, render widget, document, then the page's own nesting (body, app root, pane).</summary>
-    private const int PageElementMaxDepth = 10;
+    /// <summary>
+    /// EditorHost, HwndHost, Chrome_WidgetWin, render widget, document, then the page's own nesting (body, app root, pane).
+    /// Measured (folio-7aq.5): <c>#folio-preview</c> can be 11 levels below EditorHost (an extra Text and two Pane levels
+    /// from the HwndHost and Chromium windows), so 10 missed it; 12 leaves one level of slack.
+    /// </summary>
+    private const int PageElementMaxDepth = 12;
 
     private static AutomationElement? FindPageElement(AutomationElement root, string pageElementId, int depth)
     {

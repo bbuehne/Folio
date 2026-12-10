@@ -312,7 +312,13 @@ internal sealed class EditorHostService : IAsyncDisposable
                 "Bridge ({Type}) of {DocId}: {Message}", d.MessageType, label.Value, d.Message),
         });
         view.Activity += (_, activity) => _log.Log(
-            activity.Kind is WebHostActivityKind.ProcessFailed or WebHostActivityKind.PageLoadFailed ? LogLevel.Error : LogLevel.Warning,
+            activity.Kind switch
+            {
+                WebHostActivityKind.ProcessFailed or WebHostActivityKind.PageLoadFailed => LogLevel.Error,
+                // Normal traffic of a document with images (folio-7aq.5): one line per image request would flood the log.
+                WebHostActivityKind.DocumentFileServed or WebHostActivityKind.RemoteImageAllowed => LogLevel.Debug,
+                _ => LogLevel.Warning,
+            },
             "Editor web host of {DocId}: {Kind} {Uri} {Detail}", label.Value, activity.Kind, activity.Uri, activity.Detail);
         return view;
     }

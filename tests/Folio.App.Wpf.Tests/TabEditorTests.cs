@@ -247,6 +247,9 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.False(tab.IsDirty);
 
         // A renderer crash reloads the page in raw; the host re-sends the tab's mode right after doc.open.
+        // In Rendered mode render-complete also waits for the preview's render.completed (ADR 0215), so wait for it
+        // first: "the crash to be noticed" below needs a complete state to fall from.
+        await RenderedAsync(shell, tab);
         int[] renderers = await _env.Environment.InvokeAsync(e => e.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId).ToArray());
         foreach (int pid in renderers) Process.GetProcessById(pid).Kill();
         await UntilAsync(() => !editor.Session.IsRenderComplete, "the crash to be noticed");

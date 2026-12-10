@@ -148,18 +148,29 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
             await CdpAsync(core, "Input.dispatchMouseEvent", new { type, x, y, button = "left", clickCount = 1 });
         }
 
+        // The synthetic click does not always land focus in Monaco (seen on a restored editor scrolled to line 120 at zoom
+        // 1.2), so put focus in Monaco's own input element explicitly and fail loudly if that did not work. What is under
+        // test is that the edit and the caret move reach Core, not how focus got there.
+        JsonElement focused = await Cdp.EvaluateAsync(core,
+            "(() => { const input = document.querySelector('.monaco-editor .native-edit-context, .monaco-editor textarea'); " +
+            "if (input) input.focus(); const a = document.activeElement; return !!a && !!a.closest('.monaco-editor'); })()");
+        if (!focused.GetBoolean()) throw new InvalidOperationException("Could not put focus in the Monaco editor before typing.");
+
         // Ctrl+Home, then the text.
         await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "rawKeyDown", key = "Home", code = "Home", windowsVirtualKeyCode = 36, modifiers = 2 });
         await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Home", code = "Home", windowsVirtualKeyCode = 36, modifiers = 2 });
         await CdpAsync(core, "Input.insertText", new { text });
     }
 
-    private static async Task UntilAsync(Func<bool> condition, string what)
+    private static Task UntilAsync(Func<bool> condition, string what) => UntilAsync(condition, () => what);
+
+    /// <summary>Waits for <paramref name="condition"/>; <paramref name="what"/> is evaluated on timeout so the message shows the state reached.</summary>
+    private static async Task UntilAsync(Func<bool> condition, Func<string> what)
     {
         var sw = Stopwatch.StartNew();
         while (!condition())
         {
-            if (sw.Elapsed > EditorHarness.Timeout) throw new TimeoutException("Timed out waiting for " + what);
+            if (sw.Elapsed > EditorHarness.Timeout) throw new TimeoutException("Timed out waiting for " + what());
             await Task.Delay(10);
         }
     }
@@ -359,7 +370,8 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         // And back out: the caret moves (typing at the start, the same synthetic input as the test above) and the new
         // position reaches the tab; the zoom stays in the stored page state.
         await TypeAtStartAsync(restored, "x");
-        await UntilAsync(() => a.ViewState.CaretLine == 1 && a.ViewState.CaretColumn == 2, "the caret after typing to reach the tab");
+        await UntilAsync(() => a.ViewState.CaretLine == 1 && a.ViewState.CaretColumn == 2,
+            () => $"the caret after typing to reach the tab (tab has Ln {a.ViewState.CaretLine}, Col {a.ViewState.CaretColumn}; text starts \"{a.Document.Text[..Math.Min(12, a.Document.Text.Length)]}\")");
         EditorViewState back = EditorViewStates.ToEditorViewState(a.ViewState, 1.0)!;
         Assert.Equal(1.2, back.Zoom);
         Assert.False(TestWindows.ForegroundIsOurs(), "Driving the page made a test window the foreground window.");

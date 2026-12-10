@@ -306,3 +306,24 @@ Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run onc
 ### Decisions (ADR links, owner decisions)
 - ADRs 0340 to 0349 (monitor, suppression, state machine), 0350 and 0351 (diff view), 0352 to 0359 (highlight, What changed), 0360 (banner and marker), 0370 (CSV highlight), 0375 (reads vs other programs' renames), 0376 (Folio.Snap afterLoad steps). All Accepted (revisit). ADRs 0031, 0091, 0233, 0340, 0342 amended.
 - No new owner decisions in M3. The 1,000,000-character limit for highlighted reloads, the 10-minute hash sweep and the 75 ms neighbour deferral are agent choices recorded in ADRs 0358, 0342 and 0375.
+
+---
+
+## M4 HTML  (status: in progress)
+
+### Built
+- **Isolated rendered view of HTML documents** (`folio-7kw.6`, SPEC 5.6, ADRs 0400 to 0406): its own WebView2 environment, user data folder, browser process and WebView2 thread, with no bridge, no host objects and no dev tools. The document is served from a per-folder `*.folio-user.invalid` host. Only the folder and its subfolders are reachable: no dotfiles, no traversal, no links or junctions. The view shows the buffer, reloads after a 700 ms pause in typing or at once on a change from disk, and keeps the scroll position. Scripts are on by default, with a per-document "Disable scripts" toggle. Remote content is off, with a bar and the new setting `html.allowRemoteContent`. Clicked links go to the system browser or open in Folio, at most once a second. Popups, downloads, permissions, dialogs, external schemes and service workers are refused. An HTML tab shows Monaco and the view in two columns (Raw / Rendered / Split).
+- Tests: Core `UserContentTests`, ViewModels `HtmlPreviewSessionTests`, `BridgeSessionTests` (HTML page stays Raw), App.Wpf `HtmlPreviewTests` (13 real-WebView2 tests with hostile fixtures in `fixtures/html/isolation/`), FlaUI `HtmlPreviewUiTests`. Folio.Snap `tools/Folio.Snap/m4.snap.json`, 8 screenshots in `docs/screenshots/m4/`, looked at.
+
+### Deferred (each item: what, why, Beads id)
+- None from folio-7kw.6.
+
+### Known issues
+- `window.chrome.webview` exists in user pages, and with web messages off its `postMessage` does not throw as the SDK documents. Nothing reaches the host, and the test checks that (ADR 0400).
+- Once remote content is allowed, a public DNS name that resolves to a private address is not caught. The filter cannot resolve names, the same limit as the Markdown preview (ADR 0404).
+- The "Disable scripts" choice is not saved with the session (ADR 0405).
+- DevTools clicks in the never-activated test window only land with focus emulation and a mouse move first. The test helper logs whether each click arrived.
+- The first Folio.Snap run of `m4.snap.json` coincided with the machine's AMD driver crash (before the driver update). After the update, the shot ran once alone with no display events.
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0400 to 0406, all Accepted (revisit).

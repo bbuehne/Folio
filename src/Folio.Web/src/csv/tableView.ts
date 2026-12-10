@@ -9,6 +9,8 @@
  * View options (header toggle, sort, row limit) are kept per document id in memory; they are view state, never
  * part of the document, and they are lost when the page reloads.
  */
+import type { LineRange } from '../editor/changedRegions';
+import { changedRowIndexes, headerChanged } from './changedRows';
 import { columnLabel } from './parse';
 import { nextSort, type SortSpec } from './sort';
 import { ROW_LIMIT_STEP, type TableResponse, DEFAULT_ROW_LIMIT } from './table';
@@ -44,6 +46,9 @@ export class TableView {
   readonly #states = new Map<string, ViewOptions>();
   #docId: string | undefined;
   #rows: HTMLTableRowElement[] = [];
+  #startLines: readonly number[] = [];
+  #endLines: readonly number[] = [];
+  #headerLines: readonly [number, number] | null = null;
 
   constructor(doc: Document, hooks: TableViewHooks) {
     this.#hooks = hooks;
@@ -133,6 +138,9 @@ export class TableView {
     this.#body.replaceChildren();
     this.#headRow.replaceChildren();
     this.#rows = [];
+    this.#startLines = [];
+    this.#endLines = [];
+    this.#headerLines = null;
     this.#table.remove();
     this.#more.hidden = true;
     this.element.hidden = true;
@@ -148,6 +156,9 @@ export class TableView {
     }
 
     this.#docId = docId;
+    this.#startLines = response.startLines;
+    this.#endLines = response.endLines;
+    this.#headerLines = response.headerLines;
     const state = this.#state(docId);
     if (this.#table.parentNode === null) this.element.insertBefore(this.#table, this.#more);
     this.#toggle.checked = state.headerRow;
@@ -174,6 +185,22 @@ export class TableView {
       this.#moreText.textContent = `Showing the first ${formatCount(response.rows.length)} of ${formatCount(response.totalRows)} rows.`;
       this.#moreButton.textContent = `Show ${formatCount(Math.min(ROW_LIMIT_STEP, hidden))} more`;
     }
+  }
+
+  /**
+   * The rows (and the header row) of the shown table whose source lines share a line with `runs`, for the reload
+   * highlight (ADR 0370). Rows not on the shown page do not exist in the DOM and are not marked. The caller adds and
+   * removes the mark.
+   */
+  rowsChangedBy(runs: readonly LineRange[]): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    if (headerChanged(this.#headerLines, runs)) out.push(this.#headRow);
+    for (const i of changedRowIndexes(this.#startLines, this.#endLines, runs)) {
+      const tr = this.#rows[i];
+      if (tr !== undefined) out.push(tr);
+    }
+
+    return out;
   }
 
   #syncHeader(response: TableResponse, state: ViewOptions): void {

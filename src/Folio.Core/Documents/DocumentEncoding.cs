@@ -52,6 +52,67 @@ public sealed record DocumentEncoding
     public static DocumentEncoding Utf16BeBom { get; } = new(TextEncodingKind.Utf16BigEndian, true);
     public static DocumentEncoding Windows1252 { get; } = new(TextEncodingKind.Windows1252, false);
 
+    /// <summary>
+    /// The encodings the "Save with Encoding" command offers (ADR 0220), in menu order. UTF-16 and UTF-32 are offered with a
+    /// byte order mark only: without one Folio cannot reliably detect them on the next open (ADR 0034), so a file saved
+    /// that way might not reopen as text. A document that already is one of the others keeps it until the user changes it.
+    /// </summary>
+    public static IReadOnlyList<DocumentEncoding> SaveChoices { get; } =
+    [
+        Utf8,
+        Utf8Bom,
+        Utf16LeBom,
+        Utf16BeBom,
+        new(TextEncodingKind.Utf32LittleEndian, true),
+        new(TextEncodingKind.Utf32BigEndian, true),
+        Windows1252,
+    ];
+
+    /// <summary>The encodings "Reopen with Encoding" offers: one per <see cref="TextEncodingKind"/>; the BOM is read from the bytes.</summary>
+    public static IReadOnlyList<TextEncodingKind> ReopenChoices { get; } =
+    [
+        TextEncodingKind.Utf8,
+        TextEncodingKind.Utf16LittleEndian,
+        TextEncodingKind.Utf16BigEndian,
+        TextEncodingKind.Utf32LittleEndian,
+        TextEncodingKind.Utf32BigEndian,
+        TextEncodingKind.Windows1252,
+    ];
+
+    /// <summary>
+    /// Stable identifier used by commands and settings: <see cref="Name"/>, with <c>-bom</c> appended for UTF-8 with a BOM and
+    /// <c>-nobom</c> for UTF-16 or UTF-32 without one (<c>utf-8</c>, <c>utf-8-bom</c>, <c>utf-16le</c>, <c>utf-16le-nobom</c>, <c>windows-1252</c>).
+    /// </summary>
+    public string Id => Kind switch
+    {
+        TextEncodingKind.Utf8 => HasBom ? "utf-8-bom" : "utf-8",
+        TextEncodingKind.Windows1252 => Name,
+        _ => HasBom ? Name : Name + "-nobom",
+    };
+
+    /// <summary>Parses an <see cref="Id"/> (ordinal, lowercase); false for anything else.</summary>
+    public static bool TryParseId(string? id, out DocumentEncoding encoding)
+    {
+        foreach (TextEncodingKind kind in Enum.GetValues<TextEncodingKind>())
+        {
+            foreach (bool bom in kind == TextEncodingKind.Windows1252 ? [false] : new[] { true, false })
+            {
+                var candidate = new DocumentEncoding(kind, bom);
+                if (string.Equals(candidate.Id, id, StringComparison.Ordinal))
+                {
+                    encoding = candidate;
+                    return true;
+                }
+            }
+        }
+
+        encoding = Utf8;
+        return false;
+    }
+
+    /// <summary>Short name of the encoding's family for pickers: "UTF-8", "UTF-16 LE", "Windows-1252" (no BOM wording).</summary>
+    public string KindDisplayName => new DocumentEncoding(Kind, false).DisplayName.Replace(" (no BOM)", string.Empty, StringComparison.Ordinal);
+
     public TextEncodingKind Kind { get; }
 
     public bool HasBom { get; }

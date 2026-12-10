@@ -1,6 +1,6 @@
 # Folio architecture
 
-Status: design baseline written in M0 (Beads `folio-53h.4`, 2026-12-09). Keep it current: when an implementation task changes a decision here, update this file in the same commit and record the change in an ADR under `docs/decisions/`.
+Status: design baseline written in M0 (Beads `folio-53h.4`, 2026-12-09); reconciled with what M1 built at Gate M1 (Beads `folio-72m.16`, 2026-12-10). Keep it current: when an implementation task changes a decision here, update this file in the same commit and record the change in an ADR under `docs/decisions/`.
 
 This file tells an agent with no conversation history how Folio is put together and why. `SPEC.md` is the product spec; this file is the "how". Where the two disagree, `SPEC.md` wins and this file is wrong.
 
@@ -9,7 +9,9 @@ This file tells an agent with no conversation history how Folio is put together 
 **How to read the verification marks**
 
 - **[verified]**: checked against current official docs while writing this file (source named). Still pin versions and re-check if you upgrade.
-- **[intent]**: a design decision or an assumption about a library that has not been tested yet. The implementing task must confirm it with a test and fix this file if it is wrong.
+- **[implemented]**: built in M1 and covered by the named test or ADR. A marker that was **[intent]** and has been confirmed is removed or turned into this one.
+- **[intent]**: a design decision or an assumption about a library that has not been tested yet. The implementing task must confirm it with a test and fix this file if it is wrong. After Gate M1 every remaining **[intent]** is in an area a later milestone (or the Phase 2 port) builds.
+- **Not built (Mn)**: described here as design; the named milestone builds it.
 
 Versions current on 2026-12-09 (from the npm registry and Microsoft Learn): Microsoft.Web.WebView2 1.0.4370.26 (latest stable), monaco-editor 0.58.0, vite 8.4.2, unified 11.0.5, remark-parse 11.0.0, ts-json-schema-generator 2.10.0 (MIT). Pinning is done by the tasks that add them.
 
@@ -40,13 +42,13 @@ flowchart LR
 |---|---|---|---|
 | `Folio.Core` | class library, `net10.0` | Document model and text buffer, encoding/EOL detection, exact-preservation I/O, file change monitor and per-document state machine, self-save suppression, settings schema and store, session and hot exit store, recent files, workspace and search, export orchestration, LaTeX compile service (post-1.0, ADR 0200), single-instance IPC and CLI parsing, bridge envelope codec and generated bridge records, `AppPaths` | BCL only, plus vetted permissive NuGet packages. Never WPF, WinUI, WebView2 |
 | `Folio.ViewModels` | class library, `net10.0` | Window, tab, command, banner, status bar, settings view models; per-tab `BridgeSession` that routes bridge messages to Core and commands; the shell seam interfaces (section 2) | `Folio.Core` only |
-| `Folio.App.Wpf` | WPF exe, `net10.0-windows` | XAML views, `App` startup, WebView2 hosting (`WebViewHost`, environments, request blocking), implementations of the seam interfaces, jump lists, DPI and theme plumbing, tab drag/tear-off visuals | `Folio.ViewModels`, `Folio.Core`, WPF, `Microsoft.Web.WebView2` |
+| `Folio.App.Wpf` | WPF exe, `net10.0-windows` | XAML views, `App` startup, WebView2 hosting (`EditorWebView`, `AppWebEnvironment`, `WebViewBridgeTransport`, request blocking), implementations of the seam interfaces, jump lists, DPI and theme plumbing, tab drag/tear-off visuals | `Folio.ViewModels`, `Folio.Core`, WPF, `Microsoft.Web.WebView2` |
 | `Folio.Web` | TypeScript, Vite, pnpm | Editor page (Monaco raw editor, rendered preview, split view, diff view, outline), the isolated Markdown module, renderers, the TS bridge client and the protocol types (source of truth) | npm packages under the license rule |
 | `Folio.PreviewHandler` (M7) | out-of-process COM server, `net10.0-windows` | Explorer preview pane for `.md` | `Folio.Core`, WebView2, the `preview` page of `Folio.Web`. Never `Folio.App.Wpf` |
-| `tools/Folio.Snap` | console, `net10.0-windows` | Screenshot harness (SPEC 8.2) | FlaUI; talks to the app only through CLI, the automation pipe and UI Automation |
+| `tools/Folio.Snap` | console, `net10.0` | Screenshot harness (SPEC 8.2; ADR 0110 to 0113) | `Folio.Core` only (pipe client, instance identity). It talks to the app through the CLI and the `--automation` pipe commands; it does not use FlaUI or UI Automation (the captures are made inside the app by `PrintWindow`, ADR 0111) |
 | `tools/Folio.BridgeGen` | console, `net10.0` | Generates C# bridge records from the JSON Schema (section 6.8) | BCL only |
 
-Why `Folio.ViewModels` targets `net10.0` and not `net10.0-windows`: with a plain `net10.0` target, WPF assemblies (`PresentationFramework`, `WindowsBase`) cannot be referenced at all, so the compiler enforces the boundary before any test runs. **[intent]**
+Why `Folio.ViewModels` targets `net10.0` and not `net10.0-windows`: with a plain `net10.0` target, WPF assemblies (`PresentationFramework`, `WindowsBase`) cannot be referenced at all, so the compiler enforces the boundary before any test runs. **[implemented: both projects target `net10.0`; `tests/Folio.Architecture.Tests` `ReferenceRulesTests`, ADR 0029]**
 
 ### 1.1 Folder layout
 
@@ -58,18 +60,21 @@ src/
   Folio.Core/             Bridge/Generated/*.g.cs is generated, committed, never hand-edited
   Folio.ViewModels/
   Folio.App.Wpf/
-  Folio.Web/              package.json, vite.config.ts, src/, tests/unit (Vitest), tests/e2e (Playwright)
-  Folio.PreviewHandler/   (M7)
+  Folio.Web/              package.json, vite.config.ts, src/ (bridge/, editor/, host/ built in M1; markdown/, render/, views/ hold only a README until M2), tests/unit (Vitest), tests/e2e (Playwright)
+  Folio.PreviewHandler/   (M7, not built)
 tests/
   Folio.Core.Tests/       xUnit
   Folio.ViewModels.Tests/ xUnit, fake seams
   Folio.Architecture.Tests/  reference rules (section 1.2)
-  Folio.UiTests/          FlaUI smoke tests
+  Folio.App.Wpf.Tests/    xUnit, in-process: real WebView2 and WPF controls on an STA thread (section 10)
+  Folio.UiTests/          FlaUI smoke tests against the real Folio.exe, with the foreground guard (section 10)
+  Folio.Core.IpcTestHost/ helper exe for the real-process single-instance tests
   bridge-contract/        golden bridge envelopes shared by xUnit and Vitest (section 6.8)
 tools/
-  Folio.Snap/
+  Folio.Snap/             m1.snap.json is the M1 gate manifest
   Folio.BridgeGen/
-  (agent simulator and large-file generator from folio-53h.8)
+  agent-sim/              agent save-pattern simulator (folio-53h.8), Node tests
+  largefile/              large-file generator (folio-53h.8), Node tests
 fixtures/                 read-only corpus (SPEC 8.3). Tests copy fixtures to a temp dir before touching them
 docs/
   ARCHITECTURE.md  EXECUTION_PLAN.md  PROGRESS.md
@@ -77,7 +82,7 @@ docs/
   screenshots/mN/
 ```
 
-Web build output: `src/Folio.Web/dist/` is copied into the app output as `web/` next to `Folio.exe`, and that folder is what the app virtual host maps (section 5). The exact MSBuild wiring belongs to `folio-53h.2`/`folio-53h.3`; the contract is "a `web/` folder beside the exe containing `editor.html` and its hashed assets". **[intent]**
+Web build output: `src/Folio.Web/dist/` is copied into the app output as `web/` next to `Folio.exe`, and that folder is what the app virtual host maps (section 5). The wiring is `src/Folio.App.Wpf/build/FolioWeb.targets` (stamped, incremental `pnpm install` and `pnpm build`; `dist` files that disappear are deleted from `web/`; the build fails rather than produce an app without `web/`) and `FolioBuildId.targets` (one build id stamped into the exe and the bundle, ADR 0133). **[implemented: folio-53h.13, folio-72m.22; the Web output tests in `tests/Folio.UiTests/WebOutputTests.cs`]**
 
 ### 1.2 How the reference rules are enforced
 
@@ -85,7 +90,7 @@ Web build output: `src/Folio.Web/dist/` is copied into the app output as `web/` 
 2. **Architecture test** (`tests/Folio.Architecture.Tests`, plain reflection, no third-party library): loads each Folio assembly and checks `GetReferencedAssemblies()`:
    - `Folio.Core` references no `Folio.*` assembly and none of `PresentationFramework`, `PresentationCore`, `WindowsBase`, `System.Xaml`, `Microsoft.Web.WebView2.*`, `Microsoft.WindowsAppSDK*`.
    - `Folio.ViewModels` references `Folio.Core` and nothing from the same deny list.
-   - `Folio.PreviewHandler` does not reference `Folio.App.Wpf` or `Folio.ViewModels`.
+   - `Folio.PreviewHandler` does not reference `Folio.App.Wpf` or `Folio.ViewModels`. **Not built (M7):** the rule is added with the project (`folio-4x5.4`). The compiler omits references to assemblies whose types are never used, so the test can assert the allowed set only, not "references `Folio.Core`" (`ReferenceRulesTests`).
 3. **Graphify** (EXECUTION_PLAN section 2): a `graphify path` query was evaluated in M0 and is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
 4. **Web isolation:** an ESLint `no-restricted-imports` override on `src/Folio.Web/src/markdown/**` forbids imports of `monaco-editor`, `../bridge`, `../render`, `../views`, and the Vitest suite for that folder runs in the `node` environment (no DOM). If the module ever needs the DOM, those tests fail.
 
@@ -101,14 +106,15 @@ Rule: anything that would be rewritten for a WinUI 3 shell lives only in `Folio.
 | `IDialogService` | ViewModels | message boxes, the batched "Save / Don't save / Cancel" prompt, open/save file pickers, folder picker, confirmations | `Services/DialogService`: `ShellDialog` for prompts and confirmations, `OpenFileDialog`/`SaveFileDialog`, `MessageBox` for errors (built; folder picker later) |
 | `IClipboard` | ViewModels | text (M1), HTML clipboard format (copy rendered selection), image read for paste-image | `Services/WpfClipboard` over `System.Windows.Clipboard`, text only so far (built) |
 | `IThemeService` | ViewModels | current `ThemeSnapshot` (light/dark/high contrast, accent color, reduced motion) and a change event | `Services/ThemeService`: settings override, else HKCU `AppsUseLightTheme` (read only); `SystemEvents.UserPreferenceChanged`; applies `Application.ThemeMode` (Fluent, ADR 0071). Exposes a `ThemeVariant` today, not the full snapshot (built) |
-| `IWindowManager` | ViewModels | create/activate/close windows, move a tab to a window, merge windows, window bounds for session | `Services/WindowManager` maps each `WindowViewModel` to a `MainWindow` (built; `TabMoved` is a no-op until per-tab WebView2 hosting, folio-7aq.2 / folio-72m.10) |
-| `IShellIntegration` | ViewModels | reveal in Explorer, open with default app, delete to Recycle Bin, open URL in system browser, jump list update, foreground activation | Win32/shell APIs in App |
-| `IWebSurfaceFactory` / `IWebSurface` | ViewModels | create the per-tab web surface, navigate, post a message, receive messages (with source URI), print to PDF, capture | `WebViewHost` around the WPF `WebView2` control |
-| `IBridgeChannel` | Core | raw string transport: `Send(string json)`, `event Received(string json, string sourceUri)` | implemented by `WebViewHost` |
+| `IWindowManager` | ViewModels | create/activate/close windows, move a tab to a window, merge windows, window bounds for session | `Services/WindowManager` maps each `WindowViewModel` to a `MainWindow`; `TabMoved` tells the source window's `WindowEditorHost` to release the tab's editor (drained first, ADR 0141) so the target window recreates it (built, folio-72m.10, ADR 0130, 0140) |
+| `IShellIntegration` | ViewModels | reveal in Explorer, open with default app, delete to Recycle Bin, open URL in system browser, jump list update, foreground activation | **Not built as one interface (M5/M7).** In M1 the shell-only pieces are separate: `ShellActivation` (foreground, ADR 0114), and the jump list through `IJumpListSink` in App.Wpf (`JumpListService`, `WpfJumpListSink`, ADR 0184) |
+| `IWebSurfaceFactory` / `IWebSurface` | ViewModels | create the per-tab web surface, navigate, post a message, receive messages (with source URI), print to PDF, capture | **Not built as interfaces.** ViewModels never see a web control: `BridgeSession` (`Folio.ViewModels/Editor`) talks to the page through `IBridgeTransport` (next row), and `EditorHostService` / `WindowEditorHost` / `EditorWebView` (App.Wpf `WebHost/`) own the WebView2 controls. Print and capture (M6) will need a seam |
+| `IBridgeTransport` (planned name `IBridgeChannel`) | Core | raw string transport the `BridgeEndpoint` sends through; the host feeds received messages to `BridgeEndpoint.ReceiveAsync(sourceUri, json)` | `WebViewBridgeTransport` (App.Wpf), which posts on the UI thread without the dispatcher lock (ADR 0134) |
+| `ISessionPersistence`, `ISettingsPresenter`, `ICommandPalettePresenter` | ViewModels | session store behind the view models (ADR 0100 to 0103), the Settings window (ADR 0161), the command palette window (ADR 0165) | `SessionStorePersistence` (ViewModels, over Core), `Settings/` and `CommandPalette/` windows in App.Wpf |
 
 Things that are allowed only in `Folio.App.Wpf`: XAML, `System.Windows.*`, `Microsoft.Web.WebView2.Wpf`/`.Core`, Win32 interop for windows/jump lists/DPI, tab drag adorners and hit testing, WPF converters and styles. ViewModels expose plain properties, `ICommand`s and events; no `Visibility`, `Brush` or `DependencyObject` types.
 
-Porting estimate this buys: a WinUI 3 shell re-implements the views and the seam implementations; Core, ViewModels, Folio.Web, the bridge protocol and all non-UI tests carry over unchanged. WebView2 has a WinUI 3 control with the same `CoreWebView2` core API, so `WebViewHost` logic ports largely by copy. **[intent]**
+Porting estimate this buys: a WinUI 3 shell re-implements the views and the seam implementations; Core, ViewModels, Folio.Web, the bridge protocol and all non-UI tests carry over unchanged. WebView2 has a WinUI 3 control with the same `CoreWebView2` core API, so the `EditorWebView` and `AppWebEnvironment` logic should port largely by copy. **[intent: no WinUI 3 port exists yet (Phase 2)]**
 
 ---
 
@@ -159,7 +165,13 @@ flowchart LR
 | Tabs without a live WebView | A tab restored from session but never activated, or a hibernated tab, still has a full document in Core |
 | Large files | Core holds the text in a rope/piece table; Monaco gets it once (chunked) and afterwards only deltas cross the bridge |
 
-But Core does not edit text on its own while a page is attached. **Every text mutation is applied in the Monaco model first** (user typing, paste, task-list toggles, host-initiated reloads, per-hunk accepts) and reaches Core as a `doc.changed` event. Host-initiated changes are sent as `doc.applyEdits` requests against a `baseVersion`; the page applies them only if its model is still at that version, otherwise it answers `conflict` and Core recomputes against the newer buffer (it will already have received the page's edits, because page-to-host messages are ordered). One writer at a time, one ordering point, no operational transform. **[intent]**
+But Core does not edit text on its own while a page is attached. **Every text mutation is applied in the Monaco model first** (user typing, paste, task-list toggles, host-initiated reloads, per-hunk accepts) and reaches Core as a `doc.changed` event. Host-initiated changes are sent as `doc.applyEdits` requests against a `baseVersion`; the page applies them as one undoable batch only if its model is still at that version and the edits are valid, otherwise it answers `conflict` (with `details.currentVersion`) or `bad_request` and touches nothing. The page then reports the applied batch once as `doc.changed` with `origin: "host"` (the echo); Core takes only the version from the echo and keeps the edits it sent, terminators included (ADR 0122). One writer at a time, one ordering point, no operational transform. **[implemented: `BridgeSession`, ADR 0014, 0122, 0131; `BridgeSessionTests`, `TabEditorTests`]**
+
+What `BridgeSession` does when the two sides disagree (ADR 0131). This differs from the first design ("Core recomputes against the newer buffer"):
+
+- A `conflict`, a reply with no echo, an unexpected echo, a `doc.changed` whose `baseVersion` is not Core's version, or a second host change while one is in flight: **the page is reopened from Core** (`doc.open` with Core's text and the tab's saved view state). Core never merges.
+- A user edit that arrives while a host batch is in flight is **dropped** (logged), because the page edited a model Core no longer holds; the reopen that follows shows Core's text. In M1 the only host-initiated edits are revert and a later EOL command, so the window is small. M3 auto-reload must revisit it (PROGRESS, known issues).
+- The page never changes its own EOL or replaces its whole model: `isFlush` and `isEolChange` events are not forwarded, the page sends `error.report`, and the next `doc.flush` hash check finds any real difference (ADR 0120).
 
 When a tab has no attached page, Core applies changes directly (for example auto-reload of a never-activated background tab). When the page attaches it receives the current content via `doc.open`.
 
@@ -168,9 +180,10 @@ When a tab has no attached page, Core applies changes directly (for example auto
 - **Document metadata (Core):** path, encoding (`utf-8`, `utf-16le`, `utf-16be`, plus `utf-32le`/`utf-32be` with BOM and the `windows-1252` fallback, ADR 0034), `hasBom`, dominant EOL (used for newly inserted line breaks), `diskHash` (SHA-256 of the bytes last read or written), `diskSize`, `diskMtime`, `version`, `savedVersion`.
 - **Buffer (Core):** decoded text kept as lines that each carry their **own** terminator (`CRLF`, `LF`, `CR`, or none for the last line). Trailing-newline state is simply whether the last line has a terminator. Mixed-EOL files are kept exactly as they are; only lines the user creates get the dominant EOL.
 - **Open-time round-trip check:** after decoding, Core re-encodes the buffer with the detected metadata and compares to the original bytes. If they differ (invalid sequences, unsupported encoding), the document opens **read-only** with a notice, rather than risk a silent change on save. **[implemented: `Folio.Core.Documents`, folio-72m.1, ADR 0034]**
-- **Edit protocol uses line/column ranges, not offsets.** Monaco positions are 1-based line and column in UTF-16 code units, the same unit as .NET `char`. **[intent: verify with astral-plane and CRLF fixtures in folio-7aq.1 contract tests]** Using line/column means Core never depends on how Monaco represents line breaks. Monaco's text buffer is believed to normalize mixed line endings when a model is created (behavior inherited from VS Code's text buffer) **[intent: not verified, test in folio-7aq.3]**; with this protocol that does not matter, because Core keeps the original terminators and treats any line break in inserted text (`\r\n`, `\n`, `\r`) as "new line, use dominant EOL".
-- **Consistency check:** `doc.flush` returns the page's `version` and the SHA-256 of `model.getValue()` with LF line endings. Core computes the same over its buffer with all terminators shown as LF. A mismatch aborts the save and triggers a resync (section 4.3). This check runs before every save and in tests after every scripted edit.
-- **Dirty state** is owned by Core: `version != savedVersion`, refined by Monaco's alternative version id (sent with each `doc.changed`) so undoing back to the saved state clears the dirty marker.
+- **Edit protocol uses line/column ranges, not offsets.** Monaco positions are 1-based line and column in UTF-16 code units, the same unit as .NET `char`. **[implemented: golden cases with astral characters, CRLF, lone CR and multi-cursor edits in `tests/bridge-contract/text/` (`doc-changed-apply.json`, `editor-roundtrip.json`), run by xUnit, Vitest and Playwright; ADR 0015, 0049, 0120]** Using line/column means Core never depends on how Monaco represents line breaks. A Monaco model has exactly one EOL and `getValue()` writes it for every break, so a mixed-EOL file shown in Monaco has no per-line terminators **[verified in the built page against monaco-editor 0.58.0, ADR 0120]**; with this protocol that does not matter, because Core keeps the original terminators and treats any line break in inserted text (`\r\n`, `\n`, `\r`) as "new line, use dominant EOL". The host maps a CR-dominant document to `newLineEol: "lf"` (the protocol has no CR); Core still inserts CR.
+- **One `doc.changed` is one batch.** The page sends Monaco's `IModelContentChangedEvent.changes` unchanged: every range refers to the text before the event, ranges do not overlap, and they run from the end of the document to the start, so applying them as one `TextDocument.ApplyEdits` batch equals applying them one by one in array order (ADR 0049). `version` is the page's own counter (`doc.open.version` plus one per forwarded event). `altVersionId` is Monaco's alternative version id mapped to the page version it denotes (ADR 0120).
+- **Consistency check:** `doc.flush` returns the page's `version`, the SHA-256 of `model.getValue(EndOfLinePreference.LF)` and its length. Core computes the same over its buffer with all terminators shown as LF (`TextDocument.ComputeLfNormalizedSha256()`). Lone surrogates become U+FFFD on both sides before hashing (ADR 0034, 0046). A mismatch aborts the save and triggers a resync (section 4.3). The check runs before every save (`SaveVerifier`, ADR 0132). **[implemented: `BridgeSessionTests`; `TabEditorTests` save byte-exact with mixed line endings in a real WebView2]**
+- **Dirty state** is owned by Core: the document is dirty when it differs from its baseline (the text at open or last save, ADR 0063). The page's `altVersionId` (sent with each `doc.changed`) lets typing and then undoing back to the saved version clear the dirty marker (ADR 0120). A restored dirty buffer has a baseline only if the file on disk is byte-identical to what the buffer was based on, otherwise it stays dirty until saved or reverted (ADR 0100).
 
 ### 4.3 Save path, end to end
 
@@ -178,32 +191,33 @@ When a tab has no attached page, Core applies changes directly (for example auto
 sequenceDiagram
   participant U as User
   participant W as Folio.Web (tab page)
-  participant A as App.Wpf (WebViewHost)
-  participant V as ViewModels (TabViewModel)
-  participant C as Core (DocumentService)
+  participant A as App.Wpf (EditorWebView, WebViewBridgeTransport)
+  participant V as ViewModels (DocumentTabViewModel + BridgeSession)
+  participant C as Core (TextDocument, DocumentFile)
   participant FS as Disk
   U->>W: Ctrl+S inside Monaco
   W->>A: event command.invoke {commandId:"file.save"}
-  A->>V: Received(json, source) -> BridgeSession
+  A->>V: WebMessageReceived -> BridgeEndpoint -> BridgeSession -> command registry
   Note over V: (Ctrl+S with focus in WPF chrome goes straight to SaveCommand)
-  V->>C: SaveAsync(docId)
-  C->>W: request doc.flush {docId}
-  W-->>C: response {version, lfSha256}
-  C->>C: compare version + hash with own buffer (mismatch -> abort, resync, error banner)
-  C->>C: encode buffer with original encoding/BOM/terminators
-  C->>C: register expected hash with SelfSaveSuppressor
-  C->>FS: write temp file in same folder, flush, replace target
-  C->>C: diskHash/mtime/size updated, savedVersion = version, delete hot-exit snapshot
-  C->>W: event doc.saved {docId, version, altVersionId}
-  C-->>V: Saved -> tab clears dirty marker
+  V->>W: request doc.flush {docId} (SaveVerifier, ADR 0132)
+  W-->>V: response {version, lfSha256, length}
+  V->>V: wait until every doc.changed up to that version reached Core (5 s, up to 3 tries)
+  V->>C: compare lfSha256 with TextDocument.ComputeLfNormalizedSha256() (mismatch -> no save, resync, error)
+  V->>C: encode buffer with original encoding/BOM/terminators
+  C->>FS: write temp file in same folder, flush, replace target (AtomicWriter, ADR 0031)
+  C->>C: new DiskState (hash, size, mtime); baseline = saved text
+  V->>W: event doc.saved {docId, version, altVersionId}
+  V-->>V: tab clears dirty marker, hot-exit buffer is dropped at the next session write
 ```
 
-- **Replace strategy:** temp file in the same folder, flushed, then `File.Replace` with a backup name; in-place write (with a flushed backup copy) for hard-linked files and when the replace fails; read-only files refused (ADR 0031, tested in `folio-72m.1`). Either way the self-save suppressor is armed before the first byte hits disk.
-- **Resync:** on mismatch Core sends `doc.getText`; the page returns its full text (chunked). Core shows an error banner ("Editor and saved copy disagreed; the editor's content was kept") and logs both hashes. The editor's text wins because it is what the user sees; Core rebuilds lines with the dominant EOL only where it cannot map lines back, and the banner says so. This path should never run; tests make it visible if it does.
-- **Diverged buffer** (SPEC 5.4 "Keep mine"): saving asks to overwrite before step "write temp file".
-- **Save As / encoding or EOL change commands** change Core metadata, then save as above. An explicit "Change line endings" command rewrites terminators in Core and pushes the result through `doc.applyEdits` so the page stays in sync.
+- **Replace strategy:** temp file in the same folder, flushed, then `File.Replace` with a backup name; in-place write (with a flushed backup copy) for hard-linked files and when the replace fails; read-only files refused (ADR 0031, `AtomicWriter`, tested in `folio-72m.1`). **[implemented]** The self-save suppressor that the change monitor needs (hash registered before the first byte is written) is **not built (M3)**: Core exposes the encoded bytes' SHA-256 for it (`EncodedDocument.Sha256`) and nothing consumes it yet.
+- **Resync (ADR 0132):** on a hash mismatch nothing is saved. `BridgeSession` reads the page with `doc.getText` (chunked if large) and applies the page's text to Core as **one minimal edit** (common prefix and suffix kept, so lines outside the edit keep their own terminators). The editor's text wins because it is what the user sees. An error tells the user to check the document and save again. A read-only document is never changed from the page: it is reopened from Core. If the flush itself fails (timeout, page error) the save is refused with an error. A save with no page, or before the page has opened the document, needs no flush. The path should never run; tests make it visible if it does (`BridgeSessionTests`: a page that always reports a wrong hash never saves).
+- **Diverged buffer** (SPEC 5.4 "Keep mine"): saving asks to overwrite before the write step. In M1 only a tab restored from a file that changed while Folio was closed is marked `IsExternallyChanged` (ADR 0100); the live monitor that sets it for open tabs is M3.
+- **Save As** is built (a Save As onto a path that is already open in another tab is refused, ADR 0063 amendment). The encoding and EOL change commands are **not built (M2, `folio-7aq.16`)**. The design stands: they change Core metadata, then save as above, and an EOL change rewrites terminators in Core and pushes the result through `doc.applyEdits` so the page stays in sync (the LF view is unchanged, so the page needs no edit, ADR 0120).
 
 ### 4.4 Change-detection path, end to end (SPEC 5.4)
+
+**Not built (M3, `folio-e33.*`).** M1 has no document watcher: `FileSystemWatcher` is used only for live reload of `settings.json` (ADR 0052). What M1 does contribute: files are read with `FileShare.ReadWrite | FileShare.Delete` and no handle is held across saves, so agents' atomic saves are never blocked (`SharedFile`, folio-72m.1), and the host-edit path `doc.applyEdits` with its echo (section 4.1) is what a reload will use. The rest of this section is design.
 
 ```mermaid
 flowchart TD
@@ -231,8 +245,8 @@ flowchart TD
 
 ### 4.5 Large files
 
-- Threshold settings (Core settings schema, `folio-72m.2`): above a size threshold live preview is off and a notice shows (SPEC 5.10). Default values are set by measurement in `folio-7aq.3`/M8.
-- `doc.open` content above the chunk limit is sent in chunks (section 6.5). Monaco's own large-file mode is expected to engage for very large models **[intent: check the pinned Monaco's options in folio-7aq.3]**.
+- Threshold settings (Core settings schema, `folio-72m.2`): above a size threshold live preview is off and a notice shows (SPEC 5.10). Default values are set by measurement in M8. The schema key `largeFile.previewThresholdBytes` exists (`folio-72m.2`); nothing consumes it until the preview exists (M2).
+- `doc.open` content above the chunk limit is sent in chunks (section 6.5). A 50 MB document opens through real WebView2 without a freeze (longest UI wait 9 to 32 ms, end to end about 2 to 3.4 s) **[implemented and measured: `LargeDocumentTests`, ADR 0092, 0124, 0134]**. Whether Monaco's own large-file mode engages for very large models was not checked: Folio sets no large-file option and the page was not profiled beyond the numbers in ADR 0124. **[intent: M8 measures it]**
 - Core reading, hashing and diffing of large files happen off the UI thread with cancellation.
 
 ---
@@ -250,6 +264,8 @@ flowchart TD
 | Network | blocked except per-document opt-in remote images | per-document opt-in (same bar as Markdown, see ADR list) |
 | Navigation | locked to `https://app.folio.invalid/` | locked to the document host; links open in the system browser |
 
+**Built in M1:** the app environment and the app host `app.folio.invalid` (ADR 0017, 0090). **Not built:** the document-folder host (M2), the user-content environment and its host (M4, `folio-7kw.6`), and the remote-content opt-in (M2). `AppWebEnvironment` creates one `CoreWebView2Environment` per process on first use or at application idle (`PrewarmWhenIdle`, so creation is off the first tab's path but still on the UI thread, `folio-6oh`), with `AreBrowserExtensionsEnabled = false`; a failed creation is not cached.
+
 Facts this rests on, all **[verified: Microsoft Learn, WebView2 docs, pages updated 2026]**:
 
 - One browser process per user data folder; WebView2 controls created from environments with the same UDF and options share it; a renderer process can serve several `CoreWebView2` instances that share a UDF. A second environment on the same UDF with different options fails to create WebViews. (Process model.)
@@ -266,13 +282,13 @@ Facts this rests on, all **[verified: Microsoft Learn, WebView2 docs, pages upda
 - `WebResourceRequested` is **not** raised for virtual-host URLs. **[verified: "Custom management of network requests"]** So the request filter below sees only non-local traffic.
 - Source maps are not loaded over virtual hosts; Debug builds of Folio.Web use inline source maps. **[verified: "Using local content"]**
 
-### 5.3 Locking down app pages (implemented in `folio-7aq.2`)
+### 5.3 Locking down app pages (implemented in `folio-7aq.2`, ADR 0090; tests `LockdownTests`, `AppPagePolicyTests`, `RecoveryTests`)
 
-1. Before the first navigation: `AddWebResourceRequestedFilter("*", All, All source kinds)` (the 3-parameter overload; the 2-parameter overload is deprecated) **[verified]**. The handler answers every request with a 403 response, except `Image` requests for a document whose user clicked "load remote content".
-2. `NavigationStarting`: cancel anything not under `https://app.folio.invalid/`. Links in rendered Markdown are intercepted in the page and sent as `link.open`; the host validates the scheme (`http`, `https`, `mailto`) and opens it through `IShellIntegration`.
-3. `NewWindowRequested`: handled and cancelled. `DownloadStarting` (if exposed by the pinned SDK): cancelled.
+1. Before the first navigation: `AddWebResourceRequestedFilter("*", All, All source kinds)` (the 3-parameter overload; the 2-parameter overload is deprecated) **[verified]**. The handler answers every request not on the app origin with a 403 response. The exception for `Image` requests of a document whose user clicked "load remote content" is **not built (M2)**.
+2. `NavigationStarting` and `FrameNavigationStarting`: cancel anything not under `https://app.folio.invalid/`. Links in rendered Markdown are intercepted in the page and sent as `link.open`; the host validates the scheme (`http`, `https`, `mailto`) and opens it through the shell. **Not built (M2):** `link.open` and the shell call; in M1 such navigations are only denied.
+3. `NewWindowRequested`: handled and cancelled. `DownloadStarting`: cancelled. `PermissionRequested`: denied. Chromium refuses page-initiated `file:` navigations and loads from an https page before any event, so the host filter never sees them (tests in ADR 0090).
 4. Settings: no host objects, no default script dialogs, no status bar, built-in zoom off (Folio implements zoom per view), dev tools, default context menu and browser accelerator keys only in Debug; also pinch zoom, swipe navigation, autofill, password save and SmartScreen off. **[verified: property names against Microsoft.Web.WebView2 1.0.4370.26; implemented in `AppPageLockdown.ApplySettings`, ADR 0090]**
-5. Content Security Policy meta tag in `editor.html`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'`. `img-src https:` is safe because the host filter (step 1) is the real gate. **[intent: Monaco and Mermaid may need adjustments; folio-7aq.3 records any relaxation with a reason]**
+5. Content Security Policy meta tag in `editor.html`: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'`. `img-src https:` is safe because the host filter (step 1) is the real gate. **[implemented for Monaco: the policy has not changed since M0 and the editor, its worker and the codicon font load under it; `tests/e2e/editor.spec.ts` fails on any console error such as a CSP violation, and nothing but the app origin is requested (ADR 0121). Mermaid, Vega, KaTeX, Shiki and Leaflet are M2; if one needs a relaxation, it is recorded with a reason then]** **[intent for those]**
 6. The navigation URL carries the build id (`editor.html?build=<id>`) so a stale cached entry page is never used after an update.
 
 ### 5.4 Pooled vs per-tab WebView2: recommendation per-tab, lazily created
@@ -283,11 +299,17 @@ Facts this rests on, all **[verified: Microsoft Learn, WebView2 docs, pages upda
 | Document-folder mapping and remote-content policy | one document per page: map once, policy per WebView | mapping changes need page reloads; policy must be tracked per request |
 | Crash blast radius | one tab's page (renderer may still be shared) | all tabs of the window |
 | Memory | higher: one page per open tab. Browser process is shared (same UDF), renderers may be shared | lowest |
-| Tab tear-off | either reparent the control (unverified) or recreate from Core state | recreate from Core state |
+| Tab tear-off | recreate from Core state (chosen, ADR 0130; reparenting was not tried) | recreate from Core state |
 
-Reasoning: correctness and simplicity matter more than memory for a document viewer; most of the per-tab cost is the renderer for each page, and hidden tabs can shed memory with `TrySuspendAsync` (requires `IsVisible == false`, resumes automatically when visible, best effort) **[verified: CoreWebView2.TrySuspendAsync]**. Mitigations: create a tab's WebView on first activation, not at session restore; keep one pre-warmed spare WebView with `editor.html` loaded to hide creation latency; suspend hidden tabs after a delay. `folio-7aq.2` measures 20 open tabs; if memory is unacceptable, add hibernation (dispose the WebView of long-hidden tabs, rebuild from Core; costs undo history) in M8. ADR records this.
+Reasoning: correctness and simplicity matter more than memory for a document viewer; most of the per-tab cost is the renderer for each page, and hidden tabs can shed memory with `TrySuspendAsync` (requires `IsVisible == false`, resumes automatically when visible, best effort) **[verified: CoreWebView2.TrySuspendAsync]**. What M1 built (ADR 0018, 0090, 0091, 0130, 0141, 0142; `folio-7aq.2`, `folio-72m.22`, `folio-72m.27`, `folio-72m.28`) **[implemented; tests in `Folio.App.Wpf.Tests`: `TabEditorTests`, `SpareEditorTests`, `SuspensionTests`, `MemoryTests`]**:
 
-Tab tear-off (`folio-72m.10`): first try moving the existing WebView2 control to the target window; whether the WPF control survives being removed from one visual tree and added to another is **unverified**. Fallback: recreate the page in the target window from Core (buffer, cursor, selections, scroll, view mode); undo history is lost in that fallback and the task must say so in PROGRESS.md.
+- **Hosting.** Each window has a `WindowEditorHost` that keeps every live editor of its tabs in one `EditorHostPanel` (a Grid). Only the active tab's editor is `Visible`; a tab switch flips `Visibility` and re-parents nothing. A tab's editor (an `EditorWebView` plus a `BridgeSession`, owned by the app-wide `EditorHostService`) is created when the tab is first shown, not at session restore.
+- **Live-editor cap: 8 (owner decision q5, 2026-12-09).** Past the cap the least recently shown hidden editor is disposed; Core keeps the text and the editor is recreated when its tab is shown (about 260 ms; the page's undo history is lost). Shown editors are never evicted, so many windows can exceed the cap. `FOLIO_MAX_LIVE_EDITORS` (1 to 64) overrides it for measurement. With 20 tabs and cap 8 the browser tree held about 823 MiB private (8 renderers 535 MiB); suspension did not lower private bytes, so the cap is what bounds memory (ADR 0130).
+- **Suspension.** A hidden editor calls `TrySuspendAsync` after 30 s. The transport resumes a suspended page before every post, and the page is suspended again 5 s after the last message (ADR 0091). Host edits to a suspended Monaco page are applied and echoed, and a burst of them ends equal to Core (ADR 0142).
+- **Pre-warmed spare (built, `folio-72m.27`).** At most one per process, created at `ApplicationIdle` after an editor first renders, handshaken but with no `doc.open`, collapsed in the panel of the window where that editor rendered. A new tab in that window adopts it (`AssignDocument`); a tab in another window gets a new WebView and the spare moves. Measured median open-to-render: 336 to 447 ms without it, 53 to 194 ms with it (Debug, one machine). It costs about 61 to 64 MiB private (one idle renderer), counts against the cap (no spare at 8 or more live editors) and is disposed under memory pressure (90 percent load or under 1 GiB free), on theme or settings change, and when its window closes. `FOLIO_SPARE_EDITOR=0` turns it off.
+- **Hibernation** (dispose long-hidden WebViews beyond the cap logic) was not needed so far; it stays an M8 option.
+
+**Tab tear-off and moves (`folio-72m.10`, ADR 0130, 0140, 0141).** Reparenting the WebView2 control was **not** tried: moving a WebView2 HWND across top-level windows needs `ParentWindow` changes outside the WPF control's support. A moved tab's editor is recreated in the target window from Core's text and the tab's saved view state (Monaco view-state blob, caret, zoom); the only loss is the page's undo history. Before a moved or evicted editor is disposed it is drained (`doc.flush`, wait until Core has every `doc.changed`, 2 s limit), and editors are released one by one rather than by tab. Tab drag is mouse capture, not OLE drag and drop, with its rules in `TabDragTracker` (ADR 0140).
 
 ### 5.5 User-content environment details (M4, `folio-7kw.6`)
 
@@ -300,24 +322,25 @@ Scripts on by default with a per-document toggle and a global default (`CoreWebV
 ### 6.1 Transport
 
 - Page to host: `window.chrome.webview.postMessage(object)`; the object is JSON-converted and delivered in order for a given page. **[verified: WebMessageReceived remarks]** Host reads `args.WebMessageAsJson`.
-- Host to page: `CoreWebView2.PostWebMessageAsJson(json)`; the page listens with `window.chrome.webview.addEventListener('message', e => ...)` and reads `e.data`. **[verified: "Interop of native and web code"]** Must be called on the UI thread **[verified: threading model]**; `WebViewHost` marshals.
+- Host to page: `CoreWebView2.PostWebMessageAsJson(json)`; the page listens with `window.chrome.webview.addEventListener('message', e => ...)` and reads `e.data`. **[verified: "Interop of native and web code"]** Must be called on the UI thread **[verified: threading model]**. `WebViewBridgeTransport` (App.Wpf; there is no `WebViewHost` class) does this: it enqueues each message in a FIFO queue and wakes the UI thread with a Win32 `PostMessage` to a message-only window it owns, so thread-pool senders never take the dispatcher lock (ADR 0134); the UI thread posts one queued message per wake. It resumes a suspended page before each post (ADR 0091). **[implemented: `WebViewBridgeTransportTests`]**
 - `CoreWebView2.WebMessageReceived` fires only for the **top-level document**, not iframes. **[verified]** App pages contain no iframes (CSP `frame-src 'none'`).
 - No `AddHostObjectToScript` anywhere.
 
 ### 6.2 Envelope
 
 ```ts
-// src/Folio.Web/src/protocol/envelope.ts (source of truth)
+// src/Folio.Web/src/bridge/protocol.ts (source of truth; ADR 0048 explains where it differs from the first sketch)
 export type Kind = "request" | "response" | "event";
 
-export interface Envelope<TType extends string = string, TPayload = unknown> {
+export interface Envelope {
   v: 1;                    // protocol major version
-  id: string;              // unique per sender: "h-<n>" from host, "w-<n>" from page
+  id: string;              // unique per sender: "h-<n>" from host, "w-<n>" from page (at most 64 characters)
   kind: Kind;
-  type: TType;             // "domain.action", e.g. "doc.open"
+  type: string;            // "domain.action", e.g. "doc.open"; a response repeats its request's type
   correlationId?: string;  // response only: the id of the request it answers
-  payload?: TPayload;      // request params, response result, or event data
+  payload?: unknown;       // request params, response result, or event data (a JSON object)
   error?: BridgeError;     // response only; when present, payload is absent
+  transfer?: TransferRef;  // payload travels in transfer.chunk events instead (section 6.5, ADR 0045)
 }
 
 export interface BridgeError {
@@ -331,52 +354,53 @@ export interface BridgeError {
 
 Rules:
 
-- A response repeats the request's `type`; `correlationId` links them. Every request gets exactly one response (result or error). Default timeout 10 s, per-type overrides in the catalogue (for example `doc.flush` 5 s).
-- Events are fire-and-forget; ordering within one direction of one page is preserved by WebView2.
-- Unknown fields are ignored by both sides. Unknown request `type` gets `unknown_type`; unknown events are logged and dropped.
-- Parse failures and schema violations are logged and answered with `bad_request` if an `id` and `kind: "request"` can be read; otherwise dropped.
+- A response repeats the request's `type`; `correlationId` links them. Every request gets exactly one response (result or error). Default timeout 10 s, per-type overrides in the catalogue: `doc.flush` 5 s, `doc.open` and `doc.getText` 60 s. **[implemented: `BridgeEndpoint`, `BridgeClient`; ADR 0048]**
+- Events are fire-and-forget; ordering within one direction of one page is preserved by WebView2. Each side handles messages in arrival order; a message behind an incomplete chunked carrier waits for it (ADR 0045).
+- Unknown fields are ignored by both sides (the schema has `additionalProperties: true`, the generated records skip unknown properties); an explicit `null` in an optional envelope field means absent. Unknown request `type` gets `unknown_type`; unknown events are logged and dropped. An unknown error code from a newer peer reads as `internal` (ADR 0046).
+- Parse failures and schema violations are logged and answered with `bad_request` if an `id` and `kind: "request"` can be read; otherwise dropped. **Who validates what (ADR 0046):** the host checks every envelope and deserializes each payload into the generated records (required members, enums, integers); the page checks envelopes only and trusts host payloads, with Ajv checking the golden payloads against the schema in Vitest. Before sending, the page replaces lone surrogates with U+FFFD in every string, so `JSON.stringify` output the host's reader would reject never leaves the page and the flush hash still agrees.
 
 ### 6.3 Versioning and compatibility
 
 - `v` is the major version. Additive changes (new optional fields, new message types, new error codes handled as `internal` by old receivers) do not bump it. Removing or renaming a field, changing a meaning, or making an optional field required bumps it.
-- The host and the bundle ship together, so mismatches should only come from a broken install or a stale cache. Still: the page's first message is `bridge.hello` with `{protocolVersion, buildId}`; the host answers with its own and the initial app state. On a major mismatch the page shows a fixed error view and sends nothing else; a `buildId` mismatch is logged as a warning.
+- The host and the bundle ship together, so mismatches should only come from a broken install or a stale cache. Still: the page's first message is `bridge.hello` with `{protocolVersion, buildId, page}`; the host answers with its own and the initial app state. Nothing but `bridge.hello` is accepted before it succeeds (other requests get `bad_request`, events are dropped). A second hello (page reload) fails the host's pending requests with `cancelled` and restarts the handshake. A major mismatch is answered `version_mismatch` and leaves the client in state `incompatible`; a `buildId` mismatch is logged as a warning. **[implemented: ADR 0048; build id stamped by MSBuild, ADR 0133]** **Not built:** the fixed error view the page should show when incompatible; no page code reacts to the state yet.
 - Contract fixtures (section 6.8) are versioned with the schema; a breaking change must update them in the same commit.
 
 ### 6.4 Origin checks (both ends)
 
-- **Host:** `WebViewHost` parses `args.Source` and accepts a message only if scheme is `https`, host equals `app.folio.invalid` (case-insensitive, no port, no trailing dot), and the sending `CoreWebView2` is one registered to a tab. Anything else is dropped with a security log entry and no reply. Core's `BridgeEndpoint` repeats the same check on the `sourceUri` string it receives (defense in depth, unit tested). The docs themselves say to always validate the source **[verified: WebView2 sample comment "Always validate that the origin of the message is what you expect"]**.
-- **Page:** the bridge client starts only if `location.origin === "https://app.folio.invalid"` and `window.top === window`; it listens only on `window.chrome.webview` (never `window.onmessage`, so other frames or windows cannot inject). In the Playwright/Vitest harness a `TestTransport` replaces `WebView2Transport` explicitly; there is no fallback that silently enables a fake host in production.
+- **Host:** `AppPagePolicy` (applied by `EditorWebView`) accepts a message only if the sender is this tab's current `CoreWebView2` and `args.Source` passes `OriginValidator.IsAppOrigin`; anything else is dropped with a security log entry and no reply. `OriginValidator` (Core, ADR 0047) requires printable ASCII only, the exact prefix `https://app.folio.invalid` ignoring ASCII case, then end of string or `/`, `?`, `#` (so any port, trailing dot, userinfo and backslash fail), and `Uri.TryCreate` must agree (scheme `https`, default port, empty userinfo). `args.Source` goes unchanged to `BridgeEndpoint.ReceiveAsync`, which checks again (defense in depth). **[implemented: about 50 hostile variants in `OriginValidatorTests`; a real foreign-origin page in `LockdownTests`]** The docs themselves say to always validate the source **[verified: WebView2 sample comment "Always validate that the origin of the message is what you expect"]**.
+- **Page:** the bridge client starts only if `location.origin === "https://app.folio.invalid"` and `window.top === window` (if reading `top` throws it stays off; `createBridgeTransport` in `guards.ts`); it listens only on `window.chrome.webview` (never `window.onmessage`, so other frames or windows cannot inject). In the Playwright/Vitest harness a `TestTransport` replaces `WebView2Transport` explicitly; there is no fallback that silently enables a fake host in production.
 - **User content never sees the bridge:** different environment, `IsWebMessageEnabled = false`, different site (section 5).
 
 ### 6.5 Size limits and chunking
 
-- No documented per-message size limit was found for `PostWebMessageAsJson`/`postMessage`. Folio sets its own: **max 1 MiB of serialized JSON per message** (constant shared via the protocol package). **[intent: tune by measurement in folio-7aq.1]**
-- Larger text (open, resync, big paste) uses a transfer: the carrying message holds `{kind: "chunked", transferId, totalLength, chunkCount, sha256}` instead of inline text, followed by `transfer.chunk` events `{transferId, index, data}` (512 Ki UTF-16 chars each). The receiver reassembles, checks length and SHA-256, then processes the carrying message. Missing chunks after a timeout fail the operation with `timeout`.
-- Host-to-page alternative for very large documents: `CoreWebView2.PostSharedBufferToScript` delivers a shared-memory `ArrayBuffer` to the page (`sharedbufferreceived` event, `getBuffer()`, `chrome.webview.releaseBuffer`), recommended only for trusted pages. **[verified: PostSharedBufferToScript]** Not in v1; `folio-7aq.1` measures a 50 MB open with chunking and adopts shared buffers only if chunking misses the "no freeze" goal. There is no page-to-host equivalent, so the page-to-host direction always chunks.
+- No documented per-message size limit was found for `PostWebMessageAsJson`/`postMessage`. Folio sets its own: **`maxMessageBytes` = 1 048 576 UTF-8 bytes per serialized envelope** (`ProtocolConstants`, generated into both sides). A single message above it is refused with `too_large` (answered if it is a readable request). **[implemented, ADR 0024, 0045; the limit was not tuned: it is a conservative round number, and the 50 MB measurement below shows it costs no freeze]**
+- Larger payloads use a transfer (ADR 0045, which amends the first design). Any envelope may carry `transfer: {transferId, totalLength, chunkCount, sha256}` instead of `payload`; `totalLength` counts UTF-16 units of the payload JSON and `sha256` is the lowercase hex SHA-256 of its UTF-8 bytes. Transfer ids are `ht-<n>` (host) and `wt-<n>` (page). A transfer is used only when the whole envelope would exceed `maxMessageBytes`. The payload JSON follows in `transfer.chunk` events `{transferId, index, data}` of at most **`chunkChars` = 131 072** UTF-16 units each (768 KiB even if every unit is escaped as `\uXXXX`, so every chunk envelope fits the cap); a chunk never ends between the halves of a surrogate pair. The first sketch (a `{kind: "chunked"}` marker inside the payload, 512 Ki-unit chunks) needed union payload types outside BridgeGen's subset and could exceed 1 MiB after JSON escaping.
+- **Receiving:** chunks may arrive in any order; the receiver rejects duplicate, out-of-range and overlong chunks, checks length and SHA-256, and only then parses the payload. Messages are handled in arrival order, so a message behind an incomplete carrier waits for it (up to the idle timeout). Limits: 256 Mi units buffered (`maxTransferChars`), at most 16 open transfers, 10 s idle timeout per transfer (`transferIdleTimeoutMs`). A failed chunked request is answered `bad_request`, `too_large` or `timeout`; a failed chunked response fails the pending request; a failed chunked event is logged and dropped. **[implemented: `Transfers.cs`, `transfer.ts`, `tests/bridge-contract/transfer/`]**
+- Host-to-page alternative for very large documents: `CoreWebView2.PostSharedBufferToScript` delivers a shared-memory `ArrayBuffer` to the page (`sharedbufferreceived` event, `getBuffer()`, `chrome.webview.releaseBuffer`), recommended only for trusted pages. **[verified: PostSharedBufferToScript]** **Not adopted:** a 50 MB (50 000 000 UTF-16 units, CRLF, non-ASCII, emoji) `doc.open` through real WebView2 takes about 2.0 to 3.4 s end to end with a longest UI-thread wait of 9 to 55 ms, and `doc.getText` back 1.5 to 2.4 s (ADR 0092, 0124, 0134). The UI thread never waits on the transfer: serialization and chunking run on thread-pool threads and each post is one short dispatcher operation. There is no page-to-host equivalent of shared buffers, so the page-to-host direction always chunks. Shared buffers return only if a later measurement misses the "no freeze" goal; that would be a new ADR.
 
 ### 6.6 Message catalogue
 
-Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). Milestone is when the message must exist.
+Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "When" is the milestone that introduces the message. **Every M1 row is built** (`ProtocolMap` in `protocol.ts`, the generated records and `BridgeMessages` in Core, golden files in `tests/bridge-contract/`). Rows marked M2 or M3 are design only: they are not in `ProtocolMap` yet, and adding one means editing `protocol.ts` and `MESSAGES` in `catalogue.ts`, adding golden files and regenerating (section 6.8). The table shows the shipped shapes, which differ from the first sketch as ADR 0048 lists (`newLineEol` is `lf`/`crlf`, `doc.open` returns `{version}`, `view.state` wraps its state, `args` and `context` are string maps).
 
 | Type | Dir | Kind | Payload (summary) -> result | When |
 |---|---|---|---|---|
-| `bridge.hello` | W->H | Req | `{protocolVersion, buildId, page:"editor"}` -> `{protocolVersion, buildId, theme, settings, forwardedShortcuts, locale}` | M1 |
-| `doc.open` | H->W | Req | `{docId, displayName, languageId, newLineEol:"\n"|"\r\n", content: inline text or chunked ref, version, readOnly, viewState?}` -> `{}` | M1 |
+| `bridge.hello` | W->H | Req | `{protocolVersion, buildId, page:"editor"}` -> `{protocolVersion, buildId, theme:{mode,accent,reducedMotion}, settings:{wordWrap,minimap,lineNumbers,fontFamily,fontSize,tabSize,insertSpaces}, forwardedShortcuts:[{chord,commandId}], locale}` | M1 |
+| `doc.open` | H->W | Req | `{docId, displayName, languageId, newLineEol:"lf"\|"crlf", content, version, readOnly, viewState?}` -> `{version}` (a large `content` travels as a transfer, 6.5; timeout 60 s) | M1 |
 | `transfer.chunk` | both | Ev | `{transferId, index, data}` | M1 |
-| `doc.changed` | W->H | Ev | `{docId, baseVersion, version, altVersionId, changes:[{range:{startLine,startColumn,endLine,endColumn}, text}], origin:"user"|"undo"|"redo"|"host"}` (changes applied in array order) | M1 |
-| `doc.flush` | H->W | Req | `{docId}` -> `{version, lfSha256, length}` (sends any pending debounced `doc.changed` first) | M1 |
-| `doc.applyEdits` | H->W | Req | `{docId, baseVersion, edits:[range+text], reason:"reload"|"revert"|"eolChange"|"acceptHunk", highlight, keepScroll}` -> `{version}` or `conflict` | M1 (revert), M3 (reload) |
-| `doc.getText` | H->W | Req | `{docId}` -> `{version, content}` (chunked if large) | M1 |
+| `doc.changed` | W->H | Ev | `{docId, baseVersion, version, altVersionId, changes:[{range:{startLine,startColumn,endLine,endColumn}, text}], origin:"user"|"undo"|"redo"|"host"}`. The ranges are Monaco's: all against the text before the event, end of document first, applied by the host as one batch (ADR 0049) | M1 |
+| `doc.flush` | H->W | Req | `{docId}` -> `{version, lfSha256, length}` (the page first sends any pending `doc.changed`; timeout 5 s) | M1 |
+| `doc.applyEdits` | H->W | Req | `{docId, baseVersion, edits:[range+text], reason:"reload"|"revert"|"eolChange"|"acceptHunk", highlight, keepScroll}` -> `{version}`, or `conflict` / `bad_request`; the page then sends one `doc.changed` with `origin:"host"` (ADR 0122) | M1 (revert), M3 (reload) |
+| `doc.getText` | H->W | Req | `{docId}` -> `{version, content}` (a transfer if large; resync only, never exact bytes; timeout 60 s) | M1 |
 | `doc.saved` | H->W | Ev | `{docId, version, altVersionId}` | M1 |
 | `doc.setOptions` | H->W | Ev | `{docId, languageId?, wordWrap?, minimap?, lineNumbers?, fontSize?, tabSize?, readOnly?}` | M1 |
-| `view.state` | W->H | Ev | `{docId, cursor, selections, firstVisibleLine, scrollTop, zoom, viewMode}` (throttled; feeds status bar and session) | M1 |
-| `view.reveal` | H->W | Ev | `{docId, line, column?}` (CLI `--line`, outline, error list) | M1 |
+| `view.state` | W->H | Ev | `{docId, state:{cursor, selections, firstVisibleLine, scrollTop, zoom, viewMode}}` (throttled, plus one when a document has opened; feeds status bar and session) | M1 |
+| `view.reveal` | H->W | Ev | `{docId, line, column?}` (CLI `--line` now; outline and error list later) | M1 |
 | `view.ready` | W->H | Ev | `{docId, surface:"editor"|"preview", seq}` | M1 |
 | `theme.changed` | H->W | Ev | `{mode:"light"|"dark"|"highContrast", accent, reducedMotion}` | M1 |
-| `settings.changed` | H->W | Ev | subset of settings the page uses | M1 |
-| `command.invoke` | W->H | Ev | `{commandId, args?}` (app shortcuts pressed while the page has focus) | M1 |
-| `log.write` | W->H | Ev | `{level, message, context?}` -> Folio log file | M1 |
-| `error.report` | W->H | Ev | `{message, stack?, source}` for unhandled page errors | M1 |
+| `settings.changed` | H->W | Ev | the editor settings subset (same shape as `hello.settings`) | M1 |
+| `command.invoke` | W->H | Ev | `{commandId, args?: Record<string,string>}` (app shortcuts pressed while the page has focus) | M1 |
+| `log.write` | W->H | Ev | `{level, message, context?: Record<string,string>}` -> Folio log file | M1 |
+| `error.report` | W->H | Ev | `{message, stack?, source:"error"|"unhandledRejection"|"bridge"}` for unhandled page errors; the host logs it and re-checks the flush hash (ADR 0131) | M1 |
 | `view.setMode` | H->W | Ev | `{docId, mode:"raw"|"rendered"|"split"}` | M2 |
 | `render.completed` | W->H | Ev | `{docId, seq, durationMs, blockErrors}` | M2 |
 | `link.open` | W->H | Req | `{docId, href}` -> `{opened}` (host validates scheme) | M2 |
@@ -386,28 +410,30 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). M
 | `theme.customCss` | H->W | Ev | `{css}` from the user styles folder | M2 |
 | `diff.open` / `diff.close` | H->W | Req | `{docId, diskText}` -> `{}` | M3 |
 
-Shortcut ownership: Core's settings schema owns keybindings; `bridge.hello` tells the page which key chords to forward as `command.invoke` instead of handling them in Monaco. This keeps keybindings in one place and works the same in a WinUI shell.
+Shortcut ownership: the command registry (Core-defined gestures, ADR 0025, 0064) owns keybindings; `bridge.hello` tells the page which key chords to forward as `command.invoke` instead of handling them in Monaco. A chord is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. Only gestures with Ctrl or Alt, or F-keys, are forwarded; Win chords never (ADR 0131, 0123). This keeps keybindings in one place and works the same in a WinUI shell. **[implemented; user overrides of keybindings are not built, ADR 0165]**
 
 ### 6.7 Page-side structure
 
-`src/Folio.Web/src/bridge/`: `transport.ts` (`WebView2Transport`, `TestTransport`), `client.ts` (envelope creation, id counter, pending-request map with timeouts, chunk reassembly, typed `request<T>()`/`on<T>()` helpers generated from the protocol map), `guards.ts` (origin and top-window checks).
+`src/Folio.Web/src/bridge/` (README.md there is the module guide): `protocol.ts` (the types, source of truth), `catalogue.ts` (`PROTOCOL` constants and the run-time `MESSAGES` table, checked by the compiler against `ProtocolMap`), `envelope.ts` (envelope validation mirroring Core's `EnvelopeCodec`), `transfer.ts` (chunking and reassembly), `text.ts` (`lfSha256`, `toWellFormed`), `monaco.ts` (`fromMonacoChanges`, no Monaco import), `transport.ts` (`WebView2Transport`, `TestTransport`), `guards.ts` (`createBridgeTransport`: origin and top-window checks), `client.ts` (`BridgeClient`: handshake, id counter, pending-request map with timeouts, chunk reassembly, ordered dispatch, `emit`, `on`, `handle`). The page registers its handlers before `connect()`, because the host may send requests right behind its hello reply (`src/host/pageHost.ts`). A typed page-to-host `request()` helper is not built; it arrives with the first such message after `bridge.hello` (M2 `link.open`, ADR 0048). **[implemented: Vitest `tests/unit/bridge`, Playwright `editor.spec.ts`, `monaco.spec.ts`]**
 
 ### 6.8 Source of truth and C# generation
 
-Decision **(ADR)**: TypeScript protocol types are the source. A pinned schema extractor produces a committed JSON Schema; a small in-repo C# generator turns that schema into committed C# records. Round-trip contract tests guard both ends.
+Decision **(ADR 0023, shape in ADR 0048)**: TypeScript protocol types are the source. A pinned schema extractor produces a committed JSON Schema; a small in-repo C# generator turns that schema into committed C# records. Round-trip contract tests guard both ends. **[implemented: folio-7aq.1]**
 
 ```
-src/Folio.Web/src/protocol/*.ts                  hand-written: Envelope, BridgeError, one interface per payload/result,
-                                                 and a ProtocolMap { "doc.open": {kind, payload, result} ... }
-  -> pnpm gen:bridge  (ts-json-schema-generator 2.10.0, MIT, devDependency, pinned)
-src/Folio.Web/protocol/bridge.schema.json        committed
-  -> dotnet run --project tools/Folio.BridgeGen
-src/Folio.Core/Bridge/Generated/*.g.cs           committed: sealed records, string-literal unions as enums with
-                                                 JSON string converters, MessageTypes registry, System.Text.Json
-                                                 source-generated serializer context
+src/Folio.Web/src/bridge/protocol.ts             hand-written, one file: ProtocolConstants, Envelope, BridgeError, TransferRef,
+                                                 one interface per payload/result, and ProtocolMap
+                                                 { "doc.open": {kind, direction, milestone, timeoutMs, payload, result} ... }
+  -> pnpm --dir src/Folio.Web run gen:bridge   (ts-json-schema-generator 2.10.0, MIT, devDependency, pinned; then BridgeGen)
+src/Folio.Web/src/bridge/generated/bridge.schema.json   committed
+  -> dotnet run --project tools/Folio.BridgeGen   (run by the same gen:bridge command)
+src/Folio.Core/Bridge/Generated/*.g.cs           committed: BridgeRecords, BridgeEnums (string-literal unions with JSON
+                                                 string converters), BridgeConstants (ProtocolConstants), BridgeMessages
+                                                 (registry of message types, kind, direction, timeout), BridgeJsonContext
+                                                 (System.Text.Json source-generated serializer context)
 ```
 
-Authoring rules for `protocol/*.ts`, so the schema stays in the subset BridgeGen supports: plain interfaces, string-literal unions for enums, arrays, optional properties, `Record<string, unknown>` only for `details`, no generics in payloads, no intersections, integers declared with a named alias `type Int = number` (BridgeGen maps the `Int` definition to `long`, plain `number` to `double`). BridgeGen fails with a clear error on any construct outside the subset rather than guessing.
+Authoring rules for `protocol.ts`, so the schema stays in the subset BridgeGen supports: exported interfaces with plain properties; string-literal unions only as named exported aliases (they become enums; `@fallback` names the member an unknown value maps to, used for `ErrorCode`); arrays; optional properties; `Record<string, string>` for string maps; `Record<string, unknown>` only for `BridgeError.details`; `unknown` only for `Envelope.payload`; no generics, intersections, non-literal unions or nullable types; integers declared with `type Int = number` carrying `@asType integer` (BridgeGen maps `Int` to `long`, plain `number` to `double`). BridgeGen fails with a clear error on any construct outside the subset rather than guessing (tested). It is 648 lines, above the roughly 500 at which NJsonSchema was named as the fallback; it stays because its output is small and reviewable (ADR 0048).
 
 Why this and not the alternatives:
 
@@ -416,8 +442,8 @@ Why this and not the alternatives:
 
 Guards:
 
-1. CI regenerates schema and C# and fails on `git diff --exit-code`.
-2. `tests/bridge-contract/*.json`: golden envelopes per message type (including CRLF text, astral-plane characters, chunk refs, errors). Vitest validates each against `bridge.schema.json` (Ajv, MIT, dev only) and type-checks constructors; xUnit deserializes each into the generated records, re-serializes, and compares JSON semantically.
+1. CI regenerates schema and C# (`pnpm --dir src/Folio.Web run gen:bridge`) and fails if anything under `src/Folio.Web/src/bridge/generated` or `src/Folio.Core/Bridge/Generated` differs from the commit or is untracked (`.github/workflows/ci.yml`).
+2. `tests/bridge-contract/` (`valid/`, `invalid.json`, `tolerant/`, `transfer/`, `text/`): golden envelopes per message type and the text cases (CRLF, lone CR, astral-plane characters, multi-cursor, undo, the LF hash), chunk carriers, errors, unknown fields and unknown error codes. Vitest validates each payload against `bridge.schema.json` (Ajv 8.20.0, MIT, dev only); xUnit deserializes each into the generated records, re-serializes, and compares JSON semantically, and applies the text cases to `TextDocument`; Playwright types the editor cases into the real Monaco page. **[implemented]**
 3. `graphify affected` on any protocol type before dispatching work that changes it (EXECUTION_PLAN section 2).
 
 ---
@@ -432,7 +458,7 @@ Guards:
 | Search, hashing, LaTeX compile, export | threadpool / external process | Take a `CancellationToken`; "latest wins" operations (compile, auto-reload, search-as-you-type) cancel the previous run through a per-document `CancellationTokenSource` |
 | Web page | browser main thread + Monaco workers | Monaco workers are created through Vite's `?worker` imports and `MonacoEnvironment.getWorker` (not `getWorkerUrl`). **[verified: Monaco docs/integrate-esm.md]** Virtual-host mapping covers dedicated worker scripts. **[verified]** Markdown parsing may move to a worker in M2 |
 
-Core events reach ViewModels on background threads; ViewModels marshal with `IUiDispatcher`. Bridge flow: `WebMessageReceived` (UI thread) -> parse and validate (cheap, inline) -> route to the per-document queue -> response posted back through `WebViewHost`, which marshals to the UI thread before `PostWebMessageAsJson`.
+Core events reach ViewModels on background threads; ViewModels marshal with `IUiDispatcher`. Bridge flow: `WebMessageReceived` (UI thread) -> origin check and `BridgeEndpoint.ReceiveAsync` (envelope checks, reassembly, handler dispatch in arrival order) -> `BridgeSession` -> response serialized and chunked on a thread-pool thread, then queued in `WebViewBridgeTransport`, which wakes the UI thread with a Win32 post to its own message-only window and posts one message per wake with `PostWebMessageAsJson` (ADR 0134). Do not call `Dispatcher.InvokeAsync`/`BeginInvoke` from a hot cross-thread loop: WPF posts the wake-up while holding the dispatcher lock, and on a saturated machine the UI thread then blocks on that lock (the cause of the 284 ms CI stall, folio-72m.29). The occasional callers (`AutomationHost`, `PrimaryShell`, `WpfUiDispatcher`, `BridgeSession`) are not hot loops. WebView2 environment and controller creation still waits on the UI thread for 20 to 200 ms (up to 705 ms once on a loaded machine); the idle-created spare moves it off the new-tab path but does not remove it (`folio-6oh`, Deferred).
 
 Cancellation and shutdown: app exit cancels a root token, waits briefly for document queues to drain, writes hot-exit snapshots, closes WebView2 controllers, then exits. Hot-exit writes never wait on a WebView (Core already has the text). `SessionStore.Update` only records an immutable snapshot and arms a timer; encoding, hashing and file writes run on the thread pool, one write at a time (section 8.1).
 
@@ -458,7 +484,7 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 
 ### 8.1 Session restore and hot exit (`Folio.Core.Session`, ADR 0080 to 0082)
 
-**[implemented: folio-72m.4; shell wiring is a later task]**
+**[implemented: Core store folio-72m.4; wired into the view models and shell by folio-72m.20, ADR 0100 to 0103; tests `Folio.Core.Tests/Session`, `SessionCoordinatorTests`, `SessionRestoreTests` (FlaUI)]**
 
 - **Model.** `session.json` (schema 1) holds windows in creation order with placement (DIPs plus the monitor's work area, fitted to the current monitors with `WindowPlacement.FitTo`, ADR 0081), the active window, ordered tabs and the active tab. A tab has an id, a path or untitled number, the view mode string, view state (caret, first visible line, bounded opaque blobs such as Monaco's view state), the last known `DiskState`, and a reference to its hot-exit buffer when it was dirty.
 - **Buffers.** One `<sha256>.fhx` file per dirty tab: header JSON (encoding, BOM, new-line ending, read-only reason, disk state, sizes) + decoded text + the split CR/LF offsets, so restore rebuilds the identical `TextDocument` and a save after restore writes the same bytes it would have before (SPEC 5.3).
@@ -466,6 +492,10 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 - **Restore.** `RestoreAsync` never throws for file problems; per tab it returns `Clean`, `DirtyRestored` (with `DiskChange`: unchanged, changed, missing, unknown), `Missing` or `BufferUnavailable`. No buffer that exists at restore is deleted before `CompleteRestore()`.
 - **Setting.** With `hotExit` off, files and view state are still restored, no buffers are written, and existing buffers live until the next clean exit (ADR 0082). Tabs whose text is not protected (setting off, size limits, write failure) are listed in `UnprotectedTabIds` so the shell prompts for them on exit.
 - **Threading.** `Update` and `HotExitEnabled` never block; writes are serialized on the thread pool; `WriteCompleted` is raised off the UI thread.
+- **Restore into view models (ADR 0100).** `SessionCoordinator` (ViewModels) reads every file concurrently, then creates windows and tabs in one UI-thread pass. A restored dirty tab has a baseline only if the file on disk equals what the buffer was based on; a file that changed while Folio was closed marks the tab externally changed so Save asks first. Problems become one notice shown after startup. Restore runs before command-line targets open, so those open in the restored most recent window.
+- **Snapshots (ADR 0103).** The coordinator observes windows, tabs, active tab, placement, edits and view state and pushes one immutable snapshot per dispatcher turn; the store's debounce (1 s quiet, at most 5 s) bounds disk writes, so a crash loses at most that much.
+- **Exit (ADR 0101).** With hot exit on, the final session is written first and only tabs the store could not protect are prompted for; closing the last window is exit; closing one of several windows prompts for that window's dirty tabs. With hot exit off every dirty tab is prompted for first. A cancelled exit resumes updates on a fresh store.
+- **Window placement (ADR 0081, 0102).** Stored in DIPs with the monitor's work area and fitted on restore (`WindowPlacementTracker`, `MonitorInterop`); verified for one monitor only (see PROGRESS, known issues).
 
 ---
 
@@ -473,36 +503,40 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 
 Components (built in folio-72m.5): `Folio.Core.CommandLine.CommandLineParser` (parse and validate, pure; ADR 0040), `Folio.Core.Ipc.InstanceIdentity`, `SingleInstance` (mutex election + pipe), `InstanceServer` / `InstanceClient` (framed JSON protocol, `IpcProtocol`), App startup glue (WPF, folio-72m.8), the shell's `OpenRequestHandler` (ViewModels/WPF).
 
-- **CLI:** `folio [options] [--] [paths...]` with `--new-window`, `--line N` (applies to the next path, or to the only path when placed last), `--wait`, `--help`, `--version`. Hidden: `--data-dir <path>`, `--automation` (section 10; added by folio-72m.12). Exit codes 0 success, 2 usage, 3 no instance reachable, 4 rejected, 5 `--wait` aborted (ADR 0040). The client resolves relative paths against its own working directory and also sends that directory; the primary re-resolves any relative path against it, never against its own.
+- **CLI:** `folio [options] [--] [paths...]` with `--new-window`, `--line N` (applies to the next path, or to the only path when placed last), `--wait`, `--help`, `--version`. Hidden: `--data-dir <path>`, `--automation` (section 10; ADR 0110; exits 2 without a data-dir override, rejected with `--wait`), `--background-primary` (ADR 0150; only with `--data-dir`/`--automation`, not with paths, `--wait` or `--new-window`). Exit codes: 0 success; 1 unexpected internal error; 2 invalid command line; 3 no instance reachable or startable, or a foreign pipe or mutex holds Folio's name (ADR 0041 amendment, `folio-72m.34`); 4 rejected by the primary; 5 `--wait` only: the primary exited, crashed or shut down after acknowledging; 6 `--wait` only: cancelled with Ctrl+C or Ctrl+Break, documents stay open (ADR 0040, 0150). Paths and `--line` follow ADR 0040 (a hand-written parser, no third-party library). A folder argument opens a notice that folders arrive in a later version (ADR 0181; M5). **[implemented: `CommandLineParser`, `ExitCodes`; `WaitLaunchTests`, `ShellTests`]** The client resolves relative paths against its own working directory and also sends that directory; the primary re-resolves any relative path against it, never against its own.
 - **Identity:** `id = hash(user SID + data-dir root + elevation + session id)` (ADR 0027, 0042). Mutex `Folio.<id>` created with `NamedWaitHandleOptions { CurrentUserOnly, CurrentSessionOnly }`, pipe `Folio.<id>`. Including the data dir keeps test instances away from the user's running Folio; including elevation keeps an elevated and a standard Folio of the same user apart (the pipe server also refuses a client of another elevation, see below); the session keeps two logons of the same user apart (pipe names are machine-wide).
 - **Startup race (ADR 0041):** try to take the mutex without waiting (a dedicated thread owns it). Winner: start the pipe server with `FirstPipeInstance | Asynchronous` and become the primary. Pipe security (`Core.Ipc.CurrentUserPipe`, ADR 0041 amendment, folio-72m.33): owner and the only allowed user are the token's user SID; clients check owner and DACL against that SID, and that the process serving the pipe instance (`GetNamedPipeServerProcessId`, then its token) runs as that SID at their own elevation (folio-6rf; anything unreadable fails closed, exit 3), before sending anything; the server identifies each client from its token (identification-level impersonation) after its first message and drops it unless user SID and elevation match its own. `PipeOptions.CurrentUserOnly` is not used because it keys both sides on the token's default owner, which differs between processes of the same user and elevation (e.g. elevated vs started from Git's MSYS2 `sh.exe`). Loser: connect for up to 1 s, else retry the election, until 10 s (exit 3). The kernel decides the race; a crashed primary's mutex is abandoned and taken over. **[verified by tests: 12 in-process and 6 real processes give exactly one primary; FirstPipeInstance throws when the pipe exists]**
+- **Foreign or squatted names (ADR 0041 amendments, `folio-72m.34`, `folio-6rf`):** an `UnauthorizedAccessException` from connecting (access denied, the client refusing the pipe's owner/DACL, or the server process not running as the client's user at its elevation) and a `WaitHandleCannotBeOpenedException` from the mutex become `InstanceUnavailableException` at once, with no retry to the deadline; `Program` logs it, prints `folio: <message>` on stderr and exits 3. Nothing is written to a pipe that fails the client check, and a second primary is never created. An interactive launch with no console shows nothing beyond the log (**message box not built, `folio-lt8`, M8**). **Residual gap (`folio-sp0`, M8):** the server check binds a process id to the pipe, leaving a small time-of-check window that needs a handle-duplicating squatter plus process id reuse by an elevated process of the same user; ADR 0041 accepts it for M1, and a High integrity label on the elevated pipe would close it. **Verification:** Core tests cover the created pipe's owner/DACL, client refusal of an over-permissive pipe, the server dropping an unidentifiable client, and the user-and-elevation rule with stubs; a real elevated server against a non-elevated client could not be produced locally (UAC), so the elevated behaviour is verified only by the CI run on the elevated runner (the git `core.editor` test).
 - **Protocol (ADR 0041):** 4-byte little-endian length + UTF-8 JSON (max 1 MiB), envelope `{v, type, payload}`. `hello {minVersion, maxVersion, clientProcessId}` -> `welcome {version, serverProcessId, capabilities}`; `open {workingDirectory, targets[{path, line?}], newWindow, wait}` -> `opened {requestId}`; with `wait` later `completed {requestId}`; `error {code, message}` at any point. New request types (the Snap commands) are new `type` values announced in `capabilities`; unknown types get `error unknownType`. Core-only, separate from the bridge schema.
-- **Foreground:** the shell calls `AllowSetForegroundWindow` for `InstanceClient.ServerProcessId` before forwarding, so the primary can bring its window forward. **[built, folio-72m.8; not verified against the foreground lock by a test]**
-- **Shell glue (folio-72m.8, ADR 0070):** `Program.Main` (own `StartupObject`) parses the CLI before any WPF object or app data exists and writes help and errors to the parent console, then `AppPaths` -> logging -> `SingleInstance`; a secondary forwards and exits with the forwarded code. `PrimaryShell` builds settings, recents, the seams and `AppViewModel`, queues open requests onto the UI thread (accepted = queued), and `WaitTracker` completes `--wait` requests when none of their tabs is open. A first launch with `--wait` is released only when the process exits (folio-72m.18).
-- **Routing:** the primary's handler opens paths as tabs in the most recently active window (or a new window with `--new-window`), reveals `--line`, and for `--wait` calls `OpenRequest.Completion.Complete()` when the tabs it opened for that request are closed; the waiting client then exits 0. `OpenRequest.ClientDisconnected` tells the shell a waiting client went away.
+- **Foreground:** the shell calls `AllowSetForegroundWindow` for `InstanceClient.ServerProcessId` before forwarding, so the primary can bring its window forward (`Program.cs`). It is skipped in no-activate mode, where the primary never activates either (ADR 0114: `ShellActivation`, `ShowActivated = false`, `WS_EX_NOACTIVATE` on every main window and shell dialog, because WebView2 focuses its child window and would otherwise take the foreground when an editor appears). No-activate is on only with a data-dir override and either `--automation` or `FOLIO_NO_ACTIVATE=1`, never on the real profile. **[built, folio-72m.8; the normal activating path is verified by hand only, not by any test, because every test runs in no-activate mode]**
+- **Shell glue (folio-72m.8, ADR 0070):** `Program.Main` (own `StartupObject`) parses the CLI before any WPF object or app data exists and writes help and errors to the parent console, then `AppPaths` -> logging -> `SingleInstance`; a secondary forwards and exits with the forwarded code. `PrimaryShell` builds settings, recents, the seams and `AppViewModel`, queues open requests onto the UI thread (accepted = queued), and `WaitTracker` completes `--wait` requests when none of their tabs is open.- **Routing:** the primary's handler opens paths as tabs in the most recently active window (or a new window with `--new-window`), reveals `--line`, and for `--wait` calls `OpenRequest.Completion.Complete()` when the tabs it opened for that request are closed; the waiting client then exits 0. `OpenRequest.ClientDisconnected` tells the shell a waiting client went away.
+- **`--wait` never becomes the primary (ADR 0150, `folio-72m.18`).** `Program` routes every `--wait` launch to `SingleInstance.ConnectOrStartPrimaryAsync`: it looks at the identity's mutex without owning it; if no primary exists it starts one in the background with `--background-primary` (same exe and `--data-dir`, via `CreateProcessW` with `bInheritHandles = FALSE`, `DETACHED_PROCESS`, new process group and job breakaway where allowed, git's command-scoped environment variables removed, so a long-lived primary never holds the pipe git waits on), then connects to whichever primary wins (1 s attempts, 30 s deadline) and forwards like any second launch. The background primary restores the session but opens no empty window; if it has no window and no request 60 s after starting it exits. Ctrl+C or Ctrl+Break in the waiting launch (it attaches to the parent console) closes the pipe and exits 6; the primary stops tracking the request and the tabs stay open. A started primary that ends before any primary exists fails the launch fast (exit 3). With a real `git commit` and `core.editor = 'Folio.exe' --wait` the commit finishes when the message tab is closed, whether or not Folio was running, and Folio stays open. **[implemented; `WaitLaunchTests` includes a real `git commit`; Ctrl+C in a real console is not verified, ADR 0150]**
 
 ---
 
 ## 10. Testing strategy
 
-| Layer | Framework | What is tested |
+All .NET test projects are xUnit v3 on Microsoft.Testing.Platform (ADR 0012). CI (`.github/workflows/ci.yml`, windows-latest) runs: web install, `gen:bridge` drift check, `pnpm run ci` (typecheck, lint, Vitest, build), Playwright, `node --test` for the tools, a Release build with warnings as errors, every `*.Tests` project except UiTests, then `Folio.UiTests` as its own step.
+
+| Layer | Project / framework | What is tested |
 |---|---|---|
-| Core | xUnit | Encoding/BOM/EOL detection and round-trip on every fixture variant, buffer edits by line/column, save path (temp + replace, self-save suppression), change monitor and state machine with an injected clock and fake file system (atomic saves, bursts, overflow, deletes, renames), settings schema and live reload, session and hot exit (including torn writes), CLI parsing, IPC framing and race, bridge codec, origin validator, AppPaths redirection |
-| ViewModels | xUnit with fake seams | Commands, close prompts (batched), banners per state, tab moves between windows, BridgeSession routing (scripted message sequences, conflict and resync paths) |
-| Architecture | xUnit | Reference rules (section 1.2) |
-| Bridge contract | xUnit + Vitest | Golden envelopes (section 6.8) |
-| Web units | Vitest | Markdown module in `node` env (parse, positions, toHast, serialize fidelity and splice), bridge client (timeouts, chunking, origin guard), render-complete tracker, scroll-sync mapping |
-| Web rendering | Playwright (Chromium) against the built bundle served by a local static server, `TestTransport` as the host | Snapshot per fixture, light and dark, waits on the render-complete DOM marker, never on sleeps |
-| Shell | FlaUI | At least one smoke test per user-facing feature; launched with `--data-dir <temp>` and fixture copies |
-| Visual | Folio.Snap | Screenshots per milestone, inspected by eye, stored in `docs/screenshots/mN/` |
+| Core | `Folio.Core.Tests` (xUnit); `Folio.Core.IpcTestHost` is a helper exe, not a test project | **Built in M1:** encoding/BOM/EOL detection and round-trip on every fixture variant, buffer edits by line/column, atomic save strategies, settings schema and live reload, recent lists, session and hot exit (including torn writes), logging, CLI parsing, IPC framing, the single-instance race (in process and with real processes through `IpcTestHost`), pipe security, foreign pipes and mutexes, automation protocol, bridge codec, transfers, origin validator, AppPaths redirection. **Not built (M3):** change monitor and state machine with an injected clock |
+| ViewModels | `Folio.ViewModels.Tests` (xUnit, fake seams) | Commands and the registry, close prompts (batched), tab and window semantics, tab moves between windows, session restore and exit flows, autosave with a fake clock, settings view model, command palette ranking, `BridgeSession` routing against a scripted page over a real `BridgeEndpoint` (conflict, resync, flush-hash paths). **Banners per state are M3** |
+| Architecture | `Folio.Architecture.Tests` (xUnit) | Reference rules (section 1.2) |
+| Bridge contract | xUnit + Vitest + Playwright | Golden envelopes and text cases in `tests/bridge-contract/` (section 6.8) |
+| Web units | Vitest (`src/Folio.Web/tests/unit`: `bridge`, `editor`, `app`, `tooling`) | Bridge client (timeouts, chunking, origin guard), envelope and transfer codecs, the Monaco session and change mapping, render-state tracker. **Not built (M2):** the Markdown module (parse, positions, toHast, serialize fidelity and splice) and scroll-sync mapping |
+| Web rendering | Playwright (`msedge` channel) against the built bundle served through `context.route`, `TestTransport` as the host (`tests/e2e`) | The editor page under its real CSP and origin guard, Monaco behaviours (EOL, undo, multi-cursor), no request leaves the app origin; waits on the render-complete marker, never on sleeps. **Snapshots per fixture, light and dark, are M2** |
+| WPF in process | `Folio.App.Wpf.Tests` (xUnit, net10.0-windows, STA threads) | Real WebView2 and real WPF controls inside the test process, in non-activating off-screen windows: lockdown and origin policy, recovery from renderer and browser crashes, suspension, per-tab editors and the live-editor cap, the spare, tab drag rules and tab drop handling, jump list mapping, settings window load, transport ordering, 50 MB `doc.open` and new-tab responsiveness with a UI-thread latency probe and stall sampler (ADR 0092, 0134), memory with 20 tabs. Timing limits (250 ms UI wait) are asserted; the timings themselves are logged |
+| Shell | `Folio.UiTests` (FlaUI, net10.0-windows), serial | At least one test per user-facing M1 feature (the map is in `tests/Folio.UiTests/README.md`). It launches the real `Folio.exe` with `--data-dir <temp>` and `FOLIO_NO_ACTIVATE=1`, copies fixtures first, and drives only UI Automation patterns, never real mouse or keyboard input (ADR 0072). `ForegroundGuard` is an assembly-level before/after attribute that fails a test when a window of a Folio started during the run becomes the foreground window (ADR 0114); it polls every 25 ms, so a shorter flash can be missed. A real `git commit` with `core.editor` set to `Folio.exe --wait` runs in `WaitLaunchTests` |
+| Visual | `tools/Folio.Snap` | Screenshots per milestone from a JSON manifest (`tools/Folio.Snap/m1.snap.json`), light and dark, inspected by eye, stored in `docs/screenshots/mN/` (ADR 0113). `SnapIntegrationTests` run it from the UI test project |
 
 ### 10.1 Render-complete signal
 
 One signal, two consumers:
 
-- **In the page:** every render or editor load gets a `seq`. A tracker counts outstanding async work for that `seq` (Monaco model set and first layout; Markdown render; each Mermaid/Vega/KaTeX/Shiki/Leaflet block settling to success or inline error; `img` load/error; `document.fonts.ready`). When the count reaches zero for the newest `seq`, the page sets `document.documentElement.dataset.folioRenderSeq = seq` and `dataset.folioRenderState = "complete"` and sends `view.ready` (M1, editor) or `render.completed` (M2, preview). A superseded `seq` never reports complete.
-- **Playwright** waits for the `data-folio-render-state="complete"` attribute with the expected `seq`.
-- **Folio.Snap** starts Folio with `--automation --data-dir <temp>`. In that mode the primary's pipe accepts automation commands: `openFixture {path, viewMode, theme, windowSize}` and `waitRendered {docId, timeoutMs}`; the latter answers when the host has received `view.ready`/`render.completed` for the current `seq` of every visible surface. Snap then captures the window. The app also mirrors render state into a UI Automation property on the status bar's render-status element, so FlaUI tests can wait on it without the pipe. **[intent]**
+- **In the page:** every render or editor load gets a `seq`. A tracker counts outstanding async work for that `seq`. For the editor (M1) it is: `pending` when `doc.open` starts; `complete` once the model is set, the saved view state and zoom are restored and two animation frames have passed (ADR 0124). Later milestones add Markdown render, each Mermaid/Vega/KaTeX/Shiki/Leaflet block settling to success or inline error, `img` load/error and `document.fonts.ready`. When the count reaches zero for the newest `seq`, the page sets `document.documentElement.dataset.folioRenderSeq = seq` and `dataset.folioRenderState = "complete"` and sends `view.ready` (M1, editor) or `render.completed` (M2, preview, not built). A superseded `seq` never reports complete. Before any `doc.open` the empty page reports `complete` for seq 0 after fonts load. `requestAnimationFrame` only runs in a visible page, so a hidden WebView2 does not reach `complete` until it is shown. **[implemented: `renderState.ts`, `renderState.test.ts`; used by every editor test]**
+- **Playwright** waits for the `data-folio-render-state="complete"` attribute with the expected `seq`. **[implemented]**
+- **Folio.Snap** starts Folio with `--automation` and `--data-dir <temp>` (Folio exits 2 without the override). In that mode the primary's pipe announces the capability `automation` and accepts eight versioned commands (ADR 0110): `automationOpenWindow`, `automationSetTheme`, `automationWaitRendered`, `automationCapture`, `automationCloseWindow`, `automationQuit`, and the two dialog commands `automationCaptureDialog` and `automationDismissDialog` (for the modal restore notice, which has no window id). `automationWaitRendered` waits for the shell (window loaded, dispatcher at `ContextIdle`, two composition ticks) and then for every visible `IAutomationSurface`, which each editor registers and which completes on `view.ready` for the newest `doc.open` (ADR 0112, 0130). Captures use `PrintWindow(PW_RENDERFULLCONTENT)`, cropped to the visible frame, with the WebView2 image pasted over its element, repeated until two consecutive images match (ADR 0111); the PNGs are written under the data dir and Snap moves them. **[implemented: `AutomationCaptureTests`, `SnapManifestTests`, `SnapIntegrationTests`]** **Not built:** the mirror of render state into a UI Automation property on the status bar's render-status element (ADR 0110 left it to `folio-7aq.18`; the FlaUI tests wait on UIA text and window state instead), and the originally sketched `openFixture` command (replaced by `automationOpenWindow`). **[intent: the UIA property]**
 
 ---
 
@@ -514,13 +548,13 @@ Each item below is a judgment call made in this file. `folio-53h.5` records them
 2. **Edit protocol in line/column (UTF-16) ranges** with per-line terminators in Core; dominant EOL for new lines; LF-normalized hash check before every save.
 3. **Undecodable or non-round-trippable files open read-only** (open-time re-encode check).
 4. **Virtual host names:** `app.folio.invalid`, `doc-<hash>.folio.invalid` (DenyCors), `<hash>.folio-user.invalid` (Deny).
-5. **Per-tab WebView2, lazily created, one pre-warmed spare, suspend hidden tabs;** hibernation only if measurement demands it.
-6. **Tab tear-off:** try reparenting the WebView2 control; fallback recreate from Core state, losing undo history.
+5. **Per-tab WebView2, lazily created, one pre-warmed spare, suspend hidden tabs;** hibernation only if measurement demands it. Outcome (M1): built, with a live-editor cap of 8 (owner q5); ADR 0018, 0130.
+6. **Tab tear-off:** recreate the editor in the target window from Core state, losing the page's undo history; reparenting the WebView2 was not tried (ADR 0130, 0140).
 7. **Separate user data folder (not a profile) for user content,** as SPEC 5.6 requires.
 8. **Remote content in user HTML:** blocked by default with the same one-click bar as Markdown (SPEC is silent; agent HTML often uses CDNs, so revisit after use).
 9. **Vega relative data through `fs.readRelative`** instead of `Allow` CORS on the document host.
 10. **Bridge codegen:** TS types -> ts-json-schema-generator -> in-repo `Folio.BridgeGen` -> committed C# records; CI diff check; golden contract fixtures.
-11. **Message size cap 1 MiB with chunked transfers;** shared buffers only if measurement requires.
+11. **Message size cap 1 MiB with chunked transfers** (envelope-level carrier, 128 Ki-unit chunks, ADR 0045); shared buffers only if measurement requires (not needed at 50 MB).
 12. **Keyboard shortcuts:** Core owns keybindings; the page forwards app chords via `command.invoke`.
 13. **Persistence split:** settings and styles roaming; session, recent, hot exit, logs, caches local; `--data-dir`/`FOLIO_DATA_DIR` override.
 14. **Velopack packId not `Folio`** (proposed `FolioApp`) so uninstall cannot delete `%LOCALAPPDATA%\Folio`; uninstall hook clears only `Cache`.
@@ -528,6 +562,6 @@ Each item below is a judgment call made in this file. `folio-53h.5` records them
 16. **Folio.Snap automation channel** on the instance pipe behind `--automation`, plus a UIA render-status property.
 17. **Architecture enforcement** by `net10.0` targets plus a reflection test (no third-party architecture library). The graphify path check was dropped as a gate in M0 (it cannot prove absence; see 1.2).
 18. **Markdown module isolation** enforced by ESLint `no-restricted-imports` and node-environment tests; WYSIWYG edits splice serialized blocks by source position.
-19. **Save replace strategy** (temp + `File.Replace` vs in-place) left to `folio-72m.1`.
+19. **Save replace strategy:** temp file + `File.Replace` with backup, in-place fallback (ADR 0031, built in `folio-72m.1`).
 20. **Markdown parse on main thread vs worker** left to `folio-7aq.4` by measurement.
 21. **Bridge, WebView2 hosting and Monaco moved into M1** (owner decision q2, 2026-12-09): status **Accepted**, not "revisit".

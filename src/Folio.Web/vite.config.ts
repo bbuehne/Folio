@@ -26,6 +26,11 @@ function monacoNotices(): Plugin {
 // mapping https://app.folio.invalid/ and under any local preview origin.
 export default defineConfig({
   base: './',
+  // The build id Folio.exe also carries (ADR 0133); MSBuild passes it as FOLIO_BUILD_ID. Standalone web builds,
+  // Vitest and Playwright runs have none and use 'dev', like the test hosts.
+  define: {
+    __FOLIO_BUILD_ID__: JSON.stringify(process.env.FOLIO_BUILD_ID ?? 'dev'),
+  },
   plugins: [monacoNotices()],
   build: {
     outDir: 'dist',

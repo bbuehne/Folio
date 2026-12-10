@@ -75,6 +75,17 @@
                            ToolTip="{Binding ReadOnlyMessage}"
                            AutomationProperties.HelpText="{Binding ReadOnlyMessage}"
                            Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
+                <!-- Caret position from the editor's view.state (folio-72m.22); hidden until the editor reported one. -->
+                <TextBlock Style="{StaticResource StatusTextStyle}"
+                           AutomationProperties.AutomationId="StatusPosition"
+                           Visibility="{Binding ViewState.CaretLine, Converter={StaticResource VisibleWhen}}">
+                    <TextBlock.Text>
+                        <MultiBinding StringFormat="Ln {0}, Col {1}">
+                            <Binding Path="ViewState.CaretLine" />
+                            <Binding Path="ViewState.CaretColumn" />
+                        </MultiBinding>
+                    </TextBlock.Text>
+                </TextBlock>
                 <TextBlock Style="{StaticResource StatusTextStyle}"
                            AutomationProperties.AutomationId="StatusViewMode"
                            AutomationProperties.Name="{Binding ViewMode, StringFormat='View mode: {0}'}"
@@ -144,17 +155,12 @@
                                     Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}">
                                 <TextBlock Text="{Binding ReadOnlyMessage}" TextWrapping="Wrap" />
                             </controls:Region>
-                            <!-- The editor surface. WebView2 + Monaco are hosted here by folio-7aq.2 / folio-7aq.3;
-                                 until then this region is intentionally empty apart from a label. -->
+                            <!-- The editor surface (ADR 0130): the window's WindowEditorHost puts every live editor
+                                 (WebView2 + Monaco) of this window's tabs in this panel and shows the active tab's. -->
                             <controls:Region AutomationProperties.AutomationId="EditorHost"
                                     AutomationProperties.Name="Editor"
                                     Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
-                                <TextBlock AutomationProperties.AutomationId="EditorHostPlaceholder"
-                                           Text="The editor is not hosted yet."
-                                           ToolTip="WebView2 and Monaco arrive with tasks folio-7aq.2 and folio-7aq.3."
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
+                                <controls:EditorHostPanel />
                             </controls:Region>
                         </DockPanel>
                     </DataTemplate>

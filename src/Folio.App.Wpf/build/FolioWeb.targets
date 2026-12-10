@@ -87,7 +87,7 @@
           DependsOnTargets="_FolioWebPaths"
           Inputs="@(_FolioWebBuildInput)"
           Outputs="$(_FolioWebBuildStamp)">
-    <Exec Command="pnpm run build" WorkingDirectory="$(FolioWebDir)" />
+    <Exec Command="pnpm run build" WorkingDirectory="$(FolioWebDir)" EnvironmentVariables="FOLIO_BUILD_ID=$(FolioBuildId)" />
     <Touch Files="$(_FolioWebBuildStamp)" AlwaysCreate="true" />
   </Target>
 

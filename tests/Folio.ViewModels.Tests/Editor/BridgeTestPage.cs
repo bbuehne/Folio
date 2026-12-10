@@ -1,0 +1,374 @@
+using Xunit;
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Folio.Core.Bridge;
+using Folio.Core.Bridge.Protocol;
+using Folio.ViewModels.Shell;
+
+namespace Folio.ViewModels.Tests.Editor;
+
+/// <summary>
+/// A scripted editor page on the far side of a real <see cref="BridgeEndpoint"/>: it answers the host's requests like
+/// the Monaco page does (ADR 0120-0124) over an LF text model, and lets a test send page events.
+/// </summary>
+internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
+{
+    public const string Source = "https://app.folio.invalid/editor.html?build=test";
+
+    private readonly object _gate = new();
+    private readonly List<(Envelope Envelope, JsonElement? Payload)> _received = [];
+    private readonly List<(Func<Envelope, bool> Match, TaskCompletionSource Signal)> _waiters = [];
+    private long _nextId;
+
+    public BridgeTestPage()
+    {
+        Endpoint = new BridgeEndpoint(this, new BridgeEndpointOptions { HostBuildId = "test", RequestTimeoutOverride = TimeSpan.FromSeconds(10) });
+    }
+
+    public BridgeEndpoint Endpoint { get; }
+
+    /// <summary>The page model as Monaco's LF view.</summary>
+    public string Text { get; private set; } = "";
+
+    public long Version { get; private set; }
+
+    public string? DocId { get; private set; }
+
+    public int Opens { get; private set; }
+
+    public ConcurrentQueue<DocOpenPayload> OpenPayloads { get; } = new();
+
+    /// <summary>When set, <c>doc.flush</c> answers with this hash instead of the real one (a desynchronized page).</summary>
+    public string? FlushHashOverride { get; set; }
+
+    /// <summary>Sends <c>view.ready</c> after each <c>doc.open</c>, like a shown page.</summary>
+    public bool AutoReady { get; set; } = true;
+
+    public IReadOnlyList<Envelope> Received
+    {
+        get
+        {
+            lock (_gate) return [.. _received.Select(r => r.Envelope)];
+        }
+    }
+
+    public T? LastEvent<T>(BridgeEventType<T> type)
+    {
+        lock (_gate)
+        {
+            (Envelope Envelope, JsonElement? Payload) last = _received.LastOrDefault(r => r.Envelope.Type == type.Name && r.Envelope.Kind == Kind.Event);
+            return last.Payload is { } p ? p.Deserialize(type.Payload) : default;
+        }
+    }
+
+    public int Count(string type)
+    {
+        lock (_gate) return _received.Count(r => r.Envelope.Type == type && r.Envelope.Kind != Kind.Response);
+    }
+
+    /// <summary>Waits until the host sent <paramref name="count"/> messages of <paramref name="type"/>.</summary>
+    public Task WaitForAsync(string type, int count = 1)
+    {
+        bool Done() => Count(type) >= count;
+        lock (_gate)
+        {
+            if (Done()) return Task.CompletedTask;
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.Add((_ => Done(), signal));
+            return signal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    /// <summary>Runs the handshake as a freshly loaded page.</summary>
+    public async Task<HelloResult> ConnectAsync()
+    {
+        string id = NextId();
+        var response = new TaskCompletionSource<HelloResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingHello = (id, response);
+        await Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = BridgeMessages.BridgeHello.Name },
+            new HelloPayload { ProtocolVersion = 1, BuildId = "test", Page = PageKind.Editor }, BridgeJsonContext.Default.HelloPayload));
+        return await response.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    private (string Id, TaskCompletionSource<HelloResult> Response)? _pendingHello;
+
+    /// <summary>The user edits the model: one <c>doc.changed</c> with these changes (old ranges, end of document first).</summary>
+    public Task TypeAsync(ChangeOrigin origin, params TextEdit[] changes)
+    {
+        long baseVersion;
+        lock (_gate)
+        {
+            baseVersion = Version;
+            Text = Apply(Text, changes);
+            Version++;
+        }
+
+        return SendEventAsync(BridgeMessages.DocChanged, new DocChangedPayload
+        {
+            DocId = DocId!, BaseVersion = baseVersion, Version = baseVersion + 1, AltVersionId = baseVersion + 1, Changes = changes, Origin = origin,
+        });
+    }
+
+    /// <summary>Changes the model without telling the host (an unforwarded Monaco event).</summary>
+    public void ChangeSilently(string lfText)
+    {
+        lock (_gate) Text = lfText;
+    }
+
+    public Task SendEventAsync<T>(BridgeEventType<T> type, T payload) =>
+        Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = NextId(), Kind = Kind.Event, Type = type.Name }, payload, type.Payload));
+
+    public static TextEdit Edit(long startLine, long startColumn, long endLine, long endColumn, string text) => new()
+    {
+        Range = new TextRange { StartLine = startLine, StartColumn = startColumn, EndLine = endLine, EndColumn = endColumn },
+        Text = text,
+    };
+
+    public static string LfSha256(string lf) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(lf)));
+
+    // ---- Host -> page ----------------------------------------------------------------------------------
+
+    public ValueTask SendAsync(string json, CancellationToken cancellationToken)
+    {
+        DecodeResult decoded = EnvelopeCodec.Decode(json);
+        Envelope envelope = decoded.Envelope ?? throw new InvalidOperationException("The host sent an invalid envelope: " + decoded.Error?.Message);
+        lock (_gate)
+        {
+            _received.Add((envelope, envelope.Payload?.Clone()));
+            foreach (var waiter in _waiters.ToList())
+            {
+                if (waiter.Match(envelope))
+                {
+                    _waiters.Remove(waiter);
+                    waiter.Signal.TrySetResult();
+                }
+            }
+        }
+
+        if (envelope.Kind == Kind.Response && _pendingHello is { } hello && envelope.CorrelationId == hello.Id)
+        {
+            _pendingHello = null;
+            hello.Response.TrySetResult(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.HelloResult)!);
+        }
+        else if (envelope.Kind == Kind.Request)
+        {
+            // Answer asynchronously, like the real page (never inside the host's send).
+            _ = Task.Run(() => AnswerAsync(envelope));
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task AnswerAsync(Envelope request)
+    {
+        JsonElement payload = request.Payload!.Value;
+        switch (request.Type)
+        {
+            case "doc.open":
+            {
+                DocOpenPayload open = payload.Deserialize(BridgeJsonContext.Default.DocOpenPayload)!;
+                OpenPayloads.Enqueue(open);
+                int seq;
+                lock (_gate)
+                {
+                    Text = open.Content.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+                    Version = open.Version;
+                    DocId = open.DocId;
+                    seq = ++Opens;
+                }
+
+                await ReplyAsync(request, new DocOpenResult { Version = open.Version }, BridgeJsonContext.Default.DocOpenResult);
+                if (AutoReady)
+                {
+                    await SendEventAsync(BridgeMessages.ViewReady, new ViewReadyPayload { DocId = open.DocId, Surface = Surface.Editor, Seq = seq });
+                }
+
+                break;
+            }
+
+            case "doc.flush":
+            {
+                string text;
+                long version;
+                lock (_gate)
+                {
+                    text = Text;
+                    version = Version;
+                }
+
+                await ReplyAsync(request, new DocFlushResult { Version = version, LfSha256 = FlushHashOverride ?? LfSha256(text), Length = text.Length },
+                    BridgeJsonContext.Default.DocFlushResult);
+                break;
+            }
+
+            case "doc.getText":
+            {
+                string text;
+                long version;
+                lock (_gate)
+                {
+                    text = Text;
+                    version = Version;
+                }
+
+                await ReplyAsync(request, new DocGetTextResult { Version = version, Content = text }, BridgeJsonContext.Default.DocGetTextResult);
+                break;
+            }
+
+            case "doc.applyEdits":
+            {
+                DocApplyEditsPayload edits = payload.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!;
+                long baseVersion;
+                lock (_gate) baseVersion = Version;
+                if (edits.BaseVersion != baseVersion)
+                {
+                    await ReplyErrorAsync(request, new BridgeError { Code = ErrorCode.Conflict, Message = "conflict" });
+                    break;
+                }
+
+                if (edits.Edits.Count > 0)
+                {
+                    await TypeAsync(ChangeOrigin.Host, [.. edits.Edits]);
+                }
+
+                long now;
+                lock (_gate) now = Version;
+                await ReplyAsync(request, new DocApplyEditsResult { Version = now }, BridgeJsonContext.Default.DocApplyEditsResult);
+                break;
+            }
+        }
+    }
+
+    private Task ReplyAsync<T>(Envelope request, T result, JsonTypeInfo<T> info) =>
+        Endpoint.ReceiveAsync(Source, Serialize(new Envelope
+        {
+            V = 1, Id = NextId(), Kind = Kind.Response, Type = request.Type, CorrelationId = request.Id,
+        }, result, info));
+
+    private Task ReplyErrorAsync(Envelope request, BridgeError error) =>
+        Endpoint.ReceiveAsync(Source, EnvelopeCodec.Serialize(new Envelope
+        {
+            V = 1, Id = NextId(), Kind = Kind.Response, Type = request.Type, CorrelationId = request.Id, Error = error,
+        }));
+
+    private static string Serialize<T>(Envelope envelope, T payload, JsonTypeInfo<T> info) =>
+        EnvelopeCodec.Serialize(envelope with { Payload = JsonSerializer.SerializeToElement(payload, info) });
+
+    private string NextId() => "w-" + Interlocked.Increment(ref _nextId).ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>Applies Monaco-style changes (old ranges, applied in array order) to an LF text.</summary>
+    private static string Apply(string text, IReadOnlyList<TextEdit> changes)
+    {
+        foreach (TextEdit change in changes)
+        {
+            int start = Offset(text, change.Range.StartLine, change.Range.StartColumn);
+            int end = Offset(text, change.Range.EndLine, change.Range.EndColumn);
+            string insert = change.Text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+            text = string.Concat(text.AsSpan(0, start), insert, text.AsSpan(end));
+        }
+
+        return text;
+    }
+
+    private static int Offset(string text, long line, long column)
+    {
+        int offset = 0;
+        for (long l = 1; l < line; l++)
+        {
+            offset = text.IndexOf('\n', offset) + 1;
+        }
+
+        return offset + (int)column - 1;
+    }
+
+    public ValueTask DisposeAsync() => Endpoint.DisposeAsync();
+}
+
+/// <summary>A UI thread for view-model tests: one thread, a FIFO queue and a synchronization context, like WPF's dispatcher.</summary>
+internal sealed class TestUiThread : IUiDispatcher, IDisposable
+{
+    private readonly BlockingCollection<Action> _queue = [];
+    private readonly Thread _thread;
+
+    public TestUiThread()
+    {
+        _thread = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new Context(this));
+            foreach (Action action in _queue.GetConsumingEnumerable())
+            {
+                action();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "Folio view-model test UI thread",
+        };
+        _thread.Start();
+    }
+
+    public bool CheckAccess() => Thread.CurrentThread == _thread;
+
+    public void Post(Action action) => _queue.Add(action);
+
+    public Task InvokeAsync(Action action)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _queue.Add(() =>
+        {
+            try
+            {
+                action();
+                done.SetResult();
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+        });
+        return done.Task;
+    }
+
+    /// <summary>Runs <paramref name="body"/> on the UI thread; its awaits continue there.</summary>
+    public Task RunAsync(Func<Task> body)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _queue.Add(async () =>
+        {
+            try
+            {
+                await body();
+                done.SetResult();
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+        });
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(60));
+    }
+
+    /// <summary>Waits (on the UI thread) until <paramref name="condition"/> holds, letting queued work run.</summary>
+    public static async Task UntilAsync(Func<bool> condition, string what)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Timed out waiting for " + what);
+            await Task.Delay(5);
+        }
+    }
+
+    public void Dispose() => _queue.CompleteAdding();
+
+    private sealed class Context(TestUiThread owner) : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state) => owner._queue.Add(() => d(state));
+
+        public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+    }
+}

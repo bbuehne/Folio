@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using Folio.App.Wpf.Services;
+using Folio.App.Wpf.WebHost;
 using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
 using Folio.Core.Logging;
@@ -9,6 +10,7 @@ using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.Core.Settings;
 using Folio.ViewModels;
+using Folio.ViewModels.Editor;
 using Folio.ViewModels.Session;
 using Microsoft.Extensions.Logging;
 
@@ -99,6 +101,16 @@ internal sealed class PrimaryShell
         _dialogs = new DialogService(() => windowManager.MostRecentWindow);
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, new WpfClipboard(), theme, windowManager, recent);
         windowManager.Attach(appViewModel);
+
+        // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
+        // each tab's editor is created when the tab is first shown.
+        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands);
+        theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
+        settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);
+        var webEnvironment = new AppWebEnvironment(_paths);
+        windowManager.Editors = new EditorHostService(
+            webEnvironment, editorContext, appViewModel.Commands, _dialogs, _dispatcher, _logging.LoggerFactory,
+            new EditorHostOptions { MaxLiveEditors = EditorHostOptions.MaxLiveEditorsFromEnvironment(Environment.GetEnvironmentVariable) });
         session.Attach(appViewModel, _dispatcher);
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
@@ -114,7 +126,11 @@ internal sealed class PrimaryShell
             _log.LogWarning(ex, "Settings file watching could not start; external edits apply after restart");
         }
 
-        application.Startup += (_, _) => _ = StartAsync(options);
+        application.Startup += (_, _) =>
+        {
+            webEnvironment.PrewarmWhenIdle(application.Dispatcher);
+            _ = StartAsync(options);
+        };
         int exitCode = application.Run();
 
         _shuttingDown = true;

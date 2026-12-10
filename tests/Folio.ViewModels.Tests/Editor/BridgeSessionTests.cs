@@ -1,0 +1,371 @@
+using Xunit;
+using System.Text;
+using System.Text.Json;
+using Folio.Core.Bridge;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
+using Folio.Core.Session;
+using Folio.Core.Settings;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Editor;
+using Microsoft.Extensions.Logging.Abstractions;
+using DocumentEdit = Folio.Core.Documents.TextEdit;
+using ThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
+
+namespace Folio.ViewModels.Tests.Editor;
+
+/// <summary>
+/// <see cref="BridgeSession"/> against a scripted page over a real <see cref="BridgeEndpoint"/> (ADR 0132): edit
+/// batches, host-origin echoes, the pre-save flush check, resync, view state, reveal, commands and render-complete.
+/// </summary>
+public sealed class BridgeSessionTests : IAsyncDisposable
+{
+    private readonly TestUiThread _ui = new();
+    private readonly TempDir _dir = new();
+    private readonly FakeDialogs _dialogs = new();
+    private readonly BridgeTestPage _page = new();
+    private readonly CommandRegistry _commands = new();
+    private readonly List<string> _executed = [];
+    private BridgeSession? _session;
+    private DocumentTabViewModel? _tab;
+
+    public BridgeSessionTests()
+    {
+        _commands.Register(new FolioCommand("file.save", "Save", "File", "Ctrl+S", (_, _) =>
+        {
+            _executed.Add("file.save");
+            return Task.CompletedTask;
+        }));
+        _commands.Register(new FolioCommand("tab.next", "Next Tab", "Tab", "Ctrl+Tab", (_, _) => Task.CompletedTask));
+    }
+
+    private DocumentTabViewModel Tab => _tab!;
+
+    private BridgeSession Session => _session!;
+
+    public async ValueTask DisposeAsync()
+    {
+        await _ui.RunAsync(() =>
+        {
+            _session?.Dispose();
+            return Task.CompletedTask;
+        });
+        await _page.DisposeAsync();
+        _ui.Dispose();
+        _dir.Dispose();
+    }
+
+    /// <summary>A tab for a file with <paramref name="bytes"/>, a session attached like the WPF host does it, and a connected page.</summary>
+    private async Task StartAsync(string bytes, Action<DocumentTabViewModel>? configure = null)
+    {
+        string path = Path.Combine(_dir.Path, "doc.md");
+        await File.WriteAllBytesAsync(path, Encoding.UTF8.GetBytes(bytes), TestContext.Current.CancellationToken);
+        DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: TestContext.Current.CancellationToken);
+        await _ui.RunAsync(() =>
+        {
+            _tab = new DocumentTabViewModel(load.Document!, _dialogs);
+            configure?.Invoke(_tab);
+            var context = new EditorHostContext(
+                new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US");
+            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
+            _session.Attach(_page.Endpoint);
+            _page.Endpoint.SetHelloHandler(_session.HelloAsync);
+            _page.Endpoint.HandshakeCompleted += (_, _) => _ = OpenAsync();
+            return Task.CompletedTask;
+        });
+        await _page.ConnectAsync();
+        await _page.WaitForAsync("doc.open");
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.IsDocumentOpen, "the document to open"));
+    }
+
+    /// <summary>What EditorWebView does after each handshake.</summary>
+    private async Task OpenAsync()
+    {
+        DocOpenPayload payload = await Session.CreateOpenPayloadAsync(CancellationToken.None);
+        DocOpenResult result = await _page.Endpoint.RequestAsync(BridgeMessages.DocOpen, payload);
+        Session.NotifyDocumentOpened(result.Version);
+    }
+
+    private string FileText() => Encoding.UTF8.GetString(File.ReadAllBytes(Tab.FilePath!));
+
+    [Fact]
+    public async Task Hello_carries_forwarded_shortcuts_and_doc_open_carries_Core_text_with_the_eol_rule()
+    {
+        await StartAsync("# Title\r\nbody\r\n");
+        DocOpenPayload open = Assert.Single(_page.OpenPayloads);
+        Assert.Equal("# Title\r\nbody\r\n", open.Content);
+        Assert.Equal(EolKind.Crlf, open.NewLineEol);
+        Assert.Equal("markdown", open.LanguageId);
+        Assert.Equal(Session.DocId, open.DocId);
+        Assert.False(open.ReadOnly);
+
+        HelloResult hello = await _page.ConnectAsync(); // a reload: new handshake, new doc.open
+        Assert.Contains(hello.ForwardedShortcuts, s => s.Chord == "Ctrl+KeyS" && s.CommandId == "file.save");
+        Assert.Contains(hello.ForwardedShortcuts, s => s.Chord == "Ctrl+Tab" && s.CommandId == "tab.next");
+        Assert.Equal("en-US", hello.Locale);
+        await _page.WaitForAsync("doc.open", 2);
+        Assert.True(_page.OpenPayloads.Last().Version > open.Version);
+    }
+
+    [Fact]
+    public async Task A_cr_dominant_document_opens_as_lf()
+    {
+        await StartAsync("a\rb\rc");
+        Assert.Equal(EolKind.Lf, Assert.Single(_page.OpenPayloads).NewLineEol);
+    }
+
+    [Fact]
+    public async Task Each_doc_changed_is_one_batch_and_new_lines_get_the_dominant_eol()
+    {
+        await StartAsync("one\r\ntwo\r\nthree\r\n");
+        // One Monaco event with two changes, end of document first (ADR 0049).
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(3, 6, 3, 6, "!"), BridgeTestPage.Edit(1, 4, 1, 4, "\nnew"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the edit to reach Core"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal("one\r\nnew\r\ntwo\r\nthree!\r\n", Tab.Document.Text);
+            Assert.True(Tab.IsDirty);
+            return Task.CompletedTask;
+        });
+
+        await _page.TypeAsync(ChangeOrigin.Undo, BridgeTestPage.Edit(4, 6, 4, 7, ""));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the undo to reach Core"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal("one\r\nnew\r\ntwo\r\nthree\r\n", Tab.Document.Text);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task An_edit_on_an_unexpected_base_version_reloads_the_page_from_Core()
+    {
+        await StartAsync("abc");
+        await _page.SendEventAsync(BridgeMessages.DocChanged, new DocChangedPayload
+        {
+            DocId = Session.DocId, BaseVersion = _page.Version + 5, Version = _page.Version + 6, AltVersionId = 0,
+            Changes = [BridgeTestPage.Edit(1, 1, 1, 1, "X")], Origin = ChangeOrigin.User,
+        });
+        await _page.WaitForAsync("doc.open", 2);
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal("abc", Tab.Document.Text);
+            return Task.CompletedTask;
+        });
+        Assert.Equal("abc", _page.Text);
+    }
+
+    [Fact]
+    public async Task Revert_sends_only_the_changed_lines_and_the_host_echo_is_not_applied_again()
+    {
+        await StartAsync("keep 1\r\nkeep 2\r\nold\r\nkeep 3\r\n");
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(3, 1, 3, 4, "user"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the edit"));
+
+        _dialogs.ConfirmAnswers.Enqueue(true);
+        await _ui.RunAsync(async () => Assert.True(await Tab.RevertAsync()));
+        await _page.WaitForAsync("doc.applyEdits");
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the host echo"));
+
+        DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
+        Assert.Equal(ApplyEditsReason.Revert, applied.Reason);
+        Folio.Core.Bridge.Protocol.TextEdit edit = Assert.Single(applied.Edits);
+        Assert.Equal(3, edit.Range.StartLine);
+        Assert.Equal(3, edit.Range.EndLine);
+        Assert.Equal("keep 1\nkeep 2\nold\nkeep 3\n", _page.Text);
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal("keep 1\r\nkeep 2\r\nold\r\nkeep 3\r\n", Tab.Document.Text); // CRLF kept: the echo text was not applied
+            Assert.False(Tab.IsDirty);
+            Assert.Equal(1, _page.Count("doc.open"));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Save_flushes_first_and_writes_byte_exact_when_the_hashes_match()
+    {
+        await StartAsync("﻿line 1\r\nline 2\nline 3\r\n");
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(2, 7, 2, 7, " edited"));
+        await _ui.RunAsync(async () => Assert.True(await Tab.SaveAsync()));
+        Assert.Equal(1, _page.Count("doc.flush"));
+        Assert.Equal("﻿line 1\r\nline 2 edited\nline 3\r\n", FileText());
+        await _ui.RunAsync(() =>
+        {
+            Assert.False(Tab.IsDirty);
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("doc.saved");
+        Assert.Equal(_page.Version, _page.LastEvent(BridgeMessages.DocSaved)!.Version);
+    }
+
+    [Fact]
+    public async Task A_flush_brings_in_edits_the_page_sent_just_before_it()
+    {
+        await StartAsync("abc\n");
+        Task typed = _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 4, 1, 4, "d"));
+        await _ui.RunAsync(async () => Assert.True(await Tab.SaveAsync()));
+        await typed;
+        Assert.Equal("abcd\n", FileText());
+    }
+
+    [Fact]
+    public async Task A_flush_hash_mismatch_blocks_the_save_takes_the_editor_text_and_shows_an_error()
+    {
+        await StartAsync("keep\r\nsame\r\nlast\r\n");
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 5, 1, 5, "!"));
+        _page.ChangeSilently("keep!\nchanged\nlast\n"); // the page diverged without an event
+
+        await _ui.RunAsync(async () => Assert.False(await Tab.SaveAsync()));
+        Assert.Equal("keep\r\nsame\r\nlast\r\n", FileText()); // nothing written
+        Assert.Single(_dialogs.Errors);
+        Assert.Equal(1, _page.Count("doc.getText"));
+        await _ui.RunAsync(() =>
+        {
+            // The editor's text won; untouched lines kept CRLF, the changed line got the dominant EOL.
+            Assert.Equal("keep!\r\nchanged\r\nlast\r\n", Tab.Document.Text);
+            return Task.CompletedTask;
+        });
+
+        await _ui.RunAsync(async () => Assert.True(await Tab.SaveAsync()));
+        Assert.Equal("keep!\r\nchanged\r\nlast\r\n", FileText());
+    }
+
+    [Fact]
+    public async Task A_page_that_reports_a_wrong_hash_never_gets_saved()
+    {
+        await StartAsync("text\n");
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 1, 1, 1, "more "));
+        _page.FlushHashOverride = new string('0', 64);
+        await _ui.RunAsync(async () => Assert.False(await Tab.SaveAsync()));
+        Assert.Equal("text\n", FileText());
+        Assert.NotEmpty(_dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task View_state_goes_to_the_tab_and_is_restored_into_doc_open()
+    {
+        await StartAsync("a\nb\nc\nd\n");
+        var state = new EditorViewState
+        {
+            Cursor = new Position { Line = 3, Column = 2 },
+            Selections = [new Selection { Anchor = new Position { Line = 3, Column = 1 }, Active = new Position { Line = 3, Column = 2 } }],
+            FirstVisibleLine = 2,
+            ScrollTop = 19,
+            Zoom = 1.5,
+            ViewMode = Folio.Core.Bridge.Protocol.ViewMode.Raw,
+        };
+        await _page.SendEventAsync(BridgeMessages.ViewState, new ViewStatePayload { DocId = Session.DocId, State = state });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Tab.ViewState.CaretLine == 3, "the view state"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(2, Tab.ViewState.CaretColumn);
+            Assert.Equal(2, Tab.ViewState.FirstVisibleLine);
+            return Task.CompletedTask;
+        });
+
+        await _page.ConnectAsync(); // reload: the state comes back exactly
+        await _page.WaitForAsync("doc.open", 2);
+        EditorViewState restored = _page.OpenPayloads.Last().ViewState!;
+        Assert.Equal(19, restored.ScrollTop);
+        Assert.Equal(1.5, restored.Zoom);
+        Assert.Equal(3, restored.Cursor.Line);
+    }
+
+    [Fact]
+    public async Task Restored_caret_without_a_blob_becomes_a_view_state()
+    {
+        await StartAsync("a\nb\n", tab => tab.ViewState = new TabViewState { CaretLine = 2, CaretColumn = 2, FirstVisibleLine = 1 });
+        EditorViewState state = Assert.Single(_page.OpenPayloads).ViewState!;
+        Assert.Equal(2, state.Cursor.Line);
+        Assert.Equal(2, state.Selections[0].Active.Column);
+    }
+
+    [Fact]
+    public async Task Pending_reveal_line_is_sent_after_open_and_cleared()
+    {
+        await StartAsync("1\n2\n3\n4\n", tab => tab.PendingRevealLine = 3);
+        await _page.WaitForAsync("view.reveal");
+        Assert.Equal(3, _page.LastEvent(BridgeMessages.ViewReveal)!.Line);
+        await _ui.RunAsync(() =>
+        {
+            Assert.Null(Tab.PendingRevealLine);
+            Tab.PendingRevealLine = 4; // later, e.g. a second open request for the same file
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.reveal", 2);
+        Assert.Equal(4, _page.LastEvent(BridgeMessages.ViewReveal)!.Line);
+    }
+
+    [Fact]
+    public async Task Command_invoke_runs_the_registry_command()
+    {
+        await StartAsync("x");
+        await _page.SendEventAsync(BridgeMessages.CommandInvoke, new CommandInvokePayload { CommandId = "file.save" });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _executed.Count == 1, "the command"));
+    }
+
+    [Fact]
+    public async Task Render_complete_needs_view_ready_for_the_newest_open()
+    {
+        _page.AutoReady = false;
+        await StartAsync("x");
+        await _ui.RunAsync(() =>
+        {
+            Assert.False(Session.IsRenderComplete);
+            return Task.CompletedTask;
+        });
+        Task wait = _ui.RunAsync(() => Session.WaitForRenderCompleteAsync(TestContext.Current.CancellationToken));
+        await _page.SendEventAsync(BridgeMessages.ViewReady, new ViewReadyPayload { DocId = Session.DocId, Surface = Surface.Editor, Seq = 1 });
+        await wait.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        await _page.ConnectAsync(); // a reload starts over
+        await _page.WaitForAsync("doc.open", 2);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.IsDocumentOpen, "the reopen"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.False(Session.IsRenderComplete);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Error_report_with_a_diverged_page_reloads_it_from_Core()
+    {
+        await StartAsync("core text\n");
+        _page.ChangeSilently("page text\n");
+        await _page.SendEventAsync(BridgeMessages.ErrorReport, new ErrorReportPayload { Message = "isEolChange", Source = ErrorSource.Error });
+        await _page.WaitForAsync("doc.open", 2);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _page.Opens == 2, "the page to load the reopen"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _page.Opens == 2, "the page to load the reopen"));
+        Assert.Equal("core text\n", _page.Text);
+    }
+
+    [Fact]
+    public async Task Error_report_with_a_consistent_page_changes_nothing()
+    {
+        await StartAsync("same\n");
+        await _page.SendEventAsync(BridgeMessages.ErrorReport, new ErrorReportPayload { Message = "unrelated", Source = ErrorSource.UnhandledRejection });
+        await _page.WaitForAsync("doc.flush");
+        await _ui.RunAsync(async () =>
+        {
+            // Let the check finish.
+            await Task.Delay(100);
+        });
+        Assert.Equal(1, _page.Count("doc.open"));
+    }
+
+    [Fact]
+    public async Task Dispose_detaches_the_save_check()
+    {
+        await StartAsync("x\n");
+        await _ui.RunAsync(async () =>
+        {
+            Session.Dispose();
+            Tab.ApplyEdits([DocumentEdit.Insert(1, 1, "y")]);
+            Assert.True(await Tab.SaveAsync());
+        });
+        Assert.Equal(0, _page.Count("doc.flush"));
+        Assert.Equal("yx\n", FileText());
+    }
+}

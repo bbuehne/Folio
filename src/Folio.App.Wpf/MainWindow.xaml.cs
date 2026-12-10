@@ -41,6 +41,15 @@ public partial class MainWindow : Window
 
     internal MainWindowModel Model { get; }
 
+    /// <summary>The editors of this window's tabs (ADR 0130); set by the window manager before Show.</summary>
+    internal WebHost.WindowEditorHost? EditorHost { get; set; }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        EditorHost?.Dispose();
+        base.OnClosed(e);
+    }
+
     /// <summary>Closes the window because the view model decided so (<see cref="Services.WindowManager.CloseWindow"/>).</summary>
     internal void CloseFromViewModel()
     {

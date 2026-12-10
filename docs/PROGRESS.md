@@ -340,3 +340,12 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 ### Decisions (ADR links, owner decisions)
 - ADRs 0400 to 0406, all Accepted (revisit); ADR 0377 (test windows on a chosen monitor), Accepted (revisit).
 - Owner decisions in M4: keep the FlaUI UI tests in GitHub Actions CI (no extra VMs or cloud runners); test windows open on the rarely used third monitor (ADR 0377).
+
+## M5 Workspace  (status: in progress; sections below are per task, the milestone entry is written at its gate)
+
+### Outline panel (folio-y2u.2)
+- **Built:** an outline of the active document's headings in the editor page (`src/Folio.Web/src/outline/`). Markdown headings come from the isolated Markdown module (setext, ATX with closing hashes; front matter, fences and indented code excluded; markup stripped; duplicates kept); HTML `h1`-`h6` come from hast-util-from-html (comments, script, style, textarea, template excluded). Clicking an entry (or Enter) moves the Monaco caret and top line, and scrolls the Markdown preview heading to the top (Raw, Rendered and Split). Live: rebuilt 250 ms after the last edit, typed or from the host. Closed by default, no layout space while closed (floating toggle, Alt+Shift+O), state kept in `localStorage`. ADR 0530, 0531. No bridge, generated code or .NET change; no new dependency.
+- **Scope note (owner decision q7):** LaTeX has no outline in 1.0; `.tex` is plain text. Only Markdown and HTML documents get the panel.
+- **Deferred:** (1) scrolling the isolated HTML preview (Split/Rendered of an HTML tab) to the clicked heading needs a host event and a `HtmlPreviewSession` scroll in the user-content WebView2: `folio-y2u.7`. (2) A View > Outline menu command so the panel is discoverable beyond the floating button and Alt+Shift+O: `folio-y2u.7`. (3) Markdown documents above 2,000,000 characters get no outline (parse on the page thread).
+- **Known issues / unverified:** checked only in Edge via Playwright against the fake host, not in the real WebView2 app (no Folio.Snap or FlaUI run for this task, by instruction). The faint toggle button sits in the top-right corner of the page and appears in the Markdown fixture screenshots within their tolerance; the 36 baselines were not changed. The outline parses on the main thread in addition to the preview worker's parse.
+- **Decisions:** ADR 0530, 0531, Accepted (revisit).

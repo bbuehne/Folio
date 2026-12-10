@@ -1,0 +1,322 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DocumentObserver, ObservedDocument } from '../../../src/editor/session';
+import { extractOutline, type OutlineEntry, type OutlineKind, type OutlineResult } from '../../../src/outline/extract';
+import { OUTLINE_STORAGE_KEY, OutlinePanel, combineObservers } from '../../../src/outline/outlinePanel';
+
+function memoryStorage(initial?: string): Pick<Storage, 'getItem' | 'setItem'> & { value: string | null } {
+  const store: { value: string | null } = { value: initial ?? null };
+  return {
+    get value() {
+      return store.value;
+    },
+    getItem: () => store.value,
+    setItem: (_k: string, v: string) => {
+      store.value = v;
+    },
+  };
+}
+
+interface Live {
+  text: string;
+  version: number;
+}
+
+function observed(live: Live, languageId = 'markdown', docId = 'd1'): ObservedDocument {
+  return { docId, seq: 1, version: live.version, languageId, readOnly: false, getText: () => live.text };
+}
+
+const flush = async (): Promise<void> => {
+  await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+describe('outline panel', () => {
+  let host: HTMLElement;
+  let panel: OutlinePanel;
+  let navigated: { entry: OutlineEntry; kind: OutlineKind }[];
+  let storage: ReturnType<typeof memoryStorage>;
+  const live: Live = { text: '# One\n\n## Two\n', version: 1 };
+
+  const aside = (): HTMLElement => host.querySelector('#folio-outline') as HTMLElement;
+  const toggle = (): HTMLButtonElement => host.querySelector('#folio-outline-toggle') as HTMLButtonElement;
+  const items = (): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('button.folio-outline-item')];
+  const labels = (): string[] => items().map((b) => b.textContent);
+
+  function make(options: { open?: boolean; extract?: (t: string, l: string) => Promise<OutlineResult> } = {}): void {
+    storage = memoryStorage(options.open === true ? '1' : undefined);
+    panel = new OutlinePanel({ host, storage, debounceMs: 250, navigate: (entry, kind) => navigated.push({ entry, kind }), ...(options.extract === undefined ? {} : { extract: options.extract }) });
+  }
+
+  // The parsers are dynamic imports: load them once with real timers so the fake-timer tests only wait on microtasks.
+  beforeAll(async () => {
+    await extractOutline('# x', 'markdown');
+    await extractOutline('<h1>x</h1>', 'html');
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    host = document.createElement('main');
+    document.body.append(host);
+    navigated = [];
+    live.text = '# One\n\n## Two\n';
+    live.version = 1;
+  });
+
+  afterEach(() => {
+    panel.dispose();
+    host.remove();
+    vi.useRealTimers();
+  });
+
+  it('is hidden with no document and for languages without an outline', async () => {
+    make({ open: true });
+    expect(toggle().hidden).toBe(true);
+    expect(aside().hidden).toBe(true);
+    panel.opened(observed(live, 'plaintext'));
+    await flush();
+    expect(toggle().hidden).toBe(true);
+    expect(aside().hidden).toBe(true);
+    expect(host.dataset['folioOutline']).toBeUndefined();
+    panel.opened(observed(live, 'latex'));
+    expect(toggle().hidden).toBe(true);
+  });
+
+  it('shows the floating toggle but keeps the panel closed until toggled, and does not parse while closed', async () => {
+    const extract = vi.fn(extractOutline);
+    make({ extract });
+    panel.opened(observed(live));
+    await flush();
+    expect(toggle().hidden).toBe(false);
+    expect(aside().hidden).toBe(true);
+    expect(host.dataset['folioOutline']).toBe('closed');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(extract).not.toHaveBeenCalled();
+
+    toggle().click();
+    await flush();
+    expect(aside().hidden).toBe(false);
+    expect(host.dataset['folioOutline']).toBe('open');
+    expect(toggle().hidden).toBe(true); // the floating button gives way to the panel's own close button
+    expect(labels()).toEqual(['One', 'Two']);
+    expect(extract).toHaveBeenCalledTimes(1);
+
+    (host.querySelector('#folio-outline-close') as HTMLButtonElement).click();
+    expect(aside().hidden).toBe(true);
+    expect(toggle().hidden).toBe(false);
+    expect(host.dataset['folioOutline']).toBe('closed');
+  });
+
+  it('Alt+Shift+O toggles the panel only while a document with an outline is open', async () => {
+    make();
+    const press = (init: KeyboardEventInit): void => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyO', bubbles: true, cancelable: true, ...init }));
+    };
+    press({ altKey: true, shiftKey: true });
+    expect(panel.isOpen).toBe(false);
+
+    panel.opened(observed(live));
+    await flush();
+    press({ altKey: true, shiftKey: true });
+    expect(panel.isOpen).toBe(true);
+    press({ altKey: true, shiftKey: true, ctrlKey: true }); // AltGr-style chords are left to the editor
+    expect(panel.isOpen).toBe(true);
+    press({ altKey: true });
+    expect(panel.isOpen).toBe(true);
+    press({ altKey: true, shiftKey: true });
+    expect(panel.isOpen).toBe(false);
+
+    panel.opened(observed(live, 'plaintext'));
+    press({ altKey: true, shiftKey: true });
+    expect(panel.isOpen).toBe(false);
+  });
+
+  it('remembers the open state in storage and reads it back', () => {
+    make();
+    panel.opened(observed(live));
+    toggle().click();
+    expect(storage.value).toBe('1');
+    toggle().click();
+    expect(storage.value).toBe('0');
+    panel.dispose();
+
+    storage = memoryStorage('1');
+    panel = new OutlinePanel({ host, storage, navigate: () => undefined });
+    expect(panel.isOpen).toBe(true);
+    expect(OUTLINE_STORAGE_KEY).toBe('folio.outline.open');
+  });
+
+  it('lists entries with depth, line and nesting, and shows placeholders and titles', async () => {
+    live.text = '# A\n\n### Skipped\n\n#\n';
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    const rows = items();
+    expect(rows.map((b) => [b.dataset['depth'], b.dataset['line'], b.style.getPropertyValue('--folio-outline-level')])).toEqual([
+      ['1', '1', '0'],
+      ['3', '3', '1'],
+      ['1', '5', '0'],
+    ]);
+    expect(rows[2]?.textContent).toBe('(empty heading)');
+    expect(rows[1]?.title).toBe('Skipped (H3, line 3)');
+    expect(aside().dataset['folioOutlineState']).toBe('ok');
+  });
+
+  it('says so when the document has no headings', async () => {
+    live.text = 'plain\n';
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    expect(items()).toHaveLength(0);
+    expect(host.querySelector('.folio-outline-status')?.textContent).toBe('No headings');
+  });
+
+  it('calls navigate with the entry and kind on click, and marks it current', async () => {
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    items()[1]?.click();
+    expect(navigated).toHaveLength(1);
+    expect(navigated[0]?.kind).toBe('markdown');
+    expect(navigated[0]?.entry).toMatchObject({ depth: 2, text: 'Two', line: 3, column: 1 });
+    expect(items()[1]?.getAttribute('aria-current')).toBe('location');
+    items()[0]?.click();
+    expect(host.querySelectorAll('[aria-current]')).toHaveLength(1);
+  });
+
+  it('moves focus with the arrow keys, Home and End', async () => {
+    live.text = '# A\n\n## B\n\n## C\n';
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    items()[0]?.focus();
+    const press = (key: string): void => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items()[1]);
+    press('End');
+    expect(document.activeElement).toBe(items()[2]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(items()[2]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(items()[1]);
+    press('Home');
+    expect(document.activeElement).toBe(items()[0]);
+  });
+
+  it('rebuilds after the debounce when the document changes, not before', async () => {
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    expect(labels()).toEqual(['One', 'Two']);
+
+    live.text = '# One\n\n## Two\n\n## Three\n';
+    live.version = 2;
+    panel.changed(observed(live));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(labels()).toEqual(['One', 'Two']);
+    await vi.advanceTimersByTimeAsync(100);
+    await flush();
+    expect(labels()).toEqual(['One', 'Two', 'Three']);
+    expect(aside().dataset['folioOutlineVersion']).toBe('2');
+  });
+
+  it('coalesces a burst of edits into one build', async () => {
+    const extract = vi.fn(extractOutline);
+    make({ open: true, extract });
+    panel.opened(observed(live));
+    await flush();
+    extract.mockClear();
+    for (let v = 2; v < 7; v++) {
+      live.version = v;
+      panel.changed(observed(live));
+      await vi.advanceTimersByTimeAsync(50);
+    }
+
+    await vi.advanceTimersByTimeAsync(300);
+    await flush();
+    expect(extract).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the result of a build whose text has since changed', async () => {
+    const resolvers: ((r: OutlineResult) => void)[] = [];
+    const extract = (): Promise<OutlineResult> => new Promise((resolve) => resolvers.push(resolve));
+    make({ open: true, extract });
+    panel.opened(observed(live));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resolvers).toHaveLength(1);
+
+    live.version = 2;
+    panel.changed(observed(live));
+    // The first build ends after the edit: its list is for older text.
+    resolvers[0]?.({ status: 'ok', kind: 'markdown', entries: [{ depth: 1, level: 0, text: 'OLD', line: 1, column: 1 }] });
+    await flush();
+    expect(labels()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(resolvers).toHaveLength(2);
+    resolvers[1]?.({ status: 'ok', kind: 'markdown', entries: [{ depth: 1, level: 0, text: 'NEW', line: 1, column: 1 }] });
+    await flush();
+    expect(labels()).toEqual(['NEW']);
+  });
+
+  it('switches kind on a language change and clears on close', async () => {
+    make({ open: true });
+    panel.opened(observed(live));
+    await flush();
+    expect(labels()).toEqual(['One', 'Two']);
+
+    live.text = '<h1>Page</h1>';
+    panel.languageChanged(observed(live, 'html'));
+    await flush();
+    expect(labels()).toEqual(['Page']);
+    items()[0]?.click();
+    expect(navigated[0]?.kind).toBe('html');
+
+    panel.languageChanged(observed(live, 'plaintext'));
+    expect(toggle().hidden).toBe(true);
+    expect(items()).toHaveLength(0);
+
+    panel.languageChanged(observed(live, 'markdown'));
+    await flush();
+    panel.closed();
+    expect(toggle().hidden).toBe(true);
+    expect(aside().hidden).toBe(true);
+    expect(items()).toHaveLength(0);
+  });
+
+  it('shows a message for a document too large and for a failed build', async () => {
+    make({ open: true, extract: () => Promise.resolve({ status: 'too-large', kind: 'markdown' }) });
+    panel.opened(observed(live));
+    await flush();
+    expect(host.querySelector('.folio-outline-status')?.textContent).toContain('very large');
+    panel.dispose();
+
+    make({ open: true, extract: () => Promise.resolve({ status: 'failed', kind: 'markdown', message: 'boom' }) });
+    panel.opened(observed(live));
+    await flush();
+    expect(host.querySelector('.folio-outline-status')?.textContent).toContain('boom');
+  });
+});
+
+describe('combineObservers', () => {
+  it('forwards every call to each observer in order', () => {
+    const calls: string[] = [];
+    const make = (name: string): DocumentObserver => ({
+      opened: () => calls.push(`${name}.opened`),
+      changed: () => calls.push(`${name}.changed`),
+      languageChanged: () => calls.push(`${name}.languageChanged`),
+      readOnlyChanged: () => calls.push(`${name}.readOnlyChanged`),
+      highlighted: () => calls.push(`${name}.highlighted`),
+      closed: () => calls.push(`${name}.closed`),
+    });
+    const bare: DocumentObserver = { opened: () => calls.push('bare.opened'), changed: () => undefined, languageChanged: () => undefined, closed: () => undefined };
+    const both = combineObservers(make('a'), bare, make('b'));
+    const doc = observed({ text: '', version: 1 });
+    both.opened(doc);
+    both.readOnlyChanged?.(doc);
+    both.highlighted?.(doc, []);
+    both.closed();
+    expect(calls).toEqual(['a.opened', 'bare.opened', 'b.opened', 'a.readOnlyChanged', 'b.readOnlyChanged', 'a.highlighted', 'b.highlighted', 'a.closed', 'b.closed']);
+  });
+});

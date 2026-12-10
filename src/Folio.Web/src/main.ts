@@ -4,6 +4,7 @@ import './editor/changed.css';
 import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
+import './outline/outline.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
@@ -28,6 +29,8 @@ import { VegaBlocks } from './render/vega';
 import { createChartWorkerBackend } from './render/vegaBackend';
 import { createWorkerBackend } from './render/workerBackend';
 import { PageRenderTracker, setRenderState } from './renderState';
+import { navigateToEntry } from './outline/navigate';
+import { OutlinePanel, combineObservers } from './outline/outlinePanel';
 import { createViewLayout } from './views/viewLayout';
 
 /** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
@@ -123,6 +126,16 @@ const preview = new LivePreview({
 // after the diff view it opens.
 const changes: { whatChanged?: WhatChanged } = {};
 
+// The outline of headings (folio-y2u.2, ADR 0530, 0531): Markdown and HTML only. Picking an entry moves the editor and the
+// Markdown preview; the panel follows the session through the observer slot, next to the preview.
+const outline = new OutlinePanel({
+  host: container,
+  storage: localStorageOrUndefined(),
+  navigate: (entry, kind) => {
+    navigateToEntry(entry, kind, { mode: () => layout.mode, editor: editorPort, preview });
+  },
+});
+
 const session = new EditorSession(editorPort, {
   emit,
   hostChanges: {
@@ -145,7 +158,7 @@ const session = new EditorSession(editorPort, {
     renderState.editor(state, seq);
   },
   mark: (name) => performance.mark(name),
-  observer: preview.observer,
+  observer: combineObservers(preview.observer, outline),
 });
 
 // The diff view (folio-e33.6, ADR 0350, 0351): disk text against the live model, replacing the panes while open.

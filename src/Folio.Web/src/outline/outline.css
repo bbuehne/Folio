@@ -1,0 +1,232 @@
+/* The outline panel and its toggle (folio-y2u.2, ADR 0530). The panel is part of the .folio-views flex row, at its right edge. */
+.folio-outline {
+  --folio-outline-bg: #f6f8fa;
+  --folio-outline-fg: #1f2328;
+  --folio-outline-muted: #59636e;
+  --folio-outline-border: #d1d9e0;
+  --folio-outline-hover: rgba(129, 139, 152, 0.18);
+  --folio-outline-accent: #0969da;
+  flex: 0 0 240px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--folio-outline-bg);
+  color: var(--folio-outline-fg);
+  border-left: 1px solid var(--folio-outline-border);
+  font: 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+}
+
+html[data-folio-theme='dark'] .folio-outline {
+  --folio-outline-bg: #252526;
+  --folio-outline-fg: #d4d4d4;
+  --folio-outline-muted: #9198a1;
+  --folio-outline-border: #3d444d;
+  --folio-outline-hover: rgba(101, 108, 118, 0.3);
+  --folio-outline-accent: #4493f8;
+}
+
+html[data-folio-theme='highContrast'] .folio-outline {
+  --folio-outline-bg: #000000;
+  --folio-outline-fg: #ffffff;
+  --folio-outline-muted: #ffffff;
+  --folio-outline-border: #6fc3df;
+  --folio-outline-hover: #1a1a1a;
+  --folio-outline-accent: #ffff00;
+}
+
+.folio-outline-title {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 6px 2px 12px;
+  font-weight: 600;
+  color: var(--folio-outline-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+}
+
+.folio-outline-status {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  color: var(--folio-outline-muted);
+}
+
+.folio-outline-status:empty {
+  display: none;
+}
+
+.folio-outline-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 0 8px;
+  list-style: none;
+  overflow: auto;
+}
+
+.folio-outline-item {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  /* 12px per nesting level on top of the base inset, capped so a deep tree stays readable. */
+  padding: 3px 12px 3px calc(12px + 12px * min(var(--folio-outline-level, 0), 5));
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.folio-outline-item[data-depth='1'] {
+  font-weight: 600;
+}
+
+.folio-outline-item:hover {
+  background: var(--folio-outline-hover);
+}
+
+.folio-outline-item:focus-visible {
+  outline: 2px solid var(--folio-outline-accent);
+  outline-offset: -2px;
+}
+
+.folio-outline-item[aria-current='location'] {
+  border-left-color: var(--folio-outline-accent);
+  background: var(--folio-outline-hover);
+}
+
+.folio-outline-empty {
+  color: var(--folio-outline-muted);
+  font-style: italic;
+}
+
+
+.folio-outline-close {
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--folio-outline-muted);
+  font: 16px/20px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.folio-outline-close:hover {
+  background: var(--folio-outline-hover);
+  color: var(--folio-outline-fg);
+}
+
+.folio-outline-close:focus-visible {
+  outline: 2px solid var(--folio-outline-accent);
+  outline-offset: -2px;
+}
+
+/*
+ * The button that opens a closed panel floats at the top-right of the page and takes no layout space, so closed, the
+ * editor and the preview lay out exactly as without an outline. Faint until pointed at or focused. `right` leaves the
+ * vertical scrollbar of the pane below it free.
+ */
+.folio-outline-toggle {
+  --folio-outline-bg: #f6f8fa;
+  --folio-outline-fg: #1f2328;
+  --folio-outline-border: #d1d9e0;
+  --folio-outline-hover: #eaeef2;
+  --folio-outline-accent: #0969da;
+  position: absolute;
+  top: 4px;
+  right: 24px;
+  z-index: 5;
+  box-sizing: border-box;
+  width: 26px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--folio-outline-border);
+  border-radius: 4px;
+  background: var(--folio-outline-bg);
+  color: var(--folio-outline-fg);
+  opacity: 0.4;
+  cursor: pointer;
+}
+
+html[data-folio-theme='dark'] .folio-outline-toggle {
+  --folio-outline-bg: #252526;
+  --folio-outline-fg: #d4d4d4;
+  --folio-outline-border: #3d444d;
+  --folio-outline-hover: #37373d;
+  --folio-outline-accent: #4493f8;
+}
+
+html[data-folio-theme='highContrast'] .folio-outline-toggle {
+  --folio-outline-bg: #000000;
+  --folio-outline-fg: #ffffff;
+  --folio-outline-border: #6fc3df;
+  --folio-outline-hover: #1a1a1a;
+  --folio-outline-accent: #ffff00;
+  opacity: 1;
+}
+
+.folio-outline-toggle:hover,
+.folio-outline-toggle:focus-visible {
+  opacity: 1;
+  background: var(--folio-outline-hover);
+}
+
+.folio-outline-toggle:focus-visible {
+  outline: 2px solid var(--folio-outline-accent);
+  outline-offset: 1px;
+}
+
+/* A bulleted list drawn with gradients: three lines with dots, in the text colour. */
+.folio-outline-glyph {
+  display: block;
+  width: 14px;
+  height: 10px;
+  background:
+    linear-gradient(currentColor, currentColor) 5px 0 / 9px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 8px 4px / 6px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 5px 8px / 9px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 0 / 2px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 3px 4px / 2px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 8px / 2px 2px no-repeat;
+}
+
+/* The diff view replaces the panes of every mode; the outline would point into text it hides. */
+.folio-views[data-folio-diff='open'] > .folio-outline,
+.folio-views[data-folio-diff='open'] > .folio-outline-toggle {
+  display: none;
+}
+
+.folio-outline[hidden],
+.folio-outline-toggle[hidden] {
+  display: none;
+}
+
+@media (forced-colors: active) {
+  .folio-outline {
+    border-color: CanvasText;
+  }
+
+  .folio-outline-toggle {
+    opacity: 1;
+    border-color: ButtonText;
+  }
+
+  .folio-outline-item[aria-current='location'] {
+    border-left-color: Highlight;
+  }
+}

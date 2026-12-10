@@ -92,6 +92,18 @@ internal sealed class DialogService(Func<Window?> owner) : IDialogService
         return Task.FromResult((bool)result);
     }
 
+    public Task<string?> PickChoiceAsync(ChoiceRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        List<DialogButton> buttons =
+        [
+            .. request.Options.Select((o, i) => new DialogButton(o.Label, "Choice_" + o.Id, o.Id, IsDefault: i == 0)),
+            new DialogButton("Cancel", "CancelButton", string.Empty, IsCancel: true),
+        ];
+        object result = ShellDialog.Show(owner(), request.Title, request.Message, null, buttons, stackButtons: true);
+        return Task.FromResult<string?>(result is string { Length: > 0 } id ? id : null);
+    }
+
     public Task ShowErrorAsync(string title, string message)
     {
         if (ShellActivation.NoActivate)

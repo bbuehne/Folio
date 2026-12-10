@@ -129,13 +129,27 @@
                            AutomationProperties.Name="{Binding Format.DisplayName, StringFormat='Language: {0}'}"
                            Text="{Binding Format.DisplayName}" />
                 <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusEncoding"
-                           AutomationProperties.Name="{Binding EncodingDisplay, StringFormat='Encoding: {0}'}"
-                           Text="{Binding EncodingDisplay}" />
+                           AutomationProperties.AutomationId="StatusWordCount"
+                           AutomationProperties.Name="{Binding WordCountDisplay, StringFormat='Word count: {0}'}"
+                           Text="{Binding WordCountDisplay}"
+                           Visibility="{Binding WordCountDisplay, Converter={StaticResource VisibleWhen}}" />
+                <!-- Honest render state of the editor surface (folio-7aq.16); empty once rendered, so hidden. -->
                 <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusLineEnding"
-                           AutomationProperties.Name="{Binding LineEndingDisplay, StringFormat='Line endings: {0}'}"
-                           Text="{Binding LineEndingDisplay}" />
+                           AutomationProperties.AutomationId="StatusRender"
+                           AutomationProperties.Name="{Binding RenderStatusDisplay, StringFormat='Render status: {0}'}"
+                           Text="{Binding RenderStatusDisplay}"
+                           Visibility="{Binding RenderStatusDisplay, Converter={StaticResource VisibleWhen}}" />
+                <!-- Clickable: open the Change Encoding / Change Line Endings commands (wired in code-behind). -->
+                <Button x:Name="StatusEncodingButton" Style="{StaticResource StatusButtonStyle}"
+                        AutomationProperties.AutomationId="StatusEncoding"
+                        AutomationProperties.Name="{Binding EncodingDisplay, StringFormat='Encoding: {0}'}"
+                        ToolTip="Change encoding"
+                        Content="{Binding EncodingDisplay}" />
+                <Button x:Name="StatusLineEndingButton" Style="{StaticResource StatusButtonStyle}"
+                        AutomationProperties.AutomationId="StatusLineEnding"
+                        AutomationProperties.Name="{Binding LineEndingDisplay, StringFormat='Line endings: {0}'}"
+                        ToolTip="Change line endings"
+                        Content="{Binding LineEndingDisplay}" />
             </StackPanel>
         </controls:Region>
 

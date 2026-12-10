@@ -1,0 +1,35 @@
+<Project>
+
+  <!--
+    One build id for Folio.exe and the editor page (ADR 0133, ARCHITECTURE 6.3):
+      FolioBuildId = $(Version)+<first 12 hex of the git commit>, or $(Version)+local without git.
+    It is stamped into the assembly as AssemblyMetadata("FolioBuildId") (read by BuildInfo.Id) and passed to the Vite
+    build as the FOLIO_BUILD_ID environment variable (vite.config.ts defines __FOLIO_BUILD_ID__ from it). The id is
+    also written to obj\folio-build-id.txt, an input of the web build, so a new commit rebuilds the bundle (about one
+    second) and the two can never disagree.
+    Override with -p:FolioBuildId=<id> (release packaging).
+  -->
+
+  <Target Name="FolioComputeBuildId" BeforeTargets="GetAssemblyAttributes;_FolioWebInvalidate;_FolioWebBuildCore">
+    <Exec Command="git rev-parse --short=12 HEAD" Condition="'$(FolioBuildId)' == ''" ConsoleToMSBuild="true"
+          IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_FolioGitCommit" />
+      <Output TaskParameter="ExitCode" PropertyName="_FolioGitExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(FolioBuildId)' == ''">
+      <FolioBuildId Condition="'$(_FolioGitExit)' == '0'">$(Version)+$(_FolioGitCommit.Trim())</FolioBuildId>
+      <FolioBuildId Condition="'$(_FolioGitExit)' != '0'">$(Version)+local</FolioBuildId>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_FolioBuildIdFile>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\$(IntermediateOutputPath)folio-build-id.txt'))</_FolioBuildIdFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_FolioBuildIdFile)" Lines="$(FolioBuildId)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <AssemblyMetadata Include="FolioBuildId" Value="$(FolioBuildId)" />
+      <_FolioWebBuildInput Include="$(_FolioBuildIdFile)" />
+      <FileWrites Include="$(_FolioBuildIdFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

@@ -21,6 +21,9 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
     /// <summary>The window showing <paramref name="window"/>, or null (automation, ADR 0110).</summary>
     internal MainWindow? FindView(WindowViewModel window) => _windows.TryGetValue(window, out MainWindow? view) ? view : null;
 
+    /// <summary>The editors of all windows (ADR 0130); null in shells without a web host (unit tests).</summary>
+    public WebHost.EditorHostService? Editors { get; set; }
+
     /// <summary>Connects the app view model (it needs this manager in its constructor, so it is set afterwards).</summary>
     public void Attach(AppViewModel app) => _app = app;
 
@@ -31,6 +34,11 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
         var view = new MainWindow(app, window, log);
         _windows[window] = view;
         WindowPlacementTracker.Attach(view, window); // restored placement before Show (session restore, ADR 0102)
+        if (Editors is { } editors)
+        {
+            view.EditorHost = new WebHost.WindowEditorHost(view, window, editors);
+        }
+
         ShellActivation.Show(view);
         if (ShellActivation.NoActivate)
         {
@@ -44,6 +52,7 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
     {
         if (_windows.Remove(window, out MainWindow? view))
         {
+            view.EditorHost?.Dispose();
             view.CloseFromViewModel();
         }
     }
@@ -56,9 +65,9 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
         }
     }
 
-    // The tab's content is data-bound, so the target window shows it as soon as the view models moved it. Moving a
-    // per-tab WebView2 between windows (ADR 0019) comes with the WebView2 hosting (folio-7aq.2) and tab drag
-    // (folio-72m.10) tasks; until then there is no per-tab visual surface to move.
+    // The tab's content is data-bound, so the target window shows it as soon as the view models moved it. Its editor
+    // is not re-parented: the source window's WindowEditorHost releases it when the tab leaves, and the target window
+    // creates a new one from Core's text and the saved view state when the tab is shown there (ADR 0130).
     public void TabMoved(DocumentTabViewModel tab, WindowViewModel from, WindowViewModel to)
     {
     }

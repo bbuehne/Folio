@@ -1,0 +1,183 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
+using Folio.App.Wpf.Controls;
+using Folio.ViewModels;
+
+namespace Folio.App.Wpf.WebHost;
+
+/// <summary>
+/// The editors of one window (ADR 0130). Every live editor of the window's tabs sits in the window's
+/// <see cref="EditorHostPanel"/> (inside the tab content area); only the active tab's is visible, the others are
+/// collapsed and suspended after a delay. The active tab's editor is created when the tab is first shown; editors of
+/// tabs that leave the window (closed, moved) are released. UI thread only.
+/// </summary>
+internal sealed class WindowEditorHost : IDisposable
+{
+    private static readonly ConditionalWeakTable<Window, WindowEditorHost> Hosts = [];
+
+    private readonly Window _window;
+    private readonly WindowViewModel _model;
+    private readonly EditorHostService _service;
+    private readonly List<TabEditor> _editors = [];
+    private readonly Dictionary<TabEditor, TextBlock> _failures = [];
+    private EditorHostPanel? _panel;
+    private bool _disposed;
+
+    public WindowEditorHost(Window window, WindowViewModel model, EditorHostService service)
+    {
+        _window = window;
+        _model = model;
+        _service = service;
+        Hosts.AddOrUpdate(window, this);
+        model.PropertyChanged += OnModelPropertyChanged;
+        ((INotifyCollectionChanged)model.Tabs).CollectionChanged += OnTabsChanged;
+    }
+
+    public WindowViewModel Model => _model;
+
+    /// <summary>The editors placed in this window.</summary>
+    public IReadOnlyList<TabEditor> Editors => _editors;
+
+    /// <summary>The host of <paramref name="window"/>, or null.</summary>
+    public static WindowEditorHost? Find(Window? window) =>
+        window is not null && Hosts.TryGetValue(window, out WindowEditorHost? host) ? host : null;
+
+    /// <summary>Uses <paramref name="panel"/> for the editors (moving them from an earlier panel) and shows the active tab.</summary>
+    public void AttachPanel(EditorHostPanel panel)
+    {
+        if (_disposed || ReferenceEquals(panel, _panel))
+        {
+            return;
+        }
+
+        EditorHostPanel? old = _panel;
+        _panel = panel;
+        foreach (TabEditor editor in _editors)
+        {
+            old?.Children.Remove(editor.View);
+            panel.Children.Add(editor.View);
+        }
+
+        foreach (TextBlock failure in _failures.Values)
+        {
+            old?.Children.Remove(failure);
+            panel.Children.Add(failure);
+        }
+
+        Update();
+    }
+
+    /// <summary>Called by <see cref="EditorHostService.Acquire"/>: puts a new editor in this window, hidden.</summary>
+    public void Place(TabEditor editor)
+    {
+        editor.Owner = this;
+        editor.View.Visibility = Visibility.Collapsed;
+        _editors.Add(editor);
+        _panel?.Children.Add(editor.View);
+        editor.RegisterSurface(_window);
+    }
+
+    /// <summary>Called by <see cref="EditorHostService.ReleaseAsync"/>: takes an editor out of this window.</summary>
+    public void Unplace(TabEditor editor)
+    {
+        _editors.Remove(editor);
+        _panel?.Children.Remove(editor.View);
+        if (_failures.Remove(editor, out TextBlock? failure))
+        {
+            _panel?.Children.Remove(failure);
+        }
+
+        editor.Owner = null;
+    }
+
+    /// <summary>Shows why an editor could not start, in place of it.</summary>
+    public void ShowFailure(TabEditor editor, string message)
+    {
+        if (!_editors.Contains(editor) || _failures.ContainsKey(editor))
+        {
+            return;
+        }
+
+        var text = new TextBlock
+        {
+            Text = "The editor could not start: " + message + Environment.NewLine +
+                "The document is still open in Folio; Save, Revert and Close work. Details are in the log.",
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(24),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetAutomationId(text, "EditorFailure");
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        _failures[editor] = text;
+        _panel?.Children.Add(text);
+        Update();
+    }
+
+    /// <summary>Shows the active tab's editor (creating it on first show) and hides the others.</summary>
+    public void Update()
+    {
+        if (_disposed || _panel is null)
+        {
+            return;
+        }
+
+        DocumentTabViewModel? active = _model.ActiveTab;
+        foreach (TabEditor editor in _editors.ToArray())
+        {
+            if (editor.Tab != active)
+            {
+                editor.Hide();
+            }
+
+            if (_failures.TryGetValue(editor, out TextBlock? failure))
+            {
+                failure.Visibility = editor.Tab == active ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        if (active is not null)
+        {
+            TabEditor editor = _service.Acquire(active, this);
+            editor.Show();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _model.PropertyChanged -= OnModelPropertyChanged;
+        ((INotifyCollectionChanged)_model.Tabs).CollectionChanged -= OnTabsChanged;
+        Hosts.Remove(_window);
+        foreach (TabEditor editor in _editors.ToArray())
+        {
+            _ = _service.ReleaseAsync(editor.Tab);
+        }
+    }
+
+    private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(WindowViewModel.ActiveTab))
+        {
+            Update();
+        }
+    }
+
+    private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        // Closed or moved to another window: the WebView goes (a moved tab gets a new one in its new window, from
+        // Core's text and its saved view state; ADR 0130).
+        foreach (TabEditor editor in _editors.Where(ed => !_model.Tabs.Contains(ed.Tab)).ToArray())
+        {
+            _ = _service.ReleaseAsync(editor.Tab);
+        }
+    }
+}

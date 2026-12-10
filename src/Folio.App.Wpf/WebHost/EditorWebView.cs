@@ -12,8 +12,8 @@ namespace Folio.App.Wpf.WebHost;
 /// <summary>Settings of one <see cref="EditorWebView"/>.</summary>
 public sealed record EditorWebViewOptions
 {
-    /// <summary>Build id sent in the hello result and carried in the page URL (ARCHITECTURE 5.3 item 6, 6.3).</summary>
-    public string BuildId { get; init; } = "dev";
+    /// <summary>Build id sent in the hello result and carried in the page URL (ARCHITECTURE 5.3 item 6, 6.3); defaults to the stamped <see cref="Wpf.BuildInfo.Id"/>.</summary>
+    public string BuildId { get; init; } = Wpf.BuildInfo.Id;
 
     /// <summary>
     /// Builds the <c>bridge.hello</c> result (theme, settings, shortcuts, locale). The endpoint fills

@@ -29,7 +29,16 @@ internal interface IEditorPageLink
 /// <summary>The automatic reload path of <see cref="BridgeSession"/> (ADR 0347, folio-4mr).</summary>
 public sealed partial class BridgeSession
 {
+    /// <summary>
+    /// Reloads of documents longer than this (UTF-16 code units, about 2 MB) are sent without <c>highlight</c>: the page would
+    /// otherwise keep a second copy of the whole text for "What changed" (ADR 0352) and mark regions nobody can take in
+    /// (ADR 0347).
+    /// </summary>
+    internal const int MaxHighlightedReloadChars = 1_000_000;
+
     private PendingReload? _pendingReload;
+
+    private static bool HighlightsReloadOf(TextDocument reloaded) => reloaded.Text.Length <= MaxHighlightedReloadChars;
 
     /// <inheritdoc cref="IEditorPageLink.ApplyReloadAsync"/>
     /// <remarks>
@@ -115,7 +124,7 @@ public sealed partial class BridgeSession
                 BaseVersion = _version,
                 Edits = BridgeTextEdits.ToWireEdits(batch),
                 Reason = ApplyEditsReason.Reload,
-                Highlight = true,
+                Highlight = HighlightsReloadOf(reloaded),
                 KeepScroll = true,
             }, cancellationToken).ConfigureAwait(true);
         }

@@ -925,6 +925,14 @@
       ],
       "description": "Why the diff view closed: the user (Close, Escape), the host (`diff.close`) or a new `doc.open` replaced the document."
     },
+    "DiffKind": {
+      "type": "string",
+      "enum": [
+        "disk",
+        "reload"
+      ],
+      "description": "What a shown diff compares (ADR 0352): `disk` is the host's `diff.open` (the file on disk against the buffer); `reload` is the page's own \"What changed\" view after an automatic reload (the text before the reload against the buffer), opened by the page without a host round trip."
+    },
     "DiffStatePayload": {
       "type": "object",
       "properties": {
@@ -939,6 +947,10 @@
         },
         "closeReason": {
           "$ref": "#/definitions/DiffCloseReason"
+        },
+        "kind": {
+          "$ref": "#/definitions/DiffKind",
+          "description": "What the diff compares (ADR 0352). Absent: `disk` (the only value before `reload` was added)."
         }
       },
       "required": [

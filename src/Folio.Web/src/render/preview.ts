@@ -25,6 +25,7 @@
  *   table loads nothing, so it always hides the bar.
  */
 import type { ContentPolicy, RenderCompletedPayload, ViewMode } from '../bridge/protocol';
+import { CHANGE_HIGHLIGHT_MS, intersectsLines, type LineRange } from '../editor/changedRegions';
 import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
@@ -236,6 +237,10 @@ export class LivePreview {
   #nextId = 0;
   #pending = false;
   #restoreTop = false;
+  /** A host change waiting for the render of its version (`highlightChanged`). */
+  #pendingHighlight: { docId: string; version: number; lineRanges: readonly LineRange[] } | undefined;
+  #highlighted: Element[] = [];
+  #highlightTimer: ReturnType<typeof setTimeout> | undefined;
   #saveScheduled = false;
   #last: PreviewRenderInfo | undefined;
   #disposed = false;
@@ -382,6 +387,9 @@ export class LivePreview {
       languageChanged: (doc) => {
         this.languageChanged(doc);
       },
+      highlighted: (doc, lineRanges) => {
+        this.highlightChanged(doc, lineRanges);
+      },
       closed: () => {
         this.closed();
       },
@@ -418,6 +426,17 @@ export class LivePreview {
     this.#refresh(DEBOUNCE_MS);
   }
 
+  /**
+   * A host edit with `highlight: true` changed `lineRanges` of the document (folio-e33.7, ADR 0355). The blocks whose
+   * source lines share a line with them are marked briefly once the render of exactly this version is patched in. A
+   * hidden pane marks nothing (the next render is not a reload's), and a later version drops the request (its line
+   * numbers no longer describe the text).
+   */
+  highlightChanged(doc: PreviewDocument, lineRanges: readonly LineRange[]): void {
+    if (this.#doc?.docId !== doc.docId || !this.#visible() || lineRanges.length === 0) return;
+    this.#pendingHighlight = { docId: doc.docId, version: doc.version, lineRanges };
+  }
+
   /** The document's language changed (`doc.setOptions`, Save As). */
   languageChanged(doc: PreviewDocument): void {
     if (this.#doc?.docId !== doc.docId) return;
@@ -429,6 +448,8 @@ export class LivePreview {
 
   /** The session closed its document. */
   closed(): void {
+    this.#pendingHighlight = undefined;
+    this.#clearHighlight();
     this.#doc = undefined;
     this.#inFlight = undefined;
     this.#cancelTimer();
@@ -511,6 +532,7 @@ export class LivePreview {
 
   dispose(): void {
     this.#disposed = true;
+    this.#clearHighlight();
     this.#cancelTimer();
     for (const d of this.#disposers) d();
     this.#backend.dispose();
@@ -660,6 +682,7 @@ export class LivePreview {
       this.#lineCount = response.lineCount;
       this.#map = undefined;
       this.#restoreScroll(anchor, request.docId);
+      this.#applyPendingHighlight(request);
       blockErrors = response.blockErrors ?? 0;
       blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
     }
@@ -847,7 +870,46 @@ export class LivePreview {
     else this.#root.dataset['folioPreviewNotice'] = '';
   }
 
+  /** Marks the blocks of the render of `request` that share lines with a pending host change (ADR 0355). */
+  #applyPendingHighlight(request: InFlight): void {
+    const pending = this.#pendingHighlight;
+    if (pending === undefined || pending.docId !== request.docId || request.version < pending.version) return;
+    this.#pendingHighlight = undefined;
+    if (request.version !== pending.version) return;
+    this.#clearHighlight();
+    for (const block of this.#mounted) {
+      const el = block.node;
+      if (!(el instanceof Element)) continue;
+      const start = Number(el.getAttribute('data-source-start') ?? block.line ?? Number.NaN);
+      if (!Number.isFinite(start)) continue;
+      const end = Number(el.getAttribute('data-source-end') ?? start);
+      if (!intersectsLines(pending.lineRanges, start, Number.isFinite(end) ? end : start)) continue;
+      el.classList.add('folio-changed');
+      el.setAttribute('data-folio-changed', 'true');
+      this.#highlighted.push(el);
+    }
+
+    if (this.#highlighted.length > 0) {
+      this.#highlightTimer = setTimeout(() => {
+        this.#clearHighlight();
+      }, CHANGE_HIGHLIGHT_MS);
+    }
+  }
+
+  #clearHighlight(): void {
+    if (this.#highlightTimer !== undefined) clearTimeout(this.#highlightTimer);
+    this.#highlightTimer = undefined;
+    for (const el of this.#highlighted) {
+      el.classList.remove('folio-changed');
+      el.removeAttribute('data-folio-changed');
+    }
+
+    this.#highlighted = [];
+  }
+
   #clearContent(): void {
+    this.#pendingHighlight = undefined;
+    this.#clearHighlight();
     this.#settling = undefined;
     this.#asyncBlocks?.reset();
     this.#content.replaceChildren();

@@ -583,6 +583,59 @@ public sealed class DiffCloseReasonJsonConverter : JsonConverter<DiffCloseReason
 }
 
 /// <summary>
+/// What a shown diff compares (ADR 0352): <c>disk</c> is the host's <c>diff.open</c> (the file on disk against the buffer); <c>reload</c> is the page's own "What changed" view after an automatic reload (the text before the reload against the buffer), opened by the page without a host round trip.
+/// </summary>
+[JsonConverter(typeof(DiffKindJsonConverter))]
+public enum DiffKind
+{
+    /// <summary>Wire value <c>disk</c>.</summary>
+    Disk,
+    /// <summary>Wire value <c>reload</c>.</summary>
+    Reload,
+}
+
+/// <summary>Wire names of <see cref="DiffKind"/>.</summary>
+public static class DiffKindWire
+{
+    public static string ToWire(this DiffKind value) => value switch
+    {
+        DiffKind.Disk => "disk",
+        DiffKind.Reload => "reload",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out DiffKind value)
+    {
+        switch (wire)
+        {
+            case "disk": value = DiffKind.Disk; return true;
+            case "reload": value = DiffKind.Reload; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="DiffKind"/> as its wire string. Unknown values fail.</summary>
+public sealed class DiffKindJsonConverter : JsonConverter<DiffKind>
+{
+    public override DiffKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("DiffKind must be a JSON string.");
+        }
+
+        return DiffKindWire.TryParse(reader.GetString(), out DiffKind value) ? value : throw new JsonException("Unknown DiffKind value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DiffKind value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// What the host did with a link (ADR 0232): <c>external</c> opened in the system browser or mail client, <c>document</c> opened (or activated) in Folio, <c>refused</c> not allowed (scheme, target outside what Folio opens), <c>notFound</c> a local file that does not exist.
 /// </summary>
 [JsonConverter(typeof(LinkOpenOutcomeJsonConverter))]

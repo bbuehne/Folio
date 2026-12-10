@@ -25,7 +25,7 @@ public sealed partial class DocumentTabViewModel
 
     /// <summary>
     /// Replaces the buffer with <paramref name="reloaded"/>, the file as decoded from disk, which becomes the baseline (the tab
-    /// is clean). Raises <see cref="DocumentChanged"/> with <see cref="DocumentChangeCause.ReloadedFromDisk"/>. The caller
+    /// is clean). Raises <see cref="DocumentChanged"/> with <see cref="DocumentChangeCause.ExternalReload"/>. The caller
     /// decides whether this may discard edits (only an explicit, confirmed Reload may; ADR 0347).
     /// </summary>
     internal void ApplyReload(TextDocument reloaded)
@@ -38,7 +38,7 @@ public sealed partial class DocumentTabViewModel
 
         _baseline = reloaded;
         SetBaselineKnown();
-        Replace(reloaded, DocumentChangeCause.ReloadedFromDisk);
+        ReplaceForExternalReload(reloaded); // the page highlights what changed (ADR 0352)
         _ = RefreshFileAttributesAsync();
     }
 
@@ -52,7 +52,7 @@ public sealed partial class DocumentTabViewModel
         DiskState state = disk.Disk ?? throw new ArgumentException("The adopted document comes from a file.", nameof(disk));
         _baseline = disk;
         SetBaselineKnown();
-        Replace(_document.WithDisk(state), DocumentChangeCause.ReloadedFromDisk);
+        ReplaceForExternalReload(_document.WithDisk(state)); // same text: the page gets no edit
     }
 
     /// <summary>

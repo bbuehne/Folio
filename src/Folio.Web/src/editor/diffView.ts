@@ -11,7 +11,7 @@
  */
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
 import { BridgeRequestError } from '../bridge/client';
-import type { DiffCloseReason, DiffOpenPayload, DiffOpenResult, DiffStatePayload } from '../bridge/protocol';
+import type { DiffCloseReason, DiffKind, DiffOpenPayload, DiffOpenResult, DiffStatePayload } from '../bridge/protocol';
 import type { ViewLayout } from '../views/viewLayout';
 import { hunkAtLine, hunkCaption, hunkEdit, hunkEdits, hunkLine, stepHunk, type LineChange } from './diffHunks';
 import type { Monaco } from './monacoSetup';
@@ -33,6 +33,20 @@ export interface DiffViewOptions {
 const DEFAULT_DIFF_WAIT_MS = 4000;
 const DEFAULT_DISK_LABEL = 'On disk';
 const BUFFER_LABEL = 'Your buffer';
+const DISK_TITLE = 'Changes';
+const RELOAD_TITLE = 'What changed';
+const RELOAD_LABEL = 'Before the reload';
+/** Accept wording for the two kinds (ADR 0354): the left side goes into the buffer either way; after a reload that undoes the reload. */
+const ACCEPT_TEXT = {
+  disk: {
+    accept: ['Accept change', 'Take the disk version of the current change into your buffer (Alt+Enter)'],
+    acceptAll: ['Accept all', 'Take the disk version of every change into your buffer (Alt+Shift+Enter)'],
+  },
+  reload: {
+    accept: ['Revert change', 'Put the text from before the reload back into your buffer for the current change; you can undo it (Alt+Enter)'],
+    acceptAll: ['Revert all', 'Put the text from before the reload back into your buffer for every change; you can undo it (Alt+Shift+Enter)'],
+  },
+} as const;
 
 interface Button {
   readonly element: HTMLButtonElement;
@@ -50,6 +64,7 @@ export class DiffView {
   readonly #root: HTMLElement;
   readonly #sides: HTMLElement;
   readonly #status: HTMLElement;
+  readonly #title: HTMLElement;
   readonly #editorHost: HTMLElement;
   readonly #buttons: { previous: Button; next: Button; accept: Button; acceptAll: Button; close: Button };
 
@@ -66,6 +81,7 @@ export class DiffView {
   #subscriptions: IDisposable[] = [];
   #currentDecoration: MonacoEditor.IEditorDecorationsCollection | undefined;
   #closing = false;
+  #kind: DiffKind = 'disk';
 
   constructor(options: DiffViewOptions) {
     this.#monaco = options.monaco;
@@ -88,7 +104,8 @@ export class DiffView {
 
     const title = doc.createElement('span');
     title.className = 'folio-diff-title';
-    title.textContent = 'Changes';
+    title.textContent = DISK_TITLE;
+    this.#title = title;
     this.#sides = doc.createElement('span');
     this.#sides.className = 'folio-diff-sides';
     this.#status = doc.createElement('span');
@@ -166,18 +183,38 @@ export class DiffView {
 
   /** `diff.open`: shows (or re-targets) the diff of the open document against `diskText`. */
   open(payload: DiffOpenPayload): DiffOpenResult {
+    return this.#show(payload.docId, payload.diskText, payload.diskLabel ?? DEFAULT_DISK_LABEL, 'disk');
+  }
+
+  /**
+   * "What changed" after an automatic reload (folio-e33.7, ADR 0352, 0354): the text the page held before the reload on the
+   * left, the live model on the right. The page opens it itself; the host is told through `diff.state` (`kind: 'reload'`).
+   * Throws `BridgeRequestError` (`not_found`) when the document is not open.
+   */
+  openReload(docId: string, previousText: string): DiffOpenResult {
+    return this.#show(docId, previousText, RELOAD_LABEL, 'reload');
+  }
+
+  /** What the shown diff compares (`disk` while none is open). */
+  get kind(): DiffKind {
+    return this.#kind;
+  }
+
+  #show(docId: string, leftText: string, leftLabel: string, kind: DiffKind): DiffOpenResult {
     const model = this.#editor.getModel();
-    const docId = payload.docId;
     const current = this.#currentDocument();
     if (model === null || current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
     if (this.#diffEditor !== undefined && this.#docId !== docId) this.close('documentReplaced');
 
     const first = this.#diffEditor === undefined;
-    if (first) this.#create(model, payload.diskText);
+    if (first) this.#create(model, leftText);
     this.#docId = docId;
     this.#modified = model;
-    this.#sides.textContent = `Left: ${payload.diskLabel ?? DEFAULT_DISK_LABEL}   Right: ${BUFFER_LABEL}`;
-    if (!first) this.#original?.setValue(payload.diskText);
+    if (kind !== this.#kind) this.#lastReported = '';
+    this.#kind = kind;
+    this.#applyKindText();
+    this.#sides.textContent = `Left: ${leftLabel}   Right: ${BUFFER_LABEL}`;
+    if (!first) this.#original?.setValue(leftText);
     this.#stale = true;
     this.#layout.setDiffOpen(true);
     this.#root.dataset['folioDiffState'] = 'computing';
@@ -216,7 +253,10 @@ export class DiffView {
     this.#layout.setDiffOpen(false);
     this.#closing = false;
     if (reason !== 'documentReplaced') this.#editor.focus();
-    this.#emitState({ docId, open: false, hunkCount: 0, closeReason: reason });
+    const closedKind = this.#kind;
+    this.#kind = 'disk';
+    this.#applyKindText();
+    this.#emitState({ docId, open: false, hunkCount: 0, closeReason: reason, ...(closedKind === 'reload' ? { kind: closedKind } : {}) });
   }
 
   next(): void {
@@ -330,10 +370,21 @@ export class DiffView {
   #reportState(): void {
     const docId = this.#docId;
     if (docId === undefined) return;
-    const key = `${docId}:${String(this.#changes.length)}`;
+    const key = `${docId}:${this.#kind}:${String(this.#changes.length)}`;
     if (key === this.#lastReported) return;
     this.#lastReported = key;
-    this.#emitState({ docId, open: true, hunkCount: this.#changes.length });
+    this.#emitState({ docId, open: true, hunkCount: this.#changes.length, ...(this.#kind === 'reload' ? { kind: this.#kind } : {}) });
+  }
+
+  /** Title and accept wording follow the kind of diff (ADR 0354); the actions and their ids are the same. */
+  #applyKindText(): void {
+    this.#title.textContent = this.#kind === 'reload' ? RELOAD_TITLE : DISK_TITLE;
+    this.#root.dataset['folioDiffKind'] = this.#kind;
+    const text = ACCEPT_TEXT[this.#kind];
+    this.#buttons.accept.element.textContent = text.accept[0];
+    this.#buttons.accept.element.title = text.accept[1];
+    this.#buttons.acceptAll.element.textContent = text.acceptAll[0];
+    this.#buttons.acceptAll.element.title = text.acceptAll[1];
   }
 
   #renderStatus(): void {

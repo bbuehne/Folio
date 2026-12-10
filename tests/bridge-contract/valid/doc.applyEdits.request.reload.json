@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "id": "h-7",
+  "kind": "request",
+  "type": "doc.applyEdits",
+  "payload": {
+    "docId": "d-7f3a",
+    "baseVersion": 5,
+    "edits": [
+      {
+        "range": { "startLine": 3, "startColumn": 1, "endLine": 4, "endColumn": 12 },
+        "text": "Rewritten by the agent.\nSecond line."
+      }
+    ],
+    "reason": "reload",
+    "highlight": true,
+    "keepScroll": true
+  }
+}

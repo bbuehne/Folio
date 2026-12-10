@@ -416,6 +416,13 @@ export interface DiffClosePayload {
 export type DiffCloseReason = 'user' | 'host' | 'documentReplaced';
 
 /**
+ * What a shown diff compares (ADR 0352): `disk` is the host's `diff.open` (the file on disk against the buffer);
+ * `reload` is the page's own "What changed" view after an automatic reload (the text before the reload against the
+ * buffer), opened by the page without a host round trip.
+ */
+export type DiffKind = 'disk' | 'reload';
+
+/**
  * `diff.state` (W->H event, M3, ADR 0350): the diff view opened, its number of changes changed (the user accepted one,
  * or the buffer changed) or it closed. `hunkCount` is the number of changed blocks the diff editor computed; it is 0 once
  * the buffer equals the disk text, and while a closed view reports 0 with `closeReason` set.
@@ -425,6 +432,8 @@ export interface DiffStatePayload {
   open: boolean;
   hunkCount: Int;
   closeReason?: DiffCloseReason;
+  /** What the diff compares (ADR 0352). Absent: `disk` (the only value before `reload` was added). */
+  kind?: DiffKind;
 }
 
 // ---- M2: Markdown editing helpers ------------------------------------------------------------

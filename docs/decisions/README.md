@@ -168,6 +168,14 @@ Status meanings:
 | [0342](0342-polling-and-network-paths.md) | Polling fallback and poll-only network and WSL paths | Accepted (revisit) | 2026-12-10 |
 | [0350](0350-diff-bridge-messages.md) | Diff view bridge: `diff.open` request, `diff.close` and `diff.state` events, host API not yet wired | Accepted (revisit) | 2026-12-10 |
 | [0351](0351-diff-view-in-the-page.md) | Diff view in the page: Monaco diff editor over the live model, Folio's own accept, replaces the panes | Accepted (revisit) | 2026-12-10 |
+| [0352](0352-reload-edit-contract-and-page-local-what-changed.md) | Reload edit contract: doc.applyEdits already says why and whether to highlight, What changed is page-local, diff.state kind | Accepted (revisit) | 2026-12-10 |
+| [0353](0353-change-highlight-look-fade-reduced-motion-themes.md) | Change highlight: whole lines, 1.8 s CSS fade, reduced motion removes the animation not the highlight, three themes | Accepted (revisit) | 2026-12-10 |
+| [0354](0354-what-changed-diff-kind-and-revert-wording.md) | What changed reuses the diff view as kind reload; accepting is allowed and worded as reverting | Accepted (revisit) | 2026-12-10 |
+| [0355](0355-changed-lines-and-block-intersection.md) | Changed lines from the applied ranges; rendered blocks marked by source-line intersection after the render of that version | Accepted (revisit) | 2026-12-10 |
+| [0356](0356-what-changed-bar-placement-lifetime-keyboard.md) | The What changed bar: placement, lifetime, keyboard, accessibility | Accepted (revisit) | 2026-12-10 |
+| [0357](0357-keep-the-same-text-in-view-after-a-host-edit.md) | keepScroll: the same text stays in view and the carets on their text; no pixel or selection restore | Accepted (revisit) | 2026-12-10 |
+| [0358](0358-host-side-external-reload-cause.md) | Host side: DocumentChangeCause.ExternalReload makes the reload edit highlighted | Accepted (revisit) | 2026-12-10 |
+| [0359](0359-what-changed-memory-and-deferred-items.md) | What the reload highlight does not do yet: memory, tables, unverified surfaces | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

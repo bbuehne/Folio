@@ -238,7 +238,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
         switch (e.Cause)
         {
-            case DocumentChangeCause.ReloadedFromDisk:
+            case DocumentChangeCause.ExternalReload:
                 return; // Our own doing.
 
             case DocumentChangeCause.SavedAs:

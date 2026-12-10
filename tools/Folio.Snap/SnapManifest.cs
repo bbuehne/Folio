@@ -96,6 +96,12 @@ internal sealed class SnapShotSpec
 
     public SnapRestoreNoticeSpec? RestoreNotice { get; init; }
 
+    /// <summary>
+    /// Open the shot's folder (its files and support files) as the window's workspace, so the sidebar tree shows it
+    /// (folio-y2u.1). The files are still opened as tabs.
+    /// </summary>
+    public bool? Workspace { get; init; }
+
     public string? ViewMode { get; init; }
 
     public int? Width { get; init; }
@@ -201,6 +207,9 @@ internal sealed record SnapShot(
 {
     public SnapRestoreNotice? RestoreNotice { get; init; }
 
+    /// <summary>Open the shot's folder as the window's workspace (the sidebar tree), before its files.</summary>
+    public bool Workspace { get; init; }
+
     /// <summary>Copied into the shot's folder (<see cref="SnapInput.FileName"/> is a relative path there), never opened.</summary>
     public IReadOnlyList<SnapInput> SupportFiles { get; init; } = [];
 
@@ -297,9 +306,10 @@ internal sealed partial class SnapManifest
 
             string where = $"shot '{shot.Name}'";
             SnapFileSpec[] files = shot.Files ?? [];
-            if (files.Length > AutomationProtocol.MaxPaths)
+            bool workspace = shot.Workspace == true;
+            if (files.Length + (workspace ? 1 : 0) > AutomationProtocol.MaxPaths)
             {
-                throw new SnapException($"{where}: at most {AutomationProtocol.MaxPaths} files.");
+                throw new SnapException($"{where}: at most {AutomationProtocol.MaxPaths} files{(workspace ? " (the workspace folder counts as one)" : string.Empty)}.");
             }
 
             var inputs = new List<SnapInput>(files.Length);
@@ -330,9 +340,9 @@ internal sealed partial class SnapManifest
             SnapRestoreNotice? restoreNotice = null;
             if (shot.RestoreNotice is { } noticeSpec)
             {
-                if (files.Length > 0 || supportFiles.Count > 0 || shot.ViewMode is not null)
+                if (files.Length > 0 || supportFiles.Count > 0 || shot.ViewMode is not null || workspace)
                 {
-                    throw new SnapException($"{where}: a restoreNotice shot captures a dialog; it takes no files or viewMode.");
+                    throw new SnapException($"{where}: a restoreNotice shot captures a dialog; it takes no files, workspace or viewMode.");
                 }
 
                 restoreNotice = ResolveRestoreNotice(noticeSpec, baseDirectory, where);
@@ -387,7 +397,7 @@ internal sealed partial class SnapManifest
                 themes.Add(parsed);
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad });
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad });
         }
 
         return new SnapManifest(shots);

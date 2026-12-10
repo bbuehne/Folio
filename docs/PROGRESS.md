@@ -133,7 +133,7 @@ Gate run 3, 2026-12-10, at `d2c7952` (after `folio-6oh`, `folio-72m.35`, `folio-
 - **Encoding and line-ending commands** (`folio-7aq.16`, M2). The status bar already shows both; changing them is M2.
 - **Rendered and split views, link opening, remote-content opt-in, `render.completed`, `fs.readRelative`, clipboard image paste** (M2 epic `folio-7aq`). In M1 the View menu and the saved view mode exist, but only the raw editor has content. `link.open` is not built, so links in pages are only denied.
 - **External change detection, the change monitor and diff view** (M3). Only the settings file is watched in M1. A tab restored from a file that changed while Folio was closed is the one case that asks before overwriting (ADR 0100).
-- **Folders on the command line and folder entries in the jump list and recents** (M5, ADR 0181): a folder shows a notice.
+- **Folders on the command line and folder entries in the jump list and recents** (M5, ADR 0181): a folder shows a notice. *Done in M5 (folio-y2u.1, ADR 0525): a folder opens as the window's workspace.*
 - **Seams not built as interfaces:** `IShellIntegration` and `IWebSurfaceFactory` (ARCHITECTURE section 2); print and capture of the page arrive with M6.
 - **Hibernation of long-hidden editors** (ADR 0018): not needed so far, kept as an M8 option.
 - **Follow-ups filed at the gate:** user keybinding overrides (`folio-lxc`, ADR 0064, 0165); `hc-light` Monaco theme and a high-contrast and accent-colour check (`folio-1zp`, ADR 0071, 0124); the page-side error view for an incompatible bridge version (`folio-chl`, ARCHITECTURE 6.3); keeping a user edit that races an in-flight host edit (`folio-4mr`, M3, see Known issues); Monaco large-file mode with a 50 MB model (`folio-3ep`, ARCHITECTURE 4.5); the spare in a Release build and on slower hardware (`folio-fh3`, ADR 0018 amendment); neutral paths in Snap's restore-notice shots (`folio-a3w`).
@@ -356,3 +356,26 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 - **Built:** reopening the page from Core after a fault keeps every keystroke. The reopen reads the page's text (`doc.getText`) first and folds what the page has and Core lacks into Core as a user edit (moved past Core's own change; the editor's text wins on overlap, with a dialog), then applies edits made on the old model while the `doc.open` is on its way and sends them to the new model. After a page error Core's text is still shown, but keystrokes made meanwhile are kept. `BridgeEndpoint.RequestAsync` now returns the pending task itself, so a response reaches the UI thread in order with the page's events (the old thread-pool hop could let a later event overtake it). Tests: `BridgeSessionReopenRaceTests` (21: four causes x four timings, overlap, unreadable page, page error x three timings), passing 5 runs in a row with the existing `BridgeSessionHostEditRaceTests`.
 - **Known issues / unverified:** if the page cannot answer `doc.getText`, edits it had not reported are lost; a dialog says typing may be missing (not silent). If the reopen's `doc.open` itself fails, edits on the old model after that are ignored with a Warning until the next page load (unchanged). Verified only against the scripted test page (ViewModels tests), not in the real WebView2 app or Playwright.
 - **Decisions:** ADR 0513, Accepted (revisit); ADR 0512 amended.
+
+### Workspace folder tree (folio-y2u.1)
+#### Built
+- **Workspace folder tree** (`folio-y2u.1`, SPEC 5.7, ADRs 0520 to 0525; branch `worktree-agent-a412e734e7eaf37da`, not yet merged): Open Folder (File menu, command line, second launch), a sidebar tree with lazy listing, folders first, the hidden-files toggle (off), ignored entries dimmed (on), the supported-files filter (off), New File, New Folder and Rename (never overwrite), Delete to the Recycle Bin only (IFileOperation with a guard against permanent deletion), Reveal in File Explorer, Copy Path, Refresh, Collapse, live updates from the Core folder watcher, and the tree following the active tab. Open tabs follow a rename and keep their unsaved text (`DocumentChangeCause.Moved`). A folder opened into a window that already shows another folder opens in a new window. **The window's current workspace root is `WindowViewModel.WorkspaceRoot`**, for Quick Open (`folio-y2u.3`) and Find in Files (`folio-y2u.6`).
+- Tests: Core `WorkspaceTreeListerTests`, `WorkspaceFileOperationsTests`, `ShellRecycleBinTests` (real Recycle Bin, removes only its own items); ViewModels `WorkspaceViewModelTests` (19); Snap manifest tests for `workspace` shots; FlaUI `WorkspaceTreeTests` (folder arg, tree listing, live create, Invoke opens the file, New File prompt).
+
+#### Results (folio-y2u.1 branch, 2026-12-10, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- xUnit: Core 1541, ViewModels 464, Architecture 4, Snap 79, App.Wpf 253, UiTests (FlaUI) 73; all passed, each window-test project run once.
+- ViewModels: `BridgeSessionHostEditRaceTests.Revert_WithALateEcho_AndAKeystrokeBeforeIt_KeepsTheKeystroke` failed once in 10 repeated runs (code not touched here; `folio-awp`).
+
+#### Deferred (each item: what, why, Beads id)
+- Screenshots for `docs/screenshots/m5/`: `tools/Folio.Snap/m5.snap.json` runs, but on this machine every capture currently shows no WPF chrome (also with main's own Folio.exe and an m4 shot), so no PNGs were saved (`folio-b21`).
+- Restoring each window's workspace with the session: the session schema is a shared contract (`folio-y2u.8`).
+- Open Recent Folders menu and jump list folders (`folio-y2u.9`).
+- Live updates inside always-skipped folders such as an expanded `node_modules` (`folio-y2u.10`).
+
+#### Known issues
+- The "would be deleted permanently" refusal of the Recycle Bin (no bin on the drive, or an item too large) is not verified by a test (ADR 0522).
+- During development the New File prompt took the foreground in two FlaUI runs (keyboard focus in no-activate mode), before it was fixed. The fixed version passes the foreground guard.
+
+#### Decisions (ADR links, owner decisions)
+- ADRs 0520 to 0525, all Accepted (revisit). ADR 0181 is superseded by 0525.

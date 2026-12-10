@@ -250,8 +250,9 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             case DocumentChangeCause.ExternalReload:
                 return; // Our own doing.
 
-            case DocumentChangeCause.SavedAs:
-                // The tab belongs to another file now: watch that one with a fresh machine (Folio wrote it, so it is in sync).
+            case DocumentChangeCause.SavedAs or DocumentChangeCause.Moved:
+                // The tab belongs to another file now: watch that one with a fresh machine (Folio wrote it, or moved it with the
+                // tree's Rename, ADR 0524: in sync with the hash the tab knows; a buffer that differed from disk still does).
                 StopWatching(service);
                 _machine = null;
                 SetNotice(null);

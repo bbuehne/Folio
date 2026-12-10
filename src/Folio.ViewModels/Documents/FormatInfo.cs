@@ -98,6 +98,13 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     }
 
     /// <summary>
+    /// True when the file name has an extension Folio knows (the table above): the workspace tree's "supported types only"
+    /// filter (ADR 0520). Files with other extensions can still be opened as plain text.
+    /// </summary>
+    public static bool IsKnownExtension(string fileName) =>
+        !string.IsNullOrEmpty(fileName) && ByExtension.ContainsKey(Path.GetExtension(fileName));
+
+    /// <summary>
     /// The format given to a new untitled tab. SPEC does not say; Folio is a Markdown tool, so a new tab
     /// starts as Markdown (ADR 0063). Saving it under another extension changes the format.
     /// </summary>

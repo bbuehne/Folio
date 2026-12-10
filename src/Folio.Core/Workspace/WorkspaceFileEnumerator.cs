@@ -288,7 +288,8 @@ public sealed class WorkspaceFileEnumerator
     private static string Join(string prefix, string relative) =>
         prefix.Length == 0 ? relative : relative.Length == 0 ? prefix : prefix + "/" + relative;
 
-    private IgnoreRules PushIfPresent(IgnoreRules rules, string path, string baseDirectory)
+    /// <summary>Pushes the ignore file at <paramref name="path"/> (if it exists and can be read) onto <paramref name="rules"/>. Shared with <see cref="WorkspaceTreeLister"/>.</summary>
+    internal IgnoreRules PushIfPresent(IgnoreRules rules, string path, string baseDirectory)
     {
         byte[] bytes;
         try

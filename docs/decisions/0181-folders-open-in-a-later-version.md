@@ -1,6 +1,6 @@
 # 0181. A folder on the command line says folders open in a later version
 
-- **Status:** Accepted (revisit)
+- **Status:** Superseded by [0525](0525-opening-a-folder.md) (M5, folio-y2u.1: a folder opens as the window's workspace)
 - **Date:** 2026-12-09
 
 ## Context

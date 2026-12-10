@@ -36,6 +36,12 @@ public enum DocumentChangeCause
     /// and <c>highlight: true</c>, so the page briefly marks the changed regions and offers "What changed" (ADR 0352).
     /// </summary>
     ExternalReload,
+
+    /// <summary>
+    /// Folio renamed or moved the file (the workspace tree's Rename, ADR 0524): only the path changed. The text, encoding and
+    /// unsaved state are the same as before; the tab now belongs to the new path.
+    /// </summary>
+    Moved,
 }
 
 /// <summary>Why autosave leaves a tab alone (ADR 0160).</summary>

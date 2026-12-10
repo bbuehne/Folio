@@ -82,6 +82,12 @@ public sealed class ExternalChangeService : IDisposable
         _reader = startReader ? Task.Run(ReadAsync) : Task.CompletedTask;
     }
 
+    /// <summary>
+    /// A change under a folder watched through <see cref="IFolderChangeSource.WatchFolder"/> (the workspace tree, ADR 0523).
+    /// Raised on the UI thread.
+    /// </summary>
+    public event EventHandler<FolderEntryChange>? FolderChanged;
+
     /// <summary>The "Auto-reload when clean" setting as last read.</summary>
     public bool AutoReload => _autoReload;
 
@@ -165,9 +171,21 @@ public sealed class ExternalChangeService : IDisposable
     /// </summary>
     internal Task DeliverAsync(ChangeEvent change)
     {
+        if (change is FolderEntryChange folder)
+        {
+            // Folder events belong to the workspace tree (folio-y2u.1, ADR 0523): handed over on the UI thread.
+            return Dispatcher.InvokeAsync(() =>
+            {
+                if (!_disposed)
+                {
+                    FolderChanged?.Invoke(this, folder);
+                }
+            });
+        }
+
         if (change is not FileChange file)
         {
-            return Task.CompletedTask; // Folder events belong to the workspace tree (M5).
+            return Task.CompletedTask;
         }
 
         DiskContent? content = null;

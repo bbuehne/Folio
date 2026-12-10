@@ -162,8 +162,9 @@ public sealed class WindowViewModelTests
     }
 
     [Fact]
-    public async Task Opening_a_folder_says_folders_open_in_a_later_version_and_opens_nothing()
+    public async Task Opening_a_folder_opens_it_as_the_window_workspace_not_as_a_tab()
     {
+        // M5 (folio-y2u.1, ADR 0525) replaced the "folders open in a later version" notice of ADR 0181 with the workspace.
         using var t = new TestApp();
         string folder = t.Temp.File("docs");
         Directory.CreateDirectory(folder);
@@ -174,10 +175,11 @@ public sealed class WindowViewModelTests
         Assert.Equal(OpenStatus.Folder, result.Status);
         Assert.Null(result.Tab);
         Assert.Empty(window.Tabs);
-        (string title, string message) = Assert.Single(t.Dialogs.Errors);
-        Assert.Contains("later version", title);
-        Assert.Contains(folder, message);
+        Assert.Empty(t.Dialogs.Errors);
+        Assert.Equal(folder, window.WorkspaceRoot);
+        Assert.True(window.IsSidebarVisible);
         Assert.Empty(t.App.RecentFiles);
+        Assert.Contains(t.Recent.Folders, e => string.Equals(e.Path, folder, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -191,7 +193,10 @@ public sealed class WindowViewModelTests
         IReadOnlyList<OpenDocumentResult> results = await t.App.OpenPathsAsync([folder, file], newWindow: false, Ct);
 
         Assert.Equal([OpenStatus.Folder, OpenStatus.Opened], results.Select(r => r.Status));
-        Assert.Single(t.Dialogs.Errors);
+        Assert.Empty(t.Dialogs.Errors);
+        WindowViewModel window = Assert.Single(t.App.Windows);
+        Assert.Equal(folder, window.WorkspaceRoot);
+        Assert.Single(window.Tabs);
     }
 
     [Fact]

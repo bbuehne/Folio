@@ -1,0 +1,754 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Watching;
+using Folio.Core.Workspace;
+using Folio.ViewModels.Documents;
+using Folio.ViewModels.Shell;
+
+namespace Folio.ViewModels.Workspace;
+
+/// <summary>What the workspace needs from its window and the app (tests pass a fake).</summary>
+internal interface IWorkspaceHost
+{
+    IDialogService Dialogs { get; }
+
+    /// <summary>Folder picker, text prompt, Explorer; null until the shell attached it.</summary>
+    IWorkspaceShell? Shell { get; }
+
+    /// <summary>Null until the shell attached it; delete is then unavailable.</summary>
+    IRecycleBin? RecycleBin { get; }
+
+    IClipboard Clipboard { get; }
+
+    /// <summary>Opens a file in the workspace's window (as File > Open does).</summary>
+    Task OpenFileAsync(string path);
+
+    /// <summary>Open tabs, in any window, whose file is <paramref name="path"/> or inside it.</summary>
+    IReadOnlyList<DocumentTabViewModel> TabsUnder(string path);
+
+    /// <summary>Retargets every open tab under <paramref name="oldPath"/> to the same place under <paramref name="newPath"/>.</summary>
+    void FollowMove(string oldPath, string newPath);
+
+    /// <summary>Starts watching the folder tree; null when no change monitor is attached.</summary>
+    IDisposable? WatchFolder(string root, Func<string, bool> exclude);
+
+    /// <summary>Holds autosave off while a rename runs; null when autosave is not attached.</summary>
+    IDisposable? PauseAutosave();
+}
+
+/// <summary>
+/// The workspace of one window (SPEC 5.7, folio-y2u.1, ADR 0520 to 0524): the folder opened with Open Folder, its tree (listed
+/// lazily per folder by <see cref="WorkspaceTreeLister"/>), the tree's filters, and the file operations (new file, new folder,
+/// rename, delete to the Recycle Bin, reveal in Explorer). <see cref="Root"/> is the window's current workspace root that Quick
+/// Open and Find in Files use (<see cref="WindowViewModel.WorkspaceRoot"/>).
+/// </summary>
+/// <remarks>
+/// UI thread only, like the other view models; listings run on the thread pool and are applied when they return. Changes under
+/// the root reported by the app's change monitor (<see cref="OnFolderChange"/>) re-list the folders they touch.
+/// </remarks>
+public sealed class WorkspaceViewModel : ObservableObject, IDisposable
+{
+    private readonly IWorkspaceHost _host;
+    private readonly ObservableCollection<WorkspaceItemViewModel> _items = [];
+    private readonly HashSet<string> _pendingFolders = new(StringComparer.OrdinalIgnoreCase);
+    private TaskCompletionSource _idle = CompletedIdle();
+    private IDisposable? _watch;
+    private WorkspaceItemViewModel? _selected;
+    private bool _showHidden;
+    private bool _showSupportedOnly;
+    private bool _showIgnored = true;
+    private bool _rootLoaded;
+    private int _rootVersion;
+    private string? _error;
+    private int _busy;
+    private bool _drainingChanges;
+    private bool _disposed;
+
+    internal WorkspaceViewModel(string root, IWorkspaceHost host)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        Lister = new WorkspaceTreeLister(root);
+        Items = new ReadOnlyObservableCollection<WorkspaceItemViewModel>(_items);
+    }
+
+    /// <summary>Raised when a file operation (new, rename, delete) finished, after the tree was updated.</summary>
+    public event EventHandler? Changed;
+
+    /// <summary>The workspace folder: absolute, no trailing separator.</summary>
+    public string Root => Lister.Root;
+
+    /// <summary>The folder's name, for the sidebar header.</summary>
+    public string Name => Path.GetFileName(Root) is { Length: > 0 } name ? name : Root;
+
+    /// <summary>The rows of the root folder.</summary>
+    public ReadOnlyObservableCollection<WorkspaceItemViewModel> Items { get; }
+
+    /// <summary>The selected row, or null.</summary>
+    public WorkspaceItemViewModel? SelectedItem => _selected;
+
+    /// <summary>Why the root folder could not be listed, or null.</summary>
+    public string? Error
+    {
+        get => _error;
+        private set => SetProperty(ref _error, value);
+    }
+
+    /// <summary>Show hidden entries (attribute or leading dot). Default off. Changing it re-lists every listed folder.</summary>
+    public bool ShowHidden
+    {
+        get => _showHidden;
+        set
+        {
+            if (SetProperty(ref _showHidden, value))
+            {
+                _ = RefreshAsync();
+            }
+        }
+    }
+
+    /// <summary>Show only files Folio knows the format of (<see cref="FormatInfo.IsKnownExtension"/>). Default off (ADR 0520).</summary>
+    public bool ShowSupportedOnly
+    {
+        get => _showSupportedOnly;
+        set
+        {
+            if (SetProperty(ref _showSupportedOnly, value))
+            {
+                _ = RefreshAsync();
+            }
+        }
+    }
+
+    /// <summary>Show entries ignored by .gitignore and skipped folders, dimmed. Default on (ADR 0520).</summary>
+    public bool ShowIgnored
+    {
+        get => _showIgnored;
+        set
+        {
+            if (SetProperty(ref _showIgnored, value))
+            {
+                _ = RefreshAsync();
+            }
+        }
+    }
+
+    /// <summary>True while a listing or file operation is running.</summary>
+    public bool IsBusy => _busy > 0;
+
+    /// <summary>True when the folder is watched for changes by other programs.</summary>
+    public bool IsWatching => _watch is not null;
+
+    internal WorkspaceTreeLister Lister { get; }
+
+    /// <summary>Completes when no listing or operation is running (automation waits on it before a capture).</summary>
+    public Task WhenIdleAsync(CancellationToken cancellationToken = default) =>
+        _idle.Task.WaitAsync(cancellationToken);
+
+    /// <summary>Lists the root and starts watching it. Called once by the window.</summary>
+    internal async Task StartAsync()
+    {
+        _watch ??= _host.WatchFolder(Root, IsWatchExcluded);
+        OnPropertyChanged(nameof(IsWatching));
+        await RefreshAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>Re-lists the root and every listed folder (filters changed, or the user asked).</summary>
+    public async Task RefreshAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        Lister.InvalidateIgnoreRules();
+        using IDisposable busy = Busy();
+        await RefreshRootAsync().ConfigureAwait(true);
+        foreach (WorkspaceItemViewModel folder in LoadedFolders(_items).ToList())
+        {
+            await RefreshFolderAsync(folder).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Expands the folders down to <paramref name="path"/> (listing them as needed) and selects its row. Returns the row, or null
+    /// when the path is not under the root or is not shown (hidden, filtered, gone).
+    /// </summary>
+    public async Task<WorkspaceItemViewModel?> RevealAsync(string path, bool select = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (_disposed || Lister.RelativeOf(path) is not { Length: > 0 } relative)
+        {
+            return null;
+        }
+
+        using IDisposable busy = Busy();
+        if (!_rootLoaded)
+        {
+            await RefreshRootAsync().ConfigureAwait(true);
+        }
+
+        IList<WorkspaceItemViewModel> level = _items;
+        WorkspaceItemViewModel? found = null;
+        string[] segments = relative.Split('/');
+        for (int i = 0; i < segments.Length; i++)
+        {
+            found = level.FirstOrDefault(item => item.IsEntry && string.Equals(item.Name, segments[i], StringComparison.OrdinalIgnoreCase));
+            if (found is null)
+            {
+                return null;
+            }
+
+            if (i < segments.Length - 1)
+            {
+                if (!found.IsFolder)
+                {
+                    return null;
+                }
+
+                if (!found.IsLoaded)
+                {
+                    await RefreshFolderAsync(found).ConfigureAwait(true);
+                }
+
+                found.IsExpanded = true;
+                level = found.MutableChildren;
+            }
+        }
+
+        if (found is not null && select)
+        {
+            found.IsSelected = true;
+        }
+
+        return found;
+    }
+
+    /// <summary>Opens a file row in a tab; a folder row is expanded or collapsed instead.</summary>
+    public async Task OpenAsync(WorkspaceItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Kind == WorkspaceItemKind.Folder)
+        {
+            item.IsExpanded = !item.IsExpanded;
+            return;
+        }
+
+        if (item.Kind == WorkspaceItemKind.File)
+        {
+            await _host.OpenFileAsync(item.FullPath).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// Asks for a name and creates an empty file in the folder of <paramref name="target"/> (the row itself when it is a folder,
+    /// the root when null), then opens it. Never overwrites. Returns the new path, or null when cancelled or refused.
+    /// </summary>
+    public Task<string?> NewFileAsync(WorkspaceItemViewModel? target) =>
+        CreateAsync(target, isFolder: false);
+
+    /// <summary>Asks for a name and creates a folder in the folder of <paramref name="target"/>. Returns its path, or null.</summary>
+    public Task<string?> NewFolderAsync(WorkspaceItemViewModel? target) =>
+        CreateAsync(target, isFolder: true);
+
+    /// <summary>
+    /// Asks for a new name and renames the row's file or folder. Never overwrites an existing entry. Open tabs of the file (or of
+    /// files inside the folder) follow to the new path with their unsaved text (ADR 0524). Returns true when renamed.
+    /// </summary>
+    public async Task<bool> RenameAsync(WorkspaceItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (!item.IsEntry || _disposed || _host.Shell is not { } shell)
+        {
+            return false;
+        }
+
+        string oldPath = item.FullPath;
+        string oldName = item.Name;
+        int stem = item.IsFolder ? -1 : Path.GetFileNameWithoutExtension(oldName).Length;
+        string? newName = await shell.PromptTextAsync(new TextPromptRequest(
+            item.IsFolder ? "Rename folder" : "Rename file",
+            $"New name for \"{oldName}\":",
+            oldName,
+            "Rename",
+            WorkspaceFileOperations.ValidateName,
+            stem is > 0 ? stem : -1)).ConfigureAwait(true);
+        if (newName is null || string.Equals(newName, oldName, StringComparison.Ordinal) || _disposed)
+        {
+            return false;
+        }
+
+        IReadOnlyList<DocumentTabViewModel> tabs = _host.TabsUnder(oldPath);
+        if (tabs.FirstOrDefault(t => t.IsBusy) is { } busyTab)
+        {
+            await _host.Dialogs.ShowErrorAsync(
+                $"Cannot rename \"{oldName}\"",
+                $"\"{busyTab.Title}\" is being saved. Try again when the save has finished. Nothing was renamed.").ConfigureAwait(true);
+            return false;
+        }
+
+        string newPath;
+        using (IDisposable busy = Busy())
+        using (_host.PauseAutosave())
+        {
+            try
+            {
+                // On the UI thread on purpose: no save of an affected tab can start between the move and the tabs following it.
+                newPath = WorkspaceFileOperations.Rename(oldPath, newName);
+            }
+            catch (WorkspaceOperationException ex)
+            {
+                await _host.Dialogs.ShowErrorAsync($"Cannot rename \"{oldName}\"", ex.Message).ConfigureAwait(true);
+                return false;
+            }
+
+            _host.FollowMove(oldPath, newPath);
+        }
+
+        await RefreshParentOfAsync(oldPath).ConfigureAwait(true);
+        await RevealAsync(newPath).ConfigureAwait(true);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// After confirmation moves the row's file or folder to the Recycle Bin (never deletes permanently, ADR 0522). Open tabs of
+    /// it stay open with their text; the change monitor marks them deleted (SPEC 5.4). Returns true when it was recycled.
+    /// </summary>
+    public async Task<bool> DeleteAsync(WorkspaceItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (!item.IsEntry || _disposed)
+        {
+            return false;
+        }
+
+        if (_host.RecycleBin is not { } bin)
+        {
+            await _host.Dialogs.ShowErrorAsync("Cannot delete", "The Recycle Bin is not available, so nothing was deleted.").ConfigureAwait(true);
+            return false;
+        }
+
+        string path = item.FullPath;
+        IReadOnlyList<DocumentTabViewModel> tabs = _host.TabsUnder(path);
+        string what = item.IsFolder ? $"the folder \"{item.Name}\" and everything in it" : $"\"{item.Name}\"";
+        string message = $"Move {what} to the Recycle Bin? You can restore it from there.";
+        if (tabs.Count > 0)
+        {
+            int dirty = tabs.Count(t => t.IsDirty);
+            message += Environment.NewLine + Environment.NewLine + (tabs.Count == 1
+                ? "It is open in a tab. The tab stays open with its text and is marked as deleted."
+                : $"{tabs.Count} open tabs show files from it. They stay open with their text and are marked as deleted.");
+            if (dirty > 0)
+            {
+                message += " Unsaved changes are kept.";
+            }
+        }
+
+        if (!await _host.Dialogs.ConfirmAsync(new ConfirmRequest("Move to Recycle Bin", message, "Move to Recycle Bin")).ConfigureAwait(true))
+        {
+            return false;
+        }
+
+        using (IDisposable busy = Busy())
+        {
+            try
+            {
+                await bin.RecycleAsync(path).ConfigureAwait(true);
+            }
+            catch (RecycleBinException ex)
+            {
+                await _host.Dialogs.ShowErrorAsync($"Could not delete \"{item.Name}\"", ex.Message).ConfigureAwait(true);
+                return false;
+            }
+        }
+
+        await RefreshParentOfAsync(path).ConfigureAwait(true);
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>Shows the row's file or folder (the root when null) in File Explorer.</summary>
+    public bool RevealInExplorer(WorkspaceItemViewModel? item) =>
+        _host.Shell?.RevealInExplorer(item is { IsEntry: true } ? item.FullPath : Root) ?? false;
+
+    /// <summary>Copies the row's full path (the root when null).</summary>
+    public Task CopyPathAsync(WorkspaceItemViewModel? item) =>
+        _host.Clipboard.SetTextAsync(item is { IsEntry: true } ? item.FullPath : Root);
+
+    /// <summary>Collapses every folder.</summary>
+    public void CollapseAll()
+    {
+        foreach (WorkspaceItemViewModel folder in AllFolders(_items))
+        {
+            folder.IsExpanded = false;
+        }
+    }
+
+    /// <summary>
+    /// A change under a watched folder (the app's change monitor, ADR 0523). The folders it touches are re-listed if they were
+    /// listed already; a change to an ignore file re-reads the rules and re-lists every listed folder. Changes that arrive while
+    /// a re-list runs are coalesced into the next pass.
+    /// </summary>
+    public void OnFolderChange(FolderEntryChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool rules = IsIgnoreFile(change.Path) || (change.OldPath is { } old && IsIgnoreFile(old));
+        if (rules)
+        {
+            _pendingFolders.Add(Root);
+            _pendingFolders.Add("*");
+        }
+
+        foreach (string? path in new[] { change.Path, change.OldPath })
+        {
+            if (path is not null && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)) is { } parent)
+            {
+                _pendingFolders.Add(parent);
+            }
+        }
+
+        if (!_drainingChanges)
+        {
+            _ = DrainChangesAsync();
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _watch?.Dispose();
+        _watch = null;
+        _idle.TrySetResult();
+    }
+
+    internal void LoadFolderInBackground(WorkspaceItemViewModel folder) => _ = LoadFolderAsync(folder);
+
+    internal void OnItemSelectionChanged(WorkspaceItemViewModel item, bool selected)
+    {
+        if (selected)
+        {
+            if (_selected is { } previous && !ReferenceEquals(previous, item))
+            {
+                previous.IsSelected = false;
+            }
+
+            _selected = item;
+            OnPropertyChanged(nameof(SelectedItem));
+        }
+        else if (ReferenceEquals(_selected, item))
+        {
+            _selected = null;
+            OnPropertyChanged(nameof(SelectedItem));
+        }
+    }
+
+    private static TaskCompletionSource CompletedIdle()
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        done.SetResult();
+        return done;
+    }
+
+    private static bool IsIgnoreFile(string path) =>
+        string.Equals(Path.GetFileName(path), ".gitignore", StringComparison.OrdinalIgnoreCase)
+        || path.EndsWith(Path.Combine(".git", "info", "exclude"), StringComparison.OrdinalIgnoreCase);
+
+    // The monitor does not descend into the default skipped folders (node_modules, .git, bin, obj): rows inside them are not
+    // updated live (ADR 0523). .git/info/exclude still matters for the rules, but the folder is too busy to watch.
+    private static bool IsWatchExcluded(string fullPath) =>
+        WorkspaceDefaults.ExcludedDirectoryNames.Contains(Path.GetFileName(fullPath), StringComparer.OrdinalIgnoreCase);
+
+    private static IEnumerable<WorkspaceItemViewModel> AllFolders(IEnumerable<WorkspaceItemViewModel> items)
+    {
+        foreach (WorkspaceItemViewModel item in items.Where(i => i.IsFolder).ToList())
+        {
+            yield return item;
+            foreach (WorkspaceItemViewModel inner in AllFolders(item.MutableChildren))
+            {
+                yield return inner;
+            }
+        }
+    }
+
+    private static IEnumerable<WorkspaceItemViewModel> LoadedFolders(IEnumerable<WorkspaceItemViewModel> items) =>
+        AllFolders(items).Where(f => f.IsLoaded);
+
+    private WorkspaceTreeOptions Options() => new()
+    {
+        ShowHidden = _showHidden,
+        ShowIgnored = _showIgnored,
+        FileFilter = _showSupportedOnly ? FormatInfo.IsKnownExtension : null,
+    };
+
+    private async Task<string?> CreateAsync(WorkspaceItemViewModel? target, bool isFolder)
+    {
+        if (_disposed || _host.Shell is not { } shell)
+        {
+            return null;
+        }
+
+        string folder = target switch
+        {
+            { Kind: WorkspaceItemKind.Folder } f => f.FullPath,
+            { Kind: WorkspaceItemKind.File, Parent: { } p } => p.FullPath,
+            _ => Root,
+        };
+        string? name = await shell.PromptTextAsync(new TextPromptRequest(
+            isFolder ? "New folder" : "New file",
+            $"Name of the new {(isFolder ? "folder" : "file")} in \"{(Lister.RelativeOf(folder) is { Length: > 0 } rel ? rel : Name)}\":",
+            string.Empty,
+            "Create",
+            WorkspaceFileOperations.ValidateName)).ConfigureAwait(true);
+        if (name is null || _disposed)
+        {
+            return null;
+        }
+
+        string created;
+        using (IDisposable busy = Busy())
+        {
+            try
+            {
+                created = isFolder ? WorkspaceFileOperations.CreateFolder(folder, name) : WorkspaceFileOperations.CreateFile(folder, name);
+            }
+            catch (WorkspaceOperationException ex)
+            {
+                await _host.Dialogs.ShowErrorAsync($"Cannot create \"{name}\"", ex.Message).ConfigureAwait(true);
+                return null;
+            }
+        }
+
+        await RefreshParentOfAsync(created).ConfigureAwait(true);
+        await RevealAsync(created).ConfigureAwait(true);
+        Changed?.Invoke(this, EventArgs.Empty);
+        if (!isFolder)
+        {
+            await _host.OpenFileAsync(created).ConfigureAwait(true);
+        }
+
+        return created;
+    }
+
+    private async Task DrainChangesAsync()
+    {
+        _drainingChanges = true;
+        try
+        {
+            using IDisposable busy = Busy();
+            while (_pendingFolders.Count > 0 && !_disposed)
+            {
+                bool all = _pendingFolders.Remove("*");
+                string[] folders = [.. _pendingFolders];
+                _pendingFolders.Clear();
+                if (all)
+                {
+                    Lister.InvalidateIgnoreRules();
+                    await RefreshRootAsync().ConfigureAwait(true);
+                    foreach (WorkspaceItemViewModel folder in LoadedFolders(_items).ToList())
+                    {
+                        await RefreshFolderAsync(folder).ConfigureAwait(true);
+                    }
+
+                    continue;
+                }
+
+                foreach (string folder in folders)
+                {
+                    await RefreshPathAsync(folder).ConfigureAwait(true);
+                }
+            }
+        }
+        finally
+        {
+            _drainingChanges = false;
+        }
+    }
+
+    private Task RefreshParentOfAsync(string path) =>
+        Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(path)) is { } parent ? RefreshPathAsync(parent) : Task.CompletedTask;
+
+    // Re-lists the folder at a path if its rows are listed: the root, or a listed folder row.
+    private async Task RefreshPathAsync(string folder)
+    {
+        if (Lister.RelativeOf(folder) is not { } relative)
+        {
+            return;
+        }
+
+        if (relative.Length == 0)
+        {
+            await RefreshRootAsync().ConfigureAwait(true);
+            return;
+        }
+
+        IList<WorkspaceItemViewModel> level = _items;
+        WorkspaceItemViewModel? node = null;
+        foreach (string segment in relative.Split('/'))
+        {
+            node = level.FirstOrDefault(i => i.IsFolder && string.Equals(i.Name, segment, StringComparison.OrdinalIgnoreCase));
+            if (node is not { IsLoaded: true })
+            {
+                return; // Not listed yet: it is listed fresh when expanded.
+            }
+
+            level = node.MutableChildren;
+        }
+
+        if (node is not null)
+        {
+            await RefreshFolderAsync(node).ConfigureAwait(true);
+        }
+    }
+
+    private async Task LoadFolderAsync(WorkspaceItemViewModel folder)
+    {
+        using IDisposable busy = Busy();
+        await RefreshFolderAsync(folder).ConfigureAwait(true);
+    }
+
+    private async Task RefreshRootAsync()
+    {
+        int version = ++_rootVersion;
+        WorkspaceTreeOptions options = Options();
+        (IReadOnlyList<WorkspaceTreeEntry>? entries, string? error) = await ListAsync(Root, options).ConfigureAwait(true);
+        if (_disposed || version != _rootVersion)
+        {
+            return;
+        }
+
+        _rootLoaded = true;
+        Error = error;
+        Reconcile(_items, null, entries ?? []);
+    }
+
+    private async Task RefreshFolderAsync(WorkspaceItemViewModel folder)
+    {
+        int version = ++folder.LoadVersion;
+        WorkspaceTreeOptions options = Options();
+        (IReadOnlyList<WorkspaceTreeEntry>? entries, string? error) = await ListAsync(folder.FullPath, options).ConfigureAwait(true);
+        if (_disposed || version != folder.LoadVersion)
+        {
+            return;
+        }
+
+        folder.MarkLoaded();
+        if (error is not null)
+        {
+            ObservableCollection<WorkspaceItemViewModel> children = folder.MutableChildren;
+            children.Clear();
+            children.Add(WorkspaceItemViewModel.Placeholder(folder, WorkspaceItemKind.Error, error));
+            return;
+        }
+
+        Reconcile(folder.MutableChildren, folder, entries!);
+    }
+
+    private async Task<(IReadOnlyList<WorkspaceTreeEntry>? Entries, string? Error)> ListAsync(string folder, WorkspaceTreeOptions options)
+    {
+        try
+        {
+            return (await Task.Run(() => Lister.List(folder, options)).ConfigureAwait(true), null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (null, ex is DirectoryNotFoundException ? "This folder no longer exists." : $"Cannot list this folder: {ex.Message}");
+        }
+    }
+
+    // Makes `target` show `entries` in order, keeping the rows (and their expansion and selection) of entries that are still there.
+    private void Reconcile(ObservableCollection<WorkspaceItemViewModel> target, WorkspaceItemViewModel? parent, IReadOnlyList<WorkspaceTreeEntry> entries)
+    {
+        for (int i = 0; i < entries.Count; i++)
+        {
+            WorkspaceTreeEntry entry = entries[i];
+            int found = -1;
+            for (int j = i; j < target.Count; j++)
+            {
+                if (target[j].IsEntry && target[j].Matches(entry))
+                {
+                    found = j;
+                    break;
+                }
+            }
+
+            if (found < 0)
+            {
+                target.Insert(i, new WorkspaceItemViewModel(this, parent, entry));
+                continue;
+            }
+
+            if (found != i)
+            {
+                target.Move(found, i);
+            }
+
+            target[i].Update(entry);
+        }
+
+        while (target.Count > entries.Count)
+        {
+            WorkspaceItemViewModel removed = target[^1];
+            target.RemoveAt(target.Count - 1);
+            Deselect(removed);
+        }
+    }
+
+    private void Deselect(WorkspaceItemViewModel removed)
+    {
+        if (_selected is { } selected
+            && (ReferenceEquals(selected, removed) || (removed.IsFolder && WorkspaceFileOperations.IsSameOrUnder(selected.FullPath, removed.FullPath))))
+        {
+            selected.IsSelected = false;
+        }
+    }
+
+    private IDisposable Busy()
+    {
+        if (_busy++ == 0)
+        {
+            if (_idle.Task.IsCompleted)
+            {
+                _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            OnPropertyChanged(nameof(IsBusy));
+        }
+
+        return new BusyScope(this);
+    }
+
+    private void EndBusy()
+    {
+        if (--_busy == 0)
+        {
+            _idle.TrySetResult();
+            OnPropertyChanged(nameof(IsBusy));
+        }
+    }
+
+    private sealed class BusyScope(WorkspaceViewModel owner) : IDisposable
+    {
+        private bool _done;
+
+        public void Dispose()
+        {
+            if (!_done)
+            {
+                _done = true;
+                owner.EndBusy();
+            }
+        }
+    }
+}

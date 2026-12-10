@@ -50,6 +50,12 @@ internal sealed class AutomationHost : IAutomationHandler
     {
         foreach (string path in command.Paths)
         {
+            // A folder opens as the window's workspace (folio-y2u.1); nothing to probe.
+            if (Directory.Exists(path))
+            {
+                continue;
+            }
+
             // Files the shell would refuse with a modal error dialog (missing, binary, too large) would block the UI
             // thread until someone clicks; refuse them up front with a clear error instead. Read-only probe.
             if (!File.Exists(path))
@@ -90,7 +96,7 @@ internal sealed class AutomationHost : IAutomationHandler
                         .ConfigureAwait(true);
                     window = app.Windows.FirstOrDefault(w => !before.Contains(w))
                         ?? throw new AutomationException("Opening the files did not create a new window.");
-                    string[] problems = [.. results.Select((r, i) => (r, i)).Where(x => x.r.Status != OpenStatus.Opened)
+                    string[] problems = [.. results.Select((r, i) => (r, i)).Where(x => x.r.Status is not (OpenStatus.Opened or OpenStatus.Folder))
                         .Select(x => $"{command.Paths[x.i]}: {x.r.Status}")];
                     if (problems.Length > 0)
                     {
@@ -148,6 +154,12 @@ internal sealed class AutomationHost : IAutomationHandler
                 limit.CancelAfter(timeout);
                 try
                 {
+                    // The workspace tree lists folders in the background: wait until it shows what is on disk.
+                    if (view.Model.Window.Workspace is { } workspace)
+                    {
+                        await workspace.WhenIdleAsync(limit.Token).ConfigureAwait(true);
+                    }
+
                     await RenderWait.ShellRenderedAsync(view, limit.Token).ConfigureAwait(true);
                     IReadOnlyList<IAutomationSurface> surfaces = AutomationSurfaces.VisibleIn(view);
                     foreach (IAutomationSurface surface in surfaces)

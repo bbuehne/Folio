@@ -150,6 +150,8 @@ internal sealed class PrimaryShell
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
         appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
+        appViewModel.AttachWorkspaceServices(
+            new Services.WorkspaceShellService(() => windowManager.MostRecentWindow), Folio.Core.Workspace.ShellRecycleBin.Instance);
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.CommandPalette")));
 

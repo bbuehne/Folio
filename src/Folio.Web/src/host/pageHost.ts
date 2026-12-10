@@ -7,7 +7,17 @@
  * crash recovery).
  */
 import type { BridgeClient } from '../bridge/client';
-import type { ContentPolicy, DiffClosePayload, DiffOpenPayload, DiffOpenResult, EditorActionPayload, EditorSettings, HelloResult } from '../bridge/protocol';
+import type {
+  ContentPolicy,
+  DiffClosePayload,
+  DiffOpenPayload,
+  DiffOpenResult,
+  EditorActionPayload,
+  EditorSettings,
+  ExportHtmlPayload,
+  ExportHtmlResult,
+  HelloResult,
+} from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
 
 /** Sends a page event, reporting (not throwing) when the bridge cannot take it. */
@@ -58,6 +68,10 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
       diff.close(payload);
     });
   }
+  const exportHtml = options.exportHtml;
+  if (exportHtml !== undefined) {
+    client.handle('export.html', (payload) => exportHtml(payload));
+  }
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });
@@ -79,6 +93,8 @@ export interface DiffHandlers {
 export interface PageHostOptions {
   /** Handles `diff.open` and `diff.close`; without it the page does not register them. */
   diff?: DiffHandlers;
+  /** Handles `export.html` (folio-u6y.2, ADR 0600); without it the page does not register it (the host gets `unknown_type`). */
+  exportHtml?: (payload: ExportHtmlPayload) => Promise<ExportHtmlResult>;
   /** Receives the forwarded-shortcut table from `bridge.hello`. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
   /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */

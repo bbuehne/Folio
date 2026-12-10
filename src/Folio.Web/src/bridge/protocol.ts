@@ -538,6 +538,42 @@ export interface ContentReadDataResult {
   text: string;
 }
 
+// ---- M6: export (folio-u6y.2) ----------------------------------------------------------------
+
+/**
+ * `export.html` (H->W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again,
+ * off screen, with its current content policy and theme, and returns one self-contained HTML file: styles inlined,
+ * KaTeX fonts as `data:` URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the
+ * preview would load are not read by the page: each one's `src` is a token (`folio-export-image-<nonce>-<n>`) that the
+ * host replaces with a `data:` URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only
+ * when allowed, ADR 0407). A large `html` is chunked like `doc.getText` content (ADR 0045).
+ * Errors: `not_found` (the document is not open in this page), `forbidden` (not a Markdown document, or larger than the
+ * preview threshold), `internal` (the render failed).
+ */
+export interface ExportHtmlPayload {
+  docId: string;
+}
+
+/** One image of an `export.html` result whose bytes the host embeds. */
+export interface ExportImage {
+  /** The exact text that stands for the image in `html`: only as `src="<token>"` on an `img`. */
+  token: string;
+  /** The URL the preview would load: under the policy's `resourceBase`, or (remote allowed) an https URL. */
+  url: string;
+}
+
+/** `export.html` result. */
+export interface ExportHtmlResult {
+  /** The whole file, starting with `<!DOCTYPE html>`. */
+  html: string;
+  /** The images to embed, one entry per token. */
+  images: ExportImage[];
+  /** The model version that was exported. */
+  version: Int;
+  /** Diagrams, charts, maps or formulas that rendered as an inline error box (they are in the file as such). */
+  blockErrors: Int;
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -568,7 +604,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1' | 'M2' | 'M3';
+export type Milestone = 'M1' | 'M2' | 'M3' | 'M6';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -759,6 +795,14 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M3';
     payload: DiffStatePayload;
+  };
+  'export.html': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M6';
+    timeoutMs: 120000;
+    payload: ExportHtmlPayload;
+    result: ExportHtmlResult;
   };
   'log.write': {
     kind: 'event';

@@ -1,0 +1,21 @@
+/*
+ * The page around an exported document (folio-u6y.2, ADR 0602). Only the exported file uses this: it is imported with
+ * `?inline` by styles.ts and never applied to the editor page. The body carries `.folio-pane-preview`, so the preview's
+ * themes (preview.css) give it the colours; the article keeps its preview layout (980 px column, centred).
+ */
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body.folio-export {
+  min-height: 100vh;
+  overflow: visible;
+}
+
+@media print {
+  body.folio-export {
+    min-height: 0;
+  }
+}

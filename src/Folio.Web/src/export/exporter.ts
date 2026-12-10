@@ -1,0 +1,134 @@
+/**
+ * `export.html` on the page (folio-u6y.2, ADR 0600 to 0602): renders the open Markdown document again, off screen, and
+ * returns one self-contained HTML file.
+ *
+ * Why a separate render and not a copy of the live preview: the preview only renders while it is shown (Raw mode has
+ * nothing to copy), it may lag the text by one render, and its DOM carries scroll and highlight state. The export uses
+ * the same pipeline with its own instances: a fresh render worker (the Markdown worker's sanitizer, ADR 0230), `patchBlocks`
+ * (DOM built with `createElement` and DOMPurify, ADR 0230), and an `AsyncBlockHost` over the page's own Mermaid, Vega,
+ * map and math renderers (their scoped sanitizers, ADR 0290, 0300, 0330), on a hidden stage with the preview's classes,
+ * so diagrams lay out and take the theme's colours exactly as in the preview. The stage is removed afterwards and the
+ * live preview is never touched.
+ *
+ * The result is the file text plus the images whose bytes the host embeds (ADR 0601).
+ */
+import { BridgeRequestError } from '../bridge/client';
+import type { ContentPolicy, ExportHtmlResult } from '../bridge/protocol';
+import { AsyncBlockHost, type PageBlockRenderer } from '../render/asyncBlockHost';
+import { patchBlocks } from '../render/patch';
+import { exceedsUtf8Bytes, type RenderBackend } from '../render/preview';
+import { prepareContent, newNonce } from './assemble';
+import { buildStylesheet, type ExportStyles } from './css';
+import { buildExportDocument, type ExportTheme } from './document';
+
+/** What is exported: the open document as the page holds it. */
+export interface ExportSource {
+  readonly docId: string;
+  readonly displayName: string;
+  readonly languageId: string;
+  readonly version: number;
+  readonly text: string;
+  /** The policy the preview renders this document with (`doc.open`, `content.policy`). */
+  readonly policy: ContentPolicy;
+}
+
+export interface HtmlExporterOptions {
+  readonly document: Document;
+  /** A render backend for one export (a fresh worker in the page; an in-process renderer in tests). Disposed after use. */
+  readonly createBackend: () => RenderBackend;
+  /** The page renderers of diagram, chart, map and math blocks (the code toolbar is app UI and is not wanted). */
+  readonly renderers: readonly PageBlockRenderer[];
+  /** The built-in stylesheets (a lazily loaded chunk in the page). */
+  readonly styles: () => Promise<ExportStyles>;
+  /** Turns a font URL of KaTeX's stylesheet into a `data:font/woff2;base64,...` URL. */
+  readonly loadFont: (url: string) => Promise<string>;
+  /** The user's `preview.css` now (empty when none). */
+  readonly userCss: () => string;
+  /** The preview size threshold now (`largeFile.previewThresholdBytes`). */
+  readonly thresholdBytes: () => number;
+  /** A block still pending after this long is an error box in the file (default: `AsyncBlockHost`'s 10 s). */
+  readonly blockTimeoutMs?: number;
+  /** The export's random nonce (tests pass a fixed one). */
+  readonly nonce?: () => string;
+}
+
+/** The theme the page shows now (`data-folio-theme` on `<html>`). */
+export function currentTheme(doc: Document): ExportTheme {
+  const value = doc.documentElement.getAttribute('data-folio-theme');
+  return value === 'dark' || value === 'highContrast' ? value : 'light';
+}
+
+function refuse(code: 'forbidden' | 'internal', message: string): BridgeRequestError {
+  return new BridgeRequestError({ code, message });
+}
+
+export class HtmlExporter {
+  readonly #options: HtmlExporterOptions;
+  /** Exports run one at a time (Mermaid's configuration is global; two stages would only compete). */
+  #queue: Promise<unknown> = Promise.resolve();
+
+  constructor(options: HtmlExporterOptions) {
+    this.#options = options;
+  }
+
+  export(source: ExportSource): Promise<ExportHtmlResult> {
+    const run = this.#queue.then(() => this.#export(source));
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+
+  async #export(source: ExportSource): Promise<ExportHtmlResult> {
+    if (source.languageId.trim().toLowerCase() !== 'markdown') throw refuse('forbidden', 'Only Markdown documents can be exported to HTML.');
+    const threshold = this.#options.thresholdBytes();
+    if (exceedsUtf8Bytes(source.text, threshold)) {
+      throw refuse('forbidden', 'This document is larger than the preview size limit (largeFile.previewThresholdBytes), so it has no rendered view to export.');
+    }
+
+    const backend = this.#options.createBackend();
+    let response;
+    try {
+      response = await backend.render({ id: 1, text: source.text, baseId: null, policy: source.policy });
+    } finally {
+      backend.dispose();
+    }
+
+    if (response.error !== undefined) throw refuse('internal', `The document could not be rendered: ${response.error}`);
+
+    const doc = this.#options.document;
+    const theme = currentTheme(doc);
+    // The stage has the preview pane's class (theme variables) and the article its class (layout and block styles). It
+    // is laid out (diagrams measure text) but not painted or reachable: hidden, off screen, outside the accessibility tree.
+    const stage = doc.createElement('div');
+    stage.className = 'folio-pane-preview folio-export-stage';
+    stage.setAttribute('aria-hidden', 'true');
+    stage.setAttribute('inert', '');
+    stage.style.cssText = 'position:fixed;left:-20000px;top:0;width:980px;visibility:hidden;overflow:visible;pointer-events:none;contain:layout style;';
+    const article = doc.createElement('article');
+    article.className = 'folio-markdown';
+    stage.append(article);
+    doc.body.append(stage);
+    let html: string;
+    let images;
+    let blockErrors = response.blockErrors ?? 0;
+    try {
+      patchBlocks(article, [], response.blocks, source.policy);
+      const blocks = new AsyncBlockHost(
+        this.#options.blockTimeoutMs === undefined ? { renderers: this.#options.renderers } : { renderers: this.#options.renderers, timeoutMs: this.#options.blockTimeoutMs },
+      );
+      const result = await blocks.run(article);
+      blockErrors += result.errors;
+      // The copy lives in an inert document (no browsing context): setting an image's src to its token there fetches
+      // nothing, where a copy in the page's own document would request the token as a relative URL.
+      const copy = doc.implementation.createHTMLDocument('').importNode(article, true);
+      const prepared = prepareContent(copy, source.policy, this.#options.nonce?.() ?? newNonce());
+      images = prepared.images;
+      const styles = await this.#options.styles();
+      const css = await buildStylesheet({ styles, userCss: this.#options.userCss(), includeMath: prepared.hasMath, loadFont: this.#options.loadFont });
+      html = buildExportDocument({ title: source.displayName, theme, css, content: copy.outerHTML, embedsKatexFonts: prepared.hasMath });
+    } finally {
+      stage.remove();
+    }
+
+    return { html, images, version: source.version, blockErrors };
+  }
+}

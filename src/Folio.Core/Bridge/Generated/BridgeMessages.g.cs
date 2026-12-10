@@ -131,6 +131,11 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.DiffStatePayload> DiffState { get; } = new(
         "diff.state", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M3, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.DiffStatePayload);
 
+    /// <summary><c>export.html</c>: request, hostToPage, M6.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ExportHtmlPayload, global::Folio.Core.Bridge.Protocol.ExportHtmlResult> ExportHtml { get; } = new(
+        "export.html", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M6, global::System.TimeSpan.FromMilliseconds(120000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ExportHtmlPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ExportHtmlResult);
+
     /// <summary><c>log.write</c>: event, pageToHost, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.LogWritePayload> LogWrite { get; } = new(
         "log.write", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LogWritePayload);
@@ -169,6 +174,7 @@ public static class BridgeMessages
         DiffOpen,
         DiffClose,
         DiffState,
+        ExportHtml,
         LogWrite,
         ErrorReport,
     }.ToFrozenDictionary(m => m.Name, StringComparer.Ordinal);

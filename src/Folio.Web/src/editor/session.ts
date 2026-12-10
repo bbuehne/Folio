@@ -274,6 +274,15 @@ export class EditorSession {
   }
 
   /**
+   * What `export.html` renders (folio-u6y.2): the live model's text, version, host language id and display name. Throws
+   * `BridgeRequestError` (`not_found`) when `docId` is not the open document.
+   */
+  exportSnapshot(docId: string): { text: string; version: number; languageId: string; displayName: string } {
+    const doc = this.#require(docId);
+    return { text: doc.model.getText(), version: doc.version, languageId: doc.languageId, displayName: doc.displayName };
+  }
+
+  /**
    * `doc.flush`: version plus the SHA-256 of the text with LF breaks. Every `doc.changed` is sent
    * synchronously from the model event, so nothing is pending; the client's send queue puts this
    * reply after them.

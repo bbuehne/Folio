@@ -518,6 +518,11 @@ export class LivePreview {
     return true;
   }
 
+  /** The size above which the preview shows a notice instead of rendering (the HTML export follows it too). */
+  get thresholdBytes(): number {
+    return this.#threshold;
+  }
+
   /** `largeFile.previewThresholdBytes` from `bridge.hello` / `settings.changed`. */
   setThresholdBytes(bytes: number | undefined): void {
     const next = bytes !== undefined && Number.isFinite(bytes) && bytes > 0 ? bytes : DEFAULT_PREVIEW_THRESHOLD_BYTES;

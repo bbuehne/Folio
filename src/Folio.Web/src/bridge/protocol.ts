@@ -386,7 +386,7 @@ export interface RenderCompletedPayload {
  */
 export interface ContentPolicy {
   /**
-   * `https://doc-<16 hex>.folio.invalid/`: the document's folder, mapped read-only (access `DenyCors`).
+   * `https://doc-<16 hex>.folio.invalid/`: the document's folder, whose images the host serves read-only.
    * Relative images resolve against it. Absent for an untitled document (it has no folder).
    */
   resourceBase?: string;

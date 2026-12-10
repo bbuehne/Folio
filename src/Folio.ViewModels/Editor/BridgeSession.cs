@@ -183,7 +183,7 @@ public sealed class BridgeSession : IDisposable
     public async ValueTask<DocOpenPayload> CreateOpenPayloadAsync(CancellationToken cancellationToken)
     {
         // The web host enforces the content policy before the page learns it (ADR 0233): a new load (spare, reload,
-        // recreated WebView) gets the folder mapping and the remote switch first.
+        // recreated WebView) gets the document folder and the remote switch first.
         Task? policyApplied = null;
         await _dispatcher.InvokeAsync(() => policyApplied = UpdateContentPolicyAsync(sendToPage: false, force: true)).ConfigureAwait(false);
         await policyApplied!.ConfigureAwait(false);

@@ -341,7 +341,7 @@ public sealed record DocOpenPayload
 public sealed record ContentPolicy
 {
     /// <summary>
-    /// <c>https://doc-&lt;16 hex&gt;.folio.invalid/</c>: the document's folder, mapped read-only (access <c>DenyCors</c>). Relative images resolve against it. Absent for an untitled document (it has no folder).
+    /// <c>https://doc-&lt;16 hex&gt;.folio.invalid/</c>: the document's folder, whose images the host serves read-only. Relative images resolve against it. Absent for an untitled document (it has no folder).
     /// </summary>
     [JsonPropertyName("resourceBase")]
     public string? ResourceBase { get; init; }

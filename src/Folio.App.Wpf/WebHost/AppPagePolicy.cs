@@ -61,7 +61,7 @@ public static class AppPagePolicy
     /// The request rule with the document's content policy (ADR 0234): besides the app origin, an image request to a
     /// remote http(s) host passes when <paramref name="remoteImagesAllowed"/> is set. Never a non-image request (no
     /// script, style, fetch, frame or media), never a URL with a user name, never a Folio host (<c>*.folio.invalid</c>).
-    /// Document-folder hosts are served by their virtual host mapping, which WebView2 does not run through this filter.
+    /// Document-folder hosts are not passed to the network: the request filter answers them itself (ADR 0233).
     /// </summary>
     public static bool IsAllowedRequest(string? uri, bool isImageRequest, bool remoteImagesAllowed) =>
         IsAppUri(uri) || (remoteImagesAllowed && isImageRequest && IsRemoteImageUri(uri));

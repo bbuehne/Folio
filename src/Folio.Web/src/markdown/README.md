@@ -11,4 +11,4 @@ The isolated Markdown pipeline (ARCHITECTURE 3.1, ADR 0030). Pure functions only
 | `outline.ts` | Front matter data and headings with GitHub-style slugs |
 | `toHast.ts` | mdast to hast: alerts, ids, emoji, abbreviations, `data-source-*`, raw HTML policy, `hastTransforms` seam (ADR 0212) |
 
-Sanitization is not done here. Raw HTML is dropped unless the caller passes `rawHtml: 'keep'`, and that output must go through the sanitizer in `src/render/` (folio-7aq.5). Tests: `tests/unit/markdown/`.
+Sanitization is not done here. Raw HTML is dropped unless the caller passes `rawHtml: 'keep'`, and that output must go through the sanitizer in `src/render/sanitize.ts` (ADR 0230). That sanitizer asks `toHast` for no source positions and adds them afterwards with the exported `addSourcePositions`, so every `data-source-*` attribute is the module's and none comes from the document's HTML. Tests: `tests/unit/markdown/`.

@@ -1,17 +1,25 @@
 # render
 
-The live preview (folio-7aq.14; ADR 0214 to 0217). Turns hast from `src/markdown` into DOM in the
-preview pane, patches it incrementally, keeps its scroll position and syncs it with the editor.
+The live preview (folio-7aq.14, folio-7aq.5; ADR 0214 to 0217, 0230 to 0235). Turns hast from
+`src/markdown` into sanitized DOM in the preview pane, patches it incrementally, keeps its scroll
+position and syncs it with the editor.
 
 | File | Role |
 |---|---|
-| `renderer.ts` | `MarkdownRenderer`: `parse` + `toHast` (raw HTML dropped, interim URL policy) + `toBlocks`, remembering recent block keys so unchanged blocks are sent without their tree. DOM-free. |
+| `renderer.ts` | `MarkdownRenderer`: `parse` + `toHast` (raw HTML kept) + the sanitizer stage + `toBlocks`, remembering recent block keys so unchanged blocks are sent without their tree. DOM-free. |
+| `sanitize.ts` | The worker's sanitizer (ADR 0230): `hast-util-raw`, `hast-util-sanitize` with `FOLIO_SCHEMA`, then `addSourcePositions`, the `user-content-` prefix, class and style filters and the URL policy. DOM-free. |
+| `allowlist.ts` | The element, attribute and class allowlists shared by the worker, `patch.ts` and DOMPurify; `checkedAttributeValue`. |
+| `styleFilter.ts` | The `style` attribute policy (ADR 0231): property and function allowlists, no `url()`, no positioning. DOM-free. |
+| `urlPolicy.ts` | Links and images under a `ContentPolicy` (ADR 0232 to 0234): http/https/mailto and relative links; images from `data:image/`, the document folder (`resourceBase`) or, when allowed, remote https. DOM-free. |
+| `purify.ts` | The page's DOMPurify instance and hooks, run in place on each new block (ADR 0230). |
 | `renderWorker.ts`, `workerBackend.ts` | The dedicated render worker (Vite `?worker`, ADR 0213) and the page side that talks to it. |
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |
-| `urlPolicy.ts` | Interim link and image policy until folio-7aq.5 (ADR 0216): no remote or relative image loads, only http/https/mailto and relative links. |
-| `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) and patches keyed blocks. |
+| `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) in an inert document, runs DOMPurify on it and adopts it; patches keyed blocks. Its own attribute checks stay as defence in depth. |
 | `scrollMap.ts`, `scrollSync.ts` | Source line to preview position mapping and bidirectional scroll sync with loop suppression (ADR 0217). Pure. |
-| `preview.ts`, `preview.css` | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks. |
+| `preview.ts`, `preview.css` | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). |
 
-Not built yet: DOMPurify sanitization and remote content (folio-7aq.5), and the async blocks
-(KaTeX, Mermaid, Vega, Shiki, Leaflet), which hang off blocks in their own tasks.
+Tests: `tests/unit/render/` (the XSS corpus in `xssCorpus.ts` runs in node and, with DOMPurify, under
+jsdom), Playwright `tests/e2e/sanitize.spec.ts` and `content.spec.ts`.
+
+Not built yet: the async blocks (KaTeX, Mermaid, Vega, Shiki, Leaflet), which hang off blocks in their
+own tasks.

@@ -1,6 +1,7 @@
 # 0216. Interim preview link and image policy until sanitization and remote content land
 
-- **Status:** Accepted (revisit)
+- **Status:** Superseded by ADR 0230 (sanitization), 0231 (style), 0232 (links), 0233 (folder images)
+  and 0234 (remote content), folio-7aq.5. The `patch.ts` checks stay as defence in depth (ADR 0230).
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.14 (seam for folio-7aq.5)
 

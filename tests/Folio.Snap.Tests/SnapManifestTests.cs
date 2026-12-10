@@ -2,7 +2,7 @@ using Folio.Core.Ipc;
 using Folio.Snap;
 using Xunit;
 
-namespace Folio.Core.Tests.Snap;
+namespace Folio.Snap.Tests;
 
 /// <summary>Folio.Snap manifest parsing (ADR 0113). Inputs are temp files; fixtures/ is only read.</summary>
 public sealed class SnapManifestTests : IDisposable

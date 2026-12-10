@@ -59,6 +59,66 @@ or manifest error.
   hot-exit buffer that is damaged, a file changed while Folio was closed), starts Folio, and captures the restore notice
   dialog it shows (ADR 0113 amendment, ADR 0110 amendment).
 
+## Settings and afterLoad steps (external-change shots, ADR 0376)
+
+A shot can carry `settings` and `afterLoad` steps. Such a shot runs **once per theme in a Folio process of its own**
+(own data directory, own copy of the inputs), because the steps change files and state that the next theme must find
+untouched, and because Folio reads its settings at startup. Per theme: start Folio, set the theme, open the window, wait
+for the first render, run the steps in order, wait for the render again, capture, quit. (Quitting, not closing the window,
+so a tab with unsaved text does not stop on a "save changes?" question; Folio's hot exit keeps it in the temp data dir.)
+
+```jsonc
+{ "name": "external-diverged-banner",
+  "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+  "settings": { "autoReloadWhenClean": false },
+  "afterLoad": [
+    { "step": "invoke", "id": "StatusLineEnding" },
+    { "step": "invoke", "id": "Choice_crlf" },
+    { "step": "waitElement", "id": "DirtyMarker" },
+    { "step": "editFile", "file": "alerts.md", "find": "easily.", "replaceWith": "easily, reworded." },
+    { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" } ] }
+```
+
+- `settings`: flat dotted keys written to the shot's own `settings.json` before Folio starts. Allowed keys (anything else is
+  an error, because a key Folio ignores would silently give the wrong screenshot): `autoReloadWhenClean`, `hotExit`,
+  `autosave.enabled`, `editor.wordWrap`, `editor.minimap`, `editor.lineNumbers` (true/false), `editor.fontSize` (whole
+  number), `editor.zoom` (number). The file is re-read with Core's `SettingsStore` and the run fails if that reports anything.
+  Not available for `restoreNotice` shots; the theme is the shot's `themes`, not a setting.
+- `afterLoad`: up to 64 steps, run in order, each with a timeout; the shot needs `files`. A failure names the shot, theme,
+  step number and kind. Files are always inside the shot's temporary input folder; `fixtures/` is only read.
+
+| step | properties | does |
+|---|---|---|
+| `writeFile` | `file`, one of `text` / `base64` / `path` | Replaces (or creates) `file` the way an agent saves: a temporary file, then a rename over it. `text` is UTF-8 without BOM (`\r\n` in JSON for CRLF); `path` copies a file, relative to the manifest |
+| `editFile` | `file`, `find`, `replaceWith` | Replaces text that occurs **exactly once** in a UTF-8 file (BOM and line endings elsewhere kept), saved the same way. Use this to start from a fixture instead of copying it |
+| `deleteFile` | `file` | Deletes `file` |
+| `waitElement` | `id` and/or `name` / `nameContains`, `inPage`, `timeoutSeconds` | Waits until a shown UI Automation element matches |
+| `invoke` | as `waitElement` | Waits for the element, then invokes it (UIA Invoke pattern; buttons, status bar items, dialog choices) |
+| `selectTab` | `name`, `timeoutSeconds` | Selects the document tab with that title (UIA SelectionItem) |
+| `waitRendered` | `timeoutSeconds` | Waits for the page render-complete signal again (`data-folio-render-state="complete"`, ARCHITECTURE 10.1) |
+
+`file` of `editFile`/`deleteFile` must be one of the shot's `files`. Timeouts default to `--step-timeout` (render waits:
+`--render-timeout`); `timeoutSeconds` is 1 to 600. Waits poll a condition; nothing sleeps for a fixed time.
+
+**How the app is driven.** Through UI Automation patterns only (FlaUI), no real keyboard or mouse, so the person at the
+machine keeps their focus (Folio is in no-activate mode, ADR 0114). Elements are found children-only and breadth-first
+(the UI tests' UIA search rule, folio-72m.35). In the WPF shell the search does not enter the WebView2. With `"inPage": true`
+it walks into the page instead, bounded in depth, never into the Monaco editor, stopping at the first match: Chromium
+exposes an HTML element's `id` as its AutomationId and its `aria-label` as its name, so the diff view is
+`{ "nameContains": "compared with your buffer", "inPage": true }` and the "What changed" bar is `{ "name": "File reloaded", "inPage": true }`.
+A wait that times out lists the names and AutomationIds the last search saw.
+
+**Unsaved text without typing.** The status bar's line-ending picker (`invoke StatusLineEnding`, then `invoke Choice_crlf`) marks
+a tab unsaved and changes no text; Folio's line diff ignores line terminators (ADR 0350), so a diff of such a tab shows only
+what the other program wrote. A seeded hot-exit buffer cannot be used: the restored window's id is not known to the
+automation protocol, so it could not be waited on or captured.
+
+**Timing-dependent shots.** The reload highlight fades after 1.8 s (ADR 0353). `external-reload-highlight` waits for the
+"What changed" bar (the page's own proof that the reload edit arrived) and for render-complete, then captures; that is
+normally well inside the fade but not guaranteed on a starved machine. Look at the picture: the changed lines must be tinted.
+
+`m3.snap.json` is the M3 gate manifest (six external-change shots, light and dark).
+
 ## Safety
 
 - Originals (including `fixtures/`) are only read: each file is copied to

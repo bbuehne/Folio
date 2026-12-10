@@ -1,4 +1,6 @@
 using Folio.Core.Documents;
+using Folio.Core.Session;
+using Folio.ViewModels.Documents;
 using Folio.ViewModels.Shell;
 using Xunit;
 using static Folio.ViewModels.Tests.TestToken;
@@ -211,6 +213,222 @@ public sealed class AppViewModelTests
         t.App.NewWindow().NewDocument();
         Assert.Equal(0, t.App.MergeAllWindows());
         Assert.Empty(t.WindowManager.Moves);
+    }
+
+    // ---- move, detach, merge: edge cases (folio-72m.10, ADR 0140) ----
+
+    [Fact]
+    public void Detach_with_a_placement_opens_the_new_window_there()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        w1.NewDocument();
+        DocumentTabViewModel b = w1.NewDocument();
+        var placement = new WindowPlacement(new PlacementRect(300, 200, 900, 600), IsMaximized: false);
+
+        WindowViewModel? w2 = t.App.DetachTab(b, placement);
+
+        Assert.NotNull(w2);
+        Assert.Equal(placement, w2.Placement);
+        Assert.Same(w2, t.WindowManager.Shown[^1]); // the placement was set before the shell showed the window
+        Assert.Equal([b], w2.Tabs);
+    }
+
+    [Fact]
+    public void Detaching_the_only_tab_with_a_placement_opens_no_window()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+
+        Assert.Null(t.App.DetachTab(a, new WindowPlacement(new PlacementRect(0, 0, 800, 600), false)));
+
+        Assert.Equal([w1], t.App.Windows);
+        Assert.Equal([a], w1.Tabs);
+    }
+
+    [Fact]
+    public async Task Moving_to_a_closed_window_throws_and_the_tab_stays_where_it_was()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+        Assert.True(await w2.CloseAsync(Ct));
+
+        Assert.Throws<ArgumentException>(() => t.App.MoveTabToWindow(a, w2, 0));
+
+        Assert.Equal([a], w1.Tabs);
+        Assert.Same(a, w1.ActiveTab);
+        Assert.False(w1.IsClosed);
+        Assert.Empty(t.WindowManager.Moves);
+    }
+
+    [Fact]
+    public void Moving_a_tab_that_is_in_no_window_throws()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+        w1.NewDocument();
+        w1.RemoveTab(a);
+
+        Assert.Throws<ArgumentException>(() => t.App.MoveTabToWindow(a, w1, 0));
+    }
+
+    [Theory]
+    [InlineData(-5, 0)]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    [InlineData(99, 2)]
+    public void Moving_within_the_same_window_reorders_with_the_index_clamped(int index, int expected)
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+        w1.NewDocument();
+        w1.NewDocument();
+
+        t.App.MoveTabToWindow(a, w1, index);
+
+        Assert.Equal(expected, w1.Tabs.IndexOf(a));
+        Assert.Empty(t.WindowManager.Moves);
+        Assert.False(w1.IsClosed);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(1, 1)]
+    [InlineData(7, 2)]
+    public void Moving_to_another_window_inserts_at_the_clamped_index_and_activates_there(int index, int expected)
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+        DocumentTabViewModel stay = w1.NewDocument();
+        w2.NewDocument();
+        w2.NewDocument();
+
+        t.App.MoveTabToWindow(a, w2, index);
+
+        Assert.Equal(expected, w2.Tabs.IndexOf(a));
+        Assert.Same(a, w2.ActiveTab);
+        Assert.Equal([stay], w1.Tabs);
+        Assert.Same(stay, w1.ActiveTab);
+    }
+
+    [Fact]
+    public async Task A_moved_tab_keeps_its_view_mode_view_state_path_and_document()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("a.md", "# A\n\ntext\n");
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel a = await OpenAsync(w1, path);
+        w1.NewDocument();
+        a.ViewMode = ViewMode.Split;
+        var state = new TabViewState
+        {
+            CaretLine = 3,
+            CaretColumn = 2,
+            FirstVisibleLine = 1,
+            Blobs = new Dictionary<string, string>(StringComparer.Ordinal) { ["monaco"] = "{\"zoom\":1.25}" },
+        };
+        a.ViewState = state;
+        TextDocument document = a.Document;
+
+        t.App.MoveTabToWindow(a, w2, 0);
+
+        Assert.Equal(ViewMode.Split, a.ViewMode);
+        Assert.Same(state, a.ViewState);
+        Assert.Same(document, a.Document);
+        Assert.Equal(path, a.FilePath, ignoreCase: true);
+        Assert.False(a.IsDirty);
+
+        // Still one tab per path across windows: opening it again activates the moved tab.
+        OpenDocumentResult again = await w1.OpenDocumentAsync(path, Ct);
+        Assert.Equal(OpenStatus.Activated, again.Status);
+        Assert.Same(a, again.Tab);
+    }
+
+    [Fact]
+    public void Edits_after_a_move_reach_the_target_window_and_not_the_source()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+        w1.NewDocument();
+        t.App.MoveTabToWindow(a, w2, 0);
+        int sourceTitleChanges = 0, targetTitleChanges = 0;
+        w1.PropertyChanged += (_, e) => sourceTitleChanges += e.PropertyName == nameof(WindowViewModel.Title) ? 1 : 0;
+        w2.PropertyChanged += (_, e) => targetTitleChanges += e.PropertyName == nameof(WindowViewModel.Title) ? 1 : 0;
+
+        a.ApplyEdits([TextEdit.Insert(1, 1, "x")]);
+
+        Assert.True(w2.HasDirtyTabs);
+        Assert.False(w1.HasDirtyTabs);
+        Assert.Equal(0, sourceTitleChanges); // the source window no longer listens to the tab
+        Assert.True(targetTitleChanges > 0);
+        Assert.EndsWith("* - Folio", w2.Title, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Merge_all_does_not_activate_each_moved_tab()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel a = w1.NewDocument();
+        w2.NewDocument();
+        w2.NewDocument();
+        t.App.NotifyWindowActivated(w1);
+        var activeChanges = new List<DocumentTabViewModel?>();
+        w1.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(WindowViewModel.ActiveTab)) activeChanges.Add(w1.ActiveTab);
+        };
+
+        t.App.MergeAllWindows();
+
+        Assert.Empty(activeChanges); // a shown tab creates its editor (ADR 0130); merged tabs are not shown one by one
+        Assert.Same(a, w1.ActiveTab);
+        Assert.Equal(3, w1.Tabs.Count);
+    }
+
+    [Fact]
+    public void Merge_all_into_an_empty_most_recent_window_activates_the_first_moved_tab()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        DocumentTabViewModel b1 = w1.NewDocument();
+        DocumentTabViewModel b2 = w1.NewDocument();
+        WindowViewModel empty = t.App.NewWindow(); // most recent
+
+        Assert.Equal(2, t.App.MergeAllWindows());
+
+        Assert.Equal([empty], t.App.Windows);
+        Assert.Equal([b1, b2], empty.Tabs);
+        Assert.Same(b1, empty.ActiveTab);
+    }
+
+    [Fact]
+    public void Merge_all_keeps_dirty_buffers_and_never_prompts()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        DocumentTabViewModel dirty = w1.NewDocument();
+        dirty.ApplyEdits([TextEdit.Insert(1, 1, "unsaved")]);
+        w2.NewDocument();
+
+        t.App.MergeAllWindows();
+
+        Assert.Equal("unsaved", dirty.Document.Text);
+        Assert.True(dirty.IsDirty);
+        Assert.Empty(t.Dialogs.UnsavedPrompts);
+        Assert.Single(t.App.Windows);
     }
 
     // ---- exit ----

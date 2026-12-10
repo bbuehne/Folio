@@ -48,6 +48,13 @@ internal static unsafe partial class MonitorInterop
         return monitor != 0 && TryGetWorkArea(monitor, out PlacementRect area, out _) ? area : null;
     }
 
+    /// <summary>The scale (effective DPI / 96) of the monitor nearest to a screen point in device pixels; 1 if unknown.</summary>
+    public static double GetScaleAt(double x, double y)
+    {
+        nint monitor = MonitorFromPoint(new PointStruct { X = (int)Math.Round(x), Y = (int)Math.Round(y) }, MonitorDefaultToNearest);
+        return monitor != 0 && GetDpiForMonitor(monitor, MdtEffectiveDpi, out uint dpiX, out _) == 0 && dpiX > 0 ? dpiX / 96.0 : 1.0;
+    }
+
     private static bool TryGetWorkArea(nint monitor, out PlacementRect area, out bool isPrimary)
     {
         var info = new MonitorInfo { Size = (uint)sizeof(MonitorInfo) };
@@ -104,6 +111,16 @@ internal static unsafe partial class MonitorInterop
 
     [LibraryImport("user32.dll")]
     private static partial nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint MonitorFromPoint(PointStruct point, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PointStruct
+    {
+        public int X;
+        public int Y;
+    }
 
     [LibraryImport("shcore.dll")]
     private static partial int GetDpiForMonitor(nint monitor, int dpiType, out uint dpiX, out uint dpiY);

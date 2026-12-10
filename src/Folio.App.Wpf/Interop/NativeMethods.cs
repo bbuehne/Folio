@@ -36,4 +36,24 @@ internal static partial class NativeMethods
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ShowWindow(nint hwnd, int command);
+
+    /// <summary>GetAncestor flag: the root window (walks parents, not owners).</summary>
+    public const uint GaRoot = 2;
+
+    /// <summary>The window at a screen point (device pixels), topmost first, as the user sees it (tab drag hit-testing, ADR 0140).</summary>
+    public static nint WindowFromScreenPoint(double x, double y) =>
+        WindowFromPoint(new NativePoint { X = (int)Math.Round(x), Y = (int)Math.Round(y) });
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetAncestor(nint hwnd, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint WindowFromPoint(NativePoint point);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
 }

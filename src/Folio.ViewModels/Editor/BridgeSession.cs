@@ -254,6 +254,35 @@ public sealed class BridgeSession : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Called before the page is disposed while its tab stays open (moved to another window, evicted by the live-editor
+    /// cap; ADR 0141): sends <c>doc.flush</c> and waits until every <c>doc.changed</c> the page sent before its reply
+    /// has reached Core, so an edit typed just before the move is not lost with the page. True when the page answered
+    /// and Core caught up (or no page holds the document); false when it did not answer within
+    /// <paramref name="timeout"/> (then Core keeps what it has; nothing else is lost). Never shows UI.
+    /// </summary>
+    public async Task<bool> DrainAsync(TimeSpan timeout)
+    {
+        if (_disposed || _endpoint is not { IsReady: true } endpoint || !_documentOpen)
+        {
+            return true;
+        }
+
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            DocFlushResult result = await endpoint.RequestAsync(BridgeMessages.DocFlush, new DocFlushPayload { DocId = DocId }, cts.Token)
+                .ConfigureAwait(true);
+            await WaitForVersionAsync(result.Version, cts.Token).ConfigureAwait(true);
+            return _disposed || _version >= result.Version;
+        }
+        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException or OperationCanceledException)
+        {
+            _log.LogWarning("The editor of {Title} did not confirm its last edits before it was released: {Message}", _tab.Title, e.Message);
+            return false;
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)

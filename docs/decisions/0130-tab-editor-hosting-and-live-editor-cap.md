@@ -90,3 +90,10 @@ Suspension did not reduce private bytes in this measurement. The cap is what bou
 - Editors of evicted tabs lose their page undo stacks. Core's text and the saved view state survive.
 - Not verified: what a *suspended* page does with a `doc.applyEdits` sent to it, for example an auto-reload while hidden. If the page answers late, `BridgeSession` reopens it from Core (ADR 0131), so text cannot diverge. The behaviour has not been exercised against a suspended WebView2.
 - Measured on one machine. Numbers on other hardware will differ.
+
+## Amendment 2026-12-10 (folio-72m.10, folio-72m.28)
+
+- The *suspended page* caveat above is now tested: see ADR 0142.
+- A moved or evicted tab's old editor first hands its last edits to Core (`doc.flush`), and only then is it disposed. Editors are released one by one, not by tab. See ADR 0141.
+- Tab drag is described in ADR 0140.
+

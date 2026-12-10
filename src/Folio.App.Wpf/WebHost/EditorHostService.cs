@@ -32,6 +32,12 @@ internal sealed record EditorHostOptions
     /// <summary>How long a hidden editor stays awake before <c>TrySuspendAsync</c> (ADR 0018, 0091).</summary>
     public TimeSpan SuspendDelay { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// How long an editor whose tab stays open (moved to another window, evicted) may take to hand its last edits to
+    /// Core before it is disposed (<see cref="BridgeSession.DrainAsync"/>, ADR 0141).
+    /// </summary>
+    public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
     /// <summary>Build id for hello and the page URL.</summary>
     public string BuildId { get; init; } = BuildInfo.Id;
 
@@ -113,7 +119,7 @@ internal sealed class EditorHostService : IAsyncDisposable
                 return existing;
             }
 
-            _ = ReleaseAsync(tab);
+            _ = ReleaseAsync(existing, drain: true);
         }
 
         TabEditor editor = Create(tab);
@@ -125,12 +131,39 @@ internal sealed class EditorHostService : IAsyncDisposable
         return editor;
     }
 
-    /// <summary>Disposes the editor of <paramref name="tab"/> (tab closed, moved, or evicted). Core keeps the text.</summary>
-    public async Task ReleaseAsync(DocumentTabViewModel tab)
+    /// <summary>Disposes the editor of <paramref name="tab"/> without draining it. Core keeps the text.</summary>
+    public Task ReleaseAsync(DocumentTabViewModel tab) =>
+        _live.TryGetValue(tab, out TabEditor? editor) ? ReleaseAsync(editor, drain: false) : Task.CompletedTask;
+
+    /// <summary>
+    /// Disposes <paramref name="editor"/> (tab closed, moved, or evicted; Core keeps the text). It stops being the tab's
+    /// live editor at once, so the tab can get a new one (in another window) right away. With <paramref name="drain"/>
+    /// (the tab stays open) the page first hands Core its last edits (<see cref="BridgeSession.DrainAsync"/>, ADR 0141)
+    /// while it stays placed, hidden, in its old window. Releasing an editor again returns the first release.
+    /// </summary>
+    public Task ReleaseAsync(TabEditor editor, bool drain)
     {
-        if (!_live.Remove(tab, out TabEditor? editor))
+        if (editor.IsReleased)
         {
-            return;
+            return editor.Releasing ?? Task.CompletedTask;
+        }
+
+        editor.IsReleased = true;
+        return editor.Releasing = ReleaseCoreAsync(editor, drain);
+    }
+
+    private async Task ReleaseCoreAsync(TabEditor editor, bool drain)
+    {
+        if (_live.TryGetValue(editor.Tab, out TabEditor? current) && ReferenceEquals(current, editor))
+        {
+            _live.Remove(editor.Tab);
+        }
+
+        if (drain && !_disposed)
+        {
+            editor.Hide();
+            bool drained = await editor.Session.DrainAsync(Options.DrainTimeout).ConfigureAwait(true);
+            _log.LogDebug("Editor of {Title} drained before release: {Drained}", editor.Tab.Title, drained);
         }
 
         editor.Owner?.Unplace(editor);
@@ -140,7 +173,7 @@ internal sealed class EditorHostService : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Disposing the editor of {Title} failed", tab.Title);
+            _log.LogWarning(ex, "Disposing the editor of {Title} failed", editor.Tab.Title);
         }
     }
 
@@ -152,9 +185,9 @@ internal sealed class EditorHostService : IAsyncDisposable
         }
 
         _disposed = true;
-        foreach (DocumentTabViewModel tab in _live.Keys.ToArray())
+        foreach (TabEditor editor in _live.Values.ToArray())
         {
-            await ReleaseAsync(tab).ConfigureAwait(true);
+            await ReleaseAsync(editor, drain: false).ConfigureAwait(true);
         }
     }
 
@@ -242,7 +275,7 @@ internal sealed class EditorHostService : IAsyncDisposable
         foreach (TabEditor victim in _live.Values.Where(e => !e.IsShown).OrderBy(e => e.LastShown).Take(excess).ToArray())
         {
             _log.LogInformation("Disposing the hidden editor of {Title} (live-editor cap {Cap})", victim.Tab.Title, Options.MaxLiveEditors);
-            _ = ReleaseAsync(victim.Tab);
+            _ = ReleaseAsync(victim, drain: true); // its tab is still open
         }
     }
 }

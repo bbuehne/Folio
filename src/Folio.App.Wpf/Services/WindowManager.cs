@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Interop;
+using Folio.App.Wpf.Controls;
+using Folio.Core.Session;
 using Folio.ViewModels;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
@@ -7,9 +10,10 @@ namespace Folio.App.Wpf.Services;
 
 /// <summary>
 /// <see cref="IWindowManager"/>: one <see cref="MainWindow"/> per <see cref="WindowViewModel"/>. The view models
-/// decide; this class mirrors their decisions onto real windows (ADR 0063).
+/// decide; this class mirrors their decisions onto real windows (ADR 0063). It is also the shell side of tab drag
+/// (ADR 0140): it finds the Folio window under the pointer and carries out drops.
 /// </summary>
-internal sealed class WindowManager(ILogger log) : IWindowManager
+internal sealed class WindowManager(ILogger log) : IWindowManager, ITabStripLocator, ITabDropShell
 {
     private readonly Dictionary<WindowViewModel, MainWindow> _windows = [];
     private AppViewModel? _app;
@@ -39,6 +43,10 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
             view.EditorHost = new WebHost.WindowEditorHost(view, window, editors);
         }
 
+        view.TabHost.StripOwner = window;
+        view.TabHost.StripLocator = this;
+        view.TabHost.TabDragCompleted += (_, e) => OnTabDragCompleted(window, e);
+
         ShellActivation.Show(view);
         if (ShellActivation.NoActivate)
         {
@@ -52,9 +60,34 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
     {
         if (_windows.Remove(window, out MainWindow? view))
         {
-            view.EditorHost?.Dispose();
-            view.CloseFromViewModel();
+            WebHost.WindowEditorHost? host = view.EditorHost;
+            host?.Dispose();
+            Task drained = host?.WhenDrainedAsync() ?? Task.CompletedTask;
+            if (drained.IsCompleted)
+            {
+                view.CloseFromViewModel();
+                return;
+            }
+
+            // The window's last tab was moved out (drag to another window, merge) and its old editor is still handing
+            // its last edits to Core (ADR 0141): the page must live until then, so hide the window now and close it after.
+            view.Hide();
+            _ = CloseWhenDrainedAsync(view, drained);
         }
+    }
+
+    private async Task CloseWhenDrainedAsync(MainWindow view, Task drained)
+    {
+        try
+        {
+            await drained.ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Releasing a moved tab's editor failed");
+        }
+
+        view.CloseFromViewModel();
     }
 
     public void ActivateWindow(WindowViewModel window)
@@ -66,9 +99,77 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
     }
 
     // The tab's content is data-bound, so the target window shows it as soon as the view models moved it. Its editor
-    // is not re-parented: the source window's WindowEditorHost releases it when the tab leaves, and the target window
-    // creates a new one from Core's text and the saved view state when the tab is shown there (ADR 0130).
+    // is not re-parented: the source window's WindowEditorHost drains and releases it when the tab leaves, and the
+    // target window creates a new one from Core's text and the saved view state when the tab is shown there (ADR 0130,
+    // 0140).
     public void TabMoved(DocumentTabViewModel tab, WindowViewModel from, WindowViewModel to)
     {
+        if (_windows.TryGetValue(from, out MainWindow? source))
+        {
+            source.EditorHost?.ReleaseMovedTab(tab);
+        }
+    }
+
+    // ---- Tab drag (ADR 0140) ----------------------------------------------------------------------------------------
+
+    /// <summary>The topmost visible Folio window under <paramref name="screenPoint"/> as a drop target; an empty window's whole client area is its strip.</summary>
+    public TabStripTarget? StripAt(Point screenPoint)
+    {
+        nint hit = Interop.NativeMethods.WindowFromScreenPoint(screenPoint.X, screenPoint.Y);
+        nint root = hit == 0 ? 0 : Interop.NativeMethods.GetAncestor(hit, Interop.NativeMethods.GaRoot);
+        foreach ((WindowViewModel model, MainWindow view) in _windows)
+        {
+            if (root == 0 || new WindowInteropHelper(view).Handle != root || !view.IsVisible || view.WindowState == WindowState.Minimized)
+            {
+                continue;
+            }
+
+            if (model.Tabs.Count > 0)
+            {
+                return view.TabHost.GetStripTarget();
+            }
+
+            if (view.Content is FrameworkElement content && PresentationSource.FromVisual(content) is not null)
+            {
+                Point topLeft = content.PointToScreen(new Point(0, 0));
+                Point bottomRight = content.PointToScreen(new Point(content.ActualWidth, content.ActualHeight));
+                return new TabStripTarget(model, new Rect(topLeft, bottomRight), []);
+            }
+        }
+
+        return null;
+    }
+
+    public double ScaleAt(Point screenPoint) => Interop.MonitorInterop.GetScaleAt(screenPoint.X, screenPoint.Y);
+
+    public IReadOnlyList<PlacementRect> WorkAreas() => Interop.MonitorInterop.GetWorkAreas();
+
+    public Size WindowSize(WindowViewModel window) =>
+        _windows.TryGetValue(window, out MainWindow? view)
+            ? view.WindowState == WindowState.Normal ? new Size(view.ActualWidth, view.ActualHeight) : view.RestoreBounds.Size
+            : new Size(1100, 720);
+
+    public void Activate(WindowViewModel window) => ActivateWindow(window);
+
+    public void MoveWindow(WindowViewModel window, WindowPlacement placement)
+    {
+        if (_windows.TryGetValue(window, out MainWindow? view))
+        {
+            if (view.WindowState != WindowState.Normal)
+            {
+                view.WindowState = WindowState.Normal;
+            }
+
+            view.Left = placement.Bounds.Left;
+            view.Top = placement.Bounds.Top;
+        }
+    }
+
+    private void OnTabDragCompleted(WindowViewModel source, TabDragCompletedEventArgs e)
+    {
+        if (_app is { } app)
+        {
+            new TabDropHandler(app, this).Execute(source, e);
+        }
     }
 }

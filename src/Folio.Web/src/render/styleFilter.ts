@@ -13,11 +13,17 @@
  *   `expression()` are refused because they are not on the list, in any letter case.
  * - A style containing a backslash (CSS escapes can spell any function name), a comment, `@`, braces,
  *   `<`, `>` or a control character is refused as a whole, so no tokenizer trick has to be understood.
+ * - A style that sets a readable background but no `color` gets a `color` that contrasts with that background
+ *   (`styleContrast.ts`, ADR 0390), because the inherited theme colour may be unreadable on it.
  * - A refused declaration is dropped; the others stay. The result is rebuilt from the parts that
  *   passed (`prop: value; ...`), or null when nothing passed.
  *
  * DOM-free: runs in the render worker (hast stage) and again on the page (`patch.ts`, DOMPurify hook).
  */
+
+import { readableTextColor } from './styleContrast';
+
+const BACKGROUND_PROPERTIES = new Set(['background', 'background-color', 'background-image']);
 
 const ALLOWED_PROPERTIES = new Set([
   // Text and colour
@@ -120,6 +126,8 @@ export function sanitizeStyle(style: string): string | null {
   const parts = declarations(style);
   if (parts === null) return null;
   const kept: string[] = [];
+  let hasColor = false;
+  let background: string | null = null;
   for (const part of parts) {
     if (part.trim().length === 0) continue;
     const colon = part.indexOf(':');
@@ -128,7 +136,11 @@ export function sanitizeStyle(style: string): string | null {
     const value = part.slice(colon + 1).trim();
     if (!PROPERTY.test(property) || !ALLOWED_PROPERTIES.has(property) || !valueAllowed(value)) continue;
     kept.push(`${property}: ${value}`);
+    if (property === 'color') hasColor = true;
+    else if (BACKGROUND_PROPERTIES.has(property)) background = readableTextColor(value) ?? background;
   }
 
+  // An author background without an author colour: the theme's text colour may be unreadable on it (ADR 0390).
+  if (!hasColor && background !== null) kept.push(`color: ${background}`);
   return kept.length === 0 ? null : kept.join('; ');
 }

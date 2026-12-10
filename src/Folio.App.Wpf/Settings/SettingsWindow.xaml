@@ -187,8 +187,6 @@
                           AutomationProperties.AutomationId="Setting_AssociateMarkdown" AutomationProperties.Name="Associate Markdown files" />
                 <CheckBox Content="HTML files (.html, .htm)" IsChecked="{Binding AssociateHtml, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_AssociateHtml" AutomationProperties.Name="Associate HTML files" />
-                <CheckBox Content="LaTeX files (.tex)" IsChecked="{Binding AssociateLatex, Mode=TwoWay}"
-                          AutomationProperties.AutomationId="Setting_AssociateLatex" AutomationProperties.Name="Associate LaTeX files" />
                 <TextBlock Style="{StaticResource HintText}"
                            Text="These choices are saved now; Windows registration arrives with the installer." />
             </StackPanel>

@@ -247,7 +247,7 @@ public sealed class DocumentTabViewModelTests
     [InlineData("a.md", true)]
     [InlineData("a.markdown", true)]
     [InlineData("a.HTML", true)]
-    [InlineData("a.tex", true)]
+    [InlineData("a.tex", false)] // LaTeX is text with highlighting only in 1.0 (ADR 0200)
     [InlineData("a.csv", true)]
     [InlineData("a.txt", false)]
     [InlineData("a.json", false)]

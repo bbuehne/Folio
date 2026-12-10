@@ -36,7 +36,7 @@ public sealed class SettingsViewModelTests
         Assert.False(vm.AllowRemoteContent);
         Assert.True(vm.ScriptsEnabledByDefault);
         Assert.Equal("5", vm.PreviewThresholdMibText);
-        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml || vm.AssociateLatex);
+        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml);
         Assert.True(vm.IsEditable);
         Assert.False(vm.HasDiagnostics);
         Assert.Null(h.ReadFile()); // Opening the window never creates the file.
@@ -64,7 +64,24 @@ public sealed class SettingsViewModelTests
         Assert.Equal("125", vm.ZoomPercentText);
         Assert.True(vm.Minimap);
         Assert.Equal("1", vm.PreviewThresholdMibText);
-        Assert.True(vm.AssociateLatex);
+    }
+
+    [Fact]
+    public void A_settings_file_with_the_removed_latex_association_key_loads_cleanly_and_keeps_the_key_on_write()
+    {
+        // The .tex association toggle was removed (ADR 0200); old files may still carry the key. It is an unknown key
+        // now: no diagnostic, and it survives a write like any other unknown key (ADR 0050).
+        using var h = new SettingsHarness("""{ "fileAssociations": { "markdown": false, "latex": true } }""");
+        using SettingsViewModel vm = Create(h);
+        Assert.False(vm.HasDiagnostics);
+        Assert.Empty(h.Store.Diagnostics);
+
+        vm.AssociateMarkdown = true;
+
+        JsonNode json = ReadJson(h);
+        Assert.True((bool?)json["fileAssociations"]!["markdown"]);
+        Assert.True((bool?)json["fileAssociations"]!["latex"]);
+        Assert.False(vm.HasDiagnostics);
     }
 
     // ---- controls to file ----
@@ -90,7 +107,6 @@ public sealed class SettingsViewModelTests
         vm.PreviewThresholdMibText = "10";
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
-        vm.AssociateLatex = true;
 
         FolioSettings s = h.Store.Current;
         Assert.Equal(ThemeMode.Dark, s.Theme);
@@ -106,7 +122,7 @@ public sealed class SettingsViewModelTests
         Assert.True(s.Markdown.AllowRemoteContent);
         Assert.False(s.Html.ScriptsEnabledByDefault);
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
-        Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html && s.FileAssociations.Latex);
+        Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html);
 
         JsonNode json = ReadJson(h);
         Assert.Equal("dark", (string?)json["theme"]);

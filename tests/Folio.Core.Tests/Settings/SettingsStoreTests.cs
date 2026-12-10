@@ -28,7 +28,6 @@ public sealed class SettingsStoreTests
         Assert.Equal(5L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
         Assert.False(s.FileAssociations.Markdown);
         Assert.False(s.FileAssociations.Html);
-        Assert.False(s.FileAssociations.Latex);
         Assert.Equal(FolioSettings.Defaults, s);
         Assert.Empty(store.Diagnostics);
         Assert.False(File.Exists(dir.SettingsFile));

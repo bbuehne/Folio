@@ -290,13 +290,6 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.FileAssociations.Html == value, s => s with { FileAssociations = s.FileAssociations with { Html = value } }, nameof(AssociateHtml));
     }
 
-    /// <summary>Make Folio the default app for LaTeX files (stored; registration comes with the installer).</summary>
-    public bool AssociateLatex
-    {
-        get => _shown.FileAssociations.Latex;
-        set => Commit(_shown.FileAssociations.Latex == value, s => s with { FileAssociations = s.FileAssociations with { Latex = value } }, nameof(AssociateLatex));
-    }
-
     /// <summary>Stops following the store. Raised <see cref="Disposed"/> once.</summary>
     public void Dispose()
     {

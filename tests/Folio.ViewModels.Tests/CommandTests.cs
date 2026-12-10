@@ -49,7 +49,9 @@ public sealed class CommandTests
         using var t = new TestApp();
         string[] gestures = [.. t.App.Commands.Commands.Where(c => c.DefaultGesture is not null).Select(c => c.DefaultGesture!)];
         Assert.Equal(gestures.Length, gestures.Distinct(StringComparer.Ordinal).Count());
-        Assert.DoesNotContain("Ctrl+Shift+P", gestures); // reserved for the palette (ADR 0064)
+        // Ctrl+Shift+P was reserved for the palette (ADR 0064); folio-72m.15 registers it (ADR 0165).
+        Assert.True(t.App.Commands.TryGet(CommandIds.AppCommandPalette, out FolioCommand? palette));
+        Assert.Equal("Ctrl+Shift+P", palette!.DefaultGesture);
     }
 
     [Fact]

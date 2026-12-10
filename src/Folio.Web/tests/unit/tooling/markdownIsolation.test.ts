@@ -7,6 +7,14 @@ const root = resolve(import.meta.dirname, '../../..');
 const markdownDir = join(root, 'src', 'markdown');
 const tempDirs: string[] = [];
 
+// The project's ESLint config is type-aware (typescript-eslint projectService), so the first
+// lint of a file builds a TypeScript program for the whole web project, Monaco types included.
+// That takes several seconds on a cold CI runner, which exceeded Vitest's 5 s default. One shared
+// instance lets later cases reuse the program, and the explicit timeout covers the cold first case.
+// This bounds tool start-up time only; the rule assertions below are unchanged.
+const LINT_TIMEOUT_MS = 60_000;
+let eslint: ESLint | undefined;
+
 afterAll(() => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
 });
@@ -17,7 +25,7 @@ async function lintInMarkdownDir(source: string): Promise<ESLint.LintResult> {
   tempDirs.push(dir);
   const file = join(dir, 'probe.ts');
   writeFileSync(file, source);
-  const eslint = new ESLint({ cwd: root });
+  eslint ??= new ESLint({ cwd: root });
   const [result] = await eslint.lintFiles([file]);
   if (!result) throw new Error('ESLint returned no result');
   return result;
@@ -26,7 +34,7 @@ async function lintInMarkdownDir(source: string): Promise<ESLint.LintResult> {
 const restricted = (r: ESLint.LintResult) =>
   r.messages.filter((m) => m.ruleId === 'no-restricted-imports');
 
-describe('src/markdown isolation lint rule', () => {
+describe('src/markdown isolation lint rule', { timeout: LINT_TIMEOUT_MS }, () => {
   it.each([
     ['monaco-editor', "import * as monaco from 'monaco-editor';\nexport const m = monaco;\n"],
     ['monaco-editor subpath', "import { editor } from 'monaco-editor/esm/vs/editor/editor.api';\nexport const e = editor;\n"],

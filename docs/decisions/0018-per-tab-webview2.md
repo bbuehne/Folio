@@ -167,3 +167,7 @@ No timing is asserted.
 - Page `log.write`/`error.report` events from the spare before adoption are dropped, with an Info diagnostic, because no session is attached yet.
 - The 90 % / 1 GiB thresholds are a judgement call. A user who alternates windows rebuilds the spare on each switch of window. Neither was measured.
 - `CoreWebView2.MemoryUsageTargetLevel = Low` on the idle spare could cut its cost. It was not tried; the cost on adoption is unknown.
+
+## Amendment 2026-12-09 (folio-6oh): creation no longer waits on the UI thread
+
+ADR 0135 moved every controller, and the environment, to a dedicated WebView2 thread. The spare's creation used to wait on the UI thread, up to 115 ms on 2 cores; that wait now happens on the WebView2 thread. So do the `ShowWindow` waits on tab switches and on dispose. The spare is kept for its time-to-render gain. It is no longer needed to keep creation off the user's path for responsiveness.

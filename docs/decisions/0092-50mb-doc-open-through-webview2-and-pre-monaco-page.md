@@ -138,6 +138,9 @@ Consequences and limits:
 
 The CI failure at 284 ms was a priority inversion on WPF's dispatcher lock, and the probe itself was caught holding that lock. ADR 0134 records the evidence, the posted-message probe that replaces the cross-thread Send-priority operation (the limit stays 250 ms), and the transport change.
 
+## Amendment 2026-12-09 (folio-6oh): WebView2 creation waits are off the UI thread
+
+The "separate design question" above was taken up in ADR 0135. The environment and the controllers now run on a dedicated WebView2 thread. The bridge transport runs there too. The UI thread runs at `AboveNormal` priority. The CI wait of 541.7 ms was a synchronous cross-process `SetWindowPos` inside `EmbeddedBrowserWebView.dll`, waiting for a starved browser process. It no longer lands on the UI thread: `WebViewThreadTests` freezes the browser process, and the UI wait drops from 1148 ms to 61 ms. The 250 ms bound is unchanged.
 ## References
 
 - SPEC 5.10; ARCHITECTURE 4.5, 6.5, 7; ADR 0045, 0048, 0090.

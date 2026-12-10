@@ -270,7 +270,7 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         TabEditor editorC = await RenderedAsync(second, c);
         Assert.NotSame(s2, editorC.View);
         Assert.Null(service.Spare);
-        await UntilAsync(() => s2.CoreWebView2 is null, "the spare's WebView2 to be disposed");
+        await UntilAsync(() => !s2.HasWebView, "the spare's WebView2 to be disposed");
         Assert.Equal(3, service.LiveEditors.Count);
         await IdleAsync();
         Assert.Null(service.Spare);
@@ -292,7 +292,7 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         // Memory pressure: disposed at the next check, and none is made while it lasts.
         Volatile.Write(ref low, true);
         await UntilAsync(() => shell.Service.Spare is null, "the spare to be disposed under memory pressure");
-        await UntilAsync(() => s1.CoreWebView2 is null, "the spare's WebView2 to be disposed");
+        await UntilAsync(() => !s1.HasWebView, "the spare's WebView2 to be disposed");
         DocumentTabViewModel b = await OpenAsync(shell, "b.md", "b\r\n");
         TabEditor editorB = await RenderedAsync(shell, b);
         Assert.NotSame(s1, editorB.View);
@@ -308,7 +308,7 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         // A theme change: the spare's handshake carried the old theme, so it is replaced by a new one.
         context.UpdateTheme(new ThemeInfo { Mode = ThemeMode.Dark, Accent = "#0078d4", ReducedMotion = false });
         EditorWebView s3 = await ReadySpareAsync(shell.Service, notThis: s2);
-        await UntilAsync(() => s2.CoreWebView2 is null, "the replaced spare's WebView2 to be disposed");
+        await UntilAsync(() => !s2.HasWebView, "the replaced spare's WebView2 to be disposed");
         DocumentTabViewModel d = await OpenAsync(shell, "d.md", "d\r\n");
         TabEditor editorD = await RenderedAsync(shell, d);
         Assert.Same(s3, editorD.View);
@@ -317,6 +317,6 @@ public sealed class SpareEditorTests(WpfUiThread ui) : IDisposable
         EditorWebView s4 = await ReadySpareAsync(shell.Service, notThis: s3);
         shell.Host.Dispose();
         Assert.Null(shell.Service.Spare);
-        await UntilAsync(() => s4.CoreWebView2 is null, "the closed window's spare to be disposed");
+        await UntilAsync(() => !s4.HasWebView, "the closed window's spare to be disposed");
     });
 }

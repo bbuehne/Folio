@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using Folio.App.Wpf;
 
 [assembly: AssemblyFixture(typeof(Folio.App.Wpf.Tests.Infrastructure.WpfUiThread))]
 
@@ -30,6 +31,7 @@ public sealed class WpfUiThread : IDisposable
         {
             IsBackground = true,
             Name = "Folio test UI thread",
+            Priority = UiThreadPriority.Priority, // as the app's UI thread (ADR 0135)
         };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();

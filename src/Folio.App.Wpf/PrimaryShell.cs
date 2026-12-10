@@ -118,6 +118,7 @@ internal sealed class PrimaryShell
         using var session = new ShellSession(_paths, settings, _logging.LoggerFactory);
         _session = session;
 
+        UiThreadPriority.ApplyToCurrentThread(); // ahead of WebView2's renderer threads on few cores (ADR 0135)
         var application = new App();
         application.InitializeComponent();
         application.ShutdownMode = ShutdownMode.OnExplicitShutdown;

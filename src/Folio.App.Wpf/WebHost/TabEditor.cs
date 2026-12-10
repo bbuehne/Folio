@@ -66,15 +66,14 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
 
     public async Task<BitmapSource?> CaptureAsync(CancellationToken cancellationToken)
     {
-        if (View.CoreWebView2 is not { } core)
+        // Captured on the WebView2 thread (ADR 0135), decoded here.
+        if (await View.CapturePngAsync().ConfigureAwait(true) is not { } png)
         {
             return null;
         }
 
-        using var stream = new MemoryStream();
-        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
         cancellationToken.ThrowIfCancellationRequested();
-        stream.Position = 0;
+        using var stream = new MemoryStream(png, writable: false);
         BitmapFrame frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         frame.Freeze();
         return frame;

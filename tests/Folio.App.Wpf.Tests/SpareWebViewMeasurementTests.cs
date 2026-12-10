@@ -42,7 +42,7 @@ public sealed class SpareWebViewMeasurementTests(WpfUiThread ui) : IDisposable
         // Environment creation: the work PrewarmWhenIdle does at startup (folio-6oh).
         var envProbe = new UiResponsiveness(ui.Dispatcher);
         long e0 = Stopwatch.GetTimestamp();
-        CoreWebView2Environment environment = await _env.Environment.GetAsync();
+        await _env.Environment.GetAsync();
         double envMs = Stopwatch.GetElapsedTime(e0).TotalMilliseconds;
         await envProbe.StopAsync();
         output?.WriteLine($"environment creation: {envMs:0} ms; max UI wait {envProbe.MaxBlockedMs:0} ms; {envProbe}");
@@ -71,12 +71,12 @@ public sealed class SpareWebViewMeasurementTests(WpfUiThread ui) : IDisposable
             }
 
             // Memory of one idle, handshaken spare beside the resident tab.
-            Dictionary<string, (int Count, long Private)> before = ByKind(environment);
+            Dictionary<string, (int Count, long Private)> before = await ByKindAsync(_env.Environment);
             EditorHarness idle = await StartSpareAsync(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
             spares.Add(idle);
             await idle.Handshakes.WaitForAsync(_ => true, EditorHarness.Timeout, "the idle spare's handshake");
             await Task.Delay(TimeSpan.FromSeconds(3));
-            Dictionary<string, (int Count, long Private)> after = ByKind(environment);
+            Dictionary<string, (int Count, long Private)> after = await ByKindAsync(_env.Environment);
             output?.WriteLine("memory, resident tab only: " + Format(before));
             output?.WriteLine("memory, resident tab + one idle spare: " + Format(after));
             output?.WriteLine("memory added by the spare: " + string.Join(", ", after.Keys.Union(before.Keys).Order(StringComparer.Ordinal).Select(k =>
@@ -200,15 +200,17 @@ public sealed class SpareWebViewMeasurementTests(WpfUiThread ui) : IDisposable
             });
     }
 
-    private static Dictionary<string, (int Count, long Private)> ByKind(CoreWebView2Environment environment)
+    private static async Task<Dictionary<string, (int Count, long Private)>> ByKindAsync(AppWebEnvironment environment)
     {
         var byKind = new Dictionary<string, (int Count, long Private)>(StringComparer.Ordinal);
-        foreach (CoreWebView2ProcessInfo info in environment.GetProcessInfos())
+        // Process infos belong to the WebView2 thread (ADR 0135).
+        (int ProcessId, CoreWebView2ProcessKind Kind)[] infos = await environment.InvokeAsync(e => e.GetProcessInfos().Select(i => (i.ProcessId, i.Kind)).ToArray());
+        foreach ((int processId, CoreWebView2ProcessKind processKind) in infos)
         {
             try
             {
-                using Process p = Process.GetProcessById(info.ProcessId);
-                string kind = info.Kind.ToString();
+                using Process p = Process.GetProcessById(processId);
+                string kind = processKind.ToString();
                 byKind.TryGetValue(kind, out var sum);
                 byKind[kind] = (sum.Count + 1, sum.Private + p.PrivateMemorySize64);
             }

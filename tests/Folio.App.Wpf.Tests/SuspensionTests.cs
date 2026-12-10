@@ -25,7 +25,7 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
         h.Editor.Visibility = Visibility.Collapsed;
         await ui_Yield();
         if (!await h.Editor.TrySuspendAsync()) Assert.Skip("WebView2 declined TrySuspendAsync (best effort); nothing to observe.");
-        Assert.True(h.Editor.IsSuspended);
+        Assert.True(await h.Editor.IsSuspendedAsync());
     }
 
     // Lets the WebView2 control see the visibility change (it updates the controller on IsVisibleChanged).
@@ -43,21 +43,21 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
         await h.WaitForOpenAsync(1);
         await SuspendOrSkipAsync(h);
 
-        CoreWebView2 core = h.Editor.CoreWebView2!;
         var replies = new EventLog<string>();
-        core.WebMessageReceived += (_, e) => replies.Add(e.WebMessageAsJson);
+        // On the WebView2 thread, where the CoreWebView2 lives (ADR 0135).
+        await h.Editor.InvokeAsync(core => { core.WebMessageReceived += (_, e) => replies.Add(e.WebMessageAsJson); return true; });
         // Bypasses WebViewBridgeTransport (which would resume the page) and posts directly.
         string request = JsonSerializer.Serialize(new { v = 1, id = "h-raw-1", kind = "request", type = "doc.getText", payload = new { docId = h.DocId } });
-        core.PostWebMessageAsJson(request);
+        await h.Editor.InvokeAsync(core => { core.PostWebMessageAsJson(request); return true; });
 
         var watch = Stopwatch.StartNew();
         Task<string> reply = replies.WaitForAsync(j => j.Contains("\"correlationId\":\"h-raw-1\"", StringComparison.Ordinal), EditorHarness.Timeout, "the reply to h-raw-1");
         Task first = await Task.WhenAny(reply, Task.Delay(SuspendedWatch));
         bool repliedWhileSuspended = ReferenceEquals(first, reply);
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"raw post while suspended: replied={repliedWhileSuspended} within {SuspendedWatch.TotalSeconds:0} s; still suspended={core.IsSuspended}");
+            $"raw post while suspended: replied={repliedWhileSuspended} within {SuspendedWatch.TotalSeconds:0} s; still suspended={await h.Editor.IsSuspendedAsync()}");
         Assert.False(repliedWhileSuspended, "WebView2 handled a message in a suspended page; revisit ADR 0091.");
-        Assert.True(core.IsSuspended);
+        Assert.True(await h.Editor.IsSuspendedAsync());
 
         h.Editor.Resume();
         string answered = await reply;
@@ -80,7 +80,7 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
         Assert.Equal("awake on demand", result.Content);
 
         // Re-suspended after the quiet period (condition wait, bounded).
-        while (!h.Editor.IsSuspended)
+        while (!await h.Editor.IsSuspendedAsync())
         {
             Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "The page was not suspended again after ResuspendDelay.");
             await Task.Delay(50);
@@ -91,7 +91,7 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
 
         // An explicit Resume stops the automatic re-suspension.
         h.Editor.Resume();
-        Assert.False(h.Editor.IsSuspended);
+        Assert.False(await h.Editor.IsSuspendedAsync());
     });
 
     [Fact]
@@ -100,6 +100,6 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
         await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "visible");
         await h.WaitForOpenAsync(1);
         Assert.False(await h.Editor.TrySuspendAsync());
-        Assert.False(h.Editor.IsSuspended);
+        Assert.False(await h.Editor.IsSuspendedAsync());
     });
 }

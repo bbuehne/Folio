@@ -35,6 +35,8 @@ internal sealed class TestEnvironment : IDisposable
 
     public void Dispose()
     {
+        Environment.Dispose(); // stops its WebView2 thread (ADR 0135); every WebView is closed by now
+
         // The browser process may still hold files for a moment after the last WebView closed;
         // the folder is under %TEMP% and holds only regenerable cache, so a leftover is harmless.
         try
@@ -173,7 +175,7 @@ internal sealed class EditorHarness : IAsyncDisposable
         Task.Run(() => Editor.Endpoint.RequestAsync(BridgeMessages.DocGetText, new DocGetTextPayload { DocId = DocId }, cancellationToken), cancellationToken);
 
     /// <summary>Evaluates script in the page, awaiting a returned promise (DevTools Runtime.evaluate).</summary>
-    public Task<JsonElement> EvaluateAsync(string expression) => Cdp.EvaluateAsync(Editor.CoreWebView2!, expression);
+    public Task<JsonElement> EvaluateAsync(string expression) => Cdp.EvaluateAsync(Editor, expression);
 
     public async ValueTask DisposeAsync()
     {

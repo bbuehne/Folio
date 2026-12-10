@@ -1,11 +1,12 @@
 using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.Wpf;
 
 namespace Folio.App.Wpf.WebHost;
 
@@ -45,65 +46,94 @@ public sealed record EditorWebViewOptions
 public sealed record DocumentOpenedInfo(int Generation, long Version, int ContentLength, TimeSpan Elapsed);
 
 /// <summary>
-/// The editor surface of one tab (ARCHITECTURE 5, ADR 0018, 0090): one WebView2 from the shared
+/// The editor surface of one tab (ARCHITECTURE 5, ADR 0018, 0090, 0135): one WebView2 from the shared
 /// <see cref="AppWebEnvironment"/>, locked to <c>https://app.folio.invalid/</c>, with the bridge
 /// wired to its own <see cref="BridgeEndpoint"/>. Put it in the tab's <c>EditorHost</c>, register
 /// bridge handlers on <see cref="Endpoint"/>, then call <see cref="InitializeAsync"/>.
 /// </summary>
 /// <remarks>
+/// <para>Threads (ADR 0135, folio-6oh): this element and its <see cref="WebViewHostWindow"/> belong to the UI
+/// thread; the <c>CoreWebView2Controller</c>, its <c>CoreWebView2</c> and every handler on them live on the
+/// environment's WebView2 thread (<see cref="AppWebEnvironment.Dispatcher"/>). The controller is parented to the
+/// host window, so WebView2's synchronous window calls (which wait for the browser process) block that thread, never
+/// the UI thread. The UI thread only posts to it: size, visibility, focus, suspension. Use
+/// <see cref="InvokeAsync{T}(Func{CoreWebView2, T})"/> to reach the page's <c>CoreWebView2</c>.</para>
 /// <para>After every <c>bridge.hello</c> the host sends <c>doc.open</c> with the text from
 /// <see cref="EditorWebViewOptions.OpenDocument"/>, so a reload or a renderer crash loses nothing
 /// that Core holds.</para>
 /// <para>Recovery (<c>ProcessFailed</c>): a render process exit reloads the page; a browser process
-/// exit replaces the WebView2 control (the child of this decorator, so the tab's layout is
-/// untouched). An unresponsive renderer is reported, not killed: a large load can trip it.</para>
-/// <para>All members must be called on the UI thread.</para>
+/// exit replaces the controller (in the same host window, so the tab's layout is untouched). An
+/// unresponsive renderer is reported, not killed: a large load can trip it.</para>
+/// <para>Public members must be called on the UI thread unless stated otherwise.</para>
 /// </remarks>
 public sealed class EditorWebView : Decorator, IAsyncDisposable
 {
+    /// <summary>How long disposal waits for the browser's window to leave the host window before destroying it.</summary>
+    private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
+
     private readonly AppWebEnvironment _environment;
+    private readonly Dispatcher _webDispatcher;
+    private readonly WebViewThread _webThread;
     private readonly EditorWebViewOptions _options;
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly DispatcherTimer _resuspendTimer;
     private readonly WebViewBridgeTransport _transport;
+    private readonly WebViewHostWindow _host = new();
 
-    private WebView2? _control;
+    // WebView2 thread only.
+    private CoreWebView2Controller? _controller;
     private CoreWebView2? _core;
     private CoreWebView2Environment? _coreEnvironment;
     private RequestBlocker? _requests;
     private NavigationGuard? _navigation;
     private WebMessagePump? _messages;
+    private DispatcherTimer? _resuspendTimer;
+    private nint _parent;
+
+    // Written on the UI thread, read on the WebView2 thread.
+    private volatile bool _wantVisible;
+    private volatile int _pixelWidth;
+    private volatile int _pixelHeight;
+    private volatile bool _wantSuspended;
+    private volatile bool _disposed;
+    private volatile bool _hasWebView;
+    private int _boundsPosted;
+    private int _movePosted;
+
     private readonly Lock _documentGate = new();
     private Func<CancellationToken, ValueTask<DocOpenPayload>>? _openDocument;
     private int _generation;
-    private bool _wantSuspended;
-    private bool _disposed;
+    private bool _initializing;
 
     public EditorWebView(AppWebEnvironment environment, EditorWebViewOptions options)
     {
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _webDispatcher = environment.Dispatcher;
+        _webThread = environment.WebThread;
         _openDocument = options.OpenDocument;
-        _transport = new WebViewBridgeTransport(Dispatcher, () => _core, OnResumedForSend);
+        _transport = new WebViewBridgeTransport(_webDispatcher, () => _core, OnResumedForSend);
         Endpoint = new BridgeEndpoint(
             _transport,
             new BridgeEndpointOptions { HostBuildId = options.BuildId, Diagnostics = options.BridgeDiagnostics });
         Endpoint.SetHelloHandler(options.Hello);
         Endpoint.HandshakeCompleted += OnHandshakeCompleted;
-        _resuspendTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = options.ResuspendDelay };
-        _resuspendTimer.Tick += OnResuspendTimer;
+        _host.PixelSizeChanged += OnHostPixelSizeChanged;
+        _host.RootMoved += OnRootMoved;
+        _host.FocusEntered += OnFocusEntered;
+        IsVisibleChanged += OnIsVisibleChanged;
+        Child = _host;
     }
 
     /// <summary>The bridge of this tab. Register request and event handlers before <see cref="InitializeAsync"/>.</summary>
     public BridgeEndpoint Endpoint { get; }
 
-    /// <summary>The current CoreWebView2, or null before initialization and while it is being replaced.</summary>
-    public CoreWebView2? CoreWebView2 => _core;
+    /// <summary>True while a controller and its page exist (false before initialization, after disposal and while recreating). Any thread.</summary>
+    public bool HasWebView => _hasWebView;
 
-    /// <summary>True while the page is suspended (<see cref="TrySuspendAsync"/>).</summary>
-    public bool IsSuspended => _core?.IsSuspended ?? false;
+    /// <summary>The window the controller is parented to (0 until WPF built it).</summary>
+    internal nint HostWindowHandle => _host.Handle;
 
-    /// <summary>False for a spare (no <see cref="EditorWebViewOptions.OpenDocument"/>) until <see cref="AssignDocument"/>.</summary>
+    /// <summary>False for a spare (no <see cref="EditorWebViewOptions.OpenDocument"/>) until <see cref="AssignDocument"/>. Any thread.</summary>
     public bool HasDocument
     {
         get
@@ -140,7 +170,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         if (generation > 0) _ = OpenDocumentAsync(generation, openDocument);
     }
 
-    /// <summary>Lockdown and recovery reports. Raised on the UI thread.</summary>
+    /// <summary>Lockdown and recovery reports. Raised on the WebView2 thread.</summary>
     public event EventHandler<WebHostActivity>? Activity;
 
     /// <summary>Raised (on a thread-pool thread) after the page acknowledged <c>doc.open</c>.</summary>
@@ -149,76 +179,190 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     /// <summary>Raised (on a thread-pool thread) when sending <c>doc.open</c> failed for a live page.</summary>
     public event EventHandler<Exception>? DocumentOpenFailed;
 
-    /// <summary>Creates the WebView2 from the shared environment, locks it down and navigates to the editor page.</summary>
+    /// <summary>Creates the WebView2 on the WebView2 thread, locks it down and navigates to the editor page.</summary>
     /// <remarks>Completes when navigation has started; the page then connects and <see cref="DocumentOpened"/> follows.
-    /// WebView2 finishes initialization only once this element is in a shown window.</remarks>
+    /// WebView2 initializes only once this element is in a window (the host window must exist).</remarks>
     public async Task InitializeAsync()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (_control is not null) throw new InvalidOperationException("InitializeAsync was already called.");
-        await CreateControlAsync();
+        if (_initializing) throw new InvalidOperationException("InitializeAsync was already called.");
+        _initializing = true;
+        _wantVisible = IsVisible;
+        nint parent = await _host.Built.ConfigureAwait(true);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _webThread.InvokeAsync(() => CreateControlAsync(parent)).ConfigureAwait(true);
     }
+
+    /// <summary>Runs <paramref name="action"/> with the page's <c>CoreWebView2</c> on the WebView2 thread. Any thread.</summary>
+    /// <exception cref="InvalidOperationException">There is no page (not initialized, closed, or being recreated).</exception>
+    public Task<T> InvokeAsync<T>(Func<CoreWebView2, T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return _webThread.InvokeAsync(() => action(_core ?? throw new InvalidOperationException("The WebView has no page.")));
+    }
+
+    /// <summary>Runs an asynchronous <paramref name="action"/> with the page's <c>CoreWebView2</c> on the WebView2 thread. Any thread.</summary>
+    /// <exception cref="InvalidOperationException">There is no page (not initialized, closed, or being recreated).</exception>
+    public Task<T> InvokeAsync<T>(Func<CoreWebView2, Task<T>> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return _webThread.InvokeAsync(() => action(_core ?? throw new InvalidOperationException("The WebView has no page.")));
+    }
+
+    /// <summary>The page's pixels as PNG (<c>CapturePreviewAsync</c>), or null when there is no page. Any thread.</summary>
+    public Task<byte[]?> CapturePngAsync() => _webThread.InvokeAsync(async () =>
+    {
+        if (_core is not { } core) return null;
+        using var stream = new MemoryStream();
+        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
+        return (byte[]?)stream.ToArray();
+    });
 
     /// <summary>
     /// Suspends the page if it is hidden (ADR 0018). Returns false if WebView2 declined, the page is
     /// visible, or there is no page. A host-to-page message wakes it (see <see cref="WebViewBridgeTransport"/>).
     /// </summary>
-    public async Task<bool> TrySuspendAsync()
+    public Task<bool> TrySuspendAsync()
     {
-        if (_core is null || _control is null || _control.IsVisible) return false;
-        _wantSuspended = true;
-        _resuspendTimer.Stop();
-        return await _core.TrySuspendAsync();
+        if (_disposed || IsVisible) return Task.FromResult(false);
+        return _webThread.InvokeAsync(async () =>
+        {
+            if (_core is null || _controller is null || _controller.IsVisible || _wantVisible) return false;
+            _wantSuspended = true;
+            _resuspendTimer?.Stop();
+            return await _core.TrySuspendAsync().ConfigureAwait(true);
+        });
     }
+
+    /// <summary>True while the page is suspended (<see cref="TrySuspendAsync"/>). Any thread.</summary>
+    public Task<bool> IsSuspendedAsync() => _webThread.InvokeAsync(() => _core?.IsSuspended ?? false);
 
     /// <summary>Resumes a suspended page and stops automatic re-suspension.</summary>
     public void Resume()
     {
         _wantSuspended = false;
-        _resuspendTimer.Stop();
-        if (_core is { IsSuspended: true } core) core.Resume();
+        if (_disposed) return;
+        _webThread.Post(() =>
+        {
+            _resuspendTimer?.Stop();
+            if (_core is { IsSuspended: true } core) core.Resume();
+        });
     }
 
     public async ValueTask DisposeAsync()
     {
         if (_disposed) return;
         _disposed = true;
-        _resuspendTimer.Stop();
         await _lifetime.CancelAsync();
         Endpoint.HandshakeCompleted -= OnHandshakeCompleted;
-        TearDownControl();
+        IsVisibleChanged -= OnIsVisibleChanged;
+        _host.PixelSizeChanged -= OnHostPixelSizeChanged;
+        _host.RootMoved -= OnRootMoved;
+        _host.FocusEntered -= OnFocusEntered;
+        if (!_webDispatcher.HasShutdownStarted)
+        {
+            await _webThread.InvokeAsync(() =>
+            {
+                _resuspendTimer?.Stop();
+                TearDownControl();
+                _transport.Dispose();
+                return true;
+            }).ConfigureAwait(true);
+        }
+
         await Endpoint.DisposeAsync();
-        _transport.Dispose();
+        await DestroyHostWindowAsync().ConfigureAwait(true);
         _lifetime.Dispose();
     }
 
-    // ---- Creation and lockdown -------------------------------------------------------------------
-
-    private async Task CreateControlAsync()
+    /// <summary>
+    /// Destroys the host window once the browser's window has left it. Destroying a window that still has a child of
+    /// another process would make the UI thread wait for that process, the wait ADR 0135 removes.
+    /// </summary>
+    private async Task DestroyHostWindowAsync()
     {
-        CoreWebView2Environment environment = await _environment.GetAsync();
-        var control = new WebView2();
-        _control = control;
-        Child = control;
+        long t0 = Stopwatch.GetTimestamp();
+        while (_host.HasChildWindow && Stopwatch.GetElapsedTime(t0) < ChildWindowGoneTimeout)
+        {
+            await Task.Delay(20).ConfigureAwait(true);
+        }
+
+        Child = null;
+        _host.Dispose();
+    }
+
+    // ---- UI-thread notifications, posted to the WebView2 thread ---------------------------------------
+
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        bool visible = (bool)e.NewValue;
+        _wantVisible = visible;
+        if (_disposed) return;
+        _webThread.Post(() =>
+        {
+            if (_controller is { } controller && controller.IsVisible != _wantVisible) controller.IsVisible = _wantVisible;
+        });
+    }
+
+    private void OnHostPixelSizeChanged(int width, int height)
+    {
+        _pixelWidth = width;
+        _pixelHeight = height;
+        if (_disposed || Interlocked.Exchange(ref _boundsPosted, 1) == 1) return;
+        _webThread.Post(() =>
+        {
+            Volatile.Write(ref _boundsPosted, 0);
+            ApplyBounds();
+        });
+    }
+
+    private void OnRootMoved()
+    {
+        if (_disposed || Interlocked.Exchange(ref _movePosted, 1) == 1) return;
+        _webThread.Post(() =>
+        {
+            Volatile.Write(ref _movePosted, 0);
+            Try(() => _controller?.NotifyParentWindowPositionChanged());
+        });
+    }
+
+    private void OnFocusEntered()
+    {
+        if (_disposed) return;
+        _webThread.Post(() => Try(() => _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)));
+    }
+
+    // ---- Creation and lockdown (WebView2 thread) ------------------------------------------------------
+
+    private async Task CreateControlAsync(nint parent)
+    {
+        _parent = parent;
+        CoreWebView2Environment environment = await _environment.GetAsync().ConfigureAwait(true);
+        CoreWebView2Controller controller;
         try
         {
-            await control.EnsureCoreWebView2Async(environment);
+            controller = await environment.CreateCoreWebView2ControllerAsync(parent).ConfigureAwait(true);
         }
         catch (Exception) when (!_disposed)
         {
             // The browser process may have died with the old environment: start a fresh one once.
             _environment.Invalidate(environment);
-            TearDownControl();
-            environment = await _environment.GetAsync();
-            control = new WebView2();
-            _control = control;
-            Child = control;
-            await control.EnsureCoreWebView2Async(environment);
+            environment = await _environment.GetAsync().ConfigureAwait(true);
+            controller = await environment.CreateCoreWebView2ControllerAsync(parent).ConfigureAwait(true);
         }
 
-        if (_disposed) return;
-        CoreWebView2 core = control.CoreWebView2;
+        if (_disposed)
+        {
+            Try(controller.Close);
+            return;
+        }
+
+        _controller = controller;
         _coreEnvironment = environment;
+        ApplyBounds();
+        controller.IsVisible = _wantVisible;
+        controller.MoveFocusRequested += OnMoveFocusRequested;
+        CoreWebView2 core = controller.CoreWebView2;
 
         // Everything is in place before the first navigation (ARCHITECTURE 5.3).
         AppPageLockdown.ApplySettings(core.Settings, _options.DeveloperFeatures ?? AppPageLockdown.DeveloperFeatures);
@@ -228,9 +372,36 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         _messages = new WebMessagePump(core, Endpoint.ReceiveAsync, Report);
         core.ProcessFailed += OnProcessFailed;
         core.NavigationCompleted += OnNavigationCompleted;
+        _resuspendTimer ??= CreateResuspendTimer();
+        _transport.Start();
         _core = core;
+        _hasWebView = true;
 
         core.Navigate(AppPagePolicy.EditorPageUri(_options.BuildId).AbsoluteUri);
+    }
+
+    private DispatcherTimer CreateResuspendTimer()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.Background, _webDispatcher) { Interval = _options.ResuspendDelay };
+        timer.Tick += OnResuspendTimer;
+        return timer;
+    }
+
+    private void ApplyBounds()
+    {
+        if (_controller is { } controller)
+        {
+            Try(() => controller.Bounds = new System.Drawing.Rectangle(0, 0, _pixelWidth, _pixelHeight));
+        }
+    }
+
+    private void OnMoveFocusRequested(object? sender, CoreWebView2MoveFocusRequestedEventArgs e)
+    {
+        // Tab past the page's last (or before its first) element: WPF moves focus on, as the WPF WebView2 control did.
+        if (e.Reason is not (CoreWebView2MoveFocusReason.Next or CoreWebView2MoveFocusReason.Previous)) return;
+        e.Handled = true;
+        FocusNavigationDirection direction = e.Reason == CoreWebView2MoveFocusReason.Next ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _host.MoveFocus(new TraversalRequest(direction)));
     }
 
     private void TearDownControl()
@@ -239,26 +410,27 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         // the handlers die with it, so a failed detach is safe to ignore.
         if (_core is { } core)
         {
-            Detach(() =>
+            Try(() =>
             {
                 core.ProcessFailed -= OnProcessFailed;
                 core.NavigationCompleted -= OnNavigationCompleted;
             });
         }
 
-        Detach(() => _messages?.Dispose());
-        Detach(() => _navigation?.Dispose());
-        Detach(() => _requests?.Dispose());
+        Try(() => _messages?.Dispose());
+        Try(() => _navigation?.Dispose());
+        Try(() => _requests?.Dispose());
         _messages = null;
         _navigation = null;
         _requests = null;
         _core = null;
+        _hasWebView = false;
         _coreEnvironment = null;
-        if (_control is { } control)
+        if (_controller is { } controller)
         {
-            Child = null;
-            Detach(control.Dispose);
-            _control = null;
+            Try(() => controller.MoveFocusRequested -= OnMoveFocusRequested);
+            Try(controller.Close);
+            _controller = null;
         }
     }
 
@@ -302,22 +474,22 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         }
     }
 
-    // ---- Suspension ---------------------------------------------------------------------------------
+    // ---- Suspension (WebView2 thread) -------------------------------------------------------------------
 
     private void OnResumedForSend()
     {
-        if (!_wantSuspended) return;
-        _resuspendTimer.Stop();
-        _resuspendTimer.Start();
+        if (!_wantSuspended || _resuspendTimer is not { } timer) return;
+        timer.Stop();
+        timer.Start();
     }
 
     private async void OnResuspendTimer(object? sender, EventArgs e)
     {
-        _resuspendTimer.Stop();
-        if (!_wantSuspended || _core is null || _control is null || _control.IsVisible) return;
+        _resuspendTimer?.Stop();
+        if (!_wantSuspended || _core is null || _controller is null || _controller.IsVisible) return;
         try
         {
-            await _core.TrySuspendAsync();
+            await _core.TrySuspendAsync().ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
@@ -325,7 +497,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         }
     }
 
-    // ---- Failures and recovery ----------------------------------------------------------------------
+    // ---- Failures and recovery (WebView2 thread) --------------------------------------------------------
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
@@ -346,11 +518,11 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
                 Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, _core?.Source, detail + "; reloading the page"));
                 // Never recover inside the event handler (reentrancy); post it.
-                Dispatcher.BeginInvoke(DispatcherPriority.Normal, ReloadAfterFailure);
+                _webDispatcher.BeginInvoke(DispatcherPriority.Normal, ReloadAfterFailure);
                 break;
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
                 Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, _core?.Source, detail + "; recreating the WebView"));
-                Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecreateAfterFailureAsync());
+                _webDispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecreateAfterFailureAsync());
                 break;
             default:
                 // Unresponsive renderer (repeats every few seconds while it lasts), GPU, utility and
@@ -375,7 +547,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
             CoreWebView2Environment? old = _coreEnvironment;
             TearDownControl();
             if (old is not null) _environment.Invalidate(old);
-            await CreateControlAsync();
+            await CreateControlAsync(_parent).ConfigureAwait(true);
             Report(new WebHostActivity(WebHostActivityKind.Recovered, _core?.Source, "WebView recreated after browser process exit"));
         }
         catch (Exception ex) when (!_disposed)
@@ -386,15 +558,15 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
 
     private void Report(WebHostActivity activity) => Activity?.Invoke(this, activity);
 
-    private static void Detach(Action detach)
+    private static void Try(Action action)
     {
         try
         {
-            detach();
+            action();
         }
         catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            // The CoreWebView2 is already closed (browser process gone or control disposed).
+            // The CoreWebView2 is already closed (browser process gone or controller closed).
         }
     }
 }

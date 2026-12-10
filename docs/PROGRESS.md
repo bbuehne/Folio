@@ -316,12 +316,12 @@ Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run onc
 - Tests: Core `UserContentTests`, ViewModels `HtmlPreviewSessionTests`, `BridgeSessionTests` (HTML page stays Raw), App.Wpf `HtmlPreviewTests` (13 real-WebView2 tests with hostile fixtures in `fixtures/html/isolation/`), FlaUI `HtmlPreviewUiTests`. Folio.Snap `tools/Folio.Snap/m4.snap.json`, 8 screenshots in `docs/screenshots/m4/`, looked at.
 
 ### Deferred (each item: what, why, Beads id)
-- None from folio-7kw.6.
+- None from the folio-7kw.6 scope. Follow-ups found while building it, outside that scope: reload when a file the page loads changes on disk (`folio-7kw.9`), a draggable splitter in Split mode (`folio-7kw.10`).
 
 ### Known issues
 - `window.chrome.webview` exists in user pages, and with web messages off its `postMessage` does not throw as the SDK documents. Nothing reaches the host, and the test checks that (ADR 0400).
-- Once remote content is allowed, a public DNS name that resolves to a private address is not caught. The filter cannot resolve names, the same limit as the Markdown preview (ADR 0404).
-- The "Disable scripts" choice is not saved with the session (ADR 0405).
+- Once remote content is allowed, a public DNS name that resolves to a private address is not caught. The filter cannot resolve names, the same limit as the Markdown preview (ADR 0404, `folio-7kw.11`).
+- The "Disable scripts" choice is not saved with the session (ADR 0405, `folio-7kw.8`).
 - DevTools clicks in the never-activated test window only land with focus emulation and a mouse move first. The test helper logs whether each click arrived.
 - The first Folio.Snap run of `m4.snap.json` coincided with the machine's AMD driver crash (before the driver update). After the update, the shot ran once alone with no display events.
 

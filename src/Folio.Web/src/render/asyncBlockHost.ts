@@ -31,6 +31,11 @@ export interface PageBlockRenderer {
    * promise. A rejection (or a throw) makes the block an error box with the error's message.
    */
   mount(el: HTMLElement, signal: AbortSignal): void | Promise<void>;
+  /**
+   * True when the output bakes in the theme's colours: {@link AsyncBlockHost.rerenderThemed} then calls `mount`
+   * again on the kind's finished blocks after a theme change (ADR 0293). `mount` must cope with a block it drew.
+   */
+  readonly themed?: boolean;
 }
 
 export interface BlockRunResult {
@@ -61,6 +66,23 @@ export function showBlockError(el: HTMLElement, kind: string, text: string): voi
   el.replaceChildren(title, doc.createTextNode(` ${text}`));
   el.classList.add('folio-block-error');
   el.setAttribute('data-folio-error', 'true');
+  el.setAttribute(PAGE_ERROR_ATTRIBUTE, 'true');
+}
+
+/** Marks an error box the page made (not the worker), so a copy of it (patch.ts clones duplicates) is counted too. */
+export const PAGE_ERROR_ATTRIBUTE = 'data-folio-page-error';
+
+/** The blocks of one {@link AsyncBlockHost.run} or re-render. */
+class BlockRun {
+  blocks = 0;
+  errors = 0;
+  readonly waits: Promise<boolean>[] = [];
+
+  result(): BlockRunResult | Promise<BlockRunResult> {
+    const { blocks, errors } = this;
+    if (this.waits.length === 0) return { blocks, errors };
+    return Promise.all(this.waits).then((failed) => ({ blocks, errors: errors + failed.filter((f) => f).length }));
+  }
 }
 
 export class AsyncBlockHost {
@@ -99,9 +121,7 @@ export class AsyncBlockHost {
    * pending, else a promise of it.
    */
   run(root: Element): BlockRunResult | Promise<BlockRunResult> {
-    let blocks = 0;
-    let errors = 0;
-    const waits: Promise<boolean>[] = [];
+    const run = new BlockRun();
     const signal = this.#controller.signal;
     for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) {
       if (this.#mounted.has(el)) continue;
@@ -109,33 +129,59 @@ export class AsyncBlockHost {
       const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
       const renderer = this.#renderers.get(kind);
       if (renderer === undefined) continue; // rendered completely by the worker
-      blocks++;
+      run.blocks++;
       if (el.getAttribute('data-folio-error') === 'true') {
-        el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error'); // the worker's error box (counted by the worker)
-        continue;
-      }
-
-      let result: void | Promise<void>;
-      try {
-        result = renderer.mount(el, signal);
-      } catch (e) {
-        showBlockError(el, kind, message(e));
+        // The worker's error box (counted by the worker), or a copy of a page error box (patch.ts clones
+        // duplicates): only the latter is counted here.
+        if (el.hasAttribute(PAGE_ERROR_ATTRIBUTE)) run.errors++;
         el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
-        errors++;
         continue;
       }
 
-      if (result === undefined) {
-        el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
-        continue;
-      }
-
-      el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'pending');
-      waits.push(this.#track(el, kind, result, signal));
+      this.#mountOne(run, el, kind, renderer, signal);
     }
 
-    if (waits.length === 0) return { blocks, errors };
-    return Promise.all(waits).then((failed) => ({ blocks, errors: errors + failed.filter((f) => f).length }));
+    return run.result();
+  }
+
+  /**
+   * Draws the finished blocks of the themed kinds under `root` again (ADR 0293): called after the app theme or the
+   * preview's colours changed, for renderers that bake colours into their output (Mermaid). Blocks still pending
+   * or in error are left alone. Same result contract as {@link run}.
+   */
+  rerenderThemed(root: Element): BlockRunResult | Promise<BlockRunResult> {
+    const run = new BlockRun();
+    const signal = this.#controller.signal;
+    for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) {
+      const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
+      const renderer = this.#renderers.get(kind);
+      if (renderer?.themed !== true || el.getAttribute(BLOCK_STATE_ATTRIBUTE) !== 'done') continue;
+      run.blocks++;
+      this.#mounted.add(el);
+      this.#mountOne(run, el, kind, renderer, signal);
+    }
+
+    return run.result();
+  }
+
+  #mountOne(run: BlockRun, el: HTMLElement, kind: string, renderer: PageBlockRenderer, signal: AbortSignal): void {
+    let result: void | Promise<void>;
+    try {
+      result = renderer.mount(el, signal);
+    } catch (e) {
+      showBlockError(el, kind, message(e));
+      el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
+      run.errors++;
+      return;
+    }
+
+    if (result === undefined) {
+      el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
+      return;
+    }
+
+    el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'pending');
+    run.waits.push(this.#track(el, kind, result, signal));
   }
 
   /** Resolves true when the block ended as an error. */

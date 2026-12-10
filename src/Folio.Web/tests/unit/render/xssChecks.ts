@@ -33,7 +33,14 @@ export function violations(elements: readonly CheckedElement[], policy: ContentP
       const where = `<${el.tag} ${name}="${value}">`;
       // aria-label of a formula is its TeX source as text (the accessible name), never a URL.
       const checked = name === 'aria-label' ? '' : value;
-      if (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked)) out.push(`${kind} scope attribute ${where}`);
+      // Mermaid diagrams (ADR 0291) carry ids prefixed into the diagram, same-diagram url(#...) references and
+      // links that passed the link policy; nothing else in any scope may.
+      const mermaidOk =
+        kind === 'mermaid' &&
+        ((name === 'id' && value.startsWith('user-content-mermaid-')) ||
+          (name === 'href' && el.tag === 'a' && isSafeHref(value)) ||
+          (!/^(?:on|href|src|xlink|id$|name$)/i.test(name) && !/javascript:|expression\(/i.test(checked) && [...checked.matchAll(/url\(([^)]*)\)/gi)].every((m) => /^#user-content-mermaid-/.test(m[1] ?? ''))));
+      if (!mermaidOk && (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked))) out.push(`${kind} scope attribute ${where}`);
       else if (scopedAttributeValue(kind, el.tag, name, value, isRoot) !== value) out.push(`${kind} scope attribute ${where}`);
     }
 

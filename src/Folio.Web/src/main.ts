@@ -14,6 +14,7 @@ import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { AsyncBlockHost } from './render/asyncBlockHost';
+import { MermaidBlocks } from './render/mermaid';
 import { CodeTools, mathFontsRenderer } from './render/pageBlocks';
 import { LivePreview } from './render/preview';
 import { UserCssLayer } from './render/userCss';
@@ -47,7 +48,9 @@ const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
 
 // Math and code blocks (folio-7aq.6, .10, ADR 0260): the page side waits for KaTeX fonts and adds the code toolbar.
 const codeTools = new CodeTools({ root: layout.previewPane, clipboard: navigator.clipboard, storage: localStorageOrUndefined() });
-const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer()] });
+// Mermaid (folio-7aq.7, ADR 0290): drawn on the page; Mermaid itself is a chunk loaded by the first diagram.
+const mermaidBlocks = new MermaidBlocks();
+const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer(), mermaidBlocks.renderer()] });
 // Set once the session exists; the preview and the session refer to each other through it (folio-7aq.12).
 const tasks: { toggler?: TaskToggler } = {};
 
@@ -121,6 +124,11 @@ const markdownHelpers = new MarkdownHelpers(monaco, editorPort.editor, layout.ed
 // The user's preview stylesheet (ADR 0271), applied after every built-in style.
 const userCss = new UserCssLayer(document);
 
+// Diagrams draw with the theme's colours (ADR 0293): a theme switch or a new user stylesheet draws them again.
+new MutationObserver(() => {
+  preview.refreshThemedBlocks();
+}).observe(root, { attributes: true, attributeFilter: ['data-folio-theme'] });
+
 const keyboard = installKeyboardRouter(window, {
   onCommand: (commandId) => {
     emit('command.invoke', { commandId });
@@ -170,6 +178,7 @@ async function connectHost(): Promise<void> {
       },
       onCustomCss: (css) => {
         userCss.set(css);
+        preview.refreshThemedBlocks(); // its --folio-md-* values may differ (ADR 0293)
       },
     });
   } catch (e) {

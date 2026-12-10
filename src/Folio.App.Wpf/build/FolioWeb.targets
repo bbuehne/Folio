@@ -97,6 +97,11 @@
   -->
   <Target Name="_FolioWebInvalidate" DependsOnTargets="_FolioWebPaths" Condition="'$(FolioSkipWebBuild)' != 'true' And '$(DesignTimeBuild)' != 'true'">
     <Delete Files="$(_FolioWebBuildStamp)" Condition="!Exists('$(FolioWebDistDir)editor.html')" />
+    <!-- dist built for another build id (e.g. by hand with 'pnpm run build', id 'dev'): rebuild it (ADR 0133). -->
+    <ReadLinesFromFile File="$(FolioWebDistDir)folio-build-id.txt" Condition="Exists('$(FolioWebDistDir)folio-build-id.txt')">
+      <Output TaskParameter="Lines" PropertyName="_FolioDistBuildId" />
+    </ReadLinesFromFile>
+    <Delete Files="$(_FolioWebBuildStamp)" Condition="'$(FolioBuildId)' != '' And '$(_FolioDistBuildId)' != '$(FolioBuildId)'" />
   </Target>
 
   <Target Name="FolioWebIncludeContent"

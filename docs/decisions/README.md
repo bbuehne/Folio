@@ -82,6 +82,10 @@ Status meanings:
 | [0112](0112-render-complete-contract-automation-surface.md) | Render-complete for automation: shell idle now, IAutomationSurface for web views | Accepted (revisit) | 2026-12-09 |
 | [0113](0113-folio-snap-cli-and-manifest.md) | Folio.Snap: a console tool driven by a JSON manifest, temp copies only, light and dark per shot | Accepted (revisit) | 2026-12-09 |
 | [0114](0114-no-activate-mode-for-automation-and-tests.md) | No-activate mode: automation and UI test runs never take the foreground | Accepted (revisit) | 2026-12-09 |
+| [0130](0130-tab-editor-hosting-and-live-editor-cap.md) | Tab editors: one panel per window, created on first show, 8 live (owner q5), moves recreate, spare deferred | Accepted; cap by owner (q5) | 2026-12-09 |
+| [0131](0131-bridge-session-keeps-core-and-the-page-in-step.md) | BridgeSession: one ApplyEdits per doc.changed, host echo, reopen from Core when out of step | Accepted (revisit) | 2026-12-09 |
+| [0132](0132-flush-and-hash-check-before-every-save.md) | Every save flushes the page and checks the LF hash; on mismatch the editor wins and nothing is saved | Accepted (revisit) | 2026-12-09 |
+| [0133](0133-one-build-id-for-host-and-page.md) | One build id (version + commit) stamped into Folio.exe and the editor bundle | Accepted (revisit) | 2026-12-09 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

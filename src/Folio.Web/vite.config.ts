@@ -22,6 +22,22 @@ function monacoNotices(): Plugin {
   };
 }
 
+const BUILD_ID = process.env.FOLIO_BUILD_ID ?? 'dev';
+
+/**
+ * Writes the build id the bundle was stamped with to dist/folio-build-id.txt (ADR 0133), so the MSBuild web step can
+ * tell that a dist built by hand (`pnpm run build`, id `dev`) does not belong to the current Folio.exe and rebuild it.
+ */
+function buildIdFile(): Plugin {
+  return {
+    name: 'folio-build-id',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'folio-build-id.txt', source: BUILD_ID });
+    },
+  };
+}
+
 // `base: './'` keeps asset URLs relative so the build works under the WebView2 virtual host
 // mapping https://app.folio.invalid/ and under any local preview origin.
 export default defineConfig({
@@ -29,9 +45,9 @@ export default defineConfig({
   // The build id Folio.exe also carries (ADR 0133); MSBuild passes it as FOLIO_BUILD_ID. Standalone web builds,
   // Vitest and Playwright runs have none and use 'dev', like the test hosts.
   define: {
-    __FOLIO_BUILD_ID__: JSON.stringify(process.env.FOLIO_BUILD_ID ?? 'dev'),
+    __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
-  plugins: [monacoNotices()],
+  plugins: [monacoNotices(), buildIdFile()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

@@ -1,0 +1,354 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Windows;
+using Folio.App.Wpf.Controls;
+using Folio.App.Wpf.Services;
+using Folio.App.Wpf.Tests.Infrastructure;
+using Folio.App.Wpf.WebHost;
+using Folio.Core.Bridge;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Settings;
+using Folio.ViewModels;
+using Folio.ViewModels.Editor;
+using Microsoft.Extensions.Logging;
+using Microsoft.Web.WebView2.Core;
+using ThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
+using LogLevel = Microsoft.Extensions.Logging.LogLevel;
+
+namespace Folio.App.Wpf.Tests;
+
+/// <summary>
+/// Tabs with real editors (folio-72m.22, ADR 0130-0133): <see cref="EditorHostService"/> + <see cref="WindowEditorHost"/>
+/// in an off-screen, never-activated window, driven through the view models. Page edits go through the DevTools
+/// protocol (synthetic input inside the page, no OS keystrokes or focus, ADR 0072, 0114).
+/// </summary>
+public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
+{
+    private readonly TestEnvironment _env = new();
+    private readonly TestAppViewModel _app = new();
+    private readonly RecordingLoggerFactory _logs = new();
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "folio-tabeditor-tests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        _app.Dispose();
+        _env.Dispose();
+        try
+        {
+            Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static ITestOutputHelper? Output => TestContext.Current.TestOutputHelper;
+
+    private sealed record Shell(Window Window, WindowViewModel Model, WindowEditorHost Host, EditorHostService Service) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Host.Dispose();
+            await Service.DisposeAsync();
+            Window.Close();
+        }
+    }
+
+    private async Task<Shell> StartAsync(int maxLiveEditors = EditorHostOptions.DefaultMaxLiveEditors)
+    {
+        var context = new EditorHostContext(
+            new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _app.App.Commands, "en-US");
+        var service = new EditorHostService(
+            _env.Environment, context, _app.App.Commands, new NoDialogs(), new WpfUiDispatcher(ui.Dispatcher), _logs,
+            new EditorHostOptions { MaxLiveEditors = maxLiveEditors });
+        WindowViewModel model = _app.App.NewWindow();
+        var panel = new EditorHostPanel();
+        var window = new Window
+        {
+            Title = "Folio tab editor test",
+            Width = 900,
+            Height = 700,
+            Left = -32000,
+            Top = -32000,
+            WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Content = panel,
+        };
+        var host = new WindowEditorHost(window, model, service);
+        window.Show();
+        await ui.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        host.AttachPanel(panel); // Loaded already attached it; repeated calls are no-ops
+        return new Shell(window, model, host, service);
+    }
+
+    private string CopyFixture(string folder, string name, string? asName = null)
+    {
+        Directory.CreateDirectory(_dir);
+        string source = Path.Combine(RepoRoot(), "fixtures", folder, name);
+        string target = Path.Combine(_dir, asName ?? name);
+        File.Copy(source, target);
+        return target;
+    }
+
+    private string WriteFile(string name, string text)
+    {
+        Directory.CreateDirectory(_dir);
+        string path = Path.Combine(_dir, name);
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+        return path;
+    }
+
+    private static string RepoRoot()
+    {
+        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            if (File.Exists(Path.Combine(d.FullName, "Folio.slnx"))) return d.FullName;
+        }
+
+        throw new InvalidOperationException("Folio.slnx not found above the test assembly.");
+    }
+
+    private static async Task<DocumentTabViewModel> OpenAsync(Shell shell, string path)
+    {
+        await shell.Model.OpenDocumentAsync(path, TestContext.Current.CancellationToken);
+        return shell.Model.ActiveTab!;
+    }
+
+    private static async Task<TabEditor> RenderedAsync(Shell shell, DocumentTabViewModel tab)
+    {
+        TabEditor editor = shell.Service.Find(tab) ?? throw new InvalidOperationException("The tab has no editor.");
+        using var timeout = new CancellationTokenSource(EditorHarness.Timeout);
+        await editor.WaitForRenderCompleteAsync(timeout.Token);
+        return editor;
+    }
+
+    /// <summary>The page model's text, LF-normalized (doc.getText returns it with the model's single EOL, ADR 0120).</summary>
+    private static async Task<string> PageTextAsync(TabEditor editor)
+    {
+        DocGetTextResult result = await Task.Run(() => editor.View.Endpoint.RequestAsync(BridgeMessages.DocGetText, new DocGetTextPayload { DocId = editor.Session.DocId }));
+        return LfText.Normalize(result.Content);
+    }
+
+    private static async Task<string> CdpAsync(CoreWebView2 core, string method, object parameters) =>
+        await core.CallDevToolsProtocolMethodAsync(method, JsonSerializer.Serialize(parameters));
+
+    /// <summary>
+    /// Types <paramref name="text"/> at the start of the document through DevTools input (synthetic events inside
+    /// the page; the window is not activated and no OS input is sent).
+    /// </summary>
+    private static async Task TypeAtStartAsync(TabEditor editor, string text)
+    {
+        CoreWebView2 core = editor.View.CoreWebView2!;
+        await CdpAsync(core, "Emulation.setFocusEmulationEnabled", new { enabled = true });
+        JsonElement point = await Cdp.EvaluateAsync(core,
+            "(() => { const r = document.querySelector('.monaco-editor .view-lines').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 5 }; })()");
+        double x = point.GetProperty("x").GetDouble(), y = point.GetProperty("y").GetDouble();
+        foreach (string type in new[] { "mousePressed", "mouseReleased" })
+        {
+            await CdpAsync(core, "Input.dispatchMouseEvent", new { type, x, y, button = "left", clickCount = 1 });
+        }
+
+        // Ctrl+Home, then the text.
+        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "rawKeyDown", key = "Home", code = "Home", windowsVirtualKeyCode = 36, modifiers = 2 });
+        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "keyUp", key = "Home", code = "Home", windowsVirtualKeyCode = 36, modifiers = 2 });
+        await CdpAsync(core, "Input.insertText", new { text });
+    }
+
+    private static async Task UntilAsync(Func<bool> condition, string what)
+    {
+        var sw = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (sw.Elapsed > EditorHarness.Timeout) throw new TimeoutException("Timed out waiting for " + what);
+            await Task.Delay(10);
+        }
+    }
+
+    /// <summary>Time until the shown page painted a frame (rAF runs only in a visible page, ADR 0124).</summary>
+    private static async Task<TimeSpan> PaintedAsync(TabEditor editor, long start)
+    {
+        await Cdp.EvaluateAsync(editor.View.CoreWebView2!, "new Promise(r => requestAnimationFrame(() => r(1)))");
+        return Stopwatch.GetElapsedTime(start);
+    }
+
+    [Fact]
+    public Task Opening_a_file_creates_its_editor_and_renders_the_text_with_the_stamped_build_id() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        string path = WriteFile("hello.md", "# Hello\r\n\r\nFrom Core.\r\n");
+        long start = Stopwatch.GetTimestamp();
+        DocumentTabViewModel tab = await OpenAsync(shell, path);
+        TabEditor editor = await RenderedAsync(shell, tab);
+        Output?.WriteLine($"open to render-complete: {Stopwatch.GetElapsedTime(start).TotalMilliseconds:0} ms (cold browser process)");
+
+        Assert.Equal("# Hello\n\nFrom Core.\n", (await PageTextAsync(editor)));
+        JsonElement shown = await Cdp.EvaluateAsync(editor.View.CoreWebView2!, "document.querySelector('.view-lines').innerText");
+        Assert.Contains("From Core.", shown.GetString()!.Replace('\u00a0', ' '), StringComparison.Ordinal); // Monaco renders spaces as NBSP
+        Assert.Same(editor, Assert.Single(shell.Host.Editors));
+        Assert.Contains(editor, Automation.AutomationSurfaces.VisibleIn(shell.Window));
+        Assert.NotNull(await editor.CaptureAsync(CancellationToken.None));
+
+        // Host and page carry one build id (ADR 0133): the page's hello matched, so no mismatch was reported.
+        Assert.DoesNotContain(_logs.Messages, m => m.Contains("differs from host build", StringComparison.Ordinal));
+        Assert.StartsWith("https://app.folio.invalid/editor.html?build=" + Uri.EscapeDataString(BuildInfo.Id), editor.View.CoreWebView2!.Source, StringComparison.Ordinal);
+        Assert.NotEqual("dev", BuildInfo.Id);
+    });
+
+    [Fact]
+    public Task An_edit_in_the_page_saves_byte_exact_and_survives_a_renderer_crash() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        string path = CopyFixture("encoding", "mixed-line-endings.md", "mixed.md");
+        byte[] original = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+        DocumentTabViewModel tab = await OpenAsync(shell, path);
+        TabEditor editor = await RenderedAsync(shell, tab);
+
+        await TypeAtStartAsync(editor, "Edited: ");
+        await UntilAsync(() => tab.IsDirty, "the page edit to reach Core");
+        Assert.StartsWith("Edited: ", tab.Document.Text, StringComparison.Ordinal);
+
+        // A renderer crash: the page comes back from Core's text, the edit included.
+        CoreWebView2Environment environment = await _env.Environment.GetAsync();
+        int[] renderers = [.. environment.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId)];
+        Assert.NotEmpty(renderers);
+        foreach (int pid in renderers) Process.GetProcessById(pid).Kill();
+        await UntilAsync(() => !editor.Session.IsRenderComplete, "the crash to be noticed");
+        await RenderedAsync(shell, tab);
+        Assert.Equal(LfText.Of(tab.Document), (await PageTextAsync(editor)));
+        Assert.StartsWith("Edited: ", (await PageTextAsync(editor)), StringComparison.Ordinal);
+        Assert.True(tab.IsDirty);
+
+        // Save: flushed and hash-checked against the page, then written with every original terminator.
+        Assert.True(await tab.SaveAsync());
+        byte[] saved = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+        Assert.Equal([.. Encoding.UTF8.GetBytes("Edited: "), .. original], saved);
+        Assert.False(tab.IsDirty);
+    });
+
+    [Fact]
+    public Task Twenty_tabs_keep_eight_live_editors_and_a_disposed_tab_comes_back_with_its_text() => ui.RunAsync(async () =>
+    {
+        const int Count = 20;
+        await using Shell shell = await StartAsync();
+        string body = string.Concat(Enumerable.Repeat("A line of Markdown text for the tab test.\r\n", 200));
+        var tabs = new List<DocumentTabViewModel>();
+        var openTimes = new List<double>();
+        for (int i = 0; i < Count; i++)
+        {
+            string path = WriteFile($"tab{i:00}.md", $"# Tab {i}\r\n" + body);
+            long start = Stopwatch.GetTimestamp();
+            DocumentTabViewModel tab = await OpenAsync(shell, path);
+            await RenderedAsync(shell, tab);
+            openTimes.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            tabs.Add(tab);
+        }
+
+        Assert.Equal(EditorHostOptions.DefaultMaxLiveEditors, shell.Service.LiveEditors.Count);
+        Assert.All(tabs.TakeLast(8), t => Assert.NotNull(shell.Service.Find(t)));
+        Assert.All(tabs.Take(Count - 8), t => Assert.Null(shell.Service.Find(t)));
+        Assert.Equal(8, shell.Host.Editors.Count);
+
+        CoreWebView2Environment environment = await _env.Environment.GetAsync();
+        string hiddenAwake = MemoryTests.Measure(environment);
+
+        // Switch between live tabs (hidden, not yet suspended).
+        var switchTimes = new List<double>();
+        foreach (DocumentTabViewModel tab in tabs.Skip(Count - 8).Take(4))
+        {
+            long start = Stopwatch.GetTimestamp();
+            shell.Model.ActiveTab = tab;
+            switchTimes.Add((await PaintedAsync(shell.Service.Find(tab)!, start)).TotalMilliseconds);
+        }
+
+        // Suspend the hidden ones now rather than after the 30 s delay, and measure again.
+        foreach (TabEditor hidden in shell.Service.LiveEditors.Where(e => !e.IsShown)) await hidden.View.TrySuspendAsync();
+        string suspended = MemoryTests.Measure(environment);
+        DocumentTabViewModel suspendedTab = tabs[Count - 1];
+        long resumeStart = Stopwatch.GetTimestamp();
+        shell.Model.ActiveTab = suspendedTab;
+        double resumeMs = (await PaintedAsync(shell.Service.Find(suspendedTab)!, resumeStart)).TotalMilliseconds;
+
+        // Back to a tab whose editor was disposed: a new one, from Core's text.
+        DocumentTabViewModel first = tabs[0];
+        long back = Stopwatch.GetTimestamp();
+        shell.Model.ActiveTab = first;
+        TabEditor recreated = await RenderedAsync(shell, first);
+        double backMs = Stopwatch.GetElapsedTime(back).TotalMilliseconds;
+        Assert.StartsWith("# Tab 0\n", (await PageTextAsync(recreated)), StringComparison.Ordinal);
+        Assert.Equal(8, shell.Service.LiveEditors.Count);
+
+        Output?.WriteLine($"tab open to render-complete: first {openTimes[0]:0} ms, then median {Median(openTimes.Skip(1)):0} ms, max {openTimes.Skip(1).Max():0} ms");
+        Output?.WriteLine($"switch to a live hidden tab, to first painted frame: median {Median(switchTimes):0} ms, max {switchTimes.Max():0} ms");
+        Output?.WriteLine($"switch to a suspended tab, to first painted frame: {resumeMs:0} ms");
+        Output?.WriteLine($"switch back to a disposed tab, to render-complete: {backMs:0} ms");
+        Output?.WriteLine($"{Count} tabs, cap 8, 7 hidden awake: {hiddenAwake}");
+        Output?.WriteLine($"{Count} tabs, cap 8, hidden suspended: {suspended}");
+    });
+
+    [Fact]
+    public Task Closing_a_tab_disposes_its_editor_and_view_state_reaches_the_tab() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        DocumentTabViewModel a = await OpenAsync(shell, WriteFile("a.md", "one\ntwo\nthree\n"));
+        TabEditor editor = await RenderedAsync(shell, a);
+        await TypeAtStartAsync(editor, "x");
+        await UntilAsync(() => a.ViewState.CaretColumn == 2 && a.ViewState.CaretLine == 1, "the caret position from view.state");
+
+        DocumentTabViewModel b = await OpenAsync(shell, WriteFile("b.md", "b\n"));
+        await RenderedAsync(shell, b);
+        Assert.Equal(2, shell.Service.LiveEditors.Count);
+        Assert.False(editor.IsShown);
+
+        Assert.True(await a.SaveAsync());
+        Assert.True(await shell.Model.CloseTabAsync(a, TestContext.Current.CancellationToken));
+        await UntilAsync(() => shell.Service.Find(a) is null, "the editor to be released");
+        Assert.Single(shell.Host.Editors);
+        Assert.Null(editor.View.CoreWebView2);
+    });
+
+    private static double Median(IEnumerable<double> values)
+    {
+        double[] sorted = [.. values.Order()];
+        return sorted.Length == 0 ? 0 : sorted[sorted.Length / 2];
+    }
+
+    /// <summary>Keeps formatted log messages (bridge diagnostics and host events).</summary>
+    private sealed class RecordingLoggerFactory : ILoggerFactory
+    {
+        private readonly List<string> _messages = [];
+
+        public IReadOnlyList<string> Messages
+        {
+            get
+            {
+                lock (_messages) return [.. _messages];
+            }
+        }
+
+        public ILogger CreateLogger(string categoryName) => new Logger(this);
+
+        public void AddProvider(ILoggerProvider provider)
+        {
+        }
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(RecordingLoggerFactory owner) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (owner._messages) owner._messages.Add($"{logLevel}: {formatter(state, exception)}");
+            }
+        }
+    }
+}

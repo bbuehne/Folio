@@ -14,7 +14,8 @@ public sealed class MemoryTests(WpfUiThread ui) : IDisposable
 
     public void Dispose() => _env.Dispose();
 
-    private static string Measure(CoreWebView2Environment environment)
+    /// <summary>Private bytes and working set of every process of <paramref name="environment"/>, by kind.</summary>
+    internal static string Measure(CoreWebView2Environment environment)
     {
         long privateBytes = 0, workingSet = 0;
         var byKind = new SortedDictionary<string, (int Count, long Private)>(StringComparer.Ordinal);

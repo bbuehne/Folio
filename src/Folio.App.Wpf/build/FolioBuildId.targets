@@ -10,7 +10,7 @@
     Override with -p:FolioBuildId=<id> (release packaging).
   -->
 
-  <Target Name="FolioComputeBuildId" BeforeTargets="GetAssemblyAttributes;_FolioWebBuildCore">
+  <Target Name="FolioComputeBuildId" BeforeTargets="GetAssemblyAttributes;_FolioWebInvalidate;_FolioWebBuildCore">
     <Exec Command="git rev-parse --short=12 HEAD" Condition="'$(FolioBuildId)' == ''" ConsoleToMSBuild="true"
           IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low"
           WorkingDirectory="$(MSBuildProjectDirectory)">

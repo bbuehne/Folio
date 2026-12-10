@@ -25,6 +25,17 @@ internal sealed class FakeDialogs : IDialogService
 
     public List<(string Title, string Message)> Errors { get; } = [];
 
+    /// <summary>Ids to answer <see cref="PickChoiceAsync"/> with; a null entry cancels the picker.</summary>
+    public Queue<string?> ChoiceAnswers { get; } = new();
+
+    public List<ChoiceRequest> Choices { get; } = [];
+
+    public Task<string?> PickChoiceAsync(ChoiceRequest request)
+    {
+        Choices.Add(request);
+        return Task.FromResult(ChoiceAnswers.Count > 0 ? ChoiceAnswers.Dequeue() : throw new InvalidOperationException("Unexpected choice dialog: " + request.Title));
+    }
+
     public Task<UnsavedChangesChoice> PromptUnsavedChangesAsync(IReadOnlyList<UnsavedDocument> documents)
     {
         UnsavedPrompts.Add(documents);

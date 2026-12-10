@@ -106,6 +106,11 @@ export class FakeModel implements TextModelPort {
     this.#fire({ changes: [this.#fullRangeChange(this.getText())], isUndoing: false, isRedoing: false, isFlush: false, isEolChange: true });
   }
 
+  /** `TextModelPort.setEol`: the real model reports the switch as one `isEolChange` event, synchronously. */
+  setEol(eol: EolKind): void {
+    this.switchEol(eol);
+  }
+
   /** What `model.setValue` does: one flush event. */
   flushValue(text: string): void {
     const change = this.#fullRangeChange(text);

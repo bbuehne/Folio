@@ -248,7 +248,7 @@ public sealed partial class DocumentTabViewModel
                 [.. DocumentEncoding.ReopenChoices.Select(k =>
                 {
                     var e = new DocumentEncoding(k, false);
-                    return (e.Id, e.KindDisplayName, e);
+                    return (e.Name, e.KindDisplayName, e);
                 })],
                 new DocumentEncoding(current.Kind, false)).ConfigureAwait(true);
             if (picked is null)

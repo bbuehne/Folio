@@ -399,6 +399,72 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Render_status_follows_the_page_for_the_tab()
+    {
+        _page.AutoReady = false;
+        await StartAsync("x");
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(TabRenderState.Rendering, Tab.RenderState);
+            Assert.Equal("Rendering…", Tab.RenderStatusDisplay);
+            return Task.CompletedTask;
+        });
+
+        await _page.SendEventAsync(BridgeMessages.ViewReady, new ViewReadyPayload { DocId = Session.DocId, Surface = Surface.Editor, Seq = 1 });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Tab.RenderState == TabRenderState.Complete, "render complete"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(string.Empty, Tab.RenderStatusDisplay);
+            Session.Dispose();
+            Assert.Equal(TabRenderState.None, Tab.RenderState);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Changing_line_endings_tells_the_page_the_model_eol_sends_no_text_and_still_saves_exactly()
+    {
+        await StartAsync("a\r\nb\r\nc");
+        await _ui.RunAsync(async () => Assert.True(await Tab.ChangeLineEndingsAsync(LineEnding.Lf)));
+        await _page.WaitForAsync("doc.setOptions");
+        DocSetOptionsPayload options = _page.LastEvent(BridgeMessages.DocSetOptions)!;
+        Assert.Equal(EolKind.Lf, options.Eol);
+        Assert.Equal(0, _page.Count("doc.applyEdits")); // the page holds the same lines; only its model EOL moves
+        Assert.Equal(1, _page.Count("doc.open"));
+
+        await _ui.RunAsync(async () =>
+        {
+            Assert.True(Tab.IsDirty);
+            Assert.True(await Tab.SaveAsync()); // the pre-save flush hash still matches (both sides hash LF text)
+            Assert.False(Tab.IsDirty);
+            return;
+        });
+        Assert.Equal("a\nb\nc", FileText());
+        Assert.Equal(1, _page.Count("doc.flush"));
+        Assert.Empty(_dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Reopening_with_another_encoding_replaces_the_page_text_and_the_file_still_saves_to_the_same_bytes()
+    {
+        await StartAsync("café\n");
+        await _ui.RunAsync(async () => Assert.True(await Tab.ReopenWithEncodingAsync(TextEncodingKind.Windows1252)));
+        await _page.WaitForAsync("doc.applyEdits");
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _page.Text == "cafÃ©\n" && Session.Version == _page.Version, "the host echo"));
+        Assert.Equal("cafÃ©\n", _page.Text);
+        DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
+        Assert.Equal(ApplyEditsReason.Revert, applied.Reason);
+
+        await _ui.RunAsync(async () =>
+        {
+            Assert.Equal(DocumentEncoding.Windows1252, Tab.Document.Encoding);
+            Assert.False(Tab.IsDirty);
+            Assert.True(await Tab.SaveAsync()); // nothing to save: a re-decode is not an edit
+        });
+        Assert.Equal("café\n", FileText());
+    }
+
+    [Fact]
     public async Task Error_report_with_a_diverged_page_reloads_it_from_Core()
     {
         await StartAsync("core text\n");

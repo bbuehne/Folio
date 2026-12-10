@@ -149,6 +149,7 @@ public sealed class BridgeSession : IDisposable
             _readySeq = 0;
             _pendingHostBatches.Clear();
             Interlocked.Exchange(ref _resyncing, 0);
+            UpdateRenderState();
         }).ConfigureAwait(false);
         return _context.CreateHelloResult();
     }
@@ -296,6 +297,7 @@ public sealed class BridgeSession : IDisposable
         }
 
         _disposed = true;
+        UpdateRenderState();
         _tab.DocumentChanged -= OnTabDocumentChanged;
         _tab.PropertyChanged -= OnTabPropertyChanged;
         if (_tab.SaveVerifier == VerifyBeforeSaveAsync)
@@ -338,12 +340,35 @@ public sealed class BridgeSession : IDisposable
             LanguageId = _tab.Format.LanguageId,
             // The model EOL only decides what Monaco writes for typed breaks; Core re-terminates them (ADR 0120).
             // The protocol has no CR: a CR-dominant document opens as LF.
-            NewLineEol = document.NewLineEnding == LineEnding.CrLf ? EolKind.Crlf : EolKind.Lf,
+            NewLineEol = ToEol(document.NewLineEnding),
             Content = document.Text,
             Version = version,
             ReadOnly = _tab.IsReadOnly,
             ViewState = EditorViewStates.ToEditorViewState(_tab.ViewState, _context.DefaultZoom),
         };
+    }
+
+    /// <summary>The protocol has no CR: a CR-dominant document uses LF for typed breaks (Core re-terminates them anyway, ADR 0120).</summary>
+    private static EolKind ToEol(LineEnding ending) => ending == LineEnding.CrLf ? EolKind.Crlf : EolKind.Lf;
+
+    /// <summary>
+    /// Brings the page's model EOL (typed breaks, clipboard text) in step with Core after "Change Line Endings" (ADR 0221).
+    /// The text itself needs nothing: the page holds the same lines whatever their terminators.
+    /// </summary>
+    private void SendEolIfChanged(TextDocument sent, TextDocument current)
+    {
+        if (ToEol(sent.NewLineEnding) != ToEol(current.NewLineEnding))
+        {
+            Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, Eol = ToEol(current.NewLineEnding) });
+        }
+    }
+
+    private void UpdateRenderState()
+    {
+        TabRenderState state = _disposed || _opensSinceHello == 0
+            ? TabRenderState.None
+            : _readySeq == _opensSinceHello ? TabRenderState.Complete : TabRenderState.Rendering;
+        _tab.SetRenderState(state);
     }
 
     private void OnDocumentOpened(long version)
@@ -360,10 +385,16 @@ public sealed class BridgeSession : IDisposable
         SignalVersion();
         SignalRender();
 
-        // Core may have changed (revert) while the page was loading the older snapshot.
-        if (_pageDocument is { } sent && !string.Equals(sent.Text, _tab.Document.Text, StringComparison.Ordinal))
+        // Core may have changed (revert, line-ending change) while the page was loading the older snapshot.
+        if (_pageDocument is { } sent)
         {
-            _ = PushCoreChangeAsync(ApplyEditsReason.Reload);
+            TextDocument current = _tab.Document;
+            if (!string.Equals(sent.Text, current.Text, StringComparison.Ordinal))
+            {
+                _ = PushCoreChangeAsync(ApplyEditsReason.Reload);
+            }
+
+            SendEolIfChanged(sent, current);
         }
 
         SendPendingReveal();
@@ -639,14 +670,19 @@ public sealed class BridgeSession : IDisposable
             SendSaved(e);
         }
 
+        TextDocument pageHad = _pageDocument ?? e.Previous;
         if (!string.Equals(e.Previous.Text, e.Current.Text, StringComparison.Ordinal))
         {
-            _ = PushCoreChangeAsync(e.Cause == DocumentChangeCause.Reverted ? ApplyEditsReason.Revert : ApplyEditsReason.Reload);
+            _ = PushCoreChangeAsync(e.Cause is DocumentChangeCause.Reverted or DocumentChangeCause.Reopened ? ApplyEditsReason.Revert : ApplyEditsReason.Reload);
         }
         else
         {
             _pageDocument = e.Current;
         }
+
+        // Change Line Endings (and a revert or reopen that finds another dominant ending): the lines are the page's lines
+        // already, only the model's EOL follows (ADR 0221).
+        SendEolIfChanged(pageHad, e.Current);
     }
 
     /// <summary>Sends Core's change since <see cref="_pageDocument"/> as one <c>doc.applyEdits</c> (ADR 0122).</summary>
@@ -825,6 +861,7 @@ public sealed class BridgeSession : IDisposable
 
     private void SignalRender()
     {
+        UpdateRenderState();
         TaskCompletionSource[] waiters = [.. _renderWaiters];
         _renderWaiters.Clear();
         foreach (TaskCompletionSource signal in waiters)

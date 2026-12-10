@@ -41,13 +41,13 @@ public class WaitLaunchTests
         AutomationElement tab = Assert.Single(FolioApp.WaitForTabs(window, "alerts.md"));
         Assert.False(client.Process.HasExited, "--wait must block while the document is open");
 
-        FolioApp.Find(tab, "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(tab, "CloseTabButton").AsButton().Invoke();
 
         ProcessResult result = client.WaitForExitAndOutput();
         Assert.Equal(0, result.ExitCode);
         Assert.Empty(result.StdErr);
         Assert.False(primary.Application.HasExited, "Folio must keep running after the waited-for tab closed");
-        FolioApp.WaitForElement(window, "EmptyState");
+        FolioApp.WaitForRegion(window, "EmptyState");
 
         // A later launch joins the same Folio: no second primary, its file opens in the same window.
         Assert.Equal(0, FolioApp.Run(Args(later), FolioApp.Timeout).ExitCode);
@@ -93,11 +93,11 @@ public class WaitLaunchTests
         AutomationElement[] tabs = FolioApp.WaitForTabs(window, "sample.json", "alerts.md");
         primary.WaitForMainWindows(1);
 
-        FolioApp.Find(tabs[0], "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(tabs[0], "CloseTabButton").AsButton().Invoke();
         tabs = FolioApp.WaitForTabs(window, "alerts.md");
         Assert.False(client.Process.HasExited, "closing another tab must not end the wait");
 
-        FolioApp.Find(tabs[0], "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(tabs[0], "CloseTabButton").AsButton().Invoke();
         ProcessResult result = client.WaitForExitAndOutput();
         Assert.Equal(0, result.ExitCode);
         Assert.False(primary.Application.HasExited);
@@ -118,11 +118,11 @@ public class WaitLaunchTests
         AutomationElement[] tabs = WaitForTabSet(window, "alerts.md", "sample.json");
         primary.WaitForMainWindows(1);
 
-        FolioApp.Find(tabs.Single(t => t.Name == "sample.json"), "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(tabs.Single(t => t.Name == "sample.json"), "CloseTabButton").AsButton().Invoke();
         Assert.Equal(0, b.WaitForExitAndOutput().ExitCode);
         Assert.False(a.Process.HasExited, "the other launch still waits for its own tab");
 
-        FolioApp.Find(FolioApp.WaitForTabs(window, "alerts.md")[0], "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(FolioApp.WaitForTabs(window, "alerts.md")[0], "CloseTabButton").AsButton().Invoke();
         Assert.Equal(0, a.WaitForExitAndOutput().ExitCode);
     }
 
@@ -159,7 +159,7 @@ public class WaitLaunchTests
         // the tab as the user would after saving.
         string messageFile = Path.Combine(repo, ".git", "COMMIT_EDITMSG");
         File.WriteAllText(messageFile, "Commit written with Folio as the git editor\n" + File.ReadAllText(messageFile));
-        FolioApp.Find(tab, "CloseTabButton").AsButton().Invoke();
+        FolioApp.FindChild(tab, "CloseTabButton").AsButton().Invoke();
 
         ProcessResult result = waiting.WaitForExitAndOutput();
         Assert.True(result.ExitCode == 0, $"git commit failed ({result.ExitCode}): {result.StdErr}");

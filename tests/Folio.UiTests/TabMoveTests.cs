@@ -32,11 +32,11 @@ public class TabMoveTests
         AutomationElement moved = Assert.Single(FolioApp.WaitForTabs(second, "sample.json"));
         Assert.Equal(b, moved.HelpText);
         Assert.True(Retry.WhileFalse(() => second.Title == "sample.json - Folio", FolioApp.Timeout).Result, second.Title);
-        FolioApp.WaitForElement(second, "StatusLanguage", e => e.Name == "Language: JSON");
-        Assert.NotNull(second.FindFirstDescendant(cf => cf.ByAutomationId("EditorHost")));
+        FolioApp.WaitForStatus(second, "StatusLanguage", e => e.Name == "Language: JSON");
+        Assert.NotNull(FolioApp.TryEditorHost(second));
 
         // With one tab left, moving it to a new window would only swap windows: the command is disabled.
-        MenuItem windowMenu = FolioApp.Find(first, "Menu_Window").AsMenuItem();
+        MenuItem windowMenu = FolioApp.TopMenu(first, "Menu_Window");
         windowMenu.Expand();
         Assert.False(FolioApp.WaitForElement(windowMenu, "tab.moveToNewWindow").IsEnabled);
         windowMenu.Collapse();
@@ -72,7 +72,7 @@ public class TabMoveTests
             FolioApp.WaitForTabs(window, "alerts.md");
             Assert.False(client.WaitForExit(500), "--wait must keep waiting: the tab moved, it did not close");
 
-            FolioApp.Find(tab, "CloseTabButton").AsButton().Invoke();
+            FolioApp.FindChild(tab, "CloseTabButton").AsButton().Invoke();
 
             Assert.True(client.WaitForExit(FolioApp.Timeout), "--wait client did not exit after its moved tab closed");
             Assert.Equal(0, client.ExitCode);

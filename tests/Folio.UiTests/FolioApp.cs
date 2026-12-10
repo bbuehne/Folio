@@ -74,7 +74,17 @@ internal sealed class FolioApp : IDisposable
         Application = application;
     }
 
-    public UIA3Automation Automation { get; } = new();
+    /// <summary>
+    /// UIA3 with explicit timeouts (folio-72m.35). The scoping rules below are what keep calls fast; these only bound
+    /// how long one call may block before COM gives up: connection 5 s (UIA default 2 s) and transaction 30 s (UIA
+    /// default 20 s, FolioApp.Timeout is also 30 s) so a briefly starved CI runner fails the polling assertion, not
+    /// a single call.
+    /// </summary>
+    public UIA3Automation Automation { get; } = new()
+    {
+        ConnectionTimeout = TimeSpan.FromSeconds(5),
+        TransactionTimeout = TimeSpan.FromSeconds(30),
+    };
 
     public Application Application { get; }
 
@@ -205,9 +215,56 @@ internal sealed class FolioApp : IDisposable
             $"(process id {Application.ProcessId}, exited: {Application.HasExited}).");
     }
 
-    /// <summary>The document tabs of <paramref name="window"/>, in strip order.</summary>
+    // UIA search scoping (folio-72m.35, README "UIA search rule"). A main window hosts WebView2s whose Chromium
+    // accessibility tree is slow to walk and can make a UIA FindAll time out (COMException 0x80131505) when the
+    // browser processes are starved. So nothing searches the whole window or a tab: regions of the main window are
+    // found among the window's direct children, then looked into with children-only searches. The main window's
+    // UIA children are TitleBar, MainMenu, StatusBar, TabHost and EmptyState; TabHost's children are the
+    // DocumentTab items; a tab's children are its header parts (close button, markers) and its content, which holds
+    // EditorHost (the WebView2). Descendant searches are only allowed under roots that never contain a WebView2.
+
+    /// <summary>AutomationIds of elements that contain (or are) a WebView2 and must not be searched by descendants.</summary>
+    private static readonly string[] WebViewReachableIds = ["MainWindow", "TabHost", "DocumentTab", "EditorHost"];
+
+    private static void ThrowIfWebViewReachable(AutomationElement root)
+    {
+        string id = root.Properties.AutomationId.ValueOrDefault ?? string.Empty;
+        if (WebViewReachableIds.Contains(id, StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"'{id}' can reach a WebView2 accessibility tree; search its children (FindChild/WaitForChild, " +
+                "WaitForRegion, WaitForStatus) instead of its descendants (folio-72m.35).");
+        }
+    }
+
+    /// <summary>A direct child of <paramref name="window"/> (MainMenu, StatusBar, TabHost, EmptyState), or null if it is not shown.</summary>
+    public static AutomationElement? TryRegion(Window window, string regionAutomationId) =>
+        window.FindFirstChild(cf => cf.ByAutomationId(regionAutomationId));
+
+    /// <summary>Waits (polling) for the direct child of <paramref name="window"/> with the given AutomationId.</summary>
+    public static AutomationElement WaitForRegion(Window window, string regionAutomationId)
+    {
+        AutomationElement? region = Retry.WhileNull(
+            () => TryRegion(window, regionAutomationId),
+            Timeout,
+            TimeSpan.FromMilliseconds(100)).Result;
+        return region ?? throw new TimeoutException($"No window region '{regionAutomationId}' appeared.");
+    }
+
+    /// <summary>The status bar item <paramref name="automationId"/> (a child of StatusBar) once its Name satisfies <paramref name="predicate"/>.</summary>
+    public static AutomationElement WaitForStatus(Window window, string automationId, Func<AutomationElement, bool>? predicate = null)
+    {
+        AutomationElement? found = Retry.WhileNull(
+            () => TryRegion(window, "StatusBar")?.FindAllChildren(cf => cf.ByAutomationId(automationId))
+                .FirstOrDefault(e => predicate is null || predicate(e)),
+            Timeout,
+            TimeSpan.FromMilliseconds(100)).Result;
+        return found ?? throw new TimeoutException($"No status bar item '{automationId}' matching the condition appeared.");
+    }
+
+    /// <summary>The document tabs of <paramref name="window"/>, in strip order (children of TabHost only; none when the strip is hidden).</summary>
     public static AutomationElement[] Tabs(Window window) =>
-        window.FindAllDescendants(cf => cf.ByAutomationId("DocumentTab"));
+        TryRegion(window, "TabHost")?.FindAllChildren(cf => cf.ByAutomationId("DocumentTab")) ?? [];
 
     /// <summary>Waits until the tab titles of <paramref name="window"/> equal <paramref name="expected"/> (in order) and returns the tabs.</summary>
     public static AutomationElement[] WaitForTabs(Window window, params string[] expected)
@@ -231,9 +288,13 @@ internal sealed class FolioApp : IDisposable
         return tabs;
     }
 
-    /// <summary>Waits for a descendant with <paramref name="automationId"/> whose Name satisfies <paramref name="predicate"/>.</summary>
+    /// <summary>
+    /// Waits for a descendant with <paramref name="automationId"/> whose Name satisfies <paramref name="predicate"/>.
+    /// Only for roots that never contain a WebView2 (dialogs, the settings window, the palette, menus, the status bar).
+    /// </summary>
     public static AutomationElement WaitForElement(AutomationElement root, string automationId, Func<AutomationElement, bool>? predicate = null)
     {
+        ThrowIfWebViewReachable(root);
         AutomationElement? found = Retry.WhileNull(
             () => root.FindAllDescendants(cf => cf.ByAutomationId(automationId)).FirstOrDefault(e => predicate is null || predicate(e)),
             Timeout,
@@ -241,15 +302,62 @@ internal sealed class FolioApp : IDisposable
         return found ?? throw new TimeoutException($"No element '{automationId}' matching the condition appeared.");
     }
 
-    /// <summary>The first descendant with <paramref name="automationId"/>; fails the test if there is none.</summary>
-    public static AutomationElement Find(AutomationElement root, string automationId) =>
-        root.FindFirstDescendant(cf => cf.ByAutomationId(automationId))
-        ?? throw new InvalidOperationException($"No element with AutomationId '{automationId}' under '{root.Name}'.");
+    /// <summary>The first descendant with <paramref name="automationId"/>; fails the test if there is none. Same root restriction as <see cref="WaitForElement"/>.</summary>
+    public static AutomationElement Find(AutomationElement root, string automationId)
+    {
+        ThrowIfWebViewReachable(root);
+        return root.FindFirstDescendant(cf => cf.ByAutomationId(automationId))
+            ?? throw new InvalidOperationException($"No element with AutomationId '{automationId}' under '{root.Name}'.");
+    }
+
+    /// <summary>The direct child of <paramref name="parent"/> with <paramref name="automationId"/> (a tab's CloseTabButton, a window region); fails the test if there is none.</summary>
+    public static AutomationElement FindChild(AutomationElement parent, string automationId) =>
+        parent.FindFirstChild(cf => cf.ByAutomationId(automationId))
+        ?? throw new InvalidOperationException($"No child with AutomationId '{automationId}' under '{parent.Name}'.");
+
+    /// <summary>
+    /// True when a direct child of <paramref name="parent"/> with <paramref name="automationId"/> is on screen. For a
+    /// tab's markers: a collapsed marker is not exposed, so a shown one is a child of the tab item.
+    /// </summary>
+    public static bool HasVisibleChild(AutomationElement parent, string automationId) =>
+        parent.FindAllChildren(cf => cf.ByAutomationId(automationId)).Any(m => !m.IsOffscreen);
+
+    /// <summary>A top-level menu (File, View, Window) among the children of MainMenu.</summary>
+    public static MenuItem TopMenu(Window window, string menuAutomationId) =>
+        FindChild(WaitForRegion(window, "MainMenu"), menuAutomationId).AsMenuItem();
+
+    /// <summary>The EditorHost of the selected tab (only the selected tab's content is exposed), or null if no tab shows one yet. Children only.</summary>
+    public static AutomationElement? TryEditorHost(Window window) =>
+        Tabs(window).Select(t => t.FindFirstChild(cf => cf.ByAutomationId("EditorHost"))).FirstOrDefault(h => h is not null);
+
+    /// <summary>
+    /// True when the WebView2's Chromium host window (class Chrome_*) is below <paramref name="editorHost"/>. The
+    /// search is bounded to three levels (HwndHost, Static, Chrome_WidgetWin_1) so it never walks into the page's
+    /// own accessibility tree.
+    /// </summary>
+    public static bool HasChromeHost(AutomationElement editorHost, int maxDepth = 3)
+    {
+        if (maxDepth == 0)
+        {
+            return false;
+        }
+
+        foreach (AutomationElement child in editorHost.FindAllChildren())
+        {
+            string className = child.Properties.ClassName.ValueOrDefault ?? string.Empty;
+            if (className.StartsWith("Chrome_", StringComparison.Ordinal) || HasChromeHost(child, maxDepth - 1))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Opens a top-level menu and invokes the item with the given AutomationId (a command id).</summary>
     public static void InvokeMenu(Window window, string menuAutomationId, string itemAutomationId)
     {
-        MenuItem menu = Find(window, menuAutomationId).AsMenuItem();
+        MenuItem menu = TopMenu(window, menuAutomationId);
         menu.Expand();
         AutomationElement item = Retry.WhileNull(
             () => menu.FindFirstDescendant(new PropertyCondition(menu.Automation.PropertyLibrary.Element.AutomationId, itemAutomationId)),

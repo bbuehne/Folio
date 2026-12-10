@@ -23,7 +23,7 @@ public class ShellTests
         AutomationElement tab = Assert.Single(FolioApp.WaitForTabs(window, "alerts.md"));
         Assert.Equal(file, tab.HelpText);
         Assert.True(Retry.WhileFalse(() => window.Title == "alerts.md - Folio", FolioApp.Timeout).Result, window.Title);
-        Assert.NotNull(window.FindFirstDescendant(cf => cf.ByAutomationId("EditorHost")));
+        Assert.NotNull(FolioApp.TryEditorHost(window));
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class ShellTests
 
         FolioApp.WaitForTabs(window, "Untitled-1");
         // An untitled tab is Markdown (ADR 0063) and the status bar shows it.
-        FolioApp.WaitForElement(window, "StatusLanguage", e => e.Name == "Language: Markdown");
+        FolioApp.WaitForStatus(window, "StatusLanguage", e => e.Name == "Language: Markdown");
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class ShellTests
         Window window = app.WaitForWindow();
         AutomationElement[] tabs = FolioApp.WaitForTabs(window, "alerts.md", "sample.json");
 
-        AutomationElement close = FolioApp.Find(tabs[0], "CloseTabButton");
+        AutomationElement close = FolioApp.FindChild(tabs[0], "CloseTabButton");
         Assert.Equal("Close alerts.md", close.Name);
         close.AsButton().Invoke();
         tabs = FolioApp.WaitForTabs(window, "sample.json");
@@ -77,7 +77,7 @@ public class ShellTests
         FolioApp.InvokeMenu(window, "Menu_File", "file.close");
         FolioApp.WaitForTabs(window);
 
-        FolioApp.WaitForElement(window, "EmptyState");
+        FolioApp.WaitForRegion(window, "EmptyState");
         Assert.Equal("Folio", window.Title);
         Assert.False(app.Application.HasExited); // closing the last tab keeps the window (ADR 0063)
     }
@@ -91,9 +91,9 @@ public class ShellTests
         Window window = app.WaitForWindow();
         FolioApp.WaitForTabs(window, "utf8-bom-crlf.md");
 
-        FolioApp.WaitForElement(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
-        FolioApp.WaitForElement(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
-        FolioApp.WaitForElement(window, "StatusViewMode", e => e.Name == "View mode: Raw");
+        FolioApp.WaitForStatus(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
+        FolioApp.WaitForStatus(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Raw");
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public class ShellTests
         FolioApp.InvokeMenu(window, "Menu_Window", "tab.moveRight");
         FolioApp.WaitForTabs(window, "alerts.md", "sample.json");
 
-        MenuItem windowMenu = FolioApp.Find(window, "Menu_Window").AsMenuItem();
+        MenuItem windowMenu = FolioApp.TopMenu(window, "Menu_Window");
         windowMenu.Expand();
         AutomationElement moveLeft = FolioApp.WaitForElement(windowMenu, "tab.moveLeft");
         Assert.Equal("Ctrl+Shift+PageUp", moveLeft.Properties.AcceleratorKey.ValueOrDefault);
@@ -138,7 +138,7 @@ public class ShellTests
             AutomationElement[] tabs = FolioApp.WaitForTabs(window, "alerts.md", "sample.json");
             Assert.False(client.HasExited, "--wait must block while the document is open");
 
-            FolioApp.Find(tabs[1], "CloseTabButton").AsButton().Invoke();
+            FolioApp.FindChild(tabs[1], "CloseTabButton").AsButton().Invoke();
 
             Assert.True(client.WaitForExit(FolioApp.Timeout), "--wait client did not exit after its tab closed");
             Assert.Equal(0, client.ExitCode);
@@ -212,7 +212,7 @@ public class ShellTests
             Retry.WhileFalse(() => window.Properties.ItemStatus.ValueOrDefault == "theme:" + theme, FolioApp.Timeout).Result,
             $"ItemStatus was '{window.Properties.ItemStatus.ValueOrDefault}', expected theme:{theme}");
 
-        AutomationElement statusBar = FolioApp.Find(window, "StatusBar");
+        AutomationElement statusBar = FolioApp.WaitForRegion(window, "StatusBar");
         double luminance = 0;
         bool painted = Retry.WhileFalse(
             () =>

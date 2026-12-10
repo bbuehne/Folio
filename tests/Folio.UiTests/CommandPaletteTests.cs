@@ -37,7 +37,7 @@ public class CommandPaletteTests
         using FolioApp app = FolioApp.Launch(workspace.Args(file));
         Window main = app.WaitForWindow();
         FolioApp.WaitForTabs(main, "alerts.md");
-        FolioApp.WaitForElement(main, "StatusViewMode", e => e.Name == "View mode: Raw");
+        FolioApp.WaitForStatus(main, "StatusViewMode", e => e.Name == "View mode: Raw");
 
         AutomationElement palette = OpenPalette(main);
 
@@ -57,7 +57,7 @@ public class CommandPaletteTests
 
         // Run the selected command: the effect shows in the status bar, and the palette closes.
         FolioApp.Find(palette, "PaletteRun").AsButton().Invoke();
-        FolioApp.WaitForElement(main, "StatusViewMode", e => e.Name == "View mode: Split");
+        FolioApp.WaitForStatus(main, "StatusViewMode", e => e.Name == "View mode: Split");
         Assert.True(
             Retry.WhileFalse(() => FindPalette(main, TimeSpan.Zero) is null, FolioApp.Timeout).Result,
             "The palette should close after running a command.");

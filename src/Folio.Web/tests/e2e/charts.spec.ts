@@ -1,0 +1,261 @@
+/**
+ * Vega and Vega-Lite charts in the built page, in Edge (folio-7aq.8; ADR 0300 to 0304): real rendering in light,
+ * dark and high contrast, a theme switch, the inline error box, remote and file data refused with no request,
+ * render-complete after the charts, several charts on one page, a runaway spec stopped by the time budget, and no
+ * eval anywhere: the chart worker's script is served with a CSP that forbids `unsafe-eval` here.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import type { DocOpenPayload, RenderCompletedPayload } from '../../src/bridge/protocol';
+import { BAR_VEGA, BAR_VEGA_LITE, LAYERED_VEGA_LITE, LINE_VEGA_LITE, SCATTER_VEGA_LITE, stringify } from '../unit/render/vegaSpecs';
+import { APP_ORIGIN, openEditorPage, waitRendered } from './harness';
+
+const ROOT = resolve(import.meta.dirname, '../../../..');
+const fixture = (...parts: string[]): string => readFileSync(resolve(ROOT, 'fixtures', ...parts), 'utf8');
+const DIST_ASSETS = resolve(import.meta.dirname, '../../dist/assets');
+
+const fence = (language: string, spec: unknown): string => `\`\`\`${language}\n${typeof spec === 'string' ? spec : stringify(spec)}\n\`\`\`\n`;
+
+async function open(page: Page, content: string, seq = 1, docId = 'd1', mode: 'rendered' | 'split' = 'rendered'): Promise<void> {
+  const payload: DocOpenPayload = { docId, displayName: 'charts.md', languageId: 'markdown', newLineEol: 'lf', content, version: 1, readOnly: false };
+  await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+  await page.evaluate(([d, m]) => window.__folioHost.emit('view.setMode', { docId: d, mode: m }), [docId, mode] as const);
+  await waitRendered(page, seq);
+}
+
+async function completed(page: Page): Promise<RenderCompletedPayload[]> {
+  return (await page.evaluate(() => window.__folioHost.events('render.completed'))) as RenderCompletedPayload[];
+}
+
+type Mode = 'light' | 'dark' | 'highContrast';
+
+async function setTheme(page: Page, mode: Mode): Promise<void> {
+  await page.evaluate((m) => window.__folioHost.emit('theme.changed', { mode: m, accent: '#0078d4', reducedMotion: true }), mode);
+  await expect(page.locator('html')).toHaveAttribute('data-folio-theme', mode);
+}
+
+/**
+ * Serves the chart worker script with `Content-Security-Policy: script-src 'self'` (no `unsafe-eval`), the way a
+ * hardened host would, so that any use of `new Function` or `eval` in Vega fails here instead of passing silently.
+ */
+async function forbidEvalInChartWorker(page: Page): Promise<void> {
+  const name = readdirSync(DIST_ASSETS).find((f) => /^vegaWorker-.*\.js$/.test(f));
+  if (name === undefined) throw new Error('dist has no vegaWorker chunk; run the web build first.');
+  const body = readFileSync(resolve(DIST_ASSETS, name));
+  await page.route(`${APP_ORIGIN}/assets/${name}`, (route) =>
+    route.fulfill({ status: 200, body, contentType: 'text/javascript', headers: { 'Content-Security-Policy': "script-src 'self'" } }),
+  );
+}
+
+const charts = (page: Page) => page.locator('#folio-preview .folio-vega');
+const textFill = (page: Page): Promise<string> => page.locator('#folio-preview .folio-vega svg text').first().evaluate((el) => getComputedStyle(el).fill);
+const paneColour = (page: Page): Promise<string> => page.locator('#folio-preview').evaluate((el) => getComputedStyle(el).color);
+
+test.describe('Vega and Vega-Lite charts', () => {
+  test('Vega-Lite and Vega fences render real charts with their text, and render-complete waits for them', async ({ page }) => {
+    const env = await openEditorPage(page);
+    await forbidEvalInChartWorker(page);
+    const doc = [
+      '# Charts\n',
+      fence('vega-lite', BAR_VEGA_LITE),
+      fence('vega-lite', LINE_VEGA_LITE),
+      fence('vega-lite', SCATTER_VEGA_LITE),
+      fence('vega-lite', LAYERED_VEGA_LITE),
+      fence('vega', BAR_VEGA),
+      'The end.\n',
+    ].join('\n');
+    const started = Date.now();
+    await open(page, doc);
+    const firstRenderMs = Date.now() - started;
+    await expect(charts(page)).toHaveCount(5);
+    expect(await page.locator('#folio-preview [data-folio-block-state="pending"]').count()).toBe(0);
+    await expect(page.locator('#folio-preview [data-folio-block-state="done"].folio-vega')).toHaveCount(5);
+    for (const chart of await charts(page).all()) await expect(chart.locator(':scope > svg')).toBeVisible();
+    // Axis titles, chart title and category labels are real text of the page.
+    const first = charts(page).first();
+    for (const label of ['Region', 'Sales (units)', 'Sales by region', 'North', 'West']) await expect(first.locator('svg text', { hasText: label }).first()).toBeVisible();
+    await expect(page.locator('#folio-preview .folio-vega svg text', { hasText: 'Category' })).toBeVisible();
+    // The spec text is kept but never shown.
+    await expect(page.locator('#folio-preview .folio-vega > pre.folio-vega-source')).toHaveCount(5);
+    await expect(page.locator('#folio-preview .folio-vega > pre.folio-vega-source').first()).toBeHidden();
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ version: 1, blockErrors: 0 }));
+    // The Vega spec's link, tooltip and image mark did nothing: no anchor, no image, nothing requested.
+    await expect(page.locator('#folio-preview .folio-vega a, #folio-preview .folio-vega image, #folio-preview .folio-vega title')).toHaveCount(0);
+    console.log(`[charts] 5 charts first render (worker start, Vega and Vega-Lite chunk load, render, sanitize): ${String(firstRenderMs)} ms`);
+    expect(env.blocked).toEqual([]);
+    expect(env.served).toEqual([]);
+    expect(env.errors).toEqual([]);
+  });
+
+  test('charts follow light, dark and high contrast, and a theme switch redraws them (screenshots for a look)', async ({ page }, info) => {
+    const env = await openEditorPage(page);
+    await open(page, [fence('vega-lite', BAR_VEGA_LITE), fence('vega-lite', LINE_VEGA_LITE)].join('\n'));
+    const pane = page.locator('#folio-preview');
+    await expect(charts(page)).toHaveCount(2);
+    await expect(charts(page).first()).toHaveAttribute('data-folio-vega-theme', 'light');
+    const light = await textFill(page);
+    expect(light).toBe(await paneColour(page));
+    await pane.screenshot({ path: info.outputPath('charts-light.png') });
+    await info.attach('charts-light', { path: info.outputPath('charts-light.png'), contentType: 'image/png' });
+
+    const fills: Record<string, string> = { light };
+    for (const mode of ['dark', 'highContrast'] as const) {
+      await setTheme(page, mode);
+      await expect(charts(page).first()).toHaveAttribute('data-folio-vega-theme', mode);
+      await expect(charts(page).nth(1)).toHaveAttribute('data-folio-vega-theme', mode);
+      fills[mode] = await textFill(page);
+      expect(fills[mode]).toBe(await paneColour(page));
+      await pane.screenshot({ path: info.outputPath(`charts-${mode}.png`) });
+      await info.attach(`charts-${mode}`, { path: info.outputPath(`charts-${mode}.png`), contentType: 'image/png' });
+    }
+
+    expect(new Set(Object.values(fills)).size).toBe(3);
+    // One chart per block, still: the old drawing was replaced, not added to.
+    await expect(page.locator('#folio-preview .folio-vega > svg')).toHaveCount(2);
+    await setTheme(page, 'light');
+    await expect(charts(page).first()).toHaveAttribute('data-folio-vega-theme', 'light');
+    expect(await textFill(page)).toBe(light);
+    expect(env.blocked).toEqual([]);
+    expect(env.errors).toEqual([]);
+  });
+
+  test('the first theme is the one the page already has (a dark page renders dark charts at once)', async ({ page }) => {
+    await openEditorPage(page);
+    await setTheme(page, 'dark');
+    await open(page, fence('vega-lite', BAR_VEGA_LITE));
+    await expect(charts(page).first()).toHaveAttribute('data-folio-vega-theme', 'dark');
+    expect(await textFill(page)).toBe(await paneColour(page));
+  });
+
+  test('several charts on one page keep their own clip paths and gradients', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, [fence('vega', BAR_VEGA), fence('vega', BAR_VEGA), fence('vega-lite', BAR_VEGA_LITE)].join('\n'));
+    await expect(charts(page)).toHaveCount(3);
+    const result = await page.evaluate(() => {
+      const ids = [...document.querySelectorAll('#folio-preview .folio-vega [id]')].map((e) => e.id);
+      const dangling: string[] = [];
+      for (const chart of document.querySelectorAll('#folio-preview .folio-vega')) {
+        const own = new Set([...chart.querySelectorAll('[id]')].map((e) => e.id));
+        for (const el of chart.querySelectorAll('*')) {
+          for (const name of ['clip-path', 'fill', 'stroke']) {
+            const m = /^url\(#(.+)\)$/.exec(el.getAttribute(name) ?? '');
+            if (m !== null && !own.has(m[1] ?? '')) dangling.push(`${name}=${el.getAttribute(name) ?? ''}`);
+          }
+        }
+      }
+      return { ids: ids.length, unique: new Set(ids).size, dangling };
+    });
+    expect(result.ids).toBeGreaterThan(3);
+    expect(result.unique).toBe(result.ids);
+    expect(result.dangling).toEqual([]);
+  });
+
+  test('invalid specs are inline error boxes; the valid chart next to them still renders; blockErrors counts them', async ({ page }) => {
+    const env = await openEditorPage(page);
+    await open(page, fixture('broken', 'vega-invalid.md'));
+    const boxes = page.locator('#folio-preview .folio-vega.folio-block-error');
+    await expect(boxes).toHaveCount(2);
+    await expect(boxes.first()).toContainText('Vega error');
+    await expect(boxes.first()).toContainText('not valid JSON');
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 2 }));
+    await expect(page.locator('#folio-preview svg')).toHaveCount(0);
+
+    await open(page, fixture('broken', 'vega-lite-invalid.md'), 2, 'd2');
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error')).toHaveCount(3);
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 3 }));
+
+    await open(page, fixture('broken', 'mixed-valid-and-broken.md'), 3, 'd3');
+    await expect(page.locator('#folio-preview .folio-vega')).toHaveCount(2);
+    await expect(page.locator('#folio-preview .folio-vega[data-folio-block-state="done"] svg')).toHaveCount(1);
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error')).toHaveCount(1);
+    expect(env.blocked).toEqual([]);
+    expect(env.errors).toEqual([]);
+  });
+
+  test('remote and file data, remote images and links are refused and no request is made', async ({ page }) => {
+    const env = await openEditorPage(page);
+    const requested: string[] = [];
+    page.on('request', (r) => requested.push(r.url()));
+    page.on('worker', (w) => requested.push(`worker:${w.url()}`));
+    const doc = [
+      fence('vega-lite', { data: { url: 'https://evil.example/data.json' }, mark: 'bar', encoding: { x: { field: 'a', type: 'nominal' } } }),
+      fence('vega', { width: 10, height: 10, data: [{ name: 'd', url: 'http://127.0.0.1:9/data.csv', format: { type: 'csv' } }], marks: [] }),
+      fence('vega', { width: 10, height: 10, data: [{ name: 'd', url: 'file:///C:/Windows/win.ini', format: { type: 'csv' } }], marks: [] }),
+      fence('vega', { width: 10, height: 10, data: [{ name: 'd', url: 'data/cars.csv', format: { type: 'csv' } }], marks: [] }),
+      fence('vega', BAR_VEGA), // an image mark with a remote URL, an href encoding and a tooltip: renders, requests nothing
+      fixture('markdown', 'vega-lite.md'),
+    ].join('\n');
+    await open(page, doc);
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error')).toHaveCount(4 + 2);
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error').first()).toContainText('cannot load data');
+    await expect(page.locator('#folio-preview .folio-vega[data-folio-block-state="done"]')).toHaveCount(2); // BAR_VEGA and the fixture's inline chart
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 6 }));
+    // Hovering and clicking everything in the charts does nothing.
+    for (const el of await page.locator('#folio-preview .folio-vega svg rect').all()) {
+      await el.hover({ force: true }).catch(() => undefined);
+      await el.click({ force: true }).catch(() => undefined);
+    }
+
+    expect(env.blocked).toEqual([]); // nothing outside the app origin was even attempted
+    expect(env.served).toEqual([]);
+    expect(requested.filter((u) => !u.startsWith(APP_ORIGIN) && !u.startsWith('worker:') && !u.startsWith('blob:') && !u.startsWith('data:'))).toEqual([]);
+    expect(page.frames()).toHaveLength(1);
+  });
+
+  test('a runaway spec is stopped by the time budget, becomes an error box, and the next chart still renders', async ({ page }) => {
+    test.setTimeout(90_000);
+    const env = await openEditorPage(page);
+    // A catastrophic regular expression: synchronous CPU work that only terminating the worker can stop.
+    const runaway = { width: 10, height: 10, signals: [{ name: 's', init: "test(regexp('(a+)+$'), 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!')" }], marks: [] };
+    const started = Date.now();
+    await open(page, [fence('vega', runaway), '\ntext\n'].join('\n'));
+    const elapsed = Date.now() - started;
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error')).toHaveCount(1);
+    await expect(page.locator('#folio-preview .folio-vega.folio-block-error')).toContainText(/stopped|did not finish|failed/);
+    console.log(`[charts] runaway spec became an error box after ${String(elapsed)} ms`);
+    expect(elapsed).toBeLessThan(15_000);
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 1 }));
+    // The worker was replaced: the next chart renders.
+    await open(page, fence('vega-lite', BAR_VEGA_LITE), 2, 'd2');
+    await expect(page.locator('#folio-preview .folio-vega[data-folio-block-state="done"] svg')).toHaveCount(1);
+    expect(env.blocked).toEqual([]);
+  });
+
+  test('an edit elsewhere does not redraw a chart (its element is kept)', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, `# A\n\n${fence('vega-lite', BAR_VEGA_LITE)}\n${fence('vega-lite', LINE_VEGA_LITE)}`, 1, 'd1', 'split');
+    await expect(page.locator('#folio-preview .folio-vega svg')).toHaveCount(2);
+    await charts(page).evaluateAll((els) => {
+      for (const el of els) el.setAttribute('data-test-marker', '1');
+    });
+    await page.locator('#folio-editor').click({ position: { x: 120, y: 12 } });
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('End');
+    await page.keyboard.type('Z');
+    await waitRendered(page, 1);
+    await expect(page.locator('#folio-preview h1')).toContainText('AZ');
+    await expect(charts(page).first()).toHaveAttribute('data-test-marker', '1');
+    await expect(charts(page).nth(1)).toHaveAttribute('data-test-marker', '1');
+    await expect(page.locator('#folio-preview .folio-vega > svg')).toHaveCount(2);
+  });
+
+  test('the app page CSP is unchanged (no unsafe-eval) and no chart code needed it', async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Reflect.set(window, '__cspViolations', seen);
+      document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const env = await openEditorPage(page);
+    await forbidEvalInChartWorker(page);
+    const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    expect(csp).toContain("script-src 'self';");
+    expect(csp).not.toContain('unsafe-eval');
+    expect(csp).not.toContain('wasm-unsafe-eval');
+    await open(page, [fence('vega-lite', { data: { values: [{ a: 1 }, { a: 2 }] }, transform: [{ calculate: 'datum.a * 10', as: 'b' }, { filter: 'datum.b > 10' }], mark: 'bar', encoding: { x: { field: 'a', type: 'ordinal' }, y: { field: 'b', type: 'quantitative' } } }), fence('vega', BAR_VEGA)].join('\n'));
+    await expect(page.locator('#folio-preview .folio-vega[data-folio-block-state="done"] svg')).toHaveCount(2);
+    const violations = await page.evaluate(() => (Reflect.get(window, '__cspViolations') as string[] | undefined) ?? []);
+    expect(violations).toEqual([]);
+    expect(env.errors).toEqual([]);
+  });
+});

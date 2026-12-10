@@ -128,7 +128,8 @@ test.describe('live preview', () => {
     await expect(pane.locator('iframe, script')).toHaveCount(0);
     expect(await pane.locator('img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')))).toEqual(expect.arrayContaining([null]));
     const done = await completed(page);
-    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 0 })]);
+    // kitchen-sink.md has one Vega-Lite chart with relative-file data: refused for now, so one inline error box (ADR 0305).
+    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 1 })]);
     expect(env.blocked).toEqual([]);
     expect(env.errors).toEqual([]);
   });

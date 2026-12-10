@@ -33,7 +33,12 @@ export function violations(elements: readonly CheckedElement[], policy: ContentP
       const where = `<${el.tag} ${name}="${value}">`;
       // aria-label of a formula is its TeX source as text (the accessible name), never a URL.
       const checked = name === 'aria-label' ? '' : value;
-      if (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked)) out.push(`${kind} scope attribute ${where}`);
+      // A chart's SVG (kind vega, ADR 0302) has ids on its clip paths and gradients (the page prefixes them per chart)
+      // and refers to them as `url(#id)`; nothing else may carry an id or a url.
+      const vegaReference = kind === 'vega' && ((name === 'id' && /^fv\d+-[A-Za-z][\w-]*$/.test(value)) || /^url\(#fv\d+-[A-Za-z][\w-]*\)$/.test(value));
+      if (vegaReference) {
+        if (scopedAttributeValue(kind, el.tag, name, value, isRoot) !== value) out.push(`${kind} scope attribute ${where}`);
+      } else if (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked)) out.push(`${kind} scope attribute ${where}`);
       else if (scopedAttributeValue(kind, el.tag, name, value, isRoot) !== value) out.push(`${kind} scope attribute ${where}`);
     }
 

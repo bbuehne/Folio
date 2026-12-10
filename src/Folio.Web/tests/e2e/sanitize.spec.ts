@@ -38,6 +38,8 @@ test('no case of the XSS corpus runs, navigates, loads or survives in the shown 
       // sanitizing it, not document content: not clicked (Copy would write the clipboard) and not checked.
       // `data-folio-block-state` is the page's own bookkeeping on a block (asyncBlockHost.ts).
       for (const tools of content.querySelectorAll('.folio-code-tools')) tools.remove();
+      // The inline error box's title (`.folio-block-error-title`, asyncBlockHost.ts) is app-built text, not document content.
+      for (const title of content.querySelectorAll('.folio-block-error-title')) title.remove();
       for (const block of content.querySelectorAll('[data-folio-block-state]')) block.removeAttribute('data-folio-block-state');
       for (const el of content.querySelectorAll('*')) {
         for (const type of ['mouseover', 'mouseenter', 'focus', 'focusin', 'animationstart', 'toggle']) el.dispatchEvent(new Event(type, { bubbles: true }));

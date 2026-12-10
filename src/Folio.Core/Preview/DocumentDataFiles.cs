@@ -1,4 +1,5 @@
 using System.Text;
+using Folio.Core.IO;
 
 namespace Folio.Core.Preview;
 
@@ -19,8 +20,8 @@ public sealed record DataReadResult(string? Text, DocumentFileProblem Problem, s
 /// (<see cref="DocumentFolderFiles.ResolveEncodedPath"/>): no traversal out of the folder, no absolute, drive or UNC path,
 /// no alternate data stream, no device name, no symbolic link or junction on the way. Only data extensions
 /// (<see cref="Extensions"/>), at most <see cref="MaxFileBytes"/>. The file is opened read-only and shared with writers
-/// and deleters, so an agent rewriting it is never blocked. Decoded by its byte order mark, else as UTF-8 (invalid bytes
-/// become U+FFFD).
+/// and deleters and closed before decoding; while it is read an agent's rename over it fails on Windows (ADR 0375). Decoded by
+/// its byte order mark, else as UTF-8 (invalid bytes become U+FFFD).
 /// </summary>
 public static class DocumentDataFiles
 {
@@ -73,11 +74,11 @@ public static class DocumentDataFiles
 
         try
         {
-            // Shared with writers and deleters: an agent rewriting the data must never be blocked by the preview.
-            await using var stream = new FileStream(
-                file.Path!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            byte[]? bytes = await ReadCappedAsync(stream, MaxFileBytes, cancellationToken).ConfigureAwait(false);
-            return bytes is null
+            // Shared with writers and deleters, and open only for the read itself (decoded after it is closed): while the preview
+            // holds the file, an agent's replace-rename of it fails on Windows (ADR 0375). One byte past the cap shows that the
+            // file grew past it.
+            byte[] bytes = await SharedFile.ReadUpToAsync(file.Path!, MaxFileBytes + 1L, cancellationToken).ConfigureAwait(false);
+            return bytes.LongLength > MaxFileBytes
                 ? DataReadResult.Fail(DocumentFileProblem.TooLarge, TooLargeReason)
                 : new DataReadResult(Decode(bytes, null), DocumentFileProblem.None, null);
         }

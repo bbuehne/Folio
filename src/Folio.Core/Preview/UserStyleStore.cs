@@ -175,23 +175,9 @@ public sealed class UserStyleStore : IDisposable
     {
         try
         {
-            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
-            // One byte past the limit is enough to know the file is too large without reading a huge file into memory.
-            long wanted = (long)_options.MaxBytes + 1;
-            var buffer = new MemoryStream();
-            byte[] chunk = new byte[16 * 1024];
-            while (buffer.Length < wanted)
-            {
-                int read = stream.Read(chunk, 0, (int)Math.Min(chunk.Length, wanted - buffer.Length));
-                if (read == 0)
-                {
-                    break;
-                }
-
-                buffer.Write(chunk, 0, read);
-            }
-
-            byte[] bytes = buffer.ToArray();
+            // One byte past the limit is enough to know the file is too large without reading a huge file into memory. The file
+            // is closed before it is hashed and decoded (ADR 0375).
+            byte[] bytes = SharedFile.ReadUpTo(_filePath, (long)_options.MaxBytes + 1);
             string hash = ContentHash.Compute(bytes);
             if (bytes.Length > _options.MaxBytes)
             {

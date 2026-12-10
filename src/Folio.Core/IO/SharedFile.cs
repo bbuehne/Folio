@@ -1,11 +1,20 @@
+using Microsoft.Win32.SafeHandles;
+
 namespace Folio.Core.IO;
 
 /// <summary>
-/// Reads files without getting in the way of other programs. Folio never holds a file open between operations:
-/// a handle without <see cref="FileShare.Delete"/> would break other tools' delete and rename-away (ADR 0031, 0051).
-/// Even with it, a rename that replaces the file (the usual atomic save: .NET File.Move, Node fs.rename, Python os.replace)
-/// fails with "access denied" while a read is in progress, so reads must be short and rare (folio-53e).
+/// Reads files without getting in the way of other programs more than unavoidable. Folio never holds a file open between
+/// operations: a handle without <see cref="FileShare.Delete"/> would break other tools' delete and rename-away (ADR 0031, 0051).
 /// </summary>
+/// <remarks>
+/// <b>Even with <see cref="Sharing"/>, any open handle blocks a rename that replaces the file.</b> On Windows (NTFS), the usual
+/// atomic save (write a temp file, then rename it over the target: .NET <c>File.Move(overwrite: true)</c>, Node
+/// <c>fs.rename</c>, Python <c>os.replace</c>) fails with "access denied" while any process has the target open, whatever the
+/// sharing mode; only renamers that ask for POSIX rename semantics are not blocked (folio-53e, ADR 0375). A stat by path
+/// (<see cref="FileInfo"/>, <c>GetFileAttributesEx</c>) opens the file too, for a few microseconds. So every read here opens
+/// the file once, reads it in as few calls as the OS allows into a buffer sized from its length, and closes it before any
+/// copying, hashing or decoding.
+/// </remarks>
 internal static class SharedFile
 {
     /// <summary>The sharing every Folio read of a user-visible file uses.</summary>
@@ -16,13 +25,163 @@ internal static class SharedFile
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
-    /// <exception cref="IOException">Another I/O error, for example a sharing violation.</exception>
+    /// <exception cref="IOException">Another I/O error, for example a sharing violation, or a file of 2 GB or more.</exception>
     /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
     public static byte[] ReadAllBytes(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, Sharing);
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-        return buffer.ToArray();
+        byte[] buffer = ReadUpTo(path, (long)Array.MaxLength + 1, out int count);
+        if (count > Array.MaxLength - 1)
+        {
+            throw new IOException($"The file is too large to read into memory: {path}");
+        }
+
+        return Exact(buffer, count);
+    }
+
+    /// <summary>
+    /// Reads at most <paramref name="limit"/> bytes from the start of the file with <see cref="Sharing"/> and closes it before
+    /// returning. Callers that refuse files above a size ask for one byte more than that size to see that it is exceeded.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
+    /// <exception cref="IOException">Another I/O error, for example a sharing violation.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
+    public static byte[] ReadUpTo(string path, long limit)
+    {
+        byte[] buffer = ReadUpTo(path, limit, out int count);
+        return Exact(buffer, count);
+    }
+
+    /// <summary>
+    /// <see cref="ReadUpTo(string, long)"/> on an asynchronous handle; the handle is closed before the task completes.
+    /// </summary>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
+    /// <exception cref="IOException">Another I/O error, for example a sharing violation.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
+    public static async Task<byte[]> ReadUpToAsync(string path, long limit, CancellationToken cancellationToken = default)
+    {
+        byte[] buffer;
+        int count;
+        using (SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, Sharing, FileOptions.Asynchronous))
+        {
+            (buffer, count) = await ReadFromStartAsync(handle, RandomAccess.GetLength(handle), limit, cancellationToken).ConfigureAwait(false);
+        }
+
+        return Exact(buffer, count);
+    }
+
+    /// <summary>
+    /// Reads from offset 0 until the end of the file or <paramref name="limit"/> bytes, whichever comes first. The buffer is sized
+    /// from <paramref name="expectedLength"/> plus one byte, so a local file that did not change takes one read call that returns
+    /// its whole content and one that confirms the end. A file that grew is read on (the buffer doubles), up to the limit.
+    /// </summary>
+    /// <returns>The buffer and the number of bytes read into it (never more than <paramref name="limit"/>).</returns>
+    internal static byte[] ReadFromStart(SafeFileHandle handle, long expectedLength, long limit, out int count) =>
+        ReadFromStart(handle, expectedLength, limit, null, out count);
+
+    /// <summary>
+    /// <see cref="ReadFromStart(SafeFileHandle, long, long, out int)"/> into <paramref name="prepared"/> when it holds the expected
+    /// length plus one byte, so a caller that knows the likely size can allocate (and fault in) the buffer before it opens the file.
+    /// </summary>
+    internal static byte[] ReadFromStart(SafeFileHandle handle, long expectedLength, long limit, byte[]? prepared, out int count)
+    {
+        int first = FirstBufferLength(expectedLength, limit);
+        byte[] buffer = prepared is not null && prepared.Length >= first ? prepared : new byte[first];
+        count = 0;
+        while (count < limit)
+        {
+            if (count == buffer.Length && !Grow(ref buffer, limit))
+            {
+                break;
+            }
+
+            int read = RandomAccess.Read(handle, buffer.AsSpan(count, (int)Math.Min(buffer.Length - count, limit - count)), count);
+            if (read == 0)
+            {
+                break;
+            }
+
+            count += read;
+        }
+
+        return buffer;
+    }
+
+    /// <summary>Asynchronous <see cref="ReadFromStart"/> (for handles opened with <see cref="FileOptions.Asynchronous"/>).</summary>
+    internal static async Task<(byte[] Buffer, int Count)> ReadFromStartAsync(SafeFileHandle handle, long expectedLength, long limit, CancellationToken cancellationToken)
+    {
+        byte[] buffer = new byte[FirstBufferLength(expectedLength, limit)];
+        int count = 0;
+        while (count < limit)
+        {
+            if (count == buffer.Length && !Grow(ref buffer, limit))
+            {
+                break;
+            }
+
+            int read = await RandomAccess.ReadAsync(
+                handle, buffer.AsMemory(count, (int)Math.Min(buffer.Length - count, limit - count)), count, cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            count += read;
+        }
+
+        return (buffer, count);
+    }
+
+    /// <summary>
+    /// A buffer for reading a file of about <paramref name="likelyLength"/> bytes (some headroom for growth, plus the byte that
+    /// confirms the end), with every page already touched, so neither the allocation nor page faults happen while the file is open.
+    /// </summary>
+    internal static byte[] Prepare(long likelyLength, long limit)
+    {
+        long wanted = Math.Min(Math.Min(likelyLength + (likelyLength / 8) + 4096, limit), Array.MaxLength);
+        var buffer = GC.AllocateUninitializedArray<byte>((int)Math.Max(wanted, 1));
+        for (int i = 0; i < buffer.Length; i += 4096)
+        {
+            buffer[i] = 0;
+        }
+
+        return buffer;
+    }
+
+    /// <summary>The buffer trimmed to <paramref name="count"/> bytes (no copy when it already fits).</summary>
+    internal static byte[] Exact(byte[] buffer, int count)
+    {
+        if (count != buffer.Length)
+        {
+            Array.Resize(ref buffer, count);
+        }
+
+        return buffer;
+    }
+
+    private static byte[] ReadUpTo(string path, long limit, out int count)
+    {
+        using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, Sharing);
+        return ReadFromStart(handle, RandomAccess.GetLength(handle), limit, out count);
+    }
+
+    private static int FirstBufferLength(long expectedLength, long limit)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(limit);
+        long wanted = Math.Min(Math.Max(expectedLength, 0) + 1, limit);
+        return (int)Math.Min(wanted, Array.MaxLength);
+    }
+
+    private static bool Grow(ref byte[] buffer, long limit)
+    {
+        long next = Math.Min(Math.Min(Math.Max((long)buffer.Length * 2, buffer.Length + 4096L), limit), Array.MaxLength);
+        if (next <= buffer.Length)
+        {
+            return false;
+        }
+
+        Array.Resize(ref buffer, (int)next);
+        return true;
     }
 }

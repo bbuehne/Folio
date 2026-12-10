@@ -226,6 +226,8 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
 .folio-markdown .task-list-item input { margin: 0 0.4em 0.2em -1.2em; vertical-align: middle; accent-color: var(--folio-md-link); }
 
 .folio-markdown blockquote {
+  margin-right: 0;
+  margin-left: 0;
   padding: 0 1em;
   color: var(--folio-md-muted);
   border-left: 0.25em solid var(--folio-md-border);
@@ -379,9 +381,6 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
 .folio-markdown .footnotes { font-size: 0.875em; color: var(--folio-md-muted); border-top: 1px solid var(--folio-md-border); }
 .folio-markdown .footnotes ol { padding-left: 2em; margin-bottom: 0; }
 .folio-markdown .footnotes li > p { margin-top: 0; margin-bottom: 4px; }
-.folio-markdown a[data-footnote-ref]::before { content: '['; }
-.folio-markdown a[data-footnote-ref]::after { content: ']'; }
-.folio-markdown a[data-footnote-ref] { text-decoration: none; }
 .folio-markdown .data-footnote-backref { text-decoration: none; }
 .folio-markdown .sr-only {
   position: absolute;

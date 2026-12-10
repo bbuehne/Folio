@@ -123,6 +123,11 @@ Status meanings:
 | [0251](0251-table-header-row-and-column-sorting.md) | Table view: first row is the header (toggle), sorting is a stable, numeric-aware view operation | Accepted (revisit) | 2026-12-10 |
 | [0252](0252-table-worker-row-cap-and-render-state.md) | Table view: parse in a worker, cap rows, reuse the preview's render state | Accepted (revisit) | 2026-12-10 |
 | [0253](0253-table-scroll-sync-by-source-line.md) | Table view: scroll sync by source line, off while sorted | Accepted (revisit) | 2026-12-10 |
+| [0270](0270-rendered-themes-and-the-folio-md-variable-contract.md) | Rendered themes: one variable set per theme, GitHub-like styles, alert icons, high contrast | Accepted (revisit) | 2026-12-10 |
+| [0271](0271-user-preview-stylesheet-location-delivery-and-setting.md) | The user's preview stylesheet: `styles\preview.css`, a watched store, `theme.customCss`, `markdown.customCss` | Accepted (revisit) | 2026-12-10 |
+| [0272](0272-user-stylesheet-security-model.md) | The user's stylesheet and the security model: restyle yes, network no | Accepted (revisit) | 2026-12-10 |
+| [0273](0273-user-stylesheet-size-limit-encoding-and-failures.md) | The user's stylesheet: 256 KiB limit, UTF-8, last good kept on failure | Accepted (revisit) | 2026-12-10 |
+| [0274](0274-preview-stylesheet-variable-names-and-the-first-party-contract.md) | The `--folio-md-*` variables are the contract between preview stylesheets | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

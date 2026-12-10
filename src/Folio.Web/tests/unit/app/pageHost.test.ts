@@ -10,7 +10,8 @@ import { FakeEditor } from '../editor/fakeEditor';
 
 type Sent = Record<string, unknown>;
 
-const helloResult = (readJson('valid/bridge.hello.response.json') as { payload: HelloResult }).payload;
+// The golden with a user stylesheet (ADR 0271); the plain one is `bridge.hello.response.json`.
+const helloResult = (readJson('valid/bridge.hello.response.custom-css.json') as { payload: HelloResult }).payload;
 
 const openPayload: DocOpenPayload = {
   docId: 'd1',

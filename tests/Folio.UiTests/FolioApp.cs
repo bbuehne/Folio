@@ -45,6 +45,15 @@ internal sealed class TestWorkspace : IDisposable
         File.WriteAllText(SettingsFile, json);
     }
 
+    /// <summary>The user's preview stylesheet for this data directory (AppPaths: &lt;data&gt;/roaming/styles\preview.css, ADR 0271).</summary>
+    public string PreviewCssFile => Path.Combine(DataDir, "roaming", "styles", "preview.css");
+
+    public void WritePreviewCss(string css)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(PreviewCssFile)!);
+        File.WriteAllText(PreviewCssFile, css);
+    }
+
     /// <summary>Command-line arguments: the data directory first, then <paramref name="args"/>.</summary>
     public string[] Args(params string[] args) => ["--data-dir", DataDir, .. args];
 

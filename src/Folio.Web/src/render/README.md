@@ -11,12 +11,13 @@ position and syncs it with the editor.
 | `allowlist.ts` | The element, attribute and class allowlists shared by the worker, `patch.ts` and DOMPurify; `checkedAttributeValue`. |
 | `styleFilter.ts` | The `style` attribute policy (ADR 0231): property and function allowlists, no `url()`, no positioning. DOM-free. |
 | `urlPolicy.ts` | Links and images under a `ContentPolicy` (ADR 0232 to 0234): http/https/mailto and relative links; images from `data:image/`, the document folder (`resourceBase`) or, when allowed, remote https. DOM-free. |
+| `userCss.ts` | `UserCssLayer`: the user's `preview.css` as a constructable stylesheet applied after the built-in ones, replaced or removed live (ADR 0271, 0272). |
 | `purify.ts` | The page's DOMPurify instance and hooks, run in place on each new block (ADR 0230). |
 | `renderWorker.ts`, `workerBackend.ts` | The dedicated render worker (Vite `?worker`, ADR 0213) and the page side that talks to it. |
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |
 | `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) in an inert document, runs DOMPurify on it and adopts it; patches keyed blocks. Its own attribute checks stay as defence in depth. |
 | `scrollMap.ts`, `scrollSync.ts` | Source line to preview position mapping and bidirectional scroll sync with loop suppression (ADR 0217). Pure. |
-| `preview.ts`, `preview.css` | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). For CSV/TSV documents it renders through the table backend of `../csv/` instead (ADR 0252). |
+| `preview.ts`, `preview.css` (the themes and the `--folio-md-*` variable contract, ADR 0270, 0274) | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). For CSV/TSV documents it renders through the table backend of `../csv/` instead (ADR 0252). |
 
 Tests: `tests/unit/render/` (the XSS corpus in `xssCorpus.ts` runs in node and, with DOMPurify, under
 jsdom), Playwright `tests/e2e/sanitize.spec.ts` and `content.spec.ts`.

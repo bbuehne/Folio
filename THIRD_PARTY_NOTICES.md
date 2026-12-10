@@ -17,6 +17,21 @@ same change that introduces it.
 | Microsoft.Extensions.Logging (+ .Abstractions, and transitive Microsoft.Extensions.* DI/Options/Primitives) | 10.0.14 | MIT | Folio.Core logging | https://github.com/dotnet/runtime |
 | monaco-editor | 0.58.0 | MIT | Folio.Web editor page (raw editor, ADR 0121). Its license and ThirdPartyNotices.txt ship in `web\licenses\monaco-editor\` | https://github.com/microsoft/monaco-editor |
 | Embedded in the monaco-editor bundle: marked 14.0.0 (MIT), DOMPurify 3.4.17 (MPL-2.0 OR Apache-2.0, used under Apache-2.0), @vscode/diff 0.0.2-145 (MIT), and the VS Code components listed in Monaco's ThirdPartyNotices.txt | as pinned by monaco-editor 0.58.0 | see each | Folio.Web editor page | https://github.com/microsoft/monaco-editor/blob/main/ThirdPartyNotices.txt |
+| unified | 11.0.5 | MIT | Folio.Web Markdown module (`src/markdown`, ADR 0210) | https://github.com/unifiedjs/unified |
+| remark-parse, remark-stringify | 11.0.0, 11.0.0 | MIT | Markdown module: parse and serialize | https://github.com/remarkjs/remark |
+| remark-gfm | 4.0.1 | MIT | Markdown module: GFM | https://github.com/remarkjs/remark-gfm |
+| remark-frontmatter | 5.0.0 | MIT | Markdown module: YAML front matter | https://github.com/remarkjs/remark-frontmatter |
+| remark-math | 6.0.0 | MIT | Markdown module: math syntax (KaTeX rendering is folio-7aq.6) | https://github.com/remarkjs/remark-math |
+| micromark-extension-definition-list, mdast-util-definition-list | 2.0.2, 2.0.1 | MIT | Markdown module: definition lists | https://github.com/wataru-chocola/remark-definition-list |
+| mdast-util-to-hast | 13.2.2 | MIT | Markdown module: mdast to hast | https://github.com/syntax-tree/mdast-util-to-hast |
+| hast-util-to-html | 9.0.7 | MIT | Markdown module: hast to HTML | https://github.com/syntax-tree/hast-util-to-html |
+| mdast-util-from-markdown, mdast-util-to-markdown, mdast-util-to-string | 2.1.0, 2.2.6, 4.0.0 | MIT | Markdown module: in-repo syntax extensions, headings | https://github.com/syntax-tree |
+| micromark-util-character, -chunked, -classify-character, -resolve-all, -symbol | 2.1.1, 2.0.1, 2.0.1, 2.0.1, 2.0.1 | MIT | Markdown module: in-repo syntax extensions (sub/sup, mark, abbr); `syntaxMark.ts` is modelled on micromark-extension-gfm-strikethrough 2.1.0 (MIT, Titus Wormer) | https://github.com/micromark/micromark |
+| unist-util-visit | 5.2.0 | MIT | Markdown module: tree walks | https://github.com/syntax-tree/unist-util-visit |
+| github-slugger | 2.0.0 | ISC | Markdown module: heading anchors | https://github.com/Flet/github-slugger |
+| gemoji | 8.1.0 | MIT | Markdown module: emoji shortcodes | https://github.com/wooorm/gemoji |
+| yaml | 2.9.1 | ISC | Markdown module: front matter data | https://github.com/eemeli/yaml |
+| Transitive dependencies of the Markdown module packages above (micromark, micromark-core-commonmark and other micromark-*/mdast-util-*/unist-util-* packages, vfile, trough, bail, devlop, zwitch, ccount, character-entities*, property-information, stringify-entities, markdown-table, longest-streak, ts-dedent, unist-builder, @ungap/structured-clone (ISC), katex 0.16.47 and commander via micromark-extension-math) | as locked in `src/Folio.Web/pnpm-lock.yaml` | MIT unless noted (checked with `pnpm licenses list --prod`) | Markdown module. katex is only a dependency of the unused HTML half of micromark-extension-math; whether it lands in the bundle is checked when the module is first bundled (folio-7aq.13/.14) | see each package |
 | Microsoft.Web.WebView2 (Core, Wpf, WebView2Loader.dll) | 1.0.4370.26 | BSD-3-Clause (LICENSE.txt in the NuGet package; Copyright Microsoft Corporation) | Folio.App.Wpf (editor page hosting). The WebView2 Runtime itself is installed separately and is not redistributed | https://aka.ms/webview |
 
 ## Development and test only (not shipped)
@@ -36,5 +51,6 @@ same change that introduces it.
 | typescript-eslint | 8.75.0 | MIT | web lint | https://github.com/typescript-eslint/typescript-eslint |
 | globals | 17.15.0 | MIT | web lint | https://github.com/sindresorhus/globals |
 | @types/node | 24.19.4 | MIT | web build | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| @types/mdast, @types/hast, @types/unist, micromark-util-types | 4.0.4, 3.0.5, 3.0.3, 2.0.3 | MIT | Markdown module type checking | https://github.com/DefinitelyTyped/DefinitelyTyped, https://github.com/micromark/micromark |
 
 Transitive dev dependencies in `src/Folio.Web/pnpm-lock.yaml` (142 packages at M0) are MIT, Apache-2.0, BSD-2/3-Clause, ISC, MPL-2.0 (lightningcss) and BlueOak-1.0.0 (minimatch); none ship.

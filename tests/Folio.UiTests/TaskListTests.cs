@@ -1,0 +1,52 @@
+using System.Text;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Tools;
+using Xunit;
+
+namespace Folio.UiTests;
+
+/// <summary>
+/// A task checkbox in the rendered preview of the real Folio.exe (folio-7aq.12, ADR 0280-0283), toggled through UI
+/// Automation's Toggle pattern (no real mouse or keys, ADR 0072; the app runs in no-activate mode, ADR 0114): the page
+/// writes the toggle into its Monaco buffer, the host learns it through <c>doc.changed</c> so the tab turns unsaved, the
+/// file is untouched until Save, and Save writes exactly the one character, CRLF kept, after CJK and emoji text.
+/// </summary>
+public class TaskListTests
+{
+    private const string Before = "# Tasks 日本語 😀\r\n\r\n- [ ] first 👍🏽 item\r\n- [x] second item\r\n\r\nAfter the list.\r\n";
+
+    [Fact]
+    public async Task Toggling_a_task_checkbox_in_the_preview_marks_the_tab_unsaved_and_Save_changes_only_that_character()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var workspace = new TestWorkspace();
+        string file = Path.Combine(workspace.Root, "tasks.md");
+        await File.WriteAllBytesAsync(file, Encoding.UTF8.GetBytes(Before), ct);
+
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        AutomationElement tab = FolioApp.WaitForTabs(window, "tasks.md")[0];
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        CheckBox first = FolioApp.WaitForPageControl(host, "folio-preview", ControlType.CheckBox).AsCheckBox();
+        Assert.Equal(FlaUI.Core.Definitions.ToggleState.Off, first.ToggleState);
+        Assert.True(first.IsEnabled, "a task checkbox of a writable document must be enabled");
+
+        first.Toggle();
+
+        Assert.True(
+            Retry.WhileFalse(() => FolioApp.HasVisibleChild(tab, "DirtyMarker"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            "the toggle must reach the tab as an edit and mark it unsaved");
+        Assert.Equal(Before, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file, ct))); // nothing is written until Save
+
+        FolioApp.InvokeMenu(window, "Menu_File", "file.save");
+
+        string expected = Before.Replace("- [ ] first", "- [x] first", StringComparison.Ordinal);
+        Assert.True(
+            Retry.WhileFalse(() => Encoding.UTF8.GetString(File.ReadAllBytes(file)) == expected, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            "Save must write the file with only the marker character changed, every CRLF kept");
+    }
+}

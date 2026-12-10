@@ -340,7 +340,6 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         shell.Model.ActiveTab = a;
         TabEditor restored = await RenderedAsync(shell, a);
         Assert.NotSame(first, restored);
-        CoreWebView2 core = restored.View.CoreWebView2!;
         // The page reports what it really restored (view.state right after the open). The seeded first visible line (90)
         // is deliberately not what 1900 px of scroll gives, so a report from the page is what changes the tab's state;
         // a page that ignored the restore would report Ln 1.
@@ -352,17 +351,10 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.InRange(reported.ScrollTop, 1800, 2000);
         Assert.InRange(a.ViewState.FirstVisibleLine ?? -1, 70, 100);
 
-        // And back out: moving the caret reports the new position, and the zoom stays in the stored page state.
-        await CdpAsync(core, "Emulation.setFocusEmulationEnabled", new { enabled = true });
-        JsonElement point = await Cdp.EvaluateAsync(core, "(() => { const r = document.querySelector('.monaco-editor .view-lines').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 5 }; })()");
-        foreach (string type in new[] { "mousePressed", "mouseReleased" })
-        {
-            await CdpAsync(core, "Input.dispatchMouseEvent", new { type, x = point.GetProperty("x").GetDouble(), y = point.GetProperty("y").GetDouble(), button = "left", clickCount = 1 });
-        }
-
-        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "rawKeyDown", key = "End", code = "End", windowsVirtualKeyCode = 35, modifiers = 2 });
-        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "keyUp", key = "End", code = "End", windowsVirtualKeyCode = 35, modifiers = 2 });
-        await UntilAsync(() => a.ViewState.CaretLine == 251, "the caret at the end of the document to reach the tab");
+        // And back out: the caret moves (typing at the start, the same synthetic input as the test above) and the new
+        // position reaches the tab; the zoom stays in the stored page state.
+        await TypeAtStartAsync(restored, "x");
+        await UntilAsync(() => a.ViewState.CaretLine == 1 && a.ViewState.CaretColumn == 2, "the caret after typing to reach the tab");
         EditorViewState back = EditorViewStates.ToEditorViewState(a.ViewState, 1.0)!;
         Assert.Equal(1.2, back.Zoom);
         Assert.False(TestWindows.ForegroundIsOurs(), "Driving the page made a test window the foreground window.");

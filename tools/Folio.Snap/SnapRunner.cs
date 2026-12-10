@@ -380,15 +380,27 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         }
     }
 
+    /// <summary>Deletes the temp folder. Folio's WebView2 child processes may still hold a lock file for a moment after Folio
+    /// exited, so a failure is retried (bounded: about 10 s) before it is reported.</summary>
     private void TryDelete(string root)
     {
-        try
+        for (int attempt = 1; ; attempt++)
         {
-            Directory.Delete(root, recursive: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            output.WriteLine($"Folio.Snap: could not delete the temp folder {root}: {ex.Message}");
+            try
+            {
+                Directory.Delete(root, recursive: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 20)
+                {
+                    output.WriteLine($"Folio.Snap: could not delete the temp folder {root}: {ex.Message}");
+                    return;
+                }
+
+                Thread.Sleep(500);
+            }
         }
     }
 }

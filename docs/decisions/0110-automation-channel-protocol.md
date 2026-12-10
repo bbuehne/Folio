@@ -63,3 +63,15 @@ on the real profile.
 - SPEC 8.2, 5.3; ADR 0028, 0041, 0072; ADR 0111-0113
 - `src/Folio.Core/Ipc/AutomationProtocol.cs`, `AutomationEndpoint.cs`, `AutomationClient.cs`
 - Beads: folio-72m.12
+
+## Amendment (folio-72m.24): two dialog commands
+
+Two more request types, same rules as the six above (only with `--automation`, one request per connection):
+
+- `automationCaptureDialog {timeoutMs 1..600000}` -> `automationCaptured`. Waits for a modal shell dialog
+  (`ShellDialog`: restore notice, errors, prompts in no-activate mode), lets it lay out, and captures that window with
+  the same stable-frame rule as `automationCapture`. `timeout` if none opens in time.
+- `automationDismissDialog {}` -> `automationDone`. Closes the open dialog as if cancelled; `invalidRequest` when none is open.
+
+Why: the session-restore notice is shown at startup, modally, before any command can name a window; no window id
+exists for it. `ShellDialog.Current` and `ShellDialog.DialogLoaded` (UI thread) let the host find it without polling.

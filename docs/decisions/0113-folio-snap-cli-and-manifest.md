@@ -47,3 +47,13 @@ SPEC 8.1/8.2: every milestone gate takes light and dark screenshots with
 
 - SPEC 8.1, 8.2; ADR 0110-0112
 - `tools/Folio.Snap/README.md`; Beads: folio-72m.12
+
+## Amendment (folio-72m.24): restore-notice shots
+
+A shot may carry `restoreNotice { missingFiles[], lostBuffers[], changedFiles[] }` instead of `files`. Such a shot gets its
+own Folio process and data directory: `RestoreNoticeSeeder` writes the previous session with Core's `SessionStore` (the
+real formats), then damages it like a crash would: it deletes the file of each `missingFiles` tab, flips the last byte of
+the hot-exit buffer of each `lostBuffers` tab, and appends text to the file of each `changedFiles` tab. Folio starts,
+restores, and shows its notice; Snap captures the dialog per theme (`automationCaptureDialog`), dismisses it, and quits.
+Inputs are copies in the temp folder; `fixtures/` is only read. The temp folder is deleted with a bounded retry (about 10 s):
+WebView2 child processes can hold a lock file for a moment after Folio has exited.

@@ -47,3 +47,17 @@ types into a read-only document.
 - Beads folio-7aq.3
 - Monaco `IEditorOptions` (`readOnlyMessage`, `cursorBlinking`, `smoothScrolling`), `editor.defineTheme`:
   https://microsoft.github.io/monaco-editor/typedoc/functions/editor.defineTheme.html
+
+## Amendment (folio-72m.26): one `view.state` when a document has opened
+
+`view.state` used to follow only cursor, scroll and zoom changes (trailing, 200 ms), so a tab that was opened and never
+touched had no caret in Core and the status bar showed no "Ln X, Col Y". The page now sends one `view.state` right
+after each `doc.open` finishes rendering: after the `doc.open` reply, before `view.ready`, not throttled, from the
+view as it really is (the restored selection, scroll position and zoom, else Ln 1, Col 1, zoom 1). A trailing event
+that was still waiting from before the open is cancelled, since this snapshot replaces it. Every reopen, including
+the resync reopen of ADR 0131, passes through the same path. An open that a newer `doc.open` supersedes before it is
+rendered sends nothing (same rule as `view.ready`).
+
+Tests: `tests/unit/editor/session.test.ts` (order, restored values, reopen, superseded open), `tests/e2e/monaco.spec.ts`
+(real Monaco: 1:1 at once; a restored 120:5 at 1900 px scroll and zoom 1.2 comes back), `BridgeSessionTests` (the tab
+gets its caret from that first event), `TabEditorTests` (real WebView2 round trip, below).

@@ -298,13 +298,17 @@ public sealed class SessionCoordinator : IDisposable
         return new SessionRestoreReport(created.Count, tabsRestored, dirtyRestored, notices);
     }
 
-    /// <summary>Shows the restore notices, if any, in one message.</summary>
+    /// <summary>Shows the restore notices, if any, in one message: a lead sentence, then one paragraph per problem.</summary>
     public Task ShowNoticesAsync(SessionRestoreReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.Notices.Count == 0
             ? Task.CompletedTask
-            : _app.Dialogs.ShowErrorAsync("Restoring the last session", string.Join(Environment.NewLine + Environment.NewLine, report.Notices));
+            : _app.Dialogs.ShowErrorAsync(
+                "Restoring the last session",
+                "Folio could not bring back everything from your last session."
+                + Environment.NewLine + Environment.NewLine
+                + string.Join(Environment.NewLine + Environment.NewLine, report.Notices));
     }
 
     /// <inheritdoc />
@@ -519,7 +523,7 @@ public sealed class SessionCoordinator : IDisposable
             {
                 (TextDocument? doc, string? problem) = await LoadAsync(clean.Path, cancellationToken).ConfigureAwait(false);
                 return doc is null
-                    ? basePlan with { Notices = [$"\"{clean.Path}\" could not be reopened: {problem}"] }
+                    ? basePlan with { Notices = [Notice(clean.Path, $"\"{Name(clean.Path)}\" could not be reopened ({problem}), so its tab was not restored.")] }
                     : basePlan with { Document = doc };
             }
 
@@ -530,34 +534,34 @@ public sealed class SessionCoordinator : IDisposable
                     DiskChange.Changed => basePlan with
                     {
                         Document = dirty.Buffer, Clean = false, ExternallyChanged = true,
-                        Notices = [$"\"{dirty.Buffer.Disk!.Path}\" changed on disk while Folio was closed. Your unsaved version was restored and the tab is marked \"Changed on disk\"; saving asks before overwriting."],
+                        Notices = [Notice(dirty.Buffer.Disk!.Path, $"\"{Name(dirty.Buffer.Disk.Path)}\" was changed on disk while Folio was closed. Your unsaved version was restored. Saving asks before it overwrites the newer file.")],
                     },
                     DiskChange.Missing => basePlan with
                     {
                         Document = dirty.Buffer, Clean = false,
-                        Notices = [$"\"{dirty.Buffer.Disk!.Path}\" no longer exists. Your unsaved text was restored; saving creates the file again."],
+                        Notices = [Notice(dirty.Buffer.Disk!.Path, $"\"{Name(dirty.Buffer.Disk.Path)}\" no longer exists. Your unsaved text was restored; saving creates the file again.")],
                     },
                     _ => basePlan with
                     {
                         Document = dirty.Buffer, Clean = false,
-                        Notices = [$"\"{dirty.Buffer.Disk!.Path}\" could not be read to check whether it changed. Your unsaved text was restored."],
+                        Notices = [Notice(dirty.Buffer.Disk!.Path, $"Folio could not read \"{Name(dirty.Buffer.Disk.Path)}\" to check whether it changed. Your unsaved text was restored.")],
                     },
                 };
 
             case TabRestoreOutcome.Missing missing:
-                return basePlan with { Notices = [$"\"{missing.Path}\" no longer exists, so its tab was not reopened."] };
+                return basePlan with { Notices = [Notice(missing.Path, $"\"{Name(missing.Path)}\" no longer exists, so its tab was not reopened. If the file was moved, open it from its new place.")] };
 
             case TabRestoreOutcome.BufferUnavailable lost when lost.Path is not null:
             {
                 (TextDocument? doc, string? problem) = await LoadAsync(lost.Path, cancellationToken).ConfigureAwait(false);
-                string notice = $"Unsaved changes to \"{lost.Path}\" could not be restored ({lost.Reason}).";
+                string notice = $"Your unsaved changes to \"{Name(lost.Path)}\" were lost: {SavedCopyProblem(lost.Reason)}.";
                 return doc is null
-                    ? basePlan with { Notices = [$"{notice} The file could not be reopened either: {problem}"] }
-                    : basePlan with { Document = doc, Notices = [notice + " The file was reopened as it is on disk."] };
+                    ? basePlan with { Notices = [Notice(lost.Path, $"{notice} The file could not be reopened either ({problem}).")] }
+                    : basePlan with { Document = doc, Notices = [Notice(lost.Path, notice + " The file was reopened as it is on disk, without those changes.")] };
             }
 
             case TabRestoreOutcome.BufferUnavailable lostUntitled:
-                return basePlan with { Notices = [$"Unsaved text of an untitled document could not be restored ({lostUntitled.Reason})."] };
+                return basePlan with { Notices = [$"The unsaved text of an untitled document was lost: {SavedCopyProblem(lostUntitled.Reason)}."] };
 
             default:
                 return basePlan;
@@ -592,13 +596,30 @@ public sealed class SessionCoordinator : IDisposable
         }
 
         return disk is null
-            ? plan with { Notices = [$"\"{original.Path}\" could not be read to check whether it changed. Your unsaved text was restored."] }
+            ? plan with { Notices = [Notice(original.Path, $"Folio could not read \"{Name(original.Path)}\" to check whether it changed. Your unsaved text was restored.")] }
             : plan with
             {
                 ExternallyChanged = true,
-                Notices = [$"\"{original.Path}\" changed on disk while Folio was closed. Your unsaved version was restored and the tab is marked \"Changed on disk\"; saving asks before overwriting."],
+                Notices = [Notice(original.Path, $"\"{Name(original.Path)}\" was changed on disk while Folio was closed. Your unsaved version was restored. Saving asks before it overwrites the newer file.")],
             };
     }
+
+    /// <summary>One restore notice about a file: what happened (naming the file), then its full path on its own line.</summary>
+    private static string Notice(string path, string text) => text + Environment.NewLine + path;
+
+    private static string Name(string path) => System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path;
+
+    /// <summary>Why Folio's saved copy of unsaved text could not be used, in words for the user. Core's reasons are free text
+    /// (<see cref="TabRestoreOutcome.BufferUnavailable.Reason"/>); unknown ones are kept in brackets, never hidden.</summary>
+    private static string SavedCopyProblem(string reason) => reason switch
+    {
+        _ when reason.Contains("missing", StringComparison.OrdinalIgnoreCase) => "Folio's saved copy of them was missing",
+        _ when reason.Contains("hash", StringComparison.OrdinalIgnoreCase)
+            || reason.Contains("size", StringComparison.OrdinalIgnoreCase)
+            || reason.Contains("damaged", StringComparison.OrdinalIgnoreCase)
+            || reason.Contains("corrupt", StringComparison.OrdinalIgnoreCase) => "Folio's saved copy of them was damaged",
+        _ => $"Folio's saved copy of them could not be read ({reason})",
+    };
 
     private static async Task<(TextDocument? Document, string? Problem)> LoadAsync(string path, CancellationToken cancellationToken)
     {

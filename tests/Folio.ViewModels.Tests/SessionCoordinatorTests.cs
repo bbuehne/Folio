@@ -294,7 +294,7 @@ public sealed class SessionCoordinatorTests
         Assert.Equal(4, report.Notices.Count);
         Assert.Contains(report.Notices, n => n.Contains("changed.md", StringComparison.Ordinal) && n.Contains("changed on disk", StringComparison.Ordinal));
         Assert.Contains(report.Notices, n => n.Contains("gone.md", StringComparison.Ordinal) && n.Contains("no longer exists", StringComparison.Ordinal));
-        Assert.Contains(report.Notices, n => n.Contains("lost.md", StringComparison.Ordinal) && n.Contains("corrupt", StringComparison.Ordinal));
+        Assert.Contains(report.Notices, n => n.Contains("lost.md", StringComparison.Ordinal) && n.Contains("unsaved changes", StringComparison.Ordinal) && n.Contains("damaged", StringComparison.Ordinal));
         Assert.Contains(report.Notices, n => n.Contains("untitled", StringComparison.Ordinal));
 
         await session.ShowNoticesAsync(report);

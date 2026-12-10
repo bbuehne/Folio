@@ -117,10 +117,16 @@ public sealed class InstanceLaunch : IAsyncDisposable
 /// client, on timeout it retries the election (the primary may have just exited). The mutex decides
 /// the race atomically in the kernel, so of any number of simultaneous launches exactly one becomes
 /// the primary; Windows abandons the mutex if the primary dies, so a crash never blocks the next launch.</para>
+/// <para>A pipe or mutex with the identity's name that belongs to someone else (another user, an older Folio build
+/// whose pipe has another owner, or any other squatter) ends the launch at once with
+/// <see cref="InstanceUnavailableException"/> (exit 3), its inner exception the access failure. Nothing is sent to
+/// such a pipe, and the launch never becomes a second primary beside it (ADR 0041, amendment for folio-72m.34).</para>
 /// </summary>
 public static class SingleInstance
 {
-    /// <exception cref="InstanceUnavailableException">Neither role could be taken before the deadline.</exception>
+    /// <exception cref="InstanceUnavailableException">Neither role could be taken before the deadline, or the
+    /// identity's pipe or mutex belongs to someone else (then <see cref="Exception.InnerException"/> is an
+    /// <see cref="UnauthorizedAccessException"/> or <see cref="WaitHandleCannotBeOpenedException"/>).</exception>
     /// <exception cref="IpcRemoteErrorException">The primary refused the connection (e.g. no common protocol version).</exception>
     public static async Task<InstanceLaunch> StartAsync(
         InstanceIdentity identity,
@@ -139,7 +145,18 @@ public static class SingleInstance
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            PrimaryMutex? mutex = PrimaryMutex.TryAcquire(identity.MutexName);
+            PrimaryMutex? mutex;
+            try
+            {
+                mutex = PrimaryMutex.TryAcquire(identity.MutexName);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+            {
+                // The mutex name is held by an object this user may not use: not ours, and it will not become ours by
+                // waiting. Fail now rather than spin until the deadline.
+                throw ForeignMutex(identity, ex);
+            }
+
             if (mutex is not null)
             {
                 try
@@ -172,6 +189,13 @@ public static class SingleInstance
                     .ConfigureAwait(false);
                 return InstanceLaunch.Secondary(client, options);
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                // The pipe exists but is not this user's alone (or will not let this user in). Folio's own pipe gets
+                // its security at creation, so this is not a passing state: fail fast, never talk to it, and never
+                // start a second primary beside it (folio-72m.34).
+                throw ForeignPipe(identity, ex);
+            }
             catch (Exception ex) when (ex is TimeoutException or IpcConnectionLostException or IOException)
             {
                 // No server yet (the primary is still starting) or it died mid-handshake: retry.
@@ -179,6 +203,19 @@ public static class SingleInstance
             }
         }
     }
+
+    private static InstanceUnavailableException ForeignPipe(InstanceIdentity identity, UnauthorizedAccessException ex) =>
+        new(
+            $@"Folio's instance pipe (\\.\pipe\{identity.PipeName}) exists but does not belong to the current user alone, " +
+            "so Folio did not use it. It may belong to another user, to a Folio of an older version, or to another " +
+            "program. Close that program (or sign out the other user) and try again.",
+            ex);
+
+    private static InstanceUnavailableException ForeignMutex(InstanceIdentity identity, Exception ex) =>
+        new(
+            $"Folio's instance mutex ({identity.MutexName}) exists but this user cannot use it, so Folio did not start. " +
+            "It may belong to another user or another program. Close that program and try again.",
+            ex);
 
     /// <summary>
     /// For a <c>--wait</c> launch (ADR 0150): always ends up a client, never the primary. If no primary runs (the
@@ -190,7 +227,8 @@ public static class SingleInstance
     /// <param name="startPrimary">Starts a primary process for the same identity; returns a handle to it, which this
     /// method disposes before returning. Exceptions it throws propagate.</param>
     /// <exception cref="InstanceUnavailableException">No primary could be reached before
-    /// <see cref="SingleInstanceOptions.StartedPrimaryTimeout"/>, or the started process ended while no primary ran.</exception>
+    /// <see cref="SingleInstanceOptions.StartedPrimaryTimeout"/>, or the started process ended while no primary ran, or
+    /// the identity's pipe belongs to someone else (inner <see cref="UnauthorizedAccessException"/>, raised at once).</exception>
     /// <exception cref="IpcRemoteErrorException">The primary refused the connection (e.g. no common protocol version).</exception>
     public static async Task<InstanceLaunch> ConnectOrStartPrimaryAsync(
         InstanceIdentity identity,
@@ -242,6 +280,12 @@ public static class SingleInstance
                         identity.PipeName, attempt, options.ResponseTimeout, cancellationToken, options.Server.MaxMessageBytes)
                         .ConfigureAwait(false);
                     return InstanceLaunch.Secondary(client, options);
+                }
+                catch (UnauthorizedAccessException ex)
+                {
+                    // Someone else's pipe under Folio's name: not used, and waiting will not change it (folio-72m.34). A
+                    // primary started above fails its own election the same way and exits.
+                    throw ForeignPipe(identity, ex);
                 }
                 catch (Exception ex) when (ex is TimeoutException or IpcConnectionLostException or IOException)
                 {

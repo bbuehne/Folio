@@ -85,10 +85,14 @@ const notice = (root: HTMLElement): HTMLElement => root.querySelector('.folio-pr
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // jsdom never loads images, so `complete` stays false for any image with a source and the preview would wait for
+  // it (ADR 0320). These tests are about rendering, not loading: treat images as loaded. imageSettle.test.ts covers waiting.
+  Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, get: () => true });
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  Reflect.deleteProperty(HTMLImageElement.prototype, 'complete');
 });
 
 describe('LivePreview', () => {

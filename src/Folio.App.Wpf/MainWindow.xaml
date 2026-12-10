@@ -14,7 +14,7 @@
     <!-- DataContext: MainWindow.Model (App = AppViewModel, Window = WindowViewModel, CloseTab command).
          Menu commands and key bindings come from the command registry by id (Tag), wired in code-behind. -->
     <DockPanel>
-        <Menu DockPanel.Dock="Top" AutomationProperties.AutomationId="MainMenu" AutomationProperties.Name="Main menu">
+        <Menu x:Name="MainMenu" DockPanel.Dock="Top" AutomationProperties.AutomationId="MainMenu" AutomationProperties.Name="Main menu">
             <MenuItem Header="_File" AutomationProperties.AutomationId="Menu_File">
                 <MenuItem Header="_New File" Tag="file.new" />
                 <MenuItem Header="New _Window" Tag="file.newWindow" />

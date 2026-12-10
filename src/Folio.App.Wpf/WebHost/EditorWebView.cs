@@ -78,6 +78,9 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private readonly WebViewBridgeTransport _transport;
     private readonly WebViewHostWindow _host = new();
+    private readonly UiThreadMailbox _ui;
+    private readonly EditorKeyRouter _keyRouter = new(); // WebView2 thread only
+    private volatile ShellKeyMap _shellKeys = ShellKeyMap.Empty;
 
     // WebView2 thread only.
     private CoreWebView2Controller? _controller;
@@ -111,6 +114,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         _webDispatcher = environment.Dispatcher;
         _webThread = environment.WebThread;
         _openDocument = options.OpenDocument;
+        _ui = UiThreadMailbox.ForCurrentThread();
         _transport = new WebViewBridgeTransport(_webDispatcher, () => _core, OnResumedForSend);
         Endpoint = new BridgeEndpoint(
             _transport,
@@ -168,6 +172,42 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         // A handshake that came before the document sent nothing; this is its doc.open. A later handshake sends its own
         // (OnHandshakeCompleted reads the delegate under the same lock, so exactly one of the two sends per generation).
         if (generation > 0) _ = OpenDocumentAsync(generation, openDocument);
+    }
+
+    /// <summary>
+    /// The shell keys of the window this view is in (ADR 0136): which Alt+letter keys open a menu and whether a lone
+    /// Alt or F10 activates the menu bar. Empty (every key to the page) until the window sets it. Any thread.
+    /// </summary>
+    internal ShellKeyMap ShellKeys
+    {
+        get => _shellKeys;
+        set => _shellKeys = value ?? ShellKeyMap.Empty;
+    }
+
+    /// <summary>
+    /// The page gave a key to the shell (<see cref="KeyRoute.ShellAccessKey"/> or <see cref="KeyRoute.ShellActivateMenu"/>,
+    /// ADR 0136). Raised on the UI thread; the WebView2 thread already marked the key handled.
+    /// </summary>
+    internal event Action<EditorWebView, KeyDecision>? ShellKeyRequested;
+
+    /// <summary>The page (browser) got keyboard focus, from a click or programmatically. Raised on the UI thread.</summary>
+    internal event Action<EditorWebView>? PageGotFocus;
+
+    /// <summary>
+    /// Gives keyboard focus to the page: WPF keyboard focus to the host element and Win32 focus to the browser
+    /// (<c>MoveFocus(Programmatic)</c>, posted to the WebView2 thread). Restores focus after a shell overlay, a menu
+    /// or another window took it (ADR 0136).
+    /// </summary>
+    public void FocusPage()
+    {
+        if (_disposed) return;
+        if (!_host.IsKeyboardFocused)
+        {
+            _host.Focus(); // raises FocusEntered, which posts MoveFocus
+        }
+
+        // WPF focus may already be on the host while Win32 focus is elsewhere: post it in any case (a repeat is harmless).
+        OnFocusEntered();
     }
 
     /// <summary>Lockdown and recovery reports. Raised on the WebView2 thread.</summary>
@@ -362,6 +402,8 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         ApplyBounds();
         controller.IsVisible = _wantVisible;
         controller.MoveFocusRequested += OnMoveFocusRequested;
+        controller.AcceleratorKeyPressed += OnAcceleratorKeyPressed;
+        controller.GotFocus += OnControllerGotFocus;
         CoreWebView2 core = controller.CoreWebView2;
 
         // Everything is in place before the first navigation (ARCHITECTURE 5.3).
@@ -401,7 +443,55 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         if (e.Reason is not (CoreWebView2MoveFocusReason.Next or CoreWebView2MoveFocusReason.Previous)) return;
         e.Handled = true;
         FocusNavigationDirection direction = e.Reason == CoreWebView2MoveFocusReason.Next ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous;
-        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => _host.MoveFocus(new TraversalRequest(direction)));
+        // Posted without taking the UI dispatcher's lock (ADR 0134).
+        _ui.Post(() => _host.MoveFocus(new TraversalRequest(direction)));
+    }
+
+    private void OnControllerGotFocus(object? sender, object e)
+    {
+        _ui.Post(() =>
+        {
+            if (!_disposed) PageGotFocus?.Invoke(this);
+        });
+    }
+
+    /// <summary>
+    /// Keys the page would otherwise keep from the shell (ADR 0136). In windowed mode this event is synchronous and
+    /// blocks the browser process until it returns, so the decision is a function of the event and a snapshot
+    /// (<see cref="ShellKeys"/>) only, and the shell's action is posted to the UI thread, never awaited.
+    /// </summary>
+    private void OnAcceleratorKeyPressed(object? sender, CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        KeyDecision decision;
+        try
+        {
+            CoreWebView2KeyEventKind kind = e.KeyEventKind;
+            CoreWebView2PhysicalKeyStatus status = e.PhysicalKeyStatus;
+            var key = new AcceleratorKey(
+                kind,
+                (int)e.VirtualKey,
+                IsRepeat: status.WasKeyDown != 0,
+                Alt: status.IsMenuKeyDown != 0,
+                Ctrl: KeyState.IsDown(KeyState.VkControl),
+                Shift: KeyState.IsDown(KeyState.VkShift),
+                Win: KeyState.IsDown(KeyState.VkLeftWin) || KeyState.IsDown(KeyState.VkRightWin),
+                PointerDowns: _host.PointerDowns);
+            decision = _keyRouter.Route(key, _shellKeys);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return; // the controller is closing: leave the key to the browser
+        }
+
+        if (!decision.Handled) return;
+        e.Handled = true;
+        if (decision.Route is KeyRoute.ShellAccessKey or KeyRoute.ShellActivateMenu)
+        {
+            _ui.Post(() =>
+            {
+                if (!_disposed) ShellKeyRequested?.Invoke(this, decision);
+            });
+        }
     }
 
     private void TearDownControl()
@@ -429,6 +519,8 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         if (_controller is { } controller)
         {
             Try(() => controller.MoveFocusRequested -= OnMoveFocusRequested);
+            Try(() => controller.AcceleratorKeyPressed -= OnAcceleratorKeyPressed);
+            Try(() => controller.GotFocus -= OnControllerGotFocus);
             Try(controller.Close);
             _controller = null;
         }

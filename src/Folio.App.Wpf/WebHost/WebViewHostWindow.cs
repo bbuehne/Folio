@@ -20,11 +20,14 @@ internal sealed partial class WebViewHostWindow : HwndHost
     private const int WmSize = 0x0005;
     private const int WmMove = 0x0003;
     private const int WmWindowPosChanged = 0x0047;
+    private const int WmSetFocus = 0x0007;
+    private const int WmParentNotify = 0x0210;
     private const uint GaRoot = 2;
     private const uint GwChild = 5;
 
     private readonly TaskCompletionSource<nint> _built = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private HwndSource? _root;
+    private long _pointerDowns;
 
     /// <summary>Completes with the window handle once WPF has built it (the element is in a window).</summary>
     public Task<nint> Built => _built.Task;
@@ -35,8 +38,18 @@ internal sealed partial class WebViewHostWindow : HwndHost
     /// <summary>The top-level window moved. Raised on the UI thread.</summary>
     public event Action? RootMoved;
 
-    /// <summary>WPF gave this element keyboard focus. Raised on the UI thread.</summary>
+    /// <summary>
+    /// WPF gave this element keyboard focus, or Win32 focus landed on this window itself (<c>WM_SETFOCUS</c>, as when
+    /// focus is restored to it on reactivation of its top-level window). Raised on the UI thread. The window takes no
+    /// input itself, so the owner passes focus on to the browser.
+    /// </summary>
     public event Action? FocusEntered;
+
+    /// <summary>
+    /// Mouse-button presses over the browser's windows (<c>WM_PARENTNOTIFY</c>, which the ancestors of the clicked
+    /// window receive). Any thread; the key router reads it to tell Alt+click from a lone Alt (ADR 0136).
+    /// </summary>
+    public long PointerDowns => Interlocked.Read(ref _pointerDowns);
 
     /// <summary>True while the window has a child window (the browser's), which belongs to another process.</summary>
     public bool HasChildWindow => Handle != 0 && GetWindow(Handle, GwChild) != 0;
@@ -65,6 +78,16 @@ internal sealed partial class WebViewHostWindow : HwndHost
             long size = lParam;
             PixelSizeChanged?.Invoke((int)(size & 0xFFFF), (int)((size >> 16) & 0xFFFF));
         }
+        else if (msg == WmSetFocus)
+        {
+            // The WPF WebView2 control did the same in its WndProc (WebView2.WndProc, SDK 1.0.4370.26). This window
+            // holding Win32 focus means typing goes nowhere (folio-72m.36).
+            FocusEntered?.Invoke();
+        }
+        else if (msg == WmParentNotify && IsButtonDown((int)(wParam & 0xFFFF)))
+        {
+            Interlocked.Increment(ref _pointerDowns);
+        }
 
         return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
     }
@@ -74,6 +97,9 @@ internal sealed partial class WebViewHostWindow : HwndHost
         base.OnGotKeyboardFocus(e);
         if (ReferenceEquals(e.NewFocus, this)) FocusEntered?.Invoke();
     }
+
+    /// <summary>WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN, WM_POINTERDOWN.</summary>
+    internal static bool IsButtonDown(int message) => message is 0x0201 or 0x0204 or 0x0207 or 0x020B or 0x0246;
 
     private nint RootHook(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {

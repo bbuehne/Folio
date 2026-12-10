@@ -412,6 +412,28 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 
 Shortcut ownership: the command registry (Core-defined gestures, ADR 0025, 0064) owns keybindings; `bridge.hello` tells the page which key chords to forward as `command.invoke` instead of handling them in Monaco. A chord is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. Only gestures with Ctrl or Alt, or F-keys, are forwarded; Win chords never (ADR 0131, 0123). This keeps keybindings in one place and works the same in a WinUI shell. **[implemented; user overrides of keybindings are not built, ADR 0165]**
 
+Keys and focus between the page and the shell (ADR 0136):
+
+- **Shell keys.** While the page has focus, WPF sees no key messages. The host takes only a few keys, in
+  `CoreWebView2Controller.AcceleratorKeyPressed` on the WebView2 thread:
+  - Alt plus a top-level menu access key (no Ctrl, Shift or Win), unless a command is bound to that `Alt+X`;
+  - a lone Alt press and release (cancelled by a mouse press in the page, so Alt+click is safe);
+  - F10, unless bound.
+- **How a key is handled.** `EditorKeyRouter` decides without waiting on another thread and sets `Handled`.
+  `EditorKeyboard`, on the UI thread, opens the menu or enters menu mode; the action reaches it through
+  `UiThreadMailbox`, the ADR 0134 post.
+- **What stays with the page.** Every other key: Monaco's Alt bindings, AltGr (Ctrl+Alt), IME, and the chords the
+  page forwards through the bridge. So no command fires twice.
+- **Focus return.** `EditorKeyboard` remembers whether the page or a WPF element had the keyboard last. If it was the
+  page, the active tab's editor gets focus back (`EditorWebView.FocusPage`: WPF focus to the host, then
+  `MoveFocus(Programmatic)` on the WebView2 thread) in two cases:
+  - when the window is activated again (palette, dialogs, Settings, Alt+Tab);
+  - when the menu bar is left.
+- **Focus on the host window.** `WM_SETFOCUS` on `WebViewHostWindow` also passes focus to the page.
+
+**[built, folio-72m.36. The routing table and the focus logic are unit tested; real keys and real window activation
+are checked by the owner only (ADR 0136 "Not verified")]**
+
 ### 6.7 Page-side structure
 
 `src/Folio.Web/src/bridge/` (README.md there is the module guide): `protocol.ts` (the types, source of truth), `catalogue.ts` (`PROTOCOL` constants and the run-time `MESSAGES` table, checked by the compiler against `ProtocolMap`), `envelope.ts` (envelope validation mirroring Core's `EnvelopeCodec`), `transfer.ts` (chunking and reassembly), `text.ts` (`lfSha256`, `toWellFormed`), `monaco.ts` (`fromMonacoChanges`, no Monaco import), `transport.ts` (`WebView2Transport`, `TestTransport`), `guards.ts` (`createBridgeTransport`: origin and top-window checks), `client.ts` (`BridgeClient`: handshake, id counter, pending-request map with timeouts, chunk reassembly, ordered dispatch, `emit`, `on`, `handle`). The page registers its handlers before `connect()`, because the host may send requests right behind its hello reply (`src/host/pageHost.ts`). A typed page-to-host `request()` helper is not built; it arrives with the first such message after `bridge.hello` (M2 `link.open`, ADR 0048). **[implemented: Vitest `tests/unit/bridge`, Playwright `editor.spec.ts`, `monaco.spec.ts`]**

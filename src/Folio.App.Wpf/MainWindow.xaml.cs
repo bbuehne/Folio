@@ -41,8 +41,23 @@ public partial class MainWindow : Window
 
     internal MainWindowModel Model { get; }
 
-    /// <summary>The editors of this window's tabs (ADR 0130); set by the window manager before Show.</summary>
-    internal WebHost.WindowEditorHost? EditorHost { get; set; }
+    /// <summary>
+    /// The editors of this window's tabs (ADR 0130); set by the window manager before Show. Its keyboard routing gets
+    /// this window's menu bar and the command gestures (ADR 0136).
+    /// </summary>
+    internal WebHost.WindowEditorHost? EditorHost
+    {
+        get => _editorHost;
+        set
+        {
+            _editorHost = value;
+            value?.Keyboard.Configure(
+                MainMenu,
+                Model.App.Commands.Commands.Select(c => c.DefaultGesture).OfType<string>());
+        }
+    }
+
+    private WebHost.WindowEditorHost? _editorHost;
 
     protected override void OnClosed(EventArgs e)
     {

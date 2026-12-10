@@ -53,6 +53,23 @@ public sealed class CommandTests
     }
 
     [Fact]
+    public async Task Alt_F4_is_left_to_the_system_so_it_closes_only_the_current_window_and_Exit_has_no_gesture()
+    {
+        using var t = new TestApp();
+        // ADR 0064 amendment: no command binds Alt+F4; Windows turns it into a close of the focused window.
+        Assert.DoesNotContain(t.App.Commands.Commands, c => c.DefaultGesture == "Alt+F4");
+        Assert.Null(t.App.Commands.Commands.Single(c => c.Id == CommandIds.FileExit).DefaultGesture);
+
+        // What that close does (MainWindow.OnClosing -> WindowViewModel.CloseAsync): only this window goes.
+        WindowViewModel first = t.App.NewWindow();
+        WindowViewModel second = t.App.NewWindow();
+        Assert.True(await second.CloseAsync(Ct));
+        Assert.True(second.IsClosed);
+        Assert.False(first.IsClosed);
+        Assert.Single(t.App.Windows);
+    }
+
+    [Fact]
     public void Registering_a_duplicate_id_throws_and_commands_are_listed_by_category_then_name()
     {
         var registry = new CommandRegistry();

@@ -115,6 +115,86 @@ public sealed class WindowViewModelTests
     }
 
     [Fact]
+    public async Task A_file_with_the_read_only_attribute_opens_read_only_with_a_reason_and_is_not_touched()
+    {
+        using var t = new TestApp();
+        string path = t.Temp.Write("ro.md", "locked\n");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult result = await window.OpenDocumentAsync(path, Ct);
+
+        Assert.Equal(OpenStatus.Opened, result.Status);
+        DocumentTabViewModel tab = result.Tab!;
+        Assert.True(tab.IsReadOnly);
+        Assert.True(tab.IsReadOnlyFile);
+        Assert.False(string.IsNullOrEmpty(tab.ReadOnlyMessage));
+        Assert.False(tab.CanSave);
+        Assert.Empty(t.Dialogs.Errors);
+        Assert.Equal("locked\n", await File.ReadAllTextAsync(path, Ct));
+    }
+
+    [Fact]
+    public async Task Making_a_tab_active_notices_that_its_file_became_writable()
+    {
+        using var t = new TestApp();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "b\n");
+        File.SetAttributes(a, FileAttributes.ReadOnly);
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tabA = await OpenAsync(window, a);
+        await OpenAsync(window, b);
+        Assert.True(tabA.IsReadOnly);
+        File.SetAttributes(a, FileAttributes.Normal);
+
+        var cleared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tabA.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && !tabA.IsReadOnly)
+            {
+                cleared.TrySetResult();
+            }
+        };
+        window.ActiveTab = tabA;
+
+        await cleared.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.False(tabA.IsReadOnly);
+    }
+
+    [Fact]
+    public async Task Opening_a_folder_says_folders_open_in_a_later_version_and_opens_nothing()
+    {
+        using var t = new TestApp();
+        string folder = t.Temp.File("docs");
+        Directory.CreateDirectory(folder);
+        WindowViewModel window = t.App.NewWindow();
+
+        OpenDocumentResult result = await window.OpenDocumentAsync(folder, Ct);
+
+        Assert.Equal(OpenStatus.Folder, result.Status);
+        Assert.Null(result.Tab);
+        Assert.Empty(window.Tabs);
+        (string title, string message) = Assert.Single(t.Dialogs.Errors);
+        Assert.Contains("later version", title);
+        Assert.Contains(folder, message);
+        Assert.Empty(t.App.RecentFiles);
+    }
+
+    [Fact]
+    public async Task A_folder_among_several_paths_does_not_stop_the_files()
+    {
+        using var t = new TestApp();
+        string folder = t.Temp.File("docs");
+        Directory.CreateDirectory(folder);
+        string file = t.Temp.Write("a.md", "a\n");
+
+        IReadOnlyList<OpenDocumentResult> results = await t.App.OpenPathsAsync([folder, file], newWindow: false, Ct);
+
+        Assert.Equal([OpenStatus.Folder, OpenStatus.Opened], results.Select(r => r.Status));
+        Assert.Single(t.Dialogs.Errors);
+    }
+
+    [Fact]
     public async Task Open_of_a_missing_file_shows_an_error_and_adds_nothing()
     {
         using var t = new TestApp();

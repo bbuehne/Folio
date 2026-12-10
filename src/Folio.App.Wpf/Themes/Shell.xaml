@@ -42,6 +42,45 @@
         </Setter>
     </Style>
 
+    <!-- Document tab (ADR 0183). The Fluent theme's own tab gives the selected tab almost no contrast in light mode, so the
+         shell draws it: the selected tab has primary text, a filled background and an accent bar on top; the others have
+         secondary text and no fill. Only theme brushes are used, so dark mode, the Windows accent colour and high contrast
+         follow without code. No font-weight change on selection: it would make the tab strip jump in width. -->
+    <Style x:Key="DocumentTabItemStyle" TargetType="TabItem">
+        <Setter Property="Padding" Value="12,7,8,7" />
+        <Setter Property="Margin" Value="0,0,2,0" />
+        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Border x:Name="Chrome" Background="{TemplateBinding Background}" CornerRadius="6,6,0,0">
+                        <Grid>
+                            <ContentPresenter ContentSource="Header" Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                            <Border x:Name="SelectedBar" Height="3" Margin="6,0" VerticalAlignment="Top" CornerRadius="0,0,2,2"
+                                    Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource SolidBackgroundFillColorBaseBrush}" />
+                            <Setter TargetName="SelectedBar" Property="Visibility" Value="Visible" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="StatusTextStyle" TargetType="TextBlock">
         <Setter Property="Margin" Value="12,0,0,0" />
         <Setter Property="VerticalAlignment" Value="Center" />

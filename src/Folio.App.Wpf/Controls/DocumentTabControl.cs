@@ -29,8 +29,8 @@ internal sealed class TabDragCompletedEventArgs(DocumentTabViewModel tab, TabDra
 /// <summary>
 /// The document tab strip. A <see cref="TabControl"/> whose generated <see cref="TabItem"/>s get UI Automation
 /// identity (AutomationId "DocumentTab", Name = tab title, HelpText = full path) and close on middle click.
-/// Done here rather than with an ItemContainerStyle so the containers keep the Fluent theme's own TabItem style
-/// across theme switches.
+/// Done here rather than with an ItemContainerStyle for the identity; the look of a tab is the shell's
+/// <c>DocumentTabItemStyle</c> (Themes/Shell.xaml, ADR 0183), set by the window.
 /// </summary>
 /// <remarks>
 /// Tabs can be dragged (ADR 0140): within the strip to reorder, onto another Folio window's strip to move there, or out

@@ -24,6 +24,9 @@ public enum OpenStatus
 
     /// <summary>The file could not be read (missing, access denied, I/O error); the error was shown.</summary>
     Failed,
+
+    /// <summary>The path is a folder. Opening folders arrives with the workspace (M5, ADR 0181); a message was shown and nothing opened.</summary>
+    Folder,
 }
 
 /// <summary>The result of opening a path.</summary>
@@ -80,6 +83,11 @@ public sealed class WindowViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(Title));
                 RaiseStateChanged();
+                if (value is { FilePath: not null })
+                {
+                    // The file's read-only attribute may have changed since the tab was last in front (ADR 0180).
+                    _ = value.RefreshFileAttributesAsync();
+                }
             }
         }
     }
@@ -130,6 +138,12 @@ public sealed class WindowViewModel : ObservableObject
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         string fullPath = IdentityOf(path)
             ?? throw new ArgumentException($"'{path}' is not a usable file path.", nameof(path));
+
+        if (Directory.Exists(fullPath))
+        {
+            await _app.Dialogs.ShowErrorAsync(FolderNotice.Title, FolderNotice.MessageFor(fullPath)).ConfigureAwait(true);
+            return new OpenDocumentResult(OpenStatus.Folder, null);
+        }
 
         if (_app.ActivateExisting(fullPath) is { } existing)
         {
@@ -183,6 +197,22 @@ public sealed class WindowViewModel : ObservableObject
         }
 
         var tab = new DocumentTabViewModel(load.Document!, _app.Dialogs);
+        // Read before the tab is shown, so a read-only file never appears editable first (ADR 0180).
+        if (await Task.Run(() => DocumentTabViewModel.ReadsAsReadOnly(fullPath)).ConfigureAwait(true) is true)
+        {
+            tab.SetFileReadOnly(true);
+        }
+
+        if (_isClosed)
+        {
+            return new OpenDocumentResult(OpenStatus.Failed, null);
+        }
+
+        if (_app.ActivateExisting(fullPath) is { } racedAfterProbe)
+        {
+            return new OpenDocumentResult(OpenStatus.Activated, racedAfterProbe);
+        }
+
         AddTab(tab, _tabs.Count);
         ActiveTab = tab;
         _app.RecordRecent(fullPath);

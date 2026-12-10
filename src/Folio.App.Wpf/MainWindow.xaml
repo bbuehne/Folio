@@ -79,6 +79,15 @@
                            ToolTip="{Binding ReadOnlyMessage}"
                            AutomationProperties.HelpText="{Binding ReadOnlyMessage}"
                            Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
+                <!-- Why autosave skips this tab (folio-72m.30); collapsed unless autosave is on and the tab is blocked. -->
+                <TextBlock Style="{StaticResource StatusTextStyle}"
+                           AutomationProperties.AutomationId="StatusAutosave"
+                           DataContext="{Binding DataContext.Window.AutosaveStatus, RelativeSource={RelativeSource AncestorType=Window}}"
+                           Text="{Binding Text}"
+                           ToolTip="{Binding Detail}"
+                           AutomationProperties.Name="{Binding AccessibleName}"
+                           AutomationProperties.HelpText="{Binding Detail}"
+                           Visibility="{Binding Text, Converter={StaticResource VisibleWhen}}" />
                 <!-- Caret position from the editor's view.state (folio-72m.22); hidden until the editor reported one. -->
                 <TextBlock Style="{StaticResource StatusTextStyle}"
                            AutomationProperties.AutomationId="StatusPosition"

@@ -121,6 +121,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         _autosave = new AutosaveService(store, _dispatcher, time);
         foreach (WindowViewModel window in _windows)
         {
+            window.AutosaveStatus.AttachService();
             foreach (DocumentTabViewModel tab in window.Tabs)
             {
                 _autosave.Track(tab);

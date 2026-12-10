@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Folio.App.Wpf.Automation;
+using Folio.App.Wpf.Tests.Infrastructure;
 using Xunit;
 using static Folio.App.Wpf.Automation.CaptureNativeMethods;
 
@@ -83,7 +84,7 @@ public sealed class AutomationCaptureTests
         Sta.Run(() =>
         {
             // Shown (IsVisible needs it) but never activated and off-screen, so it takes no input focus (ADR 0072).
-            var window = new Window { ShowActivated = false, ShowInTaskbar = false, Left = -20000, Top = -20000, Width = 100, Height = 100 };
+            var window = TestWindows.MakeNonActivating(new Window { Width = 100, Height = 100 });
             var other = new Window();
             var element = new Border();
             window.Content = element;

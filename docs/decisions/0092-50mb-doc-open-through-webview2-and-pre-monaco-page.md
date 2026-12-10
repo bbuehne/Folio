@@ -93,26 +93,33 @@ Decision:
   UI CPU and GC pauses, so a future failure on CI is attributed from the log alone.
 - No GC configuration change: GC pauses are not a factor.
 
-Measured after the change (Release, affinity 2 cores, 12 runs, all 3 tests passing in every run).
-Longest foreground wait per run:
+Measured after the change, with Monaco in the page (Release, affinity 2 cores, 12 consecutive
+runs of `LargeDocumentTests`, all 3 tests passing in all 12). Longest wait per run:
 
-| Window | Range over 12 runs | Input-priority wait (logged) |
-|---|---|---|
-| `doc.open` 50 MB host -> page | 4.5 to 32.6 ms | 8 to 37 ms |
-| `doc.getText` 50 MB page -> host | 1.8 to 154 ms | 16 to 99 ms |
-| New tab, 5 characters | 22 to 141 ms | 10 to 97 ms |
-| New tab, 50 MB | 23 to 58 ms | 17 to 139 ms |
+| Window | Foreground (asserted), median | Foreground, range | Input-priority (logged), range | End to end |
+|---|---|---|---|---|
+| `doc.open` 50 MB host -> page | 6 ms | 2.8 to 55 ms | 3.5 to 82 ms | 3.1 to 3.4 s |
+| `doc.getText` 50 MB page -> host | 6 ms | 1.9 to 180 ms | 6.9 to 367 ms | 2.1 to 2.4 s |
+| New tab, 5 characters | 25 ms | 15 to 78 ms | 15 to 100 ms | 0.9 to 1.1 s |
+| New tab, 50 MB | 30 ms | 8.5 to 52 ms | 15 to 196 ms | 2.8 to 3.4 s |
 
-Before the change, with the Input-priority assertion, the same 2-core setup failed 1 of 6 runs
-(258 ms, `doc.open`). See the commit for folio-72m.23 for the final-build verification runs.
+With the old Input-priority assertion, 3 of these 12 runs would have failed (`doc.getText`:
+324, 367 and 261 ms), while the foreground maximum in those same windows was 13, 9 and 7 ms.
+Before the change, an earlier 2-core series failed 1 of 6 runs (258 ms, `doc.open`).
 
 Consequences and limits:
 
-- WebView2 creation stalls (up to ~200 ms locally on 2 cores) belong to the runtime's cold start,
-  not to Folio code. A slower CI machine can still push them toward 250 ms. If CI fails on the
-  creation window, the log shows it ("at +N ms" before `doc.open`, with near-zero UI CPU). The
-  remedy then is warming the shared environment before the first tab (ADR 0090), not raising the
-  limit.
+- WebView2 creation stalls belong to the runtime's cold start, not to Folio's bridge or transfer
+  code: the UI thread waits (near-zero CPU) in the synchronous part of environment creation and
+  in `EnsureCoreWebView2Async`. Each test uses a fresh user-data folder, so every test pays a
+  browser cold start. Usually 20 to 200 ms on 2 cores, but one run on a machine loaded by other
+  work reached 705 ms at +1 ms, with window `Show()` 918 ms and `InitializeAsync` 19.5 s in the
+  same run. The new-tab tests can therefore still fail intermittently on a slow or loaded CI
+  machine, with a document of any size. The log then shows "at +N ms" before `doc.open` with
+  near-zero UI CPU. `AppWebEnvironment.PrewarmWhenIdle` already moves environment creation off the
+  first tab's path in the app, but it still runs on the UI thread, so it moves this wait rather
+  than removing it. Removing it (for example, creating the environment and controllers on a
+  dedicated WebView2 UI thread) is a separate design question, not part of this fix.
 - A busy UI thread still delays `Input`/`Background`-priority WPF work by up to ~270 ms during a
   50 MB transfer on a slow machine (deferred until the posted queue drains). The foreground wait,
   which a hardware input message also has to clear, stays lower (table above); this is inferred

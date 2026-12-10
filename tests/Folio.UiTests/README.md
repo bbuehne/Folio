@@ -74,3 +74,7 @@ Rules every test here follows:
   and cannot be driven without real input in a way that respects ADR 0114. Save All with only file tabs shares the
   Save path tested above.
 - Windows jump list, file associations, Explorer integration (installer and shell extension milestones).
+
+## M3 external change banner (folio-e33.5, ADR 0360)
+
+`ExternalChangeBannerTests` writes to files in its private folder like another process would and checks the banner and the tab markers: clean file reloads with auto-reload on (no banner); auto-reload off shows Reload, Show changes and Keep mine; unsaved text shows the diverged banner (Reload asks in a dialog modal over the main window, Keep mine); a deleted file shows Keep open as unsaved and Close after the grace period; a background tab only gets `ChangedOnDiskMarker` until it is selected. The banner is a child of the tab item next to `EditorHost`; find it with children-only searches (`ExternalChangeBanner`, buttons `ExternalChange_*`).

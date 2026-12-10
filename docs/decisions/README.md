@@ -183,6 +183,7 @@ Status meanings:
 | [0357](0357-keep-the-same-text-in-view-after-a-host-edit.md) | keepScroll: the same text stays in view and the carets on their text; no pixel or selection restore | Accepted (revisit) | 2026-12-10 |
 | [0358](0358-host-side-external-reload-cause.md) | Host side: DocumentChangeCause.ExternalReload makes the reload edit highlighted | Accepted (revisit) | 2026-12-10 |
 | [0359](0359-what-changed-memory-and-deferred-items.md) | What the reload highlight does not do yet: memory, tables, unverified surfaces | Accepted (revisit) | 2026-12-10 |
+| [0360](0360-change-banner-and-tab-marker.md) | The change banner and the tab marker: actions by notice, theme brushes, live region, no focus, dialog owner | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

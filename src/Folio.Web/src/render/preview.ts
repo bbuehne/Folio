@@ -15,7 +15,8 @@
  *   of the same document through `sessionStorage` (the source line at the top of the pane).
  * - Above `largeFile.previewThresholdBytes` (UTF-8 size of the text) the pane shows a notice and
  *   nothing is parsed (SPEC 5.10). Formats other than Markdown show a notice until their preview
- *   task lands (HTML, CSV).
+ *   task lands (HTML). CSV and TSV render a sortable table through the table backend (folio-7aq.17,
+ *   ADR 0250 to 0253) with the same scheduling, stale-result dropping and `render.completed` as Markdown.
  * - Links never navigate the page (folio-7aq.5 adds opening them through the host); in-document
  *   `#fragment` links scroll the pane.
  */
@@ -23,6 +24,8 @@ import type { RenderCompletedPayload, ViewMode } from '../bridge/protocol';
 import type { DocumentObserver } from '../editor/session';
 import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
 import type { RenderRequest, RenderResponse } from './renderer';
+import { TableView } from '../csv/tableView';
+import type { TableBackend, TableResponse } from '../csv/table';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
 
@@ -59,6 +62,8 @@ export interface PreviewOptions {
   /** The preview pane (`#folio-preview`, the scroll container). */
   readonly root: HTMLElement;
   readonly backend: RenderBackend;
+  /** Builds the CSV/TSV table (parse, sort, cap); without it CSV and TSV show the "no preview" notice. */
+  readonly tableBackend?: TableBackend;
   readonly emit: (payload: RenderCompletedPayload) => void;
   /** True while the shown preview lags the document (feeds the page render state, ARCHITECTURE 10.1). */
   readonly setPending: (pending: boolean) => void;
@@ -91,6 +96,8 @@ interface Shown {
 interface InFlight extends Shown {
   readonly id: number;
   readonly startedAt: number;
+  /** The table view options this request was made with (`#tableEpoch`). */
+  readonly epoch: number;
 }
 
 interface ScrollAnchor {
@@ -129,11 +136,32 @@ function formatBytes(bytes: number): string {
   return `${String(Math.round(bytes / 1024))} KB`;
 }
 
+/** Stand-in response for a failed table render. */
+const EMPTY_TABLE: TableResponse = {
+  id: 0,
+  delimiter: ',',
+  header: null,
+  headerLines: null,
+  rows: [],
+  startLines: [],
+  endLines: [],
+  totalRows: 0,
+  columns: 0,
+  ragged: false,
+  numeric: [],
+  truncated: false,
+  lineCount: 1,
+  parseMs: 0,
+  sortMs: 0,
+};
+
 export class LivePreview {
   readonly #root: HTMLElement;
   readonly #content: HTMLElement;
   readonly #notice: HTMLElement;
   readonly #backend: RenderBackend;
+  readonly #tableBackend: TableBackend | undefined;
+  readonly #table: TableView | undefined;
   readonly #emit: (payload: RenderCompletedPayload) => void;
   readonly #setPending: (pending: boolean) => void;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
@@ -151,6 +179,9 @@ export class LivePreview {
   #mounted: MountedBlock[] = [];
   #mountedId: number | null = null;
   #mountedDocId: string | undefined;
+  /** What the pane shows: Markdown blocks or the CSV/TSV table. */
+  #kind: 'markdown' | 'table' | undefined;
+  #tableEpoch = 0;
   #lineCount = 1;
   #map: ScrollMap | undefined;
   #inFlight: InFlight | undefined;
@@ -166,6 +197,7 @@ export class LivePreview {
   constructor(options: PreviewOptions) {
     this.#root = options.root;
     this.#backend = options.backend;
+    this.#tableBackend = options.tableBackend;
     this.#emit = options.emit;
     this.#setPending = options.setPending;
     this.#storage = options.storage;
@@ -181,6 +213,14 @@ export class LivePreview {
     this.#content = doc.createElement('article');
     this.#content.className = 'folio-markdown';
     this.#root.append(this.#notice, this.#content);
+    if (this.#tableBackend !== undefined) {
+      this.#table = new TableView(doc, {
+        changed: () => {
+          this.#tableOptionsChanged();
+        },
+      });
+      this.#root.append(this.#table.element);
+    }
 
     const previewSurface: ScrollSurface = {
       scrollTop: () => this.#root.scrollTop,
@@ -228,6 +268,7 @@ export class LivePreview {
       });
       observer.observe(this.#root);
       observer.observe(this.#content);
+      if (this.#table !== undefined) observer.observe(this.#table.element);
       this.#disposers.push(() => {
         observer.disconnect();
       });
@@ -345,9 +386,14 @@ export class LivePreview {
     this.#cancelTimer();
     for (const d of this.#disposers) d();
     this.#backend.dispose();
+    this.#tableBackend?.dispose();
   }
 
   // ---- Scheduling ------------------------------------------------------------------------------
+
+  #hasContent(): boolean {
+    return this.#kind === 'table' || this.#mounted.length > 0;
+  }
 
   #visible(): boolean {
     return this.#mode !== 'raw';
@@ -391,7 +437,9 @@ export class LivePreview {
       return;
     }
 
-    if (doc.languageId.trim().toLowerCase() !== 'markdown') {
+    const language = doc.languageId.trim().toLowerCase();
+    const tabular = (language === 'csv' || language === 'tsv') && this.#table !== undefined && this.#tableBackend !== undefined;
+    if (language !== 'markdown' && !tabular) {
       this.#showNotice(doc, 'There is no preview for this file type yet. Switch to Raw to see the text.');
       return;
     }
@@ -405,8 +453,13 @@ export class LivePreview {
       return;
     }
 
-    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now() };
+    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now(), epoch: this.#tableEpoch };
     this.#inFlight = request;
+    if (tabular) {
+      this.#startTable(request, text, language === 'tsv' ? 'tsv' : 'csv');
+      return;
+    }
+
     const baseId = this.#mountedDocId === doc.docId ? this.#mountedId : null;
     this.#backend.render({ id: request.id, text, baseId }).then(
       (response) => {
@@ -437,6 +490,7 @@ export class LivePreview {
       this.#clearContent();
       this.#setNotice(`The preview could not be rendered: ${response.error}`);
     } else {
+      if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
       const anchor = this.#captureAnchor();
       try {
         const result = patchBlocks(this.#content, this.#mounted, response.blocks);
@@ -452,6 +506,7 @@ export class LivePreview {
       }
 
       this.#setNotice(undefined);
+      this.#showKind('markdown');
       this.#mountedId = response.id;
       this.#mountedDocId = request.docId;
       this.#lineCount = response.lineCount;
@@ -459,7 +514,81 @@ export class LivePreview {
       this.#restoreScroll(anchor, request.docId);
     }
 
+    this.#finish(request, stats, blockErrors);
+  }
+
+  // ---- CSV / TSV -------------------------------------------------------------------------------
+
+  #startTable(request: InFlight, text: string, format: 'csv' | 'tsv'): void {
+    const backend = this.#tableBackend;
+    const view = this.#table;
+    if (backend === undefined || view === undefined) return;
+    const options = view.optionsFor(request.docId);
+    backend
+      .render({ id: request.id, text, format, headerRow: options.headerRow, sort: options.sort, limit: options.limit })
+      .then(
+        (response) => {
+          this.#onTableResult(request, response);
+        },
+        (e: unknown) => {
+          const message = e instanceof Error ? e.message : String(e);
+          this.#onTableResult(request, { ...EMPTY_TABLE, id: request.id, error: message });
+        },
+      );
+  }
+
+  #onTableResult(request: InFlight, response: TableResponse): void {
+    const view = this.#table;
+    if (view === undefined || this.#inFlight?.id !== request.id || response.id !== request.id || this.#disposed) return; // dropped
+    this.#inFlight = undefined;
+    const doc = this.#doc;
+    if (doc?.docId !== request.docId) {
+      this.#refresh(0);
+      return;
+    }
+
+    let blockErrors = 0;
+    if (response.error !== undefined) {
+      blockErrors = 1;
+      this.#clearContent();
+      this.#setNotice(`The preview could not be rendered: ${response.error}`);
+    } else {
+      if (this.#kind === 'markdown') this.#clearContent(); // Markdown -> CSV (a language change)
+      view.apply(request.docId, response);
+      this.#setNotice(undefined);
+      this.#showKind('table');
+      this.#mountedDocId = request.docId;
+      this.#lineCount = response.lineCount;
+      this.#map = undefined;
+      this.#restoreScroll(undefined, request.docId);
+    }
+
+    this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, blockErrors);
+  }
+
+  /** The table's header toggle, a header click or "Show more": render the same text again with the new options. */
+  #tableOptionsChanged(): void {
+    this.#tableEpoch++;
+    this.#shown = undefined;
+    this.#dirtySince ??= this.#now();
+    this.#refresh(0);
+  }
+
+  #showKind(kind: 'markdown' | 'table'): void {
+    this.#kind = kind;
+    this.#content.hidden = kind !== 'markdown';
+    if (this.#table !== undefined && kind === 'markdown') this.#table.element.hidden = true;
+  }
+
+  #finish(request: InFlight, stats: PatchStats, blockErrors: number): void {
     this.#shown = { docId: request.docId, seq: request.seq, version: request.version };
+    if (request.epoch !== this.#tableEpoch) {
+      // The table options changed while this render ran: it shows the old options, so render again.
+      this.#shown = undefined;
+      this.#refresh(0);
+      return;
+    }
+
     const workMs = this.#now() - request.startedAt;
     const durationMs = this.#now() - (this.#dirtySince ?? request.startedAt);
     this.#last = { id: request.id, version: request.version, workMs, durationMs, stats };
@@ -497,6 +626,9 @@ export class LivePreview {
 
   #clearContent(): void {
     this.#content.replaceChildren();
+    this.#content.hidden = false;
+    this.#table?.clear();
+    this.#kind = undefined;
     this.#mounted = [];
     this.#mountedId = null;
     this.#mountedDocId = undefined;
@@ -504,7 +636,7 @@ export class LivePreview {
   }
 
   #updateSyncEnabled(): void {
-    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#mounted.length > 0;
+    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#hasContent() && this.#table?.sorted !== true;
   }
 
   // ---- Scroll ----------------------------------------------------------------------------------
@@ -514,7 +646,7 @@ export class LivePreview {
     const rootBox = this.#root.getBoundingClientRect();
     const base = rootBox.top - this.#root.scrollTop;
     const anchors: Anchor[] = [];
-    for (const el of this.#content.querySelectorAll('[data-source-start]')) {
+    for (const el of this.#root.querySelectorAll('[data-source-start]')) {
       const start = Number(el.getAttribute('data-source-start'));
       const end = Number(el.getAttribute('data-source-end') ?? start);
       const box = el.getBoundingClientRect();
@@ -578,7 +710,7 @@ export class LivePreview {
     this.#schedule(() => {
       this.#saveScheduled = false;
       const docId = this.#mountedDocId;
-      if (docId === undefined || this.#mounted.length === 0 || this.#disposed) return;
+      if (docId === undefined || !this.#hasContent() || this.#table?.sorted === true || this.#disposed) return;
       const line = Math.round(lineForY(this.#scrollMap(), this.#root.scrollTop) * 100) / 100;
       this.#topLines.set(docId, line);
       try {

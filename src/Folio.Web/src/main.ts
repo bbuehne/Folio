@@ -1,6 +1,7 @@
 import './editor/editor.css';
 import './views/views.css';
 import './render/preview.css';
+import './csv/csv.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
@@ -9,6 +10,7 @@ import { MarkdownHelpers } from './editor/markdownHelpers';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
+import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { LivePreview } from './render/preview';
 import { createWorkerBackend } from './render/workerBackend';
@@ -39,10 +41,11 @@ const emit: EmitFn = client === undefined ? () => undefined : bridgeEmitter(clie
 const monaco = initMonaco();
 const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
 
-// The live Markdown preview (folio-7aq.14): parse in a worker, patch the pane, sync scrolling.
+// The live preview (folio-7aq.14, .17): Markdown and the CSV/TSV table parse in workers, patch the pane, sync scrolling.
 const preview = new LivePreview({
   root: layout.previewPane,
   backend: createWorkerBackend(),
+  tableBackend: createTableWorkerBackend(),
   emit: (payload) => {
     emit('render.completed', payload);
   },

@@ -214,14 +214,39 @@ public class AgentSimulatorTests
         Assert.Contains("changed on disk", banner.Name, StringComparison.Ordinal);
         WaitForWords(window, WordCountName(initialWords)); // nothing was reloaded behind the user's back
 
-        FolioApp.FindChild(banner, "ExternalChange_Reload").AsButton().Invoke();
+        // Reload loads the newest version Folio has read. The simulator's last save may still be settling when the banner is
+        // clicked (a delete+create waits out the 3 s grace), in which case Reload lands on the previous version and the banner
+        // comes back for the last one. What must hold: the tab is never left behind silently. It ends on the final content,
+        // reloading again whenever the banner offers a newer version, like the user would (CI run 48613034583 hit this).
+        string finalName = WordCountName(finalWords);
+        int reloads = 0;
+        bool landed = FlaUI.Core.Tools.Retry.WhileFalse(
+            () =>
+            {
+                if (StatusWords(window) == finalName && VisibleBanner(FolioApp.WaitForTabs(window, "utf8-bom-lf.md", Fixture)[1]) is null)
+                {
+                    return true;
+                }
 
-        WaitForWords(window, WordCountName(finalWords));
-        WaitUntil(() => VisibleBanner(FolioApp.WaitForTabs(window, "utf8-bom-lf.md", Fixture)[1]) is null, "the banner must go after Reload");
+                if (VisibleBanner(FolioApp.WaitForTabs(window, "utf8-bom-lf.md", Fixture)[1]) is { } offer && reloads < 3)
+                {
+                    FolioApp.FindChild(offer, "ExternalChange_Reload").AsButton().Invoke();
+                    reloads++;
+                }
+
+                return false;
+            },
+            FolioApp.Timeout,
+            Poll).Result;
+        Assert.True(landed, $"Reload must end on the final content ({finalName}) with no banner; showed '{StatusWords(window)}' after {reloads} reload(s).");
+        TestContext.Current.SendDiagnosticMessage($"[agent-sim e2e] background, auto-reload off: {reloads} reload(s) to reach the final content");
         Assert.Equal(sim.FinalSha256, Sha256OfFile(second));
     }
 
     // ---- helpers ----
+
+    private static string StatusWords(Window window) =>
+        FolioApp.TryRegion(window, "StatusBar")?.FindAllChildren(cf => cf.ByAutomationId("StatusWordCount")).FirstOrDefault()?.Name ?? "(no status item)";
 
     private static string WordCountName(int words) => $"Word count: {words.ToString("N0", System.Globalization.CultureInfo.CurrentCulture)} words"; // the status bar formats with the current culture
 

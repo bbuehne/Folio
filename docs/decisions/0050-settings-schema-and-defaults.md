@@ -23,6 +23,7 @@ not need a file migration.
 | `hotExit` | true (SPEC 5.1) | bool |
 | `autosave.enabled` / `autosave.delayMs` | false (SPEC 5.3) / 1000 | bool / 250..600000 |
 | `markdown.allowRemoteContent` | false (blocked, SPEC 4.1) | bool |
+| `markdown.customCss` | true (ADR 0271; added in M2, no migration) | bool |
 | `html.scriptsEnabledByDefault` | true (SPEC 5.6) | bool |
 | `editor.wordWrap` / `minimap` / `lineNumbers` | true / false / true | bool |
 | `editor.fontSize` / `editor.zoom` | 14 / 1.0 | int 6..72 / number 0.25..5 |

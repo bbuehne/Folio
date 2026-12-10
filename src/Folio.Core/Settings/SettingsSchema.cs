@@ -44,6 +44,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<int>("autosave.delayMs", s => s.Autosave.DelayMs, (s, v) => s with { Autosave = s.Autosave with { DelayMs = v } }, Parsers.Int(AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs), Writers.Int));
 
         list.Add(new SettingDescriptor<bool>("markdown.allowRemoteContent", s => s.Markdown.AllowRemoteContent, (s, v) => s with { Markdown = s.Markdown with { AllowRemoteContent = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("markdown.customCss", s => s.Markdown.CustomCss, (s, v) => s with { Markdown = s.Markdown with { CustomCss = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("html.scriptsEnabledByDefault", s => s.Html.ScriptsEnabledByDefault, (s, v) => s with { Html = s.Html with { ScriptsEnabledByDefault = v } }, Parsers.Bool, Writers.Bool));
 
         list.Add(new SettingDescriptor<bool>("editor.wordWrap", s => s.Editor.WordWrap, (s, v) => s with { Editor = s.Editor with { WordWrap = v } }, Parsers.Bool, Writers.Bool));

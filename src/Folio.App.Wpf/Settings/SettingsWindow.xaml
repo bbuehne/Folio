@@ -164,6 +164,9 @@
                 <CheckBox Content="Load remote images and other remote content in Markdown previews"
                           IsChecked="{Binding AllowRemoteContent, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_RemoteContent" AutomationProperties.Name="Allow remote content" />
+                <CheckBox Content="Apply my preview stylesheet (styles\preview.css in the settings folder)"
+                          IsChecked="{Binding CustomCss, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_CustomCss" AutomationProperties.Name="Apply custom preview stylesheet" />
                 <CheckBox Content="Run scripts in HTML documents by default"
                           IsChecked="{Binding ScriptsEnabledByDefault, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_HtmlScripts" AutomationProperties.Name="Run HTML scripts by default" />

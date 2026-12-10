@@ -1,0 +1,13 @@
+// Folio.Snap manifest for the rendered themes (folio-7aq.11, ADR 0270): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m2 --manifest tools/Folio.Snap/m2-themes.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 900, "themes": ["light", "dark"] },
+  "shots": [
+    { "name": "preview-kitchen-sink", "files": [ { "path": "../../fixtures/markdown/kitchen-sink.md" } ], "viewMode": "rendered" },
+    { "name": "preview-alerts", "files": [ { "path": "../../fixtures/markdown/alerts.md" } ], "viewMode": "rendered" },
+    { "name": "preview-tables", "files": [ { "path": "../../fixtures/markdown/gfm-tables.md" } ], "viewMode": "rendered" },
+    { "name": "preview-split", "files": [ { "path": "../../fixtures/markdown/footnotes.md" } ], "viewMode": "split" }
+  ]
+}

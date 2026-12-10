@@ -92,6 +92,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeInfo> ThemeChanged { get; } = new(
         "theme.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeInfo);
 
+    /// <summary><c>theme.customCss</c>: event, hostToPage, M2.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeCustomCssPayload> ThemeCustomCss { get; } = new(
+        "theme.customCss", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeCustomCssPayload);
+
     /// <summary><c>settings.changed</c>: event, hostToPage, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.EditorSettings> SettingsChanged { get; } = new(
         "settings.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.EditorSettings);
@@ -138,6 +142,7 @@ public static class BridgeMessages
         ContentRequestRemote,
         LinkOpen,
         ThemeChanged,
+        ThemeCustomCss,
         SettingsChanged,
         CommandInvoke,
         ClipboardPasteImage,

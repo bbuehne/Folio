@@ -1,5 +1,6 @@
 using System.Globalization;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Preview;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Shell;
 using CoreSettings = Folio.Core.Settings.FolioSettings;
@@ -27,6 +28,10 @@ public sealed class EditorHostContext
     private WireEditorSettings _settings;
     private double _zoom;
     private bool _allowRemoteContent;
+    private readonly object _styleGate = new();
+    private string _userCss = string.Empty;
+    private bool _customCssEnabled;
+    private string _customCss = string.Empty;
 
     /// <param name="theme">The theme in effect now.</param>
     /// <param name="settings">The settings in effect now.</param>
@@ -42,6 +47,7 @@ public sealed class EditorHostContext
         _settings = MapSettings(settings);
         _zoom = settings.Editor.Zoom;
         _allowRemoteContent = settings.Markdown.AllowRemoteContent;
+        _customCssEnabled = settings.Markdown.CustomCss;
         ForwardedShortcuts = EditorShortcuts.FromCommands(commands.Commands);
         Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
         Clipboard = clipboard;
@@ -78,7 +84,55 @@ public sealed class EditorHostContext
         Settings = Settings,
         ForwardedShortcuts = ForwardedShortcuts,
         Locale = Locale,
+        CustomCss = CustomCss.Length > 0 ? CustomCss : null,
     };
+
+    /// <summary>
+    /// The stylesheet the preview applies after its own (ADR 0271): the user's <c>preview.css</c> while the
+    /// <c>markdown.customCss</c> setting is on and the file is usable; the empty string otherwise.
+    /// </summary>
+    public string CustomCss
+    {
+        get
+        {
+            lock (_styleGate)
+            {
+                return _customCss;
+            }
+        }
+    }
+
+    /// <summary>Raised after <see cref="CustomCss"/> changed.</summary>
+    public event EventHandler? CustomCssChanged;
+
+    /// <summary>The shell reports the user's stylesheet: at start and whenever the file changes (any thread).</summary>
+    public void UpdateUserStyle(UserStyleSnapshot style)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        bool changed;
+        lock (_styleGate)
+        {
+            _userCss = style.Css;
+            changed = RecomputeCustomCss();
+        }
+
+        if (changed)
+        {
+            CustomCssChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private bool RecomputeCustomCss()
+    {
+        string next = _customCssEnabled ? _userCss : string.Empty;
+        if (string.Equals(next, _customCss, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        _customCss = next;
+        return true;
+    }
 
     public void UpdateTheme(ThemeInfo theme)
     {
@@ -108,6 +162,18 @@ public sealed class EditorHostContext
         if (Interlocked.Exchange(ref _allowRemoteContent, settings.Markdown.AllowRemoteContent) != settings.Markdown.AllowRemoteContent)
         {
             ContentSettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        bool cssChanged;
+        lock (_styleGate)
+        {
+            _customCssEnabled = settings.Markdown.CustomCss;
+            cssChanged = RecomputeCustomCss();
+        }
+
+        if (cssChanged)
+        {
+            CustomCssChanged?.Invoke(this, EventArgs.Empty);
         }
 
         Volatile.Write(ref _zoom, settings.Editor.Zoom);

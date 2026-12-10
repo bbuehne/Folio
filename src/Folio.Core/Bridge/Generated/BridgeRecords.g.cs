@@ -294,6 +294,21 @@ public sealed record HelloResult
     /// </summary>
     [JsonPropertyName("locale")]
     public required string Locale { get; init; }
+
+    /// <summary>
+    /// The user's preview stylesheet (ADR 0271), so the first render is already styled. Absent or empty: none.
+    /// </summary>
+    [JsonPropertyName("customCss")]
+    public string? CustomCss { get; init; }
+}
+
+/// <summary>
+/// <c>theme.customCss</c> (H-&gt;W event, M2): the user's preview stylesheet changed. An empty string removes it.
+/// </summary>
+public sealed record ThemeCustomCssPayload
+{
+    [JsonPropertyName("css")]
+    public required string Css { get; init; }
 }
 
 /// <summary>

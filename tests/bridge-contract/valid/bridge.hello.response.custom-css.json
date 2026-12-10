@@ -1,0 +1,31 @@
+{
+  "v": 1,
+  "id": "h-1",
+  "kind": "response",
+  "type": "bridge.hello",
+  "correlationId": "w-1",
+  "payload": {
+    "protocolVersion": 1,
+    "buildId": "1.0.0+abc1234",
+    "theme": {
+      "mode": "highContrast",
+      "accent": "#0078d4",
+      "reducedMotion": true
+    },
+    "settings": {
+      "wordWrap": true,
+      "minimap": false,
+      "lineNumbers": true,
+      "fontFamily": "Cascadia Code, Consolas",
+      "fontSize": 14,
+      "tabSize": 4,
+      "insertSpaces": true
+    },
+    "forwardedShortcuts": [
+      { "chord": "Ctrl+KeyS", "commandId": "file.save" },
+      { "chord": "Ctrl+Shift+KeyP", "commandId": "app.commandPalette" }
+    ],
+    "locale": "en-US",
+    "customCss": ".folio-markdown { font-size: 17px; }"
+  }
+}

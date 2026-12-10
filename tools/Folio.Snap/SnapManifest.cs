@@ -39,6 +39,12 @@ internal sealed class SnapShotSpec
 
     public SnapFileSpec[]? Files { get; init; }
 
+    /// <summary>
+    /// Files copied beside the opened files but not opened: data a document reads by relative path (a chart's
+    /// <c>data/cars.csv</c>). <see cref="SnapFileSpec.Name"/> may be a relative path with <c>/</c> separators.
+    /// </summary>
+    public SnapFileSpec[]? SupportFiles { get; init; }
+
     public SnapRestoreNoticeSpec? RestoreNotice { get; init; }
 
     public string? ViewMode { get; init; }
@@ -90,6 +96,9 @@ internal sealed record SnapShot(
     string Name, IReadOnlyList<SnapInput> Inputs, AutomationViewMode? ViewMode, int Width, int Height, IReadOnlyList<AutomationTheme> Themes)
 {
     public SnapRestoreNotice? RestoreNotice { get; init; }
+
+    /// <summary>Copied into the shot's folder (<see cref="SnapInput.FileName"/> is a relative path there), never opened.</summary>
+    public IReadOnlyList<SnapInput> SupportFiles { get; init; } = [];
 }
 
 /// <summary>
@@ -193,10 +202,22 @@ internal sealed partial class SnapManifest
                 inputs.Add(input);
             }
 
+            var supportFiles = new List<SnapInput>();
+            foreach (SnapFileSpec support in shot.SupportFiles ?? [])
+            {
+                SnapInput input = ResolveSupportFile(support, baseDirectory, where);
+                if (!fileNames.Add(input.FileName))
+                {
+                    throw new SnapException($"{where}: two files are named '{input.FileName}'.");
+                }
+
+                supportFiles.Add(input);
+            }
+
             SnapRestoreNotice? restoreNotice = null;
             if (shot.RestoreNotice is { } noticeSpec)
             {
-                if (files.Length > 0 || shot.ViewMode is not null)
+                if (files.Length > 0 || supportFiles.Count > 0 || shot.ViewMode is not null)
                 {
                     throw new SnapException($"{where}: a restoreNotice shot captures a dialog; it takes no files or viewMode.");
                 }
@@ -246,7 +267,7 @@ internal sealed partial class SnapManifest
                 themes.Add(parsed);
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice });
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, SupportFiles = supportFiles });
         }
 
         return new SnapManifest(shots);
@@ -255,6 +276,39 @@ internal sealed partial class SnapManifest
     /// <summary>The output file of a shot in a theme: <c>&lt;name&gt;-light.png</c> / <c>&lt;name&gt;-dark.png</c>.</summary>
     public static string OutputFileName(string shotName, AutomationTheme theme) =>
         $"{shotName}-{(theme == AutomationTheme.Dark ? "dark" : "light")}.png";
+
+    /// <summary>
+    /// A support file: copied from <see cref="SnapFileSpec.Path"/> to <see cref="SnapFileSpec.Name"/> (default: the
+    /// original's name), a relative path below the shot's folder whose every <c>/</c>-separated segment is a plain file
+    /// name, so nothing is written outside the folder.
+    /// </summary>
+    private static SnapInput ResolveSupportFile(SnapFileSpec? file, string baseDirectory, string where)
+    {
+        if (file is null)
+        {
+            throw new SnapException($"{where}: supportFiles must not contain null.");
+        }
+
+        if (file.Path is null || file.Base64 is not null)
+        {
+            throw new SnapException($"{where}: each support file needs a 'path' (and no 'base64').");
+        }
+
+        string source = System.IO.Path.GetFullPath(file.Path, baseDirectory);
+        if (!File.Exists(source))
+        {
+            throw new SnapException($"{where}: the file '{source}' does not exist.");
+        }
+
+        string name = file.Name ?? System.IO.Path.GetFileName(source);
+        string[] segments = name.Split('/');
+        if (segments.Any(s => s.Length == 0 || s is "." or ".." || s.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0))
+        {
+            throw new SnapException($"{where}: '{name}' is not a valid relative file path for a support file.");
+        }
+
+        return new SnapInput(string.Join(System.IO.Path.DirectorySeparatorChar, segments), source, null);
+    }
 
     private static SnapRestoreNotice ResolveRestoreNotice(SnapRestoreNoticeSpec spec, string baseDirectory, string where)
     {

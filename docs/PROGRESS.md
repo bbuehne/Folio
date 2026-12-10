@@ -178,3 +178,82 @@ Gate run 3, 2026-12-10, at `d2c7952` (after `folio-6oh`, `folio-72m.35`, `folio-
 - Owner, 2026-12-10: LaTeX out of the initial release (ADR 0200).
 - ADR ranges added in M1, all index entries in `docs/decisions/README.md`: 0040 to 0042, 0045 to 0052, 0055, 0058 to 0064 (Core and view model contracts); 0070 to 0072 (shell); 0080 to 0082 and 0100 to 0103 (session and hot exit); 0090 to 0092 and 0130 to 0136 (WebView2 hosting and editors); 0110 to 0114 (automation and no-activate); 0120 to 0124 (Monaco); 0140 to 0142 (tab drag); 0150 (`--wait`); 0160 to 0165 (settings, autosave, palette); 0180 to 0184 (shell follow-ups); 0200 (LaTeX). Amended in M1: 0018, 0019, 0041, 0092, 0124, 0130, 0131, 0135, 0136.
 - ARCHITECTURE.md was reconciled with the code at this gate: sections 4 to 10 no longer carry `[intent]` for anything M1 built, and sections for later milestones say "Not built (Mn)".
+
+---
+
+## M2 Editor and Markdown  (status: gate passed, tag m2, 2026-12-10)
+
+Written for Gate M2 (`folio-7aq.19`) on 2026-12-10 from the Beads closes, notes and ADRs. `folio-7aq.1` to `.3` (bridge, WebView2 hosting, Monaco) were done in M1 (owner q2). Gate results are only in "Gate M2 results"; other figures below are as reported when each task closed.
+
+### Built
+
+**Markdown pipeline and preview**
+- `folio-7aq.4`: an isolated Markdown module (unified/remark): source positions, front matter, GitHub alerts, emoji, definition lists, sub/superscript, mark, abbreviations, heading slugs. ADRs 0210 to 0213. Single-tilde strikethrough is off (ADR 0211, revisit).
+- `folio-7aq.14`: live preview rendered in a worker, keyed block patching, `render.completed`, two-way scroll sync, scroll position kept across edits, a size threshold for the live preview. ADRs 0214 to 0217.
+- `folio-7aq.13`: Raw, Rendered and Split view modes, with a toolbar and `view.setMode`. ADR 0170.
+- `folio-7aq.5`: two-layer sanitization (worker `hast-util-sanitize`, then DOMPurify 3.5.1 on the page), a tighter CSP, `link.open` through the host's `LinkResolver`, images from the document's folder through the request filter (ADR 0233), and the remote-content bar and setting enforced in page, CSP and host. ADRs 0230 to 0235.
+- `folio-7aq.11`: GitHub-like light, dark and high-contrast preview themes from `--folio-md-*` variables (live switch, no re-render), alerts with icons, and a user `preview.css` (watched, 256 KiB cap). ADRs 0270 to 0274.
+- `folio-7aq.12`: clickable task lists write one character back to the source as one undo step, after version and marker checks. ADRs 0280 to 0283. A click while only the content policy is re-rendering is accepted (fixed at the Mermaid merge; regression test in `previewTasks.test.ts`).
+
+**Async blocks (one seam, ADR 0260: per-kind scope allowlists enforced in the worker, in `patch.ts` and by a scoped DOMPurify pass; render-complete waits for every block)**
+- `folio-7aq.6`: KaTeX 0.19.1 math in the worker, Pandoc dollar rules, local woff2 fonts, inline error box. ADRs 0260 to 0263.
+- `folio-7aq.10`: Shiki 4.6.1 code highlighting (JS engine, 56 lazy grammars), copy button, line-number toggle, plain fallback over 100k characters. ADRs 0264 to 0266.
+- `folio-7aq.7`: Mermaid 12.4.1 on the page, loaded lazily, one diagram at a time with a strict fixed configuration; the SVG is rebuilt under the mermaid scope allowlist (no `foreignObject`, labels as SVG text) and redrawn on a theme change. ADRs 0290 to 0295.
+- `folio-7aq.8`: Vega 6.4.0 and Vega-Lite 6.5.0 in a lazy chart worker (SVG output, expression interpreter, no eval, refusing loader, 6 s budget), vega scope allowlist, theme re-render. ADRs 0300 to 0305.
+- `folio-7aq.20`: chart data files next to the document through the `content.readData` bridge request. The path rules are shared with ADR 0233, with a 20 MiB cap and read-only shared access. Remote data is fetched by the host only when remote content is allowed for that document, only from public addresses. ADR 0310.
+- `folio-7aq.22`: Vega's `voronoi` transform enabled after the owner accepted the Unlicense for robust-predicates (q10). The acceptance is pinned to that exact package and version in the build's license check. ADR 0306, which supersedes the stub in ADR 0304.
+- `folio-7aq.9`: GeoJSON and TopoJSON map fences, drawn by Folio as a static sanitized SVG on a graticule basemap. Leaflet is not used (owner kept this choice, q11). topojson-client 3.1.0 (ISC) is the only new dependency. ADRs 0330 to 0333.
+
+**Editing and file formats**
+- `folio-7aq.15`: Ctrl+B, Ctrl+I and Ctrl+K; pasting a URL makes a link; pasting an image saves it to `assets/`; a Format Markdown Table command. ADRs 0240 to 0245.
+- `folio-7aq.16`: encoding and line-ending commands (reopen or save with an encoding, LF/CRLF), clickable status items, word count, render status. ADRs 0220 to 0222.
+- `folio-7aq.17`: CSV and TSV as a sortable table (RFC 4180, `;` detected), parsed and sorted in a worker, 2,000-row pages with Show more, header toggle, view-only sort. ADRs 0250 to 0253.
+
+**Verification tooling**
+- `folio-7aq.18`: render-complete also waits for images (10 s bound, ADR 0320); the host confirms the page's render state after a theme redraw (ADR 0324); 38 Playwright snapshot baselines of the fixtures in light and dark (ADRs 0321, 0322), which CI compares too. ADR 0323 (temporary neutralization of data charts) is superseded: the snapshot spec now serves fixture data files through the fake host (`folio-brw`).
+- Folio.Snap gained `supportFiles`: files copied next to a shot's document but not opened, so relative chart data and images exist in the shot. `tools/Folio.Snap/m2.snap.json` is the gate manifest.
+- `folio-w7b`: the CI-only preview UI test failure. The UI Automation walk now finds the page's `RootWebArea` first.
+
+### Gate M2 results
+Gate run 1, 2026-12-10, on `909df40` plus the gate's own changes (Folio.Snap `supportFiles`, the view-mode button style fix and its test), committed together with this file; owner's machine, `FOLIO_NO_ACTIVATE=1`:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- xUnit, per project: Core 1124, ViewModels 370, Architecture 4, App.Wpf 233, UiTests (FlaUI) 60. All passed.
+- Web: `pnpm run ci` (typecheck, lint, Vitest 1490 in 51 files, build) passed; Playwright 167 passed (38 snapshot baselines included); `node --test` tools 42 passed.
+- Folio.Snap: 24 shots from `tools/Folio.Snap/m2.snap.json` in `docs/screenshots/m2/` (preview of kitchen sink, alerts, tables, split, math, code, Mermaid, Vega-Lite, GeoJSON, tasks; CSV table; raw editor; each light and dark). All 24 were looked at by eye after the last capture (Mermaid, code and kitchen sink only as far as the window shows; the rest of those pages is covered by the Playwright baselines). The first capture showed the view-mode buttons in the light classic style in dark mode and the Vega-Lite data charts as "no such file" boxes (Snap copied only the `.md`); both were fixed and all shots retaken. `csv-table` and the four `preview-*` shots of `m2-themes.snap.json` are replaced by this manifest's shots of the same names.
+- `graphify update .` run and `graphify-out/GRAPH_REPORT.md` committed. Layering: `Folio.Architecture.Tests` 4/4.
+- CI: run 48566071256 (maps) green; the runs for voronoi and for the gate commit are recorded in the `folio-7aq.19` notes.
+
+### Deferred (each item: what, why, Beads id)
+- **Leaflet maps with pan and zoom.** Owner q11 kept the static SVG maps. If pan/zoom is wanted later, ADR 0330 says to run Leaflet in an isolated frame without the bridge. Map follow-ups: a world-outline basemap (`folio-fms`), antimeridian splitting (`folio-56l`), measuring the cost at the 200k-position limit (`folio-4y5`).
+- **Chart data refresh:** a changed data file does not redraw its chart (`folio-dw5`). A chart that is already an error box is not redrawn after Save As or "Load" remote (`folio-azv`).
+- **Remote chart data behind a proxy** (`folio-xqi`). The host fetcher uses no proxy so it can enforce public-only addresses.
+- **Remote images reach private and loopback addresses** when remote content is allowed, unlike chart data (`folio-nbp`, `folio-s47`).
+- **Mermaid parser dependencies:** their full license texts are not shipped; only names, versions and licenses from source maps are (`folio-7aq.21`).
+- **From M1, still open:** the page-side error view for an incompatible bridge version (`folio-chl`), and neutral paths in Snap's restore-notice shots (`folio-a3w`).
+
+### Known issues
+**Never verified with real input or on other setups:**
+- A real Windows high-contrast theme. The page's high-contrast palette is tested in Playwright and Vitest; Folio was not run under a Windows contrast theme.
+- A real clipboard image paste and a real copy from a code block; real Ctrl+B/I/K and Ctrl+Shift+V keystrokes in Folio.exe; Monaco `setEOL` in the real app (`folio-7aq.15`, `.16`, `.13` close notes).
+- A 50 MB CSV in the table view: the parser has a cap and paging, but the 50 MB case was not run.
+- A real remote chart-data fetch: no test reaches a public host. Its address rule is tested with a loopback server.
+
+**Rendering seen at the gate (filed):**
+- The Mermaid Gantt time axis crowds and repeats dates; `<sub>` text in the raw-HTML fixture looks clipped (`folio-124`).
+- In dark mode, an author-styled raw HTML block with its own background has poor contrast (`folio-cdg`).
+- A link to `other.md#setup` opens the file but does not reveal the heading (`folio-dz3`).
+- KaTeX's position overlay is relative to the preview pane; accepted as is.
+
+**Fixed at the gate:** the Raw, Rendered and Split buttons kept the classic light style in dark mode, because an implicit Fluent style does not reach a subclass. `ModeToggleButton` now takes the `ToggleButton` style by dynamic reference; there is a test in `ModeToggleButtonStyleTests`.
+
+**Flaky or load-sensitive tests:** `LargeDocumentTests`' 250 ms UI-wait check failed once under concurrent load (`folio-63y`, do not raise the limit). Agents running UI tests at the same time each saw one UI test fail with "Application failed to exit"; it never failed in a single run on main. A failing test's name must be recorded the next time it happens.
+
+**Hot exit:** restoring a lossily converted document may compare as clean (`folio-75j`).
+
+**Temporary changes:** none open. The temporary chart neutralization in the snapshot spec (ADR 0323) was removed at the gate (`folio-brw`).
+
+### Decisions (ADR links, owner decisions)
+- Owner q9 (2026-12-10): no answer yet. The orchestrator went ahead with "Accept both" for the KaTeX fonts (OFL-1.1) and the YAML/TOML grammars; both ship with notices and can be removed if the owner says no.
+- Owner q10 (2026-12-10): accept the Unlicense for robust-predicates and enable voronoi (ADR 0306).
+- Owner q11 (2026-12-10): keep Folio's static SVG maps instead of Leaflet (ADR 0330).
+- ADR ranges added in M2, all indexed in `docs/decisions/README.md`: 0170 (view modes); 0210 to 0217 (pipeline, preview); 0220 to 0222 (encoding, status); 0230 to 0235 (sanitization, links, remote content); 0240 to 0245 (editing helpers); 0250 to 0253 (CSV); 0260 to 0266 (async blocks, KaTeX, Shiki); 0270 to 0274 (themes, custom CSS); 0280 to 0283 (tasks); 0290 to 0295 (Mermaid); 0300 to 0306 (charts); 0310 (chart data); 0320 to 0324 (render-complete, snapshots); 0330 to 0333 (maps). Amended in M2: 0022, 0234, 0245, 0301, 0304, 0305.

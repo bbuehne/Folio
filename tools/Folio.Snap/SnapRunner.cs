@@ -165,6 +165,15 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                 paths.Add(target);
             }
 
+            foreach (SnapInput support in shot.SupportFiles)
+            {
+                // Data the document reads by relative path (a chart's data/cars.csv): copied, never opened.
+                string target = Path.Combine(folder, support.FileName);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(support.SourcePath!, target);
+                File.SetAttributes(target, FileAttributes.Normal);
+            }
+
             result[shot] = paths;
         }
 

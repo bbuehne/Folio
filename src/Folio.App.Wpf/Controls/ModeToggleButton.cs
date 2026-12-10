@@ -20,6 +20,13 @@ public sealed class ModeToggleButton : ToggleButton
 {
     private ICommand? _modeCommand;
 
+    /// <summary>
+    /// Takes the theme's <see cref="ToggleButton"/> style. An implicit style applies to its exact type only, so this
+    /// subclass would otherwise get the classic (always light) look in the Fluent dark and high-contrast themes. The
+    /// reference is dynamic: the style follows a theme change (ADR 0071).
+    /// </summary>
+    public ModeToggleButton() => SetResourceReference(StyleProperty, typeof(ToggleButton));
+
     /// <summary>The command that selects this mode.</summary>
     public ICommand? ModeCommand
     {

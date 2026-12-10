@@ -94,9 +94,35 @@ public sealed class SnapManifestTests : IDisposable
     [InlineData("""{ "version": 1, "shots": [ { "name": "s", "files": [ { "name": "..", "base64": "AA==" } ] } ] }""", "not a valid file name")]
     [InlineData("""{ "version": 1, "shots": [ { "name": "s", "files": [ { "path": "a.md" }, { "path": "a.md" } ] } ] }""", "two files")]
     [InlineData("""{ "version": 1 }""", "not valid")]
+    [InlineData("""{ "version": 1, "shots": [ { "name": "s", "supportFiles": [ { "path": "a.md", "name": "../x.csv" } ] } ] }""", "not a valid relative file path")]
+    [InlineData("""{ "version": 1, "shots": [ { "name": "s", "supportFiles": [ { "path": "a.md", "name": "data//x.csv" } ] } ] }""", "not a valid relative file path")]
+    [InlineData("""{ "version": 1, "shots": [ { "name": "s", "supportFiles": [ { "path": "a.md", "name": "C:\\x.csv" } ] } ] }""", "not a valid relative file path")]
+    [InlineData("""{ "version": 1, "shots": [ { "name": "s", "supportFiles": [ { "name": "x.csv", "base64": "AA==" } ] } ] }""", "needs a 'path'")]
+    [InlineData("""{ "version": 1, "shots": [ { "name": "s", "supportFiles": [ { "path": "missing.csv" } ] } ] }""", "does not exist")]
+    [InlineData("""{ "version": 1, "shots": [ { "name": "s", "files": [ { "path": "a.md" } ], "supportFiles": [ { "path": "a.md" } ] } ] }""", "two files")]
     public void InvalidManifests_AreRejectedWithAClearMessage(string json, string expected)
     {
         Assert.Contains(expected, Fails(json), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SupportFiles_AreResolvedToRelativePathsAndNotOpened()
+    {
+        SnapShot shot = Assert.Single(Parse(
+            """{ "version": 1, "shots": [ { "name": "s", "files": [ { "path": "a.md" } ], "supportFiles": [ { "path": "a.md", "name": "data/cars.csv" }, { "path": "a.md", "name": "b.md" } ] } ] }""").Shots);
+
+        Assert.Equal(["a.md"], shot.Inputs.Select(i => i.FileName));
+        Assert.Equal([Path.Combine("data", "cars.csv"), "b.md"], shot.SupportFiles.Select(i => i.FileName));
+        Assert.All(shot.SupportFiles, i => Assert.Equal(Path.Combine(_dir, "a.md"), i.SourcePath));
+    }
+
+    [Fact]
+    public void TheCommittedM2Manifest_IsValid_AndItsFixturesExist()
+    {
+        SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m2.snap.json"));
+
+        Assert.Contains(parsed.Shots, s => s.Name == "preview-vega-lite" && s.SupportFiles.Count == 2);
+        Assert.All(parsed.Shots.SelectMany(s => s.Inputs.Concat(s.SupportFiles)), i => Assert.True(File.Exists(i.SourcePath)));
     }
 
     [Fact]

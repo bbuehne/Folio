@@ -1,0 +1,24 @@
+// Folio.Snap manifest for the M2 gate (folio-7aq.19): every M2 rendering feature in the real app, light and dark.
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m2 --manifest tools/Folio.Snap/m2.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+// supportFiles are copied beside the opened file but not opened (data a chart reads by relative path).
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 900, "themes": ["light", "dark"] },
+  "shots": [
+    { "name": "preview-kitchen-sink", "files": [ { "path": "../../fixtures/markdown/kitchen-sink.md" } ], "viewMode": "rendered",
+      "supportFiles": [ { "path": "../../fixtures/markdown/data/cars.csv", "name": "data/cars.csv" }, { "path": "../../fixtures/markdown/images/sample.png", "name": "images/sample.png" } ] },
+    { "name": "preview-alerts", "files": [ { "path": "../../fixtures/markdown/alerts.md" } ], "viewMode": "rendered" },
+    { "name": "preview-tables", "files": [ { "path": "../../fixtures/markdown/gfm-tables.md" } ], "viewMode": "rendered" },
+    { "name": "preview-split", "files": [ { "path": "../../fixtures/markdown/footnotes.md" } ], "viewMode": "split" },
+    { "name": "preview-math", "files": [ { "path": "../../fixtures/markdown/math.md" } ], "viewMode": "rendered" },
+    { "name": "preview-code", "files": [ { "path": "../../fixtures/markdown/code-blocks.md" } ], "viewMode": "rendered" },
+    { "name": "preview-mermaid", "files": [ { "path": "../../fixtures/markdown/mermaid.md" } ], "viewMode": "rendered" },
+    { "name": "preview-vega-lite", "files": [ { "path": "../../fixtures/markdown/vega-lite.md" } ], "viewMode": "rendered",
+      "supportFiles": [ { "path": "../../fixtures/markdown/data/cars.csv", "name": "data/cars.csv" }, { "path": "../../fixtures/markdown/data/cars.json", "name": "data/cars.json" } ] },
+    { "name": "preview-geojson", "files": [ { "path": "../../fixtures/markdown/geojson.md" } ], "viewMode": "rendered" },
+    { "name": "preview-tasks", "files": [ { "path": "../../fixtures/markdown/task-lists.md" } ], "viewMode": "rendered" },
+    { "name": "csv-table", "files": [ { "path": "../../fixtures/data/sample.csv" } ], "viewMode": "rendered" },
+    { "name": "editor-markdown", "files": [ { "path": "../../fixtures/markdown/kitchen-sink.md" } ], "viewMode": "raw" }
+  ]
+}

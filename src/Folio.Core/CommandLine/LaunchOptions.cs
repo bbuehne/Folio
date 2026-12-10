@@ -11,7 +11,8 @@ public sealed class LaunchOptions
         bool newWindow,
         bool wait,
         string? dataDir,
-        bool automation = false)
+        bool automation = false,
+        bool backgroundPrimary = false)
     {
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(targets);
@@ -21,7 +22,14 @@ public sealed class LaunchOptions
         Wait = wait;
         DataDir = dataDir;
         Automation = automation;
+        BackgroundPrimary = backgroundPrimary;
     }
+
+    /// <summary><c>--background-primary</c> (hidden, ADR 0150): started by a <c>--wait</c> launch that found no running
+    /// Folio. Becomes the primary without opening a window of its own (the waiting launch forwards its files next), or
+    /// exits 0 at once when another primary already runs. Never combined with paths, <c>--wait</c> or
+    /// <c>--new-window</c>.</summary>
+    public bool BackgroundPrimary { get; }
 
     /// <summary><c>--automation</c> (hidden): the primary accepts the Folio.Snap automation commands on its pipe
     /// (ADR 0110). Only allowed with an overridden data directory; see <see cref="AutomationLaunchPolicy"/>.</summary>

@@ -50,6 +50,33 @@ internal sealed class PrimaryMutex : IDisposable
         return owner;
     }
 
+    /// <summary>
+    /// True when the named mutex exists: a primary runs, or a launch is in the middle of its election. Opening it only
+    /// looks; it never takes ownership, so it cannot disturb an election or consume an abandoned state (ADR 0150).
+    /// </summary>
+    public static bool Exists(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        try
+        {
+            if (Mutex.TryOpenExisting(name, Options, out Mutex? existing))
+            {
+                existing.Dispose();
+                return true;
+            }
+
+            return false;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException)
+        {
+            // Something holds the name but this user cannot open it: not ours to replace. Starting a primary would
+            // fail the same way, so report it as present and let the connection attempts time out (exit 3).
+            return true;
+        }
+    }
+
+    private static NamedWaitHandleOptions Options => new() { CurrentUserOnly = true, CurrentSessionOnly = true };
+
     /// <summary>Releases the mutex and waits for the owning thread to finish.</summary>
     public void Dispose()
     {
@@ -68,10 +95,7 @@ internal sealed class PrimaryMutex : IDisposable
         Mutex mutex;
         try
         {
-            mutex = new Mutex(
-                initiallyOwned: false,
-                name,
-                new NamedWaitHandleOptions { CurrentUserOnly = true, CurrentSessionOnly = true });
+            mutex = new Mutex(initiallyOwned: false, name, Options);
         }
         catch (Exception ex)
         {

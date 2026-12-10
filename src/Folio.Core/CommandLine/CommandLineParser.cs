@@ -10,7 +10,8 @@ namespace Folio.Core.CommandLine;
 /// <item><c>--help</c>, <c>-h</c>, <c>-?</c>, <c>/?</c> anywhere before <c>--</c>: show help (wins over everything,
 /// including errors elsewhere on the line). Otherwise <c>--version</c> anywhere before <c>--</c>: show the version.</item>
 /// <item><c>--new-window</c>, <c>--wait</c>, <c>--automation</c> (hidden, ADR 0110): flags; repeating one is harmless.
-/// <c>--automation</c> with <c>--wait</c> is an error.</item>
+/// <c>--automation</c> with <c>--wait</c> is an error. <c>--background-primary</c> (hidden, ADR 0150) is only
+/// allowed without paths, <c>--wait</c> and <c>--new-window</c>.</item>
 /// <item><c>--line N</c> or <c>--line=N</c>: N is a decimal integer from 1 to 2147483647. It applies to the
 /// next path on the line. If no path follows it, it applies to the only path when exactly one path was
 /// given; otherwise it is an error. Two <c>--line</c> options with no path between them are an error.</item>
@@ -39,6 +40,8 @@ public static class CommandLineParser
                             last path, it applies to that path only if it is the only one.
           --wait            Wait until the opened documents are closed (for use as
                             $EDITOR or the git editor). Needs at least one path.
+                            Folio keeps running afterwards; if it was not running,
+                            it is started first.
           --data-dir PATH   Keep all settings, state and caches under PATH. Instances with
                             different data directories are independent.
           --help, -h        Show this help and exit.
@@ -51,13 +54,18 @@ public static class CommandLineParser
           3  no Folio instance could be reached or started
           4  the running instance rejected the request
           5  --wait: the running instance exited before the documents were closed
+          6  --wait: stopped waiting (Ctrl+C); the documents stay open in Folio
         """;
 
     private const string LineOption = "--line";
-    private const string DataDirOption = "--data-dir";
+    internal const string DataDirOption = "--data-dir";
 
     /// <summary>Hidden option (not in <see cref="HelpText"/>): enables the Folio.Snap automation channel (ADR 0110).</summary>
     public const string AutomationOption = "--automation";
+
+    /// <summary>Hidden option (not in <see cref="HelpText"/>): start as the primary without a window of its own, for a
+    /// <c>--wait</c> launch that found no running Folio (ADR 0150). See <see cref="LaunchOptions.BackgroundPrimary"/>.</summary>
+    public const string BackgroundPrimaryOption = "--background-primary";
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
@@ -88,6 +96,7 @@ public static class CommandLineParser
         bool newWindow = false;
         bool wait = false;
         bool automation = false;
+        bool backgroundPrimary = false;
         string? dataDir = null;
         int? pendingLine = null;
         bool pathsOnly = false;
@@ -115,6 +124,7 @@ public static class CommandLineParser
                     case "--new-window":
                     case "--wait":
                     case AutomationOption:
+                    case BackgroundPrimaryOption:
                         if (inlineValue is not null)
                         {
                             return CommandLineParseResult.Fail($"The option {name} does not take a value.");
@@ -127,6 +137,10 @@ public static class CommandLineParser
                         else if (name == AutomationOption)
                         {
                             automation = true;
+                        }
+                        else if (name == BackgroundPrimaryOption)
+                        {
+                            backgroundPrimary = true;
                         }
                         else
                         {
@@ -221,7 +235,12 @@ public static class CommandLineParser
             return CommandLineParseResult.Fail("--automation cannot be combined with --wait.");
         }
 
-        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir, automation));
+        if (backgroundPrimary && (targets.Count > 0 || wait || newWindow))
+        {
+            return CommandLineParseResult.Fail($"{BackgroundPrimaryOption} cannot be combined with paths, --wait or --new-window.");
+        }
+
+        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir, automation, backgroundPrimary));
     }
 
     private static CommandLineAction? FindHelpOrVersion(IReadOnlyList<string> args)

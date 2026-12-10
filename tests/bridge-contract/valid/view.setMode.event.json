@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-11",
+  "kind": "event",
+  "type": "view.setMode",
+  "payload": { "docId": "d-7f3a", "mode": "split" }
+}

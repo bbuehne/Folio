@@ -337,6 +337,12 @@ export interface ViewRevealPayload {
   column?: Int;
 }
 
+/** `view.setMode` (H->W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match. */
+export interface ViewSetModePayload {
+  docId: string;
+  mode: ViewMode;
+}
+
 export type Surface = 'editor' | 'preview';
 
 /** `view.ready` (W->H event, M1): render-complete signal for `seq` (ARCHITECTURE 10.1). */
@@ -376,7 +382,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1';
+export type Milestone = 'M1' | 'M2';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -465,6 +471,12 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M1';
     payload: ViewReadyPayload;
+  };
+  'view.setMode': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M2';
+    payload: ViewSetModePayload;
   };
   'theme.changed': {
     kind: 'event';

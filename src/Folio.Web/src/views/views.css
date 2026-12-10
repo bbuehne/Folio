@@ -1,0 +1,47 @@
+/* View-mode layout (ADR 0170): editor pane, splitter, preview pane in one row. */
+.folio-views {
+  display: flex;
+  flex-direction: row;
+}
+
+.folio-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The author-level display rule above would otherwise beat the UA rule for [hidden]. */
+.folio-views [hidden] {
+  display: none;
+}
+
+.folio-pane-preview {
+  overflow: auto;
+  background: #ffffff;
+  color: #1f1f1f;
+}
+
+html[data-folio-theme='dark'] .folio-pane-preview,
+html[data-folio-theme='highContrast'] .folio-pane-preview {
+  background: #1e1e1e;
+  color: #d4d4d4;
+}
+
+.folio-splitter {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  background: rgba(128, 128, 128, 0.35);
+  touch-action: none;
+}
+
+.folio-splitter:hover,
+.folio-splitter:focus-visible,
+.folio-splitting .folio-splitter {
+  background: rgba(0, 120, 212, 0.7);
+}
+
+/* While dragging, the panes must not swallow pointer events (Monaco would start a selection). */
+.folio-splitting .folio-pane {
+  pointer-events: none;
+}

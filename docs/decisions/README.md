@@ -89,6 +89,7 @@ Status meanings:
 | [0134](0134-wake-the-ui-thread-without-the-dispatcher-lock.md) | Wake the UI thread without the dispatcher lock: transport posts and the latency probe | Accepted (revisit) | 2026-12-10 |
 | [0150](0150-wait-launch-starts-a-background-primary.md) | A `--wait` launch never becomes the primary: it starts a background primary (no inherited handles) and waits as a client; exit 6 on Ctrl+C | Accepted (revisit) | 2026-12-10 |
 | [0165](0165-command-palette-in-the-wpf-shell.md) | Command palette: a WPF window over the registry, logic in Folio.ViewModels, subsequence ranking, new default shortcuts | Accepted (revisit) | 2026-12-10 |
+| [0170](0170-view-modes-raw-rendered-split.md) | View modes Raw/Rendered/Split: the host owns the mode, `view.setMode`, the page lays out, toolbar | Accepted (revisit) | 2026-12-10 |
 | [0180](0180-read-only-attribute-is-file-state.md) | The Windows read-only attribute is file state, shown from the first paint | Accepted (revisit) | 2026-12-09 |
 | [0181](0181-folders-open-in-a-later-version.md) | A folder on the command line says folders open in a later version | Accepted (revisit) | 2026-12-09 |
 | [0182](0182-prune-recent-list-after-first-paint.md) | Prune the recent list after first paint, on the thread pool | Accepted (revisit) | 2026-12-09 |

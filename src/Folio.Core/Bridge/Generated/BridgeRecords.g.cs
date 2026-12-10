@@ -528,6 +528,18 @@ public sealed record ViewRevealPayload
 }
 
 /// <summary>
+/// <c>view.setMode</c> (H-&gt;W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match.
+/// </summary>
+public sealed record ViewSetModePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("mode")]
+    public required ViewMode Mode { get; init; }
+}
+
+/// <summary>
 /// <c>view.ready</c> (W-&gt;H event, M1): render-complete signal for <c>seq</c> (ARCHITECTURE 10.1).
 /// </summary>
 public sealed record ViewReadyPayload

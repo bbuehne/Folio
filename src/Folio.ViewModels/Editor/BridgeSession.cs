@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging;
 using DocumentEdit = Folio.Core.Documents.TextEdit;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 using PageLogLevel = Folio.Core.Bridge.Protocol.LogLevel;
+using TabViewMode = Folio.ViewModels.Documents.ViewMode;
+using WireViewMode = Folio.Core.Bridge.Protocol.ViewMode;
 
 namespace Folio.ViewModels.Editor;
 
@@ -365,6 +367,7 @@ public sealed class BridgeSession : IDisposable
         }
 
         SendPendingReveal();
+        SendViewMode(onlyIfNotRaw: true);
     }
 
     /// <summary>Re-sends <c>doc.open</c> with Core's text: the page is out of step and Core is authoritative.</summary>
@@ -712,12 +715,38 @@ public sealed class BridgeSession : IDisposable
         {
             SendPendingReveal();
         }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.ViewMode))
+        {
+            SendViewMode(onlyIfNotRaw: false);
+        }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {
             // The file's read-only attribute changed while the tab is open (ADR 0180): lock or unlock the editor.
             Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, ReadOnly = _tab.IsReadOnly });
         }
     }
+
+    /// <summary>
+    /// Tells the page the tab's view mode (<c>view.setMode</c>, ADR 0170). The page starts every load in raw, so right
+    /// after a <c>doc.open</c> only a non-raw mode is sent; a change while the document is open is always sent. A change
+    /// while the document is still loading is picked up by that open.
+    /// </summary>
+    private void SendViewMode(bool onlyIfNotRaw)
+    {
+        if (!_documentOpen || (onlyIfNotRaw && _tab.ViewMode == TabViewMode.Raw))
+        {
+            return;
+        }
+
+        Send(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = DocId, Mode = ToWire(_tab.ViewMode) });
+    }
+
+    private static WireViewMode ToWire(TabViewMode mode) => mode switch
+    {
+        TabViewMode.Rendered => WireViewMode.Rendered,
+        TabViewMode.Split => WireViewMode.Split,
+        _ => WireViewMode.Raw,
+    };
 
     private void SendPendingReveal()
     {

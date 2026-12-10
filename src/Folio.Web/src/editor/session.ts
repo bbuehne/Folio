@@ -41,7 +41,9 @@ import type {
   TextEdit,
   ThemeInfo,
   ViewReadyPayload,
+  ViewMode,
   ViewRevealPayload,
+  ViewSetModePayload,
   ViewStatePayload,
 } from '../bridge/protocol';
 import { lfSha256 } from '../bridge/text';
@@ -66,6 +68,8 @@ export interface SessionOptions {
   setRenderState: (state: RenderState, seq: number) => void;
   /** Delay of the trailing `view.state` event after cursor or scroll changes. */
   viewStateDelayMs?: number;
+  /** Called when the host sets the tab's view mode (`view.setMode`); the page lays itself out (ADR 0170). */
+  onViewMode?: (mode: ViewMode) => void;
   /** Optional timing marks (`performance.mark`), for the 50 MB measurement. */
   mark?: (name: string) => void;
 }
@@ -104,6 +108,8 @@ export class EditorSession {
   readonly #setRenderState: (state: RenderState, seq: number) => void;
   readonly #viewStateDelayMs: number;
   readonly #mark: (name: string) => void;
+  readonly #onViewMode: (mode: ViewMode) => void;
+  #viewMode: ViewMode = 'raw';
   #doc: OpenDocument | undefined;
   #settings: EditorSettings = DEFAULT_SETTINGS;
   #theme: ThemeInfo = DEFAULT_THEME;
@@ -122,6 +128,7 @@ export class EditorSession {
     this.#setRenderState = options.setRenderState;
     this.#viewStateDelayMs = options.viewStateDelayMs ?? 200;
     this.#mark = options.mark ?? ((): void => undefined);
+    this.#onViewMode = options.onViewMode ?? ((): void => undefined);
     this.#viewSubscription = editor.onDidChangeView(() => {
       this.#scheduleViewState();
     });
@@ -141,6 +148,11 @@ export class EditorSession {
 
   get seq(): number {
     return this.#seq;
+  }
+
+  /** The view mode the host last set (`raw` until it sends one). The host owns it; the page only lays out. */
+  get viewMode(): ViewMode {
+    return this.#viewMode;
   }
 
   // ---- Host requests ---------------------------------------------------------------------------
@@ -282,6 +294,19 @@ export class EditorSession {
     this.#editor.reveal(payload.line, payload.column ?? 1);
   }
 
+  /**
+   * `view.setMode`: the tab's view mode changed. A stale docId (another document's page state) is
+   * ignored, like `view.reveal`. The mode stays across `doc.open`: the host re-sends it after an
+   * open only when it is not `raw`, and a reloaded page starts at `raw` (ADR 0170).
+   */
+  setViewMode(payload: ViewSetModePayload): void {
+    if (this.#doc?.docId !== payload.docId) return;
+    if (payload.mode === this.#viewMode) return;
+    this.#viewMode = payload.mode;
+    this.#onViewMode(payload.mode);
+    this.#scheduleViewState();
+  }
+
   /** Ctrl+wheel, Ctrl+=, Ctrl+-, Ctrl+0 (SPEC 5.2: zoom per view). */
   zoomBy(key: ZoomKey): void {
     const next = stepZoom(this.#zoom, key);
@@ -414,7 +439,7 @@ export class EditorSession {
       firstVisibleLine: snap.firstVisibleLine,
       scrollTop: snap.scrollTop,
       zoom: this.#zoom,
-      viewMode: 'raw',
+      viewMode: this.#viewMode,
     };
     this.#emit('view.state', { docId: doc.docId, state });
   }

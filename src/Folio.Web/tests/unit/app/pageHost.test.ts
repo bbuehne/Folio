@@ -22,7 +22,7 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; shortcuts: unknown[] }> {
+async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
   const editor = new FakeEditor();
@@ -35,7 +35,7 @@ async function connected(): Promise<{ transport: TestTransport; editor: FakeEdit
   transport.deliver({ v: 1, id: 'h-2', kind: 'request', type: 'doc.open', payload: openPayload });
   await started;
   await transport.next((m) => m['kind'] === 'response' && m['correlationId'] === 'h-2');
-  return { transport, editor, shortcuts };
+  return { transport, editor, session, shortcuts };
 }
 
 function request(transport: TestTransport, id: string, type: string, payload: unknown): Promise<Sent> {
@@ -93,6 +93,12 @@ describe('page host', () => {
     expect(editor.theme?.mode).toBe('dark');
     expect(editor.options).toMatchObject({ fontSize: 18, readOnly: true });
     expect(editor.revealed).toEqual([{ line: 2, column: 3 }]);
+  });
+
+  it('routes view.setMode to the session', async () => {
+    const { transport, session } = await connected();
+    transport.deliver({ v: 1, id: 'h-7', kind: 'event', type: 'view.setMode', payload: { docId: 'd1', mode: 'rendered' } });
+    expect(session.viewMode).toBe('rendered');
   });
 
   it('a later doc.open replaces the model (reload or crash recovery)', async () => {

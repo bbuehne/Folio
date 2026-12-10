@@ -1,4 +1,5 @@
 import './editor/editor.css';
+import './views/views.css';
 import { BridgeClient } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
@@ -8,6 +9,7 @@ import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { setRenderState } from './renderState';
+import { createViewLayout } from './views/viewLayout';
 
 /** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
 const BOOT_SEQ = 0;
@@ -18,14 +20,20 @@ setRenderState(root, 'pending', BOOT_SEQ);
 const container = document.getElementById('app');
 if (container === null) throw new Error('editor.html has no #app element.');
 
+// Editor pane (Monaco) and the empty preview seam, laid out by the tab's view mode (ADR 0170).
+const layout = createViewLayout(container);
+
 const transport = createBridgeTransport(window);
 const client = transport === undefined ? undefined : new BridgeClient(transport, { buildId: PAGE_BUILD_ID });
 
 // Outside WebView2 (no transport) the page shows an empty editor and sends nothing (ARCHITECTURE 6.4).
 const emit: EmitFn = client === undefined ? () => undefined : bridgeEmitter(client);
 const monaco = initMonaco();
-const session = new EditorSession(createMonacoEditorPort(monaco, container), {
+const session = new EditorSession(createMonacoEditorPort(monaco, layout.editorPane), {
   emit,
+  onViewMode: (mode) => {
+    layout.setMode(mode);
+  },
   setRenderState: (state, seq) => {
     setRenderState(root, state, seq);
   },

@@ -42,6 +42,19 @@ public sealed class EditorHelpersTests
     public void Gestures_map_to_keyboard_event_code_chords(string gesture, string chord) =>
         Assert.Equal(chord, EditorShortcuts.ToChord(gesture));
 
+    [Fact]
+    public void The_view_commands_are_forwarded_from_the_editor_so_Ctrl_Shift_V_never_reaches_Monaco_as_paste()
+    {
+        // ADR 0170: the page forwards every chord of this table before Monaco sees it (and cancels the key's default
+        // action), so Ctrl+Shift+V cycles the view instead of pasting as plain text.
+        using var t = new TestApp();
+        IReadOnlyList<ForwardedShortcut> table = EditorShortcuts.FromCommands(t.App.Commands.Commands);
+        Assert.Contains(table, s => s.Chord == "Ctrl+Shift+KeyV" && s.CommandId == Commands.CommandIds.ViewCycle);
+        Assert.Contains(table, s => s.Chord == "Ctrl+Digit1" && s.CommandId == Commands.CommandIds.ViewRaw);
+        Assert.Contains(table, s => s.Chord == "Ctrl+Digit2" && s.CommandId == Commands.CommandIds.ViewRendered);
+        Assert.Contains(table, s => s.Chord == "Ctrl+Digit3" && s.CommandId == Commands.CommandIds.ViewSplit);
+    }
+
     [Theory]
     [InlineData("A")] // plain typing stays in the editor
     [InlineData("Shift+A")]

@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         WireMenuCommands(this);
+        WireToolbarCommands(ViewToolbar);
         AddKeyBindings(app.Commands);
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;
@@ -147,6 +148,43 @@ public partial class MainWindow : Window
             if (child is DependencyObject node)
             {
                 WireMenuCommands(node);
+            }
+        }
+    }
+
+    /// <summary>Toolbar buttons carry a command id in Tag, like menu items: bind the registry command, name the button, show the gesture in its tooltip.</summary>
+    private void WireToolbarCommands(DependencyObject root)
+    {
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is System.Windows.Controls.Primitives.ButtonBase { Tag: string id } button)
+            {
+                if (!Model.App.Commands.TryGet(id, out FolioCommand? command))
+                {
+                    throw new InvalidOperationException($"Toolbar button '{button.Content}' refers to unknown command '{id}'.");
+                }
+
+                if (button is Controls.ModeToggleButton mode)
+                {
+                    mode.ModeCommand = command; // see ModeToggleButton: UIA toggles never raise a click
+                }
+                else
+                {
+                    button.Command = command;
+                }
+
+                AutomationProperties.SetAutomationId(button, "Toolbar_" + id);
+                AutomationProperties.SetName(button, command!.DisplayName);
+                button.ToolTip = command.DefaultGesture is { } gesture ? $"{command.DisplayName} ({gesture})" : command.DisplayName;
+                if (command.DefaultGesture is { } accelerator)
+                {
+                    AutomationProperties.SetAcceleratorKey(button, accelerator);
+                }
+            }
+
+            if (child is DependencyObject node)
+            {
+                WireToolbarCommands(node);
             }
         }
     }

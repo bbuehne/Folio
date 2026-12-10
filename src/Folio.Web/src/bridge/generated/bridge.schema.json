@@ -752,6 +752,22 @@
       ],
       "description": "`view.reveal` (H->W event, M1): CLI `--line`, outline, error list."
     },
+    "ViewSetModePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/definitions/ViewMode"
+        }
+      },
+      "required": [
+        "docId",
+        "mode"
+      ],
+      "description": "`view.setMode` (H->W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match."
+    },
     "Surface": {
       "type": "string",
       "enum": [
@@ -865,7 +881,10 @@
     },
     "Milestone": {
       "type": "string",
-      "const": "M1"
+      "enum": [
+        "M1",
+        "M2"
+      ]
     },
     "ProtocolMap": {
       "type": "object",
@@ -1227,6 +1246,32 @@
             "payload"
           ]
         },
+        "view.setMode": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewSetModePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "theme.changed": {
           "type": "object",
           "properties": {
@@ -1373,6 +1418,7 @@
         "view.state",
         "view.reveal",
         "view.ready",
+        "view.setMode",
         "theme.changed",
         "settings.changed",
         "command.invoke",

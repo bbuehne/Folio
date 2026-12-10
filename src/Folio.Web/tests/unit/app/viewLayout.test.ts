@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ViewMode } from '../../../src/bridge/protocol';
+import { clampSplit, createViewLayout, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, type ViewLayout } from '../../../src/views/viewLayout';
+
+describe('view layout (ADR 0170)', () => {
+  let host: HTMLElement;
+  let layout: ViewLayout;
+
+  beforeEach(() => {
+    host = document.createElement('main');
+    document.body.append(host);
+    layout = createViewLayout(host);
+  });
+
+  afterEach(() => {
+    layout.dispose();
+    host.remove();
+  });
+
+  const shown = (): { editor: boolean; splitter: boolean; preview: boolean } => ({
+    editor: !layout.editorPane.hidden,
+    splitter: !layout.splitter.hidden,
+    preview: !layout.previewPane.hidden,
+  });
+
+  it('builds the editor pane, the splitter and the empty preview seam, starting in raw', () => {
+    expect([...host.children]).toEqual([layout.editorPane, layout.splitter, layout.previewPane]);
+    expect(layout.previewPane.id).toBe('folio-preview');
+    expect(layout.previewPane.dataset['folioPreviewRoot']).toBe('');
+    expect(layout.previewPane.childElementCount).toBe(0);
+    expect(host.dataset['folioViewMode']).toBe('raw');
+    expect(layout.mode).toBe('raw');
+  });
+
+  it.each<[ViewMode, { editor: boolean; splitter: boolean; preview: boolean }]>([
+    ['raw', { editor: true, splitter: false, preview: false }],
+    ['rendered', { editor: false, splitter: false, preview: true }],
+    ['split', { editor: true, splitter: true, preview: true }],
+  ])('%s shows the right panes', (mode, expected) => {
+    layout.setMode(mode === 'raw' ? 'split' : 'raw'); // leave and come back, so a change is applied
+    layout.setMode(mode);
+    expect(shown()).toEqual(expected);
+    expect(host.dataset['folioViewMode']).toBe(mode);
+    expect(layout.mode).toBe(mode);
+  });
+
+  it('keeps the editor pane in the DOM in every mode (the Monaco instance survives)', () => {
+    for (const mode of ['rendered', 'split', 'raw'] as const) {
+      layout.setMode(mode);
+      expect(layout.editorPane.isConnected).toBe(true);
+    }
+  });
+
+  it('gives the editor its share of the width in split mode only', () => {
+    layout.setMode('split');
+    expect(layout.editorPane.style.flex).toBe('0 0 50%');
+    layout.setSplitRatio(0.3);
+    expect(layout.editorPane.style.flex).toBe('0 0 30%');
+    layout.setMode('raw');
+    expect(layout.editorPane.style.flex).toBe('1 1 auto');
+    layout.setMode('split');
+    expect(layout.splitRatio).toBe(0.3);
+  });
+
+  it('clamps the split ratio', () => {
+    expect(clampSplit(0)).toBe(SPLIT_MIN);
+    expect(clampSplit(1)).toBe(SPLIT_MAX);
+    expect(clampSplit(Number.NaN)).toBe(SPLIT_DEFAULT);
+    layout.setSplitRatio(5);
+    expect(layout.splitRatio).toBe(SPLIT_MAX);
+  });
+
+  it('moves the splitter with the arrow keys, Home, End and Enter', () => {
+    layout.setMode('split');
+    const press = (key: string): KeyboardEvent => {
+      const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      layout.splitter.dispatchEvent(e);
+      return e;
+    };
+    expect(press('ArrowLeft').defaultPrevented).toBe(true);
+    expect(layout.splitRatio).toBe(0.48);
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(layout.splitRatio).toBe(0.52);
+    press('Home');
+    expect(layout.splitRatio).toBe(SPLIT_MIN);
+    press('End');
+    expect(layout.splitRatio).toBe(SPLIT_MAX);
+    press('Enter');
+    expect(layout.splitRatio).toBe(SPLIT_DEFAULT);
+    expect(press('KeyA').defaultPrevented).toBe(false);
+    expect(layout.splitter.getAttribute('aria-valuenow')).toBe('50');
+  });
+
+  it('dispose removes the panes and the mode attribute', () => {
+    layout.dispose();
+    expect(host.childElementCount).toBe(0);
+    expect(host.dataset['folioViewMode']).toBeUndefined();
+  });
+});

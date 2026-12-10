@@ -60,7 +60,7 @@ src/
   Folio.Core/             Bridge/Generated/*.g.cs is generated, committed, never hand-edited
   Folio.ViewModels/
   Folio.App.Wpf/
-  Folio.Web/              package.json, vite.config.ts, src/ (bridge/, editor/, host/ built in M1; markdown/, render/, views/ hold only a README until M2), tests/unit (Vitest), tests/e2e (Playwright)
+  Folio.Web/              package.json, vite.config.ts, src/ (bridge/, editor/, host/ built in M1; views/ has the view-mode layout since folio-7aq.13 (ADR 0170); markdown/ and render/ hold only a README until M2), tests/unit (Vitest), tests/e2e (Playwright)
   Folio.PreviewHandler/   (M7, not built)
 tests/
   Folio.Core.Tests/       xUnit
@@ -380,7 +380,7 @@ Rules:
 
 ### 6.6 Message catalogue
 
-Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "When" is the milestone that introduces the message. **Every M1 row is built** (`ProtocolMap` in `protocol.ts`, the generated records and `BridgeMessages` in Core, golden files in `tests/bridge-contract/`). Rows marked M2 or M3 are design only: they are not in `ProtocolMap` yet, and adding one means editing `protocol.ts` and `MESSAGES` in `catalogue.ts`, adding golden files and regenerating (section 6.8). The table shows the shipped shapes, which differ from the first sketch as ADR 0048 lists (`newLineEol` is `lf`/`crlf`, `doc.open` returns `{version}`, `view.state` wraps its state, `args` and `context` are string maps).
+Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "When" is the milestone that introduces the message. **Every M1 row is built, and so is `view.setMode` (M2, ADR 0170)** (`ProtocolMap` in `protocol.ts`, the generated records and `BridgeMessages` in Core, golden files in `tests/bridge-contract/`). Other rows marked M2 or M3 are design only: they are not in `ProtocolMap` yet, and adding one means editing `protocol.ts` and `MESSAGES` in `catalogue.ts`, adding golden files and regenerating (section 6.8). The table shows the shipped shapes, which differ from the first sketch as ADR 0048 lists (`newLineEol` is `lf`/`crlf`, `doc.open` returns `{version}`, `view.state` wraps its state, `args` and `context` are string maps).
 
 | Type | Dir | Kind | Payload (summary) -> result | When |
 |---|---|---|---|---|
@@ -401,7 +401,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `command.invoke` | W->H | Ev | `{commandId, args?: Record<string,string>}` (app shortcuts pressed while the page has focus) | M1 |
 | `log.write` | W->H | Ev | `{level, message, context?: Record<string,string>}` -> Folio log file | M1 |
 | `error.report` | W->H | Ev | `{message, stack?, source:"error"|"unhandledRejection"|"bridge"}` for unhandled page errors; the host logs it and re-checks the flush hash (ADR 0131) | M1 |
-| `view.setMode` | H->W | Ev | `{docId, mode:"raw"|"rendered"|"split"}` | M2 |
+| `view.setMode` | H->W | Ev | `{docId, mode:"raw"|"rendered"|"split"}` (ADR 0170) | M2 |
 | `render.completed` | W->H | Ev | `{docId, seq, durationMs, blockErrors}` | M2 |
 | `link.open` | W->H | Req | `{docId, href}` -> `{opened}` (host validates scheme) | M2 |
 | `content.requestRemote` / `content.remoteAllowed` | W->H Req / H->W Ev | | user clicked "load remote content" / host confirms policy | M2 |

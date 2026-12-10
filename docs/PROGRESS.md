@@ -59,9 +59,9 @@ None.
 
 ---
 
-## M1 Shell  (status: in progress (gate pending))
+## M1 Shell  (status: gate run passed; tag m1 waits on the owner's real-key re-check)
 
-Draft written for Gate M1 (folio-72m.16) on 2026-12-10 from the Beads closes, notes and ADRs, not from a gate run. Nothing here is a gate result. Test counts quoted below are the figures reported when each task closed. They were taken on the owner's machine at different commits and are not a gate run.
+Written for Gate M1 (folio-72m.16) on 2026-12-10 from the Beads closes, notes and ADRs. Gate results are only in "Gate M1 results"; other test counts below are figures reported when each task closed.
 
 ### Built
 
@@ -99,6 +99,8 @@ Draft written for Gate M1 (folio-72m.16) on 2026-12-10 from the Beads closes, no
 - `folio-72m.27`: pre-warmed spare editor; open to render-complete went from 336 to 447 ms to 53 to 194 ms (median, Debug, one machine). ADR 0018 and 0130 amendments.
 - `folio-72m.23`, `folio-72m.29`: CI stalls diagnosed. The UI-latency assertion now measures a posted message, and `WebViewBridgeTransport` wakes the UI thread without taking the dispatcher lock. ADR 0092 and 0134. The limit stayed at 250 ms.
 - `folio-72m.9`: interim editor surface, closed with no close reason recorded; the Monaco editor is the editor.
+- `folio-6oh`: the WebView2 environment, controllers and transport run on a dedicated STA thread; the UI thread only hosts a child window as the controller's parent (ADR 0135). It removed the UI-thread waits during controller creation that failed CI (a frozen-browser test went from 1148 ms to 61 ms of UI wait). `folio-72m.35`: UI Automation searches in the FlaUI tests are scoped so they cannot time out on a slow runner.
+- `folio-72m.36`: Alt access keys, lone Alt, F10 and focus return from the palette, dialogs, Alt+Tab and the menu bar, on the ADR 0135 thread layout (ADR 0136, including the one-press Esc amendment).
 
 **Command palette, jump list**
 - `folio-72m.15`: command palette (Ctrl+Shift+P) over the command registry, new default shortcuts. ADR 0165. `folio-72m.11`: taskbar jump list from the recent store through the `IJumpListSink` seam. ADR 0184.
@@ -114,11 +116,17 @@ Draft written for Gate M1 (folio-72m.16) on 2026-12-10 from the Beads closes, no
 - Last counts reported at task close (not a gate run): Core 804, ViewModels 297, Architecture 4, App.Wpf 146, UiTests 47 of 47.
 
 ### Gate M1 results
-pending
+Gate run 3, 2026-12-10, at `d2c7952` (after `folio-6oh`, `folio-72m.35`, `folio-72m.36` and the one-press Esc fix), owner's machine, `FOLIO_NO_ACTIVATE=1`:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- xUnit, per project: Core 804, ViewModels 297, Architecture 4, App.Wpf 196, UiTests (FlaUI) 47, all passed. The solution-level summary of run 2 reported 1292 against a per-project 1299 with the same tests discovered; that gap is unexplained and is why counts are taken per project.
+- Web: `pnpm run ci` (typecheck, lint, Vitest 190 in 12 files, build) passed; Playwright 26 passed; `node --test` tools 42 passed.
+- Folio.Snap: 12 shots regenerated from `tools/Folio.Snap/m1.snap.json`. Ten are byte-identical to those inspected by eye at gate run 2; the two restore-notice shots differ only in the random temp folder in their paths and were inspected again (light and dark correct). `settings-light/dark.png` come from `SettingsWindowTests` with `FOLIO_SETTINGS_SHOTS`, inspected at run 2. Seen by eye: a small chevron artifact next to the Theme combo box in the settings shots (cosmetic, not filed separately); the restore-notice paths show the local user name (`folio-a3w`).
+- `graphify update .` run and `graphify-out/GRAPH_REPORT.md` committed. Layering: `Folio.Architecture.Tests` 4/4.
+- CI: run 48463218378 (code before the Esc fix) green; the run for `d2c7952` is recorded in the `folio-72m.16` notes.
+- Owner real-key check: first pass 2026-12-10 found two failures (`folio-72m.36`), fixed by ADR 0136. Re-check: Alt+F, Alt+V, Alt+W open their menus (pass); Esc left the header in menu mode (fail), fixed the same night by the one-press Esc amendment of ADR 0136. The remaining steps of the re-check (Esc after the fix, lone Alt, F10 and Shift+F10, palette focus return, Alt+click and Alt+Up/Down, Alt+Tab and dialogs) are **pending the owner**; the tag `m1` waits on them. IME and AltGr are not checked (no layout available so far).
 
 ### Deferred (each item: what, why, Beads id)
 - **LaTeX document support is out of 1.0.** Owner decision 2026-12-10 (ADR 0200). Moved to the post-1.0 epic `folio-06s` (P4, deferred) with `folio-7kw.1` to `.5` (Tectonic acquisition, compile service, log parser, PDF view and error panel, SyncTeX). ADR 0013 stays Proposed. Math in Markdown (KaTeX) is not affected.
-- **WebView2 environment and controller creation waits** (`folio-6oh`, open, labelled M2). The UI thread waits with near-zero CPU for 20 to 200 ms (once 705 ms on a loaded machine) while the environment or a controller is created. The spare moves it off the new-tab path, but spare creation still waits up to 102 ms unconstrained and 115 ms on 2 cores. Why deferred: fixing it needs a design change (a dedicated WebView2 UI thread, earlier prewarm or creation sequencing) that M1 did not need.
 - **Interactive launch that exits 3 shows a message** (`folio-lt8`, M8). A launch with no console that cannot reach or become the primary logs and exits 3 with nothing visible. Also maps `AutomationClient.ConnectAsync`'s `UnauthorizedAccessException` to a defined error. Why deferred: needs shell UI and its own FlaUI coverage; the condition is rare.
 - **High integrity label on the elevated instance pipe** (`folio-sp0`, M8). Closes the small time-of-check window of the client's server-process check (ADR 0041 amendment, `folio-6rf`). Needs an elevated test run.
 - **Built-in MCP server `folio mcp`** (`folio-8mi`, M7). Owner decision q8, 2026-12-10 (SPEC 5.9).
@@ -128,7 +136,7 @@ pending
 - **Folders on the command line and folder entries in the jump list and recents** (M5, ADR 0181): a folder shows a notice.
 - **Seams not built as interfaces:** `IShellIntegration` and `IWebSurfaceFactory` (ARCHITECTURE section 2); print and capture of the page arrive with M6.
 - **Hibernation of long-hidden editors** (ADR 0018): not needed so far, kept as an M8 option.
-- **Follow-ups without a Beads issue.** This draft was written without write access to `.beads`; the orchestrator should file them: (1) user keybinding overrides (ADR 0064, 0165); (2) `hc-light` Monaco theme and a check of high-contrast and accent-colour rendering (ADR 0071, 0124); (3) the page-side error view for an incompatible bridge version (ARCHITECTURE 6.3); (4) M3 must decide how a user edit that races with a host edit is kept (see Known issues); (5) measure Monaco's large-file mode with a 50 MB model in M8 (ARCHITECTURE 4.5); (6) measure the spare in a Release build and on slower hardware (ADR 0018 amendment).
+- **Follow-ups filed at the gate:** user keybinding overrides (`folio-lxc`, ADR 0064, 0165); `hc-light` Monaco theme and a high-contrast and accent-colour check (`folio-1zp`, ADR 0071, 0124); the page-side error view for an incompatible bridge version (`folio-chl`, ARCHITECTURE 6.3); keeping a user edit that races an in-flight host edit (`folio-4mr`, M3, see Known issues); Monaco large-file mode with a 50 MB model (`folio-3ep`, ARCHITECTURE 4.5); the spare in a Release build and on slower hardware (`folio-fh3`, ADR 0018 amendment); neutral paths in Snap's restore-notice shots (`folio-a3w`).
 
 ### Known issues
 **Never verified with real input or real hardware (all UI tests are forbidden real input, ADR 0072, and run in no-activate mode, ADR 0114):**
@@ -144,7 +152,7 @@ pending
 
 **CI-only verification:** the elevated pipe fix (`folio-72m.33`, ADR 0041 amendment). On an elevated runner the pipe owner differs from the default owner a git-launched process has; locally (not elevated) the old and new code cannot be told apart. The CI run 48450698603 for the commit that closed `folio-72m.33` finished green; runs for later commits were still pending when this was drafted. The gate must re-check CI.
 
-**WebView2 creation waits remain** (`folio-6oh`): see Deferred. The 250 ms foreground-wait limit in the 50 MB and new-tab tests can still fail intermittently on a slow or loaded machine with a document of any size; the log then shows the wait before `doc.open` with near-zero UI CPU (ADR 0092 amendment). Background-priority WPF work can be delayed by up to about 270 ms during a 50 MB transfer on a slow machine; shell code must not depend on it. Other cross-thread `Dispatcher.InvokeAsync` callers (`AutomationHost`, `PrimaryShell`, `WpfUiDispatcher`, `BridgeSession`) could still cause the lock inversion of ADR 0134 if they ever run in a hot loop; the fix there rests on 2 to 3 local runs per setup, not on a captured transport-held stall.
+**WebView2 creation waits** (`folio-6oh`) were fixed by ADR 0135 and no longer block the UI thread. The 250 ms foreground-wait limit in the 50 MB and new-tab tests can still fail intermittently on a slow or loaded machine with a document of any size; the log then shows the wait before `doc.open` with near-zero UI CPU (ADR 0092 amendment). Background-priority WPF work can be delayed by up to about 270 ms during a 50 MB transfer on a slow machine; shell code must not depend on it. Other cross-thread `Dispatcher.InvokeAsync` callers (`AutomationHost`, `PrimaryShell`, `WpfUiDispatcher`, `BridgeSession`) could still cause the lock inversion of ADR 0134 if they ever run in a hot loop; the fix there rests on 2 to 3 local runs per setup, not on a captured transport-held stall.
 
 **Memory cost of the spare:** one idle spare adds one renderer, about 61 to 64 MiB private (ADR 0018 amendment). Monaco costs about 50 MiB private per live tab. With 20 tabs and the cap at 8, 823 to 853 MiB private was measured before the spare existed; suspension did not lower private bytes. The disposal thresholds (90 percent memory load, under 1 GiB free) are a judgment call and were not tuned; a user who alternates windows rebuilds the spare on each switch. `MemoryUsageTargetLevel = Low` on the idle spare was not tried. All figures are Debug builds on one machine.
 
@@ -155,7 +163,7 @@ pending
 - Editor font family, tab size and insert-spaces are fixed defaults because the settings schema has none yet (ADR 0131).
 - A page suspended by the operating system under memory pressure, as opposed to `TrySuspendAsync`, is not covered by any test (ADR 0142). `log.write` and `error.report` from the spare before adoption are dropped (ADR 0018 amendment).
 - Restoring a dirty tab reads its file twice (ADR 0100). The session on disk can trail the UI by up to 5 s (ADR 0103).
-- Screenshots: the restore-notice screenshots in `docs/screenshots/m1/` predate a wording change, and the autosave status-bar item has not been seen by eye (`folio-72m.24`, `folio-72m.30` notes). Both must be regenerated and inspected at the gate.
+- Screenshots: the restore-notice shots were regenerated with the current wording at the gate. The autosave-blocked status-bar item is covered by view model tests (`AutosaveStatusTests`) but is not in any Snap shot, so it has still not been seen by eye.
 - Temporary changes: none recorded in M1.
 
 ### Decisions (ADR links, owner decisions)
@@ -168,5 +176,5 @@ pending
 - Owner q7 (2026-12-10): `.tex` opens as text with highlighting, no rendered view, no association toggle (ADR 0200, `folio-72m.31`).
 - Owner q8 (2026-12-10): built-in MCP server, scheduled for M7 (SPEC 5.9, `folio-8mi`).
 - Owner, 2026-12-10: LaTeX out of the initial release (ADR 0200).
-- ADR ranges added in M1, all index entries in `docs/decisions/README.md`: 0040 to 0042, 0045 to 0052, 0055, 0058 to 0064 (Core and view model contracts); 0070 to 0072 (shell); 0080 to 0082 and 0100 to 0103 (session and hot exit); 0090 to 0092 and 0130 to 0136 (WebView2 hosting and editors); 0110 to 0114 (automation and no-activate); 0120 to 0124 (Monaco); 0140 to 0142 (tab drag); 0150 (`--wait`); 0160 to 0165 (settings, autosave, palette); 0180 to 0184 (shell follow-ups); 0200 (LaTeX). Amended in M1: 0018, 0019, 0041, 0092, 0124, 0130, 0131, 0135.
+- ADR ranges added in M1, all index entries in `docs/decisions/README.md`: 0040 to 0042, 0045 to 0052, 0055, 0058 to 0064 (Core and view model contracts); 0070 to 0072 (shell); 0080 to 0082 and 0100 to 0103 (session and hot exit); 0090 to 0092 and 0130 to 0136 (WebView2 hosting and editors); 0110 to 0114 (automation and no-activate); 0120 to 0124 (Monaco); 0140 to 0142 (tab drag); 0150 (`--wait`); 0160 to 0165 (settings, autosave, palette); 0180 to 0184 (shell follow-ups); 0200 (LaTeX). Amended in M1: 0018, 0019, 0041, 0092, 0124, 0130, 0131, 0135, 0136.
 - ARCHITECTURE.md was reconciled with the code at this gate: sections 4 to 10 no longer carry `[intent]` for anything M1 built, and sections for later milestones say "Not built (Mn)".

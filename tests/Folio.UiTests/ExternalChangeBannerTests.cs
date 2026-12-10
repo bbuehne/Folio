@@ -62,6 +62,7 @@ public class ExternalChangeBannerTests
         Assert.Contains("changed on disk", banner.Name, StringComparison.Ordinal);
         Assert.Equal(["Reload", "Show changes", "Keep mine"], ButtonNames(banner));
         Assert.True(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "ChangedOnDiskMarker"));
+        Assert.False(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "ExternallyChangedMarker"), "one marker per state, not two (folio-ojg)");
         FolioApp.WaitForStatus(window, "StatusWordCount", e => e.Name == "Word count: 3 words"); // not reloaded
 
         FolioApp.FindChild(banner, "ExternalChange_Reload").AsButton().Invoke();

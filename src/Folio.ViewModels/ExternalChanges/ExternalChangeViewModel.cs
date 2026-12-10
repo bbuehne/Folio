@@ -60,6 +60,12 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     /// </summary>
     public bool IsMarked => _notice is not null;
 
+    /// <summary>
+    /// The user's version is kept over a file that changed on disk and no notice says so any more (after Keep mine): the tab's
+    /// "Differs from disk" marker. While a notice is pending its own marker (<see cref="IsMarked"/>) already says it (folio-ojg).
+    /// </summary>
+    public bool ShowsDiffersFromDisk => _tab.IsExternallyChanged && _notice is null;
+
     /// <summary>The notice's kind, or null.</summary>
     public ExternalChangeKind? Kind => _notice?.Kind;
 
@@ -266,6 +272,11 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(DocumentTabViewModel.IsExternallyChanged))
+        {
+            OnPropertyChanged(nameof(ShowsDiffersFromDisk));
+        }
+
         if (e.PropertyName == nameof(DocumentTabViewModel.IsExternallyChanged)
             && !_syncingFlag
             && _tab.IsExternallyChanged
@@ -495,6 +506,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         OnPropertyChanged(nameof(Notice));
         OnPropertyChanged(nameof(HasNotice));
         OnPropertyChanged(nameof(IsMarked));
+        OnPropertyChanged(nameof(ShowsDiffersFromDisk));
         OnPropertyChanged(nameof(Kind));
         OnPropertyChanged(nameof(Message));
         OnPropertyChanged(nameof(Detail));

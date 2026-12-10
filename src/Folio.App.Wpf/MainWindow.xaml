@@ -189,7 +189,7 @@
                                        AutomationProperties.AutomationId="ExternallyChangedMarker"
                                        AutomationProperties.Name="Differs from disk"
                                        ToolTip="Your version differs from the file on disk. Saving asks before it overwrites the file."
-                                       Visibility="{Binding IsExternallyChanged, Converter={StaticResource VisibleWhen}}" />
+                                       Visibility="{Binding ExternalChange.ShowsDiffersFromDisk, Converter={StaticResource VisibleWhen}}" />
                             <TextBlock Text="&#x25CF;" FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0"
                                        AutomationProperties.AutomationId="DirtyMarker"
                                        AutomationProperties.Name="Unsaved changes"

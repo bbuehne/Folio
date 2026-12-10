@@ -186,6 +186,7 @@ public sealed class ExternalChangeServiceTests : IDisposable
         Assert.False(change.CloseCommand.CanExecute(null));
         Assert.True(tab.IsExternallyChanged);
         Assert.Equal(AutosaveBlock.ExternalChange, tab.AutosaveBlock);
+        Assert.False(change.ShowsDiffersFromDisk); // The notice's own marker says it; one marker, not two (folio-ojg).
 
         _t.Dialogs.ConfirmAnswers.Enqueue(false);
         Assert.False(await tab.SaveAsync(Ct));
@@ -204,6 +205,7 @@ public sealed class ExternalChangeServiceTests : IDisposable
         Assert.Null(tab.ExternalChange.Notice);
         Assert.True(tab.ExternalChange.IsDiverged);
         Assert.True(tab.IsExternallyChanged);
+        Assert.True(tab.ExternalChange.ShowsDiffersFromDisk); // Kept over disk, no notice: the tab says it differs.
 
         _t.Dialogs.ConfirmAnswers.Enqueue(true);
         Assert.True(await tab.SaveAsync(Ct));
@@ -211,6 +213,7 @@ public sealed class ExternalChangeServiceTests : IDisposable
         Assert.Equal("mine one\n", await File.ReadAllTextAsync(tab.FilePath!, Ct));
         Assert.False(tab.ExternalChange.IsDiverged);
         Assert.False(tab.IsExternallyChanged);
+        Assert.False(tab.ExternalChange.ShowsDiffersFromDisk);
 
         // In sync again: the next external write to the clean tab reloads it.
         await ExternalWriteAsync(tab, "later\n");

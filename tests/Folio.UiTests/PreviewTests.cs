@@ -92,6 +92,39 @@ public class PreviewTests
         Assert.Equal(before, File.ReadAllBytes(file));
     }
 
+    /// <summary>
+    /// A Vega-Lite fence shows a chart in Rendered (folio-7aq.8): the chart is SVG, so the accessibility tree exposes its axis title
+    /// and data labels. The file is never written.
+    /// </summary>
+    [Fact]
+    public void Rendered_mode_shows_a_Vega_Lite_chart_with_its_axis_title_exposed()
+    {
+        using var workspace = new TestWorkspace();
+        string file = Path.Combine(workspace.Root, "chart.md");
+        File.WriteAllText(
+            file,
+            "# Chart\n\n```vega-lite\n" +
+            "{\"data\":{\"values\":[{\"region\":\"North\",\"sales\":28},{\"region\":\"South\",\"sales\":55}]}," +
+            "\"mark\":\"bar\",\"encoding\":{\"x\":{\"field\":\"region\",\"type\":\"nominal\",\"title\":\"Sales region\"}," +
+            "\"y\":{\"field\":\"sales\",\"type\":\"quantitative\"}}}\n```\n");
+        byte[] before = File.ReadAllBytes(file);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "chart.md");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        // Chromium exposes Vega's ARIA labels (not the bare SVG text nodes): each bar is an image named after its datum,
+        // with the axis title as the field name, and the axes are images whose names start "X-axis titled 'Sales region'".
+        AutomationElement bar = FolioApp.WaitForPageElementText(host, "folio-preview", "Sales region: North; sales: 28");
+        Assert.False(bar.IsOffscreen);
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Sales region: South; sales: 55");
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
     /// <summary>A CSV tab in Rendered shows the table view (folio-7aq.17): a header cell and a quoted cell with a comma.</summary>
     [Fact]
     public void Rendered_mode_shows_a_CSV_file_as_a_table_with_a_header_cell()

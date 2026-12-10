@@ -22,19 +22,20 @@
  * DOM-free and dependency-free: used by the worker and the page.
  */
 import type { Element, ElementContent, Properties } from 'hast';
+import { VEGA_SVG_TAGS, VEGA_TAGS_LOWER, vegaAttributeNames, vegaAttributeValue } from './vegaPolicy';
 
 export const BLOCK_ATTRIBUTE = 'data-folio-block';
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
 /** The kinds of async block this build renders. Mermaid, Vega and maps add theirs (folio-7aq.7 to .9). */
-export const BLOCK_KINDS = ['math', 'code'] as const;
+export const BLOCK_KINDS = ['math', 'code', 'vega'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export function blockKindOf(value: string | null | undefined): BlockKind | null {
-  return value === 'math' || value === 'code' ? value : null;
+  return BLOCK_KINDS.find((k) => k === value) ?? null;
 }
 
-const SVG_TAGS = new Set(['svg', 'path', 'line']);
+const SVG_TAGS = new Set(['svg', 'path', 'line', ...VEGA_SVG_TAGS]);
 
 export function isSvgTag(tag: string): boolean {
   return SVG_TAGS.has(tag);
@@ -43,10 +44,18 @@ export function isSvgTag(tag: string): boolean {
 const SCOPE_TAGS: Record<BlockKind, ReadonlySet<string>> = {
   math: new Set(['span', 'div', 'code', 'svg', 'path', 'line']),
   code: new Set(['pre', 'code', 'span', 'div']),
+  vega: new Set(['div', 'pre', ...VEGA_SVG_TAGS]),
 };
 
 export function isScopedTag(kind: BlockKind, tag: string): boolean {
+  // SVG names are camel case in hast and in the DOM's `nodeName` but lower case in `localName` (clipPath).
+  if (kind === 'vega') return VEGA_TAGS_LOWER.has(tag.toLowerCase());
   return SCOPE_TAGS[kind].has(tag);
+}
+
+/** The tag names (lower case, as DOMPurify compares them) of a scope. */
+export function scopedTagNames(kind: BlockKind): string[] {
+  return [...SCOPE_TAGS[kind]].map((t) => t.toLowerCase());
 }
 
 /**
@@ -82,7 +91,7 @@ export const KATEX_CLASSES: ReadonlySet<string> = new Set([
 /** Classes of a highlighted code block (`highlight.ts` writes them; `code.css` styles them). */
 const CODE_CLASSES = /^(?:folio-code|folio-code-plain|line|fi|fb|fu|fs|language-[A-Za-z0-9_+#.-]{1,64})$/;
 
-function classAllowed(kind: BlockKind, cls: string): boolean {
+function classAllowed(kind: 'math' | 'code', cls: string): boolean {
   return kind === 'math' ? KATEX_CLASSES.has(cls) : CODE_CLASSES.test(cls);
 }
 
@@ -134,6 +143,7 @@ export const MAX_SCOPED_STYLE_LENGTH = 512;
  * attribute. Every declaration must pass (a style is all or nothing here: renderers write only these).
  */
 export function sanitizeScopedStyle(kind: BlockKind, style: string): string | null {
+  if (kind === 'vega') return null; // the vega scope has no style attribute (vegaPolicy.ts)
   if (style.length > MAX_SCOPED_STYLE_LENGTH) return null;
   const kept: string[] = [];
   for (const part of style.split(';')) {
@@ -166,6 +176,7 @@ const POSITION_ATTRIBUTES = new Set(['data-source-start', 'data-source-end', 'da
  * for the element that carries `data-folio-block` itself.
  */
 export function scopedAttributeValue(kind: BlockKind, tag: string, name: string, value: string, isRoot: boolean): string | null {
+  if (kind === 'vega') return vegaAttributeValue(tag, name, value, isRoot);
   const lower = name.toLowerCase();
   switch (lower) {
     case 'class': {
@@ -211,6 +222,7 @@ export function scopedAttributeValue(kind: BlockKind, tag: string, name: string,
 
 /** Attribute names (lower case, as DOMPurify compares them) a scope may carry; values are checked by {@link scopedAttributeValue}. */
 export function scopedAttributeNames(kind: BlockKind): string[] {
+  if (kind === 'vega') return vegaAttributeNames();
   const common = ['class', 'style', 'aria-hidden', 'aria-label', 'title', 'role', BLOCK_ATTRIBUTE, 'data-folio-error', ...POSITION_ATTRIBUTES];
   return kind === 'math'
     ? [...common, 'data-folio-display', 'width', 'height', 'viewbox', 'preserveaspectratio', 'd', 'x1', 'x2', 'y1', 'y2', 'stroke-width']

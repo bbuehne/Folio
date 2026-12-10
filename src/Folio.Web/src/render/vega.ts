@@ -1,0 +1,255 @@
+/**
+ * The page side of chart blocks (folio-7aq.8; ADR 0300 to 0303): the `vega` async-block renderer.
+ *
+ * For each new `div[data-folio-block="vega"]` (the worker left the spec in `pre.folio-vega-source`) it asks
+ * the chart worker for an SVG string, then:
+ *
+ * 1. parses the string as XML in an inert document (a string that is not well-formed XML is an error),
+ * 2. refuses a chart wider or taller than {@link MAX_CHART_DIMENSION},
+ * 3. unwraps every `<a>` (Vega writes one around marks with an `href` encoding; links are never kept),
+ * 4. runs DOMPurify under the vega scope allowlist (`vegaPolicy.ts`, `purify.ts`): the SVG is untrusted,
+ * 5. gives every `id` a per-chart prefix (two charts on one page both call their clip path `clip1`),
+ * 6. puts the result in the block, next to the hidden source.
+ *
+ * The result is cached by (theme, language, spec text), so cloned blocks, undo, and theme round trips do
+ * not render again. A theme change (`data-folio-theme` on `<html>`) re-renders every chart with the new
+ * colours (SVG presentation attributes cannot use CSS variables); the old chart stays until the new one is
+ * ready. The block is rendered once per element by `AsyncBlockHost`, which also gives it the pending,
+ * done and error states, the 10 s timeout and the inline error box.
+ */
+import type { PageBlockRenderer } from './asyncBlockHost';
+import { purifyScope } from './purify';
+import { type ChartLanguage, type ChartScheme, type ChartTheme, MAX_CHART_DIMENSION } from './vegaRender';
+import { VEGA_SOURCE_CLASS } from './vegaPolicy';
+import './vega.css';
+
+/** Renders a spec to an SVG string off the main thread (`vegaBackend.ts`; a fake in tests). */
+export interface ChartBackend {
+  render(request: { language: ChartLanguage; source: string; theme: ChartTheme }): Promise<string>;
+  dispose(): void;
+}
+
+export interface VegaBlocksOptions {
+  /** The preview root: charts are found under it when the theme changes. */
+  readonly root: HTMLElement;
+  readonly backend: ChartBackend;
+  /** The theme a block should render with. Default: the computed `--folio-md-*` values at the block. */
+  readonly readTheme?: (el: Element) => ChartTheme;
+  /** Entries kept in the result cache (default 32). */
+  readonly cacheEntries?: number;
+}
+
+export const THEME_ATTRIBUTE = 'data-folio-vega-theme';
+const SOURCE_SELECTOR = `:scope > pre.${VEGA_SOURCE_CLASS}`;
+const MAX_CACHED_SVG = 2_000_000;
+
+function schemeOf(doc: Document): ChartScheme {
+  const value = doc.documentElement.getAttribute('data-folio-theme');
+  return value === 'dark' || value === 'highContrast' ? value : 'light';
+}
+
+/** The theme from the preview's CSS variables. Empty values (no stylesheet) fall back inside `checkedTheme`. */
+export function readCssTheme(el: Element): ChartTheme {
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  const get = (name: string): string => style?.getPropertyValue(name).trim() ?? '';
+  return {
+    scheme: schemeOf(el.ownerDocument),
+    fg: get('--folio-md-fg'),
+    muted: get('--folio-md-muted'),
+    border: get('--folio-md-border'),
+    font: get('--folio-md-font'),
+  };
+}
+
+function elementsNamed(root: Element, name: string): Element[] {
+  return [...root.getElementsByTagNameNS('*', name)];
+}
+
+/** Replaces each `<a>` by its children: a chart never carries a link. */
+function unwrapLinks(root: Element): void {
+  for (const a of elementsNamed(root, 'a')) {
+    const parent = a.parentNode;
+    if (parent === null) continue;
+    while (a.firstChild !== null) parent.insertBefore(a.firstChild, a);
+    parent.removeChild(a);
+  }
+}
+
+const URL_REFERENCE = /url\(#([^)]*)\)/g;
+
+/** Prefixes every `id` of the chart and the `url(#id)` references to them. */
+function prefixIds(svg: Element, prefix: string): void {
+  const ids = new Set<string>();
+  for (const el of [svg, ...svg.querySelectorAll('*')]) {
+    const id = el.getAttribute('id');
+    if (id !== null) {
+      ids.add(id);
+      el.setAttribute('id', `${prefix}${id}`);
+    }
+  }
+
+  if (ids.size === 0) return;
+  for (const el of [svg, ...svg.querySelectorAll('*')]) {
+    for (const name of ['clip-path', 'fill', 'stroke']) {
+      const value = el.getAttribute(name);
+      if (value === null || !value.includes('url(#')) continue;
+      el.setAttribute(name, value.replace(URL_REFERENCE, (_all, id: string) => (ids.has(id) ? `url(#${prefix}${id})` : 'none')));
+    }
+  }
+}
+
+let placed = 0;
+
+/**
+ * Parses, checks and sanitizes `svgText` and returns the chart as an element of `doc` (not yet inserted).
+ * Throws an Error with a reader-facing message when the string is not a drawable chart.
+ */
+export function sanitizeChartSvg(doc: Document, svgText: string): Element {
+  if (svgText.includes('<!') || svgText.includes('<?xml-stylesheet')) throw new Error('The chart image contained markup that is not allowed.');
+  const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const root = parsed.documentElement;
+  if (root.localName !== 'svg' || parsed.getElementsByTagName('parsererror').length > 0) throw new Error('The chart image was not valid SVG.');
+  const scratch = doc.implementation.createHTMLDocument('');
+  const imported = scratch.importNode(root, true);
+  unwrapLinks(imported);
+  for (const dimension of ['width', 'height']) {
+    const value = Number.parseFloat(imported.getAttribute(dimension) ?? '0');
+    if (!Number.isFinite(value) || value > MAX_CHART_DIMENSION) throw new Error(`The chart is larger than ${String(MAX_CHART_DIMENSION)} px; make it smaller.`);
+  }
+
+  const scope = scratch.createElement('div');
+  scope.setAttribute('data-folio-block', 'vega');
+  scope.appendChild(imported);
+  purifyScope(scope, 'vega');
+  const clean = scope.firstElementChild;
+  if (clean?.localName !== 'svg') throw new Error('The chart had nothing left to draw after sanitizing.');
+  prefixIds(clean, `fv${String(++placed)}-`);
+  return doc.importNode(clean, true);
+}
+
+export class VegaBlocks {
+  readonly #root: HTMLElement;
+  readonly #backend: ChartBackend;
+  readonly #readTheme: (el: Element) => ChartTheme;
+  readonly #cache = new Map<string, string>();
+  /** Renders in flight, so charts with the same spec on one page ask the worker once. */
+  readonly #inflight = new Map<string, Promise<string>>();
+  readonly #cacheEntries: number;
+  readonly #tokens = new WeakMap<Element, number>();
+  readonly #observer: MutationObserver | undefined;
+  #token = 0;
+
+  constructor(options: VegaBlocksOptions) {
+    this.#root = options.root;
+    this.#backend = options.backend;
+    this.#readTheme = options.readTheme ?? readCssTheme;
+    this.#cacheEntries = options.cacheEntries ?? 32;
+    const doc = options.root.ownerDocument;
+    if (typeof MutationObserver !== 'undefined') {
+      this.#observer = new MutationObserver(() => {
+        this.#rerender();
+      });
+      this.#observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-folio-theme'] });
+    }
+  }
+
+  /** Charts rendered from the cache or by the worker are counted here (tests, diagnostics). */
+  cacheSize(): number {
+    return this.#cache.size;
+  }
+
+  dispose(): void {
+    this.#observer?.disconnect();
+    this.#backend.dispose();
+  }
+
+  /** The page renderer for `data-folio-block="vega"`. */
+  renderer(): PageBlockRenderer {
+    return {
+      kind: 'vega',
+      mount: (el, signal) => this.#mount(el, signal),
+    };
+  }
+
+  async #svgFor(el: Element, language: ChartLanguage, source: string): Promise<{ svg: string; scheme: ChartScheme }> {
+    const theme = this.#readTheme(el);
+    const key = `${theme.scheme}\u0000${theme.fg}\u0000${theme.muted}\u0000${theme.border}\u0000${theme.font}\u0000${language}\u0000${source}`;
+    const hit = this.#cache.get(key);
+    if (hit !== undefined) {
+      this.#cache.delete(key); // refresh its place
+      this.#cache.set(key, hit);
+      return { svg: hit, scheme: theme.scheme };
+    }
+
+    let pending = this.#inflight.get(key);
+    if (pending === undefined) {
+      pending = this.#backend.render({ language, source, theme });
+      this.#inflight.set(key, pending);
+      const forget = (): void => {
+        this.#inflight.delete(key);
+      };
+      pending.then(forget, forget);
+    }
+
+    const svg = await pending;
+    if (svg.length <= MAX_CACHED_SVG) {
+      this.#cache.set(key, svg);
+      while (this.#cache.size > this.#cacheEntries) {
+        const oldest = this.#cache.keys().next().value;
+        if (oldest === undefined) break;
+        this.#cache.delete(oldest);
+      }
+    }
+
+    return { svg, scheme: theme.scheme };
+  }
+
+  #sourceOf(el: Element): { language: ChartLanguage; source: string } | null {
+    const pre = el.querySelector(SOURCE_SELECTOR);
+    if (pre === null) return null;
+    return { language: el.getAttribute('data-folio-lang') === 'vega-lite' ? 'vega-lite' : 'vega', source: pre.textContent };
+  }
+
+  async #mount(el: HTMLElement, signal: AbortSignal): Promise<void> {
+    const spec = this.#sourceOf(el);
+    if (spec === null) throw new Error('The chart has no spec.');
+    const token = ++this.#token;
+    this.#tokens.set(el, token);
+    const { svg, scheme } = await this.#svgFor(el, spec.language, spec.source);
+    if (signal.aborted || this.#tokens.get(el) !== token) return;
+    this.#place(el, svg, scheme);
+  }
+
+  #place(el: HTMLElement, svgText: string, scheme: ChartScheme): void {
+    const chart = sanitizeChartSvg(el.ownerDocument, svgText);
+    for (const child of [...el.children]) if (!child.classList.contains(VEGA_SOURCE_CLASS)) child.remove();
+    el.appendChild(chart);
+    el.setAttribute(THEME_ATTRIBUTE, scheme);
+  }
+
+  /** The theme changed: render every finished chart again with the new colours. */
+  #rerender(): void {
+    const scheme = schemeOf(this.#root.ownerDocument);
+    for (const el of this.#root.querySelectorAll<HTMLElement>('[data-folio-block="vega"][data-folio-block-state="done"]')) {
+      if (el.getAttribute(THEME_ATTRIBUTE) === scheme) continue;
+      const spec = this.#sourceOf(el);
+      if (spec === null) continue;
+      const token = ++this.#token;
+      this.#tokens.set(el, token);
+      this.#svgFor(el, spec.language, spec.source).then(
+        (result) => {
+          if (this.#tokens.get(el) !== token || !el.isConnected) return;
+          try {
+            this.#place(el, result.svg, result.scheme);
+          } catch (e) {
+            console.warn('[vega] re-render after a theme change was refused', e);
+          }
+        },
+        (e: unknown) => {
+          // The old chart stays; the colours are wrong for this theme but the content is right.
+          console.warn('[vega] re-render after a theme change failed', e);
+        },
+      );
+    }
+  }
+}

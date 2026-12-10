@@ -66,6 +66,9 @@
     "shiki": "4.6.1",
     "unified": "11.0.5",
     "unist-util-visit": "5.2.0",
+    "vega": "6.4.0",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0",
     "vfile": "6.0.3",
     "yaml": "2.9.1"
   }

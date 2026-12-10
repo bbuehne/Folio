@@ -11,7 +11,7 @@
 import createDOMPurify, { type Config, type DOMPurify } from 'dompurify';
 import type { ContentPolicy } from '../bridge/protocol';
 import { ALLOWED_ATTRIBUTES, ALLOWED_TAGS, checkedAttributeValue } from './allowlist';
-import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, scopedAttributeNames, scopedAttributeValue } from './blockPolicy';
+import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, scopedAttributeNames, scopedAttributeValue, scopedTagNames } from './blockPolicy';
 import { sanitizeStyle } from './styleFilter';
 import { isLoadableImageSrc, isSafeHref, NO_CONTENT } from './urlPolicy';
 
@@ -71,7 +71,7 @@ function scopedConfig(kind: BlockKind): Config {
   return {
     IN_PLACE: true,
     // '#text': DOMPurify treats text nodes as a tag; without it every text node is removed.
-    ALLOWED_TAGS: ['#text', ...(kind === 'math' ? ['span', 'div', 'code', 'svg', 'path', 'line'] : ['pre', 'code', 'span', 'div'])],
+    ALLOWED_TAGS: ['#text', ...scopedTagNames(kind)],
     ALLOWED_ATTR: attributes,
     // None of these is a URL; their values are checked by the hook (scopedAttributeValue).
     ADD_URI_SAFE_ATTR: attributes,
@@ -99,7 +99,7 @@ function scopedInstance(kind: BlockKind): DOMPurify {
 }
 
 /** Sanitizes the async-block scope root `el` (with its subtree) in place under its scope's allowlist. */
-function purifyScope(el: Element, kind: BlockKind): void {
+export function purifyScope(el: Element, kind: BlockKind): void {
   const doc = el.ownerDocument;
   const parent = el.parentNode;
   const next = el.nextSibling;

@@ -100,6 +100,60 @@ public sealed class PreviewRenderTests(WpfUiThread ui) : IDisposable
         Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
     });
 
+    /// <summary>
+    /// Charts (folio-7aq.8, ADR 0300 to 0304) in the real page under the real host: a Vega-Lite and a Vega spec render to
+    /// SVG in the chart worker (loaded as a chunk under the virtual host), render-complete is reached only after they are
+    /// drawn, a spec that asks for remote data becomes an inline error box (counted in blockErrors), and not one network
+    /// request reached the host's request filter: no blocked request, no document file served, no remote image.
+    /// </summary>
+    [Fact]
+    public Task Charts_render_in_the_real_page_and_make_no_network_request() => ui.RunAsync(async () =>
+    {
+        const string bar = "{\"data\":{\"values\":[{\"region\":\"North\",\"sales\":28},{\"region\":\"South\",\"sales\":55},{\"region\":\"West\",\"sales\":91}]}," +
+            "\"mark\":\"bar\",\"encoding\":{\"x\":{\"field\":\"region\",\"type\":\"nominal\",\"title\":\"Region\"},\"y\":{\"field\":\"sales\",\"type\":\"quantitative\",\"title\":\"Sales\"}}}";
+        const string vega = "{\"width\":100,\"height\":60,\"data\":[{\"name\":\"t\",\"values\":[{\"a\":1},{\"a\":2}]}]," +
+            "\"scales\":[{\"name\":\"x\",\"type\":\"linear\",\"domain\":{\"data\":\"t\",\"field\":\"a\"},\"range\":\"width\"}]," +
+            "\"axes\":[{\"orient\":\"bottom\",\"scale\":\"x\",\"title\":\"Axis A\"}]," +
+            "\"marks\":[{\"type\":\"image\",\"encode\":{\"enter\":{\"url\":{\"value\":\"https://evil.example/pixel.png\"},\"width\":{\"value\":5},\"height\":{\"value\":5}}}}]}";
+        const string remote = "{\"data\":{\"url\":\"https://evil.example/data.json\"},\"mark\":\"bar\",\"encoding\":{\"x\":{\"field\":\"a\",\"type\":\"nominal\"}}}";
+        string text = "# Charts\r\n\r\n```vega-lite\r\n" + bar + "\r\n```\r\n\r\n```vega\r\n" + vega + "\r\n```\r\n\r\n```vega-lite\r\n" + remote + "\r\n```\r\n";
+        var completed = new EventLog<RenderCompletedPayload>();
+        await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, text, beforeInitialize: harness =>
+            harness.Editor.Endpoint.OnEvent(BridgeMessages.RenderCompleted, completed.Add));
+        await h.WaitForOpenAsync(1);
+        await h.Rendered.WaitForAsync(r => r.Value.Seq == 1, EditorHarness.Timeout, "view.ready for the open");
+
+        await h.Editor.Endpoint.SendEventAsync(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = h.DocId, Mode = ViewMode.Rendered });
+        RenderCompletedPayload done = await completed.WaitForAsync(c => c.DocId == h.DocId, EditorHarness.Timeout, "render.completed");
+        Assert.Equal(h.DocumentVersion, done.Version);
+        Assert.Equal(1, done.BlockErrors);
+
+        // Read at once after render.completed: the charts must already be drawn then.
+        JsonElement state = await h.EvaluateAsync(
+            "JSON.stringify({ state: document.documentElement.dataset.folioRenderState, " +
+            "svgs: document.querySelectorAll('#folio-preview .folio-vega > svg').length, " +
+            "texts: [...document.querySelectorAll('#folio-preview .folio-vega svg text')].map(t => t.textContent), " +
+            "pending: document.querySelectorAll('#folio-preview [data-folio-block-state=\"pending\"]').length, " +
+            "errors: [...document.querySelectorAll('#folio-preview .folio-vega.folio-block-error')].map(e => e.textContent), " +
+            "links: document.querySelectorAll('#folio-preview .folio-vega a, #folio-preview .folio-vega image').length })");
+        using JsonDocument page = JsonDocument.Parse(state.GetString()!);
+        JsonElement root = page.RootElement;
+        TestContext.Current.TestOutputHelper?.WriteLine($"page: {root}; render.completed after {done.DurationMs:0.0} ms");
+        Assert.Equal("complete", root.GetProperty("state").GetString());
+        Assert.Equal(2, root.GetProperty("svgs").GetInt32());
+        Assert.Equal(0, root.GetProperty("pending").GetInt32());
+        string[] texts = [.. root.GetProperty("texts").EnumerateArray().Select(t => t.GetString()!)];
+        Assert.Contains("Region", texts);
+        Assert.Contains("North", texts);
+        Assert.Contains("Axis A", texts);
+        string[] errors = [.. root.GetProperty("errors").EnumerateArray().Select(t => t.GetString()!)];
+        Assert.Single(errors);
+        Assert.Contains("cannot load data", errors[0], StringComparison.Ordinal);
+        Assert.Equal(0, root.GetProperty("links").GetInt32());
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed or WebHostActivityKind.ProcessFailed);
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.RequestBlocked or WebHostActivityKind.DocumentFileServed or WebHostActivityKind.RemoteImageAllowed);
+    });
+
     [Fact]
     public Task A_CSV_page_in_Rendered_mode_shows_the_table_and_reaches_render_complete() => ui.RunAsync(async () =>
     {

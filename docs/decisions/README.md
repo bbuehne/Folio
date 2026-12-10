@@ -139,6 +139,12 @@ Status meanings:
 | [0281](0281-task-toggle-is-one-monaco-edit.md) | A task toggle is one Monaco edit, verified against the buffer | Accepted (revisit) | 2026-12-10 |
 | [0282](0282-task-checkbox-enabling-focus-and-read-only.md) | When a task checkbox is clickable, and how it behaves | Accepted (revisit) | 2026-12-10 |
 | [0283](0283-task-toggle-test-coverage-and-uia.md) | Task toggle tests: what is covered where | Accepted (revisit) | 2026-12-10 |
+| [0300](0300-charts-rendered-to-svg-in-a-worker-json-specs-only.md) | Charts: rendered to SVG in a chart worker, sanitized on the page, JSON specs only | Accepted (revisit) | 2026-12-10 |
+| [0301](0301-charts-no-eval-no-network-refusing-loader.md) | Charts: no eval, no network, a refusing loader | Accepted (revisit) | 2026-12-10 |
+| [0302](0302-charts-vega-scope-allowlist-and-ids.md) | Charts: the vega scope allowlist and per-chart ids | Accepted (revisit) | 2026-12-10 |
+| [0303](0303-charts-theme-config-cache-and-errors.md) | Charts: theme config, caching, errors | Accepted (revisit) | 2026-12-10 |
+| [0304](0304-charts-license-closure-and-delaunay-stub.md) | Charts: license closure and the d3-delaunay stub | Accepted (revisit) | 2026-12-10 |
+| [0305](0305-charts-relative-data-interaction-deferred.md) | Charts: relative-file data, interaction and links deferred | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

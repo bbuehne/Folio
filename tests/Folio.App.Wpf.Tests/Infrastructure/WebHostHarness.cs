@@ -114,7 +114,9 @@ internal sealed class EditorHarness : IAsyncDisposable
         string text,
         Func<EditorWebViewOptions, EditorWebViewOptions>? configure = null,
         Action? afterWindowShown = null,
-        Action<EditorHarness>? beforeInitialize = null)
+        Action<EditorHarness>? beforeInitialize = null,
+        string languageId = "markdown",
+        string displayName = "test.md")
     {
         EditorHarness? harness = null;
         var options = new EditorWebViewOptions
@@ -135,7 +137,7 @@ internal sealed class EditorHarness : IAsyncDisposable
             WindowStyle = WindowStyle.None,
             Content = editor,
         });
-        harness = new EditorHarness(window, editor) { DocumentText = text };
+        harness = new EditorHarness(window, editor) { DocumentText = text, LanguageId = languageId, DisplayName = displayName };
         editor.Activity += (_, a) => harness.Activities.Add(a);
         editor.DocumentOpened += (_, o) => harness.Opened.Add(o);
         editor.DocumentOpenFailed += (_, e) => harness.OpenFailures.Add(e);
@@ -153,11 +155,16 @@ internal sealed class EditorHarness : IAsyncDisposable
         return harness;
     }
 
+    /// <summary>The language id and name the harness opens its document with (Markdown unless a test says otherwise).</summary>
+    public string LanguageId { get; init; } = "markdown";
+
+    public string DisplayName { get; init; } = "test.md";
+
     public DocOpenPayload CreateOpenPayload() => new()
     {
         DocId = DocId,
-        DisplayName = "test.md",
-        LanguageId = "markdown",
+        DisplayName = DisplayName,
+        LanguageId = LanguageId,
         NewLineEol = EolKind.Crlf,
         Content = DocumentText,
         Version = DocumentVersion,

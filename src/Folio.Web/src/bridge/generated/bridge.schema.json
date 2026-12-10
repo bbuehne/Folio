@@ -833,6 +833,48 @@
       ],
       "description": "`render.completed` (W->H event, M2, ADR 0215): the preview pane shows page document `version` of the load's `doc.open` number `seq` (the same seq as `view.ready`), fully patched into the DOM. Also sent when the pane shows a notice instead of a rendering (large file, a format without a preview yet). Never sent in raw mode."
     },
+    "ClipboardPasteImagePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`clipboard.pasteImage` (W->H request, M2, ADR 0244): the page saw an image and no text on the clipboard during a paste. The host reads the clipboard image itself (no pixels cross the bridge), saves it as a new file under `assets/` beside the document and answers with the path. Errors: `not_found` (no image on the clipboard any more), `forbidden` (untitled or read-only document; the host has already told the user), `too_large`, `internal` (the file could not be written; the host has told the user)."
+    },
+    "ClipboardPasteImageResult": {
+      "type": "object",
+      "properties": {
+        "relativePath": {
+          "type": "string",
+          "description": "Path of the saved image relative to the document's folder, with `/` separators, for example `assets/image-20261210-101500.png`."
+        }
+      },
+      "required": [
+        "relativePath"
+      ],
+      "description": "`clipboard.pasteImage` result."
+    },
+    "EditorActionPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "description": "`formatTable`: format the Markdown table at the caret. Unknown actions are ignored."
+        }
+      },
+      "required": [
+        "docId",
+        "action"
+      ],
+      "description": "`editor.action` (H->W event, M2, ADR 0243): the host asks the page to run a named editor action."
+    },
     "CommandInvokePayload": {
       "type": "object",
       "properties": {
@@ -1416,6 +1458,67 @@
             "payload"
           ]
         },
+        "clipboard.pasteImage": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 30000
+            },
+            "payload": {
+              "$ref": "#/definitions/ClipboardPasteImagePayload"
+            },
+            "result": {
+              "$ref": "#/definitions/ClipboardPasteImageResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "editor.action": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "payload": {
+              "$ref": "#/definitions/EditorActionPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "log.write": {
           "type": "object",
           "properties": {
@@ -1487,6 +1590,8 @@
         "theme.changed",
         "settings.changed",
         "command.invoke",
+        "clipboard.pasteImage",
+        "editor.action",
         "log.write",
         "error.report"
       ],

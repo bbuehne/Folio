@@ -46,6 +46,8 @@ export interface FakeHostApi {
   events(type: string): unknown[];
   /** Forgets received messages. */
   clear(): void;
+  /** Answers every later page request of `type` with `payload`, or with an error reply. */
+  respond(type: string, reply: { payload: unknown } | { error: { code: string; message: string } }): void;
 }
 
 declare global {
@@ -80,6 +82,7 @@ function installFakeHost(hello: HelloResult): void {
   const transfers = new Map<string, { carrier: Msg; parts: (string | undefined)[]; got: number }>();
   /** Page messages in arrival order; a chunked one holds later ones back until it completes. */
   const queue: { msg: Msg; ready: boolean }[] = [];
+  const responders = new Map<string, { payload: unknown } | { error: { code: string; message: string } }>();
   let nextId = 1;
   let nextTransfer = 1;
 
@@ -131,6 +134,9 @@ function installFakeHost(hello: HelloResult): void {
       received.push(msg);
       if (msg.kind === 'request' && msg.type === 'bridge.hello') {
         void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: 'bridge.hello', correlationId: msg.id, payload: hello });
+      } else if (msg.kind === 'request' && responders.has(msg.type)) {
+        const reply = responders.get(msg.type) as { payload: unknown } | { error: { code: string; message: string } };
+        void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: msg.type, correlationId: msg.id, ...reply });
       } else if (msg.kind === 'response' && msg.correlationId !== undefined) {
         pending.get(msg.correlationId)?.(msg);
         pending.delete(msg.correlationId);
@@ -204,6 +210,9 @@ function installFakeHost(hello: HelloResult): void {
     },
     clear() {
       received.length = 0;
+    },
+    respond(type, reply) {
+      responders.set(type, reply);
     },
   };
   window.__folioHost = api;

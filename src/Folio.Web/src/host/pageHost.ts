@@ -7,7 +7,7 @@
  * crash recovery).
  */
 import type { BridgeClient } from '../bridge/client';
-import type { EditorSettings, HelloResult } from '../bridge/protocol';
+import type { EditorActionPayload, EditorSettings, HelloResult } from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
 
 /** Sends a page event, reporting (not throwing) when the bridge cannot take it. */
@@ -41,6 +41,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('view.setMode', (payload) => {
     session.setViewMode(payload);
   });
+  client.on('editor.action', (payload) => {
+    options.onEditorAction?.(payload);
+  });
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });
@@ -53,6 +56,8 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
 export interface PageHostOptions {
   /** Receives the forwarded-shortcut table from `bridge.hello`. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
+  /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */
+  onEditorAction?: (payload: EditorActionPayload) => void;
   /** Receives the settings from `bridge.hello` and every `settings.changed` (the live preview's threshold). */
   onSettings?: (settings: EditorSettings) => void;
 }

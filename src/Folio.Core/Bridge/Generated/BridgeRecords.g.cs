@@ -594,6 +594,42 @@ public sealed record RenderCompletedPayload
 }
 
 /// <summary>
+/// <c>clipboard.pasteImage</c> (W-&gt;H request, M2, ADR 0244): the page saw an image and no text on the clipboard during a paste. The host reads the clipboard image itself (no pixels cross the bridge), saves it as a new file under <c>assets/</c> beside the document and answers with the path. Errors: <c>not_found</c> (no image on the clipboard any more), <c>forbidden</c> (untitled or read-only document; the host has already told the user), <c>too_large</c>, <c>internal</c> (the file could not be written; the host has told the user).
+/// </summary>
+public sealed record ClipboardPasteImagePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// <c>clipboard.pasteImage</c> result.
+/// </summary>
+public sealed record ClipboardPasteImageResult
+{
+    /// <summary>
+    /// Path of the saved image relative to the document's folder, with <c>/</c> separators, for example <c>assets/image-20261210-101500.png</c>.
+    /// </summary>
+    [JsonPropertyName("relativePath")]
+    public required string RelativePath { get; init; }
+}
+
+/// <summary>
+/// <c>editor.action</c> (H-&gt;W event, M2, ADR 0243): the host asks the page to run a named editor action.
+/// </summary>
+public sealed record EditorActionPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// <c>formatTable</c>: format the Markdown table at the caret. Unknown actions are ignored.
+    /// </summary>
+    [JsonPropertyName("action")]
+    public required string Action { get; init; }
+}
+
+/// <summary>
 /// <c>command.invoke</c> (W-&gt;H event, M1, ADR 0025): an app shortcut pressed while the page had focus.
 /// </summary>
 public sealed record CommandInvokePayload

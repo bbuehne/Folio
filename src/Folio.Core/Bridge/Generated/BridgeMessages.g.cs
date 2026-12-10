@@ -86,6 +86,15 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.CommandInvokePayload> CommandInvoke { get; } = new(
         "command.invoke", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.CommandInvokePayload);
 
+    /// <summary><c>clipboard.pasteImage</c>: request, pageToHost, M2.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ClipboardPasteImagePayload, global::Folio.Core.Bridge.Protocol.ClipboardPasteImageResult> ClipboardPasteImage { get; } = new(
+        "clipboard.pasteImage", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::System.TimeSpan.FromMilliseconds(30000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardPasteImagePayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardPasteImageResult);
+
+    /// <summary><c>editor.action</c>: event, hostToPage, M2.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.EditorActionPayload> EditorAction { get; } = new(
+        "editor.action", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.EditorActionPayload);
+
     /// <summary><c>log.write</c>: event, pageToHost, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.LogWritePayload> LogWrite { get; } = new(
         "log.write", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LogWritePayload);
@@ -114,6 +123,8 @@ public static class BridgeMessages
         ThemeChanged,
         SettingsChanged,
         CommandInvoke,
+        ClipboardPasteImage,
+        EditorAction,
         LogWrite,
         ErrorReport,
     }.ToFrozenDictionary(m => m.Name, StringComparer.Ordinal);

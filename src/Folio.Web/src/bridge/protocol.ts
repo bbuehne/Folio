@@ -375,6 +375,32 @@ export interface RenderCompletedPayload {
   blockErrors: Int;
 }
 
+// ---- M2: Markdown editing helpers ------------------------------------------------------------
+
+/**
+ * `clipboard.pasteImage` (W->H request, M2, ADR 0244): the page saw an image and no text on the clipboard
+ * during a paste. The host reads the clipboard image itself (no pixels cross the bridge), saves it as a new
+ * file under `assets/` beside the document and answers with the path. Errors: `not_found` (no image on the
+ * clipboard any more), `forbidden` (untitled or read-only document; the host has already told the user),
+ * `too_large`, `internal` (the file could not be written; the host has told the user).
+ */
+export interface ClipboardPasteImagePayload {
+  docId: string;
+}
+
+/** `clipboard.pasteImage` result. */
+export interface ClipboardPasteImageResult {
+  /** Path of the saved image relative to the document's folder, with `/` separators, for example `assets/image-20261210-101500.png`. */
+  relativePath: string;
+}
+
+/** `editor.action` (H->W event, M2, ADR 0243): the host asks the page to run a named editor action. */
+export interface EditorActionPayload {
+  docId: string;
+  /** `formatTable`: format the Markdown table at the caret. Unknown actions are ignored. */
+  action: string;
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -526,6 +552,20 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M1';
     payload: CommandInvokePayload;
+  };
+  'clipboard.pasteImage': {
+    kind: 'request';
+    direction: 'pageToHost';
+    milestone: 'M2';
+    timeoutMs: 30000;
+    payload: ClipboardPasteImagePayload;
+    result: ClipboardPasteImageResult;
+  };
+  'editor.action': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M2';
+    payload: EditorActionPayload;
   };
   'log.write': {
     kind: 'event';

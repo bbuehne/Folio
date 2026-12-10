@@ -15,6 +15,7 @@ import {
   isMessageType,
   MESSAGES,
   type MessageType,
+  type PageCallType,
   type PageEventType,
   pageReceives,
   type PayloadOf,
@@ -161,6 +162,15 @@ export class BridgeClient {
   emit<K extends PageEventType>(type: K, payload: PayloadOf<K>): Promise<void> {
     this.#assertReady();
     return this.#send({ v: 1, id: this.#newId(), kind: 'event', type, payload });
+  }
+
+  /**
+   * Sends a request to the host and resolves with its result. Rejects with `BridgeRequestError` for the host's
+   * error reply, a timeout (the catalogue's, unless `options.timeoutMs` overrides it) or an abort.
+   */
+  request<K extends PageCallType>(type: K, payload: PayloadOf<K>, options: RequestOptions = {}): Promise<ResultOf<K>> {
+    this.#assertReady();
+    return this.#request(type, payload, options);
   }
 
   /** Subscribes to a host event; one handler per type. Returns the unsubscribe function. */

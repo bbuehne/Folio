@@ -63,9 +63,8 @@ by a thread and is abandoned (`AbandonedMutexException`) when the owner dies.
   in-process and 6 real processes); a crashed primary never blocks the next one.
 - `--wait` clients never hang on a dead primary: a broken pipe returns exit 5.
   They do wait indefinitely on a live primary whose shell never completes.
-- A first launch with `--wait` (no primary running) becomes the primary itself;
-  how it then behaves as an editor (e.g. exit when its documents close, or start
-  a detached primary and act as client) is shell startup glue for folio-72m.8.
+- A `--wait` launch never becomes the primary (ADR 0150): `SingleInstance.ConnectOrStartPrimaryAsync` starts a
+  background primary when none runs and connects to it.
 - `AllowSetForegroundWindow` is not called in Core; `InstanceClient.ServerProcessId`
   gives the shell what it needs (folio-72m.8).
 

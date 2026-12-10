@@ -37,9 +37,8 @@ means for an open request, when a `--wait` client is released, and what a first 
   folders) the request completes at once, exit 0. `ClientDisconnected` drops the tracking. On shutdown all pending
   waits complete before the server is disposed. A tab that was already open before the `--wait` request counts as
   "opened for it": the client waits for that tab to close.
-- **First launch with `--wait`** (this process becomes the primary): there is no other process to release, so the
-  wait is satisfied only when this process exits, i.e. when the user closes every window. folio-72m.18 owns the real
-  behaviour (release when the requested tabs close, while the app keeps running).
+- **First launch with `--wait`:** superseded by ADR 0150. A `--wait` launch never becomes the primary; with no
+  Folio running it starts a background primary (`--background-primary`) and forwards to it like any second launch.
 - **Shutdown.** `AppViewModel.ShutdownRequested` -> complete waits -> `Application.Shutdown(0)`; after `Run`
   returns: dispose the instance server, flush recents and logging, dispose the settings store.
 

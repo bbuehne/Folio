@@ -173,7 +173,7 @@ public sealed class EncodingAndLineEndingCommandTests
     [Fact]
     public void TryConvertEncoding_ReportsRefusalAsValue()
     {
-        TextDocument doc = Doc("€\n");
+        TextDocument doc = Doc("日\n");
 
         Assert.False(doc.TryConvertEncoding(DocumentEncoding.Windows1252, out TextDocument? none, out EncodingFitReport report));
 

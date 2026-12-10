@@ -359,11 +359,21 @@ public sealed class InstanceServer : IAsyncDisposable
             // waiting client then learns about the shutdown from the next message (exit code 5).
             using (var ackTimeout = new CancellationTokenSource(LingerTimeout))
             {
-                await _channel.SendAsync(
-                    IpcProtocol.MessageTypes.Opened,
-                    new OpenedPayload { RequestId = request.RequestId },
-                    IpcJsonContext.Default.OpenedPayload,
-                    ackTimeout.Token).ConfigureAwait(false);
+                try
+                {
+                    await _channel.SendAsync(
+                        IpcProtocol.MessageTypes.Opened,
+                        new OpenedPayload { RequestId = request.RequestId },
+                        IpcJsonContext.Default.OpenedPayload,
+                        ackTimeout.Token).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The client went away before the ack (e.g. Ctrl+C on a waiting launch right after sending, ADR 0150).
+                    // The shell may already track the request; tell it, or a --wait would be tracked forever.
+                    await clientGone.CancelAsync().ConfigureAwait(false);
+                    throw;
+                }
             }
 
             if (request.Completion is not { } completion)

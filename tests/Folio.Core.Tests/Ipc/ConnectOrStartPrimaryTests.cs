@@ -193,6 +193,31 @@ public sealed class ConnectOrStartPrimaryTests
     }
 
     [Fact]
+    public async Task CancellingAWaitingForward_Throws_AndThePrimaryStopsTrackingTheRequest()
+    {
+        // What Ctrl+C does in a waiting launch (exit 6, ADR 0150): the wait ends, the documents stay with the primary.
+        // The cancel races the server's ack on purpose: before the ack (the ack write fails) or after it (the
+        // disconnect watch sees the pipe close), the primary must learn that the client is gone.
+        InstanceIdentity identity = NewIdentity();
+        var shell = new FakeShell();
+        await using InstanceLaunch primary = await SingleInstance.StartAsync(identity, shell.HandleAsync, null, Ct);
+        await using InstanceLaunch launch = await SingleInstance.ConnectOrStartPrimaryAsync(
+            identity, () => throw new InvalidOperationException("must not start"), null, Ct);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        Task<int> forward = launch.ForwardAsync(Launch(wait: true), cancel.Token);
+        OpenRequest request = await shell.NextRequestAsync();
+        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration registration = request.ClientDisconnected.Register(() => disconnected.TrySetResult());
+        cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => forward.WaitAsync(Guard, Ct));
+        await launch.DisposeAsync(); // the process exiting closes the pipe
+        await disconnected.Task.WaitAsync(Guard, Ct);
+        Assert.False(request.Completion!.IsCompleted);
+    }
+
+    [Fact]
     public void Mutex_Exists_OnlyWhileSomeoneHoldsIt()
     {
         InstanceIdentity identity = NewIdentity();

@@ -68,4 +68,15 @@ internal static partial class NativeMethods
         public int X;
         public int Y;
     }
+
+    /// <summary>First private window message (WM_APP).</summary>
+    public const int WmApp = 0x8000;
+
+    /// <summary>Parent of a message-only window (HWND_MESSAGE).</summary>
+    public static readonly nint HwndMessage = -3;
+
+    /// <summary>PostMessageW: queue a message for the thread that owns <paramref name="hwnd"/> without waiting.</summary>
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool PostMessage(nint hwnd, int message, nint wParam, nint lParam);
 }

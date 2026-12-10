@@ -15,11 +15,12 @@ public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
 {
     /// <summary>
     /// Longest acceptable time the UI thread may be unavailable to foreground work while 50 MB moves
-    /// through the bridge (ADR 0092, amended for folio-72m.23): the wait of a Send-priority dispatcher
-    /// operation, which queues behind the running handler and the posted messages already queued, as
-    /// a keystroke does. SPEC 5.10 asks for "no freeze"; 250 ms is a clearly felt hitch, well short of
-    /// a freeze. A regression to a real freeze (seconds) fails it. The Input-priority wait, UI
-    /// dispatcher operations, Win32 message gaps and GC pauses are logged beside it for attribution.
+    /// through the bridge (ADR 0092, amended for folio-72m.23; ADR 0134 for folio-72m.29): the wait of
+    /// a Win32 message posted to the UI thread, which queues behind the running handler and the posted
+    /// messages already queued, as a keystroke does. SPEC 5.10 asks for "no freeze"; 250 ms is a
+    /// clearly felt hitch, well short of a freeze. A regression to a real freeze (seconds) fails it. The
+    /// Input-priority wait, UI dispatcher operations, Win32 message gaps, GC pauses and, for any wait
+    /// over 40 ms, the UI thread's scheduling state and stack are logged beside it for attribution.
     /// </summary>
     private const double MaxUiWaitMs = 250;
 

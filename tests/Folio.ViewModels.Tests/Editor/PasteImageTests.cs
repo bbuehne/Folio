@@ -87,7 +87,7 @@ public sealed class PasteImageTests : IAsyncDisposable
     }
 
     private Task<Envelope> PasteAsync(string? docId = null) =>
-        _page.RequestAsync(BridgeMessages.ClipboardPasteImage, new ClipboardPasteImagePayload { DocId = docId ?? _session!.DocId });
+        _page.RequestEnvelopeAsync(BridgeMessages.ClipboardPasteImage, new ClipboardPasteImagePayload { DocId = docId ?? _session!.DocId });
 
     private static string RelativePath(Envelope reply)
     {

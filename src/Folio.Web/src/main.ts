@@ -51,6 +51,22 @@ const preview = new LivePreview({
   },
   editorScroll: createMonacoScrollSurface(editorPort.editor),
   storage: sessionStorageOrUndefined(),
+  // Links and remote content go through the host (folio-7aq.5, ADR 0232, 0234); outside WebView2 nothing happens.
+  openLink: (docId, href) => {
+    client?.request('link.open', { docId, href }).then(
+      (result) => {
+        if (!result.opened) console.warn(`[link] not opened (${result.outcome})`);
+      },
+      (e: unknown) => {
+        console.error('[link] link.open failed', e);
+      },
+    );
+  },
+  requestRemote: async (docId) => {
+    if (client === undefined) return false;
+    const result = await client.request('content.requestRemote', { docId });
+    return result.allowed;
+  },
 });
 
 const session = new EditorSession(editorPort, {
@@ -119,6 +135,9 @@ async function connectHost(): Promise<void> {
       },
       onSettings: (settings) => {
         preview.setThresholdBytes(settings.previewThresholdBytes);
+      },
+      onContentPolicy: (docId, policy) => {
+        preview.setContentPolicy(docId, policy);
       },
     });
   } catch (e) {

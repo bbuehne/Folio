@@ -327,6 +327,30 @@ public sealed record DocOpenPayload
 
     [JsonPropertyName("viewState")]
     public EditorViewState? ViewState { get; init; }
+
+    /// <summary>
+    /// What the preview may load (M2, ADR 0233, 0234). Absent: no document folder, no remote content.
+    /// </summary>
+    [JsonPropertyName("contentPolicy")]
+    public ContentPolicy? ContentPolicy { get; init; }
+}
+
+/// <summary>
+/// What the preview of a document may load (ADR 0233, 0234). The host applies it to the page's WebView2 (document-folder virtual host, request filter) before the page learns it, so the page never asks for something the host still refuses.
+/// </summary>
+public sealed record ContentPolicy
+{
+    /// <summary>
+    /// <c>https://doc-&lt;16 hex&gt;.folio.invalid/</c>: the document's folder, whose images the host serves read-only. Relative images resolve against it. Absent for an untitled document (it has no folder).
+    /// </summary>
+    [JsonPropertyName("resourceBase")]
+    public string? ResourceBase { get; init; }
+
+    /// <summary>
+    /// True when remote (http, https) images may load: the per-document "Load" or <c>markdown.allowRemoteContent</c>.
+    /// </summary>
+    [JsonPropertyName("remoteAllowed")]
+    public required bool RemoteAllowed { get; init; }
 }
 
 /// <summary>
@@ -627,6 +651,63 @@ public sealed record EditorActionPayload
     /// </summary>
     [JsonPropertyName("action")]
     public required string Action { get; init; }
+}
+
+/// <summary>
+/// <c>content.policy</c> (H-&gt;W event, M2): the document's content policy changed (Save As, "Load", the setting).
+/// </summary>
+public sealed record ContentPolicyPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("policy")]
+    public required ContentPolicy Policy { get; init; }
+}
+
+/// <summary>
+/// <c>content.requestRemote</c> (W-&gt;H request, M2): the user clicked "Load remote content" for this document.
+/// </summary>
+public sealed record ContentRequestRemotePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// <c>content.requestRemote</c> result. The new policy arrives as <c>content.policy</c> before this result.
+/// </summary>
+public sealed record ContentRequestRemoteResult
+{
+    [JsonPropertyName("allowed")]
+    public required bool Allowed { get; init; }
+}
+
+/// <summary>
+/// <c>link.open</c> (W-&gt;H request, M2): the user clicked a link in the preview. The page never navigates itself.
+/// </summary>
+public sealed record LinkOpenPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// The link target as written in the document (relative to the document's folder, or absolute).
+    /// </summary>
+    [JsonPropertyName("href")]
+    public required string Href { get; init; }
+}
+
+/// <summary>
+/// <c>link.open</c> result.
+/// </summary>
+public sealed record LinkOpenResult
+{
+    [JsonPropertyName("opened")]
+    public required bool Opened { get; init; }
+
+    [JsonPropertyName("outcome")]
+    public required LinkOpenOutcome Outcome { get; init; }
 }
 
 /// <summary>

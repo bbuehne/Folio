@@ -26,6 +26,7 @@ public sealed class EditorHostContext
     private ThemeInfo _theme;
     private WireEditorSettings _settings;
     private double _zoom;
+    private bool _allowRemoteContent;
 
     /// <param name="theme">The theme in effect now.</param>
     /// <param name="settings">The settings in effect now.</param>
@@ -40,6 +41,7 @@ public sealed class EditorHostContext
         _theme = theme;
         _settings = MapSettings(settings);
         _zoom = settings.Editor.Zoom;
+        _allowRemoteContent = settings.Markdown.AllowRemoteContent;
         ForwardedShortcuts = EditorShortcuts.FromCommands(commands.Commands);
         Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
         Clipboard = clipboard;
@@ -88,9 +90,26 @@ public sealed class EditorHostContext
         }
     }
 
+    /// <summary>The <c>markdown.allowRemoteContent</c> setting: remote images load in every preview (ADR 0234).</summary>
+    public bool AllowRemoteContent => Volatile.Read(ref _allowRemoteContent);
+
+    /// <summary>Raised after <see cref="AllowRemoteContent"/> changed.</summary>
+    public event EventHandler? ContentSettingsChanged;
+
+    /// <summary>Opens external preview links (http, https, mailto); null refuses them (ADR 0232). Set once by the shell.</summary>
+    public IExternalLauncher? ExternalLauncher { get; init; }
+
+    /// <summary>Opens local preview links in Folio; null refuses them (ADR 0232). Set by the shell once the app exists.</summary>
+    public IDocumentLinkOpener? LinkOpener { get; set; }
+
     public void UpdateSettings(CoreSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        if (Interlocked.Exchange(ref _allowRemoteContent, settings.Markdown.AllowRemoteContent) != settings.Markdown.AllowRemoteContent)
+        {
+            ContentSettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         Volatile.Write(ref _zoom, settings.Editor.Zoom);
         WireEditorSettings next = MapSettings(settings);
         WireEditorSettings previous = Interlocked.Exchange(ref _settings, next);

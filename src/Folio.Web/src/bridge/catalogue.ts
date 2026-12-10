@@ -39,6 +39,9 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'view.ready': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'view.setMode': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'render.completed': { kind: 'event', direction: 'pageToHost', milestone: 'M2' },
+  'content.policy': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
+  'content.requestRemote': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 10000 },
+  'link.open': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
   'theme.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
@@ -59,8 +62,8 @@ type Select<Kind extends string, Dir extends Direction> = {
 }[MessageType];
 
 /**
- * Requests the page sends and the host answers: `bridge.hello`, which `BridgeClient.connect()` sends, and the
- * others, which `BridgeClient.request()` sends (first user: `clipboard.pasteImage`, folio-7aq.15).
+ * Requests the page sends and the host answers. `bridge.hello` is sent by `BridgeClient.connect()`;
+ * the others by `BridgeClient.request()` (M2, ADR 0235).
  */
 export type PageRequestType = Select<'request', 'pageToHost'>;
 /** Requests the page can send with `request()` (everything except the handshake). */

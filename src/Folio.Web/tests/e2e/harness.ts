@@ -56,6 +56,15 @@ declare global {
   }
 }
 
+/**
+ * A scripted answer to a page request (`link.open`, `content.requestRemote`): host events sent first
+ * (like the real host's `content.policy` before the answer), then the result.
+ */
+export interface PageRequestAnswer {
+  before?: { type: string; payload: unknown }[];
+  result: unknown;
+}
+
 export const DEFAULT_HELLO: HelloResult = {
   protocolVersion: 1,
   buildId: 'dev',
@@ -72,7 +81,8 @@ export const DEFAULT_HELLO: HelloResult = {
  * Runs inside the page before its scripts (serialized by `addInitScript`): must not close over
  * anything from this module.
  */
-function installFakeHost(hello: HelloResult): void {
+function installFakeHost(config: { hello: HelloResult; answers: Record<string, PageRequestAnswer> }): void {
+  const { hello, answers } = config;
   const MAX_BYTES = 1048576;
   const CHUNK_CHARS = 131072;
   type Msg = HostMessage & { transfer?: { transferId: string; chunkCount: number; totalLength: number; sha256: string } };
@@ -137,6 +147,12 @@ function installFakeHost(hello: HelloResult): void {
       } else if (msg.kind === 'request' && responders.has(msg.type)) {
         const reply = responders.get(msg.type) as { payload: unknown } | { error: { code: string; message: string } };
         void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: msg.type, correlationId: msg.id, ...reply });
+      } else if (msg.kind === 'request' && Object.hasOwn(answers, msg.type)) {
+        const answer = answers[msg.type];
+        void (async () => {
+          for (const e of answer?.before ?? []) await send({ v: 1, id: `h-${String(nextId++)}`, kind: 'event', type: e.type, payload: e.payload });
+          await send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: msg.type, correlationId: msg.id, payload: answer?.result });
+        })();
       } else if (msg.kind === 'response' && msg.correlationId !== undefined) {
         pending.get(msg.correlationId)?.(msg);
         pending.delete(msg.correlationId);
@@ -218,35 +234,54 @@ function installFakeHost(hello: HelloResult): void {
   window.__folioHost = api;
 }
 
+/** A response for a non-app URL, served by a test (a document folder host, ADR 0233). */
+export interface ServedResource {
+  body: Buffer;
+  contentType: string;
+}
+
 export interface EditorPageOptions {
   hello?: HelloResult;
+  /** Page requests the fake host answers, by message type. */
+  answers?: Record<string, PageRequestAnswer>;
+  /** Serves a non-app URL instead of blocking it (undefined: blocked). */
+  serve?: (url: URL) => ServedResource | undefined;
 }
 
 export interface EditorPage {
   /** Non-app URLs the page tried to load (aborted). */
   blocked: string[];
+  /** Non-app URLs answered by `serve`. */
+  served: string[];
   /** Console errors and page errors. */
   errors: string[];
 }
 
 /** Routes the app origin to `dist/`, blocks everything else, installs the fake host, loads the page. */
 export async function openEditorPage(page: Page, options: EditorPageOptions = {}): Promise<EditorPage> {
-  const result: EditorPage = { blocked: [], errors: [] };
-  await routeApp(page.context(), result.blocked);
+  const result: EditorPage = { blocked: [], served: [], errors: [] };
+  await routeApp(page.context(), result, options.serve);
   page.on('console', (m) => {
     if (m.type() === 'error') result.errors.push(m.text());
   });
   page.on('pageerror', (e) => result.errors.push(e.message));
-  await page.addInitScript(installFakeHost, options.hello ?? DEFAULT_HELLO);
+  await page.addInitScript(installFakeHost, { hello: options.hello ?? DEFAULT_HELLO, answers: options.answers ?? {} });
   await page.goto(`${APP_ORIGIN}/editor.html`);
   return result;
 }
 
-async function routeApp(context: BrowserContext, blocked: string[]): Promise<void> {
+async function routeApp(context: BrowserContext, record: EditorPage, serve?: (url: URL) => ServedResource | undefined): Promise<void> {
   await context.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== APP_ORIGIN) {
-      if (url.protocol === 'http:' || url.protocol === 'https:') blocked.push(url.href);
+      const resource = serve?.(url);
+      if (resource !== undefined) {
+        record.served.push(url.href);
+        await route.fulfill({ status: 200, body: resource.body, contentType: resource.contentType });
+        return;
+      }
+
+      if (url.protocol === 'http:' || url.protocol === 'https:') record.blocked.push(url.href);
       await route.abort('blockedbyclient');
       return;
     }

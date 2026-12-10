@@ -141,7 +141,12 @@ internal sealed class PrimaryShell
 
         // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
         // each tab's editor is created when the tab is first shown.
-        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard);
+        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
+        {
+            // Preview links (ADR 0232): web links to the system browser or mail client, local links into Folio.
+            ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),
+            LinkOpener = appViewModel,
+        };
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);
         var webEnvironment = new AppWebEnvironment(_paths);

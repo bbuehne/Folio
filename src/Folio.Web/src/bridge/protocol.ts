@@ -233,6 +233,8 @@ export interface DocOpenPayload {
   version: Int;
   readOnly: boolean;
   viewState?: EditorViewState;
+  /** What the preview may load (M2, ADR 0233, 0234). Absent: no document folder, no remote content. */
+  contentPolicy?: ContentPolicy;
 }
 
 /** `doc.open` result. */
@@ -401,6 +403,60 @@ export interface EditorActionPayload {
   action: string;
 }
 
+// ---- M2: preview content and links (folio-7aq.5) ---------------------------------------------
+
+/**
+ * What the preview of a document may load (ADR 0233, 0234). The host applies it to the page's WebView2
+ * (document-folder virtual host, request filter) before the page learns it, so the page never asks for
+ * something the host still refuses.
+ */
+export interface ContentPolicy {
+  /**
+   * `https://doc-<16 hex>.folio.invalid/`: the document's folder, whose images the host serves read-only.
+   * Relative images resolve against it. Absent for an untitled document (it has no folder).
+   */
+  resourceBase?: string;
+  /** True when remote (http, https) images may load: the per-document "Load" or `markdown.allowRemoteContent`. */
+  remoteAllowed: boolean;
+}
+
+/** `content.policy` (H->W event, M2): the document's content policy changed (Save As, "Load", the setting). */
+export interface ContentPolicyPayload {
+  docId: string;
+  policy: ContentPolicy;
+}
+
+/** `content.requestRemote` (W->H request, M2): the user clicked "Load remote content" for this document. */
+export interface ContentRequestRemotePayload {
+  docId: string;
+}
+
+/** `content.requestRemote` result. The new policy arrives as `content.policy` before this result. */
+export interface ContentRequestRemoteResult {
+  allowed: boolean;
+}
+
+/** `link.open` (W->H request, M2): the user clicked a link in the preview. The page never navigates itself. */
+export interface LinkOpenPayload {
+  docId: string;
+  /** The link target as written in the document (relative to the document's folder, or absolute). */
+  href: string;
+}
+
+/**
+ * What the host did with a link (ADR 0232): `external` opened in the system browser or mail client,
+ * `document` opened (or activated) in Folio, `refused` not allowed (scheme, target outside what Folio
+ * opens), `notFound` a local file that does not exist.
+ * @fallback "refused"
+ */
+export type LinkOpenOutcome = 'external' | 'document' | 'refused' | 'notFound';
+
+/** `link.open` result. */
+export interface LinkOpenResult {
+  opened: boolean;
+  outcome: LinkOpenOutcome;
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -532,6 +588,28 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M2';
     payload: RenderCompletedPayload;
+  };
+  'content.policy': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M2';
+    payload: ContentPolicyPayload;
+  };
+  'content.requestRemote': {
+    kind: 'request';
+    direction: 'pageToHost';
+    milestone: 'M2';
+    timeoutMs: 10000;
+    payload: ContentRequestRemotePayload;
+    result: ContentRequestRemoteResult;
+  };
+  'link.open': {
+    kind: 'request';
+    direction: 'pageToHost';
+    milestone: 'M2';
+    timeoutMs: 30000;
+    payload: LinkOpenPayload;
+    result: LinkOpenResult;
   };
   'theme.changed': {
     kind: 'event';

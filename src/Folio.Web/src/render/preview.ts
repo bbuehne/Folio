@@ -16,15 +16,19 @@
  * - Above `largeFile.previewThresholdBytes` (UTF-8 size of the text) the pane shows a notice and
  *   nothing is parsed (SPEC 5.10). Formats other than Markdown show a notice until their preview
  *   task lands (HTML, CSV).
- * - Links never navigate the page (folio-7aq.5 adds opening them through the host); in-document
- *   `#fragment` links scroll the pane.
+ * - Links never navigate the page; in-document `#fragment` links scroll the pane, every other link is
+ *   handed to the host (`link.open`, folio-7aq.5, ADR 0232), which decides what may open.
+ * - Each document has a content policy (ADR 0233, 0234): its folder for relative images, and whether
+ *   remote images load. When the worker left remote images out, a bar above the content offers
+ *   "Load for this document" (`content.requestRemote`); the host answers with a new policy.
  */
-import type { RenderCompletedPayload, ViewMode } from '../bridge/protocol';
+import type { ContentPolicy, RenderCompletedPayload, ViewMode } from '../bridge/protocol';
 import type { DocumentObserver } from '../editor/session';
 import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
 import type { RenderRequest, RenderResponse } from './renderer';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
+import { NO_CONTENT } from './urlPolicy';
 
 /** Core's default for `largeFile.previewThresholdBytes` (5 MiB), used until the host sends one. */
 export const DEFAULT_PREVIEW_THRESHOLD_BYTES = 5 * 1024 * 1024;
@@ -71,6 +75,13 @@ export interface PreviewOptions {
   readonly schedule?: (fn: () => void) => void;
   /** Heading ids carry this prefix (Markdown module default, ADR 0212). */
   readonly idPrefix?: string;
+  /** A link other than an in-document `#fragment` was clicked: ask the host (`link.open`). */
+  readonly openLink?: (docId: string, href: string) => void;
+  /**
+   * The user asked to load remote content for the document (`content.requestRemote`). Resolves when the
+   * host answered; the new policy arrives through {@link LivePreview.setContentPolicy}.
+   */
+  readonly requestRemote?: (docId: string) => Promise<boolean>;
 }
 
 /** Statistics of the last applied render, for tests and diagnostics. */
@@ -91,6 +102,7 @@ interface Shown {
 interface InFlight extends Shown {
   readonly id: number;
   readonly startedAt: number;
+  readonly policy: ContentPolicy;
 }
 
 interface ScrollAnchor {
@@ -133,6 +145,15 @@ export class LivePreview {
   readonly #root: HTMLElement;
   readonly #content: HTMLElement;
   readonly #notice: HTMLElement;
+  readonly #bar: HTMLElement;
+  readonly #barText: HTMLElement;
+  readonly #barButton: HTMLButtonElement;
+  readonly #openLink: ((docId: string, href: string) => void) | undefined;
+  readonly #requestRemote: ((docId: string) => Promise<boolean>) | undefined;
+  readonly #policies = new Map<string, ContentPolicy>();
+  #shownPolicy: ContentPolicy | undefined;
+  #remoteBlocked = 0;
+  #requesting = false;
   readonly #backend: RenderBackend;
   readonly #emit: (payload: RenderCompletedPayload) => void;
   readonly #setPending: (pending: boolean) => void;
@@ -172,15 +193,31 @@ export class LivePreview {
     this.#now = options.now ?? ((): number => performance.now());
     this.#schedule = options.schedule ?? ((fn): void => void requestAnimationFrame(fn));
     this.#idPrefix = options.idPrefix ?? 'user-content-';
+    this.#openLink = options.openLink;
+    this.#requestRemote = options.requestRemote;
 
     const doc = this.#root.ownerDocument;
+    // The remote-content bar (ADR 0234): app UI, outside the document's content and painted above it
+    // (preview.css isolates the content's stacking context), so the document cannot cover or fake it.
+    this.#bar = doc.createElement('div');
+    this.#bar.className = 'folio-remote-bar';
+    this.#bar.setAttribute('role', 'region');
+    this.#bar.setAttribute('aria-label', 'Remote content');
+    this.#bar.hidden = true;
+    this.#barText = doc.createElement('span');
+    this.#barText.className = 'folio-remote-bar-text';
+    this.#barButton = doc.createElement('button');
+    this.#barButton.type = 'button';
+    this.#barButton.className = 'folio-remote-bar-load';
+    this.#barButton.textContent = 'Load for this document';
+    this.#bar.append(this.#barText, this.#barButton);
     this.#notice = doc.createElement('div');
     this.#notice.className = 'folio-preview-notice';
     this.#notice.setAttribute('role', 'status');
     this.#notice.hidden = true;
     this.#content = doc.createElement('article');
     this.#content.className = 'folio-markdown';
-    this.#root.append(this.#notice, this.#content);
+    this.#root.append(this.#bar, this.#notice, this.#content);
 
     const previewSurface: ScrollSurface = {
       scrollTop: () => this.#root.scrollTop,
@@ -213,13 +250,20 @@ export class LivePreview {
     const onAuxClick = (e: MouseEvent): void => {
       if (e.target instanceof Element && e.target.closest('a') !== null) e.preventDefault();
     };
+    const onLoadRemote = (e: MouseEvent): void => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.#loadRemote();
+    };
     this.#root.addEventListener('scroll', onScroll, { passive: true });
     this.#root.addEventListener('click', onClick);
     this.#root.addEventListener('auxclick', onAuxClick);
+    this.#barButton.addEventListener('click', onLoadRemote);
     this.#disposers.push(() => {
       this.#root.removeEventListener('scroll', onScroll);
       this.#root.removeEventListener('click', onClick);
       this.#root.removeEventListener('auxclick', onAuxClick);
+      this.#barButton.removeEventListener('click', onLoadRemote);
     });
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -340,6 +384,25 @@ export class LivePreview {
     }
   }
 
+  /**
+   * The content policy of `docId` (from `doc.open` and `content.policy`). Absent fields mean nothing is
+   * allowed. A change for the shown document renders it again.
+   */
+  setContentPolicy(docId: string, policy: ContentPolicy | undefined): void {
+    const next: ContentPolicy = policy ?? NO_CONTENT;
+    const previous = this.#policies.get(docId);
+    if (previous !== undefined && previous.remoteAllowed === next.remoteAllowed && previous.resourceBase === next.resourceBase) return;
+    this.#policies.set(docId, next);
+    if (this.#doc?.docId !== docId) return;
+    this.#dirtySince ??= this.#now();
+    this.#refresh(0);
+  }
+
+  /** The policy the preview uses for `docId`. */
+  contentPolicy(docId: string): ContentPolicy {
+    return this.#policies.get(docId) ?? NO_CONTENT;
+  }
+
   dispose(): void {
     this.#disposed = true;
     this.#cancelTimer();
@@ -356,7 +419,14 @@ export class LivePreview {
   #isCurrent(): boolean {
     const doc = this.#doc;
     const shown = this.#shown;
-    return doc !== undefined && shown !== undefined && shown.docId === doc.docId && shown.seq === doc.seq && shown.version === doc.version;
+    return (
+      doc !== undefined &&
+      shown !== undefined &&
+      shown.docId === doc.docId &&
+      shown.seq === doc.seq &&
+      shown.version === doc.version &&
+      this.#shownPolicy === this.contentPolicy(doc.docId)
+    );
   }
 
   /** Pending when the pane is shown and lags the document. */
@@ -405,16 +475,17 @@ export class LivePreview {
       return;
     }
 
-    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now() };
+    const policy = this.contentPolicy(doc.docId);
+    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now(), policy };
     this.#inFlight = request;
     const baseId = this.#mountedDocId === doc.docId ? this.#mountedId : null;
-    this.#backend.render({ id: request.id, text, baseId }).then(
+    this.#backend.render({ id: request.id, text, baseId, policy }).then(
       (response) => {
         this.#onResult(request, response);
       },
       (e: unknown) => {
         const message = e instanceof Error ? e.message : String(e);
-        this.#onResult(request, { id: request.id, blocks: [], lineCount: 1, parseMs: 0, hastMs: 0, blocksMs: 0, error: message });
+        this.#onResult(request, { id: request.id, blocks: [], lineCount: 1, parseMs: 0, hastMs: 0, blocksMs: 0, remoteBlocked: 0, error: message });
       },
     );
   }
@@ -436,10 +507,11 @@ export class LivePreview {
       blockErrors = 1;
       this.#clearContent();
       this.#setNotice(`The preview could not be rendered: ${response.error}`);
+      this.#setRemoteBlocked(0, request.policy);
     } else {
       const anchor = this.#captureAnchor();
       try {
-        const result = patchBlocks(this.#content, this.#mounted, response.blocks);
+        const result = patchBlocks(this.#content, this.#mounted, response.blocks, request.policy);
         this.#mounted = result.mounted;
         stats = result.stats;
       } catch (e) {
@@ -452,6 +524,7 @@ export class LivePreview {
       }
 
       this.#setNotice(undefined);
+      this.#setRemoteBlocked(response.remoteBlocked, request.policy);
       this.#mountedId = response.id;
       this.#mountedDocId = request.docId;
       this.#lineCount = response.lineCount;
@@ -460,6 +533,7 @@ export class LivePreview {
     }
 
     this.#shown = { docId: request.docId, seq: request.seq, version: request.version };
+    this.#shownPolicy = request.policy;
     const workMs = this.#now() - request.startedAt;
     const durationMs = this.#now() - (this.#dirtySince ?? request.startedAt);
     this.#last = { id: request.id, version: request.version, workMs, durationMs, stats };
@@ -483,9 +557,49 @@ export class LivePreview {
     this.#clearContent();
     this.#setNotice(message);
     this.#shown = { docId: doc.docId, seq: doc.seq, version: doc.version };
+    this.#shownPolicy = this.contentPolicy(doc.docId);
+    this.#setRemoteBlocked(0, this.#shownPolicy);
     this.#root.dataset['folioPreviewVersion'] = String(doc.version);
     this.#updateSyncEnabled();
     this.#complete(this.#shown, this.#now() - (this.#dirtySince ?? this.#now()), 0);
+  }
+
+  /** Shows the remote-content bar when the shown render left remote images out. */
+  #setRemoteBlocked(count: number, policy: ContentPolicy): void {
+    this.#remoteBlocked = policy.remoteAllowed ? 0 : count;
+    const show = this.#remoteBlocked > 0;
+    if (show) {
+      const what = this.#remoteBlocked === 1 ? '1 remote image' : `${String(this.#remoteBlocked)} remote images`;
+      this.#barText.textContent = `Remote content is blocked (${what}).`;
+      this.#barButton.disabled = this.#requesting;
+      this.#root.dataset['folioRemoteBlocked'] = String(this.#remoteBlocked);
+    } else {
+      delete this.#root.dataset['folioRemoteBlocked'];
+    }
+
+    this.#bar.hidden = !show;
+  }
+
+  #loadRemote(): void {
+    const docId = this.#shown?.docId;
+    const request = this.#requestRemote;
+    if (docId === undefined || request === undefined || this.#requesting) return;
+    this.#requesting = true;
+    this.#barButton.disabled = true;
+    const done = (): void => {
+      this.#requesting = false;
+      this.#barButton.disabled = false;
+    };
+    request(docId).then(
+      (allowed) => {
+        done();
+        if (!allowed) this.#barText.textContent = 'Remote content stays blocked for this document.';
+      },
+      (e: unknown) => {
+        done();
+        this.#barText.textContent = `Remote content could not be loaded: ${e instanceof Error ? e.message : String(e)}`;
+      },
+    );
   }
 
   #setNotice(message: string | undefined): void {
@@ -595,11 +709,17 @@ export class LivePreview {
     const target = e.target;
     if (!(target instanceof Element)) return;
     const link = target.closest('a');
-    if (link === null || !this.#root.contains(link)) return;
-    // Never navigate the page; opening links through the host is folio-7aq.5.
+    if (link === null || !this.#content.contains(link)) return;
+    // Never navigate the page (ADR 0232): fragments scroll here, everything else goes to the host.
     e.preventDefault();
     const href = link.getAttribute('href');
-    if (href?.startsWith('#') !== true) return;
+    if (href === null) return; // no target, or a refused one (data-folio-blocked-href)
+    if (!href.startsWith('#')) {
+      const docId = this.#shown?.docId;
+      if (docId !== undefined && href.trim().length > 0) this.#openLink?.(docId, href);
+      return;
+    }
+
     let id: string;
     try {
       id = decodeURIComponent(href.slice(1));

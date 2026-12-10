@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "h-16",
+  "kind": "response",
+  "type": "link.open",
+  "correlationId": "w-16",
+  "payload": { "opened": true, "outcome": "document" }
+}

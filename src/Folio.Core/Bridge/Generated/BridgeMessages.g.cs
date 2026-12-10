@@ -74,6 +74,20 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.RenderCompletedPayload> RenderCompleted { get; } = new(
         "render.completed", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.RenderCompletedPayload);
 
+    /// <summary><c>content.policy</c>: event, hostToPage, M2.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ContentPolicyPayload> ContentPolicy { get; } = new(
+        "content.policy", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentPolicyPayload);
+
+    /// <summary><c>content.requestRemote</c>: request, pageToHost, M2.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ContentRequestRemotePayload, global::Folio.Core.Bridge.Protocol.ContentRequestRemoteResult> ContentRequestRemote { get; } = new(
+        "content.requestRemote", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::System.TimeSpan.FromMilliseconds(10000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentRequestRemotePayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentRequestRemoteResult);
+
+    /// <summary><c>link.open</c>: request, pageToHost, M2.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.LinkOpenPayload, global::Folio.Core.Bridge.Protocol.LinkOpenResult> LinkOpen { get; } = new(
+        "link.open", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::System.TimeSpan.FromMilliseconds(30000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LinkOpenPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LinkOpenResult);
+
     /// <summary><c>theme.changed</c>: event, hostToPage, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeInfo> ThemeChanged { get; } = new(
         "theme.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeInfo);
@@ -120,6 +134,9 @@ public static class BridgeMessages
         ViewReady,
         ViewSetMode,
         RenderCompleted,
+        ContentPolicy,
+        ContentRequestRemote,
+        LinkOpen,
         ThemeChanged,
         SettingsChanged,
         CommandInvoke,

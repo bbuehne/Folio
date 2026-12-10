@@ -18,6 +18,14 @@ function monacoNotices(): Plugin {
       ] as const) {
         this.emitFile({ type: 'asset', fileName: to, source: readFileSync(resolve(dir, from), 'utf8') });
       }
+
+      // DOMPurify (folio-7aq.5) is dual-licensed MPL-2.0 OR Apache-2.0; Folio uses it under Apache-2.0,
+      // which also asks for the license text to travel with the minified copy.
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/dompurify/LICENSE.txt',
+        source: readFileSync(resolve(import.meta.dirname, 'node_modules/dompurify/LICENSE'), 'utf8'),
+      });
     },
   };
 }

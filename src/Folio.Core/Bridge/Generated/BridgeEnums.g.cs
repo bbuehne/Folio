@@ -525,6 +525,67 @@ public sealed class SurfaceJsonConverter : JsonConverter<Surface>
     }
 }
 
+/// <summary>
+/// What the host did with a link (ADR 0232): <c>external</c> opened in the system browser or mail client, <c>document</c> opened (or activated) in Folio, <c>refused</c> not allowed (scheme, target outside what Folio opens), <c>notFound</c> a local file that does not exist.
+/// </summary>
+[JsonConverter(typeof(LinkOpenOutcomeJsonConverter))]
+public enum LinkOpenOutcome
+{
+    /// <summary>Wire value <c>external</c>.</summary>
+    External,
+    /// <summary>Wire value <c>document</c>.</summary>
+    Document,
+    /// <summary>Wire value <c>refused</c>.</summary>
+    Refused,
+    /// <summary>Wire value <c>notFound</c>.</summary>
+    NotFound,
+}
+
+/// <summary>Wire names of <see cref="LinkOpenOutcome"/>.</summary>
+public static class LinkOpenOutcomeWire
+{
+    public static string ToWire(this LinkOpenOutcome value) => value switch
+    {
+        LinkOpenOutcome.External => "external",
+        LinkOpenOutcome.Document => "document",
+        LinkOpenOutcome.Refused => "refused",
+        LinkOpenOutcome.NotFound => "notFound",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out LinkOpenOutcome value)
+    {
+        switch (wire)
+        {
+            case "external": value = LinkOpenOutcome.External; return true;
+            case "document": value = LinkOpenOutcome.Document; return true;
+            case "refused": value = LinkOpenOutcome.Refused; return true;
+            case "notFound": value = LinkOpenOutcome.NotFound; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="LinkOpenOutcome"/> as its wire string. Unknown values read as <c>refused</c>.</summary>
+public sealed class LinkOpenOutcomeJsonConverter : JsonConverter<LinkOpenOutcome>
+{
+    public override LinkOpenOutcome Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("LinkOpenOutcome must be a JSON string.");
+        }
+
+        return LinkOpenOutcomeWire.TryParse(reader.GetString(), out LinkOpenOutcome value) ? value : LinkOpenOutcome.Refused;
+    }
+
+    public override void Write(Utf8JsonWriter writer, LinkOpenOutcome value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
 [JsonConverter(typeof(LogLevelJsonConverter))]
 public enum LogLevel
 {

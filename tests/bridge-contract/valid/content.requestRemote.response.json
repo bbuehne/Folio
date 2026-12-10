@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "h-15",
+  "kind": "response",
+  "type": "content.requestRemote",
+  "correlationId": "w-15",
+  "payload": { "allowed": true }
+}

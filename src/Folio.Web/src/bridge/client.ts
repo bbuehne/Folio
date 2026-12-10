@@ -15,8 +15,8 @@ import {
   isMessageType,
   MESSAGES,
   type MessageType,
-  type PageCallType,
   type PageEventType,
+  type PageRequestType,
   pageReceives,
   type PayloadOf,
   PROTOCOL,
@@ -158,19 +158,25 @@ export class BridgeClient {
     }
   }
 
+  /**
+   * Sends a request to the host and resolves with its result (ADR 0048, 0235). Only after the
+   * handshake; `bridge.hello` goes through {@link connect}. Fails with `BridgeRequestError` on an
+   * error reply, the catalogue timeout (or `options.timeoutMs`), abort or disposal.
+   */
+  request<K extends Exclude<PageRequestType, 'bridge.hello'>>(type: K, payload: PayloadOf<K>, options: RequestOptions = {}): Promise<ResultOf<K>> {
+    try {
+      this.#assertReady();
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+
+    return this.#request(type, payload, options);
+  }
+
   /** Sends an event to the host. Resolves once it (and every chunk) has been handed to the transport. */
   emit<K extends PageEventType>(type: K, payload: PayloadOf<K>): Promise<void> {
     this.#assertReady();
     return this.#send({ v: 1, id: this.#newId(), kind: 'event', type, payload });
-  }
-
-  /**
-   * Sends a request to the host and resolves with its result. Rejects with `BridgeRequestError` for the host's
-   * error reply, a timeout (the catalogue's, unless `options.timeoutMs` overrides it) or an abort.
-   */
-  request<K extends PageCallType>(type: K, payload: PayloadOf<K>, options: RequestOptions = {}): Promise<ResultOf<K>> {
-    this.#assertReady();
-    return this.#request(type, payload, options);
   }
 
   /** Subscribes to a host event; one handler per type. Returns the unsubscribe function. */

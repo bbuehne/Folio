@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
+using Folio.ViewModels.Editor;
 using Microsoft.Web.WebView2.Core;
 
 namespace Folio.App.Wpf.WebHost;
@@ -66,7 +67,7 @@ public sealed record DocumentOpenedInfo(int Generation, long Version, int Conten
 /// unresponsive renderer is reported, not killed: a large load can trip it.</para>
 /// <para>Public members must be called on the UI thread unless stated otherwise.</para>
 /// </remarks>
-public sealed class EditorWebView : Decorator, IAsyncDisposable
+public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyTarget
 {
     /// <summary>How long disposal waits for the browser's window to leave the host window before destroying it.</summary>
     private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
@@ -91,6 +92,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     private WebMessagePump? _messages;
     private DispatcherTimer? _resuspendTimer;
     private nint _parent;
+    private PreviewContentPolicy _contentPolicy = PreviewContentPolicy.None;
 
     // Written on the UI thread, read on the WebView2 thread.
     private volatile bool _wantVisible;
@@ -409,7 +411,8 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         // Everything is in place before the first navigation (ARCHITECTURE 5.3).
         AppPageLockdown.ApplySettings(core.Settings, _options.DeveloperFeatures ?? AppPageLockdown.DeveloperFeatures);
         AppPageLockdown.MapAppHost(core, _environment.WebRoot);
-        _requests = new RequestBlocker(core, environment, Report);
+        // The tab's content policy is read per request, so a recreated WebView keeps it (ADR 0233, 0234).
+        _requests = new RequestBlocker(core, environment, Report, () => _contentPolicy);
         _navigation = new NavigationGuard(core, Report);
         _messages = new WebMessagePump(core, Endpoint.ReceiveAsync, Report);
         core.ProcessFailed += OnProcessFailed;
@@ -647,6 +650,29 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
             Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, null, "recreating the WebView failed: " + ex.Message));
         }
     }
+
+    // ---- Content policy (folio-7aq.5, ADR 0233, 0234) ------------------------------------------------
+
+    /// <summary>
+    /// Applies a document's content policy to the request filter: which folder's images it serves at the document's
+    /// <c>doc-&lt;hash&gt;.folio.invalid</c> host, and whether remote images pass. Takes effect for the very next request
+    /// of the loaded page (a virtual host mapping would not: WebView2 applies a changed mapping only after a reload) and
+    /// survives a recreated WebView. Any thread; completes once the WebView2 thread has it, so a request the page makes
+    /// after learning the policy sees it.
+    /// </summary>
+    public Task ApplyContentPolicyAsync(PreviewContentPolicy policy)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        if (_disposed) return Task.CompletedTask;
+        return _webThread.InvokeAsync(() =>
+        {
+            _contentPolicy = policy;
+            return true;
+        });
+    }
+
+    /// <summary>The policy the request filter applies now (for tests).</summary>
+    internal Task<PreviewContentPolicy> ContentPolicyAsync() => _webThread.InvokeAsync(() => _contentPolicy);
 
     private void Report(WebHostActivity activity) => Activity?.Invoke(this, activity);
 

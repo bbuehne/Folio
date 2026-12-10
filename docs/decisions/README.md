@@ -102,11 +102,17 @@ Status meanings:
 | [0213](0213-markdown-parse-in-a-worker.md) | Markdown parsing runs in a dedicated Web Worker for the live preview (supersedes 0032) | Accepted (revisit) | 2026-12-10 |
 | [0214](0214-live-preview-worker-coalescing-and-block-patching.md) | Live preview: render worker, coalesced renders and keyed block patching (measured latency) | Accepted (revisit) | 2026-12-10 |
 | [0215](0215-render-completed-render-state-and-preview-threshold.md) | `render.completed`, the page render state with a preview, and the preview size threshold | Accepted (revisit) | 2026-12-10 |
-| [0216](0216-interim-preview-link-and-image-policy.md) | Interim preview link and image policy until sanitization and remote content land | Accepted (revisit) | 2026-12-10 |
+| [0216](0216-interim-preview-link-and-image-policy.md) | Interim preview link and image policy until sanitization and remote content land | Superseded by 0230-0234 | 2026-12-10 |
 | [0217](0217-scroll-sync-and-preview-scroll-preservation.md) | Bidirectional scroll sync and preview scroll preservation | Accepted (revisit) | 2026-12-10 |
 | [0220](0220-encoding-commands-reopen-and-save-with-encoding.md) | Encoding commands: Reopen with Encoding and Save with Encoding | Accepted (revisit) | 2026-12-10 |
 | [0221](0221-line-ending-conversion-and-doc-setoptions-eol.md) | Line-ending conversion and the page's model EOL (`doc.setOptions.eol`) | Accepted (revisit) | 2026-12-10 |
 | [0222](0222-status-bar-word-count-render-state-and-clickable-items.md) | Status bar: word count, render status and clickable items | Accepted (revisit) | 2026-12-10 |
+| [0230](0230-preview-sanitization-in-the-worker-and-the-page.md) | Preview sanitization runs in the render worker and again in the page (DOMPurify) | Accepted (revisit) | 2026-12-10 |
+| [0231](0231-preview-style-attribute-and-containment.md) | The `style` attribute in the preview: property and function allowlists, and paint containment | Accepted (revisit) | 2026-12-10 |
+| [0232](0232-preview-links-through-the-host.md) | Preview links go to the host as `link.open`; relative links open in Folio | Accepted (revisit) | 2026-12-10 |
+| [0233](0233-document-folder-images-served-by-the-request-filter.md) | Document-folder images are served by the request filter, not a virtual host mapping | Accepted (revisit) | 2026-12-10 |
+| [0234](0234-remote-content-bar-setting-and-network-enforcement.md) | Remote images: blocked by default, a per-document bar, a global setting, enforced in three places | Accepted (revisit) | 2026-12-10 |
+| [0235](0235-content-policy-bridge-messages-and-page-requests.md) | Content policy bridge messages and the page's typed `request()` | Accepted (revisit) | 2026-12-10 |
 | [0240](0240-markdown-emphasis-toggle.md) | Markdown emphasis toggle (Ctrl+B / Ctrl+I) | Accepted (revisit) | 2026-12-10 |
 | [0241](0241-ctrl-k-link-binding-and-chord-prefix.md) | Ctrl+K link binding and the Monaco chord prefix | Accepted (revisit) | 2026-12-10 |
 | [0242](0242-markdown-link-and-paste-url-rules.md) | Markdown link and paste-URL rules | Accepted (revisit) | 2026-12-10 |

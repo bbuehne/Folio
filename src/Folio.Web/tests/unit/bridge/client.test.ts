@@ -167,7 +167,8 @@ describe('page requests', () => {
     );
     await vi.advanceTimersByTimeAsync(30_000);
     expect(((await settled) as BridgeRequestError).code).toBe('timeout');
-    expect(() => setup().client.request('clipboard.pasteImage', { docId: 'd1' })).toThrow(/not ready/);
+    // The merged request() (ADR 0235, 0245 amendment) rejects rather than throws before the handshake.
+    await expect(setup().client.request('clipboard.pasteImage', { docId: 'd1' })).rejects.toThrow(/not ready/);
   });
 });
 
@@ -358,6 +359,39 @@ describe('sending', () => {
   it('refuses events before the handshake', () => {
     const { client } = setup();
     expect(() => client.emit('view.ready', { docId: 'd', surface: 'editor', seq: 1 })).toThrow(/not ready/);
+  });
+});
+
+describe('page requests (ADR 0235)', () => {
+  it('sends a typed request and resolves with the host result', async () => {
+    const { transport, client } = await ready();
+    const result = client.request('link.open', { docId: 'd', href: 'https://example.com/' });
+    const sent = await transport.next(isType('link.open', 'request'));
+    expect(sent['payload']).toEqual({ docId: 'd', href: 'https://example.com/' });
+    respond(transport, sent, { payload: { opened: true, outcome: 'external' } });
+    await expect(result).resolves.toEqual({ opened: true, outcome: 'external' });
+  });
+
+  it('rejects with the host error reply', async () => {
+    const { transport, client } = await ready();
+    const result = client.request('content.requestRemote', { docId: 'd' });
+    respond(transport, await transport.next(isType('content.requestRemote', 'request')), { error: { code: 'not_found', message: 'no such document' } });
+    await expect(result).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('times out with the catalogue timeout', async () => {
+    vi.useFakeTimers();
+    const { transport, client } = await ready();
+    const result = client.request('content.requestRemote', { docId: 'd' });
+    const failed = expect(result).rejects.toMatchObject({ code: 'timeout' });
+    await transport.next(isType('content.requestRemote', 'request'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failed;
+  });
+
+  it('refuses requests before the handshake', async () => {
+    const { client } = setup();
+    await expect(client.request('link.open', { docId: 'd', href: '#x' })).rejects.toThrow(/not ready/);
   });
 });
 

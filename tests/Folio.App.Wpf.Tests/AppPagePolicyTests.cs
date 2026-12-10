@@ -69,6 +69,48 @@ public class AppPagePolicyTests
         Assert.Equal(WebMessageVerdict.WrongOrigin, AppPagePolicy.CheckWebMessage(mine, mine, "about:blank"));
     }
 
+    [Theory]
+    [InlineData("https://example.com/a.png", true, true, true)]
+    [InlineData("http://example.com/a.png", true, true, true)]
+    [InlineData("https://192.0.2.1/a.png", true, true, true)]
+    [InlineData("https://example.com/a.png", true, false, false)] // not allowed by the policy
+    [InlineData("https://example.com/a.js", false, true, false)] // not an image request
+    [InlineData("https://user@example.com/a.png", true, true, false)]
+    [InlineData("https://doc-0123456789abcdef.folio.invalid/a.png", true, true, false)]
+    [InlineData("https://evil.folio.invalid./a.png", true, true, false)]
+    [InlineData("ftp://example.com/a.png", true, true, false)]
+    [InlineData("file:///C:/a.png", true, true, false)]
+    [InlineData("data:image/png;base64,AA", true, true, false)]
+    [InlineData("https://app.folio.invalid/x.png", false, false, true)] // the app origin always
+    public void Remote_images_pass_only_as_images_and_only_when_allowed(string uri, bool image, bool allowed, bool expected)
+    {
+        Assert.Equal(expected, AppPagePolicy.IsAllowedRequest(uri, image, allowed));
+    }
+
+    [Fact]
+    public void Requests_to_a_host_match_its_name_only()
+    {
+        const string host = "doc-0123456789abcdef.folio.invalid";
+        Assert.True(AppPagePolicy.IsRequestToHost($"https://{host}/a.png", host));
+        Assert.True(AppPagePolicy.IsRequestToHost($"https://DOC-0123456789ABCDEF.folio.invalid./a.png", host));
+        Assert.False(AppPagePolicy.IsRequestToHost("https://doc-ffffffffffffffff.folio.invalid/a.png", host));
+        Assert.False(AppPagePolicy.IsRequestToHost($"https://{host}.evil.test/a.png", host));
+        Assert.False(AppPagePolicy.IsRequestToHost(null, host));
+    }
+
+    [Theory]
+    [InlineData("https://example.com/", true)]
+    [InlineData("http://example.com/", true)]
+    [InlineData("mailto:me@example.com", true)]
+    [InlineData("https://user:pw@example.com/", false)]
+    [InlineData("file:///C:/Windows/System32/calc.exe", false)]
+    [InlineData("ms-settings:privacy", false)]
+    [InlineData("javascript:alert(1)", false)]
+    public void The_shell_launcher_opens_only_web_and_mail_links(string uri, bool expected)
+    {
+        Assert.Equal(expected, Services.ShellExternalLauncher.IsLaunchable(new Uri(uri)));
+    }
+
     [Fact]
     public void Developer_features_follow_the_build_configuration()
     {

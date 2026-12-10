@@ -13,7 +13,7 @@ export type { FrontMatter, HeadingInfo } from './outline';
 export type { SerializeOptions } from './processor';
 export { markdownExtensions } from './processor';
 export type { AlertType, HastTransform, RawHtmlPolicy, RenderOptions } from './toHast';
-export { alertTypes, toHast } from './toHast';
+export { addSourcePositions, alertTypes, toHast } from './toHast';
 
 /** Result of {@link parse}. */
 export interface ParseResult {

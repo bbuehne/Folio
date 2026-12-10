@@ -7,7 +7,7 @@
  * crash recovery).
  */
 import type { BridgeClient } from '../bridge/client';
-import type { EditorActionPayload, EditorSettings, HelloResult } from '../bridge/protocol';
+import type { ContentPolicy, EditorActionPayload, EditorSettings, HelloResult } from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
 
 /** Sends a page event, reporting (not throwing) when the bridge cannot take it. */
@@ -25,7 +25,14 @@ export function bridgeEmitter(client: BridgeClient): EmitFn {
 
 /** Registers the document and app-state handlers on `client`. Call before `client.connect()`. */
 export function registerDocumentHandlers(client: BridgeClient, session: EditorSession, options: PageHostOptions = {}): void {
-  client.handle('doc.open', (payload) => session.open(payload));
+  client.handle('doc.open', (payload) => {
+    // The policy first: the preview renders the document as soon as the session opens it.
+    options.onContentPolicy?.(payload.docId, payload.contentPolicy);
+    return session.open(payload);
+  });
+  client.on('content.policy', (payload) => {
+    options.onContentPolicy?.(payload.docId, payload.policy);
+  });
   client.handle('doc.getText', ({ docId }) => session.getText(docId));
   client.handle('doc.flush', ({ docId }) => session.flush(docId));
   client.handle('doc.applyEdits', (payload) => session.applyEdits(payload));
@@ -60,6 +67,8 @@ export interface PageHostOptions {
   onEditorAction?: (payload: EditorActionPayload) => void;
   /** Receives the settings from `bridge.hello` and every `settings.changed` (the live preview's threshold). */
   onSettings?: (settings: EditorSettings) => void;
+  /** Receives a document's content policy from `doc.open` (before the session opens it) and `content.policy` (ADR 0233, 0234). */
+  onContentPolicy?: (docId: string, policy: ContentPolicy | undefined) => void;
 }
 
 /** Registers the handlers, performs the handshake, then applies the host's theme and settings. */

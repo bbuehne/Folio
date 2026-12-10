@@ -33,6 +33,11 @@ same change that introduces it.
 | yaml | 2.9.1 | ISC | Markdown module: front matter data | https://github.com/eemeli/yaml |
 | property-information | 7.2.0 | MIT | Live preview render worker (`src/render/blocks.ts`): hast property to HTML attribute names (folio-7aq.14, ADR 0214). Was already a transitive dependency; now a direct one | https://github.com/wooorm/property-information |
 | Transitive dependencies of the Markdown module packages above (micromark, micromark-core-commonmark and other micromark-*/mdast-util-*/unist-util-* packages, vfile, trough, bail, devlop, zwitch, ccount, character-entities*, property-information, stringify-entities, markdown-table, longest-streak, ts-dedent, unist-builder, @ungap/structured-clone (ISC), katex 0.16.47 and commander via micromark-extension-math) | as locked in `src/Folio.Web/pnpm-lock.yaml` | MIT unless noted (checked with `pnpm licenses list --prod`) | Markdown module. katex is only a dependency of the unused HTML half of micromark-extension-math; checked when the module was first bundled (folio-7aq.14, 2026-12-10): katex is tree-shaken out (micromark-extension-math declares `sideEffects: false`) and the string `katex` occurs in neither the render worker nor the editor bundle. KaTeX rendering itself is folio-7aq.6 | see each package |
+| dompurify | 3.5.1 | MPL-2.0 OR Apache-2.0 (used under Apache-2.0) | Live preview page: second sanitizer pass on every block before it enters the page (`src/render/purify.ts`, folio-7aq.5, ADR 0230). Its license ships in `web\licenses\dompurify\`. Independent of the copy embedded in monaco-editor | https://github.com/cure53/DOMPurify |
+| hast-util-raw | 9.2.2 | MIT | Render worker: parses raw HTML inside Markdown into the tree (folio-7aq.5, ADR 0230) | https://github.com/syntax-tree/hast-util-raw |
+| hast-util-sanitize | 5.0.2 | MIT | Render worker: allowlist sanitizer (folio-7aq.5, ADR 0230) | https://github.com/syntax-tree/hast-util-sanitize |
+| vfile | 6.0.3 | MIT | Render worker: source positions through hast-util-raw (was transitive; now direct, folio-7aq.5) | https://github.com/vfile/vfile |
+| Transitive dependencies of hast-util-raw: parse5 8.1.1, hast-util-from-parse5 8.0.4, hast-util-to-parse5 8.0.2, hastscript 9.0.3, hast-util-parse-selector 4.0.0, vfile-location 5.0.4, web-namespaces 2.0.1 (MIT); entities 9.0.0 (BSD-2-Clause) | as locked in `src/Folio.Web/pnpm-lock.yaml` | MIT, entities BSD-2-Clause (checked with `pnpm licenses list --prod`, 2026-12-10) | Render worker | see each package |
 | Microsoft.Web.WebView2 (Core, Wpf, WebView2Loader.dll) | 1.0.4370.26 | BSD-3-Clause (LICENSE.txt in the NuGet package; Copyright Microsoft Corporation) | Folio.App.Wpf (editor page hosting). The WebView2 Runtime itself is installed separately and is not redistributed | https://aka.ms/webview |
 
 ## Development and test only (not shipped)
@@ -44,6 +49,7 @@ same change that introduces it.
 | vite | 8.4.2 | MIT | web build | https://github.com/vitejs/vite |
 | vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |
 | happy-dom | 21.0.4 | MIT | web tests | https://github.com/capricorn86/happy-dom |
+| jsdom | 31.0.1 | MIT | web tests that run DOMPurify (it refuses in-place sanitizing under happy-dom; folio-7aq.5) | https://github.com/jsdom/jsdom |
 | ts-json-schema-generator | 2.10.0 | MIT | bridge schema generation (gen:bridge) | https://github.com/vega/ts-json-schema-generator |
 | ajv | 8.20.0 | MIT | bridge schema validation in web tests | https://github.com/ajv-validator/ajv |
 | @playwright/test | 1.65.2 | Apache-2.0 | web e2e | https://github.com/microsoft/playwright |

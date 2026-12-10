@@ -1,6 +1,6 @@
 # render
 
-The live preview (folio-7aq.14, folio-7aq.5; ADR 0214 to 0217, 0230 to 0235). Turns hast from
+The live preview (folio-7aq.14, folio-7aq.5, folio-7aq.6, folio-7aq.10; ADR 0214 to 0217, 0230 to 0235, 0260 to 0266). Turns hast from
 `src/markdown` into sanitized DOM in the preview pane, patches it incrementally, keeps its scroll
 position and syncs it with the editor.
 
@@ -16,10 +16,17 @@ position and syncs it with the editor.
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |
 | `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) in an inert document, runs DOMPurify on it and adopts it; patches keyed blocks. Its own attribute checks stay as defence in depth. |
 | `scrollMap.ts`, `scrollSync.ts` | Source line to preview position mapping and bidirectional scroll sync with loop suppression (ADR 0217). Pure. |
+| `blockPolicy.ts` | Async-block scopes (ADR 0260): the per-kind tag, class, attribute and style allowlists for math and code, `sanitizeScopedTree` for the worker and `scopedAttributeValue` for the page. DOM-free. |
+| `asyncBlocks.ts` | The worker stage: finds math and code placeholders in the sanitized tree, renders them (cached by content) and checks the output with the scope allowlist. DOM-free. |
+| `math.ts` | KaTeX (loaded on first use) with Folio's options and the inline error box (ADR 0262). DOM-free. |
+| `highlight.ts` | Shiki with the JavaScript engine, the bundled grammars and three themes as CSS variables (ADR 0264, 0265). DOM-free. |
+| `asyncBlockHost.ts` | The page side: runs page renderers per new block, block state, error boxes, timeouts, `pending` / `whenSettled()` (ADR 0260). |
+| `pageBlocks.ts`, `math.css`, `code.css` | The math font wait and the code toolbar (copy, line numbers; ADR 0263, 0266) and their styles; imports KaTeX's stylesheet (fonts woff2 only, `vite.config.ts`). |
 | `preview.ts`, `preview.css` | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). For CSV/TSV documents it renders through the table backend of `../csv/` instead (ADR 0252). |
 
-Tests: `tests/unit/render/` (the XSS corpus in `xssCorpus.ts` runs in node and, with DOMPurify, under
-jsdom), Playwright `tests/e2e/sanitize.spec.ts` and `content.spec.ts`.
+Tests: `tests/unit/render/` (the XSS corpus in `xssCorpus.ts`, now with math and code cases, runs in node and,
+with DOMPurify, under jsdom; `asyncBlocks.node.test.ts` and `asyncBlocksPage.test.ts` cover the seam), Playwright
+`tests/e2e/sanitize.spec.ts`, `content.spec.ts` and `blocks.spec.ts`.
 
-Not built yet: the async blocks (KaTeX, Mermaid, Vega, Shiki, Leaflet), which hang off blocks in their
-own tasks.
+Not built yet: Mermaid, Vega and Leaflet blocks (folio-7aq.7 to .9), which plug into the async-block seam as
+page renderers with their own scope kinds.

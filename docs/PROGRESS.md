@@ -162,9 +162,9 @@ pending
 - Owner q1 (2026-12-09): repository `bbuehne/Folio`, private, MIT (ADR 0002).
 - Owner q2 (2026-12-09): bridge, WebView2 hosting and Monaco moved from M2 into M1 (ADR 0003).
 - Owner q3 (2026-12-09): make the repository public before M7; Velopack feed is its GitHub Releases (ADR 0033).
-- Owner q4: no record of the question or the answer was found in the repository, Beads or ADRs; unverified.
+- Owner q4 (2026-12-09): "Start M1 and continue through the gate" (answered in CC-Docket; the queue itself is not stored in the repository).
 - Owner q5 (2026-12-09): at most 8 live editors (ADR 0130).
-- Owner q6: Dependabot (`.github/dependabot.yml`: weekly, grouped, for GitHub Actions, NuGet and npm). The date and wording of the answer are not recorded in the repository; unverified.
+- Owner q6 (2026-12-10): after main's CI was fixed, comment `@dependabot rebase` on Dependabot PR #2 (@types/node 24 to 26) only, not #3; done. Dependabot config: `.github/dependabot.yml` (weekly, grouped, GitHub Actions, NuGet and npm; TypeScript >= 6.1 ignored until typescript-eslint supports it).
 - Owner q7 (2026-12-10): `.tex` opens as text with highlighting, no rendered view, no association toggle (ADR 0200, `folio-72m.31`).
 - Owner q8 (2026-12-10): built-in MCP server, scheduled for M7 (SPEC 5.9, `folio-8mi`).
 - Owner, 2026-12-10: LaTeX out of the initial release (ADR 0200).

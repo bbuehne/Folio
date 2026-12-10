@@ -7,7 +7,7 @@
  * crash recovery).
  */
 import type { BridgeClient } from '../bridge/client';
-import type { ContentPolicy, EditorActionPayload, EditorSettings, HelloResult } from '../bridge/protocol';
+import type { ContentPolicy, DiffClosePayload, DiffOpenPayload, DiffOpenResult, EditorActionPayload, EditorSettings, HelloResult } from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
 
 /** Sends a page event, reporting (not throwing) when the bridge cannot take it. */
@@ -51,6 +51,13 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('editor.action', (payload) => {
     options.onEditorAction?.(payload);
   });
+  const diff = options.diff;
+  if (diff !== undefined) {
+    client.handle('diff.open', (payload) => diff.open(payload));
+    client.on('diff.close', (payload) => {
+      diff.close(payload);
+    });
+  }
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });
@@ -63,7 +70,15 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   });
 }
 
+/** The page end of the diff view (folio-e33.6, ADR 0350). `open` throws `BridgeRequestError` (`not_found`) when the document is not open. */
+export interface DiffHandlers {
+  open(payload: DiffOpenPayload): DiffOpenResult;
+  close(payload: DiffClosePayload): void;
+}
+
 export interface PageHostOptions {
+  /** Handles `diff.open` and `diff.close`; without it the page does not register them. */
+  diff?: DiffHandlers;
   /** Receives the forwarded-shortcut table from `bridge.hello`. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
   /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */

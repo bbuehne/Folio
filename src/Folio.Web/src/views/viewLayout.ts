@@ -31,10 +31,16 @@ export interface ViewLayout {
   /** The empty preview seam; the Markdown preview renders into it (folio-7aq.14). */
   readonly previewPane: HTMLElement;
   readonly splitter: HTMLElement;
+  /** The diff view's seam (folio-e33.6, ADR 0351): shown instead of the editor and preview panes while a diff is open. */
+  readonly diffPane: HTMLElement;
   readonly mode: ViewMode;
   /** The editor pane's share of the host width in split mode. */
   readonly splitRatio: number;
+  /** True while the diff view is shown. It replaces the panes of every mode; the mode itself is unchanged. */
+  readonly diffOpen: boolean;
   setMode(mode: ViewMode): void;
+  /** Shows or hides the diff pane (and hides or restores the editor, splitter and preview). */
+  setDiffOpen(open: boolean): void;
   setSplitRatio(ratio: number): void;
   dispose(): void;
 }
@@ -66,16 +72,25 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
   previewPane.setAttribute('role', 'region');
   previewPane.setAttribute('aria-label', 'Preview');
 
-  host.append(editorPane, splitter, previewPane);
+  const diffPane = doc.createElement('div');
+  diffPane.id = 'folio-diff';
+  diffPane.className = 'folio-pane folio-pane-diff';
+  diffPane.hidden = true;
+
+  host.append(editorPane, splitter, previewPane, diffPane);
 
   let mode: ViewMode = initial;
   let ratio = SPLIT_DEFAULT;
+  let diffOpen = false;
 
   const apply = (): void => {
     host.dataset['folioViewMode'] = mode;
-    editorPane.hidden = mode === 'rendered';
-    previewPane.hidden = mode === 'raw';
-    splitter.hidden = mode !== 'split';
+    editorPane.hidden = diffOpen || mode === 'rendered';
+    previewPane.hidden = diffOpen || mode === 'raw';
+    splitter.hidden = diffOpen || mode !== 'split';
+    diffPane.hidden = !diffOpen;
+    if (diffOpen) host.dataset['folioDiff'] = 'open';
+    else delete host.dataset['folioDiff'];
     const editorShare = mode === 'split' ? ratio : 1;
     editorPane.style.flex = mode === 'split' ? `0 0 ${String(editorShare * 100)}%` : '1 1 auto';
     previewPane.style.flex = '1 1 0';
@@ -128,6 +143,10 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
     editorPane,
     previewPane,
     splitter,
+    diffPane,
+    get diffOpen() {
+      return diffOpen;
+    },
     get mode() {
       return mode;
     },
@@ -139,6 +158,11 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
       mode = next;
       apply();
     },
+    setDiffOpen(open) {
+      if (open === diffOpen) return;
+      diffOpen = open;
+      apply();
+    },
     setSplitRatio: setRatio,
     dispose() {
       splitter.removeEventListener('pointerdown', onPointerDown);
@@ -148,6 +172,8 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
       splitter.removeEventListener('keydown', onKeyDown);
       host.classList.remove('folio-views', 'folio-splitting');
       delete host.dataset['folioViewMode'];
+      delete host.dataset['folioDiff'];
+      diffPane.remove();
       editorPane.remove();
       splitter.remove();
       previewPane.remove();

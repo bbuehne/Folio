@@ -1,0 +1,104 @@
+/* The diff view (folio-e33.6, ADR 0351): toolbar above Monaco's diff editor, themed like the rest of the page. */
+.folio-pane-diff {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  --folio-diff-bg: #f3f3f3;
+  --folio-diff-fg: #1f1f1f;
+  --folio-diff-border: #c8c8c8;
+  --folio-diff-button-bg: #ffffff;
+  --folio-diff-button-hover: #e6e6e6;
+  --folio-diff-disabled: #8a8a8a;
+  --folio-diff-focus: #0078d4;
+  --folio-diff-current: rgba(0, 120, 212, 0.14);
+  --folio-diff-current-margin: #0078d4;
+}
+
+html[data-folio-theme='dark'] .folio-pane-diff {
+  --folio-diff-bg: #252526;
+  --folio-diff-fg: #e0e0e0;
+  --folio-diff-border: #3c3c3c;
+  --folio-diff-button-bg: #333333;
+  --folio-diff-button-hover: #444444;
+  --folio-diff-disabled: #7a7a7a;
+  --folio-diff-focus: #3794ff;
+  --folio-diff-current: rgba(55, 148, 255, 0.2);
+  --folio-diff-current-margin: #3794ff;
+}
+
+html[data-folio-theme='highContrast'] .folio-pane-diff {
+  --folio-diff-bg: #000000;
+  --folio-diff-fg: #ffffff;
+  --folio-diff-border: #6fc3df;
+  --folio-diff-button-bg: #000000;
+  --folio-diff-button-hover: #1a1a1a;
+  --folio-diff-disabled: #a0a0a0;
+  --folio-diff-focus: #f38518;
+  --folio-diff-current: rgba(111, 195, 223, 0.25);
+  --folio-diff-current-margin: #f38518;
+}
+
+.folio-diff-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 4px 8px;
+  background: var(--folio-diff-bg);
+  color: var(--folio-diff-fg);
+  border-bottom: 1px solid var(--folio-diff-border);
+  font: 12px/1.4 'Segoe UI', system-ui, sans-serif;
+}
+
+.folio-diff-title {
+  font-weight: 600;
+}
+
+.folio-diff-sides {
+  white-space: pre;
+  opacity: 0.85;
+}
+
+.folio-diff-status {
+  margin-inline-end: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.folio-diff-button {
+  font: inherit;
+  color: var(--folio-diff-fg);
+  background: var(--folio-diff-button-bg);
+  border: 1px solid var(--folio-diff-border);
+  border-radius: 3px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.folio-diff-button:hover:not(:disabled) {
+  background: var(--folio-diff-button-hover);
+}
+
+.folio-diff-button:focus-visible {
+  outline: 2px solid var(--folio-diff-focus);
+  outline-offset: 1px;
+}
+
+.folio-diff-button:disabled {
+  color: var(--folio-diff-disabled);
+  cursor: default;
+}
+
+.folio-diff-editor {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+}
+
+.folio-diff-current-line {
+  background: var(--folio-diff-current, rgba(0, 120, 212, 0.14));
+}
+
+.folio-diff-current-margin {
+  border-left: 3px solid var(--folio-diff-current-margin, #0078d4);
+}

@@ -1,16 +1,16 @@
 # Graph Report - Folio  (2026-12-10)
 
 ## Corpus Check
-- 624 files · ~410,742 words
+- 670 files · ~447,307 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 8626 nodes · 19803 edges · 444 communities (415 shown, 29 thin omitted)
-- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 1953 edges (avg confidence: 0.8)
+- 9200 nodes · 20941 edges · 474 communities (437 shown, 37 thin omitted)
+- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 2027 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `4a3f1013`
+- Built from commit: `962e8d8c`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -71,7 +71,7 @@
 - 0029. Layering is enforced by target frameworks and a reflection test
 - 0030. Isolated Markdown module; WYSIWYG edits splice serialized blocks by source range
 - 0031. Save replace strategy: temp file + File.Replace with backup, in-place fallback
-- Type
+- ChangeOrigin
 - BridgeSessionTests
 - EditorHostService
 - CurrentUserPipeTests
@@ -88,7 +88,7 @@
 - SessionCoordinator
 - .SaveNew
 - protocol.ts
-- transfer.ts
+- client.test.ts
 - RollingFileLoggerProvider
 - editing.ts
 - BridgeEndpointTests
@@ -105,14 +105,14 @@
 - SessionStore
 - AutomationEndpoint
 - AutomationProtocolTests
-- .Create
+- HotExitBufferFormat
 - DocumentTabControl
 - Folio.Core.Bridge.Protocol
-- EncodingAndLineEndingTests
+- .Write
 - properties
 - StoreRecorder
 - DocumentCodecTests
-- .Args
+- .Find
 - SettingsViewModel
 - Window
 - .Run
@@ -122,18 +122,18 @@
 - FakeDialogs
 - .ApplyEdits
 - DocumentTabViewModel
-- client.test.ts
+- envelope.ts
 - TextDocument
 - DocumentFileTests
 - .NewDocument
 - AutosaveTests
 - main.ts
 - BridgeMessages
-- docId
+- definitions
 - .FlushAsync
 - CommandPaletteWindow
 - Folio.Core.Documents
-- definitions
+- enum
 - WebViewBridgeTransport
 - SessionCoordinatorTests
 - .Split
@@ -148,7 +148,7 @@
 - SpareEditorTests
 - Folio.App.Wpf.WebHost
 - UiThreadMonitor
-- TestEnvironment
+- IDisposable
 - NativeMethods
 - properties
 - BridgeContractTests
@@ -159,7 +159,7 @@
 - JumpListService
 - BackgroundPrimaryLaunchTests
 - SessionJson
-- IDisposable
+- AutosaveService
 - decisions/README.md
 - SettingsStore
 - properties
@@ -175,11 +175,11 @@
 - WaitLaunchTests
 - UiLatencyProbe
 - ForegroundWatcher
-- RenderResponse
+- highlight.ts
 - SessionRestoreTests
 - AppWebEnvironment
-- grammars.ts
-- .Resolve
+- taskToggle.ts
+- UserStyleStoreTests
 - SnapManifest.cs
 - IAutomationSurface
 - EditorKeyboardTests
@@ -207,21 +207,21 @@
 - GcPauseRecorder
 - FolioApp
 - MainWindow
-- Folio.App.Wpf
+- Folio.App.Wpf.Services
 - BackgroundPrimaryProcess
 - ForwardedShortcut
-- ThemeService
+- IUiDispatcher
 - preview.ts
 - AutosaveStatusTests
 - AutomationCaptureTests
 - RecordingLoggerFactory
-- PendingRequest
+- asyncBlocks.ts
 - TextRange
 - DialogService
 - .Parse
 - CommandPaletteViewModel
 - InstanceClient
-- .CreateRestored
+- .Create
 - EditorHelpersTests
 - BrowserFreezer
 - ScrollSync
@@ -238,21 +238,21 @@
 - DocFlushResult
 - properties
 - .IsAppOrigin
-- properties
+- required
 - SnapManifestTests
 - Folio.UiTests
 - helpers.ts
-- urlPolicy.ts
+- sanitize.ts
 - RegionAutomationPeer
 - FakeWindowManager
 - Selection
 - TextEdit
-- ShellActivation
-- PlacementRect
+- SettingsWindow
+- asyncBlocksPage.test.ts
 - processor.ts
 - gen-bridge.ts
 - FolioCommand
-- .Find
+- .Args
 - Position
 - 0041. Single-instance election by mutex; pipe protocol v1 with hello/welcome
 - 0092. 50 MB doc.open through real WebView2 meets "no freeze" with chunking; pre-Monaco page host
@@ -260,13 +260,13 @@
 - CultureInfo
 - SystemMemory
 - index.ts
-- construct
+- EditorSession
 - FakeClock
 - TabInsertionAdorner
 - 0130. Tab editors: one panel per window, created on first show, capped at 8 live
 - 0150. A `--wait` launch never becomes the primary: it starts a background primary and waits as a client
 - .ReadAllBytes
-- .TearOffPlacement
+- FakeDropShell
 - WindowCapture
 - .Only_the_selected_tab_shows_the_accent_bar
 - IBridgeTransport
@@ -281,7 +281,7 @@
 - 0113. Folio.Snap: a console tool driven by a JSON manifest, temp copies only, light and dark per shot
 - 0114. No-activate mode: automation and UI test runs never take the foreground
 - 0134. Wake the UI thread without the dispatcher lock: transport posts and the latency probe
-- .RequestAsync
+- docId
 - .ShellRenderedAsync
 - .HostFor
 - AutomationProtocol
@@ -326,9 +326,9 @@
 - 0140. Tab drag: reorder, tear off, move between windows
 - 0141. A moved tab's old editor hands over its last edits before it is disposed
 - 0165. Command palette in the WPF shell
-- renderer.ts
+- blocks.ts
 - enum
-- .WaitForTabs
+- ShellFeatureTests
 - nodes.ts
 - WpfUiThread
 - TempDirectory
@@ -343,8 +343,8 @@
 - DocumentFolderFilesTests
 - IpcProtocol
 - Folio.Snap
-- parse.ts
-- FakeShell
+- blockPolicy.ts
+- EditorKeyRouterTests
 - 0163. Settings and autosave are attached to `AppViewModel` after construction
 - syntaxMark.ts
 - .Log
@@ -356,32 +356,32 @@
 - .SendAsync
 - .Format
 - .Build
-- required
+- NativeStack
 - 0136. Editor page keys for the shell (Alt access keys, menu mode) and focus return to the editor
-- Folio.App.Wpf.Interop
+- UiThreadMailbox
 - tokenizeAbbrDefinition
 - TabHost
 - Folio.UiTests
-- LogLevel
+- CSharpEmitter
 - FolioLogging
 - ValueTask
 - EolKind
 - 0050. Settings schema: sections, defaults, versioning, additive growth
 - vite-env.d.ts
-- ErrorSource
-- IDialogService
-- Task
+- ThemeService
+- EditorHarness
+- UserCssLayer
 - FolioLogOptions
 - ModeToggleButton
 - BridgeRecords.g.cs
 - 0070. Shell startup, open-request routing and `--wait` in the WPF shell
-- BridgeException
+- Window
 - CommandRegistry
-- ErrorCode
+- .Dragging_out_of_the_strip_tears_off_and_escape_style_cancel_raises_nothing
 - ViewMode
-- .StopAsync
+- ShellKeyMap
 - package.json
-- scripts
+- EditorViewState
 - 0021. Remote content in user HTML: blocked by default, one-click allow per document
 - 0210. Markdown module plugin set: maintained remark packages where they exist, small in-repo extensions where they do not
 - 0211. Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off
@@ -393,7 +393,7 @@
 - 0055. Logging: Microsoft.Extensions.Logging API with an in-house rolling file sink
 - 0214. Live preview: render worker, coalesced renders and keyed block patching
 - 0170. View modes Raw / Rendered / Split: the host owns the mode, the page lays out
-- .Middle_click_on_a_tab_runs_the_close_command_for_that_tab_and_other_buttons_do_not
+- ShellTests
 - 0217. Bidirectional scroll sync and preview scroll preservation
 - StatusEncodingButton
 - 0215. `render.completed`, the page render state with a preview, and the preview size threshold
@@ -401,90 +401,119 @@
 - 0216. Interim preview link and image policy until sanitization and remote content land
 - 0220. Encoding commands: Reopen with Encoding and Save with Encoding
 - 0221. Line-ending conversion and the page's model EOL
-- ShellDialog
+- BridgeSessionCustomCssTests
 - .CreateKeyBindings
 - micromark-util-symbol
-- IAutomationHandler
+- IExternalLauncher
 - FolioSettings
 - Gesture
 - .Fails
-- JsonConverter
-- ShellLogicTests
+- BridgeEnums.g.cs
+- .Snapshot
 - .Win32_focus_landing_on_the_host_window_is_passed_to_the_page
 - .DisposeAsync
-- SuspensionTests
-- .Post
-- ClipboardPasteImageResult
+- LargeDocumentTests
+- syntaxMathText.ts
+- .QueryScheduling
 - mdast-util-from-markdown
-- BridgeEnums.g.cs
-- JsonSerializerOptions
-- Surface
-- remark-gfm
-- unified
-- KeyState
-- Milestone
-- PageKind
-- FakeDispatcher
-- Folio.Core.Preview
+- ApplyEditsReason
+- languageIds.ts
+- Fixture
+- PreviewContentPolicy
+- Parsers
+- .OnAcceleratorKeyPressed
+- BridgeGenTests
+- ThemeCustomCssPayload
+- Kind
+- .Configure
 - 0184. Taskbar jump list from the recent store, applied through a seam
 - 0250. CSV/TSV parsing: RFC 4180 with leniency, TSV without quoting, `;` sniffing, own parser
 - .CaptureComposed
 - EolKind
-- .CaptureAsync
-- Task
+- TabEditor
+- .render
 - .CheckWebMessage
 - 0071. WPF Fluent theme (ThemeMode) without Mica, and how IThemeService resolves the theme
 - 0072. Shell UI tests never send real input to the foreground window
-- 0230. Preview sanitization runs in the render worker and again in the page (DOMPurify)
+- 0264. Shiki: JavaScript regex engine in the worker, three themes as CSS variables, size limits
 - 0231. The `style` attribute in the preview: property and function allowlists, and paint containment
 - 0232. Preview links go to the host as `link.open`; relative links open in Folio
 - 0233. Document-folder images are served by the request filter, not a virtual host mapping
 - 0251. Table view: first row is the header (toggle), sorting is a stable, numeric-aware view operation
 - 0252. Table view: parse in a worker, cap rows, reuse the preview's render state
-- Exception
-- BridgeVersion.cs
-- .A_frozen_browser_process_does_not_block_the_UI_thread_during_a_new_tabs_lifetime
+- SchemaReader.cs
+- enum
+- enum
 - .HashPath_is_stable_case_and_separator_insensitive_and_hides_the_path
-- FormatInfo
+- DocumentObserver
 - github-slugger
-- mdast-util-to-hast
+- FakeSurface
 - mdast-util-to-markdown
-- mdast-util-to-string
-- micromark-util-chunked
+- Point
+- 0234. Remote images: blocked by default, a per-document bar, a global setting, enforced in three places
 - micromark-util-resolve-all
-- property-information
+- 0235. Content policy bridge messages and the page's typed `request()`
 - remark-frontmatter
-- vfile
+- 0260. Async blocks: rendered in the worker, sanitized by per-kind scope allowlists, settled on the page
 - csv/README.md
+- 0261. Inline math: Pandoc's dollar rules, so prices are not math
+- 0262. KaTeX options, HTML-only output, the math scope allowlist and error boxes
+- 0265. Shiki grammar set: 56 permissively licensed grammars; cpp, ruby, julia, nginx and others excluded
+- 0266. Code blocks: copy button through the async clipboard, one page-wide line-number toggle
+- 0270. Rendered themes: one variable set per theme, GitHub-like styles, alert icons, high contrast
+- 0271. The user's preview stylesheet: `styles\preview.css`, a watched store, delivered over the bridge
+- 0272. The user's stylesheet and the security model: trusted to restyle, never to reach the network
+- 0273. The user's stylesheet: 256 KiB limit, UTF-8, and what a bad file does
+- 0274. The `--folio-md-*` variables are the contract between preview stylesheets
+- JsonSerializerContext
+- InlineDispatcher
+- 0245. Minimal page-to-host request helper
+- 0280. Task checkboxes carry the offset of their `[ ]` marker (`data-task-marker`)
+- FolderNotice
+- .Reorder_index_accounts_for_the_tab_leaving_its_old_slot
+- Shell
+- gemoji
+- hast-util-from-html
+- hast-util-sanitize
+- hast-util-to-html
+- mdast-util-definition-list
+- micromark-extension-definition-list
+- micromark-util-character
+- remark-stringify
+- shiki
+- MainMenu
+- OpenRecentMenu
+- unist-util-visit
+- yaml
 
 ## God Nodes (most connected - your core abstractions)
 1. `DocumentTabViewModel` - 102 edges
 2. `TextDocument` - 82 edges
 3. `EditorWebView` - 81 edges
-4. `BridgeSession` - 69 edges
+4. `BridgeSession` - 71 edges
 5. `WindowViewModel` - 67 edges
 6. `AppViewModel` - 66 edges
-7. `BridgeEndpoint` - 65 edges
-8. `LivePreview` - 52 edges
+7. `LivePreview` - 66 edges
+8. `BridgeEndpoint` - 65 edges
 9. `BridgeEndpointTests` - 51 edges
 10. `RecentStore` - 50 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `FolioApp` --references--> `Application`  [EXTRACTED]
   tests/Folio.UiTests/FolioApp.cs → src/Folio.App.Wpf/App.xaml
+- `FakeSurface` --implements--> `IAutomationSurface`  [EXTRACTED]
+  tests/Folio.App.Wpf.Tests/AutomationCaptureTests.cs → src/Folio.App.Wpf/Automation/AutomationSurfaces.cs
 - `TabDragTests` --references--> `TabStripTarget`  [EXTRACTED]
   tests/Folio.App.Wpf.Tests/TabDragTests.cs → src/Folio.App.Wpf/Controls/TabDragTracker.cs
-- `FakeDropShell` --implements--> `ITabDropShell`  [EXTRACTED]
-  tests/Folio.App.Wpf.Tests/TabDragTests.cs → src/Folio.App.Wpf/Services/TabDropHandler.cs
-- `TestEnvironment` --references--> `AppWebEnvironment`  [EXTRACTED]
-  tests/Folio.App.Wpf.Tests/Infrastructure/WebHostHarness.cs → src/Folio.App.Wpf/WebHost/AppWebEnvironment.cs
-- `Fixture` --references--> `EditorKeyboard`  [EXTRACTED]
-  tests/Folio.App.Wpf.Tests/EditorKeyboardTests.cs → src/Folio.App.Wpf/WebHost/EditorKeyboard.cs
+- `FakeLocator` --implements--> `ITabStripLocator`  [EXTRACTED]
+  tests/Folio.App.Wpf.Tests/TabDragTests.cs → src/Folio.App.Wpf/Controls/TabDragTracker.cs
+- `LiveLocator` --implements--> `ITabStripLocator`  [EXTRACTED]
+  tests/Folio.App.Wpf.Tests/TabDragTests.cs → src/Folio.App.Wpf/Controls/TabDragTracker.cs
 
 ## Import Cycles
 - None detected.
 
-## Communities (444 total, 29 thin omitted)
+## Communities (474 total, 37 thin omitted)
 
 ### Community 0 - "agent-sim.mjs"
 Cohesion: 0.07
@@ -511,8 +540,8 @@ Cohesion: 0.06
 Nodes (34): CommunityToolkit.Mvvm, FlaUI.Core, FlaUI.UIA3, Microsoft.Extensions.Logging, Microsoft.Extensions.Logging.Abstractions, net10.0-windows, Microsoft.Web.WebView2, Microsoft.NET.Sdk (+26 more)
 
 ### Community 6 - ".Compute"
-Cohesion: 0.19
-Nodes (9): CancellationToken, ReadOnlySpan, Stream, Task, ContentHash, Fact, string, Task (+1 more)
+Cohesion: 0.17
+Nodes (10): Folio.Core.Tests, CancellationToken, ReadOnlySpan, Stream, Task, ContentHash, Fact, string (+2 more)
 
 ### Community 7 - "generate-large.mjs"
 Cohesion: 0.13
@@ -583,8 +612,8 @@ Cohesion: 0.29
 Nodes (6): 0010. Velopack packId must not be "Folio"; uninstall clears only the cache, Alternatives considered, Consequences, Context, Decision, References
 
 ### Community 24 - "keyboard.ts"
-Cohesion: 0.13
-Nodes (20): ADR-0123, ForwardedShortcut, buildShortcutTable(), chordOf(), clampZoom(), installKeyboardRouter(), KeyboardRouterOptions, KeyLike (+12 more)
+Cohesion: 0.14
+Nodes (19): ADR-0123, ForwardedShortcut, buildShortcutTable(), chordOf(), clampZoom(), installKeyboardRouter(), KeyboardRouterOptions, KeyLike (+11 more)
 
 ### Community 25 - "markdownIsolation.test.ts"
 Cohesion: 0.33
@@ -599,8 +628,8 @@ Cohesion: 0.33
 Nodes (5): bridge, Modules, Source of truth and regeneration, Tests, Use
 
 ### Community 37 - "vite.config.ts"
-Cohesion: 0.29
-Nodes (3): ADR-0121, ADR-0133, ADR-0213
+Cohesion: 0.18
+Nodes (5): ADR-0121, ADR-0133, ADR-0213, ADR-0263, ADR-0264
 
 ### Community 38 - "0011. pnpm as the package manager for Folio.Web"
 Cohesion: 0.29
@@ -639,8 +668,8 @@ Cohesion: 0.29
 Nodes (6): 0020. Separate WebView2 user data folder (not a profile) for user content, Alternatives considered, Consequences, Context, Decision, References
 
 ### Community 47 - "EditorKeyboard"
-Cohesion: 0.06
-Nodes (32): FrozenSet, ItemCollection, bool, DependencyObject, DependencyPropertyChangedEventArgs, EventArgs, Func, HashSet (+24 more)
+Cohesion: 0.09
+Nodes (13): ItemCollection, bool, DependencyObject, DependencyPropertyChangedEventArgs, EventArgs, Func, HashSet, IInputElement (+5 more)
 
 ### Community 48 - "0022. Vega relative data files are read through the bridge, not CORS"
 Cohesion: 0.29
@@ -682,85 +711,85 @@ Nodes (6): 0030. Isolated Markdown module; WYSIWYG edits splice serialized block
 Cohesion: 0.29
 Nodes (6): 0031. Save replace strategy: temp file + File.Replace with backup, in-place fallback, Alternatives considered, Consequences, Context, Decision, References
 
-### Community 58 - "Type"
-Cohesion: 0.22
-Nodes (6): Type, ChangeOrigin, ChangeOriginJsonConverter, ChangeOriginWire, ThemeModeWire, Utf8JsonReader
+### Community 58 - "ChangeOrigin"
+Cohesion: 0.48
+Nodes (3): ChangeOrigin, ChangeOriginJsonConverter, ChangeOriginWire
 
 ### Community 59 - "BridgeSessionTests"
 Cohesion: 0.21
 Nodes (9): Action, DocumentTabViewModel, Fact, FakeDialogs, List, Task, TempDir, BridgeSessionTests (+1 more)
 
 ### Community 60 - "EditorHostService"
-Cohesion: 0.05
-Nodes (35): Adopted, Created, SpareEditor, bool, CancellationToken, Dictionary, DispatcherTimer, EventArgs (+27 more)
+Cohesion: 0.06
+Nodes (29): Adopted, Created, Grid, SpareEditor, EditorHostPanel, bool, CancellationToken, Dictionary (+21 more)
 
 ### Community 61 - "CurrentUserPipeTests"
-Cohesion: 0.07
+Cohesion: 0.06
 Nodes (33): ConnectedPair, PipeSecurity, PipeStream, SafeAccessTokenHandle, SafePipeHandle, ServerProcess, CancellationToken, Func (+25 more)
 
 ### Community 62 - "monacoAdapter.ts"
-Cohesion: 0.04
-Nodes (34): ADR-0124, MonacoContentChange, MonacoRange, ADR-0049, EolKind, Selection, TextEdit, TextRange (+26 more)
+Cohesion: 0.03
+Nodes (37): ADR-0124, fromMonacoChanges(), MonacoContentChange, MonacoRange, ADR-0049, EolKind, Selection, TextEdit (+29 more)
 
 ### Community 63 - ".NewIdentity"
 Cohesion: 0.06
 Nodes (41): HungProcess, InProcessPrimary, ManualResetEventSlim, NamedWaitHandleOptions, string, InstanceIdentity, Func, int (+33 more)
 
 ### Community 64 - "CommandLineParserTests"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (3): Fact, string, CommandLineParserTests
 
 ### Community 65 - "WindowViewModel"
-Cohesion: 0.03
-Nodes (44): ObservableObject, Placement, Dispatcher, Dictionary, EditorHostService, IReadOnlyList, MainWindow, Point (+36 more)
+Cohesion: 0.04
+Nodes (40): Dictionary, EditorHostService, IReadOnlyList, MainWindow, Point, Size, Task, Window (+32 more)
 
 ### Community 66 - "BridgeEndpoint"
-Cohesion: 0.09
-Nodes (27): PendingRequest, Action, bool, CancellationToken, CancellationTokenSource, Channel, ConcurrentDictionary, Dictionary (+19 more)
+Cohesion: 0.06
+Nodes (36): PendingRequest, Action, bool, CancellationToken, CancellationTokenRegistration, CancellationTokenSource, Channel, ConcurrentDictionary (+28 more)
 
 ### Community 67 - "InstanceServerTests"
-Cohesion: 0.12
-Nodes (18): Payload, ValueTask, CancellationToken, ConcurrentQueue, Fact, InlineData, Task, Theory (+10 more)
+Cohesion: 0.09
+Nodes (28): Payload, ValueTask, CancellationToken, IReadOnlyList, Task, TaskCompletionSource, OpenRequest, WaitCompletion (+20 more)
 
 ### Community 68 - "SchemaReader"
-Cohesion: 0.08
-Nodes (28): Folio.BridgeGen, JsonProperty, Fact, InlineData, Theory, BridgeGenTests, HashSet, IReadOnlyDictionary (+20 more)
+Cohesion: 0.22
+Nodes (10): JsonProperty, Dictionary, GeneratedRegex, HashSet, IEnumerable, JsonElement, Regex, string (+2 more)
 
 ### Community 69 - "EditorWebView"
-Cohesion: 0.04
-Nodes (51): ActivationWindow, CoreWebView2Controller, CoreWebView2NavigationCompletedEventArgs, CoreWebView2ProcessFailedEventArgs, Decorator, PageMessagesBefore, Policy, Uri (+43 more)
+Cohesion: 0.06
+Nodes (28): CoreWebView2Controller, CoreWebView2NavigationCompletedEventArgs, CoreWebView2ProcessFailedEventArgs, Decorator, Uri, Action, bool, CancellationToken (+20 more)
 
 ### Community 70 - "client.ts"
-Cohesion: 0.05
-Nodes (56): ADR-0048, DirectionOf, HostEventType, HostRequestType, isMessageType(), KindOf, MAX_TYPE_LENGTH, MessageMeta (+48 more)
+Cohesion: 0.06
+Nodes (39): ADR-0048, DirectionOf, HostEventType, HostRequestType, isMessageType(), KindOf, MAX_TYPE_LENGTH, MessageMeta (+31 more)
 
 ### Community 71 - ".RestoreAsync"
-Cohesion: 0.23
+Cohesion: 0.22
 Nodes (9): Buffer, Session, CancellationToken, Fact, InlineData, Task, Theory, SessionStoreTests (+1 more)
 
 ### Community 72 - "SessionCoordinator"
-Cohesion: 0.07
-Nodes (24): Document, Problem, RecoveredBuffer, ViewMode, CancellationToken, Task, ISessionPersistence, AppViewModel (+16 more)
+Cohesion: 0.05
+Nodes (31): Document, Problem, ILogger, Task, ShellSession, RecoveredBuffer, CancellationToken, IReadOnlyList (+23 more)
 
 ### Community 73 - ".SaveNew"
 Cohesion: 0.05
-Nodes (39): ByHandleFileInformation, ICollection, IOException, CancellationToken, Exception, FileStream, int, List (+31 more)
+Nodes (41): ByHandleFileInformation, ICollection, IOException, CancellationToken, Exception, FileStream, int, List (+33 more)
 
 ### Community 74 - "protocol.ts"
-Cohesion: 0.03
-Nodes (77): ADR-0024, ADR-0122, ADR-0244, fromMonacoChanges(), ApplyEditsReason, ChangeOrigin, ClipboardPasteImagePayload, ClipboardPasteImageResult (+69 more)
+Cohesion: 0.04
+Nodes (65): ADR-0024, ADR-0122, ADR-0244, ApplyEditsReason, ChangeOrigin, ClipboardPasteImagePayload, ClipboardPasteImageResult, CommandInvokePayload (+57 more)
 
-### Community 75 - "transfer.ts"
-Cohesion: 0.13
-Nodes (16): ErrorCode, TransferChunk, TransferRef, sha256Hex(), error(), failed(), Incoming, isHigh() (+8 more)
+### Community 75 - "client.test.ts"
+Cohesion: 0.10
+Nodes (23): DiagnosticLevel, ErrorCode, TransferChunk, TransferRef, sha256Hex(), error(), failed(), Incoming (+15 more)
 
 ### Community 76 - "RollingFileLoggerProvider"
 Cohesion: 0.12
 Nodes (15): DateOnly, FileInfo, ILoggerProvider, bool, Channel, DateTimeOffset, Exception, FileStream (+7 more)
 
 ### Community 77 - "editing.ts"
-Cohesion: 0.05
-Nodes (67): ADR-0241, hasImage(), linesOf(), MarkdownHelperHost, MarkdownHelpers, ADR-0240, Monaco, Anchor (+59 more)
+Cohesion: 0.06
+Nodes (66): ADR-0241, hasImage(), linesOf(), MarkdownHelperHost, MarkdownHelpers, ADR-0240, Anchor, assemble() (+58 more)
 
 ### Community 78 - "BridgeEndpointTests"
 Cohesion: 0.17
@@ -771,7 +800,7 @@ Cohesion: 0.15
 Nodes (7): Fact, IReadOnlyList, RecentExistenceCheck, Task, TimeSpan, RecentStoreTests, TempRecentDir
 
 ### Community 80 - ".ApplyEdits"
-Cohesion: 0.17
+Cohesion: 0.16
 Nodes (8): byte, CancellationToken, DocumentTabViewModel, Fact, Task, TaskCompletionSource, DocumentTabViewModelTests, HeldSave
 
 ### Community 81 - "BridgeSession"
@@ -779,104 +808,104 @@ Cohesion: 0.08
 Nodes (19): EditorActionEventArgs, Action, bool, CancellationToken, DocumentChangedEventArgs, DocumentTabViewModel, EventArgs, Func (+11 more)
 
 ### Community 82 - "csv/table.ts"
-Cohesion: 0.06
-Nodes (39): columnLabel(), DelimitedFormat, ParsedTable, createCollator(), isBlank(), isNumericColumn(), nextSort(), parseNumber() (+31 more)
+Cohesion: 0.05
+Nodes (49): RFC-4180, columnLabel(), countBreaks(), DelimitedFormat, parseDelimited(), ParsedTable, ParseOptions, parseWith() (+41 more)
 
 ### Community 83 - "Folio.Core.Paths"
-Cohesion: 0.06
-Nodes (16): Folio.Core.Tests.Ipc, Folio.Core.Tests.Snap, Folio.Core.Tests.CommandLine, Folio.Snap, Folio.Core.Tests.Recent, Folio.Core.Paths, Folio.Core.Tests.Logging, Folio.Core.Logging (+8 more)
+Cohesion: 0.07
+Nodes (16): Folio.Core.Tests.Ipc, Folio.Core.Tests.Snap, Folio.App.Wpf.Automation, Folio.Core.Tests.CommandLine, Folio.Snap, Folio.Core.Paths, Folio.Core.Tests.Logging, Folio.Core.Logging (+8 more)
 
 ### Community 84 - "Folio.ViewModels.Shell"
 Cohesion: 0.09
-Nodes (12): Folio.App.Wpf.Services, Folio.ViewModels.Settings, Folio.App.Wpf.Settings, Folio.App.Wpf.CommandPalette, Folio.App.Wpf.Dialogs, Folio.ViewModels.Shell, Folio.Core.Settings, Folio.Core.Tests.Settings (+4 more)
+Nodes (15): Folio.ViewModels.Settings, Folio.App.Wpf.Settings, Folio.ViewModels.Tests, Folio.ViewModels.Session, Folio.ViewModels.Autosave, Folio.ViewModels.Shell, Folio.Core.Settings, Folio.ViewModels.Documents (+7 more)
 
 ### Community 85 - "SettingsSchema"
-Cohesion: 0.08
-Nodes (21): JsonDocumentOptions, ParseResult, SettingsDiagnostic, SettingsDiagnosticCode, SettingsDiagnosticSeverity, IReadOnlyList, JsonElement, JsonNode (+13 more)
+Cohesion: 0.10
+Nodes (18): JsonDocumentOptions, ParseResult, SettingsDiagnostic, SettingsDiagnosticCode, SettingsDiagnosticSeverity, IReadOnlyList, JsonNode, JsonObject (+10 more)
 
 ### Community 86 - "toHast.ts"
-Cohesion: 0.18
-Nodes (18): collectHeadings(), abbreviationPattern(), alertTitles, blockquoteHandler(), collectAbbreviations(), escapeRegExp(), headingHandler(), ignore() (+10 more)
+Cohesion: 0.13
+Nodes (23): abbreviationPattern(), addSourcePositions(), alertTitles, AlertType, alertTypes, blockquoteHandler(), collectAbbreviations(), escapeRegExp() (+15 more)
 
 ### Community 87 - ".StartAsync"
-Cohesion: 0.09
-Nodes (29): DocumentOpenedInfo, WebHostActivity, WebHostActivityKind, Fact, string, Task, ContentPolicyTests, Action (+21 more)
+Cohesion: 0.13
+Nodes (19): Fact, string, Task, ContentPolicyTests, Action, CancellationToken, Func, JsonElement (+11 more)
 
 ### Community 88 - ".OpenDocumentAsync"
-Cohesion: 0.12
-Nodes (9): string, FolderNotice, CancellationToken, Task, DocumentTabViewModel, Fact, Task, WindowViewModel (+1 more)
+Cohesion: 0.15
+Nodes (7): CancellationToken, Task, DocumentTabViewModel, Fact, Task, WindowViewModel, WindowViewModelTests
 
 ### Community 89 - "SessionStore"
 Cohesion: 0.11
-Nodes (23): IReadOnlyDictionary, HotExitReference, SessionTab, TabViewState, bool, CancellationToken, ConditionalWeakTable, DateTimeOffset (+15 more)
+Nodes (23): IReadOnlyDictionary, HotExitReference, SessionTab, TabViewState, bool, ConditionalWeakTable, DateTimeOffset, Dictionary (+15 more)
 
 ### Community 90 - "AutomationEndpoint"
 Cohesion: 0.08
-Nodes (30): AutomationViewMode, CancellationToken, Func, JsonTypeInfo, Task, TimeSpan, AutomationEndpoint, int (+22 more)
+Nodes (27): AutomationViewMode, CancellationToken, Func, JsonTypeInfo, Task, TimeSpan, AutomationEndpoint, JsonElement (+19 more)
 
 ### Community 91 - "AutomationProtocolTests"
-Cohesion: 0.13
-Nodes (10): FakeAutomation, IAsyncLifetime, ConcurrentQueue, Fact, InlineData, string, Theory, ValueTask (+2 more)
+Cohesion: 0.10
+Nodes (11): FakeAutomation, IAsyncLifetime, ConcurrentQueue, Fact, InlineData, string, Theory, ValueTask (+3 more)
 
-### Community 92 - ".Create"
-Cohesion: 0.11
-Nodes (12): int, JsonObject, ReadOnlySpan, string, HotExitBufferFormat, Fact, InlineData, MemberData (+4 more)
+### Community 92 - "HotExitBufferFormat"
+Cohesion: 0.12
+Nodes (11): int, JsonObject, ReadOnlySpan, string, HotExitBufferFormat, Fact, MemberData, Task (+3 more)
 
 ### Community 93 - "DocumentTabControl"
-Cohesion: 0.09
-Nodes (17): Control, DependencyProperty, DpiScale, Host, MouseEventArgs, bool, DependencyObject, double (+9 more)
+Cohesion: 0.10
+Nodes (14): DependencyProperty, MouseEventArgs, bool, DependencyObject, double, FrameworkElement, ICommand, KeyEventArgs (+6 more)
 
 ### Community 94 - "Folio.Core.Bridge.Protocol"
-Cohesion: 0.11
-Nodes (13): Folio.ViewModels.Commands, Folio.ViewModels.Tests.Editor, Folio.Core.Bridge, Folio.Core.Bridge.Protocol, Folio.Core.Tests.Bridge, Folio.ViewModels.Editor, long, ProtocolConstants (+5 more)
+Cohesion: 0.07
+Nodes (18): Folio.ViewModels.Commands, Folio.ViewModels.Tests.Editor, Folio.Core.Tests.Preview, Folio.Core.Bridge, Folio.Core.Bridge.Protocol, Folio.Core.Tests.Bridge, Folio.Core.Preview, Folio.ViewModels.Editor (+10 more)
 
-### Community 95 - "EncodingAndLineEndingTests"
-Cohesion: 0.13
-Nodes (11): Id, Encoding, IReadOnlyList, Task, DocumentTabViewModel, Fact, Task, EncodingAndLineEndingTests (+3 more)
+### Community 95 - ".Write"
+Cohesion: 0.19
+Nodes (5): DocumentTabViewModel, Fact, Task, EncodingAndLineEndingTests, TempDir
 
 ### Community 96 - "properties"
 Cohesion: 0.11
 Nodes (18): code, message, description, properties, required, type, $ref, BridgeError (+10 more)
 
 ### Community 97 - "StoreRecorder"
-Cohesion: 0.13
-Nodes (15): EventArgs, Action, Exception, IReadOnlyList, TimeSpan, SettingsChangedEventArgs, SettingsChangeSource, SettingsDiagnosticsChangedEventArgs (+7 more)
+Cohesion: 0.09
+Nodes (17): EventArgs, RecentChangedEventArgs, Action, Exception, IReadOnlyList, TimeSpan, SettingsChangedEventArgs, SettingsDiagnosticsChangedEventArgs (+9 more)
 
 ### Community 98 - "DocumentCodecTests"
 Cohesion: 0.13
 Nodes (6): Fact, InlineData, ReadOnlySpan, Task, Theory, DocumentCodecTests
 
-### Community 99 - ".Args"
-Cohesion: 0.16
-Nodes (9): Fact, Fact, TimeSpan, Window, SettingsWindowTests, Bitmap, Fact, Window (+1 more)
+### Community 99 - ".Find"
+Cohesion: 0.18
+Nodes (10): AutomationElement, Fact, TimeSpan, Window, CommandPaletteTests, Func, Fact, TimeSpan (+2 more)
 
 ### Community 100 - "SettingsViewModel"
-Cohesion: 0.09
-Nodes (20): AsyncRelayCommand, IAsyncRelayCommand, NumericParse, SettingsWindowPresenter, bool, CultureInfo, Dictionary, double (+12 more)
+Cohesion: 0.10
+Nodes (18): AsyncRelayCommand, IAsyncRelayCommand, NumericParse, bool, CultureInfo, Dictionary, double, Func (+10 more)
 
 ### Community 101 - "Window"
-Cohesion: 0.05
-Nodes (36): AllowRemoteContent, AssociateHtml, AssociateMarkdown, AutoReloadWhenClean, AutosaveChoices, AutosaveDelayError, AutosaveDelayText, AutosaveMode (+28 more)
+Cohesion: 0.06
+Nodes (34): AllowRemoteContent, AssociateHtml, AssociateMarkdown, AutoReloadWhenClean, AutosaveChoices, AutosaveDelayError, AutosaveDelayText, AutosaveMode (+26 more)
 
 ### Community 102 - ".Run"
-Cohesion: 0.06
-Nodes (29): AutomationHost, DispatcherUnhandledExceptionEventArgs, Application, ILogger, string, App, bool, CancellationToken (+21 more)
+Cohesion: 0.05
+Nodes (30): AutomationHost, DispatcherUnhandledExceptionEventArgs, Application, ILogger, string, App, bool, CancellationToken (+22 more)
 
 ### Community 103 - "RecentStore"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (16): JsonArray, bool, CancellationToken, int, IReadOnlyList, JsonObject, List, long (+8 more)
 
 ### Community 104 - "TabEditorTests"
-Cohesion: 0.14
-Nodes (17): Grid, RecordingLoggerFactory, Shell, EditorHostPanel, CoreWebView2, JsonElement, Task, Cdp (+9 more)
+Cohesion: 0.18
+Nodes (13): RecordingLoggerFactory, Shell, CoreWebView2, JsonElement, Task, Cdp, Fact, IEnumerable (+5 more)
 
 ### Community 105 - "RecordingTransport"
 Cohesion: 0.10
 Nodes (20): BridgeDiagnostic, CancellationToken, DateTimeOffset, Func, HelloResult, IReadOnlyDictionary, IReadOnlyList, ITimer (+12 more)
 
 ### Community 106 - "FakeDialogs"
-Cohesion: 0.21
-Nodes (10): Message, ChoiceOption, ConfirmRequest, OpenFileRequest, SaveFileRequest, UnsavedChangesChoice, UnsavedDocument, IReadOnlyList (+2 more)
+Cohesion: 0.07
+Nodes (25): Message, IReadOnlyList, Task, ChoiceOption, ChoiceRequest, ConfirmRequest, IDialogService, OpenFileRequest (+17 more)
 
 ### Community 107 - ".ApplyEdits"
 Cohesion: 0.16
@@ -884,19 +913,19 @@ Nodes (7): IReadOnlyList, List, StringBuilder, Fact, InlineData, Theory, TextDoc
 
 ### Community 108 - "DocumentTabViewModel"
 Cohesion: 0.08
-Nodes (21): ReadOnlySpan, WordCounter, bool, CancellationToken, Exception, Func, int, IReadOnlyList (+13 more)
+Nodes (25): Id, SaveResult, ReadOnlySpan, WordCounter, bool, CancellationToken, Exception, Func (+17 more)
 
-### Community 109 - "client.test.ts"
-Cohesion: 0.05
-Nodes (42): DiagnosticLevel, isHigh(), isLow(), LfHash, lfSha256(), normalizeToLf(), toWellFormed(), ADR-0015 (+34 more)
+### Community 109 - "envelope.ts"
+Cohesion: 0.07
+Nodes (45): MESSAGES, decodeEnvelope(), DecodeResult, ERROR_CODES, fail(), isInt(), isObject(), isValidId() (+37 more)
 
 ### Community 110 - "TextDocument"
 Cohesion: 0.09
-Nodes (17): Encoder, IncrementalHash, ReadOnlyMemory, DiskState, EncodedDocument, ReadOnlyReason, UnrepresentableCharacter, LineEnding (+9 more)
+Nodes (16): Encoder, IncrementalHash, DiskState, DocumentEncodingException, ReadOnlyReason, UnrepresentableCharacter, LineEnding, LineEndingCounts (+8 more)
 
 ### Community 111 - "DocumentFileTests"
-Cohesion: 0.16
-Nodes (11): CancellationToken, int, SafeFileHandle, Task, DocumentFile, SaveResult, CancellationToken, Fact (+3 more)
+Cohesion: 0.17
+Nodes (10): CancellationToken, int, SafeFileHandle, Task, DocumentFile, CancellationToken, Fact, SupportedOSPlatform (+2 more)
 
 ### Community 112 - ".NewDocument"
 Cohesion: 0.13
@@ -907,40 +936,40 @@ Cohesion: 0.07
 Nodes (26): DocumentTabViewModel, Fact, Path, Tab, Task, TimeSpan, Window, WindowViewModel (+18 more)
 
 ### Community 114 - "main.ts"
-Cohesion: 0.09
-Nodes (18): PAGE_BUILD_ID, ADR-0133, createMonacoScrollSurface(), boot(), container, editorPort, layout, markdownHelpers (+10 more)
+Cohesion: 0.05
+Nodes (41): EditorActionPayload, HelloResult, PAGE_BUILD_ID, ADR-0133, EmitFn, bridgeEmitter(), PageHostOptions, startPageHost() (+33 more)
 
 ### Community 115 - "BridgeMessages"
 Cohesion: 0.05
-Nodes (44): ContentPolicyPayload, DocApplyEditsPayload, DocApplyEditsResult, DocFlushPayload, DocFlushResult, DocGetTextPayload, DocOpenResult, DocSavedPayload (+36 more)
+Nodes (45): ContentPolicyPayload, DocApplyEditsPayload, DocApplyEditsResult, DocFlushPayload, DocFlushResult, DocGetTextPayload, DocOpenResult, DocSavedPayload (+37 more)
 
-### Community 116 - "docId"
-Cohesion: 0.07
-Nodes (30): docId, state, description, properties, required, type, ClipboardPasteImagePayload, DocFlushPayload (+22 more)
+### Community 116 - "definitions"
+Cohesion: 0.06
+Nodes (34): editor, preview, properties, type, definitions, ClipboardPasteImagePayload, DocFlushPayload, DocGetTextPayload (+26 more)
 
 ### Community 117 - ".FlushAsync"
 Cohesion: 0.11
-Nodes (12): Task, SessionFlushResult, SessionSnapshot, bool, CancellationToken, Func, object, Task (+4 more)
+Nodes (13): CancellationToken, Task, SessionFlushResult, SessionSnapshot, bool, CancellationToken, Func, object (+5 more)
 
 ### Community 118 - "CommandPaletteWindow"
-Cohesion: 0.08
-Nodes (24): Category, DisplayName, GestureText, Id, IsEnabled, Items, Query, SelectedItem (+16 more)
+Cohesion: 0.16
+Nodes (9): bool, EventArgs, ILogger, int, KeyEventArgs, MouseButtonEventArgs, PropertyChangedEventArgs, RoutedEventArgs (+1 more)
 
 ### Community 119 - "Folio.Core.Documents"
-Cohesion: 0.08
-Nodes (15): Folio.Core.Tests.IO, Folio.Core.Tests.Session, Folio.ViewModels.Tests, Folio.ViewModels.Session, Folio.ViewModels.Autosave, Folio.Core.Tests.Documents, Folio.Core.Tests, Folio.Core.Session (+7 more)
+Cohesion: 0.11
+Nodes (9): Folio.Core.Tests.IO, Folio.Core.Tests.Session, Folio.Core.Tests.Documents, Folio.Core.Session, Folio.Core.IO, Folio.Core.Text, Folio.Core.Documents, UserStyleStatus (+1 more)
 
-### Community 120 - "definitions"
-Cohesion: 0.05
-Nodes (39): acceptHunk, dark, editor, eolChange, event, highContrast, light, preview (+31 more)
+### Community 120 - "enum"
+Cohesion: 0.29
+Nodes (7): acceptHunk, eolChange, reload, revert, enum, type, ApplyEditsReason
 
 ### Community 121 - "WebViewBridgeTransport"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (14): Action, bool, CancellationTokenRegistration, ConcurrentQueue, Dispatcher, Exception, Func, HwndSource (+6 more)
 
 ### Community 122 - "SessionCoordinatorTests"
-Cohesion: 0.13
-Nodes (11): ILogger, Task, ShellSession, IReadOnlyList, SessionRestoreReport, CancellationToken, Fact, Guid (+3 more)
+Cohesion: 0.18
+Nodes (8): SessionRestoreResult, IReadOnlyList, CancellationToken, Fact, Guid, IReadOnlyList, Task, SessionCoordinatorTests
 
 ### Community 123 - ".Split"
 Cohesion: 0.15
@@ -959,44 +988,44 @@ Cohesion: 0.13
 Nodes (17): DecoderFallback, EncoderFallback, CancellationToken, int, long, ReadOnlySpan, DocumentCodec, DocumentLoadOptions (+9 more)
 
 ### Community 127 - "MonitorInterop"
-Cohesion: 0.14
-Nodes (14): MonitorInfo, PointStruct, Rect, int, IReadOnlyList, LibraryImport, MarshalAs, Rect (+6 more)
+Cohesion: 0.10
+Nodes (17): MonitorInfo, PointStruct, int, IReadOnlyList, LibraryImport, MarshalAs, Rect, uint (+9 more)
 
 ### Community 128 - "CommandTests"
-Cohesion: 0.18
+Cohesion: 0.16
 Nodes (4): Fact, string, Task, CommandTests
 
 ### Community 129 - "SnapRunner"
-Cohesion: 0.21
-Nodes (11): SnapShot, CancellationToken, Dictionary, Func, IEnumerable, IReadOnlyList, Process, Task (+3 more)
+Cohesion: 0.16
+Nodes (15): CancellationToken, JsonTypeInfo, Task, TimeSpan, AutomationClient, SnapShot, CancellationToken, Dictionary (+7 more)
 
 ### Community 130 - "dependencies"
 Cohesion: 0.06
-Nodes (31): dompurify, gemoji, hast-util-raw, hast-util-sanitize, hast-util-to-html, mdast-util-definition-list, micromark-extension-definition-list, micromark-util-character (+23 more)
+Nodes (31): dompurify, hast-util-raw, mdast-util-math, mdast-util-to-hast, mdast-util-to-string, micromark-extension-math, micromark-util-chunked, micromark-util-classify-character (+23 more)
 
 ### Community 131 - "Task"
-Cohesion: 0.19
-Nodes (13): AutomationCaptured, AutomationOpenWindow, AutomationRendered, AutomationTheme, AutomationWindowOpened, CancellationToken, Exception, int (+5 more)
+Cohesion: 0.14
+Nodes (17): CancellationToken, Task, TimeSpan, AutomationCaptured, AutomationOpenWindow, AutomationRendered, AutomationTheme, AutomationWindowOpened (+9 more)
 
 ### Community 132 - "SpareEditorTests"
-Cohesion: 0.18
+Cohesion: 0.15
 Nodes (13): DependencyObject, Fact, Func, InlineData, IntPtr, string, Task, Theory (+5 more)
 
 ### Community 133 - "Folio.App.Wpf.WebHost"
-Cohesion: 0.14
-Nodes (6): Folio.App.Wpf.Tests, Folio.App.Wpf.WebHost, Folio.App.Wpf.Automation, Folio.App.Wpf.Controls, Folio.ViewModels, Folio.App.Wpf.Tests.Infrastructure
+Cohesion: 0.13
+Nodes (7): Folio.App.Wpf.Tests, Folio.App.Wpf.WebHost, Folio.App.Wpf.Controls, Folio.ViewModels, Folio.App.Wpf.Tests.Infrastructure, string, EditorActions
 
 ### Community 134 - "UiThreadMonitor"
 Cohesion: 0.08
 Nodes (21): DispatcherHookEventArgs, DispatcherOperation, FieldInfo, Longest, MSG, PhaseMark, Stack, Dictionary (+13 more)
 
-### Community 135 - "TestEnvironment"
-Cohesion: 0.08
-Nodes (15): Fact, Task, EditorWebViewTests, TestEnvironment, double, int, LargeDocumentTests, Fact (+7 more)
+### Community 135 - "IDisposable"
+Cohesion: 0.09
+Nodes (13): IDisposable, PauseScope, Fact, Task, EditorWebViewTests, TestEnvironment, Fact, int (+5 more)
 
 ### Community 136 - "NativeMethods"
-Cohesion: 0.14
-Nodes (11): NativePoint, CancellationTokenSource, ConsoleCancel, int, LibraryImport, long, MarshalAs, nint (+3 more)
+Cohesion: 0.10
+Nodes (13): NativePoint, CancellationTokenSource, ConsoleCancel, bool, ConsoleOutput, int, LibraryImport, long (+5 more)
 
 ### Community 137 - "properties"
 Cohesion: 0.06
@@ -1004,15 +1033,15 @@ Nodes (32): id, kind, type, v, description, type, Envelope, description (+24 mor
 
 ### Community 138 - "BridgeContractTests"
 Cohesion: 0.11
-Nodes (10): int, DecodeResult, EnvelopeCodec, Fact, JsonNode, JsonTypeInfo, MemberData, Theory (+2 more)
+Nodes (11): int, DecodeResult, EnvelopeCodec, RequestIdentity, Fact, JsonNode, JsonTypeInfo, MemberData (+3 more)
 
 ### Community 139 - ".Fixture_SavedUnchanged_IsByteIdentical"
 Cohesion: 0.19
 Nodes (9): Dictionary, Fact, JsonElement, Lazy, MemberData, Task, Theory, TheoryData (+1 more)
 
 ### Community 140 - "AppPaths"
-Cohesion: 0.07
-Nodes (19): bool, ConsoleOutput, CancellationToken, ILogger, Program, Func, string, AutomationLaunchPolicy (+11 more)
+Cohesion: 0.06
+Nodes (27): Folio.Core.Tests.Paths, CancellationToken, ILogger, Program, Func, string, AutomationLaunchPolicy, IReadOnlyList (+19 more)
 
 ### Community 141 - "RequestBlocker"
 Cohesion: 0.15
@@ -1020,35 +1049,35 @@ Nodes (11): CoreWebView2Settings, CoreWebView2WebResourceRequestedEventArgs, Act
 
 ### Community 142 - "harness.ts"
 Cohesion: 0.03
-Nodes (50): ADR-0017, ADR-0090, DocOpenPayload, LinkOpenPayload, ViewStatePayload, ObservedDocument, open(), openPage() (+42 more)
+Nodes (63): ADR-0017, ADR-0090, ADR-0270, DocChangedPayload, DocOpenPayload, LinkOpenPayload, FIXTURES, open() (+55 more)
 
 ### Community 143 - "JumpListService"
 Cohesion: 0.10
 Nodes (17): JumpItemsRemovedEventArgs, JumpTask, JumpListEntry, Action, bool, ILogger, int, IReadOnlyList (+9 more)
 
 ### Community 144 - "BackgroundPrimaryLaunchTests"
-Cohesion: 0.20
-Nodes (7): KeyValuePair, IEnumerable, IReadOnlyCollection, IReadOnlyList, BackgroundPrimaryLaunch, Fact, BackgroundPrimaryLaunchTests
+Cohesion: 0.22
+Nodes (6): KeyValuePair, IEnumerable, IReadOnlyCollection, BackgroundPrimaryLaunch, Fact, BackgroundPrimaryLaunchTests
 
 ### Community 145 - "SessionJson"
 Cohesion: 0.14
 Nodes (10): JsonNode, JsonObject, JsonSerializerOptions, List, ReadOnlySpan, SessionJson, int, SessionModel (+2 more)
 
-### Community 146 - "IDisposable"
-Cohesion: 0.13
-Nodes (15): IDisposable, bool, Dictionary, DocumentChangedEventArgs, DocumentTabViewModel, int, ITimer, PropertyChangedEventArgs (+7 more)
+### Community 146 - "AutosaveService"
+Cohesion: 0.14
+Nodes (13): bool, Dictionary, DocumentChangedEventArgs, DocumentTabViewModel, int, ITimer, PropertyChangedEventArgs, Task (+5 more)
 
 ### Community 147 - "decisions/README.md"
-Cohesion: 0.04
-Nodes (40): 0132. Every save first flushes the page and checks the LF hash, Consequences, Decision, 0133. One build id, stamped into Folio.exe and the editor bundle, Consequences, Decision, 0182. Prune the recent list after first paint, on the thread pool, Context (+32 more)
+Cohesion: 0.03
+Nodes (46): 0132. Every save first flushes the page and checks the LF hash, Consequences, Decision, 0133. One build id, stamped into Folio.exe and the editor bundle, Consequences, Decision, 0182. Prune the recent list after first paint, on the thread pool, Context (+38 more)
 
 ### Community 148 - "SettingsStore"
-Cohesion: 0.13
-Nodes (15): FileRead, FileSystemWatcher, Action, bool, Func, int, IReadOnlyList, JsonSerializerOptions (+7 more)
+Cohesion: 0.12
+Nodes (16): FileRead, Action, bool, FileSystemWatcher, Func, int, IReadOnlyList, JsonSerializerOptions (+8 more)
 
 ### Community 149 - "properties"
-Cohesion: 0.05
-Nodes (38): edits, highlight, keepScroll, reason, $ref, description, items, type (+30 more)
+Cohesion: 0.06
+Nodes (33): $ref, description, items, type, DocApplyEditsPayload, DocChangedPayload, description, properties (+25 more)
 
 ### Community 150 - ".LoadAsync"
 Cohesion: 0.16
@@ -1059,20 +1088,20 @@ Cohesion: 0.20
 Nodes (5): Fact, InlineData, Theory, SettingsStoreTests, TempSettingsDir
 
 ### Community 152 - "transport.ts"
-Cohesion: 0.15
-Nodes (9): APP_ORIGIN, createBridgeTransport(), GuardWindow, isAppTopWindow(), BridgeTransport, findWebView(), MessageListener, WebView2Transport (+1 more)
+Cohesion: 0.12
+Nodes (10): APP_ORIGIN, createBridgeTransport(), GuardWindow, isAppTopWindow(), BridgeTransport, findWebView(), MessageListener, TestTransport (+2 more)
 
 ### Community 153 - "SessionTypes.cs"
 Cohesion: 0.08
-Nodes (22): Action, Exception, int, long, TimeProvider, TimeSpan, BufferUnavailable, Clean (+14 more)
+Nodes (21): Action, Exception, int, long, TimeProvider, TimeSpan, BufferUnavailable, Clean (+13 more)
 
 ### Community 154 - "properties"
 Cohesion: 0.11
 Nodes (22): properties, properties, description, $ref, type, $ref, type, type (+14 more)
 
 ### Community 155 - "TabDragTracker"
-Cohesion: 0.12
-Nodes (15): NoOtherStrips, IReadOnlyList, Point, Rect, Size, ITabStripLocator, TabDragAction, TabDragDecision (+7 more)
+Cohesion: 0.19
+Nodes (10): NoOtherStrips, IReadOnlyList, Point, Rect, Size, ITabStripLocator, TabDragAction, TabDragDecision (+2 more)
 
 ### Community 156 - "FolioLoggingTests"
 Cohesion: 0.30
@@ -1083,67 +1112,67 @@ Cohesion: 0.22
 Nodes (7): CancellationToken, Task, Action, Fact, Func, Task, CommandPaletteTests
 
 ### Community 158 - "UiStallSampler"
-Cohesion: 0.06
-Nodes (29): Competitors, ReadyThreads, Stall, State, DllImport, int, IntPtr, MarshalAs (+21 more)
+Cohesion: 0.14
+Nodes (12): Stall, bool, byte, DllImport, double, Func, IntPtr, MarshalAs (+4 more)
 
 ### Community 159 - "WaitLaunchTests"
-Cohesion: 0.12
-Nodes (14): IReadOnlyList, Process, TimeSpan, ProcessResult, Fact, AutomationElement, CancellationToken, Fact (+6 more)
+Cohesion: 0.16
+Nodes (10): Process, AutomationElement, CancellationToken, Fact, Process, Task, TimeSpan, Window (+2 more)
 
 ### Community 160 - "UiLatencyProbe"
-Cohesion: 0.11
-Nodes (14): AutoResetEvent, Stats, bool, Dispatcher, DllImport, double, HwndSource, int (+6 more)
+Cohesion: 0.10
+Nodes (15): AutoResetEvent, Stats, bool, Dispatcher, DllImport, double, HwndSource, int (+7 more)
 
 ### Community 161 - "ForegroundWatcher"
 Cohesion: 0.12
 Nodes (14): BeforeAfterTestAttribute, IXunitTest, MethodInfo, DateTime, Dictionary, int, LibraryImport, List (+6 more)
 
-### Community 162 - "RenderResponse"
-Cohesion: 0.17
-Nodes (8): RenderBackend, RenderRequest, RenderResponse, createWorkerBackend(), ADR-0213, Waiter, ManualBackend, MarkdownBackend
+### Community 162 - "highlight.ts"
+Cohesion: 0.03
+Nodes (7): ADR-0265, ALIASES, HIGHLIGHT_MAX_LINE, LANGUAGES, Loader, THEMES, ADR-0264
 
 ### Community 163 - "SessionRestoreTests"
-Cohesion: 0.22
+Cohesion: 0.20
 Nodes (9): Seed, TestWorkspace, AutomationElement, CancellationToken, Fact, Task, Window, Seed (+1 more)
 
 ### Community 164 - "AppWebEnvironment"
-Cohesion: 0.24
-Nodes (9): CoreWebView2Environment, Dispatcher, Func, Lock, string, Task, TimeProvider, AppWebEnvironment (+1 more)
+Cohesion: 0.09
+Nodes (18): CoreWebView2Environment, Dispatcher, Func, Lock, string, Task, TimeProvider, AppWebEnvironment (+10 more)
 
-### Community 165 - "grammars.ts"
+### Community 165 - "taskToggle.ts"
 Cohesion: 0.10
-Nodes (21): bracketPairs, FOLIO_GRAMMARS, FolioGrammar, jsonConf, jsonLanguage, latexConf, latexLanguage, tomlConf (+13 more)
+Nodes (19): ADR-0281, bracketPairs, FOLIO_GRAMMARS, FolioGrammar, jsonConf, jsonLanguage, latexConf, latexLanguage (+11 more)
 
-### Community 166 - ".Resolve"
-Cohesion: 0.17
-Nodes (9): Func, SpecialFolder, Fact, Func, InlineData, SpecialFolder, string, Theory (+1 more)
+### Community 166 - "UserStyleStoreTests"
+Cohesion: 0.08
+Nodes (25): Action, bool, Exception, FileSystemWatcher, int, object, string, Timer (+17 more)
 
 ### Community 167 - "SnapManifest.cs"
-Cohesion: 0.14
-Nodes (16): JsonSerializerContext, BridgeJsonContext, IpcJsonContext, GeneratedRegex, int, IReadOnlyList, Regex, SnapDefaultsSpec (+8 more)
+Cohesion: 0.21
+Nodes (12): GeneratedRegex, int, IReadOnlyList, Regex, SnapDefaultsSpec, SnapFileSpec, SnapInput, SnapManifest (+4 more)
 
 ### Community 168 - "IAutomationSurface"
-Cohesion: 0.11
-Nodes (16): BitmapSource, bool, CancellationToken, ConditionalWeakTable, FrameworkElement, IDisposable, IReadOnlyList, Task (+8 more)
+Cohesion: 0.15
+Nodes (12): BitmapSource, bool, CancellationToken, ConditionalWeakTable, FrameworkElement, IDisposable, IReadOnlyList, Task (+4 more)
 
 ### Community 169 - "EditorKeyboardTests"
 Cohesion: 0.27
 Nodes (6): Fixture, Fact, Task, UIElement, ActivationWindow, EditorKeyboardTests
 
 ### Community 170 - "LivePreview"
-Cohesion: 0.13
-Nodes (4): ContentPolicy, connectHost(), LivePreview, ScrollMap
+Cohesion: 0.12
+Nodes (3): connectHost(), LivePreview, ScrollMap
 
 ### Community 171 - "properties"
-Cohesion: 0.04
-Nodes (55): altVersionId, baseVersion, changes, content, displayName, languageId, newLineEol, origin (+47 more)
+Cohesion: 0.05
+Nodes (42): content, displayName, languageId, newLineEol, readOnly, version, type, DocApplyEditsResult (+34 more)
 
 ### Community 172 - ".CaptureFrame"
 Cohesion: 0.21
 Nodes (9): int, LibraryImport, MarshalAs, NativeRect, uint, CaptureNativeMethods, NativePoint, NativeRect (+1 more)
 
 ### Community 173 - "TabDragTests"
-Cohesion: 0.25
+Cohesion: 0.24
 Nodes (3): Fact, Vector, TabDragTests
 
 ### Community 174 - ".ReadFrameAsync"
@@ -1151,12 +1180,12 @@ Cohesion: 0.18
 Nodes (12): CancellationToken, int, ReadOnlyMemory, Stream, ValueTask, IpcFraming, CancellationToken, Fact (+4 more)
 
 ### Community 175 - ".StartWatching"
-Cohesion: 0.22
-Nodes (9): Fact, InlineData, string, Task, Theory, SettingsStoreLiveTests, Func, IReadOnlyList (+1 more)
+Cohesion: 0.24
+Nodes (8): Fact, InlineData, string, Task, Theory, SettingsStoreLiveTests, Func, Task
 
 ### Community 176 - "Window"
-Cohesion: 0.08
-Nodes (25): App.Theme, EnumEquals, DataContext.CloseTab, DataContext.Window.AutosaveStatus, Detail, Format.DisplayName, IsDirty, IsExternallyChanged (+17 more)
+Cohesion: 0.09
+Nodes (21): App.Theme, EnumEquals, DataContext.CloseTab, DataContext.Window.AutosaveStatus, Detail, Format.DisplayName, IsDirty, IsExternallyChanged (+13 more)
 
 ### Community 177 - "SpareWebViewMeasurementTests"
 Cohesion: 0.16
@@ -1176,11 +1205,11 @@ Nodes (21): cursor, firstVisibleLine, scrollTop, selections, viewMode, zoom, $re
 
 ### Community 181 - "BridgeTestPage"
 Cohesion: 0.15
-Nodes (12): IAsyncDisposable, CancellationToken, ConcurrentDictionary, ConcurrentQueue, IReadOnlyList, JsonTypeInfo, List, long (+4 more)
+Nodes (14): IAsyncDisposable, Envelope, CancellationToken, ConcurrentDictionary, ConcurrentQueue, IReadOnlyList, JsonTypeInfo, List (+6 more)
 
 ### Community 182 - "AutosaveStatusViewModel"
 Cohesion: 0.15
-Nodes (10): Detail, AppViewModel, bool, DocumentTabViewModel, EventArgs, PropertyChangedEventArgs, string, WindowViewModel (+2 more)
+Nodes (11): Detail, ObservableObject, AppViewModel, bool, DocumentTabViewModel, EventArgs, PropertyChangedEventArgs, string (+3 more)
 
 ### Community 183 - ".Wait_PrimaryProcessKilled_ClientReturnsWaitAbortedInsteadOfHanging"
 Cohesion: 0.24
@@ -1191,12 +1220,12 @@ Cohesion: 0.10
 Nodes (20): chunkCount, sha256, totalLength, transferId, $ref, TransferRef, chunkCount, sha256 (+12 more)
 
 ### Community 185 - ".WaitForAsync"
-Cohesion: 0.16
-Nodes (10): Func, IReadOnlyList, List, object, Task, TimeSpan, EventLog, Fact (+2 more)
+Cohesion: 0.17
+Nodes (11): Func, IReadOnlyList, List, object, Task, TimeSpan, EventLog, Fact (+3 more)
 
 ### Community 186 - "ThreadCpuClock"
-Cohesion: 0.32
-Nodes (5): DllImport, IntPtr, MarshalAs, uint, ThreadCpuClock
+Cohesion: 0.12
+Nodes (11): DllImport, IntPtr, MarshalAs, uint, ThreadCpuClock, long, Task, UiResponsiveness (+3 more)
 
 ### Community 187 - "BridgeSessionContentTests"
 Cohesion: 0.23
@@ -1207,28 +1236,28 @@ Cohesion: 0.21
 Nodes (6): string, AppPagePolicy, Fact, InlineData, Theory, AppPagePolicyTests
 
 ### Community 189 - "EditorHostContext"
-Cohesion: 0.08
-Nodes (20): Uri, ShellExternalLauncher, EditorSettings, ForwardedShortcut, HelloResult, ThemeInfo, bool, double (+12 more)
+Cohesion: 0.13
+Nodes (11): EditorSettings, HelloResult, ThemeInfo, bool, double, int, object, string (+3 more)
 
 ### Community 190 - "PasteImageTests"
-Cohesion: 0.28
+Cohesion: 0.26
 Nodes (8): FakeClipboard, byte, DocumentTabViewModel, Fact, FakeDialogs, Task, TempDir, PasteImageTests
 
 ### Community 191 - "GcPauseRecorder"
-Cohesion: 0.14
-Nodes (11): bool, DateTime, EventKeywords, EventSource, EventWrittenEventArgs, int, List, object (+3 more)
+Cohesion: 0.12
+Nodes (12): bool, DateTime, EventKeywords, EventSource, EventWrittenEventArgs, int, List, object (+4 more)
 
 ### Community 192 - "FolioApp"
-Cohesion: 0.15
-Nodes (13): Fact, AutomationElement, int, MenuItem, string, StringBuilder, Window, FolioApp (+5 more)
+Cohesion: 0.18
+Nodes (8): ControlType, AutomationElement, int, string, StringBuilder, Window, FolioApp, UIA3Automation
 
 ### Community 193 - "MainWindow"
 Cohesion: 0.11
 Nodes (11): CancelEventArgs, bool, Button, DependencyObject, EventArgs, ILogger, PropertyChangedEventArgs, Task (+3 more)
 
-### Community 194 - "Folio.App.Wpf"
-Cohesion: 0.25
-Nodes (3): Folio.App.Wpf.Input, Folio.App.Wpf, BuildInfo
+### Community 194 - "Folio.App.Wpf.Services"
+Cohesion: 0.09
+Nodes (7): Folio.App.Wpf.Services, Folio.App.Wpf.Input, Folio.App.Wpf.CommandPalette, Folio.Core.Tests.Recent, Folio.App.Wpf.Dialogs, Folio.App.Wpf.Interop, Folio.Core.Recent
 
 ### Community 195 - "BackgroundPrimaryProcess"
 Cohesion: 0.19
@@ -1238,13 +1267,13 @@ Nodes (12): ProcessInformation, short, int, LibraryImport, MarshalAs, nint, Safe
 Cohesion: 0.18
 Nodes (11): chord, commandId, type, type, ForwardedShortcut, description, properties, required (+3 more)
 
-### Community 197 - "ThemeService"
-Cohesion: 0.06
-Nodes (23): bool, ILogger, string, ThemeService, bool, HashSet, ILogger, IReadOnlyCollection (+15 more)
+### Community 197 - "IUiDispatcher"
+Cohesion: 0.11
+Nodes (13): bool, HashSet, ILogger, IReadOnlyCollection, List, NotifyCollectionChangedEventArgs, Pending, WaitTracker (+5 more)
 
 ### Community 198 - "preview.ts"
-Cohesion: 0.07
-Nodes (31): RenderCompletedPayload, DocumentObserver, PatchStats, DEBOUNCE_MS, DEFAULT_PREVIEW_THRESHOLD_BYTES, EMPTY_TABLE, exceedsUtf8Bytes(), formatBytes() (+23 more)
+Cohesion: 0.04
+Nodes (53): RenderCompletedPayload, TaskToggleOutcome, TaskToggleRequest, AsyncBlockCounts, PatchStats, DEBOUNCE_MS, DEFAULT_PREVIEW_THRESHOLD_BYTES, EMPTY_TABLE (+45 more)
 
 ### Community 199 - "AutosaveStatusTests"
 Cohesion: 0.27
@@ -1258,45 +1287,45 @@ Nodes (7): Color, Int32Rect, NativeRect, BitmapSource, Fact, NativeRect, Automat
 Cohesion: 0.13
 Nodes (11): ILoggerFactory, EventId, Exception, Func, ILogger, ILoggerProvider, IReadOnlyList, List (+3 more)
 
-### Community 202 - "PendingRequest"
-Cohesion: 0.18
-Nodes (8): CancellationTokenRegistration, ITimer, TaskCompletionSource, TimeSpan, IncomingItem, PendingRequest, TransferTimeoutItem, WorkItem
+### Community 202 - "asyncBlocks.ts"
+Cohesion: 0.07
+Nodes (28): AsyncBlockStage, classesOf(), classify(), findAll(), Found, Lru, onlyElementChild(), POSITION_PROPERTIES (+20 more)
 
 ### Community 203 - "TextRange"
 Cohesion: 0.12
 Nodes (17): endColumn, endLine, startColumn, startLine, TextRange, $ref, $ref, endColumn (+9 more)
 
 ### Community 204 - "DialogService"
-Cohesion: 0.35
-Nodes (4): IReadOnlyList, IReadOnlyList, Task, DialogService
+Cohesion: 0.20
+Nodes (8): IReadOnlyList, object, DialogButton, ShellDialog, IReadOnlyList, Task, DialogService, Window
 
 ### Community 205 - ".Parse"
-Cohesion: 0.16
+Cohesion: 0.17
 Nodes (8): InlineValue, Name, char, IReadOnlyList, string, CommandLineParser, CommandLineAction, CommandLineParseResult
 
 ### Community 206 - "CommandPaletteViewModel"
-Cohesion: 0.14
-Nodes (10): CommandPaletteWindowPresenter, Func, IReadOnlyList, CommandPaletteViewModel, PaletteItem, ICommandPalettePresenter, InlineData, List (+2 more)
+Cohesion: 0.15
+Nodes (9): CommandPaletteWindowPresenter, Func, IReadOnlyList, CommandPaletteViewModel, PaletteItem, InlineData, List, Theory (+1 more)
 
 ### Community 207 - "InstanceClient"
-Cohesion: 0.09
-Nodes (31): ClientPid, Request, bool, CancellationToken, Func, IReadOnlyList, JsonTypeInfo, NamedPipeClientStream (+23 more)
+Cohesion: 0.08
+Nodes (34): ClientPid, Request, bool, CancellationToken, Func, IReadOnlyList, JsonTypeInfo, NamedPipeClientStream (+26 more)
 
-### Community 208 - ".CreateRestored"
-Cohesion: 0.22
-Nodes (6): Guid, InlineData, Theory, Fact, Task, RestoredTabTests
+### Community 208 - ".Create"
+Cohesion: 0.15
+Nodes (11): FrozenDictionary, IReadOnlyList, FormatInfo, ViewMode, Guid, FileTypeFilter, InlineData, Theory (+3 more)
 
 ### Community 209 - "EditorHelpersTests"
-Cohesion: 0.15
-Nodes (9): Dictionary, EditorShortcuts, Column, Line, LfText, Fact, InlineData, Theory (+1 more)
+Cohesion: 0.13
+Nodes (12): ForwardedShortcut, Dictionary, IEnumerable, IReadOnlyList, EditorShortcuts, Column, Line, LfText (+4 more)
 
 ### Community 210 - "BrowserFreezer"
 Cohesion: 0.22
 Nodes (9): CancellationTokenSource, DllImport, int, IntPtr, MarshalAs, Thread, TimeSpan, uint (+1 more)
 
 ### Community 211 - "ScrollSync"
-Cohesion: 0.10
-Nodes (8): EditorScrollSurface, Expectation, ScrollSurface, ScrollSync, ScrollSyncOptions, Side, ADR-0217, FakeSurface
+Cohesion: 0.07
+Nodes (16): EditorScrollSurface, Anchor, buildScrollMap(), interpolate(), lineForY(), MapPoint, ADR-0212, ADR-0217 (+8 more)
 
 ### Community 212 - "WindowCapture"
 Cohesion: 0.20
@@ -1319,8 +1348,8 @@ Cohesion: 0.22
 Nodes (9): CancellationToken, ILogger, Task, RecentPruner, Fact, RecentExistenceCheck, string, Task (+1 more)
 
 ### Community 217 - "RecentStoreOptions"
-Cohesion: 0.14
-Nodes (11): IEnumerable, Action, Exception, int, RecentExistenceCheck, TimeProvider, TimeSpan, RecentChangedEventArgs (+3 more)
+Cohesion: 0.17
+Nodes (10): IEnumerable, Action, Exception, int, RecentExistenceCheck, TimeProvider, TimeSpan, RecentDiagnostic (+2 more)
 
 ### Community 218 - "IClipboard"
 Cohesion: 0.21
@@ -1331,8 +1360,8 @@ Cohesion: 0.27
 Nodes (6): DllImport, int, IntPtr, long, MarshalAs, TestWindows
 
 ### Community 220 - "patch.ts"
-Cohesion: 0.06
-Nodes (54): ADR-0231, ALLOWED_ATTRIBUTES, ALLOWED_CLASS, ALLOWED_TAGS, ATTRIBUTE_SET, BLOCKED_IMAGE_CLASS, checkedAttributeValue(), CLOBBER_PREFIX (+46 more)
+Cohesion: 0.05
+Nodes (74): ADR-0231, ContentPolicy, ALLOWED_ATTRIBUTES, ALLOWED_CLASS, ALLOWED_TAGS, ATTRIBUTE_SET, BLOCKED_IMAGE_CLASS, checkedAttributeValue() (+66 more)
 
 ### Community 221 - "IpcException"
 Cohesion: 0.39
@@ -1343,32 +1372,32 @@ Cohesion: 0.15
 Nodes (13): length, lfSha256, DocFlushResult, description, properties, required, type, description (+5 more)
 
 ### Community 223 - "properties"
-Cohesion: 0.09
-Nodes (24): blockErrors, durationMs, seq, surface, description, $ref, RenderCompletedPayload, ViewReadyPayload (+16 more)
+Cohesion: 0.11
+Nodes (18): description, $ref, RenderCompletedPayload, ViewReadyPayload, description, type, blockErrors, durationMs (+10 more)
 
 ### Community 224 - ".IsAppOrigin"
 Cohesion: 0.22
 Nodes (7): ReadOnlySpan, string, OriginValidator, Fact, InlineData, Theory, OriginValidatorTests
 
-### Community 225 - "properties"
-Cohesion: 0.07
-Nodes (33): buildId, forwardedShortcuts, locale, page, protocolVersion, settings, theme, type (+25 more)
+### Community 225 - "required"
+Cohesion: 0.05
+Nodes (44): buildId, chunkChars, defaultTimeoutMs, forwardedShortcuts, locale, maxConcurrentTransfers, maxIdLength, maxMessageBytes (+36 more)
 
 ### Community 226 - "SnapManifestTests"
 Cohesion: 0.18
 Nodes (6): Fact, InlineData, string, Task, Theory, SnapManifestTests
 
 ### Community 227 - "Folio.UiTests"
-Cohesion: 0.08
-Nodes (14): Folio.UiTests, EditorTests, CancellationToken, Fact, Task, Window, EncodingStatusTests, LaunchSmokeTests (+6 more)
+Cohesion: 0.06
+Nodes (17): Folio.UiTests, EditorTests, CancellationToken, Window, EncodingStatusTests, ProcessResult, LaunchSmokeTests, string (+9 more)
 
 ### Community 228 - "helpers.ts"
-Cohesion: 0.25
-Nodes (13): hastToHtml(), parse(), renderToHtml(), serialize(), findAll(), fixtureDir, fixtureNames(), html() (+5 more)
+Cohesion: 0.23
+Nodes (15): hastToHtml(), parse(), renderToHtml(), serialize(), findAll(), fixtureDir, fixtureNames(), html() (+7 more)
 
-### Community 229 - "urlPolicy.ts"
-Cohesion: 0.12
-Nodes (26): addSourcePositions(), CLOBBER_PROPERTIES, filterAttributes(), FOLIO_SCHEMA, GLOBAL_ATTRIBUTES, prefixed(), sanitizePreviewTree(), STRIPPED_TAGS (+18 more)
+### Community 229 - "sanitize.ts"
+Cohesion: 0.11
+Nodes (27): CLOBBER_PROPERTIES, filterAttributes(), FOLIO_SCHEMA, GLOBAL_ATTRIBUTES, prefixed(), SanitizeCounts, sanitizePreviewTree(), STRIPPED_TAGS (+19 more)
 
 ### Community 230 - "RegionAutomationPeer"
 Cohesion: 0.18
@@ -1386,13 +1415,17 @@ Nodes (11): active, anchor, $ref, $ref, Selection, active, anchor, description (
 Cohesion: 0.18
 Nodes (11): range, text, TextEdit, range, text, $ref, type, description (+3 more)
 
-### Community 235 - "PlacementRect"
-Cohesion: 0.26
-Nodes (5): IReadOnlyList, PlacementRect, IReadOnlyList, Fact, WindowPlacementTests
+### Community 234 - "SettingsWindow"
+Cohesion: 0.19
+Nodes (6): Window, ShellActivation, EventArgs, RoutedEventArgs, SettingsWindow, SettingsWindowPresenter
+
+### Community 235 - "asyncBlocksPage.test.ts"
+Cohesion: 0.07
+Nodes (24): ADR-0266, AsyncBlockHost, AsyncBlockHostOptions, BLOCK_STATE_ATTRIBUTE, BlockRunResult, DEFAULT_BLOCK_TIMEOUT_MS, message(), PageBlockRenderer (+16 more)
 
 ### Community 236 - "processor.ts"
-Cohesion: 0.15
-Nodes (20): Subscript, Superscript, parser, remarkFolioSyntax(), serializeDefaults, serializeMdast(), ADR-0030, abbrFromMarkdown() (+12 more)
+Cohesion: 0.14
+Nodes (21): AbbrDefinition, markdownExtensions, parseMdast(), parser, remarkFolioMath(), remarkFolioSyntax(), serializeDefaults, serializeMdast() (+13 more)
 
 ### Community 237 - "gen-bridge.ts"
 Cohesion: 0.18
@@ -1402,9 +1435,9 @@ Nodes (10): bridgeGenProject, config, csharpOutDir, protocolPath, repoRoot, resu
 Cohesion: 0.16
 Nodes (8): ICommand, DelegateCommand, CancellationToken, Exception, Func, Task, CommandFailedEventArgs, FolioCommand
 
-### Community 239 - ".Find"
-Cohesion: 0.25
-Nodes (8): AutomationElement, Fact, TimeSpan, Window, CommandPaletteTests, Func, Fact, Task
+### Community 239 - ".Args"
+Cohesion: 0.18
+Nodes (13): Fact, Fact, Task, Fact, Fact, Task, Fact, PreviewTests (+5 more)
 
 ### Community 240 - "Position"
 Cohesion: 0.14
@@ -1431,12 +1464,12 @@ Cohesion: 0.27
 Nodes (7): MemoryStatusEx, LibraryImport, MarshalAs, uint, ulong, MemoryStatusEx, SystemMemory
 
 ### Community 246 - "index.ts"
-Cohesion: 0.18
-Nodes (13): ParseResult, ADR-0030, FrontMatter, HeadingInfo, readFrontMatter(), markdownExtensions, parseMdast(), SerializeOptions (+5 more)
+Cohesion: 0.19
+Nodes (15): ParseResult, ADR-0030, collectHeadings(), FrontMatter, HeadingInfo, readFrontMatter(), addTaskMarkers(), checkboxOf() (+7 more)
 
-### Community 247 - "construct"
-Cohesion: 0.47
-Nodes (4): construct(), escape(), inside(), open()
+### Community 247 - "EditorSession"
+Cohesion: 0.13
+Nodes (6): DocSavedPayload, EditorSettings, resolveLanguageId(), EditorSession, observed(), registerDocumentHandlers()
 
 ### Community 248 - "FakeClock"
 Cohesion: 0.24
@@ -1455,15 +1488,15 @@ Cohesion: 0.22
 Nodes (8): 0150. A `--wait` launch never becomes the primary: it starts a background primary and waits as a client, Alternatives considered, Amendment (2026-12-10, folio-72m.33): the started primary's token, Consequences, Context, Decision, Not verified, References
 
 ### Community 252 - ".ReadAllBytes"
-Cohesion: 0.29
+Cohesion: 0.33
 Nodes (4): FileShare, SharedFile, Fact, SharedFileTests
 
-### Community 253 - ".TearOffPlacement"
-Cohesion: 0.18
-Nodes (8): Vector, TabDragCompletedEventArgs, IReadOnlyList, Point, Size, Vector, ITabDropShell, TabDropHandler
+### Community 253 - "FakeDropShell"
+Cohesion: 0.10
+Nodes (12): Placement, IReadOnlyList, Point, Size, Vector, ITabDropShell, TabDropHandler, IReadOnlyList (+4 more)
 
 ### Community 254 - "WindowCapture"
-Cohesion: 0.36
+Cohesion: 0.39
 Nodes (4): BitmapSource, IReadOnlyList, CaptureOverlay, WindowCapture
 
 ### Community 255 - ".Only_the_selected_tab_shows_the_accent_bar"
@@ -1483,12 +1516,12 @@ Cohesion: 0.31
 Nodes (4): IEnumerable, int, IReadOnlyList, CommandPaletteFilter
 
 ### Community 259 - ".Run"
-Cohesion: 0.18
-Nodes (8): DependencyObject, Dictionary, Fact, string, SettingsWindowLoadTests, Action, InlineDispatcher, Sta
+Cohesion: 0.17
+Nodes (10): MouseButton, Fact, UIElement, DocumentTabControlTests, DependencyObject, Dictionary, Fact, string (+2 more)
 
 ### Community 260 - "LinkOpenOutcome"
-Cohesion: 0.17
-Nodes (11): LinkOpenOutcome, LinkOpenOutcomeJsonConverter, LinkOpenOutcomeWire, LinkOpenResult, DocumentTabViewModel, IDocumentLinkOpener, DocumentTabViewModel, From (+3 more)
+Cohesion: 0.18
+Nodes (10): LinkOpenOutcome, LinkOpenOutcomeJsonConverter, LinkOpenOutcomeWire, DocumentTabViewModel, IDocumentLinkOpener, DocumentTabViewModel, From, List (+2 more)
 
 ### Community 261 - "0063. Tab, window and app view model semantics"
 Cohesion: 0.25
@@ -1518,16 +1551,16 @@ Nodes (7): 0114. No-activate mode: automation and UI test runs never take the fo
 Cohesion: 0.25
 Nodes (7): 0134. Wake the UI thread without the dispatcher lock: transport posts and the latency probe, Consequences, Context, Decision, Findings, Measurements (local, Debug, longest foreground wait per run), References
 
-### Community 268 - ".RequestAsync"
-Cohesion: 0.38
-Nodes (5): CancellationToken, JsonTypeInfo, Task, TimeSpan, AutomationClient
+### Community 268 - "docId"
+Cohesion: 0.07
+Nodes (31): altVersionId, baseVersion, blockErrors, changes, docId, durationMs, edits, highlight (+23 more)
 
 ### Community 269 - ".ShellRenderedAsync"
 Cohesion: 0.46
 Nodes (4): CancellationToken, Task, Window, RenderWait
 
 ### Community 270 - ".HostFor"
-Cohesion: 0.23
+Cohesion: 0.21
 Nodes (7): int, string, DocumentFolderHost, Fact, InlineData, Theory, DocumentFolderHostTests
 
 ### Community 271 - "AutomationProtocol"
@@ -1535,8 +1568,8 @@ Cohesion: 0.32
 Nodes (5): int, string, TimeSpan, AutomationProtocol, MessageTypes
 
 ### Community 272 - "properties"
-Cohesion: 0.07
-Nodes (29): const, description, type, const, description, type, const, description (+21 more)
+Cohesion: 0.06
+Nodes (32): const, description, type, const, description, type, ProtocolConstants, const (+24 more)
 
 ### Community 273 - "ViewMode"
 Cohesion: 0.23
@@ -1595,8 +1628,8 @@ Cohesion: 0.29
 Nodes (6): 0049. doc.changed carries Monaco's change list: old ranges, one batch, Alternatives considered, Consequences, Context, Decision, References
 
 ### Community 287 - ".ParseArgs"
-Cohesion: 0.33
-Nodes (6): IReadOnlyList, string, Task, TimeSpan, Program, SnapOptions
+Cohesion: 0.39
+Nodes (5): IReadOnlyList, string, Task, TimeSpan, Program
 
 ### Community 288 - "0051. Settings file: tolerant read, key-level atomic write, never overwrite a broken file"
 Cohesion: 0.29
@@ -1698,21 +1731,21 @@ Nodes (6): 0141. A moved tab's old editor hands over its last edits before it is
 Cohesion: 0.29
 Nodes (6): 0165. Command palette in the WPF shell, Alternatives considered, Consequences, Context, Decision, References
 
-### Community 313 - "renderer.ts"
-Cohesion: 0.07
-Nodes (31): ADR-0216, attributeOf(), Block, blockKey(), cyrb53(), LightElement, lightOf(), LightText (+23 more)
+### Community 313 - "blocks.ts"
+Cohesion: 0.06
+Nodes (38): ADR-0216, attributeOf(), Block, blockKey(), convert(), cyrb53(), LightElement, LightNode (+30 more)
 
 ### Community 314 - "enum"
 Cohesion: 0.29
 Nodes (7): host, redo, undo, user, enum, type, ChangeOrigin
 
-### Community 315 - ".WaitForTabs"
-Cohesion: 0.22
-Nodes (7): AutomationElement, CancellationToken, Fact, string, Task, Window, ShellFeatureTests
+### Community 315 - "ShellFeatureTests"
+Cohesion: 0.20
+Nodes (8): MenuItem, AutomationElement, CancellationToken, Fact, string, Task, Window, ShellFeatureTests
 
 ### Community 316 - "nodes.ts"
-Cohesion: 0.14
-Nodes (14): ADR-0210, AbbrDefinition, BlockContentMap, ConstructNameMap, mdast, mdast-util-to-markdown, micromark-util-types, PhrasingContentMap (+6 more)
+Cohesion: 0.10
+Nodes (22): ADR-0210, BlockContentMap, ConstructNameMap, mdast, mdast-util-to-markdown, micromark-util-types, PhrasingContentMap, RootContentMap (+14 more)
 
 ### Community 317 - "WpfUiThread"
 Cohesion: 0.29
@@ -1766,28 +1799,28 @@ Nodes (5): int, string, ErrorCodes, IpcProtocol, MessageTypes
 Cohesion: 0.33
 Nodes (5): Folio.Snap, Manifest (version 1), Run, Safety, What "rendered" means today
 
-### Community 330 - "parse.ts"
-Cohesion: 0.28
-Nodes (11): RFC-4180, countBreaks(), parseDelimited(), ParseOptions, parseWith(), resolveDelimiter(), SNIFF_CANDIDATES, sniffCsvDelimiter() (+3 more)
+### Community 330 - "blockPolicy.ts"
+Cohesion: 0.08
+Nodes (25): BLOCK_KINDS, classAllowed(), CODE_PROPERTIES, codeDeclaration(), KATEX_CLASSES, MATH_COLOR_PROPERTIES, MATH_KEYWORD_PROPERTIES, MATH_LENGTH_PROPERTIES (+17 more)
 
-### Community 331 - "FakeShell"
-Cohesion: 0.15
-Nodes (11): OpenTarget, CancellationToken, IReadOnlyList, Task, TaskCompletionSource, OpenRequest, WaitCompletion, CancellationToken (+3 more)
+### Community 331 - "EditorKeyRouterTests"
+Cohesion: 0.28
+Nodes (5): Fact, InlineData, int, Theory, EditorKeyRouterTests
 
 ### Community 332 - "0163. Settings and autosave are attached to `AppViewModel` after construction"
 Cohesion: 0.40
 Nodes (4): 0163. Settings and autosave are attached to `AppViewModel` after construction, Consequences, Decision, Why
 
 ### Community 333 - "syntaxMark.ts"
-Cohesion: 0.21
-Nodes (10): Mark, eventAt(), handleMark, markConstruct, resolveAllMark(), size(), tokenizeMark(), more() (+2 more)
+Cohesion: 0.18
+Nodes (12): Mark, eventAt(), handleMark, markConstruct, markToMarkdown(), resolveAllMark(), size(), tokenizeMark() (+4 more)
 
 ### Community 334 - ".Log"
 Cohesion: 0.24
 Nodes (6): EventId, Func, IDisposable, ILogger, LogLevel, FileLogger
 
 ### Community 335 - ".SeedAsync"
-Cohesion: 0.36
+Cohesion: 0.33
 Nodes (5): CancellationToken, IReadOnlyList, string, Task, RestoreNoticeSeeder
 
 ### Community 336 - "0160. Autosave: quiet delay, same save path, never over disk changes"
@@ -1818,17 +1851,17 @@ Nodes (5): DateTimeOffset, Exception, LogLevel, StringBuilder, LogLineFormatter
 Cohesion: 0.22
 Nodes (6): IEnumerable, StringBuilder, WindowsCommandLine, InlineData, List, Theory
 
-### Community 343 - "required"
-Cohesion: 0.18
-Nodes (11): chunkChars, defaultTimeoutMs, maxConcurrentTransfers, maxIdLength, maxMessageBytes, maxTransferChars, transferIdleTimeoutMs, ProtocolConstants (+3 more)
+### Community 343 - "NativeStack"
+Cohesion: 0.21
+Nodes (8): DllImport, int, IntPtr, MarshalAs, StringBuilder, uint, ulong, NativeStack
 
 ### Community 344 - "0136. Editor page keys for the shell (Alt access keys, menu mode) and focus return to the editor"
 Cohesion: 0.22
 Nodes (8): 0136. Editor page keys for the shell (Alt access keys, menu mode) and focus return to the editor, Consequences, Context, Decision, Findings, Not verified (only real keys can show it), References, Tests
 
-### Community 345 - "Folio.App.Wpf.Interop"
-Cohesion: 0.12
-Nodes (7): Folio.App.Wpf.Interop, ConcurrentQueue, Dispatcher, HwndSource, int, nint, UiThreadMailbox
+### Community 345 - "UiThreadMailbox"
+Cohesion: 0.11
+Nodes (11): CoreWebView2MoveFocusRequestedEventArgs, Action, ConcurrentQueue, Dispatcher, HwndSource, int, nint, UiThreadMailbox (+3 more)
 
 ### Community 346 - "tokenizeAbbrDefinition"
 Cohesion: 0.31
@@ -1842,9 +1875,9 @@ Nodes (10): CloseTab, Window.ActiveTab, Window.Tabs, Window.Tabs.Count, StatusBa
 Cohesion: 0.50
 Nodes (3): Folio.UiTests, M1 feature to test map (folio-72m.13), Not covered here
 
-### Community 349 - "LogLevel"
-Cohesion: 0.48
-Nodes (3): LogLevel, LogLevelJsonConverter, LogLevelWire
+### Community 349 - "CSharpEmitter"
+Cohesion: 0.23
+Nodes (9): HashSet, IReadOnlyDictionary, IReadOnlyList, string, StringBuilder, CSharpEmitter, RecordDef, SchemaModel (+1 more)
 
 ### Community 350 - "FolioLogging"
 Cohesion: 0.29
@@ -1858,17 +1891,17 @@ Nodes (4): EolKind, EolKindJsonConverter, EolKindWire, DocSetOptionsPayload
 Cohesion: 0.29
 Nodes (6): 0050. Settings schema: sections, defaults, versioning, additive growth, Alternatives considered, Consequences, Context, Decision, References
 
-### Community 356 - "ErrorSource"
-Cohesion: 0.48
-Nodes (3): ErrorSource, ErrorSourceJsonConverter, ErrorSourceWire
+### Community 356 - "ThemeService"
+Cohesion: 0.15
+Nodes (10): Dispatcher, bool, ILogger, string, ThemeService, IThemeService, ThemeVariant, FixedTheme (+2 more)
 
-### Community 357 - "IDialogService"
-Cohesion: 0.23
-Nodes (7): CancellationToken, IReadOnlyList, Task, CloseGuard, IReadOnlyList, Task, IDialogService
+### Community 357 - "EditorHarness"
+Cohesion: 0.20
+Nodes (11): DocumentOpenedInfo, WebHostActivity, WebHostActivityKind, Fact, string, Task, CustomCssTests, Exception (+3 more)
 
-### Community 358 - "Task"
-Cohesion: 0.22
-Nodes (5): ChoiceRequest, IReadOnlyList, Task, NoDialogs, NullClipboard
+### Community 358 - "UserCssLayer"
+Cohesion: 0.14
+Nodes (5): ADR-0271, ADR-0272, UserCssLayer, FakeSheet, ThrowingSheet
 
 ### Community 359 - "FolioLogOptions"
 Cohesion: 0.33
@@ -1879,48 +1912,48 @@ Cohesion: 0.29
 Nodes (4): EventArgs, ICommand, ModeToggleButton, ToggleButton
 
 ### Community 361 - "BridgeRecords.g.cs"
-Cohesion: 0.07
-Nodes (32): IReadOnlyList, BridgeTextEdits, IReadOnlyDictionary, IReadOnlyList, CommandInvokePayload, ContentPolicy, ContentPolicyPayload, ContentRequestRemotePayload (+24 more)
+Cohesion: 0.08
+Nodes (27): IReadOnlyList, BridgeTextEdits, IReadOnlyDictionary, IReadOnlyList, CommandInvokePayload, ContentPolicy, ContentPolicyPayload, ContentRequestRemotePayload (+19 more)
 
 ### Community 362 - "0070. Shell startup, open-request routing and `--wait` in the WPF shell"
 Cohesion: 0.40
 Nodes (4): 0070. Shell startup, open-request routing and `--wait` in the WPF shell, Consequences, Context, Decision
 
-### Community 363 - "BridgeException"
-Cohesion: 0.40
-Nodes (3): IReadOnlyDictionary, JsonElement, BridgeException
+### Community 363 - "Window"
+Cohesion: 0.12
+Nodes (15): Category, DisplayName, GestureText, Id, IsEnabled, Items, Query, SelectedItem (+7 more)
 
 ### Community 364 - "CommandRegistry"
-Cohesion: 0.13
+Cohesion: 0.15
 Nodes (13): CancellationToken, Dictionary, Exception, Func, IReadOnlyList, Task, CommandExecutionResult, CommandRegistry (+5 more)
 
-### Community 365 - "ErrorCode"
-Cohesion: 0.48
-Nodes (3): ErrorCode, ErrorCodeJsonConverter, ErrorCodeWire
+### Community 365 - ".Dragging_out_of_the_strip_tears_off_and_escape_style_cancel_raises_nothing"
+Cohesion: 0.26
+Nodes (5): Control, DpiScale, Host, Point, Rect
 
 ### Community 366 - "ViewMode"
 Cohesion: 0.39
 Nodes (4): ViewMode, ViewModeJsonConverter, ViewModeWire, ViewSetModePayload
 
-### Community 367 - ".StopAsync"
-Cohesion: 0.17
-Nodes (5): Task, Task, long, Task, UiResponsiveness
+### Community 367 - "ShellKeyMap"
+Cohesion: 0.21
+Nodes (11): FrozenSet, bool, HashSet, int, IReadOnlySet, long, AcceleratorKey, EditorKeyRouter (+3 more)
 
 ### Community 368 - "package.json"
-Cohesion: 0.25
-Nodes (7): engines, node, name, packageManager, private, type, version
+Cohesion: 0.12
+Nodes (15): engines, node, name, packageManager, private, scripts, build, ci (+7 more)
 
-### Community 369 - "scripts"
-Cohesion: 0.25
-Nodes (8): scripts, build, ci, gen:bridge, lint, test, test:e2e, typecheck
+### Community 369 - "EditorViewState"
+Cohesion: 0.23
+Nodes (6): EditorViewState, Position, Selection, ViewStatePayload, string, EditorViewStates
 
 ### Community 370 - "0021. Remote content in user HTML: blocked by default, one-click allow per document"
 Cohesion: 0.29
 Nodes (6): 0021. Remote content in user HTML: blocked by default, one-click allow per document, Alternatives considered, Consequences, Context, Decision, References
 
 ### Community 371 - "0210. Markdown module plugin set: maintained remark packages where they exist, small in-repo extensions where they do not"
-Cohesion: 0.29
-Nodes (6): 0210. Markdown module plugin set: maintained remark packages where they exist, small in-repo extensions where they do not, Alternatives considered, Consequences, Context, Decision, References
+Cohesion: 0.25
+Nodes (7): 0210. Markdown module plugin set: maintained remark packages where they exist, small in-repo extensions where they do not, Alternatives considered, Amendment (2026-12-10, folio-7aq.6), Consequences, Context, Decision, References
 
 ### Community 372 - "0211. Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off"
 Cohesion: 0.29
@@ -1958,9 +1991,9 @@ Nodes (5): 0214. Live preview: render worker, coalesced renders and keyed block 
 Cohesion: 0.33
 Nodes (5): 0170. View modes Raw / Rendered / Split: the host owns the mode, the page lays out, Alternatives considered, Consequences, Context, Decision
 
-### Community 381 - ".Middle_click_on_a_tab_runs_the_close_command_for_that_tab_and_other_buttons_do_not"
-Cohesion: 0.40
-Nodes (4): MouseButton, Fact, UIElement, DocumentTabControlTests
+### Community 381 - "ShellTests"
+Cohesion: 0.24
+Nodes (6): IReadOnlyList, TimeSpan, Bitmap, Fact, Window, ShellTests
 
 ### Community 382 - "0217. Bidirectional scroll sync and preview scroll preservation"
 Cohesion: 0.33
@@ -1990,81 +2023,93 @@ Nodes (4): 0220. Encoding commands: Reopen with Encoding and Save with Encoding,
 Cohesion: 0.40
 Nodes (4): 0221. Line-ending conversion and the page's model EOL, Consequences, Context, Decision
 
-### Community 389 - "ShellDialog"
-Cohesion: 0.33
-Nodes (4): object, DialogButton, ShellDialog, Window
+### Community 389 - "BridgeSessionCustomCssTests"
+Cohesion: 0.40
+Nodes (4): Fact, FakeDialogs, Task, BridgeSessionCustomCssTests
 
 ### Community 390 - ".CreateKeyBindings"
-Cohesion: 0.20
-Nodes (8): KeyBinding, KeyGesture, Action, FrozenDictionary, IEnumerable, IReadOnlyList, Key, KeyGestures
+Cohesion: 0.12
+Nodes (14): KeyBinding, KeyGesture, ModifierKeys, Action, FrozenDictionary, IEnumerable, IReadOnlyList, Key (+6 more)
 
-### Community 392 - "IAutomationHandler"
-Cohesion: 0.39
-Nodes (4): CancellationToken, Task, TimeSpan, IAutomationHandler
+### Community 392 - "IExternalLauncher"
+Cohesion: 0.19
+Nodes (7): Uri, ShellExternalLauncher, Uri, IExternalLauncher, ConcurrentQueue, Uri, RecordingLauncher
 
 ### Community 393 - "FolioSettings"
 Cohesion: 0.30
 Nodes (11): double, int, long, AutosaveSettings, EditorSettings, FileAssociationSettings, FolioSettings, HtmlSettings (+3 more)
 
 ### Community 394 - "Gesture"
-Cohesion: 0.23
+Cohesion: 0.25
 Nodes (5): IReadOnlyList, string, Gesture, InlineData, Theory
 
-### Community 396 - "JsonConverter"
-Cohesion: 0.27
-Nodes (6): JsonConverter, Kind, KindJsonConverter, KindWire, ThemeModeJsonConverter, Utf8JsonWriter
+### Community 396 - "BridgeEnums.g.cs"
+Cohesion: 0.07
+Nodes (33): JsonConverter, JsonSerializerOptions, Type, Direction, DirectionJsonConverter, DirectionWire, ErrorCode, ErrorCodeJsonConverter (+25 more)
 
-### Community 397 - "ShellLogicTests"
-Cohesion: 0.25
-Nodes (6): ModifierKeys, Fact, InlineData, Key, Theory, ShellLogicTests
+### Community 397 - ".Snapshot"
+Cohesion: 0.24
+Nodes (5): Dictionary, int, List, long, Stall
 
 ### Community 398 - ".Win32_focus_landing_on_the_host_window_is_passed_to_the_page"
 Cohesion: 0.40
 Nodes (5): DllImport, Fact, int, Task, EditorFocusTests
 
 ### Community 399 - ".DisposeAsync"
-Cohesion: 0.29
+Cohesion: 0.27
 Nodes (4): ValueTask, ValueTask, ValueTask, ValueTask
 
-### Community 400 - "SuspensionTests"
-Cohesion: 0.47
-Nodes (4): Fact, Task, TimeSpan, SuspensionTests
+### Community 400 - "LargeDocumentTests"
+Cohesion: 0.18
+Nodes (7): double, Fact, InlineData, int, Task, Theory, LargeDocumentTests
 
-### Community 401 - ".Post"
-Cohesion: 0.25
-Nodes (3): CoreWebView2AcceleratorKeyPressedEventArgs, CoreWebView2MoveFocusRequestedEventArgs, Action
+### Community 401 - "syntaxMathText.ts"
+Cohesion: 0.29
+Nodes (10): eventAt(), mathTextConstruct, resolveMathText(), tokenizeMathText(), between(), data(), sequenceClose(), sequenceOpen() (+2 more)
 
-### Community 402 - "ClipboardPasteImageResult"
-Cohesion: 0.25
-Nodes (8): relativePath, properties, required, type, ClipboardPasteImageResult, relativePath, description, type
+### Community 402 - ".QueryScheduling"
+Cohesion: 0.27
+Nodes (4): Competitors, ReadyThreads, State, ReadOnlySpan
 
-### Community 404 - "BridgeEnums.g.cs"
-Cohesion: 0.46
+### Community 404 - "ApplyEditsReason"
+Cohesion: 0.48
 Nodes (3): ApplyEditsReason, ApplyEditsReasonJsonConverter, ApplyEditsReasonWire
 
-### Community 405 - "JsonSerializerOptions"
-Cohesion: 0.43
-Nodes (4): JsonSerializerOptions, Direction, DirectionJsonConverter, DirectionWire
+### Community 405 - "languageIds.ts"
+Cohesion: 0.27
+Nodes (8): FOLIO_LANGUAGE_IDS, isSupportedLanguageId(), MONACO_LANGUAGE_IDS, PLAIN_TEXT, SUPPORTED, SupportedLanguageId, ADR-0121, formatInfo
 
-### Community 406 - "Surface"
-Cohesion: 0.39
-Nodes (4): Surface, SurfaceJsonConverter, SurfaceWire, ViewReadyPayload
+### Community 406 - "Fixture"
+Cohesion: 0.22
+Nodes (8): ActivationWindow, Button, IInputElement, List, Menu, MenuItem, ValueTask, Fixture
 
-### Community 409 - "KeyState"
-Cohesion: 0.43
-Nodes (3): int, LibraryImport, KeyState
+### Community 407 - "PreviewContentPolicy"
+Cohesion: 0.28
+Nodes (7): PageMessagesBefore, Policy, Task, IContentPolicyTarget, PreviewContentPolicy, IReadOnlyList, RecordingTarget
 
-### Community 410 - "Milestone"
-Cohesion: 0.48
-Nodes (3): Milestone, MilestoneJsonConverter, MilestoneWire
+### Community 408 - "Parsers"
+Cohesion: 0.36
+Nodes (3): JsonElement, Parsers, TryParse
 
-### Community 411 - "PageKind"
-Cohesion: 0.48
-Nodes (3): PageKind, PageKindJsonConverter, PageKindWire
+### Community 409 - ".OnAcceleratorKeyPressed"
+Cohesion: 0.31
+Nodes (4): CoreWebView2AcceleratorKeyPressedEventArgs, int, LibraryImport, KeyState
 
-### Community 412 - "FakeDispatcher"
+### Community 410 - "BridgeGenTests"
+Cohesion: 0.31
+Nodes (4): Fact, InlineData, Theory, BridgeGenTests
+
+### Community 411 - "ThemeCustomCssPayload"
+Cohesion: 0.25
+Nodes (8): css, type, ThemeCustomCssPayload, css, description, properties, required, type
+
+### Community 412 - "Kind"
+Cohesion: 0.29
+Nodes (7): event, request, response, Kind, description, enum, type
+
+### Community 413 - ".Configure"
 Cohesion: 0.38
-Nodes (3): Action, Queue, FakeDispatcher
+Nodes (3): IEnumerable, Menu, IEnumerable
 
 ### Community 414 - "0184. Taskbar jump list from the recent store, applied through a seam"
 Cohesion: 0.33
@@ -2082,9 +2127,13 @@ Nodes (5): Image, BitmapSource, List, Surface, Window
 Cohesion: 0.33
 Nodes (6): crlf, lf, EolKind, description, enum, type
 
-### Community 418 - ".CaptureAsync"
-Cohesion: 0.40
-Nodes (3): BitmapSource, CancellationToken, Task
+### Community 418 - "TabEditor"
+Cohesion: 0.13
+Nodes (11): BitmapSource, bool, CancellationToken, DispatcherTimer, FrameworkElement, IDisposable, ILogger, Task (+3 more)
+
+### Community 419 - ".render"
+Cohesion: 0.38
+Nodes (6): codeElement(), fontClasses(), lineElement(), plainCode(), splitLines(), tokenElement()
 
 ### Community 421 - "0071. WPF Fluent theme (ThemeMode) without Mica, and how IThemeService resolves the theme"
 Cohesion: 0.40
@@ -2094,9 +2143,9 @@ Nodes (4): 0071. WPF Fluent theme (ThemeMode) without Mica, and how IThemeServic
 Cohesion: 0.40
 Nodes (4): 0072. Shell UI tests never send real input to the foreground window, Consequences, Context, Decision
 
-### Community 423 - "0230. Preview sanitization runs in the render worker and again in the page (DOMPurify)"
-Cohesion: 0.40
-Nodes (4): 0230. Preview sanitization runs in the render worker and again in the page (DOMPurify), Consequences, Context, Decision
+### Community 423 - "0264. Shiki: JavaScript regex engine in the worker, three themes as CSS variables, size limits"
+Cohesion: 0.33
+Nodes (5): 0264. Shiki: JavaScript regex engine in the worker, three themes as CSS variables, size limits, Consequences, Context, Decision, Measurements (2026-12-10, this machine, Edge via Playwright, `tests/e2e/blocks.spec.ts`)
 
 ### Community 424 - "0231. The `style` attribute in the preview: property and function allowlists, and paint containment"
 Cohesion: 0.40
@@ -2118,38 +2167,102 @@ Nodes (4): 0251. Table view: first row is the header (toggle), sorting is a stab
 Cohesion: 0.40
 Nodes (4): 0252. Table view: parse in a worker, cap rows, reuse the preview's render state, Alternatives considered, Consequences, Decision
 
-### Community 429 - "Exception"
+### Community 429 - "SchemaReader.cs"
+Cohesion: 0.15
+Nodes (9): Folio.BridgeGen, Exception, SimulatedCrashException, BridgeGenException, EnumDef, MessageDef, PropertyDef, TypeKind (+1 more)
+
+### Community 430 - "enum"
+Cohesion: 0.33
+Nodes (6): dark, highContrast, light, ThemeMode, enum, type
+
+### Community 431 - "enum"
+Cohesion: 0.33
+Nodes (6): raw, rendered, split, ViewMode, enum, type
+
+### Community 435 - "FakeSurface"
+Cohesion: 0.47
+Nodes (4): CancellationToken, FrameworkElement, Task, FakeSurface
+
+### Community 437 - "Point"
 Cohesion: 0.40
-Nodes (5): Exception, DocumentEncodingException, SimulatedCrashException, BridgeGenException, SnapException
+Nodes (3): Point, FakeLocator, LiveLocator
 
-### Community 430 - "BridgeVersion.cs"
-Cohesion: 0.50
-Nodes (3): long, BridgeVersion, HandshakeOutcome
-
-### Community 431 - ".A_frozen_browser_process_does_not_block_the_UI_thread_during_a_new_tabs_lifetime"
+### Community 438 - "0234. Remote images: blocked by default, a per-document bar, a global setting, enforced in three places"
 Cohesion: 0.40
-Nodes (3): ValueTask, Fact, Task
+Nodes (4): 0234. Remote images: blocked by default, a per-document bar, a global setting, enforced in three places, Consequences, Context, Decision
 
-### Community 433 - "FormatInfo"
+### Community 440 - "0235. Content policy bridge messages and the page's typed `request()`"
+Cohesion: 0.40
+Nodes (4): 0235. Content policy bridge messages and the page's typed `request()`, Consequences, Context, Decision
+
+### Community 442 - "0260. Async blocks: rendered in the worker, sanitized by per-kind scope allowlists, settled on the page"
+Cohesion: 0.40
+Nodes (4): 0260. Async blocks: rendered in the worker, sanitized by per-kind scope allowlists, settled on the page, Consequences, Context, Decision
+
+### Community 444 - "0261. Inline math: Pandoc's dollar rules, so prices are not math"
+Cohesion: 0.40
+Nodes (4): 0261. Inline math: Pandoc's dollar rules, so prices are not math, Consequences, Context, Decision
+
+### Community 445 - "0262. KaTeX options, HTML-only output, the math scope allowlist and error boxes"
+Cohesion: 0.40
+Nodes (4): 0262. KaTeX options, HTML-only output, the math scope allowlist and error boxes, Consequences, Context, Decision
+
+### Community 446 - "0265. Shiki grammar set: 56 permissively licensed grammars; cpp, ruby, julia, nginx and others excluded"
+Cohesion: 0.40
+Nodes (4): 0265. Shiki grammar set: 56 permissively licensed grammars; cpp, ruby, julia, nginx and others excluded, Consequences, Context, Decision
+
+### Community 447 - "0266. Code blocks: copy button through the async clipboard, one page-wide line-number toggle"
+Cohesion: 0.40
+Nodes (4): 0266. Code blocks: copy button through the async clipboard, one page-wide line-number toggle, Consequences, Context, Decision
+
+### Community 448 - "0270. Rendered themes: one variable set per theme, GitHub-like styles, alert icons, high contrast"
+Cohesion: 0.40
+Nodes (4): 0270. Rendered themes: one variable set per theme, GitHub-like styles, alert icons, high contrast, Consequences, Context, Decision
+
+### Community 449 - "0271. The user's preview stylesheet: `styles\preview.css`, a watched store, delivered over the bridge"
+Cohesion: 0.40
+Nodes (4): 0271. The user's preview stylesheet: `styles\preview.css`, a watched store, delivered over the bridge, Consequences, Context, Decision
+
+### Community 450 - "0272. The user's stylesheet and the security model: trusted to restyle, never to reach the network"
+Cohesion: 0.40
+Nodes (4): 0272. The user's stylesheet and the security model: trusted to restyle, never to reach the network, Consequences, Context, Decision
+
+### Community 451 - "0273. The user's stylesheet: 256 KiB limit, UTF-8, and what a bad file does"
+Cohesion: 0.40
+Nodes (4): 0273. The user's stylesheet: 256 KiB limit, UTF-8, and what a bad file does, Consequences, Context, Decision
+
+### Community 452 - "0274. The `--folio-md-*` variables are the contract between preview stylesheets"
+Cohesion: 0.40
+Nodes (4): 0274. The `--folio-md-*` variables are the contract between preview stylesheets, Consequences, Context, Decision
+
+### Community 453 - "JsonSerializerContext"
+Cohesion: 0.40
+Nodes (4): JsonSerializerContext, BridgeJsonContext, IpcJsonContext, SnapJsonContext
+
+### Community 455 - "0245. Minimal page-to-host request helper"
 Cohesion: 0.50
-Nodes (4): FrozenDictionary, IReadOnlyList, FormatInfo, FileTypeFilter
+Nodes (3): 0245. Minimal page-to-host request helper, Amended at merge (2026-12-10), Decision
+
+### Community 456 - "0280. Task checkboxes carry the offset of their `[ ]` marker (`data-task-marker`)"
+Cohesion: 0.50
+Nodes (3): 0280. Task checkboxes carry the offset of their `[ ]` marker (`data-task-marker`), Decision, Not covered
 
 ## Knowledge Gaps
-- **1562 isolated node(s):** `Shell`, `BuildInfo`, `TextBox`, `Query`, `StatusText` (+1557 more)
+- **1708 isolated node(s):** `Shell`, `BuildInfo`, `TextBox`, `Query`, `StatusText` (+1703 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **29 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **37 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `AppViewModel` connect `WindowViewModel` to `LinkOpenOutcome`, `ThemeService`, `.Run`, `RecentStore`, `SessionCoordinator`, `SettingsViewModel`, `IClipboard`, `IDialogService`, `CommandRegistry`, `SpareEditorTests`, `CommandPaletteViewModel`, `AutosaveTests`, `IDisposable`, `SettingsStore`, `.OpenDocumentAsync`, `RecentStoreOptions`, `SessionCoordinatorTests`, `Folio.Core.Bridge.Protocol`?**
-  _High betweenness centrality (0.037) - this node is a cross-community bridge._
-- **Why does `DocumentTabViewModel` connect `DocumentTabViewModel` to `SpareEditorTests`, `TabDragTests`, `FormatInfo`, `EditorHostService`, `WindowViewModel`, `MainWindow`, `ThemeService`, `SessionCoordinator`, `.CreateRestored`, `.ApplyEdits`, `.OpenDocumentAsync`, `SessionStore`, `.Create`, `DocumentTabControl`, `EncodingAndLineEndingTests`, `IDialogService`, `.Run`, `TabEditorTests`, `TextDocument`, `DocumentFileTests`, `.NewDocument`, `Folio.Core.Documents`, `.TearOffPlacement`, `DocumentEncoding`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
-- **Why does `BridgeSession` connect `BridgeSession` to `BridgeEndpoint`, `ThemeService`, `EditorWebView`, `IDialogService`, `BridgeRecords.g.cs`, `BridgeSessionTests`, `CommandRegistry`, `PasteImageTests`, `TextDocument`, `IDisposable`, `BridgeSessionContentTests`, `EditorHostService`, `EditorHostContext`, `Folio.Core.Bridge.Protocol`?**
-  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Why does `BridgeSession` connect `BridgeSession` to `TabEditor`, `BridgeEndpoint`, `IUiDispatcher`, `BridgeSessionCustomCssTests`, `IDisposable`, `BridgeRecords.g.cs`, `FakeDialogs`, `BridgeSessionTests`, `CommandRegistry`, `TextDocument`, `EditorViewState`, `PreviewContentPolicy`, `BridgeSessionContentTests`, `PasteImageTests`, `EditorHostContext`, `Folio.Core.Bridge.Protocol`?**
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
+- **Why does `DocumentTabViewModel` connect `DocumentTabViewModel` to `SpareEditorTests`, `Folio.App.Wpf.WebHost`, `TabEditor`, `TabDragTests`, `AutosaveStatusViewModel`, `EditorHostService`, `PasteImageTests`, `WindowViewModel`, `MainWindow`, `IUiDispatcher`, `SessionCoordinator`, `.Create`, `.ApplyEdits`, `.OpenDocumentAsync`, `SessionStore`, `DocumentTabControl`, `.Write`, `.Run`, `TabEditorTests`, `FakeDialogs`, `.Dragging_out_of_the_strip_tears_off_and_escape_style_cancel_raises_nothing`, `TextDocument`, `.NewDocument`, `Folio.Core.Documents`, `DocumentEncoding`?**
+  _High betweenness centrality (0.027) - this node is a cross-community bridge._
+- **Why does `TextDocument` connect `TextDocument` to `.LoadAsync`, `SessionTypes.cs`, `SessionRestoreTests`, `.RestoreAsync`, `SessionCoordinator`, `.SeedAsync`, `.Create`, `BridgeSession`, `.ApplyEdits`, `SessionStore`, `HotExitBufferFormat`, `StoreRecorder`, `DocumentCodecTests`, `TabEditorTests`, `.ApplyEdits`, `DocumentTabViewModel`, `DocumentFileTests`, `SessionCoordinatorTests`, `DocumentEncoding`?**
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **What connects `Shell`, `BuildInfo`, `TextBox` to the rest of the system?**
-  _1562 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _1708 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `agent-sim.mjs` be split into smaller, more focused modules?**
   _Cohesion score 0.07308970099667775 - nodes in this community are weakly interconnected._
 - **Should `Folio architecture` be split into smaller, more focused modules?**

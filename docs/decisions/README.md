@@ -202,6 +202,7 @@ Status meanings:
 | [0510](0510-host-edits-converge-and-rebase.md) | Host edits converge on the page and rebase past a racing keystroke; the user's edit wins on overlap | Accepted (revisit) | 2026-12-10 |
 | [0511](0511-confirmed-destructive-actions-snapshot-rule.md) | A confirmed Revert, Reopen or Reload discards only what the user saw; a later edit cancels it | Accepted (revisit) | 2026-12-10 |
 | [0512](0512-host-edit-inventory.md) | Inventory of host edits and how each meets a racing keystroke | Accepted (revisit) | 2026-12-10 |
+| [0513](0513-reopen-from-core-keeps-keystrokes.md) | Reopening the page from Core reads and folds the page's text first; keystrokes during the reopen are kept | Accepted (revisit) | 2026-12-10 |
 | [0530](0530-outline-panel-scope-extraction-and-placement.md) | Outline panel: Markdown and HTML headings only, parsed on the page, closed by default with a floating toggle | Accepted (revisit) | 2026-12-10 |
 | [0531](0531-outline-navigation-targets.md) | Outline navigation: what a click moves (editor, Markdown preview) and why the HTML preview does not move yet | Accepted (revisit) | 2026-12-10 |
 

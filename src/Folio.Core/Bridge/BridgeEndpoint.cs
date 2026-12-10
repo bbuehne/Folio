@@ -123,18 +123,42 @@ public sealed class BridgeEndpoint : IAsyncDisposable
     /// <summary>Sends a host-to-page request and waits for its response.</summary>
     /// <exception cref="BridgeException">The page answered with an error, the response was invalid, or it timed out.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
-    public async Task<TResult> RequestAsync<TPayload, TResult>(
+    /// <remarks>
+    /// The returned task is the pending request's own task, completed on the message loop when the response is dispatched. A
+    /// caller awaiting it on a synchronization context (the UI thread) therefore gets its continuation posted at that moment, in
+    /// order with the event handlers that post the messages before and after the response (ADR 0513). Do not wrap it in an
+    /// <c>async</c> method that awaits with <c>ConfigureAwait(false)</c>: the extra thread-pool hop lets later events overtake it.
+    /// </remarks>
+    public Task<TResult> RequestAsync<TPayload, TResult>(
         BridgeRequestType<TPayload, TResult> type, TPayload payload, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(type);
-        ThrowIfNotReady();
-        if (!type.HostSends) throw new ArgumentException($"'{type.Name}' is not sent by the host.", nameof(type));
-        cancellationToken.ThrowIfCancellationRequested();
+        string id;
+        PendingRequest<TResult> pending;
+        try
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            ThrowIfNotReady();
+            if (!type.HostSends) throw new ArgumentException($"'{type.Name}' is not sent by the host.", nameof(type));
+            if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<TResult>(cancellationToken);
 
-        string id = NextId();
-        var pending = new PendingRequest<TResult>(this, id, type, type.Result);
-        _pending[id] = pending;
-        pending.Start(_options.RequestTimeoutOverride ?? type.Timeout, cancellationToken);
+            id = NextId();
+            pending = new PendingRequest<TResult>(this, id, type, type.Result);
+            _pending[id] = pending;
+            pending.Start(_options.RequestTimeoutOverride ?? type.Timeout, cancellationToken);
+        }
+        catch (Exception e)
+        {
+            return Task.FromException<TResult>(e);
+        }
+
+        _ = SendRequestAsync(id, type, payload, cancellationToken);
+        return pending.Task;
+    }
+
+    /// <summary>Sends the request envelope of <see cref="RequestAsync{TPayload, TResult}"/>; a failure fails the pending request.</summary>
+    private async Task SendRequestAsync<TPayload, TResult>(
+        string id, BridgeRequestType<TPayload, TResult> type, TPayload payload, CancellationToken cancellationToken)
+    {
         try
         {
             var envelope = new Envelope { V = BridgeVersion.Current, Id = id, Kind = Kind.Request, Type = type.Name };
@@ -144,8 +168,6 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         {
             Complete(id, p => p.Fail(e));
         }
-
-        return await pending.Task.ConfigureAwait(false);
     }
 
     /// <summary>Sends a host-to-page event.</summary>

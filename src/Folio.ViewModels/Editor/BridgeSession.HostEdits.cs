@@ -440,15 +440,21 @@ public sealed partial class BridgeSession
     /// When Core is ahead of the page (a pushed edit not yet echoed), the edit is rebased past the difference; if it touches
     /// the same text the user's edit wins (ADR 0510). Either way it is never dropped.
     /// </summary>
-    private void ApplyPageEdit(DocChangedPayload change)
+    private void ApplyPageEdit(DocChangedPayload change) => _pageDocument = ApplyUserEdits(change, _pageDocument);
+
+    /// <summary>
+    /// Applies a user, undo or redo <c>doc.changed</c> whose ranges refer to <paramref name="page"/> (the text the page model
+    /// held, as Core knows it; null when Core holds it) to Core, rebased past whatever Core has that the page lacks (ADR 0510).
+    /// Returns the page model's text after the edit. Used for the open page and for the old model of a reopen (ADR 0513).
+    /// </summary>
+    private TextDocument ApplyUserEdits(DocChangedPayload change, TextDocument? page)
     {
         IReadOnlyList<DocumentEdit> edits = BridgeTextEdits.ToDocumentEdits(change.Changes);
         TextDocument core = _tab.Document;
-        if (_pageDocument is not { } page || ReferenceEquals(page, core))
+        if (page is null || ReferenceEquals(page, core))
         {
             _tab.ApplyEdits(edits);
-            _pageDocument = _tab.Document;
-            return;
+            return _tab.Document;
         }
 
         DocumentEdit? ahead = LfText.Diff(LfText.Of(page), LfText.Of(core));
@@ -456,17 +462,15 @@ public sealed partial class BridgeSession
         {
             // Core differs only in terminators or encoding (Change Line Endings): the ranges are as valid against Core.
             _tab.ApplyEdits(edits);
-            _pageDocument = _tab.Document;
-            return;
+            return _tab.Document;
         }
 
         TextDocument pageAfter = page.ApplyEdits(edits);
         if (HostEditRebase.TryShiftPast(edits, ahead, out DocumentEdit[] shifted))
         {
             _tab.ApplyEdits(shifted);
-            _pageDocument = pageAfter;
             _log.LogInformation("Kept a {Origin} edit of {Title} that raced a change from Folio (moved past it)", change.Origin, _tab.Title);
-            return;
+            return pageAfter;
         }
 
         // The user edited the text Folio's change replaces. The user's edit wins: Core takes the page's text, so Folio's change
@@ -477,12 +481,12 @@ public sealed partial class BridgeSession
             _tab.ApplyEdits([toPage]);
         }
 
-        _pageDocument = _tab.Document;
         _log.LogWarning("A {Origin} edit of {Title} touched the lines a change from Folio was replacing; the user's edit was kept and Folio's change to those lines dropped", change.Origin, _tab.Title);
         string title = _tab.Title;
         _dispatcher.Post(() => _ = _dialogs.ShowErrorAsync(
             $"Your edit to \"{title}\" was kept",
             "Folio was changing the same lines when you typed. Your edit is kept, and Folio's change to those lines was not applied. Check the document before you save."));
+        return _tab.Document;
     }
 
     /// <summary>A Core-first edit in flight: <see cref="Target"/> is the Core snapshot the page reaches when it applies <see cref="Batch"/>.</summary>

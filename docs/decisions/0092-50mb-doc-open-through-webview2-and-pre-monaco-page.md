@@ -107,6 +107,14 @@ With the old Input-priority assertion, 3 of these 12 runs would have failed (`do
 324, 367 and 261 ms), while the foreground maximum in those same windows was 13, 9 and 7 ms.
 Before the change, an earlier 2-core series failed 1 of 6 runs (258 ms, `doc.open`).
 
+Pinned to a single core (4 runs, all passing): the foreground maximum was 66 to 69 ms in
+`doc.open`, 5 to 69 ms in `doc.getText` and 17 to 197 ms in new tabs (the 197 ms during WebView2
+creation). In the same windows the Input-priority wait reached 873 ms (`doc.getText`) and 414 ms
+(new tab, 5 characters). After Monaco landed, CI reported "UI thread blocked 470 ms during
+doc.open" with the old Input-priority probe, which logged no attribution. That number fits this
+pattern: page-side work (Monaco) keeps WebView2's posted messages flowing longer. This is
+inferred, not proven for that CI run; the new log lines will show it directly on the next one.
+
 Consequences and limits:
 
 - WebView2 creation stalls belong to the runtime's cold start, not to Folio's bridge or transfer

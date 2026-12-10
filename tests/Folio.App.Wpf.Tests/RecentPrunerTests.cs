@@ -5,10 +5,12 @@ using Folio.Core.Recent;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
+using Folio.App.Wpf.Tests.Infrastructure;
+
 namespace Folio.App.Wpf.Tests;
 
 /// <summary>Startup pruning of the recent list (folio-72m.21, ADR 0182). Touches only a temp data directory.</summary>
-public sealed class RecentPrunerTests : IDisposable
+public sealed class RecentPrunerTests(WpfUiThread ui) : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "folio-wpf-tests", Guid.NewGuid().ToString("N"));
 
@@ -31,8 +33,10 @@ public sealed class RecentPrunerTests : IDisposable
         new(AppPaths.Resolve(_dir, _ => null, _ => _dir), new RecentStoreOptions { ExistenceCheck = check });
 
     [Fact]
-    public async Task Pruning_removes_missing_entries_and_does_not_run_its_checks_on_the_calling_thread()
+    public Task Pruning_removes_missing_entries_and_does_not_run_its_checks_on_the_calling_thread() => ui.RunAsync(async () =>
     {
+        // The caller is the (dedicated) test UI thread, as in the shell. A pool-thread caller made this test racy: the
+        // prune's Task.Run can pick up that same pool thread once it is free (seen on CI: checks on threads [4, 4]).
         int callerThread = Environment.CurrentManagedThreadId;
         var checkThreads = new System.Collections.Concurrent.ConcurrentBag<int>();
         Task<bool> Check(string path, RecentKind kind, CancellationToken ct)
@@ -51,7 +55,7 @@ public sealed class RecentPrunerTests : IDisposable
         Assert.Equal([@"C:\Docs\keep.md"], store.Files.Select(f => f.Path));
         Assert.NotEmpty(checkThreads);
         Assert.DoesNotContain(callerThread, checkThreads);
-    }
+    });
 
     [Fact]
     public async Task Starting_the_prune_returns_before_a_slow_check_finishes()

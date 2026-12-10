@@ -46,7 +46,7 @@ Status meanings:
 | [0029](0029-architecture-enforcement.md) | Layering is enforced by target frameworks and a reflection test | Accepted (revisit) | 2026-12-09 |
 | [0030](0030-markdown-module-isolation.md) | Isolated Markdown module; WYSIWYG edits splice serialized blocks by source range | Accepted (revisit) | 2026-12-09 |
 | [0031](0031-save-replace-strategy.md) | Save replace strategy: temp file + File.Replace with backup, in-place fallback | Accepted (revisit) | 2026-12-09 |
-| [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Proposed | 2026-12-09 |
+| [0032](0032-markdown-parse-thread.md) | Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4 | Superseded by 0213 | 2026-12-09 |
 | [0033](0033-repo-public-before-m7-update-feed.md) | Make bbuehne/Folio public before M7; Velopack updates from its GitHub Releases (owner q3, amends 0002) | Accepted | 2026-12-09 |
 | [0034](0034-encoding-detection-and-document-model.md) | Encoding detection, binary refusal, Windows-1252 fallback and the line model | Accepted (revisit) | 2026-12-09 |
 | [0040](0040-cli-grammar-and-exit-codes.md) | Command-line grammar (`--line` binding, `--`, errors) and exit codes 0-5 | Accepted (revisit) | 2026-12-09 |
@@ -95,6 +95,10 @@ Status meanings:
 | [0183](0183-selected-tab-style.md) | The shell draws the document tab: accent bar, fill and primary text when selected | Accepted (revisit) | 2026-12-09 |
 | [0184](0184-taskbar-jump-list.md) | Taskbar jump list from the recent store, applied through a seam | Accepted (revisit) | 2026-12-09 |
 | [0200](0200-latex-out-of-the-initial-release.md) | LaTeX is out of the initial release | Accepted | 2026-12-10 |
+| [0210](0210-markdown-plugin-set.md) | Markdown module plugin set: maintained remark packages, small in-repo extensions where none exist | Accepted (revisit) | 2026-12-10 |
+| [0211](0211-sub-sup-mark-abbr-syntax.md) | Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off | Accepted (revisit) | 2026-12-10 |
+| [0212](0212-markdown-hast-stages-positions-and-sanitizer-seam.md) | Markdown hast stages: source-position attributes, ids, raw HTML policy and the sanitizer seam | Accepted (revisit) | 2026-12-10 |
+| [0213](0213-markdown-parse-in-a-worker.md) | Markdown parsing runs in a dedicated Web Worker for the live preview (supersedes 0032) | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -119,9 +123,9 @@ Status meanings:
 | 15 | Single-instance identity | 0027, refined by 0041, 0042 |
 | 16 | Folio.Snap automation channel | 0028 |
 | 17 | Architecture enforcement | 0029 |
-| 18 | Markdown module isolation, WYSIWYG splice | 0030 |
+| 18 | Markdown module isolation, WYSIWYG splice | 0030, 0210, 0211, 0212 |
 | 19 | Save replace strategy | 0031 |
-| 20 | Markdown parse thread | 0032 |
+| 20 | Markdown parse thread | 0032, superseded by 0213 |
 | 21 | Bridge, WebView2 hosting, Monaco in M1 | 0003 |
 
 Other sources: repo hygiene (folio-53h.1) -> 0004, 0005, 0006, 0007;

@@ -1,6 +1,6 @@
 # 0032. Markdown parsing on the main thread vs a Web Worker: deferred to folio-7aq.4
 
-- **Status:** Proposed
+- **Status:** Superseded by 0213
 - **Date:** 2026-12-09
 
 ## Context

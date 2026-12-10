@@ -60,7 +60,7 @@ src/
   Folio.Core/             Bridge/Generated/*.g.cs is generated, committed, never hand-edited
   Folio.ViewModels/
   Folio.App.Wpf/
-  Folio.Web/              package.json, vite.config.ts, src/ (bridge/, editor/, host/ built in M1; markdown/, render/, views/ hold only a README until M2), tests/unit (Vitest), tests/e2e (Playwright)
+  Folio.Web/              package.json, vite.config.ts, src/ (bridge/, editor/, host/ built in M1; markdown/ built in M2 by folio-7aq.4; render/, views/ hold only a README until later M2 tasks), tests/unit (Vitest), tests/e2e (Playwright)
   Folio.PreviewHandler/   (M7, not built)
 tests/
   Folio.Core.Tests/       xUnit
@@ -122,16 +122,23 @@ Porting estimate this buys: a WinUI 3 shell re-implements the views and the seam
 
 ### 3.1 The isolated Markdown module (`Folio.Web/src/markdown/`)
 
-Pure functions, no DOM, no Monaco, no bridge (enforced, section 1.2):
+Pure functions, no DOM, no Monaco, no bridge (enforced, section 1.2). **[implemented: folio-7aq.4; `src/markdown/index.ts`, tests in `tests/unit/markdown/`]**
 
 ```ts
-parse(source: string, options?): Root            // mdast with position {start,end:{line,column,offset}} on every node
-toHast(tree: Root, options): HastRoot            // block elements carry data-source-start / data-source-end line attributes
-serialize(tree: Root, options?): string          // remark-stringify with the same extensions
-extensions: the list of remark/micromark plugins (GFM, math, front matter, alerts, emoji, deflist, sub/sup, mark, abbr)
+parse(source: string): { tree: Root, frontMatter: FrontMatter | null, headings: HeadingInfo[] }
+    // mdast with position {start,end:{line,column,offset}} on every node (offsets: UTF-16 units of the exact input)
+    // frontMatter: {raw, data (YAML 1.2 core schema), error, position}; headings: {depth, text, slug, position, node}
+toHast(tree: Root, options?: RenderOptions): HastRoot
+    // block elements carry data-source-start/-end (lines) and data-source-offset-start/-end (offsets)
+    // options: rawHtml 'drop' (default) | 'keep' (unsanitized), idPrefix ('user-content-'), sourcePositions, hastTransforms
+hastToHtml(tree: HastRoot, {rawHtml}?): string; renderToHtml(source, options?): string
+serialize(tree: Root, options?): string          // remark-stringify with the same extensions; per changed block only
+markdownExtensions: gfm (singleTilde off), frontmatter, math (syntax only), definition-list, sub-sup, mark, abbr
 ```
 
-The renderer (`src/render/`) turns hast into DOM, sanitizes with DOMPurify, and runs the async blocks (KaTeX, Mermaid, Vega, Shiki, Leaflet). Scroll sync uses the `data-source-*` attributes. Because the module is DOM-free it can also run in a Web Worker for big documents; whether M2 does that is decided in `folio-7aq.4` by measurement.
+Plugin choices: ADR 0210. Sub/sup, `==mark==` and abbreviation syntax (and why `~x~` is subscript, not strikethrough): ADR 0211. GitHub alerts, emoji shortcodes (gemoji) and abbreviation expansion happen only in `toHast`, so the mdast keeps the source text and `serialize` writes it back. Heading ids are `idPrefix + slug` (github-slugger, unique per document).
+
+The renderer (`src/render/`) turns hast into DOM, sanitizes with DOMPurify, and runs the async blocks (KaTeX, Mermaid, Vega, Shiki, Leaflet). **The sanitizer seam (ADR 0212):** the module drops raw HTML unless the caller passes `rawHtml: 'keep'`, whose output is unsanitized by contract; `hastTransforms` run last on the finished hast for URL rewriting and filtering (folio-7aq.5). The module does no URL filtering itself. Scroll sync and task write-back use the `data-source-*` attributes. The live preview runs `parse` + `toHast` in a dedicated Web Worker (ADR 0213, measured: 152 KB fixture parses in 216-361 ms, a 4 KB one in about 12 ms; wiring is folio-7aq.14).
 
 **Serialization is not lossless.** remark-stringify picks its own markers and spacing (options such as `bullet`, `emphasis`, `fence`, `listItemIndent`, `setext`) **[verified: remark-stringify Options, Context7 /remarkjs/remark]**. Running `serialize(parse(x))` over a whole file would reformat it and break the exact-preservation rule. The module's test suite therefore has two parts: round-trip fidelity per construct (with a written list of known normalizations), and "splice" tests (below).
 
@@ -478,7 +485,7 @@ Guards:
 | Core services | threadpool, async | Thread-safe, no UI types. Each document has a single serialized work queue (`Channel` or `SemaphoreSlim`) for edits, saves, reloads and probes, so buffer mutations never race |
 | File monitor | `FileSystemWatcher` callbacks (threadpool) | Callbacks only enqueue into a `Channel`; coalescing, probing and hashing run on a dedicated consumer task |
 | Search, hashing, LaTeX compile, export | threadpool / external process | Take a `CancellationToken`; "latest wins" operations (compile, auto-reload, search-as-you-type) cancel the previous run through a per-document `CancellationTokenSource` |
-| Web page | browser main thread + Monaco workers | Monaco workers are created through Vite's `?worker` imports and `MonacoEnvironment.getWorker` (not `getWorkerUrl`). **[verified: Monaco docs/integrate-esm.md]** Virtual-host mapping covers dedicated worker scripts. **[verified]** Markdown parsing may move to a worker in M2 |
+| Web page | browser main thread + Monaco workers | Monaco workers are created through Vite's `?worker` imports and `MonacoEnvironment.getWorker` (not `getWorkerUrl`). **[verified: Monaco docs/integrate-esm.md]** Virtual-host mapping covers dedicated worker scripts. **[verified]** Markdown parsing for the live preview runs in a dedicated worker (ADR 0213; wiring in folio-7aq.14) |
 
 Core events reach ViewModels on background threads; ViewModels marshal with `IUiDispatcher`. Bridge flow: `WebMessageReceived` (UI thread) -> origin check and `BridgeEndpoint.ReceiveAsync` (envelope checks, reassembly, handler dispatch in arrival order) -> `BridgeSession` -> response serialized and chunked on a thread-pool thread, then queued in `WebViewBridgeTransport`, which wakes the UI thread with a Win32 post to its own message-only window and posts one message per wake with `PostWebMessageAsJson` (ADR 0134). Do not call `Dispatcher.InvokeAsync`/`BeginInvoke` from a hot cross-thread loop: WPF posts the wake-up while holding the dispatcher lock, and on a saturated machine the UI thread then blocks on that lock (the cause of the 284 ms CI stall, folio-72m.29). The occasional callers (`AutomationHost`, `PrimaryShell`, `WpfUiDispatcher`, `BridgeSession`) are not hot loops. WebView2 environment and controller creation still waits on the UI thread for 20 to 200 ms (up to 705 ms once on a loaded machine); the idle-created spare moves it off the new-tab path but does not remove it (`folio-6oh`, Deferred).
 
@@ -546,7 +553,7 @@ All .NET test projects are xUnit v3 on Microsoft.Testing.Platform (ADR 0012). CI
 | ViewModels | `Folio.ViewModels.Tests` (xUnit, fake seams) | Commands and the registry, close prompts (batched), tab and window semantics, tab moves between windows, session restore and exit flows, autosave with a fake clock, settings view model, command palette ranking, `BridgeSession` routing against a scripted page over a real `BridgeEndpoint` (conflict, resync, flush-hash paths). **Banners per state are M3** |
 | Architecture | `Folio.Architecture.Tests` (xUnit) | Reference rules (section 1.2) |
 | Bridge contract | xUnit + Vitest + Playwright | Golden envelopes and text cases in `tests/bridge-contract/` (section 6.8) |
-| Web units | Vitest (`src/Folio.Web/tests/unit`: `bridge`, `editor`, `app`, `tooling`) | Bridge client (timeouts, chunking, origin guard), envelope and transfer codecs, the Monaco session and change mapping, render-state tracker. **Not built (M2):** the Markdown module (parse, positions, toHast, serialize fidelity and splice) and scroll-sync mapping |
+| Web units | Vitest (`src/Folio.Web/tests/unit`: `bridge`, `editor`, `app`, `tooling`, `markdown`) | Bridge client (timeouts, chunking, origin guard), envelope and transfer codecs, the Monaco session and change mapping, render-state tracker, the Markdown module in the node environment (every fixture, each syntax feature, positions, front matter, slugs, toHast stages, serialize fidelity with the written normalization list, splice). **Not built (M2):** scroll-sync mapping |
 | Web rendering | Playwright (`msedge` channel) against the built bundle served through `context.route`, `TestTransport` as the host (`tests/e2e`) | The editor page under its real CSP and origin guard, Monaco behaviours (EOL, undo, multi-cursor), no request leaves the app origin; waits on the render-complete marker, never on sleeps. **Snapshots per fixture, light and dark, are M2** |
 | WPF in process | `Folio.App.Wpf.Tests` (xUnit, net10.0-windows, STA threads) | Real WebView2 and real WPF controls inside the test process, in non-activating off-screen windows: lockdown and origin policy, recovery from renderer and browser crashes, suspension, per-tab editors and the live-editor cap, the spare, tab drag rules and tab drop handling, jump list mapping, settings window load, transport ordering, 50 MB `doc.open` and new-tab responsiveness with a UI-thread latency probe and stall sampler (ADR 0092, 0134), memory with 20 tabs. Timing limits (250 ms UI wait) are asserted; the timings themselves are logged |
 | Shell | `Folio.UiTests` (FlaUI, net10.0-windows), serial | At least one test per user-facing M1 feature (the map is in `tests/Folio.UiTests/README.md`). It launches the real `Folio.exe` with `--data-dir <temp>` and `FOLIO_NO_ACTIVATE=1`, copies fixtures first, and drives only UI Automation patterns, never real mouse or keyboard input (ADR 0072). `ForegroundGuard` is an assembly-level before/after attribute that fails a test when a window of a Folio started during the run becomes the foreground window (ADR 0114); it polls every 25 ms, so a shorter flash can be missed. A real `git commit` with `core.editor` set to `Folio.exe --wait` runs in `WaitLaunchTests` |
@@ -583,7 +590,7 @@ Each item below is a judgment call made in this file. `folio-53h.5` records them
 15. **Single-instance identity includes data dir and elevation.**
 16. **Folio.Snap automation channel** on the instance pipe behind `--automation`, plus a UIA render-status property.
 17. **Architecture enforcement** by `net10.0` targets plus a reflection test (no third-party architecture library). The graphify path check was dropped as a gate in M0 (it cannot prove absence; see 1.2).
-18. **Markdown module isolation** enforced by ESLint `no-restricted-imports` and node-environment tests; WYSIWYG edits splice serialized blocks by source position.
+18. **Markdown module isolation** enforced by ESLint `no-restricted-imports` and node-environment tests; WYSIWYG edits splice serialized blocks by source position. Plugin set, syntax and hast stages: ADR 0210, 0211, 0212.
 19. **Save replace strategy:** temp file + `File.Replace` with backup, in-place fallback (ADR 0031, built in `folio-72m.1`).
-20. **Markdown parse on main thread vs worker** left to `folio-7aq.4` by measurement.
+20. **Markdown parse on main thread vs worker:** measured in `folio-7aq.4`; the preview parses in a dedicated worker (ADR 0213).
 21. **Bridge, WebView2 hosting and Monaco moved into M1** (owner decision q2, 2026-12-09): status **Accepted**, not "revisit".

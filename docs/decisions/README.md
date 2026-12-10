@@ -100,6 +100,10 @@ Status meanings:
 | [0211](0211-sub-sup-mark-abbr-syntax.md) | Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off | Accepted (revisit) | 2026-12-10 |
 | [0212](0212-markdown-hast-stages-positions-and-sanitizer-seam.md) | Markdown hast stages: source-position attributes, ids, raw HTML policy and the sanitizer seam | Accepted (revisit) | 2026-12-10 |
 | [0213](0213-markdown-parse-in-a-worker.md) | Markdown parsing runs in a dedicated Web Worker for the live preview (supersedes 0032) | Accepted (revisit) | 2026-12-10 |
+| [0214](0214-live-preview-worker-coalescing-and-block-patching.md) | Live preview: render worker, coalesced renders and keyed block patching (measured latency) | Accepted (revisit) | 2026-12-10 |
+| [0215](0215-render-completed-render-state-and-preview-threshold.md) | `render.completed`, the page render state with a preview, and the preview size threshold | Accepted (revisit) | 2026-12-10 |
+| [0216](0216-interim-preview-link-and-image-policy.md) | Interim preview link and image policy until sanitization and remote content land | Accepted (revisit) | 2026-12-10 |
+| [0217](0217-scroll-sync-and-preview-scroll-preservation.md) | Bidirectional scroll sync and preview scroll preservation | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

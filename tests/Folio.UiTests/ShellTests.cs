@@ -40,7 +40,7 @@ public class ShellTests
 
         Assert.Equal(0, result.ExitCode);
         FolioApp.WaitForTabs(window, "alerts.md", "sample.json");
-        Assert.Single(app.Application.GetAllTopLevelWindows(app.Automation), w => w.AutomationId == "MainWindow");
+        app.WaitForMainWindows(1);
     }
 
     [Fact]

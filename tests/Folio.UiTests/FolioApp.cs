@@ -185,6 +185,26 @@ internal sealed class FolioApp : IDisposable
             $"(process id {Application.ProcessId}, exited: {Application.HasExited}).");
     }
 
+    /// <summary>
+    /// Waits until the process shows exactly <paramref name="count"/> main windows and returns them. The top-level
+    /// window query is a UIA FindAll over the desktop: it is answered by each window's UI Automation provider, and
+    /// while a window's UI thread is busy (WebView2 hosting, tab restore) the window can be missing from one
+    /// answer and present in the next. A single immediate query is therefore not an assertion; polling for the
+    /// expected count is (folio-72m.25, ADR 0190).
+    /// </summary>
+    public Window[] WaitForMainWindows(int count)
+    {
+        Window[] windows = [];
+        bool ok = Retry.WhileFalse(
+            () => (windows = [.. Application.GetAllTopLevelWindows(Automation).Where(w => w.AutomationId == "MainWindow")]).Length == count,
+            timeout: Timeout,
+            interval: TimeSpan.FromMilliseconds(100)).Result;
+
+        return ok ? windows : throw new TimeoutException(
+            $"Expected {count} main window(s) but saw {windows.Length} within {Timeout.TotalSeconds:0.#}s " +
+            $"(process id {Application.ProcessId}, exited: {Application.HasExited}).");
+    }
+
     /// <summary>The document tabs of <paramref name="window"/>, in strip order.</summary>
     public static AutomationElement[] Tabs(Window window) =>
         window.FindAllDescendants(cf => cf.ByAutomationId("DocumentTab"));

@@ -91,7 +91,7 @@ public class WaitLaunchTests
 
         // The session comes back first; the waited-for file is the restored tab, not a second one (ADR 0100, 0070).
         AutomationElement[] tabs = FolioApp.WaitForTabs(window, "sample.json", "alerts.md");
-        Assert.Single(primary.Application.GetAllTopLevelWindows(primary.Automation), w => w.AutomationId == "MainWindow");
+        primary.WaitForMainWindows(1);
 
         FolioApp.Find(tabs[0], "CloseTabButton").AsButton().Invoke();
         tabs = FolioApp.WaitForTabs(window, "alerts.md");
@@ -116,7 +116,7 @@ public class WaitLaunchTests
         Window window = primary.WaitForWindow();
 
         AutomationElement[] tabs = WaitForTabSet(window, "alerts.md", "sample.json");
-        Assert.Single(primary.Application.GetAllTopLevelWindows(primary.Automation), w => w.AutomationId == "MainWindow");
+        primary.WaitForMainWindows(1);
 
         FolioApp.Find(tabs.Single(t => t.Name == "sample.json"), "CloseTabButton").AsButton().Invoke();
         Assert.Equal(0, b.WaitForExitAndOutput().ExitCode);

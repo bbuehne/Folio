@@ -213,7 +213,7 @@ public class SessionRestoreTests
 
         FolioApp.WaitForTabs(window, "utf8-bom-crlf.md", "Untitled-3", "alerts.md");
         Assert.True(Retry.WhileFalse(() => window.Title == "alerts.md - Folio", FolioApp.Timeout).Result, window.Title);
-        Assert.Single(app.Application.GetAllTopLevelWindows(app.Automation), w => w.AutomationId == "MainWindow");
+        app.WaitForMainWindows(1);
     }
 
     // ---- helpers ----

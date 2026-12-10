@@ -22,6 +22,16 @@
       "message": { "v": 1, "id": "h-1", "kind": "event", "type": "theme.changed", "payload": { "mode": "sepia", "accent": "#000000", "reducedMotion": false } }
     },
     {
+      "name": "unknown diff kind",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "w-1", "kind": "event", "type": "diff.state", "payload": { "docId": "d", "open": true, "hunkCount": 1, "kind": "remote" } }
+    },
+    {
+      "name": "unknown applyEdits reason",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "request", "type": "doc.applyEdits", "payload": { "docId": "d", "baseVersion": 1, "edits": [], "reason": "agent", "highlight": true, "keepScroll": true } }
+    },
+    {
       "name": "null for a required string",
       "error": "bad_request",
       "message": { "v": 1, "id": "h-1", "kind": "event", "type": "doc.saved", "payload": { "docId": null, "version": 1, "altVersionId": 1 } }

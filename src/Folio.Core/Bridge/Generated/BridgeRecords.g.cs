@@ -690,6 +690,12 @@ public sealed record DiffStatePayload
 
     [JsonPropertyName("closeReason")]
     public DiffCloseReason? CloseReason { get; init; }
+
+    /// <summary>
+    /// What the diff compares (ADR 0352). Absent: <c>disk</c> (the only value before <c>reload</c> was added).
+    /// </summary>
+    [JsonPropertyName("kind")]
+    public DiffKind? Kind { get; init; }
 }
 
 /// <summary>

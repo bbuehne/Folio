@@ -65,18 +65,14 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
             new EditorHostOptions { MaxLiveEditors = maxLiveEditors });
         WindowViewModel model = _app.App.NewWindow();
         var panel = new EditorHostPanel();
-        var window = new Window
+        Window window = TestWindows.MakeNonActivating(new Window
         {
             Title = "Folio tab editor test",
             Width = 900,
             Height = 700,
-            Left = -32000,
-            Top = -32000,
             WindowStyle = WindowStyle.None,
-            ShowInTaskbar = false,
-            ShowActivated = false,
             Content = panel,
-        };
+        });
         var host = new WindowEditorHost(window, model, service);
         window.Show();
         await ui.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
@@ -208,6 +204,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
 
         await TypeAtStartAsync(editor, "Edited: ");
         await UntilAsync(() => tab.IsDirty, "the page edit to reach Core");
+        Assert.False(TestWindows.ForegroundIsOurs(), "Editing through DevTools input made a test window the foreground window.");
         Assert.StartsWith("Edited: ", tab.Document.Text, StringComparison.Ordinal);
 
         // A renderer crash: the page comes back from Core's text, the edit included.

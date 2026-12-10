@@ -54,6 +54,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });
+  client.on('theme.customCss', (payload) => {
+    options.onCustomCss?.(payload.css);
+  });
   client.on('settings.changed', (payload) => {
     session.setSettings(payload);
     options.onSettings?.(payload);
@@ -69,6 +72,8 @@ export interface PageHostOptions {
   onSettings?: (settings: EditorSettings) => void;
   /** Receives a document's content policy from `doc.open` (before the session opens it) and `content.policy` (ADR 0233, 0234). */
   onContentPolicy?: (docId: string, policy: ContentPolicy | undefined) => void;
+  /** Receives the user's preview stylesheet from `bridge.hello` (empty when none) and every `theme.customCss` (ADR 0271). */
+  onCustomCss?: (css: string) => void;
 }
 
 /** Registers the handlers, performs the handshake, then applies the host's theme and settings. */
@@ -79,5 +84,6 @@ export async function startPageHost(client: BridgeClient, session: EditorSession
   session.setSettings(hello.settings);
   options.onSettings?.(hello.settings);
   options.onShortcuts?.(hello.forwardedShortcuts);
+  options.onCustomCss?.(hello.customCss ?? '');
   return hello;
 }

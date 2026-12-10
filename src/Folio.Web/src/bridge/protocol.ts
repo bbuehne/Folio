@@ -215,6 +215,13 @@ export interface HelloResult {
   forwardedShortcuts: ForwardedShortcut[];
   /** BCP 47 tag, for example `en-US`. */
   locale: string;
+  /** The user's preview stylesheet (ADR 0271), so the first render is already styled. Absent or empty: none. */
+  customCss?: string;
+}
+
+/** `theme.customCss` (H->W event, M2): the user's preview stylesheet changed. An empty string removes it. */
+export interface ThemeCustomCssPayload {
+  css: string;
 }
 
 // ---- M1: document ----------------------------------------------------------------------------
@@ -617,6 +624,12 @@ export interface ProtocolMap {
     milestone: 'M1';
     /** `theme.changed` (H->W event, M1). */
     payload: ThemeInfo;
+  };
+  'theme.customCss': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M2';
+    payload: ThemeCustomCssPayload;
   };
   'settings.changed': {
     kind: 'event';

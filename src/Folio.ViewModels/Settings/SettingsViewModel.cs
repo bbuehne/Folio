@@ -255,6 +255,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Markdown.AllowRemoteContent == value, s => s with { Markdown = s.Markdown with { AllowRemoteContent = value } }, nameof(AllowRemoteContent));
     }
 
+    /// <summary>Apply the user's <c>styles\preview.css</c> to rendered Markdown and CSV previews (ADR 0271).</summary>
+    public bool CustomCss
+    {
+        get => _shown.Markdown.CustomCss;
+        set => Commit(_shown.Markdown.CustomCss == value, s => s with { Markdown = s.Markdown with { CustomCss = value } }, nameof(CustomCss));
+    }
+
     /// <summary>Run scripts in HTML documents by default (a per-document toggle overrides).</summary>
     public bool ScriptsEnabledByDefault
     {

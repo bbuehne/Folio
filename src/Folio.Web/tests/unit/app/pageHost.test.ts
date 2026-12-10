@@ -22,21 +22,26 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[] }> {
+async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
   const editor = new FakeEditor();
   const session = new EditorSession(editor, { emit: bridgeEmitter(client), setRenderState: () => undefined });
   const shortcuts: unknown[] = [];
   const actions: unknown[] = [];
-  const started = startPageHost(client, session, { onShortcuts: (s) => shortcuts.push(...s), onEditorAction: (a) => actions.push(a) });
+  const css: string[] = [];
+  const started = startPageHost(client, session, {
+    onShortcuts: (s) => shortcuts.push(...s),
+    onEditorAction: (a) => actions.push(a),
+    onCustomCss: (text) => css.push(text),
+  });
   const hello = await transport.next((m) => m['type'] === 'bridge.hello');
   transport.deliver({ v: 1, id: 'h-1', kind: 'response', type: 'bridge.hello', correlationId: hello['id'], payload: helloResult });
   // ADR 0092: the host may send doc.open right behind its hello reply.
   transport.deliver({ v: 1, id: 'h-2', kind: 'request', type: 'doc.open', payload: openPayload });
   await started;
   await transport.next((m) => m['kind'] === 'response' && m['correlationId'] === 'h-2');
-  return { transport, editor, session, shortcuts, actions };
+  return { transport, editor, session, shortcuts, actions, css };
 }
 
 function request(transport: TestTransport, id: string, type: string, payload: unknown): Promise<Sent> {
@@ -106,6 +111,15 @@ describe('page host', () => {
     const { transport, actions } = await connected();
     transport.deliver({ v: 1, id: 'h-8', kind: 'event', type: 'editor.action', payload: { docId: 'd1', action: 'formatTable' } });
     expect(actions).toEqual([{ docId: 'd1', action: 'formatTable' }]);
+  });
+
+  it('hands the user stylesheet from bridge.hello to the page, then every theme.customCss', async () => {
+    const { transport, css } = await connected();
+    expect(css).toEqual([helloResult.customCss]);
+    expect(helloResult.customCss).toBeTruthy();
+    transport.deliver({ v: 1, id: 'h-9', kind: 'event', type: 'theme.customCss', payload: { css: 'h1 { color: red }' } });
+    transport.deliver({ v: 1, id: 'h-10', kind: 'event', type: 'theme.customCss', payload: { css: '' } });
+    expect(css.slice(1)).toEqual(['h1 { color: red }', '']);
   });
 
   it('a later doc.open replaces the model (reload or crash recovery)', async () => {

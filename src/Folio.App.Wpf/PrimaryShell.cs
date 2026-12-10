@@ -7,6 +7,7 @@ using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
 using Folio.Core.Logging;
 using Folio.Core.Paths;
+using Folio.Core.Preview;
 using Folio.Core.Recent;
 using Folio.Core.Settings;
 using Folio.ViewModels;
@@ -96,6 +97,14 @@ internal sealed class PrimaryShell
         }).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    private void LogUserStyle(UserStyleSnapshot style)
+    {
+        if (style.Message is not null)
+        {
+            _log.LogWarning("Preview stylesheet: {Message}", style.Message);
+        }
+    }
+
     /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
     /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
     public int Run(InstanceLaunch launch, LaunchOptions options, Automation.AutomationHost? automation = null)
@@ -149,6 +158,19 @@ internal sealed class PrimaryShell
         };
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);
+
+        // The user's preview stylesheet (ADR 0271): read now so the first page's hello carries it, then followed live.
+        using var userStyle = new UserStyleStore(_paths, new UserStyleStoreOptions
+        {
+            SubscriberFailed = ex => _log.LogError(ex, "A preview stylesheet subscriber failed"),
+        });
+        LogUserStyle(userStyle.Current);
+        editorContext.UpdateUserStyle(userStyle.Current);
+        userStyle.Changed += (_, style) =>
+        {
+            LogUserStyle(style);
+            editorContext.UpdateUserStyle(style);
+        };
         var webEnvironment = new AppWebEnvironment(_paths);
         windowManager.Editors = new EditorHostService(
             webEnvironment, editorContext, appViewModel.Commands, _dialogs, _dispatcher, _logging.LoggerFactory,
@@ -162,6 +184,15 @@ internal sealed class PrimaryShell
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
         automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
+
+        try
+        {
+            userStyle.StartWatching();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(ex, "Preview stylesheet watching could not start; edits apply after restart");
+        }
 
         try
         {

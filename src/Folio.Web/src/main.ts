@@ -13,6 +13,7 @@ import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { LivePreview } from './render/preview';
+import { UserCssLayer } from './render/userCss';
 import { createWorkerBackend } from './render/workerBackend';
 import { PageRenderTracker, setRenderState } from './renderState';
 import { createViewLayout } from './views/viewLayout';
@@ -103,6 +104,9 @@ const markdownHelpers = new MarkdownHelpers(monaco, editorPort.editor, layout.ed
         },
 });
 
+// The user's preview stylesheet (ADR 0271), applied after every built-in style.
+const userCss = new UserCssLayer(document);
+
 const keyboard = installKeyboardRouter(window, {
   onCommand: (commandId) => {
     emit('command.invoke', { commandId });
@@ -141,6 +145,9 @@ async function connectHost(): Promise<void> {
       },
       onContentPolicy: (docId, policy) => {
         preview.setContentPolicy(docId, policy);
+      },
+      onCustomCss: (css) => {
+        userCss.set(css);
       },
     });
   } catch (e) {

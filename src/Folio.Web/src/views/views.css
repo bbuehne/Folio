@@ -16,16 +16,9 @@
   display: none;
 }
 
+/* Colours of the preview pane come from preview.css (--folio-md-bg, --folio-md-fg; ADR 0270). */
 .folio-pane-preview {
   overflow: auto;
-  background: #ffffff;
-  color: #1f1f1f;
-}
-
-html[data-folio-theme='dark'] .folio-pane-preview,
-html[data-folio-theme='highContrast'] .folio-pane-preview {
-  background: #1e1e1e;
-  color: #d4d4d4;
 }
 
 .folio-splitter {

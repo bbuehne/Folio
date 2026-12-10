@@ -1,10 +1,31 @@
-/* Live Markdown preview (folio-7aq.14). GitHub-like reading styles; themes follow data-folio-theme. */
+/*
+ * Rendered Markdown themes (folio-7aq.14, folio-7aq.11; ADR 0270). A GitHub-like reading style written for Folio.
+ *
+ * Every colour is a --folio-md-* custom property declared on .folio-pane-preview. Light is the base; the host's
+ * theme (data-folio-theme on <html>, set from theme.changed) swaps the whole set, so switching the app theme
+ * restyles the preview in place: nothing is re-rendered and the scroll position stays. Other stylesheets (the
+ * CSV table, KaTeX, code highlighting, the user's preview.css) read the same names:
+ *
+ *   --folio-md-bg / -fg / -muted / -border     page, text, secondary text, rules and borders
+ *   --folio-md-code-bg / -pre-bg               inline code, code blocks and table headers
+ *   --folio-md-link / -mark / -stripe          links, <mark>, striped table rows
+ *   --folio-md-note|tip|important|warning|caution   alert accent colours
+ *   --folio-md-error                           error text (a failed math block, a failed diagram)
+ *   --folio-md-syntax-*                        code token colours: fg comment keyword string number function
+ *                                              variable constant tag attr type deleted inserted
+ *   --folio-md-font / --folio-md-mono          body and monospace font stacks
+ *
+ * To override one in preview.css (ADR 0271) declare it on .folio-markdown, which sits below the declaration here.
+ */
 .folio-pane-preview {
+  color-scheme: light;
+  --folio-md-bg: #ffffff;
   --folio-md-fg: #1f2328;
   --folio-md-muted: #59636e;
   --folio-md-border: #d1d9e0;
   --folio-md-code-bg: rgba(129, 139, 152, 0.12);
   --folio-md-pre-bg: #f6f8fa;
+  --folio-md-stripe: #f6f8fa;
   --folio-md-link: #0969da;
   --folio-md-mark: #fff8c5;
   --folio-md-note: #0969da;
@@ -12,14 +33,35 @@
   --folio-md-important: #8250df;
   --folio-md-warning: #9a6700;
   --folio-md-caution: #d1242f;
+  --folio-md-error: #d1242f;
+  --folio-md-syntax-fg: #1f2328;
+  --folio-md-syntax-comment: #59636e;
+  --folio-md-syntax-keyword: #cf222e;
+  --folio-md-syntax-string: #0a3069;
+  --folio-md-syntax-number: #0550ae;
+  --folio-md-syntax-function: #8250df;
+  --folio-md-syntax-variable: #953800;
+  --folio-md-syntax-constant: #0550ae;
+  --folio-md-syntax-tag: #116329;
+  --folio-md-syntax-attr: #0550ae;
+  --folio-md-syntax-type: #953800;
+  --folio-md-syntax-deleted: #82071e;
+  --folio-md-syntax-inserted: #116329;
+  --folio-md-font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Noto Sans', Helvetica, Arial, sans-serif;
+  --folio-md-mono: 'Cascadia Mono', 'Cascadia Code', ui-monospace, Consolas, 'Courier New', monospace;
+  background: var(--folio-md-bg);
+  color: var(--folio-md-fg);
 }
 
 html[data-folio-theme='dark'] .folio-pane-preview {
+  color-scheme: dark;
+  --folio-md-bg: #1e1e1e;
   --folio-md-fg: #d4d4d4;
   --folio-md-muted: #9198a1;
   --folio-md-border: #3d444d;
   --folio-md-code-bg: rgba(101, 108, 118, 0.3);
   --folio-md-pre-bg: #252526;
+  --folio-md-stripe: #252526;
   --folio-md-link: #4493f8;
   --folio-md-mark: #5c4b00;
   --folio-md-note: #4493f8;
@@ -27,17 +69,53 @@ html[data-folio-theme='dark'] .folio-pane-preview {
   --folio-md-important: #ab7df8;
   --folio-md-warning: #d29922;
   --folio-md-caution: #f85149;
+  --folio-md-error: #f85149;
+  --folio-md-syntax-fg: #d4d4d4;
+  --folio-md-syntax-comment: #9198a1;
+  --folio-md-syntax-keyword: #ff7b72;
+  --folio-md-syntax-string: #a5d6ff;
+  --folio-md-syntax-number: #79c0ff;
+  --folio-md-syntax-function: #d2a8ff;
+  --folio-md-syntax-variable: #ffa657;
+  --folio-md-syntax-constant: #79c0ff;
+  --folio-md-syntax-tag: #7ee787;
+  --folio-md-syntax-attr: #79c0ff;
+  --folio-md-syntax-type: #ffa657;
+  --folio-md-syntax-deleted: #ffa198;
+  --folio-md-syntax-inserted: #7ee787;
 }
 
+/* High contrast (ADR 0270): the app's own palette, black with white text and yellow links; every pair is at least 7:1. */
 html[data-folio-theme='highContrast'] .folio-pane-preview {
+  color-scheme: dark;
+  --folio-md-bg: #000000;
   --folio-md-fg: #ffffff;
   --folio-md-muted: #ffffff;
   --folio-md-border: #ffffff;
   --folio-md-code-bg: transparent;
   --folio-md-pre-bg: #000000;
+  --folio-md-stripe: #000000;
   --folio-md-link: #ffff00;
   --folio-md-mark: #000080;
-  background: #000000;
+  --folio-md-note: #4dc3ff;
+  --folio-md-tip: #3fe33f;
+  --folio-md-important: #d6a2ff;
+  --folio-md-warning: #ffb000;
+  --folio-md-caution: #ff7070;
+  --folio-md-error: #ff7070;
+  --folio-md-syntax-fg: #ffffff;
+  --folio-md-syntax-comment: #c0c0c0;
+  --folio-md-syntax-keyword: #ff9d9d;
+  --folio-md-syntax-string: #9be8ff;
+  --folio-md-syntax-number: #9be8ff;
+  --folio-md-syntax-function: #e0b8ff;
+  --folio-md-syntax-variable: #ffc16b;
+  --folio-md-syntax-constant: #9be8ff;
+  --folio-md-syntax-tag: #8dff8d;
+  --folio-md-syntax-attr: #9be8ff;
+  --folio-md-syntax-type: #ffc16b;
+  --folio-md-syntax-deleted: #ff9d9d;
+  --folio-md-syntax-inserted: #8dff8d;
 }
 
 .folio-preview-notice {
@@ -100,12 +178,17 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
   margin: 0 auto;
   padding: 24px 32px 48px;
   color: var(--folio-md-fg);
-  font: 16px/1.5 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font: 16px/1.5 var(--folio-md-font);
   overflow-wrap: break-word;
+  text-size-adjust: 100%;
 }
 
 .folio-markdown > :first-child {
   margin-top: 0;
+}
+
+.folio-markdown > :last-child {
+  margin-bottom: 0;
 }
 
 .folio-markdown :is(p, blockquote, ul, ol, dl, table, pre, details, .markdown-alert) {
@@ -128,18 +211,28 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
 
 .folio-markdown a { color: var(--folio-md-link); text-decoration: underline; text-underline-offset: 0.2rem; }
 .folio-markdown a:not([href]) { color: inherit; text-decoration: none; }
+.folio-markdown a:focus-visible { outline: 2px solid var(--folio-md-link); outline-offset: 2px; border-radius: 2px; }
+
+.folio-markdown :is(strong, b) { font-weight: 600; }
+.folio-markdown del { color: var(--folio-md-muted); }
+.folio-markdown :is(sub, sup) { font-size: 75%; line-height: 0; }
 
 .folio-markdown :is(ul, ol) { padding-left: 2em; }
 .folio-markdown li + li { margin-top: 0.25em; }
-.folio-markdown li > :is(ul, ol) { margin-bottom: 0; }
+.folio-markdown li > p { margin-top: 16px; }
+.folio-markdown li > :is(ul, ol) { margin-top: 0.25em; margin-bottom: 0; }
 .folio-markdown .contains-task-list { list-style: none; padding-left: 1.2em; }
-.folio-markdown .task-list-item input { margin: 0 0.4em 0.2em -1.2em; vertical-align: middle; }
+.folio-markdown .contains-task-list .contains-task-list { padding-left: 1.5em; }
+.folio-markdown .task-list-item input { margin: 0 0.4em 0.2em -1.2em; vertical-align: middle; accent-color: var(--folio-md-link); }
 
 .folio-markdown blockquote {
   padding: 0 1em;
   color: var(--folio-md-muted);
   border-left: 0.25em solid var(--folio-md-border);
 }
+
+.folio-markdown blockquote > :first-child { margin-top: 0; }
+.folio-markdown blockquote > :last-child { margin-bottom: 0; }
 
 .folio-markdown hr {
   height: 0.25em;
@@ -153,7 +246,7 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
 .folio-markdown kbd,
 .folio-markdown samp,
 .folio-markdown pre {
-  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-family: var(--folio-md-mono);
   font-size: 85%;
 }
 
@@ -169,18 +262,23 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
   line-height: 1.45;
   border-radius: 6px;
   background: var(--folio-md-pre-bg);
+  color: var(--folio-md-syntax-fg);
 }
 
 .folio-markdown pre code {
   padding: 0;
   font-size: 100%;
   background: transparent;
+  white-space: pre;
 }
 
 .folio-markdown kbd {
+  display: inline-block;
   padding: 0.2em 0.4em;
   border: 1px solid var(--folio-md-border);
+  border-bottom-width: 2px;
   border-radius: 6px;
+  background: var(--folio-md-pre-bg);
 }
 
 .folio-markdown table {
@@ -189,6 +287,7 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
   max-width: 100%;
   overflow: auto;
   border-collapse: collapse;
+  border-spacing: 0;
 }
 
 .folio-markdown :is(th, td) {
@@ -197,11 +296,13 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
 }
 
 .folio-markdown th { font-weight: 600; }
+.folio-markdown tbody tr:nth-child(2n) { background: var(--folio-md-stripe); }
 .folio-markdown mark { background: var(--folio-md-mark); color: inherit; }
 .folio-markdown dt { font-weight: 600; margin-top: 16px; }
-.folio-markdown dd { margin-left: 0; padding-left: 16px; }
+.folio-markdown dd { margin-left: 0; margin-bottom: 16px; padding-left: 16px; }
 .folio-markdown abbr[title] { text-decoration: underline dotted; cursor: help; }
-.folio-markdown img { max-width: 100%; }
+.folio-markdown details > summary { cursor: pointer; }
+.folio-markdown img { max-width: 100%; box-sizing: content-box; border-style: none; }
 
 /* A blocked image (remote without the opt-in, outside the folder, untitled document; ADR 0232-0234): the alt text in a dashed box. */
 .folio-markdown img.folio-blocked-image {
@@ -214,25 +315,74 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
   font-size: 0.875em;
 }
 
+/*
+ * GitHub alerts (SPEC 4.1; markup from the Markdown module, ADR 0211): a coloured rule, a faint tint of the same
+ * colour and a title with an inline icon. The icon is a data: SVG used as a mask, so it takes the title colour in
+ * every theme and in forced-colors mode; nothing is fetched (page CSP: img-src data:).
+ */
 .folio-markdown .markdown-alert {
+  --folio-alert: var(--folio-md-border);
+  --folio-alert-icon: none;
   padding: 0.5em 1em;
-  border-left: 0.25em solid var(--folio-md-border);
+  border-left: 0.25em solid var(--folio-alert);
+  background: color-mix(in srgb, var(--folio-alert) 8%, transparent);
+  color: var(--folio-md-fg);
 }
 
 .folio-markdown .markdown-alert > :last-child { margin-bottom: 0; }
-.folio-markdown .markdown-alert-title { font-weight: 600; margin-bottom: 4px; }
-.folio-markdown .markdown-alert-note { border-left-color: var(--folio-md-note); }
-.folio-markdown .markdown-alert-note .markdown-alert-title { color: var(--folio-md-note); }
-.folio-markdown .markdown-alert-tip { border-left-color: var(--folio-md-tip); }
-.folio-markdown .markdown-alert-tip .markdown-alert-title { color: var(--folio-md-tip); }
-.folio-markdown .markdown-alert-important { border-left-color: var(--folio-md-important); }
-.folio-markdown .markdown-alert-important .markdown-alert-title { color: var(--folio-md-important); }
-.folio-markdown .markdown-alert-warning { border-left-color: var(--folio-md-warning); }
-.folio-markdown .markdown-alert-warning .markdown-alert-title { color: var(--folio-md-warning); }
-.folio-markdown .markdown-alert-caution { border-left-color: var(--folio-md-caution); }
-.folio-markdown .markdown-alert-caution .markdown-alert-title { color: var(--folio-md-caution); }
+
+.folio-markdown .markdown-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--folio-alert);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.folio-markdown .markdown-alert-title::before {
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  -webkit-mask: var(--folio-alert-icon) center / contain no-repeat;
+  mask: var(--folio-alert-icon) center / contain no-repeat;
+}
+
+.folio-markdown .markdown-alert-note {
+  --folio-alert: var(--folio-md-note);
+  --folio-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 7.2v3.6M8 4.9v.1'/%3E%3C/svg%3E");
+}
+
+.folio-markdown .markdown-alert-tip {
+  --folio-alert: var(--folio-md-tip);
+  --folio-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 1.8a4.2 4.2 0 0 0-2.2 7.8c.4.3.7.8.7 1.3v.6h3v-.6c0-.5.3-1 .7-1.3A4.2 4.2 0 0 0 8 1.8zM6.4 13.6h3.2'/%3E%3C/svg%3E");
+}
+
+.folio-markdown .markdown-alert-important {
+  --folio-alert: var(--folio-md-important);
+  --folio-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2.5h12v8H9l-3 3v-3H2z'/%3E%3Cpath d='M8 4.8v2.6M8 8.9v.1'/%3E%3C/svg%3E");
+}
+
+.folio-markdown .markdown-alert-warning {
+  --folio-alert: var(--folio-md-warning);
+  --folio-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2L14.5 13.5h-13z'/%3E%3Cpath d='M8 6.5v3.2M8 11.6v.1'/%3E%3C/svg%3E");
+}
+
+.folio-markdown .markdown-alert-caution {
+  --folio-alert: var(--folio-md-caution);
+  --folio-alert-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.2 1.8h5.6l3.4 3.4v5.6l-3.4 3.4H5.2l-3.4-3.4V5.2z'/%3E%3Cpath d='M8 5v3.4M8 10.8v.1'/%3E%3C/svg%3E");
+}
 
 .folio-markdown .footnotes { font-size: 0.875em; color: var(--folio-md-muted); border-top: 1px solid var(--folio-md-border); }
+.folio-markdown .footnotes ol { padding-left: 2em; margin-bottom: 0; }
+.folio-markdown .footnotes li > p { margin-top: 0; margin-bottom: 4px; }
+.folio-markdown a[data-footnote-ref]::before { content: '['; }
+.folio-markdown a[data-footnote-ref]::after { content: ']'; }
+.folio-markdown a[data-footnote-ref] { text-decoration: none; }
+.folio-markdown .data-footnote-backref { text-decoration: none; }
 .folio-markdown .sr-only {
   position: absolute;
   width: 1px;
@@ -240,4 +390,17 @@ html[data-folio-theme='highContrast'] .folio-pane-preview {
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
+}
+
+/*
+ * Forced colors (Windows contrast themes, ADR 0270): the engine replaces colours with the system palette. The
+ * mask icon is a background, which would be forced to the canvas colour and vanish, so it takes CanvasText back;
+ * the alert tint and striping are dropped (the border and the title carry the structure).
+ */
+@media (forced-colors: active) {
+  .folio-markdown .markdown-alert { background: transparent; border-left-color: CanvasText; }
+  .folio-markdown .markdown-alert-title { color: CanvasText; }
+  .folio-markdown .markdown-alert-title::before { forced-color-adjust: none; background-color: CanvasText; }
+  .folio-markdown tbody tr:nth-child(2n) { background: transparent; }
+  .folio-markdown hr { forced-color-adjust: none; background: CanvasText; }
 }

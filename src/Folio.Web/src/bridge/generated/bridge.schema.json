@@ -430,6 +430,10 @@
         "locale": {
           "type": "string",
           "description": "BCP 47 tag, for example `en-US`."
+        },
+        "customCss": {
+          "type": "string",
+          "description": "The user's preview stylesheet (ADR 0271), so the first render is already styled. Absent or empty: none."
         }
       },
       "required": [
@@ -441,6 +445,18 @@
         "locale"
       ],
       "description": "`bridge.hello` result: the host's version and the initial app state."
+    },
+    "ThemeCustomCssPayload": {
+      "type": "object",
+      "properties": {
+        "css": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "css"
+      ],
+      "description": "`theme.customCss` (H->W event, M2): the user's preview stylesheet changed. An empty string removes it."
     },
     "EolKind": {
       "type": "string",
@@ -1606,6 +1622,32 @@
             "payload"
           ]
         },
+        "theme.customCss": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "payload": {
+              "$ref": "#/definitions/ThemeCustomCssPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "settings.changed": {
           "type": "object",
           "properties": {
@@ -1792,6 +1834,7 @@
         "content.requestRemote",
         "link.open",
         "theme.changed",
+        "theme.customCss",
         "settings.changed",
         "command.invoke",
         "clipboard.pasteImage",

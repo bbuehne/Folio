@@ -19,6 +19,7 @@ public sealed class SettingsStoreTests
         Assert.False(s.Autosave.Enabled);
         Assert.Equal(1000, s.Autosave.DelayMs);
         Assert.False(s.Markdown.AllowRemoteContent);
+        Assert.True(s.Markdown.CustomCss);
         Assert.True(s.Html.ScriptsEnabledByDefault);
         Assert.True(s.Editor.WordWrap);
         Assert.False(s.Editor.Minimap);

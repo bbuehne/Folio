@@ -34,6 +34,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal("14", vm.FontSizeText);
         Assert.Equal("100", vm.ZoomPercentText);
         Assert.False(vm.AllowRemoteContent);
+        Assert.True(vm.CustomCss);
         Assert.True(vm.ScriptsEnabledByDefault);
         Assert.Equal("5", vm.PreviewThresholdMibText);
         Assert.False(vm.AssociateMarkdown || vm.AssociateHtml);
@@ -103,6 +104,7 @@ public sealed class SettingsViewModelTests
         vm.FontSizeText = "20";
         vm.ZoomPercentText = "150";
         vm.AllowRemoteContent = true;
+        vm.CustomCss = false;
         vm.ScriptsEnabledByDefault = false;
         vm.PreviewThresholdMibText = "10";
         vm.AssociateMarkdown = true;
@@ -120,6 +122,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal(20, s.Editor.FontSize);
         Assert.Equal(1.5, s.Editor.Zoom);
         Assert.True(s.Markdown.AllowRemoteContent);
+        Assert.False(s.Markdown.CustomCss);
         Assert.False(s.Html.ScriptsEnabledByDefault);
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
         Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html);

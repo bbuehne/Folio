@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-12",
+  "kind": "event",
+  "type": "theme.customCss",
+  "payload": { "css": ".folio-markdown h1 { color: #b00020; }\n" }
+}

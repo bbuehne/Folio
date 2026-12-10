@@ -158,6 +158,7 @@ public sealed class BridgeSession : IDisposable
         _tab.SaveVerifier = VerifyBeforeSaveAsync;
         _context.ThemeChanged += OnThemeChanged;
         _context.SettingsChanged += OnSettingsChanged;
+        _context.CustomCssChanged += OnCustomCssChanged;
     }
 
     // ---- Delegates for the web host (thread pool) -----------------------------------------------
@@ -340,6 +341,7 @@ public sealed class BridgeSession : IDisposable
 
         _context.ThemeChanged -= OnThemeChanged;
         _context.SettingsChanged -= OnSettingsChanged;
+        _context.CustomCssChanged -= OnCustomCssChanged;
         _context.ContentSettingsChanged -= OnContentSettingsChanged;
         foreach ((_, TaskCompletionSource signal) in _versionWaiters)
         {
@@ -1073,6 +1075,8 @@ public sealed class BridgeSession : IDisposable
     }
 
     private void OnThemeChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeChanged, _context.Theme);
+
+    private void OnCustomCssChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeCustomCss, new ThemeCustomCssPayload { Css = _context.CustomCss });
 
     private void OnSettingsChanged(object? sender, EventArgs e) => Send(BridgeMessages.SettingsChanged, _context.Settings);
 

@@ -29,6 +29,12 @@ public sealed record MarkdownSettings
     /// "load remote content" bar. True loads remote content for every document.
     /// </summary>
     public bool AllowRemoteContent { get; init; }
+
+    /// <summary>
+    /// Default true: the user's <c>styles\preview.css</c> is applied to rendered Markdown and CSV previews (ADR 0271).
+    /// False ignores the file without deleting it.
+    /// </summary>
+    public bool CustomCss { get; init; } = true;
 }
 
 /// <summary>HTML document options (SPEC 5.6).</summary>

@@ -25,6 +25,7 @@
       { "chord": "Ctrl+KeyS", "commandId": "file.save" },
       { "chord": "Ctrl+Shift+KeyP", "commandId": "app.commandPalette" }
     ],
-    "locale": "en-US"
+    "locale": "en-US",
+    "customCss": ".folio-markdown { font-size: 17px; }"
   }
 }

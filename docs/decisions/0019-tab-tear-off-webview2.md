@@ -44,3 +44,7 @@ documentation found during M0 confirms or rules it out.
 - ARCHITECTURE 5.4, section 11 item 6; ADR 0014, 0018
 - Beads: folio-72m.10
 - EXECUTION_PLAN 7
+
+## Amendment 2026-12-10 (folio-72m.10, Gate M1): recreate was chosen, reparenting was not tried
+
+ADR 0130 decided that a moved tab's editor is recreated in the target window from Core, because moving a WebView2 HWND across top-level windows needs `ParentWindow` changes the WPF control does not support. Reparenting was therefore never tried, and the question this ADR left open ("does the WPF control survive being moved") is still unverified. The page undo history is lost on every move or cap eviction; Core's text and the saved view state survive. Drag mechanics are in ADR 0140; the drain before disposal is in ADR 0141. Status stays Accepted (revisit): reparenting could be tried later to keep undo history.

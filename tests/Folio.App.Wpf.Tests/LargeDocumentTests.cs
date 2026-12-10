@@ -14,10 +14,12 @@ namespace Folio.App.Wpf.Tests;
 public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
 {
     /// <summary>
-    /// Longest acceptable wait of an input-priority UI operation while 50 MB moves through the
-    /// bridge (ADR 0092). SPEC 5.10 asks for "no freeze"; 250 ms is a clearly felt hitch, well short
-    /// of a freeze, and leaves room for slower CI machines and GC pauses. Measured on the
-    /// development machine: 8 to 73 ms. A regression to a real freeze (seconds) fails it.
+    /// Longest acceptable time the UI thread may be unavailable to foreground work while 50 MB moves
+    /// through the bridge (ADR 0092, amended for folio-72m.23): the wait of a Send-priority dispatcher
+    /// operation, which queues behind the running handler and the posted messages already queued, as
+    /// a keystroke does. SPEC 5.10 asks for "no freeze"; 250 ms is a clearly felt hitch, well short of
+    /// a freeze. A regression to a real freeze (seconds) fails it. The Input-priority wait, UI
+    /// dispatcher operations, Win32 message gaps and GC pauses are logged beside it for attribution.
     /// </summary>
     private const double MaxUiWaitMs = 250;
 
@@ -51,7 +53,7 @@ public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
         // Host -> page: doc.open with 50 MB, the way a reload or a large file open sends it.
         h.DocumentText = big;
         h.DocumentVersion = 2;
-        var openProbe = new UiLatencyProbe(ui.Dispatcher);
+        var openProbe = new UiResponsiveness(ui.Dispatcher);
         long t0 = Stopwatch.GetTimestamp();
         DocOpenResult opened = await Task.Run(() => h.Editor.Endpoint.RequestAsync(BridgeMessages.DocOpen, h.CreateOpenPayload()));
         TimeSpan openTime = Stopwatch.GetElapsedTime(t0);
@@ -59,7 +61,7 @@ public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
         Assert.Equal(2, opened.Version);
 
         // Page -> host: doc.getText returns the same 50 MB (chunked by the page, reassembled by Core).
-        var readProbe = new UiLatencyProbe(ui.Dispatcher);
+        var readProbe = new UiResponsiveness(ui.Dispatcher);
         t0 = Stopwatch.GetTimestamp();
         DocGetTextResult back = await h.GetPageTextAsync();
         TimeSpan readTime = Stopwatch.GetElapsedTime(t0);
@@ -69,8 +71,8 @@ public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
 
         output?.WriteLine($"doc.open 50 MB host->page: {openTime.TotalMilliseconds:0} ms end to end; {openProbe}");
         output?.WriteLine($"doc.getText 50 MB page->host: {readTime.TotalMilliseconds:0} ms end to end; {readProbe}");
-        Assert.True(openProbe.MaxMs < MaxUiWaitMs, $"UI thread blocked {openProbe.MaxMs:0} ms during doc.open (limit {MaxUiWaitMs} ms).");
-        Assert.True(readProbe.MaxMs < MaxUiWaitMs, $"UI thread blocked {readProbe.MaxMs:0} ms during doc.getText (limit {MaxUiWaitMs} ms).");
+        Assert.True(openProbe.MaxBlockedMs < MaxUiWaitMs, $"UI thread blocked {openProbe.MaxBlockedMs:0} ms during doc.open (limit {MaxUiWaitMs} ms): {openProbe}");
+        Assert.True(readProbe.MaxBlockedMs < MaxUiWaitMs, $"UI thread blocked {readProbe.MaxBlockedMs:0} ms during doc.getText (limit {MaxUiWaitMs} ms): {readProbe}");
     });
 
     [Theory]
@@ -82,11 +84,11 @@ public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
         // The probe starts once the (test-only) window is shown: creating a WPF window is the
         // shell's cost, not the web host's. From then on: WebView2 creation, lockdown, page load,
         // handshake and doc.open.
-        UiLatencyProbe? probe = null;
+        UiResponsiveness? probe = null;
         long t0 = 0;
         await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, big, afterWindowShown: () =>
         {
-            probe = new UiLatencyProbe(ui.Dispatcher);
+            probe = new UiResponsiveness(ui.Dispatcher);
             t0 = Stopwatch.GetTimestamp();
         });
         DocumentOpenedInfo opened = await h.WaitForOpenAsync(1, TimeSpan.FromMinutes(2));
@@ -98,6 +100,6 @@ public sealed class LargeDocumentTests(WpfUiThread ui) : IDisposable
             $"new tab with {big.Length} chars: {total.TotalMilliseconds:0} ms from creating the WebView to doc.open acknowledged " +
             $"(doc.open itself {opened.Elapsed.TotalMilliseconds:0} ms; InitializeAsync {h.InitializeTime.TotalMilliseconds:0} ms); {probe}; " +
             $"not measured: test window Show() {h.WindowShowTime.TotalMilliseconds:0} ms");
-        Assert.True(probe.MaxMs < MaxUiWaitMs, $"UI thread blocked {probe.MaxMs:0} ms while creating the WebView and opening the document (limit {MaxUiWaitMs} ms).");
+        Assert.True(probe.MaxBlockedMs < MaxUiWaitMs, $"UI thread blocked {probe.MaxBlockedMs:0} ms while creating the WebView and opening the document (limit {MaxUiWaitMs} ms): {probe}");
     });
 }

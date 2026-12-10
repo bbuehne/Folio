@@ -44,6 +44,9 @@ public sealed class AutosaveService : IDisposable
     /// <summary>True while autosave is on in the settings.</summary>
     public bool IsEnabled => _enabled;
 
+    /// <summary>Raised on the UI thread when <see cref="IsEnabled"/> changes (the status bar follows it).</summary>
+    public event EventHandler? EnabledChanged;
+
     /// <summary>The quiet time before a save.</summary>
     public TimeSpan Delay => _delay;
 
@@ -128,11 +131,17 @@ public sealed class AutosaveService : IDisposable
                 return;
             }
 
+            bool wasEnabled = _enabled;
             ReadSettings();
             foreach (Watch watch in _watches.Values.ToArray())
             {
                 Cancel(watch);
                 Reconsider(watch);
+            }
+
+            if (wasEnabled != _enabled)
+            {
+                EnabledChanged?.Invoke(this, EventArgs.Empty);
             }
         });
     }

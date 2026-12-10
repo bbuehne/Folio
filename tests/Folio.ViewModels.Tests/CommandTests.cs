@@ -311,6 +311,24 @@ public sealed class CommandTests
     }
 
     [Fact]
+    public async Task A_tex_file_is_text_only_so_no_rendered_or_split_view_is_offered()
+    {
+        // ADR 0200: LaTeX is out of 1.0; .tex opens in the editor with highlighting and has no rendered view.
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        DocumentTabViewModel tab = await OpenAsync(window, t.Temp.Write("paper.tex", "\\section{A}\n"));
+
+        Assert.Equal("latex", tab.Format.LanguageId);
+        Assert.Equal([ViewMode.Raw], tab.AvailableViewModes);
+        Assert.True(Enabled(t, CommandIds.ViewRaw));
+        Assert.False(Enabled(t, CommandIds.ViewRendered));
+        Assert.False(Enabled(t, CommandIds.ViewSplit));
+        Assert.False(Enabled(t, CommandIds.ViewCycle));
+        Assert.Equal(CommandExecutionResult.Disabled, await t.App.Commands.ExecuteAsync(CommandIds.ViewSplit, null, Ct));
+        Assert.Throws<InvalidOperationException>(() => tab.ViewMode = ViewMode.Rendered);
+    }
+
+    [Fact]
     public async Task Read_only_documents_have_save_commands_disabled_but_can_be_closed()
     {
         using var t = new TestApp();

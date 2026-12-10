@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Recent;
 using Folio.Core.Session;
+using Folio.ViewModels.Autosave;
 
 namespace Folio.ViewModels;
 
@@ -50,6 +51,7 @@ public sealed class WindowViewModel : ObservableObject
     {
         _app = app;
         Tabs = new ReadOnlyObservableCollection<DocumentTabViewModel>(_tabs);
+        AutosaveStatus = new AutosaveStatusViewModel(this, app);
         _tabs.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasDirtyTabs));
@@ -63,6 +65,9 @@ public sealed class WindowViewModel : ObservableObject
 
     /// <summary>Stable identity of the window.</summary>
     public Guid Id { get; } = Guid.NewGuid();
+
+    /// <summary>What the status bar says about autosave for the active tab (folio-72m.30).</summary>
+    public AutosaveStatusViewModel AutosaveStatus { get; }
 
     /// <summary>The tabs in display order.</summary>
     public ReadOnlyObservableCollection<DocumentTabViewModel> Tabs { get; }
@@ -391,6 +396,7 @@ public sealed class WindowViewModel : ObservableObject
 
         _tabs.Clear();
         ActiveTab = null;
+        AutosaveStatus.Dispose();
         OnPropertyChanged(nameof(IsClosed));
     }
 

@@ -40,3 +40,20 @@ app. Implemented by Beads folio-72m.31.
 - M4 shrinks to the isolated HTML WebView2 and its gate.
 - When LaTeX returns, the deferred tasks and ADR 0013 are the starting point; the architecture
   keeps room for it (Core service behind a seam, PDF shown in the user-content WebView2).
+
+## Implementation of the `.tex` decision (folio-72m.31)
+
+- `FormatInfo.HasRenderedView` is false for `FormatKind.LaTeX` as well as plain text. A `.tex` tab offers only
+  `ViewMode.Raw`, so Rendered, Split and Cycle are disabled in the View menu, the command palette and the
+  shortcuts, and a saved session that recorded another mode for a `.tex` tab falls back to Raw. The format keeps
+  `FormatKind.LaTeX` and the `latex` Monaco language id, so highlighting is unchanged.
+- The "LaTeX (.tex)" toggle is gone from Settings: `FileAssociationSettings.Latex`, the
+  `fileAssociations.latex` schema descriptor, `SettingsViewModel.AssociateLatex` and the Settings window checkbox
+  are removed.
+- A settings file that still has `fileAssociations.latex` loads with no diagnostic and keeps the key on write.
+  The store reads only keys that have a descriptor and edits the parsed JSON tree in place, so an unknown key is
+  ignored and preserved exactly as ADR 0050 describes (and a file that cannot be parsed is still never
+  overwritten, ADR 0162). No migration and no schema version bump: the key is simply no longer known. If LaTeX
+  returns after 1.0, re-adding the descriptor makes the old value take effect again.
+- Tests: `.tex` offers Raw only (format, tab and command level); the legacy key loads clean and survives a write;
+  the Settings window control lists no longer include `Setting_AssociateLatex`.

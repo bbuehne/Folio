@@ -83,7 +83,6 @@ public sealed record FileAssociationSettings
 {
     public bool Markdown { get; init; }
     public bool Html { get; init; }
-    public bool Latex { get; init; }
 }
 
 /// <summary>

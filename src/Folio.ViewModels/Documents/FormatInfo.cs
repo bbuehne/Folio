@@ -28,7 +28,7 @@ public enum FormatKind
     /// <summary>HTML (rendered in the isolated WebView2).</summary>
     Html,
 
-    /// <summary>LaTeX (rendered as a compiled PDF).</summary>
+    /// <summary>LaTeX: edited as text with LaTeX highlighting; no rendered view in 1.0 (ADR 0200).</summary>
     LaTeX,
 
     /// <summary>CSV or TSV (rendered as a sortable table).</summary>
@@ -103,8 +103,8 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     /// </summary>
     public static FormatInfo Untitled => Markdown;
 
-    /// <summary>True when the format has a rendered view (everything except plain text and code).</summary>
-    public bool HasRenderedView => Kind != FormatKind.Text;
+    /// <summary>True when the format has a rendered view (Markdown, HTML, CSV/TSV). Plain text, code and LaTeX (ADR 0200) are text-only.</summary>
+    public bool HasRenderedView => Kind is not (FormatKind.Text or FormatKind.LaTeX);
 
     /// <summary>The view modes a tab of this format offers: all three when a rendered view exists, otherwise raw only.</summary>
     public IReadOnlyList<ViewMode> AvailableViewModes => HasRenderedView ? AllModes : RawOnly;

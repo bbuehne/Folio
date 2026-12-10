@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "h-21",
+  "kind": "response",
+  "type": "content.readData",
+  "correlationId": "w-21",
+  "payload": { "text": "Name,Horsepower\nchevrolet chevelle malibu,130\n" }
+}

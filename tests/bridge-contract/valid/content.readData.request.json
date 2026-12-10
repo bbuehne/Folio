@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-21",
+  "kind": "request",
+  "type": "content.readData",
+  "payload": { "docId": "d-7f3a", "url": "data/my%20cars.csv" }
+}

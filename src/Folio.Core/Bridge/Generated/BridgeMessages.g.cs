@@ -88,6 +88,11 @@ public static class BridgeMessages
         "link.open", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::System.TimeSpan.FromMilliseconds(30000),
         global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LinkOpenPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LinkOpenResult);
 
+    /// <summary><c>content.readData</c>: request, pageToHost, M2.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ContentReadDataPayload, global::Folio.Core.Bridge.Protocol.ContentReadDataResult> ContentReadData { get; } = new(
+        "content.readData", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::System.TimeSpan.FromMilliseconds(30000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentReadDataPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ContentReadDataResult);
+
     /// <summary><c>theme.changed</c>: event, hostToPage, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeInfo> ThemeChanged { get; } = new(
         "theme.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeInfo);
@@ -141,6 +146,7 @@ public static class BridgeMessages
         ContentPolicy,
         ContentRequestRemote,
         LinkOpen,
+        ContentReadData,
         ThemeChanged,
         ThemeCustomCss,
         SettingsChanged,

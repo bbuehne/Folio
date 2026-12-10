@@ -53,7 +53,7 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
         _dir.Dispose();
     }
 
-    private async Task StartAsync(FolioSettings? settings = null, bool untitled = false)
+    private async Task StartAsync(FolioSettings? settings = null, bool untitled = false, RemoteDataFetcher? remoteData = null)
     {
         string path = Path.Combine(_dir.Path, "notes", "doc.md");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -68,6 +68,7 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
             {
                 ExternalLauncher = _launcher,
                 LinkOpener = _opener,
+                RemoteData = remoteData,
             };
             _session = new BridgeSession(_tab, _context, commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
             _session.Attach(_page.Endpoint, _target);
@@ -219,6 +220,65 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
         await Assert.ThrowsAsync<BridgeException>(() => _page.RequestAsync(BridgeMessages.LinkOpen, new LinkOpenPayload { DocId = "other", Href = "https://example.com/" }));
         Assert.Empty(_launcher.Opened);
     }
+
+    [Fact]
+    public async Task Chart_data_is_read_from_the_document_folder_only()
+    {
+        await StartAsync();
+        Directory.CreateDirectory(Path.Combine(Folder, "data"));
+        await File.WriteAllTextAsync(Path.Combine(Folder, "data", "cars.csv"), "a,b\n1,2\n", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(_dir.Path, "outside.csv"), "secret", TestContext.Current.CancellationToken);
+
+        Assert.Equal("a,b\n1,2\n", (await ReadData("data/cars.csv")).Text);
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails("../outside.csv")).Code);
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails("%2e%2e/outside.csv")).Code);
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails(Path.Combine(_dir.Path, "outside.csv"))).Code);
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails("file:///" + Path.Combine(_dir.Path, "outside.csv").Replace('\\', '/'))).Code);
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails("doc.md")).Code);
+        BridgeException missing = await ReadDataFails("data/missing.csv");
+        Assert.Equal(ErrorCode.NotFound, missing.Code);
+        Assert.Contains("no such file", missing.Message, StringComparison.Ordinal);
+        Assert.Equal(ErrorCode.NotFound, (await Assert.ThrowsAsync<BridgeException>(() =>
+            _page.RequestAsync(BridgeMessages.ContentReadData, new ContentReadDataPayload { DocId = "other", Url = "data/cars.csv" }))).Code);
+    }
+
+    [Fact]
+    public async Task Chart_data_of_an_untitled_document_is_refused()
+    {
+        await StartAsync(untitled: true);
+        BridgeException e = await ReadDataFails("data/cars.csv");
+        Assert.Equal(ErrorCode.Forbidden, e.Code);
+        Assert.Contains("save the document", e.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Remote_chart_data_is_refused_unless_remote_content_is_allowed_and_never_from_a_local_address()
+    {
+        using var fetcher = new RemoteDataFetcher();
+        await StartAsync(remoteData: fetcher);
+        BridgeException blocked = await ReadDataFails("https://example.com/data.csv");
+        Assert.Equal(ErrorCode.Forbidden, blocked.Code);
+        Assert.Contains("remote content is blocked", blocked.Message, StringComparison.Ordinal);
+
+        await _page.RequestAsync(BridgeMessages.ContentRequestRemote, new ContentRequestRemotePayload { DocId = Session.DocId });
+        // Allowed now, but a loopback address is never fetched (no request leaves the machine in this test).
+        BridgeException local = await ReadDataFails("http://127.0.0.1:9/data.csv");
+        Assert.Equal(ErrorCode.Forbidden, local.Code);
+        Assert.Contains("not a public address", local.Message, StringComparison.Ordinal);
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails("https://app.folio.invalid/x.csv")).Code);
+    }
+
+    [Fact]
+    public async Task Remote_chart_data_is_refused_when_the_shell_gave_no_fetcher()
+    {
+        await StartAsync(FolioSettings.Defaults with { Markdown = FolioSettings.Defaults.Markdown with { AllowRemoteContent = true } });
+        Assert.Equal(ErrorCode.Forbidden, (await ReadDataFails("https://example.com/data.csv")).Code);
+    }
+
+    private Task<ContentReadDataResult> ReadData(string url) =>
+        _page.RequestAsync(BridgeMessages.ContentReadData, new ContentReadDataPayload { DocId = Session.DocId, Url = url });
+
+    private Task<BridgeException> ReadDataFails(string url) => Assert.ThrowsAsync<BridgeException>(() => ReadData(url));
 
     private Task<LinkOpenResult> OpenLink(string href) =>
         _page.RequestAsync(BridgeMessages.LinkOpen, new LinkOpenPayload { DocId = Session.DocId, Href = href });

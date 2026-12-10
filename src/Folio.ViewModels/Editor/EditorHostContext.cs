@@ -153,6 +153,12 @@ public sealed class EditorHostContext
     /// <summary>Opens external preview links (http, https, mailto); null refuses them (ADR 0232). Set once by the shell.</summary>
     public IExternalLauncher? ExternalLauncher { get; init; }
 
+    /// <summary>
+    /// Fetches remote chart and map data for documents whose remote content is allowed (folio-7aq.20, ADR 0310); null
+    /// refuses all remote data. Owned by the shell. Set once.
+    /// </summary>
+    public Folio.Core.Preview.RemoteDataFetcher? RemoteData { get; init; }
+
     /// <summary>Opens local preview links in Folio; null refuses them (ADR 0232). Set by the shell once the app exists.</summary>
     public IDocumentLinkOpener? LinkOpener { get; set; }
 

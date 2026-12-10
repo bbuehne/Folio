@@ -148,6 +148,9 @@ internal sealed class PrimaryShell
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.CommandPalette")));
 
+        // Remote chart and map data (ADR 0310): used only for documents whose remote content is allowed, public addresses only.
+        using var remoteData = new Folio.Core.Preview.RemoteDataFetcher();
+
         // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
         // each tab's editor is created when the tab is first shown.
         var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
@@ -155,6 +158,7 @@ internal sealed class PrimaryShell
             // Preview links (ADR 0232): web links to the system browser or mail client, local links into Folio.
             ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),
             LinkOpener = appViewModel,
+            RemoteData = remoteData,
         };
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);

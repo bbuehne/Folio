@@ -128,7 +128,10 @@ test.describe('live preview', () => {
     await expect(pane.locator('iframe, script')).toHaveCount(0);
     expect(await pane.locator('img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')))).toEqual(expect.arrayContaining([null]));
     const done = await completed(page);
-    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 0 })]);
+    // The fixture's "Broken block" section is a deliberately invalid Mermaid diagram: exactly one inline error box
+    // (folio-7aq.7); the rest of the page renders.
+    await expect(pane.locator('.folio-block-error')).toHaveCount(1);
+    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 1 })]);
     expect(env.blocked).toEqual([]);
     expect(env.errors).toEqual([]);
   });

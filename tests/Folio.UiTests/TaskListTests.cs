@@ -35,6 +35,15 @@ public class TaskListTests
         Assert.Equal(FlaUI.Core.Definitions.ToggleState.Off, first.ToggleState);
         Assert.True(first.IsEnabled, "a task checkbox of a writable document must be enabled");
 
+        // The checkbox is in the page, so its render has started; wait until the status bar no longer reports rendering work
+        // (folio-7aq.16) before the UIA default action. Chromium sometimes drops an accessibility default action aimed at a
+        // checkbox that was only just inserted (folio-6e8: no click event reached the page in the failing runs).
+        Assert.True(
+            Retry.WhileFalse(
+                () => FolioApp.TryRegion(window, "StatusBar")?.FindAllChildren(cf => cf.ByAutomationId("StatusRender")).All(e => e.IsOffscreen) ?? false,
+                FolioApp.Timeout,
+                TimeSpan.FromMilliseconds(100)).Result,
+            "the preview must finish rendering");
         first.Toggle();
 
         bool dirty = Retry.WhileFalse(() => FolioApp.HasVisibleChild(tab, "DirtyMarker"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result;

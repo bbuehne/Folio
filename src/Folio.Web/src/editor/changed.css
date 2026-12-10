@@ -74,6 +74,57 @@ html[data-folio-theme='highContrast'] .folio-markdown > .folio-changed {
   outline: 1px solid var(--folio-changed-bar);
 }
 
+/*
+ * CSV/TSV table rows whose source lines changed (csv/tableView.ts, ADR 0370). The cells paint their own backgrounds (sticky
+ * header, row numbers), so the tint is an inset shadow over them; the bar is the first cell's left edge. The static value is
+ * the reduced-motion look: the animation only fades it.
+ */
+.folio-csv-table tr.folio-changed > * {
+  box-shadow: inset 0 0 0 9999px var(--folio-changed-tint);
+  animation: folio-changed-row-fade 1.8s ease-out forwards;
+}
+
+.folio-csv-table tr.folio-changed > :first-child {
+  box-shadow:
+    inset 3px 0 0 var(--folio-changed-bar),
+    inset 0 0 0 9999px var(--folio-changed-tint);
+  animation-name: folio-changed-row-fade-first;
+}
+
+@keyframes folio-changed-row-fade {
+  to {
+    box-shadow: inset 0 0 0 9999px transparent;
+  }
+}
+
+@keyframes folio-changed-row-fade-first {
+  to {
+    box-shadow:
+      inset 3px 0 0 var(--folio-changed-bar),
+      inset 0 0 0 9999px transparent;
+  }
+}
+
+html[data-folio-theme='highContrast'] .folio-csv-table tr.folio-changed {
+  outline: 1px solid var(--folio-changed-bar);
+}
+
+@media (forced-colors: active) {
+  .folio-csv-table tr.folio-changed {
+    outline: 1px solid Highlight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-csv-table tr.folio-changed > * {
+    animation: none;
+  }
+}
+
+html[data-folio-reduced-motion] .folio-csv-table tr.folio-changed > * {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .folio-host-change,
   .folio-markdown > .folio-changed {

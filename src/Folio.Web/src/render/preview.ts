@@ -736,6 +736,7 @@ export class LivePreview {
       this.#lineCount = response.lineCount;
       this.#map = undefined;
       this.#restoreScroll(undefined, request.docId);
+      this.#applyPendingTableHighlight(request, view);
     }
 
     this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, blockErrors);
@@ -743,6 +744,7 @@ export class LivePreview {
 
   /** The table's header toggle, a header click or "Show more": render the same text again with the new options. */
   #tableOptionsChanged(): void {
+    this.#clearHighlight(); // sorting or paging moves rows under the mark
     this.#tableEpoch++;
     this.#shown = undefined;
     this.#dirtySince ??= this.#now();
@@ -887,6 +889,26 @@ export class LivePreview {
       el.classList.add('folio-changed');
       el.setAttribute('data-folio-changed', 'true');
       this.#highlighted.push(el);
+    }
+
+    if (this.#highlighted.length > 0) {
+      this.#highlightTimer = setTimeout(() => {
+        this.#clearHighlight();
+      }, CHANGE_HIGHLIGHT_MS);
+    }
+  }
+
+  /** Marks the table rows of the render of `request` that share source lines with a pending host change (ADR 0370). */
+  #applyPendingTableHighlight(request: InFlight, view: TableView): void {
+    const pending = this.#pendingHighlight;
+    if (pending === undefined || pending.docId !== request.docId || request.version < pending.version) return;
+    this.#pendingHighlight = undefined;
+    if (request.version !== pending.version) return;
+    this.#clearHighlight();
+    for (const tr of view.rowsChangedBy(pending.lineRanges)) {
+      tr.classList.add('folio-changed');
+      tr.setAttribute('data-folio-changed', 'true');
+      this.#highlighted.push(tr);
     }
 
     if (this.#highlighted.length > 0) {

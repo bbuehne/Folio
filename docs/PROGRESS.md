@@ -258,7 +258,7 @@ Gate run 1, 2026-12-10, on `909df40` plus the gate's own changes (Folio.Snap `su
 - Owner q11 (2026-12-10): keep Folio's static SVG maps instead of Leaflet (ADR 0330).
 - ADR ranges added in M2, all indexed in `docs/decisions/README.md`: 0170 (view modes); 0210 to 0217 (pipeline, preview); 0220 to 0222 (encoding, status); 0230 to 0235 (sanitization, links, remote content); 0240 to 0245 (editing helpers); 0250 to 0253 (CSV); 0260 to 0266 (async blocks, KaTeX, Shiki); 0270 to 0274 (themes, custom CSS); 0280 to 0283 (tasks); 0290 to 0295 (Mermaid); 0300 to 0306 (charts); 0310 (chart data); 0320 to 0324 (render-complete, snapshots); 0330 to 0333 (maps). Amended in M2: 0022, 0234, 0245, 0301, 0304, 0305.
 
-## M3 External change detection  (status: gate in progress)
+## M3 External change detection  (status: gate passed, tag m3, 2026-12-10)
 
 Written for Gate M3 (`folio-e33.9`) on 2026-12-10 from the Beads closes, notes and ADRs. Gate results are only in "Gate M3 results"; other figures are as reported when each task closed.
 
@@ -281,6 +281,15 @@ Written for Gate M3 (`folio-e33.9`) on 2026-12-10 from the Beads closes, notes a
 - `folio-e33.8`: six FlaUI tests drive the real agent simulator (`tools/agent-sim`) against the running app: streaming into a clean file, into a tab with unsaved text, delete+create inside and outside the grace window, background tabs with auto-reload on and off. The simulator now logs every rename retry.
 - `folio-e33.10`: Folio.Snap gained per-shot `settings` and `afterLoad` steps (write, edit, delete a file; wait for and invoke UIA elements), so `tools/Folio.Snap/m3.snap.json` captures the external-change states. Snap is now net10.0-windows and its tests moved to `tests/Folio.Snap.Tests`. ADR 0376.
 
+### Gate M3 results
+Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run once, UI tests with FOLIO_NO_ACTIVATE=1:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- xUnit: Core 1271, ViewModels 408, Architecture 4, Snap 76, App.Wpf 240, UiTests (FlaUI) 71; all passed, no "Application failed to exit" in that run.
+- Web: Vitest 1572 passed (typecheck and lint clean), Playwright 205 passed. Tools (node): 44 passed.
+- Folio.Snap: `tools/Folio.Snap/m3.snap.json`, 12 screenshots in `docs/screenshots/m3/` (6 states, light and dark), all looked at. Seen and fixed at the gate: both tab icons showed for one state (`folio-ojg`). The reload-highlight shot is timing-dependent (1.8 s fade) and was checked by eye.
+- CI: green on the gate commit before the tag.
+- Fixed at the gate because CI or the gate run found them: the agent-simulator Reload test assumed one Reload lands on the final content; the WebView2 suspension test asserted a behaviour WebView2 does not always have (ADR 0091 amended); the Snap integration tests looked for a net10.0 build; the task-list UI test clicked before the preview finished rendering (`folio-6e8`: 10 of 10 single runs and the full run passed after the fix).
+
 ### Deferred (each item: what, why, Beads id)
 - Revert and line-ending host edits still drop a keystroke that races them (the reload path is fixed). `folio-4mr`, P3.
 - The WPF image request filter hands WebView2 an open stream, so an agent's rename over an image shown in the preview fails until WebView2 releases it. `folio-64r`, P2.
@@ -292,3 +301,8 @@ Written for Gate M3 (`folio-e33.9`) on 2026-12-10 from the Beads closes, notes a
 - Reload loads the newest version Folio has read; if an agent's last save is still settling, the banner returns for it (by design; the test follows it).
 - Not verified: a real screen reader on the banner and the What changed bar, real high contrast, Tab order by real keyboard, network shares, WSL paths, ReFS, antivirus other than Defender.
 - WebView2 sometimes handles a message posted to a suspended page (seen once on CI). Folio does not rely on either behaviour (ADR 0091 amended).
+- Flaky-test history: `TaskListTests` failed in 3 of 5 full runs before the fix. Root cause is strongly indicated (page logging showed no click reached the page; Chromium drops a UIA default action aimed at a just-inserted checkbox) but the Chromium side was read in source, not traced. A screen reader may hit the same path: `folio-0tv`. The 4 "Application failed to exit" lines in some runs come from tests that leave a second window open: `folio-b7t`. The earlier `ShellTests` startup stall (seen once) did not recur.
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0340 to 0349 (monitor, suppression, state machine), 0350 and 0351 (diff view), 0352 to 0359 (highlight, What changed), 0360 (banner and marker), 0370 (CSV highlight), 0375 (reads vs other programs' renames), 0376 (Folio.Snap afterLoad steps). All Accepted (revisit). ADRs 0031, 0091, 0233, 0340, 0342 amended.
+- No new owner decisions in M3. The 1,000,000-character limit for highlighted reloads, the 10-minute hash sweep and the 75 ms neighbour deferral are agent choices recorded in ADRs 0358, 0342 and 0375.

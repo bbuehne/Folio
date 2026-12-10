@@ -103,18 +103,14 @@ internal sealed class EditorHarness : IAsyncDisposable
         if (configure is not null) options = configure(options);
 
         var editor = new EditorWebView(environment, options);
-        var window = new Window
+        var window = TestWindows.MakeNonActivating(new Window
         {
             Title = "Folio WebHost test",
             Width = 900,
             Height = 700,
-            Left = -32000,
-            Top = -32000,
             WindowStyle = WindowStyle.None,
-            ShowInTaskbar = false,
-            ShowActivated = false,
             Content = editor,
-        };
+        });
         harness = new EditorHarness(window, editor) { DocumentText = text };
         editor.Activity += (_, a) => harness.Activities.Add(a);
         editor.DocumentOpened += (_, o) => harness.Opened.Add(o);

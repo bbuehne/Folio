@@ -86,7 +86,7 @@ public sealed class LockdownTests(WpfUiThread ui) : IDisposable
 
         CoreWebView2Environment environment = await _env.Environment.GetAsync();
         var control = new WebView2();
-        var window = new Window { Left = -32000, Top = -32000, Width = 400, Height = 300, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false, Content = control };
+        var window = TestWindows.MakeNonActivating(new Window { Width = 400, Height = 300, WindowStyle = WindowStyle.None, Content = control });
         window.Show();
         var activities = new EventLog<WebHostActivity>();
         var sinkCalls = new EventLog<string>();

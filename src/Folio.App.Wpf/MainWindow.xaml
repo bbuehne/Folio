@@ -173,11 +173,22 @@
                                        ToolTip="Read-only"
                                        Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
                             <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                            <!-- The file changed on disk and a notice is waiting (ExternalChangeViewModel.IsMarked, SPEC 5.4,
+                                 ADR 0360). A background tab shows only this; the banner shows when the tab is shown. -->
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="12"
+                                       VerticalAlignment="Center" Margin="6,0,0,0"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                       AutomationProperties.AutomationId="ChangedOnDiskMarker"
+                                       AutomationProperties.Name="Changed on disk"
+                                       AutomationProperties.HelpText="{Binding ExternalChange.Message}"
+                                       ToolTip="{Binding ExternalChange.Message}"
+                                       Visibility="{Binding ExternalChange.IsMarked, Converter={StaticResource VisibleWhen}}" />
+                            <!-- The user's version is kept over a changed file: saving asks before it overwrites it. -->
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="12"
                                        VerticalAlignment="Center" Margin="6,0,0,0"
                                        AutomationProperties.AutomationId="ExternallyChangedMarker"
-                                       AutomationProperties.Name="Changed on disk"
-                                       ToolTip="Changed on disk"
+                                       AutomationProperties.Name="Differs from disk"
+                                       ToolTip="Your version differs from the file on disk. Saving asks before it overwrites the file."
                                        Visibility="{Binding IsExternallyChanged, Converter={StaticResource VisibleWhen}}" />
                             <TextBlock Text="&#x25CF;" FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0"
                                        AutomationProperties.AutomationId="DirtyMarker"
@@ -197,6 +208,8 @@
                 <TabControl.ContentTemplate>
                     <DataTemplate>
                         <DockPanel>
+                            <!-- The file changed on disk (SPEC 5.4, ADR 0360): shown for the shown tab while it has a notice. -->
+                            <controls:ExternalChangeBanner DockPanel.Dock="Top" DataContext="{Binding ExternalChange}" />
                             <controls:Region DockPanel.Dock="Top"
                                     AutomationProperties.AutomationId="ReadOnlyBanner"
                                     Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"

@@ -40,9 +40,27 @@ public partial class MainWindow : Window
         AddKeyBindings(app.Commands);
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;
+        AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnBannerClick));
     }
 
     internal MainWindowModel Model { get; }
+
+    /// <summary>
+    /// Using a banner button marks this window as the one in use before its command runs (Click is raised before the
+    /// command executes), so the confirmation a button opens (Reload with unsaved changes) is owned by this window even when
+    /// it is not the active one (no-activate mode, or a window clicked through UI Automation). ADR 0360.
+    /// </summary>
+    private void OnBannerClick(object sender, RoutedEventArgs e)
+    {
+        for (DependencyObject? node = e.OriginalSource as DependencyObject; node is not null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
+        {
+            if (node is Controls.ExternalChangeBanner)
+            {
+                Model.App.NotifyWindowActivated(Model.Window);
+                return;
+            }
+        }
+    }
 
     /// <summary>
     /// The editors of this window's tabs (ADR 0130); set by the window manager before Show. Its keyboard routing gets

@@ -1,4 +1,4 @@
-using System.Net;
+using Folio.Core.Net;
 
 namespace Folio.Core.Preview;
 
@@ -24,7 +24,8 @@ public enum UserRequestAction
     /// <summary>A request to the view's own folder host: answered by the filter from the folder (or the buffer).</summary>
     ServeLocal,
 
-    /// <summary>A remote http(s) request while remote content is allowed: passed to the network.</summary>
+    /// <summary>A remote http(s) request while remote content is allowed: fetched by the host's <see cref="RemoteResourceProxy"/>,
+    /// which connects only to a public address it resolved and checked itself (ADR 0407).</summary>
     Network,
 
     /// <summary>A remote http(s) request while remote content is blocked: answered 403 and counted for the bar.</summary>
@@ -115,35 +116,22 @@ public static class UserContentPolicy
     }
 
     /// <summary>
-    /// True for an absolute http/https URL with a DNS or IP host and no user name that may be fetched as remote content: not a
-    /// Folio host or any <c>.invalid</c> name, not <c>localhost</c>, not a loopback, private, link-local or otherwise non-public
-    /// IP literal (<see cref="RemoteDataFetcher.IsPublicAddress"/>). A DNS name that resolves to a private address is not
-    /// caught here (the filter cannot resolve names); see ADR 0404.
+    /// True for an absolute http/https URL with a DNS or IP host and no user name that may be fetched as remote content: the
+    /// shared rule of ADR 0407 (<see cref="RemoteAddressPolicy.CheckUrl(Uri?)"/>: not <c>localhost</c>, <c>.local</c>, a
+    /// single-label name, a Folio host, or a non-public IP literal in any spelling), and not any <c>.invalid</c> name. This is
+    /// the early check only: a name is resolved, checked and connected to by the host's proxy (<see cref="RemoteResourceProxy"/>),
+    /// so a public name that resolves to a private address is refused there.
     /// </summary>
     public static bool IsRemoteWebUri(Uri target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!target.IsAbsoluteUri || (target.Scheme != Uri.UriSchemeHttps && target.Scheme != Uri.UriSchemeHttp)
-            || target.UserInfo.Length != 0 || target.Host.Length == 0)
+        if (RemoteAddressPolicy.CheckUrl(target) is not null)
         {
             return false;
         }
 
-        string host = target.Host.TrimEnd('.');
-        switch (target.HostNameType)
-        {
-            case UriHostNameType.Dns:
-                return !host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-                    && !host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-                    && !host.Equals("invalid", StringComparison.OrdinalIgnoreCase)
-                    && !host.EndsWith(".invalid", StringComparison.OrdinalIgnoreCase)
-                    && host.Contains('.');
-            case UriHostNameType.IPv4:
-            case UriHostNameType.IPv6:
-                return IPAddress.TryParse(target.DnsSafeHost, out IPAddress? address) && RemoteDataFetcher.IsPublicAddress(address);
-            default:
-                return false;
-        }
+        string host = RemoteAddressPolicy.HostOf(target);
+        return !host.Equals("invalid", StringComparison.Ordinal) && !host.EndsWith(".invalid", StringComparison.Ordinal);
     }
 
     /// <summary>

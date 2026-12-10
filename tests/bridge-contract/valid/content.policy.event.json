@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "h-14",
+  "kind": "event",
+  "type": "content.policy",
+  "payload": {
+    "docId": "d-7f3a",
+    "policy": { "resourceBase": "https://doc-0123456789abcdef.folio.invalid/", "remoteAllowed": true }
+  }
+}

@@ -39,18 +39,24 @@ describe('MarkdownRenderer', () => {
     expect(attr(h1?.node, 'data-source-start')).toBe('7');
   });
 
-  it('drops raw HTML and applies the interim URL policy (no iframe, no remote image source)', () => {
+  // folio-7aq.5 replaced the interim policy (raw HTML dropped, every image blocked, ADR 0216) with the
+  // sanitizer and the content policy (ADR 0230 to 0234); this test now pins the new behaviour.
+  it('keeps sanitized raw HTML and blocks images the content policy does not allow (no folder, no remote)', () => {
     const r = new MarkdownRenderer().render({ id: 1, text: readFixture('kitchen-sink.md'), baseId: null });
     const all = r.blocks.flatMap((b) => tags(b.node));
     expect(all).not.toContain('iframe');
     expect(all).not.toContain('script');
+    const spans = r.blocks.flatMap((b) => find(b.node, 'span'));
+    expect(spans.map((s) => attr(s, 'style'))).toContain('color: crimson');
     const images = r.blocks.flatMap((b) => find(b.node, 'img'));
     expect(images.length).toBeGreaterThan(0);
     for (const img of images) {
       expect(attr(img, 'src')).toBeUndefined();
-      expect(attr(img, 'data-folio-blocked-src')).toBeDefined();
+      expect(attr(img, 'onerror')).toBeUndefined();
       expect(attr(img, 'class')).toContain('folio-blocked-image');
     }
+
+    expect(r.remoteBlocked).toBe(1);
   });
 
   it('sends only changed blocks when the page names a base the worker still knows', () => {
@@ -130,7 +136,7 @@ describe('attributeOf', () => {
   });
 });
 
-describe('interim URL policy', () => {
+describe('URL policy in the worker', () => {
   function rendered(markdown: string): LightNode[] {
     const r = new MarkdownRenderer().render({ id: 1, text: markdown, baseId: null });
     return r.blocks.flatMap((b) => (b.node === undefined ? [] : [b.node]));
@@ -141,21 +147,23 @@ describe('interim URL policy', () => {
     expect(links.map((l) => attr(l, 'href'))).toEqual(['https://x.test', 'http://x.test', 'mailto:me@x.test', '#top', 'other.md']);
   });
 
-  it('moves other schemes out of href', () => {
+  it('removes other schemes from href', () => {
     const links = rendered('[a](javascript:alert(1)) [b](data:text/html,x) [c](file:///c:/x) [d](<java\tscript:alert(1)>)').flatMap((n) => find(n, 'a'));
-    // micromark percent-encodes the tab, which leaves no scheme at all: a harmless relative path.
-    expect(links.map((l) => attr(l, 'href'))).toEqual([undefined, undefined, undefined, 'java%09script:alert(1)']);
+    // micromark percent-encodes the tab (`java%09script:`); the sanitizer's protocol check reads that as an
+    // unknown scheme and removes it too (folio-7aq.5: stricter than the interim policy, which kept it).
+    expect(links.map((l) => attr(l, 'href'))).toEqual([undefined, undefined, undefined, undefined]);
     expect(urlScheme('java%09script:alert(1)')).toBeNull();
-    expect(attr(links[0], 'data-folio-blocked-href')).toBe('javascript:alert(1)');
   });
 
-  it('keeps inline data images and blocks every other image source', () => {
+  it('keeps inline data images and blocks remote and relative images without a policy', () => {
     const imgs = rendered('![a](data:image/png;base64,AAAA) ![b](https://x.test/i.png) ![c](images/local.png)').flatMap((n) => find(n, 'img'));
     expect(attr(imgs[0], 'src')).toBe('data:image/png;base64,AAAA');
     expect(attr(imgs[1], 'src')).toBeUndefined();
-    expect(attr(imgs[1], 'data-folio-blocked-src')).toBe('https://x.test/i.png');
-    expect(attr(imgs[1], 'title')).toBe('Image not loaded: https://x.test/i.png');
+    expect(attr(imgs[1], 'data-folio-remote-src')).toBe('https://x.test/i.png');
+    expect(attr(imgs[1], 'title')).toBe('Remote image not loaded: https://x.test/i.png');
+    expect(attr(imgs[2], 'src')).toBeUndefined();
     expect(attr(imgs[2], 'data-folio-blocked-src')).toBe('images/local.png');
+    expect(attr(imgs[2], 'title')).toBe('Save the document to show relative images: images/local.png');
   });
 
   it('reads schemes the way a browser does', () => {

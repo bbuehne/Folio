@@ -8,13 +8,21 @@
  * preview is never rebuilt as a whole on a keystroke, so its scroll position, selection and any
  * state inside untouched blocks survive.
  *
- * DOM is built with `createElement` / `setAttribute` / `createTextNode` only. The tree comes from the
- * Markdown module with raw HTML dropped (ADR 0212); as a second line of defence this module refuses
- * script-capable tags, `on*` handlers, `style`, and link targets with a scheme other than
- * http/https/mailto (`urlPolicy.ts`).
+ * DOM is built with `createElement` / `setAttribute` / `createTextNode` only, never `innerHTML`. The tree
+ * was sanitized by the worker (`sanitize.ts`, ADR 0230); this module is the page's second and third
+ * line of defence (ADR 0230):
+ * - a new block is built in an inert document (no browsing context: nothing loads, no handler runs),
+ *   keeping only allowlisted elements and attributes (`allowlist.ts`), `style` values the style
+ *   filter accepts, `href` values the link policy accepts and `src` values the content policy loads;
+ * - DOMPurify then sanitizes the built block in place (`purify.ts`) with the same allowlist and hooks;
+ * - only then is the block adopted into the page's document, where images start to load.
  */
+import type { ContentPolicy } from '../bridge/protocol';
+import { checkedAttributeValue, isAllowedAttributeName, isAllowedTag } from './allowlist';
 import { type Block, type LightNode, SOURCE_LINE_ATTRS, SOURCE_OFFSET_ATTRS } from './blocks';
-import { isInlineImage, isSafeHref } from './urlPolicy';
+import { purifyInPlace } from './purify';
+import { sanitizeStyle } from './styleFilter';
+import { isLoadableImageSrc, isSafeHref, NO_CONTENT } from './urlPolicy';
 
 /** A block as it sits in the DOM, with the source position its attributes carry now. */
 export interface MountedBlock {
@@ -44,32 +52,50 @@ export class MissingBlockError extends Error {
   }
 }
 
-const FORBIDDEN_TAGS = new Set([
-  'script', 'style', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base',
-  'template', 'form', 'svg', 'math', 'noscript', 'portal', 'applet',
-]);
-const TAG = /^[a-z][a-z0-9-]*$/;
-const ATTRIBUTE = /^[a-z_:][a-z0-9_.:-]*$/i;
-
-function allowedAttribute(tag: string, name: string, value: string): boolean {
+/** The value to set for attribute `name` of a `tag` element, or null to leave it out. */
+function attributeValue(tag: string, name: string, value: string, policy: ContentPolicy): string | null {
   const lower = name.toLowerCase();
-  if (!ATTRIBUTE.test(name) || lower.startsWith('on') || lower === 'style' || lower === 'srcdoc' || lower === 'formaction') return false;
-  if (lower === 'href' || lower === 'xlink:href') return isSafeHref(value);
-  if (lower === 'src' || lower === 'srcset') return tag === 'img' && lower === 'src' && isInlineImage(value);
-  return true;
+  if (lower !== name || !isAllowedAttributeName(lower)) return null;
+  if (lower === 'style') return sanitizeStyle(value);
+  if (lower === 'href') return tag === 'a' && isSafeHref(value) ? value : null;
+  if (lower === 'src') return tag === 'img' && isLoadableImageSrc(value, policy) ? value : null;
+  return checkedAttributeValue(tag, lower, value);
 }
 
-/** Builds DOM for a light node. A refused tag becomes a `span` with its children (text stays visible). */
-export function buildNode(doc: Document, light: LightNode): Node {
+/** Builds `light` with `doc`'s factory methods. A refused tag becomes a `span` with its children (text stays visible). */
+function build(doc: Document, light: LightNode, policy: ContentPolicy): Node {
   if (light.t === 'x') return doc.createTextNode(light.text);
-  const tag = TAG.test(light.tag) && !FORBIDDEN_TAGS.has(light.tag) ? light.tag : 'span';
+  const tag = isAllowedTag(light.tag) ? light.tag : 'span';
   const el = doc.createElement(tag);
   for (const [name, value] of light.attrs) {
-    if (allowedAttribute(tag, name, value)) el.setAttribute(name, value);
+    const kept = attributeValue(tag, name, value, policy);
+    if (kept !== null) el.setAttribute(name, kept);
   }
 
-  for (const child of light.children) el.appendChild(buildNode(doc, child));
+  for (const child of light.children) el.appendChild(build(doc, child, policy));
   return el;
+}
+
+let inert: Document | undefined;
+
+/** A document without a browsing context: its elements load nothing and run nothing (DOMPurify's own trick). */
+function inertDocument(doc: Document): Document {
+  if (inert === undefined || inert.defaultView !== null) inert = doc.implementation.createHTMLDocument('');
+  return inert;
+}
+
+/**
+ * Builds DOM for a light node for `doc` (ADR 0230): in an inert document, through the page's allowlist,
+ * then DOMPurify in place, then adopted into `doc`. Text is created directly.
+ */
+export function buildNode(doc: Document, light: LightNode, policy: ContentPolicy = NO_CONTENT): Node {
+  if (light.t === 'x') return doc.createTextNode(light.text);
+  const scratch = inertDocument(doc);
+  const wrapper = scratch.createElement('div');
+  wrapper.appendChild(build(scratch, light, policy));
+  purifyInPlace(wrapper, policy);
+  const built = wrapper.firstChild ?? doc.createTextNode('');
+  return doc.adoptNode(built);
 }
 
 function shiftAttribute(el: Element, name: string, delta: number): void {
@@ -98,7 +124,12 @@ function delta(next: number | null, current: number | null): number {
  * `root`'s current children, in order). Returns the new mounted list. Throws
  * {@link MissingBlockError} before touching the DOM when a block without a node has no copy here.
  */
-export function patchBlocks(root: Element, mounted: readonly MountedBlock[], next: readonly Block[]): { mounted: MountedBlock[]; stats: PatchStats } {
+export function patchBlocks(
+  root: Element,
+  mounted: readonly MountedBlock[],
+  next: readonly Block[],
+  policy: ContentPolicy = NO_CONTENT,
+): { mounted: MountedBlock[]; stats: PatchStats } {
   const doc = root.ownerDocument;
   const stats: PatchStats = { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 };
 
@@ -134,7 +165,7 @@ export function patchBlocks(root: Element, mounted: readonly MountedBlock[], nex
       resolved.push(reuse);
       stats.reused++;
     } else if (block.node !== undefined) {
-      resolved.push({ key: block.key, node: buildNode(doc, block.node), line: block.line, offset: block.offset });
+      resolved.push({ key: block.key, node: buildNode(doc, block.node, policy), line: block.line, offset: block.offset });
       stats.created++;
     } else {
       const source = anyByKey.get(block.key);

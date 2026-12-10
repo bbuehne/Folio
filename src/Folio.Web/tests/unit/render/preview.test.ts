@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
+// jsdom, not happy-dom: the preview builds blocks through DOMPurify (ADR 0230), which refuses to sanitize
+// in place under happy-dom 21 (see patch.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RenderCompletedPayload } from '../../../src/bridge/protocol';
-import { DEBOUNCE_MS, DEFAULT_PREVIEW_THRESHOLD_BYTES, exceedsUtf8Bytes, LivePreview, type PreviewDocument, type RenderBackend } from '../../../src/render/preview';
+import { DEBOUNCE_MS, DEFAULT_PREVIEW_THRESHOLD_BYTES, exceedsUtf8Bytes, LivePreview, type PreviewDocument, type PreviewOptions, type RenderBackend } from '../../../src/render/preview';
 import { MarkdownRenderer, type RenderRequest, type RenderResponse } from '../../../src/render/renderer';
 import { PageRenderTracker } from '../../../src/renderState';
 
@@ -51,7 +54,7 @@ interface Setup {
   storage: Map<string, string>;
 }
 
-function setup(): Setup {
+function setup(extra: Partial<Pick<PreviewOptions, 'openLink' | 'requestRemote'>> = {}): Setup {
   document.body.replaceChildren();
   const root = document.createElement('div');
   document.body.append(root);
@@ -65,6 +68,7 @@ function setup(): Setup {
     emit: (p) => completed.push(p),
     setPending: (p) => pending.push(p),
     storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    ...extra,
     schedule: (fn) => {
       fn();
     },
@@ -102,7 +106,7 @@ describe('LivePreview', () => {
     preview.setMode('rendered');
     expect(pending).toEqual([true]);
     await vi.runAllTimersAsync();
-    expect(backend.requests).toEqual([{ id: 1, text: '# Title\n\ntext\n', baseId: null }]);
+    expect(backend.requests).toEqual([{ id: 1, text: '# Title\n\ntext\n', baseId: null, policy: { remoteAllowed: false } }]);
     await backend.answer();
     expect(content(root).querySelector('h1')?.textContent).toBe('Title');
     expect(completed).toEqual([expect.objectContaining({ docId: 'd1', seq: 2, version: 4, blockErrors: 0 })]);
@@ -278,6 +282,99 @@ describe('LivePreview', () => {
     const aux = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
     links[0]?.dispatchEvent(aux);
     expect(aux.defaultPrevented).toBe(true);
+  });
+
+  it('sends non-fragment link clicks to the host and never for refused or fragment links (ADR 0232)', async () => {
+    const opened: [string, string][] = [];
+    const { root, backend, preview } = setup({ openLink: (docId, href) => opened.push([docId, href]) });
+    preview.setMode('rendered');
+    preview.open(doc('[web](https://example.com/a) [mail](mailto:me@example.com) [rel](other.md#x) [in](#target) [bad](javascript:alert(1))\n\n# Target\n'));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    for (const a of root.querySelectorAll('a')) {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+      a.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+
+    expect(opened).toEqual([
+      ['d1', 'https://example.com/a'],
+      ['d1', 'mailto:me@example.com'],
+      ['d1', 'other.md#x'],
+    ]);
+  });
+
+  it('shows the remote-content bar for blocked remote images and asks the host on Load (ADR 0234)', async () => {
+    const asked: string[] = [];
+    let answer: (allowed: boolean) => void = () => undefined;
+    const { root, backend, preview } = setup({
+      requestRemote: (docId) => {
+        asked.push(docId);
+        return new Promise<boolean>((resolve) => (answer = resolve));
+      },
+    });
+    preview.setMode('rendered');
+    preview.open(doc('![r](https://example.com/a.png) ![s](https://example.com/b.png)\n'));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    const bar = root.querySelector('.folio-remote-bar') as HTMLElement;
+    expect(bar.hidden).toBe(false);
+    expect(bar.textContent).toContain('Remote content is blocked (2 remote images).');
+    expect(root.dataset['folioRemoteBlocked']).toBe('2');
+    expect(root.querySelector('img[src]')).toBeNull();
+    const button = bar.querySelector('button') as HTMLButtonElement;
+    expect(button.textContent).toBe('Load for this document');
+    button.click();
+    expect(asked).toEqual(['d1']);
+    expect(button.disabled).toBe(true);
+    // The host answers after it sent the new policy (content.policy) to the page.
+    preview.setContentPolicy('d1', { remoteAllowed: true });
+    answer(true);
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    expect(bar.hidden).toBe(true);
+    expect(root.dataset['folioRemoteBlocked']).toBeUndefined();
+    expect([...root.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://example.com/a.png', 'https://example.com/b.png']);
+  });
+
+  it('keeps the bar with a message when the host refuses or fails', async () => {
+    let calls = 0;
+    const { root, backend, preview } = setup({
+      requestRemote: () => (++calls === 1 ? Promise.resolve(false) : Promise.reject(new Error('host gone'))),
+    });
+    preview.setMode('rendered');
+    preview.open(doc('![r](https://example.com/a.png)\n'));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    const bar = root.querySelector('.folio-remote-bar') as HTMLElement;
+    (bar.querySelector('button') as HTMLButtonElement).click();
+    await vi.runAllTimersAsync();
+    expect(bar.textContent).toContain('Remote content stays blocked for this document.');
+    (bar.querySelector('button') as HTMLButtonElement).click();
+    await vi.runAllTimersAsync();
+    expect(bar.textContent).toContain('Remote content could not be loaded: host gone');
+    expect(bar.hidden).toBe(false);
+  });
+
+  it('re-renders with relative images when the document gains a folder (Save As)', async () => {
+    const base = 'https://doc-0123456789abcdef.folio.invalid/';
+    const { root, backend, preview, completed } = setup();
+    preview.setMode('rendered');
+    preview.open(doc('![a](images/a.png)\n'));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    expect(root.querySelector('img')?.getAttribute('src')).toBeNull();
+    expect(root.querySelector('.folio-remote-bar')?.hasAttribute('hidden')).toBe(true);
+    preview.setContentPolicy('d1', { resourceBase: base, remoteAllowed: false });
+    await vi.runAllTimersAsync();
+    expect(backend.requests.at(-1)?.policy).toEqual({ resourceBase: base, remoteAllowed: false });
+    await backend.answer();
+    expect(root.querySelector('img')?.getAttribute('src')).toBe(`${base}images/a.png`);
+    expect(completed).toHaveLength(2);
+    // The same policy again changes nothing.
+    preview.setContentPolicy('d1', { resourceBase: base, remoteAllowed: false });
+    await vi.runAllTimersAsync();
+    expect(backend.inFlight).toBe(0);
   });
 
   it('remembers the top line per document for a later page', async () => {

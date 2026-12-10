@@ -39,6 +39,9 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'view.ready': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'view.setMode': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'render.completed': { kind: 'event', direction: 'pageToHost', milestone: 'M2' },
+  'content.policy': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
+  'content.requestRemote': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 10000 },
+  'link.open': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
   'theme.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
@@ -57,8 +60,8 @@ type Select<Kind extends string, Dir extends Direction> = {
 }[MessageType];
 
 /**
- * Requests the page sends and the host answers. In M1 that is only `bridge.hello`, which
- * `BridgeClient.connect()` sends; a public `request()` arrives with the first other such type.
+ * Requests the page sends and the host answers. `bridge.hello` is sent by `BridgeClient.connect()`;
+ * the others by `BridgeClient.request()` (M2, ADR 0235).
  */
 export type PageRequestType = Select<'request', 'pageToHost'>;
 /** Requests the host sends and the page answers. */

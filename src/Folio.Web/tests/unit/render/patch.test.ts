@@ -1,3 +1,7 @@
+// @vitest-environment jsdom
+// jsdom, not happy-dom: DOMPurify (which `buildNode` runs, ADR 0230) refuses to sanitize in place under
+// happy-dom 21 (its Node.prototype nodeName getter does not report the element name), and DOMPurify's own
+// tests run on jsdom.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Block, LightNode } from '../../../src/render/blocks';
 import { buildNode, MissingBlockError, type MountedBlock, patchBlocks } from '../../../src/render/patch';
@@ -133,13 +137,20 @@ describe('buildNode', () => {
     expect(node.textContent).toBe('alert(1)');
   });
 
-  it('drops on* handlers, style and unsafe URLs', () => {
+  // folio-7aq.5 (ADR 0230, 0231): `style` is now allowed through the style filter (SPEC 4.1 colored text);
+  // handlers and unsafe URLs are still dropped, and image sources follow the content policy.
+  it('drops on* handlers and unsafe URLs and keeps only filtered style', () => {
     const a = buildNode(document, el('a', [['href', 'javascript:alert(1)'], ['onclick', 'x()'], ['style', 'color:red'], ['title', 't']])) as Element;
-    expect(a.getAttributeNames()).toEqual(['title']);
+    expect(a.getAttributeNames().sort()).toEqual(['style', 'title']);
+    expect(a.getAttribute('style')).toBe('color: red');
+    const remoteCss = buildNode(document, el('span', [['style', 'background:url(https://x.test/a.png)']])) as Element;
+    expect(remoteCss.getAttribute('style')).toBeNull();
     const ok = buildNode(document, el('a', [['href', 'https://x.test']])) as Element;
     expect(ok.getAttribute('href')).toBe('https://x.test');
     const img = buildNode(document, el('img', [['src', 'https://x.test/i.png'], ['alt', 'a']])) as Element;
     expect(img.getAttribute('src')).toBeNull();
+    const allowed = buildNode(document, el('img', [['src', 'https://x.test/i.png']]), { remoteAllowed: true }) as Element;
+    expect(allowed.getAttribute('src')).toBe('https://x.test/i.png');
     const inline = buildNode(document, el('img', [['src', 'data:image/png;base64,AA']])) as Element;
     expect(inline.getAttribute('src')).toBe('data:image/png;base64,AA');
   });

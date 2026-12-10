@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-16",
+  "kind": "request",
+  "type": "link.open",
+  "payload": { "docId": "d-7f3a", "href": "../docs/guide.md#install" }
+}

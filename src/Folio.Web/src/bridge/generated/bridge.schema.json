@@ -477,6 +477,10 @@
         },
         "viewState": {
           "$ref": "#/definitions/EditorViewState"
+        },
+        "contentPolicy": {
+          "$ref": "#/definitions/ContentPolicy",
+          "description": "What the preview may load (M2, ADR 0233, 0234). Absent: no document folder, no remote content."
         }
       },
       "required": [
@@ -489,6 +493,23 @@
         "readOnly"
       ],
       "description": "`doc.open` (H->W request, M1): load a document into the page. Large content is chunked."
+    },
+    "ContentPolicy": {
+      "type": "object",
+      "properties": {
+        "resourceBase": {
+          "type": "string",
+          "description": "`https://doc-<16 hex>.folio.invalid/`: the document's folder, mapped read-only (access `DenyCors`). Relative images resolve against it. Absent for an untitled document (it has no folder)."
+        },
+        "remoteAllowed": {
+          "type": "boolean",
+          "description": "True when remote (http, https) images may load: the per-document \"Load\" or `markdown.allowRemoteContent`."
+        }
+      },
+      "required": [
+        "remoteAllowed"
+      ],
+      "description": "What the preview of a document may load (ADR 0233, 0234). The host applies it to the page's WebView2 (document-folder virtual host, request filter) before the page learns it, so the page never asks for something the host still refuses."
     },
     "DocOpenResult": {
       "type": "object",
@@ -832,6 +853,90 @@
         "blockErrors"
       ],
       "description": "`render.completed` (W->H event, M2, ADR 0215): the preview pane shows page document `version` of the load's `doc.open` number `seq` (the same seq as `view.ready`), fully patched into the DOM. Also sent when the pane shows a notice instead of a rendering (large file, a format without a preview yet). Never sent in raw mode."
+    },
+    "ContentPolicyPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "policy": {
+          "$ref": "#/definitions/ContentPolicy"
+        }
+      },
+      "required": [
+        "docId",
+        "policy"
+      ],
+      "description": "`content.policy` (H->W event, M2): the document's content policy changed (Save As, \"Load\", the setting)."
+    },
+    "ContentRequestRemotePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`content.requestRemote` (W->H request, M2): the user clicked \"Load remote content\" for this document."
+    },
+    "ContentRequestRemoteResult": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "allowed"
+      ],
+      "description": "`content.requestRemote` result. The new policy arrives as `content.policy` before this result."
+    },
+    "LinkOpenPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string",
+          "description": "The link target as written in the document (relative to the document's folder, or absolute)."
+        }
+      },
+      "required": [
+        "docId",
+        "href"
+      ],
+      "description": "`link.open` (W->H request, M2): the user clicked a link in the preview. The page never navigates itself."
+    },
+    "LinkOpenOutcome": {
+      "type": "string",
+      "enum": [
+        "external",
+        "document",
+        "refused",
+        "notFound"
+      ],
+      "description": "What the host did with a link (ADR 0232): `external` opened in the system browser or mail client, `document` opened (or activated) in Folio, `refused` not allowed (scheme, target outside what Folio opens), `notFound` a local file that does not exist.",
+      "fallback": "refused"
+    },
+    "LinkOpenResult": {
+      "type": "object",
+      "properties": {
+        "opened": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "$ref": "#/definitions/LinkOpenOutcome"
+        }
+      },
+      "required": [
+        "opened",
+        "outcome"
+      ],
+      "description": "`link.open` result."
     },
     "CommandInvokePayload": {
       "type": "object",
@@ -1336,6 +1441,102 @@
             "payload"
           ]
         },
+        "content.policy": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "payload": {
+              "$ref": "#/definitions/ContentPolicyPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "content.requestRemote": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 10000
+            },
+            "payload": {
+              "$ref": "#/definitions/ContentRequestRemotePayload"
+            },
+            "result": {
+              "$ref": "#/definitions/ContentRequestRemoteResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "link.open": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 30000
+            },
+            "payload": {
+              "$ref": "#/definitions/LinkOpenPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/LinkOpenResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
         "theme.changed": {
           "type": "object",
           "properties": {
@@ -1484,6 +1685,9 @@
         "view.ready",
         "view.setMode",
         "render.completed",
+        "content.policy",
+        "content.requestRemote",
+        "link.open",
         "theme.changed",
         "settings.changed",
         "command.invoke",

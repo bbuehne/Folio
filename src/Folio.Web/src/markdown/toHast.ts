@@ -135,7 +135,13 @@ const sourceBlockTags = new Set([
   'tr', 'hr', 'dl', 'dt', 'dd',
 ]);
 
-function addSourcePositions(tree: HastRoot): void {
+/**
+ * The source-position stage (ADR 0212) as a hast transform: `data-source-*` on block elements from
+ * their `position`. Exported for callers that turn `sourcePositions` off and re-parse raw HTML first
+ * (folio-7aq.5, ADR 0230): running it after their sanitizer means every `data-source-*` attribute in
+ * the output was written here, never by the document's own HTML.
+ */
+export function addSourcePositions(tree: HastRoot): void {
   visit(tree, 'element', (node: Element) => {
     if (!sourceBlockTags.has(node.tagName) || node.position === undefined) return;
     const { start, end } = node.position;

@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "h-17",
+  "kind": "request",
+  "type": "doc.open",
+  "payload": {
+    "docId": "d-7f3a",
+    "displayName": "notes.md",
+    "languageId": "markdown",
+    "newLineEol": "lf",
+    "content": "![chart](images/chart.png)\n",
+    "version": 1,
+    "readOnly": false,
+    "contentPolicy": { "resourceBase": "https://doc-0123456789abcdef.folio.invalid/", "remoteAllowed": false }
+  }
+}

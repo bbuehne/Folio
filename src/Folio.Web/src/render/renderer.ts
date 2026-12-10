@@ -1,11 +1,14 @@
 /**
- * The work the render worker does for one request (folio-7aq.14, ADR 0213, 0214): Markdown text ->
- * `parse` -> `toHast` (raw HTML dropped, the interim URL policy as the hast transform) -> blocks.
- * Pure and synchronous so Vitest runs it in node; `renderWorker.ts` only wires it to `onmessage`.
+ * The work the render worker does for one request (folio-7aq.14, ADR 0213, 0214; sanitization
+ * folio-7aq.5, ADR 0230): Markdown text -> `parse` -> `toHast` (raw HTML kept, no positions yet) ->
+ * the sanitizer stage (`sanitize.ts`: raw HTML parsed, allowlist, positions, style and URL policy) ->
+ * blocks. Pure and synchronous so Vitest runs it in node; `renderWorker.ts` only wires it to `onmessage`.
  */
+import type { ContentPolicy } from '../bridge/protocol';
 import { parse, toHast } from '../markdown';
 import { type Block, toBlocks } from './blocks';
-import { applyPreviewUrlPolicy } from './urlPolicy';
+import { sanitizePreviewTree, type SanitizeCounts } from './sanitize';
+import { NO_CONTENT } from './urlPolicy';
 
 /** Page -> worker. */
 export interface RenderRequest {
@@ -17,6 +20,8 @@ export interface RenderRequest {
    * block keys, blocks with those keys are sent without their node (the page reuses its own).
    */
   readonly baseId: number | null;
+  /** What images may load (ADR 0232 to 0234). Absent: nothing (no folder, no remote content). */
+  readonly policy?: ContentPolicy;
 }
 
 /** Worker -> page. */
@@ -28,6 +33,8 @@ export interface RenderResponse {
   readonly parseMs: number;
   readonly hastMs: number;
   readonly blocksMs: number;
+  /** Remote images left out by the policy; the page offers "Load remote content" when > 0. */
+  readonly remoteBlocked: number;
   /** Set when rendering failed; `blocks` is then empty. */
   readonly error?: string;
 }
@@ -63,16 +70,26 @@ export class MarkdownRenderer {
     try {
       const { tree } = parse(request.text);
       const t1 = this.#now();
-      const hast = toHast(tree, { rawHtml: 'drop', hastTransforms: [applyPreviewUrlPolicy] });
+      const counts: SanitizeCounts = { remoteBlocked: 0, remoteLoaded: 0 };
+      const hast = sanitizePreviewTree(toHast(tree, { rawHtml: 'keep', sourcePositions: false }), request.text, request.policy ?? NO_CONTENT, counts);
       const t2 = this.#now();
       const known = request.baseId === null ? undefined : this.#history.get(request.baseId);
       const blocks = toBlocks(hast, known);
       const t3 = this.#now();
       this.#remember(request.id, blocks);
-      return { id: request.id, blocks, lineCount, parseMs: t1 - t0, hastMs: t2 - t1, blocksMs: t3 - t2 };
+      return { id: request.id, blocks, lineCount, parseMs: t1 - t0, hastMs: t2 - t1, blocksMs: t3 - t2, remoteBlocked: counts.remoteBlocked };
     } catch (e) {
       this.#history.delete(request.id);
-      return { id: request.id, blocks: [], lineCount, parseMs: this.#now() - t0, hastMs: 0, blocksMs: 0, error: e instanceof Error ? e.message : String(e) };
+      return {
+        id: request.id,
+        blocks: [],
+        lineCount,
+        parseMs: this.#now() - t0,
+        hastMs: 0,
+        blocksMs: 0,
+        remoteBlocked: 0,
+        error: e instanceof Error ? e.message : String(e),
+      };
     }
   }
 

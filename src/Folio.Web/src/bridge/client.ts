@@ -16,6 +16,7 @@ import {
   MESSAGES,
   type MessageType,
   type PageEventType,
+  type PageRequestType,
   pageReceives,
   type PayloadOf,
   PROTOCOL,
@@ -155,6 +156,21 @@ export class BridgeClient {
       if (this.state === 'connecting') this.#state = 'new';
       throw e;
     }
+  }
+
+  /**
+   * Sends a request to the host and resolves with its result (ADR 0048, 0235). Only after the
+   * handshake; `bridge.hello` goes through {@link connect}. Fails with `BridgeRequestError` on an
+   * error reply, the catalogue timeout (or `options.timeoutMs`), abort or disposal.
+   */
+  request<K extends Exclude<PageRequestType, 'bridge.hello'>>(type: K, payload: PayloadOf<K>, options: RequestOptions = {}): Promise<ResultOf<K>> {
+    try {
+      this.#assertReady();
+    } catch (e) {
+      return Promise.reject(e instanceof Error ? e : new Error(String(e)));
+    }
+
+    return this.#request(type, payload, options);
   }
 
   /** Sends an event to the host. Resolves once it (and every chunk) has been handed to the transport. */

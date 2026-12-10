@@ -341,6 +341,8 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 - ADRs 0400 to 0406, all Accepted (revisit); ADR 0377 (test windows on a chosen monitor), Accepted (revisit).
 - Owner decisions in M4: keep the FlaUI UI tests in GitHub Actions CI (no extra VMs or cloud runners); test windows open on the rarely used third monitor (ADR 0377).
 
+---
+
 ## M5 Workspace  (status: in progress; sections below are per task, the milestone entry is written at its gate)
 
 ### Outline panel (folio-y2u.2)

@@ -6,6 +6,7 @@ using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Workspace;
 using Folio.ViewModels.Autosave;
+using Folio.ViewModels.Search;
 using Folio.ViewModels.Shell;
 using Folio.ViewModels.Workspace;
 
@@ -60,6 +61,8 @@ public sealed class WindowViewModel : ObservableObject
         _app = app;
         Tabs = new ReadOnlyObservableCollection<DocumentTabViewModel>(_tabs);
         AutosaveStatus = new AutosaveStatusViewModel(this, app);
+        FindInFiles = new FindInFilesViewModel(new FindHost(this), app.Dispatcher);
+        FindInFiles.PropertyChanged += OnFindInFilesPropertyChanged;
         _tabs.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasDirtyTabs));
@@ -144,6 +147,18 @@ public sealed class WindowViewModel : ObservableObject
     /// </summary>
     public string? WorkspaceRoot => _workspace?.Root;
 
+    /// <summary>The Find in Files panel of this window (SPEC 5.7, folio-y2u.6); it searches <see cref="WorkspaceRoot"/>.</summary>
+    public FindInFilesViewModel FindInFiles { get; }
+
+    /// <summary>
+    /// Whether the folder tree is shown in the left pane: the sidebar is on and the Find in Files panel, which takes the same
+    /// place, is closed (ADR 0507).
+    /// </summary>
+    public bool ShowsWorkspaceTree => IsSidebarVisible && !FindInFiles.IsOpen;
+
+    /// <summary>Whether the left pane is shown at all: the folder tree or the Find in Files panel.</summary>
+    public bool ShowsLeftPane => IsSidebarVisible || FindInFiles.IsOpen;
+
     /// <summary>Whether the workspace sidebar is shown (it is only shown while a folder is open).</summary>
     public bool IsSidebarVisible
     {
@@ -221,6 +236,30 @@ public sealed class WindowViewModel : ObservableObject
         {
             old.PropertyChanged -= OnWorkspacePropertyChanged;
             old.Dispose();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName == nameof(IsSidebarVisible))
+        {
+            OnPropertyChanged(nameof(ShowsWorkspaceTree));
+            OnPropertyChanged(nameof(ShowsLeftPane));
+        }
+        else if (e.PropertyName == nameof(WorkspaceRoot))
+        {
+            FindInFiles.OnRootChanged(); // the panel always searches this window's current folder
+        }
+    }
+
+    private void OnFindInFilesPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(FindInFilesViewModel.IsOpen))
+        {
+            OnPropertyChanged(nameof(ShowsWorkspaceTree));
+            OnPropertyChanged(nameof(ShowsLeftPane));
         }
     }
 
@@ -513,8 +552,18 @@ public sealed class WindowViewModel : ObservableObject
         _tabs.Clear();
         ActiveTab = null;
         AutosaveStatus.Dispose();
+        FindInFiles.Dispose();
         CloseFolderCore();
         OnPropertyChanged(nameof(IsClosed));
+    }
+
+    /// <summary>The Find in Files panel's view of this window.</summary>
+    private sealed class FindHost(WindowViewModel window) : IFindInFilesHost
+    {
+        public string? Root => window.WorkspaceRoot;
+
+        public async Task<DocumentTabViewModel?> OpenFileAsync(string path) =>
+            window._isClosed ? null : (await window.OpenDocumentAsync(path).ConfigureAwait(true)).Tab;
     }
 
     /// <summary>The workspace's view of this window and the app.</summary>

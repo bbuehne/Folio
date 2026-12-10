@@ -1195,8 +1195,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return;
         }
 
+        int? column = _tab.PendingRevealColumn;
         _tab.PendingRevealLine = null;
-        Send(BridgeMessages.ViewReveal, new ViewRevealPayload { DocId = DocId, Line = line });
+        Send(BridgeMessages.ViewReveal, new ViewRevealPayload { DocId = DocId, Line = line, Column = column });
     }
 
     private void OnThemeChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeChanged, _context.Theme);

@@ -135,6 +135,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private ReadOnlyReason _readOnlyReason;
     private bool _fileReadOnly;
     private int? _pendingRevealLine;
+    private int? _pendingRevealColumn;
     private bool _remoteContentAllowed;
     private bool? _htmlScriptsOverride;
     private bool _autosaveFailed;
@@ -437,8 +438,29 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 throw new ArgumentOutOfRangeException(nameof(value), value, "A line number is 1 or greater.");
             }
 
+            _pendingRevealColumn = null;
             SetProperty(ref _pendingRevealLine, value);
         }
+    }
+
+    /// <summary>
+    /// The 1-based UTF-16 column that goes with <see cref="PendingRevealLine"/>, or null for the start of the line. Set together
+    /// with the line by <see cref="RequestReveal"/>; setting <see cref="PendingRevealLine"/> directly clears it.
+    /// </summary>
+    public int? PendingRevealColumn => _pendingRevealColumn;
+
+    /// <summary>
+    /// Asks the editor to put the caret at <paramref name="line"/>, <paramref name="column"/> and scroll it into view when it
+    /// next shows this tab (Find in Files, folio-y2u.6, ADR 0506). Replaces a reveal that is still pending.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The line or column is less than 1.</exception>
+    public void RequestReveal(int line, int column = 1)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(line, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(column, 1);
+        _pendingRevealColumn = column;
+        _pendingRevealLine = line;
+        OnPropertyChanged(nameof(PendingRevealLine)); // always, so a repeat of the same position is revealed again
     }
 
     /// <summary>

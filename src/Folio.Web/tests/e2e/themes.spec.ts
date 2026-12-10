@@ -31,14 +31,41 @@ async function setTheme(page: Page, mode: ThemeMode): Promise<void> {
 /** A computed property of the first element matching `selector` (optionally of a pseudo-element). */
 async function css(page: Page, selector: string, property: string, pseudo?: string): Promise<string> {
   return page.evaluate(
-    ([s, p, ps]) => {
-      const el = document.querySelector(s as string);
-      if (el === null) throw new Error(`no element ${String(s)}`);
-      return getComputedStyle(el, (ps as string | undefined) ?? null).getPropertyValue(p as string);
+    (a) => {
+      const el = document.querySelector(a.selector);
+      if (el === null) throw new Error(`no element ${a.selector}`);
+      return getComputedStyle(el, a.pseudo ?? null).getPropertyValue(a.property);
     },
-    [selector, property, pseudo] as const,
+    { selector, property, pseudo },
   );
 }
+
+/** Marks the preview's first heading so a later check can tell that the same DOM node survived. */
+async function markHeading(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const h1 = document.querySelector('#folio-preview .folio-markdown h1');
+    if (h1 === null) throw new Error('no heading');
+    h1.setAttribute('data-probe', 'same-node');
+  });
+}
+
+async function previewScrollTop(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const el = document.querySelector('#folio-preview');
+    if (el === null) throw new Error('no preview pane');
+    return el.scrollTop;
+  });
+}
+
+async function scrollPreview(page: Page, top: number): Promise<void> {
+  await page.evaluate((t) => {
+    const el = document.querySelector('#folio-preview');
+    if (el === null) throw new Error('no preview pane');
+    el.scrollTop = t;
+  }, top);
+}
+
+const renderCount = (page: Page): Promise<number> => page.evaluate(() => window.__folioHost.events('render.completed').length);
 
 const md = '#folio-preview .folio-markdown';
 const pane = '#folio-preview';
@@ -77,14 +104,10 @@ test.describe('rendered themes', () => {
     await openEditorPage(page);
     const long = `${SAMPLE}\n${Array.from({ length: 120 }, (_, i) => `Paragraph number ${String(i)} with some words in it.\n`).join('\n')}`;
     await open(page, long);
-    const completedBefore = await page.evaluate(() => window.__folioHost.events('render.completed').length);
-    await page.locator(`${md} p`).nth(40).scrollIntoViewIfNeeded();
-    await page.evaluate(() => {
-      const p = document.querySelector('#folio-preview')!;
-      p.scrollTop = 900;
-      document.querySelector('#folio-preview .folio-markdown h1')!.setAttribute('data-probe', 'same-node');
-    });
-    const scrollBefore = await page.evaluate(() => document.querySelector('#folio-preview')!.scrollTop);
+    const completedBefore = await renderCount(page);
+    await scrollPreview(page, 900);
+    await markHeading(page);
+    const scrollBefore = await previewScrollTop(page);
     expect(scrollBefore).toBeGreaterThan(500);
 
     await setTheme(page, 'dark');
@@ -97,13 +120,13 @@ test.describe('rendered themes', () => {
     expect(await css(page, pane, 'color-scheme')).toBe('dark');
     // Same DOM node (patched blocks are kept), no new render, same scroll position.
     await expect(page.locator(`${md} h1[data-probe="same-node"]`)).toHaveCount(1);
-    expect(await page.evaluate(() => window.__folioHost.events('render.completed').length)).toBe(completedBefore);
-    expect(await page.evaluate(() => document.querySelector('#folio-preview')!.scrollTop)).toBe(scrollBefore);
+    expect(await renderCount(page)).toBe(completedBefore);
+    expect(await previewScrollTop(page)).toBe(scrollBefore);
 
     await setTheme(page, 'light');
     expect(await css(page, pane, 'background-color')).toBe('rgb(255, 255, 255)');
     await expect(page.locator(`${md} h1[data-probe="same-node"]`)).toHaveCount(1);
-    expect(await page.evaluate(() => document.querySelector('#folio-preview')!.scrollTop)).toBe(scrollBefore);
+    expect(await previewScrollTop(page)).toBe(scrollBefore);
   });
 
   test('high contrast: black page, white text, yellow links, white borders', async ({ page }) => {
@@ -141,7 +164,7 @@ test.describe('GitHub alerts', () => {
     await open(page, fixture('markdown', 'alerts.md'));
     for (const kind of kinds) {
       const alert = `${md} .markdown-alert-${kind}`;
-      await expect(page.locator(`${alert} .markdown-alert-title`).first()).toHaveText(kind[0]!.toUpperCase() + kind.slice(1));
+      await expect(page.locator(`${alert} .markdown-alert-title`).first()).toHaveText(kind.charAt(0).toUpperCase() + kind.slice(1));
       expect(await css(page, alert, 'border-left-color')).toBe(light[kind]);
       expect(await css(page, `${alert} .markdown-alert-title`, 'color')).toBe(light[kind]);
       expect(await css(page, `${alert} .markdown-alert-title`, 'width', '::before')).toBe('16px');
@@ -160,9 +183,7 @@ test.describe('GitHub alerts', () => {
     }
 
     // Five icons, five different shapes.
-    const icons = await page.evaluate(
-      () => ['note', 'tip', 'important', 'warning', 'caution'].map((k) => getComputedStyle(document.querySelector(`#folio-preview .markdown-alert-${k} .markdown-alert-title`)!, '::before').getPropertyValue('mask-image')),
-    );
+    const icons = await Promise.all(kinds.map((k) => css(page, `${md} .markdown-alert-${k} .markdown-alert-title`, 'mask-image', '::before')));
     expect(new Set(icons).size).toBe(5);
     expect(env.blocked).toEqual([]);
     expect(env.errors).toEqual([]);
@@ -209,8 +230,8 @@ test.describe('user stylesheet (preview.css)', () => {
   test('theme.customCss applies, replaces and removes it live without re-rendering', async ({ page }) => {
     await openEditorPage(page);
     await open(page, SAMPLE);
-    const rendersBefore = await page.evaluate(() => window.__folioHost.events('render.completed').length);
-    await page.evaluate(() => document.querySelector('#folio-preview .folio-markdown h1')!.setAttribute('data-probe', 'same-node'));
+    const rendersBefore = await renderCount(page);
+    await markHeading(page);
     expect(await css(page, `${md} h1`, 'color')).toBe('rgb(31, 35, 40)');
 
     await emitCss(page, `${md} h1 { color: rgb(10, 20, 30); }`);
@@ -224,7 +245,7 @@ test.describe('user stylesheet (preview.css)', () => {
     expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
     expect(await page.locator('style[data-folio-user-css]').count()).toBe(0);
     await expect(page.locator(`${md} h1[data-probe="same-node"]`)).toHaveCount(1);
-    expect(await page.evaluate(() => window.__folioHost.events('render.completed').length)).toBe(rendersBefore);
+    expect(await renderCount(page)).toBe(rendersBefore);
   });
 
   test('a variable override on .folio-markdown wins in every theme', async ({ page }) => {

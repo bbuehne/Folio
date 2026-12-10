@@ -1,17 +1,13 @@
-using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
-using Folio.Core.Text;
-using Microsoft.Extensions.Logging;
-using DocumentEdit = Folio.Core.Documents.TextEdit;
 
 namespace Folio.ViewModels.Editor;
 
 /// <summary>
-/// What the external-change service needs from the page that shows a tab (ADR 0347): apply an automatic reload without ever
-/// discarding user input, and open the diff view. Implemented by <see cref="BridgeSession"/>; set on
-/// <see cref="DocumentTabViewModel.PageLink"/> while a page is attached.
+/// What the tab needs from the page that shows it (ADR 0347, 0511): replace the text without ever discarding user input,
+/// and open the diff view. Implemented by <see cref="BridgeSession"/>; set on <see cref="DocumentTabViewModel.PageLink"/> while
+/// a page is attached.
 /// </summary>
 internal interface IEditorPageLink
 {
@@ -22,8 +18,51 @@ internal interface IEditorPageLink
     /// </summary>
     Task<ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Replaces the whole text the user agreed to replace (Revert, Reopen with Encoding, an explicit Reload) through the page
+    /// first (ADR 0511): <see cref="PageReplacement.Commit"/> runs only from the page's echo, and only if Core still holds
+    /// <see cref="PageReplacement.ExpectedBase"/>; any edit after that snapshot cancels the replacement and is kept. Call on the
+    /// UI thread.
+    /// </summary>
+    Task<PageEditOutcome> ReplaceThroughPageAsync(PageReplacement replacement, CancellationToken cancellationToken);
+
     /// <summary>Opens the diff view (<see cref="BridgeSession.OpenDiffAsync"/>).</summary>
     Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken);
+}
+
+/// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>
+/// <param name="ExpectedBase">The Core snapshot the replacement may discard: what the user confirmed (or, without a
+/// confirmation, the text when the action started). Core holding anything else cancels the replacement.</param>
+/// <param name="Target">The document Core will hold (decoded from disk: its lines are what the page is sent).</param>
+/// <param name="Reason">The <c>doc.applyEdits</c> reason.</param>
+/// <param name="Highlight">Whether the page marks the changed lines (only for a reload, ADR 0352).</param>
+/// <param name="Commit">Makes Core hold <paramref name="Target"/> with its bookkeeping (baseline, flags). Runs on the UI
+/// thread from the echo, or at once when no page holds the document; the page is not sent the change again.</param>
+/// <param name="WaitWhileBusy">True for an action the user chose: wait (up to <see cref="BridgeSessionOptions.HostEditIdleTimeout"/>)
+/// while a page load or another host edit is in flight. False: answer <see cref="PageEditOutcome.Busy"/> at once.</param>
+internal sealed record PageReplacement(
+    TextDocument ExpectedBase,
+    TextDocument Target,
+    ApplyEditsReason Reason,
+    bool Highlight,
+    Action Commit,
+    bool WaitWhileBusy);
+
+/// <summary>How a <see cref="PageReplacement"/> ended.</summary>
+internal enum PageEditOutcome
+{
+    /// <summary>Core and the page hold the target.</summary>
+    Applied = 0,
+
+    /// <summary>Not applied: the text changed after <see cref="PageReplacement.ExpectedBase"/> (a keystroke, or another
+    /// change); that change is kept and nothing was discarded.</summary>
+    Overtaken,
+
+    /// <summary>Not applied: the page was loading or busy with another host edit for too long. Nothing changed.</summary>
+    Busy,
+
+    /// <summary>Not applied: the bridge failed. Nothing changed in Core.</summary>
+    Failed,
 }
 
 /// <summary>The automatic reload path of <see cref="BridgeSession"/> (ADR 0347, folio-4mr).</summary>
@@ -36,18 +75,16 @@ public sealed partial class BridgeSession
     /// </summary>
     internal const int MaxHighlightedReloadChars = 1_000_000;
 
-    private PendingReload? _pendingReload;
-
-    private static bool HighlightsReloadOf(TextDocument reloaded) => reloaded.Text.Length <= MaxHighlightedReloadChars;
+    /// <summary>Whether a reload to <paramref name="reloaded"/> is sent with <c>highlight</c> (ADR 0347, 0352).</summary>
+    internal static bool HighlightsReloadOf(TextDocument reloaded) => reloaded.Text.Length <= MaxHighlightedReloadChars;
 
     /// <inheritdoc cref="IEditorPageLink.ApplyReloadAsync"/>
     /// <remarks>
-    /// <para>Unlike every other Core change (revert, line-ending commands), which Core applies first and then pushes
-    /// (ADR 0131), a reload goes to the page first as one <c>doc.applyEdits</c> (reason <c>reload</c>, highlight, keep scroll)
-    /// whose edits are the line diff from Core's text to the disk text (<see cref="LineDiff"/>). Core replaces its snapshot
-    /// with the reloaded document (exact bytes, encoding, terminators) only when the page's echo arrives. Until then Core still
-    /// holds the text the page shows, so a user edit that the page made before it saw the reload is a normal edit for Core;
-    /// the page answers the reload with <c>conflict</c> and the reload is abandoned.</para>
+    /// <para>A reload goes to the page first as one <c>doc.applyEdits</c> (reason <c>reload</c>, highlight, keep scroll) whose
+    /// edits are the line diff from Core's text to the disk text (<see cref="LineDiff"/>). Core replaces its snapshot with the
+    /// reloaded document (exact bytes, encoding, terminators) only when the page's echo arrives. Until then Core still holds the
+    /// text the page shows, so a user edit that the page made before it saw the reload is a normal edit for Core; the page
+    /// answers the reload with <c>conflict</c> and the reload is abandoned (<see cref="ReplaceThroughPageAsync"/>).</para>
     /// <para>Outcomes: <see cref="ReloadOutcome.Applied"/>; <see cref="ReloadOutcome.BufferDirty"/> when the buffer had or got
     /// unsaved edits; <see cref="ReloadOutcome.Busy"/> when a doc.open, resync or another host edit is in flight (retry later);
     /// <see cref="ReloadOutcome.Failed"/> on a bridge error. Without an open page Core takes the reload directly; the next
@@ -66,7 +103,7 @@ public sealed partial class BridgeSession
             return ReloadOutcome.BufferDirty;
         }
 
-        if (_endpoint is not { IsReady: true } endpoint || !_documentOpen)
+        if (_endpoint is not { IsReady: true } || !_documentOpen)
         {
             if (_openingVersion is not null && _endpoint is { IsReady: true })
             {
@@ -78,167 +115,14 @@ public sealed partial class BridgeSession
             return ReloadOutcome.Applied;
         }
 
-        if (IsBusyForReload())
+        PageEditOutcome outcome = await ReplaceThroughPageAsync(
+            new PageReplacement(_tab.Document, reloaded, ApplyEditsReason.Reload, HighlightsReloadOf(reloaded), () => _tab.ApplyReload(reloaded), WaitWhileBusy: false),
+            cancellationToken).ConfigureAwait(true);
+        return outcome switch
         {
-            return ReloadOutcome.Busy;
-        }
-
-        TextDocument current = _tab.Document;
-        IReadOnlyList<DocumentEdit> edits = current.Text.Length + reloaded.Text.Length > 256 * 1024
-            ? await Task.Run(() => LineDiff.ComputeEdits(current, reloaded), cancellationToken).ConfigureAwait(true)
-            : LineDiff.ComputeEdits(current, reloaded);
-
-        // The world may have moved while the diff ran.
-        if (_disposed)
-        {
-            return ReloadOutcome.Busy;
-        }
-
-        if (_tab.IsDirty)
-        {
-            return ReloadOutcome.BufferDirty;
-        }
-
-        if (!ReferenceEquals(_tab.Document, current) || !_documentOpen || IsBusyForReload())
-        {
-            return ReloadOutcome.Busy;
-        }
-
-        if (edits.Count == 0)
-        {
-            // Same lines: only terminators or the encoding differ. The page's LF view is already right, so Core can take the
-            // reload at once; a user edit in flight has ranges that are just as valid against the reloaded lines.
-            _tab.ApplyReload(reloaded);
-            return ReloadOutcome.Applied;
-        }
-
-        DocumentEdit[] batch = [.. edits];
-        var pending = new PendingReload(batch, current, reloaded);
-        _pendingReload = pending;
-        _pendingHostBatches.Enqueue(batch);
-        try
-        {
-            await endpoint.RequestAsync(BridgeMessages.DocApplyEdits, new DocApplyEditsPayload
-            {
-                DocId = DocId,
-                BaseVersion = _version,
-                Edits = BridgeTextEdits.ToWireEdits(batch),
-                Reason = ApplyEditsReason.Reload,
-                Highlight = HighlightsReloadOf(reloaded),
-                KeepScroll = true,
-            }, cancellationToken).ConfigureAwait(true);
-        }
-        catch (BridgeException e) when (e.Code == ErrorCode.Conflict)
-        {
-            // The page's model moved (the user typed) before it saw the reload; the edit already reached Core.
-            Forget(pending);
-            _log.LogInformation("Reload of {Title} abandoned: the editor changed first (user edit kept: {Kept})", _tab.Title, pending.OvertakenByUser);
-            return _tab.IsDirty ? ReloadOutcome.BufferDirty : ReloadOutcome.Busy;
-        }
-        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException or OperationCanceledException)
-        {
-            Forget(pending);
-            _log.LogWarning("Reload of {Title} through the editor failed: {Message}", _tab.Title, e.Message);
-            return _tab.IsDirty ? ReloadOutcome.BufferDirty : ReloadOutcome.Failed;
-        }
-
-        if (pending.Applied)
-        {
-            return ReloadOutcome.Applied;
-        }
-
-        if (!ReferenceEquals(_pendingReload, pending) || _disposed)
-        {
-            // A reopen or a new page load replaced it; the page shows Core's (older) text.
-            return _tab.IsDirty ? ReloadOutcome.BufferDirty : ReloadOutcome.Busy;
-        }
-
-        // The page applied the edits but sent no echo (ADR 0122 says it must). Core takes the reload and the page is rebuilt
-        // from Core, as for any host edit without its echo.
-        Forget(pending);
-        if (ReferenceEquals(_tab.Document, pending.Base))
-        {
-            TakeIntoCore(pending);
-        }
-
-        await ReopenFromCoreAsync("doc.applyEdits for a reload was answered without its doc.changed echo").ConfigureAwait(true);
-        return ReferenceEquals(_tab.Document, pending.Reloaded) ? ReloadOutcome.Applied : ReloadOutcome.Busy;
-    }
-
-    /// <summary>True when the only host batch in flight is the reload's: Core has not changed for it yet.</summary>
-    private bool IsOnlyPendingReload() =>
-        _pendingReload is { } reload && _pendingHostBatches.Count == 1 && ReferenceEquals(_pendingHostBatches.Peek(), reload.Batch);
-
-    private bool IsBusyForReload() =>
-        _openingVersion is not null
-        || Volatile.Read(ref _resyncing) == 1
-        || _pendingHostBatches.Count > 0
-        || _pendingReload is not null
-        || !ReferenceEquals(_pageDocument, _tab.Document);
-
-    /// <summary>The page echoed the reload's edits: Core takes the reloaded document (exact encoding and terminators).</summary>
-    private void TakeReload(PendingReload reload)
-    {
-        _pendingReload = null;
-        if (!ReferenceEquals(_tab.Document, reload.Base))
-        {
-            // Cannot happen while the page answers conflicts for edits made on an older model; if it does, Core wins.
-            _ = ReopenFromCoreAsync("Folio's copy changed while a reload was being applied");
-            return;
-        }
-
-        TakeIntoCore(reload);
-    }
-
-    private void TakeIntoCore(PendingReload reload)
-    {
-        _applyingFromPage = true; // the page already shows it: nothing to push back
-        try
-        {
-            _tab.ApplyReload(reload.Reloaded);
-        }
-        finally
-        {
-            _applyingFromPage = false;
-        }
-
-        SendEolIfChanged(reload.Base, _tab.Document);
-        _pageDocument = _tab.Document;
-        reload.Applied = true;
-    }
-
-    private void Forget(PendingReload pending)
-    {
-        if (ReferenceEquals(_pendingReload, pending))
-        {
-            _pendingReload = null;
-        }
-
-        if (_pendingHostBatches.Contains(pending.Batch))
-        {
-            DocumentEdit[][] rest = [.. _pendingHostBatches.Where(b => !ReferenceEquals(b, pending.Batch))];
-            _pendingHostBatches.Clear();
-            foreach (DocumentEdit[] b in rest)
-            {
-                _pendingHostBatches.Enqueue(b);
-            }
-        }
-    }
-
-    /// <summary>A reload sent to the page and not yet echoed.</summary>
-    private sealed class PendingReload(DocumentEdit[] batch, TextDocument baseDocument, TextDocument reloaded)
-    {
-        public DocumentEdit[] Batch { get; } = batch;
-
-        /// <summary>Core's snapshot the edits were computed from.</summary>
-        public TextDocument Base { get; } = baseDocument;
-
-        public TextDocument Reloaded { get; } = reloaded;
-
-        /// <summary>Core took the reload (the echo arrived).</summary>
-        public bool Applied { get; set; }
-
-        /// <summary>A user edit made on the pre-reload text reached Core while the reload was in flight.</summary>
-        public bool OvertakenByUser { get; set; }
+            PageEditOutcome.Applied => ReloadOutcome.Applied,
+            PageEditOutcome.Failed => _tab.IsDirty ? ReloadOutcome.BufferDirty : ReloadOutcome.Failed,
+            _ => _tab.IsDirty ? ReloadOutcome.BufferDirty : ReloadOutcome.Busy,
+        };
     }
 }

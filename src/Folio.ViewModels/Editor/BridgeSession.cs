@@ -19,6 +19,10 @@ public sealed record BridgeSessionOptions
 {
     /// <summary>How long a save waits for <c>doc.changed</c> events the page sent before its <c>doc.flush</c> reply.</summary>
     public TimeSpan FlushCatchUpTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long an action the user chose (Revert, Reopen with Encoding, Reload) waits for a page load or another host
+    /// edit in flight before it gives up without changing anything (ADR 0511).</summary>
+    public TimeSpan HostEditIdleTimeout { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -55,7 +59,6 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private readonly IUiDispatcher _dispatcher;
     private readonly ILogger _log;
     private readonly BridgeSessionOptions _options;
-    private readonly Queue<DocumentEdit[]> _pendingHostBatches = new();
     private readonly List<(long Version, TaskCompletionSource Signal)> _versionWaiters = [];
     private readonly List<TaskCompletionSource> _renderWaiters = [];
 
@@ -191,11 +194,13 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             _readySeq = 0;
             _previewSeq = 0;
             _previewVersion = -1;
-            _pendingHostBatches.Clear();
-            _pendingReload = null; // the new page never saw it; the reload's caller retries (ADR 0347)
+            _corePush = null; // the new page never saw it; its doc.open carries Core's text
+            _pageEdit = null; // the new page never saw it; the caller sees Busy and retries or reports (ADR 0347, 0511)
+            _echoTakenFromReply = null;
             Interlocked.Exchange(ref _resyncing, 0);
             SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
             UpdateRenderState();
+            SignalIdle();
         }).ConfigureAwait(false);
         return _context.CreateHelloResult();
     }
@@ -362,7 +367,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             _tab.PageLink = null;
         }
 
-        _pendingReload = null;
+        _pageEdit = null;
+        _corePush = null;
+        SignalIdle();
 
         _context.ThemeChanged -= OnThemeChanged;
         _context.SettingsChanged -= OnSettingsChanged;
@@ -636,17 +643,15 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         SignalVersion();
         SignalRender();
 
-        // Core may have changed (revert, line-ending change) while the page was loading the older snapshot.
+        // Core may have changed (a line-ending change, a reload with no page) while the page was loading the older snapshot.
         if (_pageDocument is { } sent)
         {
             TextDocument current = _tab.Document;
-            if (!string.Equals(sent.Text, current.Text, StringComparison.Ordinal))
-            {
-                _ = PushCoreChangeAsync(ApplyEditsReason.Reload);
-            }
-
+            Converge();
             SendEolIfChanged(sent, current);
         }
+
+        SignalIdle();
 
         SendPendingReveal();
         SendViewMode();
@@ -674,8 +679,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _log.LogWarning("Reloading the editor of {Title} from Folio's copy: {Reason}", _tab.Title, reason);
         try
         {
-            _pendingHostBatches.Clear();
-            _pendingReload = null; // the page gets Core's text, which does not include a reload that had no echo yet
+            // The page gets Core's text: it holds every user edit Core took, and not a page-first edit that had no echo yet.
+            _corePush = null;
+            _pageEdit = null;
+            _echoTakenFromReply = null;
             DocOpenPayload payload = BuildOpenPayload();
             DocOpenResult result = await endpoint.RequestAsync(BridgeMessages.DocOpen, payload).ConfigureAwait(true);
             OnDocumentOpened(result.Version);
@@ -688,6 +695,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         finally
         {
             Interlocked.Exchange(ref _resyncing, 0);
+            SignalIdle();
         }
     }
 
@@ -708,73 +716,61 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
         if (Volatile.Read(ref _resyncing) == 1)
         {
-            _log.LogDebug("Dropped doc.changed {Version} of {Title} during a resync", change.Version, _tab.Title);
+            // The page is being rebuilt from Core because the two were found out of step (an error path, not a host edit:
+            // ADR 0512). The page's text this edit was made on is not known, so it cannot be placed safely.
+            _log.Log(
+                change.Origin == ChangeOrigin.Host ? LogLevel.Debug : LogLevel.Warning,
+                "Dropped doc.changed {Version} ({Origin}) of {Title} while the editor was being reloaded from Folio's copy",
+                change.Version, change.Origin, _tab.Title);
             return;
         }
 
         if (change.Origin == ChangeOrigin.Host)
         {
-            // ADR 0122: Core already holds the text of its own edits (terminators included); take only the version.
-            if (!_pendingHostBatches.TryDequeue(out DocumentEdit[]? batch) || change.BaseVersion != _version)
-            {
-                _ = ReopenFromCoreAsync($"unexpected host echo {change.BaseVersion}->{change.Version} at Core version {_version}");
-                return;
-            }
-
-            // A reload is applied in the page first; Core takes it now, from the echo (ADR 0347).
-            if (_pendingReload is { } reload && ReferenceEquals(batch, reload.Batch))
-            {
-                TakeReload(reload);
-            }
+            OnHostEcho(change);
+            SignalIdle();
+            return;
         }
-        else
+
+        if (change.BaseVersion != _version)
         {
-            if (_pendingHostBatches.Count > 0)
-            {
-                if (IsOnlyPendingReload())
-                {
-                    // Core still holds the text this edit was made on: a reload waits for its echo before Core changes.
-                    // Keep the edit (folio-4mr); the page answers the reload with a conflict and the reload is abandoned.
-                    _pendingReload!.OvertakenByUser = true;
-                }
-                else
-                {
-                    // The page edited a model Core no longer holds (Core's own change is on its way); the page answers
-                    // that change with a conflict and is then reloaded from Core.
-                    _log.LogInformation("Dropped a {Origin} edit of {Title} that raced with a change from Folio", change.Origin, _tab.Title);
-                    return;
-                }
-            }
+            _ = ReopenFromCoreAsync($"doc.changed based on version {change.BaseVersion}, Core is at {_version}");
+            return;
+        }
 
-            if (change.BaseVersion != _version)
-            {
-                _ = ReopenFromCoreAsync($"doc.changed based on version {change.BaseVersion}, Core is at {_version}");
-                return;
-            }
+        // Never dropped (ADR 0510, 0511): Core either holds the text this edit was made on (a page-first edit in flight has not
+        // changed Core yet) or is ahead of the page by a pushed edit, which the user's edit is rebased past.
+        try
+        {
+            _applyingFromPage = true;
+            ApplyPageEdit(change);
+        }
+        catch (Exception e) when (e is BridgeException or ArgumentException or InvalidOperationException)
+        {
+            _log.LogError("Could not apply doc.changed {Version} to {Title}: {Message}", change.Version, _tab.Title, e.Message);
+            _ = ReopenFromCoreAsync("an edit from the page could not be applied");
+            return;
+        }
+        finally
+        {
+            _applyingFromPage = false;
+        }
 
-            try
-            {
-                IReadOnlyList<DocumentEdit> edits = BridgeTextEdits.ToDocumentEdits(change.Changes);
-                _applyingFromPage = true;
-                _tab.ApplyEdits(edits);
-            }
-            catch (Exception e) when (e is BridgeException or ArgumentException or InvalidOperationException)
-            {
-                _log.LogError("Could not apply doc.changed {Version} to {Title}: {Message}", change.Version, _tab.Title, e.Message);
-                _ = ReopenFromCoreAsync("an edit from the page could not be applied");
-                return;
-            }
-            finally
-            {
-                _applyingFromPage = false;
-            }
+        // A host edit in flight was made on the text before this edit: the page answers it with a conflict.
+        if (_corePush is { } push)
+        {
+            push.Overtaken = true;
+        }
 
-            _pageDocument = _tab.Document;
+        if (_pageEdit is { } pageEdit)
+        {
+            pageEdit.Overtaken = true;
         }
 
         _version = change.Version;
         _altVersionId = change.AltVersionId;
         SignalVersion();
+        SignalIdle();
     }
 
     private void OnViewState(ViewStatePayload payload)
@@ -1130,69 +1126,21 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         if (!string.Equals(e.Previous.Text, e.Current.Text, StringComparison.Ordinal))
         {
             // An automatic reload of what another program wrote is the one change the page highlights and explains (SPEC 5.4,
-            // ADR 0352); a revert or reopen is the user's own action, and the other host edits are bookkeeping.
-            ApplyEditsReason reason = e.Cause is DocumentChangeCause.Reverted or DocumentChangeCause.Reopened ? ApplyEditsReason.Revert : ApplyEditsReason.Reload;
-            _ = PushCoreChangeAsync(reason, highlight: e.Cause == DocumentChangeCause.ExternalReload && HighlightsReloadOf(e.Current));
+            // ADR 0352); a revert or reopen is the user's own action, and the other host edits are bookkeeping. Replacements
+            // normally go to the page first (ADR 0511) and do not come here; this pushes what Core changed on its own.
+            _pushReason = e.Cause is DocumentChangeCause.Reverted or DocumentChangeCause.Reopened ? ApplyEditsReason.Revert : ApplyEditsReason.Reload;
+            _pushHighlight = e.Cause == DocumentChangeCause.ExternalReload && HighlightsReloadOf(e.Current);
+            Converge();
         }
-        else
+        else if (ReferenceEquals(_pageDocument, e.Previous))
         {
-            _pageDocument = e.Current;
+            _pageDocument = e.Current; // Same text (save, encoding): the page needs nothing.
+            SignalIdle();
         }
 
         // Change Line Endings (and a revert or reopen that finds another dominant ending): the lines are the page's lines
         // already, only the model's EOL follows (ADR 0221).
         SendEolIfChanged(pageHad, e.Current);
-    }
-
-    /// <summary>Sends Core's change since <see cref="_pageDocument"/> as one <c>doc.applyEdits</c> (ADR 0122).</summary>
-    private async Task PushCoreChangeAsync(ApplyEditsReason reason, bool highlight = false)
-    {
-        if (_disposed || _endpoint is not { IsReady: true } endpoint || _pageDocument is not { } sent)
-        {
-            return;
-        }
-
-        TextDocument current = _tab.Document;
-        if (_pendingHostBatches.Count > 0)
-        {
-            await ReopenFromCoreAsync("another change from Folio is still in flight").ConfigureAwait(true);
-            return;
-        }
-
-        DocumentEdit? edit = LfText.Diff(LfText.Of(sent), LfText.Of(current));
-        _pageDocument = current;
-        if (edit is null)
-        {
-            return; // Only terminators changed: the page's LF view is already right.
-        }
-
-        DocumentEdit[] batch = [edit];
-        _pendingHostBatches.Enqueue(batch);
-        try
-        {
-            await endpoint.RequestAsync(BridgeMessages.DocApplyEdits, new DocApplyEditsPayload
-            {
-                DocId = DocId,
-                BaseVersion = _version,
-                Edits = BridgeTextEdits.ToWireEdits(batch),
-                Reason = reason,
-                Highlight = highlight,
-                KeepScroll = true,
-            }).ConfigureAwait(true);
-            if (_pendingHostBatches.Contains(batch))
-            {
-                await ReopenFromCoreAsync("doc.applyEdits was answered without its doc.changed echo").ConfigureAwait(true);
-            }
-        }
-        catch (BridgeException e) when (e.Code == ErrorCode.Conflict)
-        {
-            await ReopenFromCoreAsync("the page had moved on (conflict)").ConfigureAwait(true);
-        }
-        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
-        {
-            _log.LogWarning("doc.applyEdits to the editor of {Title} failed: {Message}", _tab.Title, e.Message);
-            await ReopenFromCoreAsync("doc.applyEdits failed").ConfigureAwait(true);
-        }
     }
 
     private void SendSaved(DocumentChangedEventArgs e)

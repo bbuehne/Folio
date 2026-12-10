@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Folio.Core.Bridge.Protocol;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.Watching;
+using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
 
@@ -33,6 +35,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private int _timerVersion;
     private bool _syncingFlag;
     private ExternalChangeNotice? _notice;
+    private TextDocument? _confirmedReloadBase;
 
     internal ExternalChangeViewModel(DocumentTabViewModel tab)
     {
@@ -407,7 +410,29 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
         if (request.IsExplicit)
         {
-            // The user chose Reload (and confirmed discarding edits): Core first, the page follows (ADR 0131).
+            // The user chose Reload and agreed to discard the text they had then (ADR 0511). Page first, like an automatic
+            // reload (ADR 0347): an edit made after that point cancels the reload and is kept (the notice comes back).
+            TextDocument confirmed = _confirmedReloadBase ?? _tab.Document;
+            _confirmedReloadBase = null;
+            if (_tab.PageLink is { } link)
+            {
+                PageEditOutcome outcome = await link.ReplaceThroughPageAsync(
+                    new PageReplacement(confirmed, reloaded, ApplyEditsReason.Reload, BridgeSession.HighlightsReloadOf(reloaded), () => _tab.ApplyReload(reloaded), WaitWhileBusy: true),
+                    CancellationToken.None).ConfigureAwait(true);
+                return outcome switch
+                {
+                    PageEditOutcome.Applied => ReloadOutcome.Applied,
+                    PageEditOutcome.Overtaken => ReloadOutcome.BufferDirty,
+                    PageEditOutcome.Busy => ReloadOutcome.Busy,
+                    _ => ReloadOutcome.Failed,
+                };
+            }
+
+            if (!ReferenceEquals(_tab.Document, confirmed))
+            {
+                return ReloadOutcome.BufferDirty;
+            }
+
             _tab.ApplyReload(reloaded);
             return ReloadOutcome.Applied;
         }
@@ -444,7 +469,10 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
         if (ReferenceEquals(notice, _notice) || _notice?.Allows(ExternalChangeActions.Reload) == true)
         {
+            // The question is modal: the text Core holds now is what the user agreed to discard (ADR 0511).
+            _confirmedReloadBase = _tab.Document;
             Execute(machine.Reload());
+            _confirmedReloadBase = null; // consumed synchronously by ApplyAsync when the machine started the reload
         }
     }
 

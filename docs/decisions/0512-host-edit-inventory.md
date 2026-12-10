@@ -26,3 +26,8 @@ Format Markdown Table is not a host-side edit in this codebase (it runs in the p
 
 Reopening the page from Core (`ReopenFromCoreAsync`) is now used only for faults, not for races. While it runs, a
 `doc.changed` from the old page model is still dropped (now logged at Warning). Follow-up: `folio-ea2`.
+
+**Amendment 2026-12-10 (folio-ea2, ADR 0513):** gap closed. The reopen reads the page's text (`doc.getText`) first, folds
+what the page has and Core lacks into Core as a user edit, and applies edits made on the old model while `doc.open` is on its
+way. After a page error Core's text is still shown, but keystrokes typed meanwhile are kept. Only a page that cannot report its
+text can leave typing missing, and then a dialog says so.

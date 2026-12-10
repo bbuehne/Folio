@@ -291,7 +291,7 @@ Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run onc
 - Fixed at the gate because CI or the gate run found them: the agent-simulator Reload test assumed one Reload lands on the final content; the WebView2 suspension test asserted a behaviour WebView2 does not always have (ADR 0091 amended); the Snap integration tests looked for a net10.0 build; the task-list UI test clicked before the preview finished rendering (`folio-6e8`: 10 of 10 single runs and the full run passed after the fix).
 
 ### Deferred (each item: what, why, Beads id)
-- A keystroke that reaches the host while the page is being reopened from Core after a fault is still dropped (logged at Warning). No race path reaches that reopen since folio-4mr. `folio-ea2`, P3, ADR 0512.
+- ~~A keystroke that reaches the host while the page is being reopened from Core after a fault is still dropped.~~ Fixed in M5 by `folio-ea2` (ADR 0513); see the M5 section.
 - The WPF image request filter hands WebView2 an open stream, so an agent's rename over an image shown in the preview fails until WebView2 releases it. `folio-64r`, P2.
 - The reload rate limit (ADR 0345) is unit tested but not asserted end to end: the app exposes no reload count.
 
@@ -340,3 +340,19 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 ### Decisions (ADR links, owner decisions)
 - ADRs 0400 to 0406, all Accepted (revisit); ADR 0377 (test windows on a chosen monitor), Accepted (revisit).
 - Owner decisions in M4: keep the FlaUI UI tests in GitHub Actions CI (no extra VMs or cloud runners); test windows open on the rarely used third monitor (ADR 0377).
+
+---
+
+## M5 Workspace  (status: in progress)
+
+### Built
+- `folio-ea2` (ADR 0513): reopening the page from Core after a fault keeps every keystroke. The reopen reads the page's text (`doc.getText`) first and folds what the page has and Core lacks into Core as a user edit (moved past Core's own change; the editor's text wins on overlap, with a dialog), then applies edits made on the old model while the `doc.open` is on its way and sends them to the new model. After a page error Core's text is still shown, but keystrokes made meanwhile are kept. `BridgeEndpoint.RequestAsync` now returns the pending task itself, so a response reaches the UI thread in order with the page's events (the old thread-pool hop could let a later event overtake it). Tests: `BridgeSessionReopenRaceTests` (21: four causes x four timings, overlap, unreadable page, page error x three timings), passing 5 runs in a row with the existing `BridgeSessionHostEditRaceTests`.
+
+### Deferred (each item: what, why, Beads id)
+- None from folio-ea2.
+
+### Known issues
+- folio-ea2: if the page cannot answer `doc.getText`, edits it had not reported are lost; a dialog says typing may be missing (not silent). If the reopen's `doc.open` itself fails, edits on the old model after that are ignored with a Warning until the next page load (unchanged). Verified only against the scripted test page (ViewModels tests), not in the real WebView2 app or Playwright.
+
+### Decisions (ADR links, owner decisions)
+- ADR 0513 (Accepted (revisit)); ADR 0512 amended.

@@ -1,5 +1,6 @@
 import './editor/editor.css';
 import './editor/diff.css';
+import './editor/changed.css';
 import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
@@ -11,6 +12,7 @@ import { MarkdownHelpers } from './editor/markdownHelpers';
 import { TaskToggler } from './editor/taskToggle';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
 import { DiffView } from './editor/diffView';
+import { WhatChanged } from './editor/whatChanged';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
@@ -113,8 +115,24 @@ const preview = new LivePreview({
   toggleTask: (request) => tasks.toggler?.toggle(request) ?? { toggled: false, reason: 'no-document' },
 });
 
+// The "What changed" bar (folio-e33.7, ADR 0356) hears about reloads and user edits from the session; it is created below,
+// after the diff view it opens.
+const changes: { whatChanged?: WhatChanged } = {};
+
 const session = new EditorSession(editorPort, {
   emit,
+  hostChanges: {
+    reloaded: (info) => {
+      // No bar while a diff is already open: the diff shows the buffer as it is.
+      if (!diffView.isOpen) changes.whatChanged?.reloaded(info);
+    },
+    edited: () => {
+      changes.whatChanged?.edited();
+    },
+    closed: () => {
+      changes.whatChanged?.closed();
+    },
+  },
   onViewMode: (mode) => {
     layout.setMode(mode);
     preview.setMode(mode);
@@ -135,6 +153,14 @@ const diffView = new DiffView({
     emit('diff.state', state);
   },
   currentDocument: () => session.current,
+});
+
+changes.whatChanged = new WhatChanged({
+  host: container,
+  openDiff: (docId, previousText) => diffView.openReload(docId, previousText),
+  restoreFocus: () => {
+    editorPort.editor.focus();
+  },
 });
 
 deps.preview = preview;

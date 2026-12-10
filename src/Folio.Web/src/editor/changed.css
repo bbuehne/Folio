@@ -1,0 +1,158 @@
+/*
+ * Changed-region highlight and the "What changed" bar (folio-e33.7, ADR 0353 to 0356).
+ * The highlight is a tint that fades out over CHANGE_HIGHLIGHT_MS (changedRegions.ts, 1.8 s). With reduced motion (the OS
+ * preference or the host's theme flag, which sets data-folio-reduced-motion) the tint is shown without the fade and is
+ * removed at the same moment: the highlight is never skipped, only its animation.
+ */
+:root {
+  --folio-changed-tint: rgba(255, 200, 0, 0.3);
+  --folio-changed-bar: #d89c00;
+  --folio-changed-bar-bg: #fff8e1;
+  --folio-changed-bar-fg: #1f1f1f;
+  --folio-changed-bar-border: #d89c00;
+  --folio-changed-button-bg: #ffffff;
+  --folio-changed-button-hover: #ececec;
+  --folio-changed-focus: #0078d4;
+}
+
+html[data-folio-theme='dark'] {
+  --folio-changed-tint: rgba(255, 200, 0, 0.22);
+  --folio-changed-bar: #e0b341;
+  --folio-changed-bar-bg: #3a331f;
+  --folio-changed-bar-fg: #f0f0f0;
+  --folio-changed-bar-border: #8a7430;
+  --folio-changed-button-bg: #4a4226;
+  --folio-changed-button-hover: #5a5030;
+  --folio-changed-focus: #3794ff;
+}
+
+html[data-folio-theme='highContrast'] {
+  --folio-changed-tint: transparent;
+  --folio-changed-bar: #f38518;
+  --folio-changed-bar-bg: #000000;
+  --folio-changed-bar-fg: #ffffff;
+  --folio-changed-bar-border: #f38518;
+  --folio-changed-button-bg: #000000;
+  --folio-changed-button-hover: #1a1a1a;
+  --folio-changed-focus: #f38518;
+}
+
+@keyframes folio-changed-fade {
+  from {
+    background-color: var(--folio-changed-tint);
+  }
+
+  to {
+    background-color: transparent;
+  }
+}
+
+/* Raw view: Monaco decorations (monacoAdapter.ts). */
+.folio-host-change {
+  background-color: var(--folio-changed-tint);
+  animation: folio-changed-fade 1.8s ease-out forwards;
+}
+
+.folio-host-change-margin {
+  width: 3px !important;
+  margin-left: 3px;
+  background-color: var(--folio-changed-bar);
+}
+
+html[data-folio-theme='highContrast'] .folio-host-change {
+  box-shadow: inset 0 0 0 1px var(--folio-changed-bar);
+}
+
+/* Rendered view: top-level blocks whose source lines changed (preview.ts). */
+.folio-markdown > .folio-changed {
+  background-color: var(--folio-changed-tint);
+  box-shadow: -4px 0 0 var(--folio-changed-bar);
+  animation: folio-changed-fade 1.8s ease-out forwards;
+}
+
+html[data-folio-theme='highContrast'] .folio-markdown > .folio-changed {
+  outline: 1px solid var(--folio-changed-bar);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-host-change,
+  .folio-markdown > .folio-changed {
+    animation: none;
+  }
+}
+
+html[data-folio-reduced-motion] .folio-host-change,
+html[data-folio-reduced-motion] .folio-markdown > .folio-changed {
+  animation: none;
+}
+
+@media (forced-colors: active) {
+  .folio-host-change,
+  .folio-markdown > .folio-changed {
+    background-color: transparent;
+    outline: 1px solid Highlight;
+  }
+}
+
+/* The "What changed" bar: app UI over the top right of the page, outside the document's content. */
+.folio-whatchanged {
+  position: absolute;
+  top: 6px;
+  right: 22px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 44px);
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--folio-changed-bar-border);
+  border-radius: 4px;
+  background: var(--folio-changed-bar-bg);
+  color: var(--folio-changed-bar-fg);
+  font: 12px/1.4 'Segoe UI', system-ui, sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.folio-whatchanged[hidden] {
+  display: none;
+}
+
+/* A diff replaces the panes and has its own toolbar at the top: the bar would cover its buttons (whatChanged.ts). */
+#app[data-folio-diff='open'] .folio-whatchanged {
+  display: none;
+}
+
+.folio-whatchanged-text {
+  white-space: nowrap;
+}
+
+.folio-whatchanged-button {
+  padding: 2px 8px;
+  border: 1px solid var(--folio-changed-bar-border);
+  border-radius: 3px;
+  background: var(--folio-changed-button-bg);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.folio-whatchanged-button:hover {
+  background: var(--folio-changed-button-hover);
+}
+
+.folio-whatchanged-button:focus-visible {
+  outline: 2px solid var(--folio-changed-focus);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .folio-whatchanged {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .folio-whatchanged-button {
+    border-color: ButtonText;
+  }
+}

@@ -280,14 +280,37 @@ describe('EditorSession requests', () => {
     expect(changed(sent)[1]?.origin).toBe('user');
   });
 
-  it('doc.applyEdits keeps the selection and scroll when asked', () => {
+  // ADR 0357 replaced the old behaviour (put the pre-edit selections and pixel scroll back), which showed other text and
+  // moved the caret off its text whenever the edit added or removed lines above the view; Monaco keeps the carets on their
+  // text itself, so only the scroll needs help.
+  it('doc.applyEdits with keepScroll scrolls to where the first visible line went when lines were added above the view', () => {
     const { editor, session } = setup();
     session.open(openPayload);
-    const selections = [{ anchor: { line: 2, column: 2 }, active: { line: 2, column: 2 } }];
-    editor.snapshot = { selections, firstVisibleLine: 1, scrollTop: 99 };
-    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(4, 1, 4, 1, '>')], reason: 'reload', highlight: false, keepScroll: true });
-    expect(editor.restored).toEqual([{ selections, scrollTop: 99 }]);
+    editor.snapshot = { selections: [], firstVisibleLine: 3, scrollTop: 99, firstVisibleOffset: 7 };
+    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(1, 1, 1, 4, 'one\nand\nmore')], reason: 'reload', highlight: false, keepScroll: true });
+    expect(editor.scrolledToLine).toEqual([{ line: 5, offsetPx: 7 }]);
+    expect(editor.restored).toEqual([]);
     expect(editor.highlighted).toEqual([]);
+  });
+
+  it('doc.applyEdits with keepScroll leaves the scroll alone when nothing above the view moved, at the top, or without keepScroll', () => {
+    const { editor, session } = setup();
+    session.open(openPayload);
+    editor.snapshot = { selections: [], firstVisibleLine: 2, scrollTop: 40, firstVisibleOffset: 2 };
+    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(4, 1, 4, 1, '>')], reason: 'reload', highlight: false, keepScroll: true });
+    editor.snapshot = { selections: [], firstVisibleLine: 1, scrollTop: 0 };
+    session.applyEdits({ docId: 'd1', baseVersion: 8, edits: [edit(1, 1, 1, 1, 'a\n')], reason: 'reload', highlight: false, keepScroll: true });
+    editor.snapshot = { selections: [], firstVisibleLine: 4, scrollTop: 80 };
+    session.applyEdits({ docId: 'd1', baseVersion: 9, edits: [edit(1, 1, 1, 1, 'a\n')], reason: 'reload', highlight: false, keepScroll: false });
+    expect(editor.scrolledToLine).toEqual([]);
+  });
+
+  it('doc.applyEdits with keepScroll puts a first visible line an edit replaced at the start of that edit, without an offset', () => {
+    const { editor, session } = setup();
+    session.open({ ...openPayload, content: 'a\nb\nc\nd\ne' });
+    editor.snapshot = { selections: [], firstVisibleLine: 3, scrollTop: 50, firstVisibleOffset: 9 };
+    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(2, 1, 4, 2, 'X')], reason: 'reload', highlight: false, keepScroll: true });
+    expect(editor.scrolledToLine).toEqual([{ line: 2, offsetPx: 0 }]);
   });
 
   it('doc.applyEdits at another version answers conflict with the current version', async () => {

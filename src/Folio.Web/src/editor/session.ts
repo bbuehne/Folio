@@ -51,6 +51,7 @@ import type {
   ViewStatePayload,
 } from '../bridge/protocol';
 import { lfSha256 } from '../bridge/text';
+import { changedLineRanges, type LineRange, mapLineThroughEdits } from './changedRegions';
 import type { RenderState } from '../renderState';
 import { clampZoom, stepZoom, type ZoomKey } from './keyboard';
 import { resolveLanguageId } from './languageIds';
@@ -82,6 +83,28 @@ export interface SessionOptions {
   mark?: (name: string) => void;
   /** Follows the open document (the live preview, folio-7aq.14). Called synchronously. */
   observer?: DocumentObserver;
+  /** Hears about reloads the host applied and about the user's own edits ("What changed", folio-e33.7). Called synchronously. */
+  hostChanges?: HostChangeListener;
+}
+
+/** A reload the host applied with `highlight: true` (ADR 0352): what "What changed" needs to open its diff. */
+export interface ReloadInfo {
+  readonly docId: string;
+  /** The page version after the reload. */
+  readonly version: number;
+  /** The model text just before the reload (model EOL), the left side of the diff. */
+  readonly previousText: string;
+  /** The lines the reload changed, in the text after it. */
+  readonly lineRanges: readonly LineRange[];
+}
+
+export interface HostChangeListener {
+  /** After a `doc.applyEdits` with `reason: 'reload'` and `highlight: true` changed the text. */
+  reloaded(info: ReloadInfo): void;
+  /** After any content change that did not come from the host (typing, paste, undo, redo, accepted hunks). */
+  edited(docId: string): void;
+  /** The document was closed (replaced by another `doc.open` or the session disposed). */
+  closed(): void;
 }
 
 /** The open document as an observer sees it; `getText` reads the live model (model EOL). */
@@ -105,6 +128,8 @@ export interface DocumentObserver {
   languageChanged(doc: ObservedDocument): void;
   /** `doc.setOptions` changed the read-only state. */
   readOnlyChanged?(doc: ObservedDocument): void;
+  /** A host edit with `highlight: true` was applied; `lineRanges` are the changed lines of the new text (ADR 0355). Follows `changed`. */
+  highlighted?(doc: ObservedDocument, lineRanges: readonly LineRange[]): void;
   /** The document was closed (replaced by another `doc.open` or the session disposed). */
   closed(): void;
 }
@@ -148,6 +173,7 @@ export class EditorSession {
   readonly #mark: (name: string) => void;
   readonly #onViewMode: (mode: ViewMode) => void;
   readonly #observer: DocumentObserver | undefined;
+  readonly #hostChanges: HostChangeListener | undefined;
   #viewMode: ViewMode = 'raw';
   #doc: OpenDocument | undefined;
   #settings: EditorSettings = DEFAULT_SETTINGS;
@@ -171,6 +197,7 @@ export class EditorSession {
     this.#mark = options.mark ?? ((): void => undefined);
     this.#onViewMode = options.onViewMode ?? ((): void => undefined);
     this.#observer = options.observer;
+    this.#hostChanges = options.hostChanges;
     this.#viewSubscription = editor.onDidChangeView(() => {
       this.#scheduleViewState();
     });
@@ -269,8 +296,12 @@ export class EditorSession {
     validateHostEdits(doc.model, payload.edits);
     if (payload.edits.length === 0) return { version: doc.version };
 
-    const scrollTop = payload.keepScroll ? this.#editor.getViewSnapshot().scrollTop : undefined;
-    const selections = payload.keepScroll ? this.#editor.getViewSnapshot().selections : undefined;
+    // The text the reload replaces, for "What changed" (read before the edit, only when something will use it).
+    const previousText = payload.reason === 'reload' && payload.highlight && this.#hostChanges !== undefined ? doc.model.getText() : undefined;
+    // keepScroll (ADR 0357): the same text stays in view. Monaco keeps the pixel position and moves the carets with the text;
+    // when the edits add or remove lines above the view, the pixel position would show other text, so scroll to where the
+    // first visible line went.
+    const view = payload.keepScroll ? this.#editor.getViewSnapshot() : undefined;
     this.#applyingHostEdits = true;
     this.#hostEventCount = 0;
     let ranges;
@@ -284,8 +315,18 @@ export class EditorSession {
       this.#report(`doc.applyEdits produced ${String(this.#hostEventCount)} content events; expected one.`);
     }
 
-    if (selections !== undefined) this.#editor.restoreView(selections, scrollTop);
-    if (payload.highlight) this.#editor.highlight(ranges);
+    if (view !== undefined && view.scrollTop > 0) {
+      const mapped = mapLineThroughEdits(view.firstVisibleLine, payload.edits);
+      if (mapped.line !== view.firstVisibleLine || !mapped.exact) this.#editor.scrollToLine(mapped.line, mapped.exact ? (view.firstVisibleOffset ?? 0) : 0);
+    }
+
+    if (payload.highlight) {
+      this.#editor.highlight(ranges);
+      const lineRanges = changedLineRanges(ranges, doc.model.getLineCount());
+      this.#observer?.highlighted?.(observed(doc), lineRanges);
+      if (previousText !== undefined) this.#hostChanges?.reloaded({ docId: doc.docId, version: doc.version, previousText, lineRanges });
+    }
+
     return { version: doc.version };
   }
 
@@ -413,6 +454,7 @@ export class EditorSession {
     this.#editor.setModel(undefined);
     doc.model.dispose();
     this.#observer?.closed();
+    this.#hostChanges?.closed();
   }
 
   #onContentChanged(doc: OpenDocument, e: ContentChangeEvent): void {
@@ -446,6 +488,7 @@ export class EditorSession {
       origin,
     });
     this.#observer?.changed(observed(doc));
+    if (origin !== 'host') this.#hostChanges?.edited(doc.docId);
   }
 
   async #completeRender(docId: string, seq: number): Promise<void> {

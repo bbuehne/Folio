@@ -232,6 +232,12 @@ export class FakeEditor implements EditorPort {
     return this.snapshot;
   }
 
+  scrolledToLine: { line: number; offsetPx: number }[] = [];
+
+  scrollToLine(line: number, offsetPx: number): void {
+    this.scrolledToLine.push({ line, offsetPx });
+  }
+
   restoreView(selections: readonly Selection[], scrollTop: number | undefined): void {
     this.restored.push({ selections, scrollTop });
   }

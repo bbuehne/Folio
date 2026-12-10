@@ -51,6 +51,55 @@ public sealed class PreviewRenderTests(WpfUiThread ui) : IDisposable
         Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
     });
 
+    /// <summary>
+    /// Math (KaTeX) and a highlighted code block (Shiki) render in the real page (folio-7aq.6, folio-7aq.10, ADR 0260):
+    /// render-complete is reached only after the async blocks settled (KaTeX fonts loaded, toolbar added). It also
+    /// records what WebView2 says about the async clipboard (ADR 0266) without writing to the machine's clipboard.
+    /// </summary>
+    [Fact]
+    public Task Math_and_a_highlighted_code_block_render_before_render_complete() => ui.RunAsync(async () =>
+    {
+        const string text = "# Blocks\r\n\r\nEuler: $e^{i\\pi} + 1 = 0$.\r\n\r\n$$\r\n\\sqrt{\\frac{a}{b}}\r\n$$\r\n\r\n```ts\r\nconst answer: number = 42;\r\n```\r\n";
+        var completed = new EventLog<RenderCompletedPayload>();
+        await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, text, beforeInitialize: harness =>
+            harness.Editor.Endpoint.OnEvent(BridgeMessages.RenderCompleted, completed.Add));
+        await h.WaitForOpenAsync(1);
+        await h.Rendered.WaitForAsync(r => r.Value.Seq == 1, EditorHarness.Timeout, "view.ready for the open");
+
+        await h.Editor.Endpoint.SendEventAsync(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = h.DocId, Mode = ViewMode.Rendered });
+        RenderCompletedPayload done = await completed.WaitForAsync(c => c.DocId == h.DocId, EditorHarness.Timeout, "render.completed");
+        Assert.Equal(h.DocumentVersion, done.Version);
+        Assert.Equal(0, done.BlockErrors);
+
+        // Read at once after render.completed: everything below must already be true then.
+        JsonElement state = await h.EvaluateAsync(
+            "(async () => { const p = document.querySelector('#folio-preview .folio-markdown'); " +
+            "let clip = 'unsupported'; try { clip = (await navigator.permissions.query({ name: 'clipboard-write' })).state; } catch (e) { clip = 'error: ' + e.message; } " +
+            "return JSON.stringify({ state: document.documentElement.dataset.folioRenderState, " +
+            "katex: p.querySelectorAll('.folio-math .katex').length, sqrtSvg: p.querySelectorAll('.folio-math-display svg path').length, " +
+            "inlineLabel: p.querySelector('.folio-math-inline')?.getAttribute('aria-label') ?? null, " +
+            "tokens: p.querySelectorAll('pre.folio-code span[style]').length, code: p.querySelector('pre.folio-code code')?.textContent ?? null, " +
+            "toolbar: p.querySelectorAll('pre.folio-code > .folio-code-tools button').length, " +
+            "pending: p.querySelectorAll('[data-folio-block-state=\"pending\"]').length, " +
+            "fonts: document.fonts.status, katexFont: document.fonts.check('16px KaTeX_Main'), " +
+            "clipboardApi: typeof navigator.clipboard?.writeText === 'function', secure: window.isSecureContext, clipboardWrite: clip }); })()");
+        using JsonDocument page = JsonDocument.Parse(state.GetString()!);
+        JsonElement root = page.RootElement;
+        TestContext.Current.TestOutputHelper?.WriteLine($"page: {root}; render.completed after {done.DurationMs:0.0} ms");
+        Assert.Equal("complete", root.GetProperty("state").GetString());
+        Assert.Equal(2, root.GetProperty("katex").GetInt32());
+        Assert.True(root.GetProperty("sqrtSvg").GetInt32() >= 1);
+        Assert.Equal("e^{i\\pi} + 1 = 0", root.GetProperty("inlineLabel").GetString());
+        Assert.True(root.GetProperty("tokens").GetInt32() >= 4, $"expected highlighted tokens: {root}");
+        Assert.Equal("const answer: number = 42;", root.GetProperty("code").GetString());
+        Assert.Equal(2, root.GetProperty("toolbar").GetInt32());
+        Assert.Equal(0, root.GetProperty("pending").GetInt32());
+        Assert.Equal("loaded", root.GetProperty("fonts").GetString());
+        Assert.True(root.GetProperty("katexFont").GetBoolean());
+        Assert.True(root.GetProperty("clipboardApi").GetBoolean());
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
+    });
+
     [Fact]
     public Task A_CSV_page_in_Rendered_mode_shows_the_table_and_reaches_render_complete() => ui.RunAsync(async () =>
     {

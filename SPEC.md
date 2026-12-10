@@ -139,6 +139,7 @@ _Out of the initial release by owner decision 2026-12-10 (ADR 0200). Kept here a
 - Explorer "Open with Folio" context menu entry for files and folders.
 - Explorer preview pane handler for `.md` (rendered preview). This is a COM shell extension; build it as its own project and milestone, out-of-process, and it must never crash Explorer. If it proves unstable, ship v1 without it and record why.
 - Follows Windows light/dark theme and accent color; per-monitor DPI aware; respects "reduce motion".
+- **Built-in MCP server (owner decision 2026-12-10, CC-Docket q8; M7):** `folio mcp` runs a local stdio MCP server that forwards to the running Folio over the existing current-user named pipe (starting it if needed), so Claude can open and display supported files and get render reports back (open, render_report, list_tabs, close, reveal; screenshot and wait_for_close optional). Display only: it never edits or saves files (5.3), adds no network listener, and does not weaken user-HTML isolation. Beads folio-8mi; ADR when the work starts.
 
 ### 5.10 General
 - Settings UI plus a JSON settings file (Core owns the schema; UI edits the same file; external edits to it apply live).

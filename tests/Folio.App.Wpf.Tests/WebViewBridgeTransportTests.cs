@@ -131,11 +131,15 @@ public sealed class WebViewBridgeTransportTests(WpfUiThread ui)
             await cts.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transport.SendAsync("\"a\"", cts.Token).AsTask());
 
-            // Cancelled while queued: the UI thread is busy in this test body, so nothing is posted yet.
+            // Cancelled while queued: this test body holds the UI thread, so nothing is posted until it yields. Cancel
+            // synchronously: `await CancelAsync()` can yield, letting the UI thread post "b" first (seen once in a full
+            // run), and a send that was already posted rightly completes instead of throwing.
             using var later = new CancellationTokenSource();
             Task queued = transport.SendAsync("\"b\"", later.Token).AsTask();
             Task after = transport.SendAsync("\"c\"", CancellationToken.None).AsTask();
-            await later.CancelAsync();
+#pragma warning disable CA1849 // Synchronous on purpose: the cancellation must land before the UI thread runs again.
+            later.Cancel();
+#pragma warning restore CA1849
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
             await after;
             Assert.Equal(["\"c\""], posted);

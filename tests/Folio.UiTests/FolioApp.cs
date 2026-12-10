@@ -367,7 +367,50 @@ internal sealed class FolioApp : IDisposable
             () => FindPageElement(editorHost, pageElementId, PageElementMaxDepth)?.FindFirstDescendant(cf => cf.ByName(name)),
             Timeout,
             TimeSpan.FromMilliseconds(250)).Result;
-        return found ?? throw new TimeoutException($"No element named '{name}' appeared in the page element '#{pageElementId}'.");
+        if (found is not null)
+        {
+            return found;
+        }
+
+        // Diagnostics for a failure seen only on CI (2026-12-10): say whether the page element was found and what the
+        // bounded walk saw, so the next run tells "not rendered" from "laid out differently".
+        AutomationElement? element = FindPageElement(editorHost, pageElementId, PageElementMaxDepth);
+        var dump = new System.Text.StringBuilder();
+        int budget = 150;
+        DumpTree(editorHost, PageElementMaxDepth, 0, dump, ref budget);
+        string inside = element is null
+            ? "the page element was not found"
+            : $"the page element was found with {element.FindAllChildren().Length} children";
+        throw new TimeoutException(
+            $"No element named '{name}' appeared in the page element '#{pageElementId}' ({inside}). Bounded tree:{Environment.NewLine}{dump}");
+    }
+
+    /// <summary>Children-only dump of control type, class, AutomationId and name, skipping Monaco, at most <paramref name="budget"/> nodes.</summary>
+    private static void DumpTree(AutomationElement root, int depth, int indent, System.Text.StringBuilder output, ref int budget)
+    {
+        if (depth == 0 || budget <= 0)
+        {
+            return;
+        }
+
+        foreach (AutomationElement child in root.FindAllChildren())
+        {
+            if (budget-- <= 0)
+            {
+                output.AppendLine(new string(' ', indent * 2) + "...");
+                return;
+            }
+
+            string id = child.Properties.AutomationId.ValueOrDefault ?? string.Empty;
+            string name = child.Properties.Name.ValueOrDefault ?? string.Empty;
+            string type = child.Properties.ControlType.ValueOrDefault.ToString();
+            string cls = child.Properties.ClassName.ValueOrDefault ?? string.Empty;
+            output.AppendLine($"{new string(' ', indent * 2)}{type} class='{cls}' id='{id}' name='{(name.Length > 60 ? name[..60] + "…" : name)}' offscreen={child.Properties.IsOffscreen.ValueOrDefault}");
+            if (id != "folio-editor")
+            {
+                DumpTree(child, depth - 1, indent + 1, output, ref budget);
+            }
+        }
     }
 
     /// <summary>EditorHost, HwndHost, Chrome_WidgetWin, render widget, document, then the page's own nesting (body, app root, pane).</summary>

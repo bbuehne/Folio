@@ -8,7 +8,26 @@ public sealed record DocumentFileResult(string? Path, string? ContentType, strin
 {
     public bool IsServed => Path is not null;
 
-    public static DocumentFileResult Refuse(string reason) => new(null, null, reason);
+    /// <summary>Why the file is not served: refused by a rule, missing, or over the size cap.</summary>
+    public DocumentFileProblem Problem { get; init; }
+
+    public static DocumentFileResult Refuse(string reason, DocumentFileProblem problem = DocumentFileProblem.Refused) => new(null, null, reason) { Problem = problem };
+}
+
+/// <summary>Why <see cref="DocumentFileResult"/> refused a file.</summary>
+public enum DocumentFileProblem
+{
+    /// <summary>Served.</summary>
+    None,
+
+    /// <summary>A containment, name or type rule refused it.</summary>
+    Refused,
+
+    /// <summary>No such file.</summary>
+    NotFound,
+
+    /// <summary>Larger than the cap.</summary>
+    TooLarge,
 }
 
 /// <summary>
@@ -71,14 +90,26 @@ public static class DocumentFolderFiles
         }
 
         // AbsolutePath is still percent-encoded, with the parser's dot segments already resolved inside the host.
-        string encoded = uri.AbsolutePath;
+        return ResolveEncodedPath(root, uri.AbsolutePath.TrimStart('/'), ImageTypes, MaxFileBytes, "not an image file");
+    }
+
+    /// <summary>
+    /// The shared containment rules (images here, chart and map data in <see cref="DocumentDataFiles"/>): resolves the
+    /// percent-encoded, <c>/</c>-separated <paramref name="encoded"/> path below the normalized folder <paramref name="root"/>.
+    /// Every segment must decode to a plain name; the result must stay inside the folder, exist, have one of the
+    /// extensions of <paramref name="types"/>, be at most <paramref name="maxBytes"/> long and have no reparse point
+    /// (symbolic link, junction) on the way. Reads the file system; never opens the file.
+    /// </summary>
+    internal static DocumentFileResult ResolveEncodedPath(
+        string root, string encoded, IReadOnlyDictionary<string, string> types, long maxBytes, string wrongTypeReason)
+    {
         if (encoded.Contains("%2f", StringComparison.OrdinalIgnoreCase) || encoded.Contains("%5c", StringComparison.OrdinalIgnoreCase)
             || encoded.Contains("%00", StringComparison.Ordinal) || encoded.Contains('\\'))
         {
             return DocumentFileResult.Refuse("encoded separator or NUL in the path");
         }
 
-        string[] segments = encoded.TrimStart('/').Split('/');
+        string[] segments = encoded.Split('/');
         var parts = new List<string>(segments.Length);
         foreach (string segment in segments)
         {
@@ -116,9 +147,9 @@ public static class DocumentFolderFiles
             return DocumentFileResult.Refuse("outside the document folder");
         }
 
-        if (!ImageTypes.TryGetValue(Path.GetExtension(full), out string? contentType))
+        if (!types.TryGetValue(Path.GetExtension(full), out string? contentType))
         {
-            return DocumentFileResult.Refuse("not an image file");
+            return DocumentFileResult.Refuse(wrongTypeReason);
         }
 
         try
@@ -126,12 +157,12 @@ public static class DocumentFolderFiles
             var file = new FileInfo(full);
             if (!file.Exists)
             {
-                return DocumentFileResult.Refuse("no such file");
+                return DocumentFileResult.Refuse("no such file", DocumentFileProblem.NotFound);
             }
 
-            if (file.Length > MaxFileBytes)
+            if (file.Length > maxBytes)
             {
-                return DocumentFileResult.Refuse("file too large");
+                return DocumentFileResult.Refuse("file too large", DocumentFileProblem.TooLarge);
             }
 
             for (FileSystemInfo? item = file; item is not null && item.FullName.Length >= prefix.Length; item = Parent(item))

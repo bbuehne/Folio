@@ -110,14 +110,24 @@ End to end, on 2 cores with 1 busy process:
 These are within the run-to-run spread seen (3.4 to 4.5 s for `doc.open` before), but there are
 only 3 runs after.
 
+Final code, 2026-12-10 runs (after the class-name cache; JIT naming off):
+
+| Setup | runs | `doc.open` 50 MB | `doc.getText` 50 MB | new tab, 50 MB | new tab, 5 chars | `doc.open` end to end |
+|---|---|---|---|---|---|---|
+| 2 cores, no load | 2 | 1.7, 4.0 ms | 6.2, 2.2 ms | 23.6, 23.7 ms | 42.7, 44.5 ms | 2.40, 2.46 s |
+| 2 cores + 1 busy process | 2 | 3.9, 4.8 ms | 26, 36 ms | 50, 34 ms | 48, 50 ms | 3.65, 3.36 s |
+| Unconstrained (24 cores) | 1 | 1.5 ms | 1.7 ms | 30 ms | 39 ms | 2.03 s |
+
+Compare with the old code on 2 cores without load: `doc.open` 2.39 s, longest wait 4.6 ms. Unconstrained,
+old code: 2.13 s, 4.2 ms. Throughput is unchanged. All of Folio.App.Wpf.Tests (76) passed after the change.
+
 Limits of this evidence:
 
 - The lock-holder stacks caught the **probe** thread, not the transport. In the 3 runs of "old
   transport, new probe" no lock wait occurred. The transport change rests on the same mechanism (a
   cross-thread `InvokeAsync` 420 times per transfer), not on a captured transport-held stall.
-- The "after" runs were taken before the monitor's `GetClassName` cache.
-- No run after the change was made on 2 cores without load, or unconstrained, and CI was not run.
-  The window-creating tests were stopped at the owner's request.
+- The first 3 "after" runs in the table above were taken before the monitor's class-name cache.
+- The run counts after the change are small (2 or 3 per setup), and CI was not run.
 
 ## Consequences
 

@@ -211,6 +211,9 @@ importers:
       monaco-editor:
         specifier: 0.58.0
         version: 0.58.0
+      property-information:
+        specifier: 7.2.0
+        version: 7.2.0
       remark-frontmatter:
         specifier: 5.0.0
         version: 5.0.0

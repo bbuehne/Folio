@@ -1,0 +1,617 @@
+/**
+ * The live Markdown preview in the preview pane (folio-7aq.14; ADR 0214 to 0217).
+ *
+ * - Renders only while the pane is shown (Rendered or Split). Edits are debounced by coalescing
+ *   (ADR 0214): the edits of one task are batched (a zero-delay timer), at most one render is in
+ *   flight, and every edit made while it runs is folded into a single follow-up render of the newest
+ *   text. An idle preview therefore starts rendering at once (no fixed delay is added to the
+ *   latency), and a busy one never queues stale work. Parsing runs in the render worker (ADR 0213).
+ * - Results are applied in order. A result for a document that is no longer open is dropped; a
+ *   result for an older version is applied (it is newer than what the pane shows) and the newest
+ *   version is rendered right after it. Only the newest (seq, version) completes the render state
+ *   and is reported with `render.completed`.
+ * - The DOM is patched per block (`patch.ts`), never rebuilt on a keystroke. Scroll position is kept
+ *   across re-renders (anchored on the first visible block), and across a page reload or a reopen
+ *   of the same document through `sessionStorage` (the source line at the top of the pane).
+ * - Above `largeFile.previewThresholdBytes` (UTF-8 size of the text) the pane shows a notice and
+ *   nothing is parsed (SPEC 5.10). Formats other than Markdown show a notice until their preview
+ *   task lands (HTML, CSV).
+ * - Links never navigate the page (folio-7aq.5 adds opening them through the host); in-document
+ *   `#fragment` links scroll the pane.
+ */
+import type { RenderCompletedPayload, ViewMode } from '../bridge/protocol';
+import type { DocumentObserver } from '../editor/session';
+import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
+import type { RenderRequest, RenderResponse } from './renderer';
+import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
+import { ScrollSync, type ScrollSurface } from './scrollSync';
+
+/** Core's default for `largeFile.previewThresholdBytes` (5 MiB), used until the host sends one. */
+export const DEFAULT_PREVIEW_THRESHOLD_BYTES = 5 * 1024 * 1024;
+/**
+ * Delay between an edit and the start of its render when no render is running. Zero: measured in
+ * Edge (ADR 0214), a 25 ms trailing delay only added 25 ms to every keystroke, because the in-flight
+ * coalescing already keeps bursts from queueing work.
+ */
+export const DEBOUNCE_MS = 0;
+
+/** The document the editor session has open, as the preview sees it. `getText` reads the live model. */
+export interface PreviewDocument {
+  readonly docId: string;
+  /** The page's `doc.open` number (same seq as `view.ready`). */
+  readonly seq: number;
+  readonly version: number;
+  readonly languageId: string;
+  getText(): string;
+}
+
+/** Where renders are computed: the worker in the page, an in-process renderer in tests. */
+export interface RenderBackend {
+  render(request: RenderRequest): Promise<RenderResponse>;
+  dispose(): void;
+}
+
+export interface EditorScrollSurface extends ScrollSurface {
+  onDidScroll(listener: () => void): { dispose(): void };
+}
+
+export interface PreviewOptions {
+  /** The preview pane (`#folio-preview`, the scroll container). */
+  readonly root: HTMLElement;
+  readonly backend: RenderBackend;
+  readonly emit: (payload: RenderCompletedPayload) => void;
+  /** True while the shown preview lags the document (feeds the page render state, ARCHITECTURE 10.1). */
+  readonly setPending: (pending: boolean) => void;
+  /** The editor's scroll surface for Split-mode sync; absent in tests that do not need it. */
+  readonly editorScroll?: EditorScrollSurface;
+  /** Keeps the top line across page reloads; `undefined` keeps it in memory only. */
+  readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined;
+  readonly now?: () => number;
+  /** requestAnimationFrame by default. */
+  readonly schedule?: (fn: () => void) => void;
+  /** Heading ids carry this prefix (Markdown module default, ADR 0212). */
+  readonly idPrefix?: string;
+}
+
+/** Statistics of the last applied render, for tests and diagnostics. */
+export interface PreviewRenderInfo {
+  readonly id: number;
+  readonly version: number;
+  readonly workMs: number;
+  readonly durationMs: number;
+  readonly stats: PatchStats;
+}
+
+interface Shown {
+  readonly docId: string;
+  readonly seq: number;
+  readonly version: number;
+}
+
+interface InFlight extends Shown {
+  readonly id: number;
+  readonly startedAt: number;
+}
+
+interface ScrollAnchor {
+  readonly node: Node | undefined;
+  readonly offsetWithin: number;
+  readonly line: number;
+  readonly atTop: boolean;
+}
+
+const STORAGE_PREFIX = 'folio.preview.topLine.';
+
+/** True when `text` takes more than `limit` bytes as UTF-8. Exact, and O(1) when the answer is obvious. */
+export function exceedsUtf8Bytes(text: string, limit: number): boolean {
+  if (text.length > limit) return true; // at least one byte per UTF-16 unit
+  if (text.length * 3 <= limit) return false; // at most three bytes per unit (a pair is 4 for 2)
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c < 0x80) bytes += 1;
+    else if (c < 0x800) bytes += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+      const d = text.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        bytes += 4;
+        i++;
+      } else bytes += 3;
+    } else bytes += 3;
+    if (bytes > limit) return true;
+  }
+
+  return false;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${String(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
+  return `${String(Math.round(bytes / 1024))} KB`;
+}
+
+export class LivePreview {
+  readonly #root: HTMLElement;
+  readonly #content: HTMLElement;
+  readonly #notice: HTMLElement;
+  readonly #backend: RenderBackend;
+  readonly #emit: (payload: RenderCompletedPayload) => void;
+  readonly #setPending: (pending: boolean) => void;
+  readonly #storage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
+  readonly #now: () => number;
+  readonly #schedule: (fn: () => void) => void;
+  readonly #idPrefix: string;
+  readonly #sync: ScrollSync | undefined;
+  readonly #disposers: (() => void)[] = [];
+  readonly #topLines = new Map<string, number>();
+
+  #doc: PreviewDocument | undefined;
+  #mode: ViewMode = 'raw';
+  #threshold = DEFAULT_PREVIEW_THRESHOLD_BYTES;
+  #shown: Shown | undefined;
+  #mounted: MountedBlock[] = [];
+  #mountedId: number | null = null;
+  #mountedDocId: string | undefined;
+  #lineCount = 1;
+  #map: ScrollMap | undefined;
+  #inFlight: InFlight | undefined;
+  #dirtySince: number | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #nextId = 0;
+  #pending = false;
+  #restoreTop = false;
+  #saveScheduled = false;
+  #last: PreviewRenderInfo | undefined;
+  #disposed = false;
+
+  constructor(options: PreviewOptions) {
+    this.#root = options.root;
+    this.#backend = options.backend;
+    this.#emit = options.emit;
+    this.#setPending = options.setPending;
+    this.#storage = options.storage;
+    this.#now = options.now ?? ((): number => performance.now());
+    this.#schedule = options.schedule ?? ((fn): void => void requestAnimationFrame(fn));
+    this.#idPrefix = options.idPrefix ?? 'user-content-';
+
+    const doc = this.#root.ownerDocument;
+    this.#notice = doc.createElement('div');
+    this.#notice.className = 'folio-preview-notice';
+    this.#notice.setAttribute('role', 'status');
+    this.#notice.hidden = true;
+    this.#content = doc.createElement('article');
+    this.#content.className = 'folio-markdown';
+    this.#root.append(this.#notice, this.#content);
+
+    const previewSurface: ScrollSurface = {
+      scrollTop: () => this.#root.scrollTop,
+      maxScrollTop: () => Math.max(0, this.#root.scrollHeight - this.#root.clientHeight),
+      setScrollTop: (top) => {
+        this.#root.scrollTop = top;
+        return this.#root.scrollTop;
+      },
+      lineAt: (top) => lineForY(this.#scrollMap(), top),
+      topForLine: (line) => yForLine(this.#scrollMap(), line),
+    };
+    const editor = options.editorScroll;
+    if (editor !== undefined) {
+      this.#sync = new ScrollSync(editor, previewSurface, { now: this.#now, schedule: this.#schedule });
+      const sub = editor.onDidScroll(() => {
+        this.#sync?.scrolled('editor');
+      });
+      this.#disposers.push(() => {
+        sub.dispose();
+      });
+    }
+
+    const onScroll = (): void => {
+      this.#sync?.scrolled('preview');
+      this.#scheduleSaveTopLine();
+    };
+    const onClick = (e: MouseEvent): void => {
+      this.#onLinkClick(e);
+    };
+    const onAuxClick = (e: MouseEvent): void => {
+      if (e.target instanceof Element && e.target.closest('a') !== null) e.preventDefault();
+    };
+    this.#root.addEventListener('scroll', onScroll, { passive: true });
+    this.#root.addEventListener('click', onClick);
+    this.#root.addEventListener('auxclick', onAuxClick);
+    this.#disposers.push(() => {
+      this.#root.removeEventListener('scroll', onScroll);
+      this.#root.removeEventListener('click', onClick);
+      this.#root.removeEventListener('auxclick', onAuxClick);
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => {
+        this.#map = undefined;
+      });
+      observer.observe(this.#root);
+      observer.observe(this.#content);
+      this.#disposers.push(() => {
+        observer.disconnect();
+      });
+    }
+  }
+
+  /** What the pane shows, for tests and diagnostics. */
+  get shown(): Shown | undefined {
+    return this.#shown;
+  }
+
+  get lastRender(): PreviewRenderInfo | undefined {
+    return this.#last;
+  }
+
+  get scrollSync(): ScrollSync | undefined {
+    return this.#sync;
+  }
+
+  /** The editor session's document observer, bound to this preview. */
+  get observer(): DocumentObserver {
+    return {
+      opened: (doc) => {
+        this.open(doc);
+      },
+      changed: (doc) => {
+        this.changed(doc);
+      },
+      languageChanged: (doc) => {
+        this.languageChanged(doc);
+      },
+      closed: () => {
+        this.closed();
+      },
+    };
+  }
+
+  // ---- Inputs from the editor session and the host -------------------------------------------
+
+  /** `doc.open` (a new seq). The DOM of the same document is kept and patched. */
+  open(doc: PreviewDocument): void {
+    if (doc.docId !== this.#mountedDocId) {
+      this.#clearContent();
+      this.#restoreTop = true;
+    }
+
+    this.#doc = doc;
+    this.#dirtySince = this.#now();
+    this.#refresh(0);
+  }
+
+  /** A content change the session forwarded (user, undo, redo or host). */
+  changed(doc: PreviewDocument): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#doc = doc;
+    this.#dirtySince ??= this.#now();
+    this.#refresh(DEBOUNCE_MS);
+  }
+
+  /** The document's language changed (`doc.setOptions`, Save As). */
+  languageChanged(doc: PreviewDocument): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#doc = doc;
+    this.#shown = undefined; // markdown <-> notice: render again
+    this.#dirtySince ??= this.#now();
+    this.#refresh(0);
+  }
+
+  /** The session closed its document. */
+  closed(): void {
+    this.#doc = undefined;
+    this.#inFlight = undefined;
+    this.#cancelTimer();
+    this.#update();
+  }
+
+  setMode(mode: ViewMode): void {
+    if (mode === this.#mode) return;
+    const wasVisible = this.#visible();
+    const enteringSplit = mode === 'split';
+    this.#mode = mode;
+    this.#map = undefined;
+    this.#updateSyncEnabled();
+    if (!this.#visible()) {
+      this.#cancelTimer();
+      this.#update();
+      return;
+    }
+
+    if (this.#isCurrent()) {
+      this.#update();
+      if (!wasVisible) this.#complete(this.#shown, 0, 0);
+      if (enteringSplit) this.#schedule(() => this.#sync?.sync(this.#sync.lastSource));
+      return;
+    }
+
+    this.#dirtySince ??= this.#now();
+    this.#refresh(0);
+  }
+
+  /** `largeFile.previewThresholdBytes` from `bridge.hello` / `settings.changed`. */
+  setThresholdBytes(bytes: number | undefined): void {
+    const next = bytes !== undefined && Number.isFinite(bytes) && bytes > 0 ? bytes : DEFAULT_PREVIEW_THRESHOLD_BYTES;
+    if (next === this.#threshold) return;
+    this.#threshold = next;
+    this.#shown = undefined; // a notice may become a rendering or the other way round
+    if (this.#doc !== undefined) {
+      this.#dirtySince ??= this.#now();
+      this.#refresh(0);
+    }
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#cancelTimer();
+    for (const d of this.#disposers) d();
+    this.#backend.dispose();
+  }
+
+  // ---- Scheduling ------------------------------------------------------------------------------
+
+  #visible(): boolean {
+    return this.#mode !== 'raw';
+  }
+
+  #isCurrent(): boolean {
+    const doc = this.#doc;
+    const shown = this.#shown;
+    return doc !== undefined && shown !== undefined && shown.docId === doc.docId && shown.seq === doc.seq && shown.version === doc.version;
+  }
+
+  /** Pending when the pane is shown and lags the document. */
+  #update(): void {
+    const pending = this.#visible() && this.#doc !== undefined && !this.#isCurrent();
+    if (pending !== this.#pending) {
+      this.#pending = pending;
+      this.#setPending(pending);
+    }
+  }
+
+  #refresh(delayMs: number): void {
+    this.#update();
+    // A render in flight picks the newest text up when it returns; a scheduled one reads it when it starts.
+    if (!this.#pending || this.#inFlight !== undefined || this.#timer !== undefined || this.#disposed) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      this.#start();
+    }, delayMs);
+  }
+
+  #cancelTimer(): void {
+    if (this.#timer !== undefined) clearTimeout(this.#timer);
+    this.#timer = undefined;
+  }
+
+  #start(): void {
+    const doc = this.#doc;
+    if (doc === undefined || !this.#visible() || this.#inFlight !== undefined || this.#disposed) return;
+    if (this.#isCurrent()) {
+      this.#update();
+      return;
+    }
+
+    if (doc.languageId.trim().toLowerCase() !== 'markdown') {
+      this.#showNotice(doc, 'There is no preview for this file type yet. Switch to Raw to see the text.');
+      return;
+    }
+
+    const text = doc.getText();
+    if (exceedsUtf8Bytes(text, this.#threshold)) {
+      this.#showNotice(
+        doc,
+        `Live preview is off: this document is larger than ${formatBytes(this.#threshold)} (setting largeFile.previewThresholdBytes). The editor works as usual.`,
+      );
+      return;
+    }
+
+    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now() };
+    this.#inFlight = request;
+    const baseId = this.#mountedDocId === doc.docId ? this.#mountedId : null;
+    this.#backend.render({ id: request.id, text, baseId }).then(
+      (response) => {
+        this.#onResult(request, response);
+      },
+      (e: unknown) => {
+        const message = e instanceof Error ? e.message : String(e);
+        this.#onResult(request, { id: request.id, blocks: [], lineCount: 1, parseMs: 0, hastMs: 0, blocksMs: 0, error: message });
+      },
+    );
+  }
+
+  // ---- Applying results ------------------------------------------------------------------------
+
+  #onResult(request: InFlight, response: RenderResponse): void {
+    if (this.#inFlight?.id !== request.id || response.id !== request.id || this.#disposed) return; // dropped
+    this.#inFlight = undefined;
+    const doc = this.#doc;
+    if (doc?.docId !== request.docId) {
+      this.#refresh(0);
+      return;
+    }
+
+    let blockErrors = 0;
+    let stats: PatchStats = { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 };
+    if (response.error !== undefined) {
+      blockErrors = 1;
+      this.#clearContent();
+      this.#setNotice(`The preview could not be rendered: ${response.error}`);
+    } else {
+      const anchor = this.#captureAnchor();
+      try {
+        const result = patchBlocks(this.#content, this.#mounted, response.blocks);
+        this.#mounted = result.mounted;
+        stats = result.stats;
+      } catch (e) {
+        if (!(e instanceof MissingBlockError)) throw e;
+        // The worker assumed blocks this page no longer has: render everything again.
+        this.#clearContent();
+        this.#mountedDocId = request.docId;
+        this.#refresh(0);
+        return;
+      }
+
+      this.#setNotice(undefined);
+      this.#mountedId = response.id;
+      this.#mountedDocId = request.docId;
+      this.#lineCount = response.lineCount;
+      this.#map = undefined;
+      this.#restoreScroll(anchor, request.docId);
+    }
+
+    this.#shown = { docId: request.docId, seq: request.seq, version: request.version };
+    const workMs = this.#now() - request.startedAt;
+    const durationMs = this.#now() - (this.#dirtySince ?? request.startedAt);
+    this.#last = { id: request.id, version: request.version, workMs, durationMs, stats };
+    this.#root.dataset['folioPreviewVersion'] = String(request.version);
+    this.#updateSyncEnabled();
+    if (this.#isCurrent()) {
+      this.#complete(this.#shown, durationMs, blockErrors);
+    } else {
+      this.#refresh(0); // a newer version arrived meanwhile
+    }
+  }
+
+  #complete(shown: Shown | undefined, durationMs: number, blockErrors: number): void {
+    if (shown === undefined) return;
+    this.#dirtySince = undefined;
+    this.#update();
+    this.#emit({ docId: shown.docId, seq: shown.seq, version: shown.version, durationMs: Math.round(durationMs * 10) / 10, blockErrors });
+  }
+
+  #showNotice(doc: PreviewDocument, message: string): void {
+    this.#clearContent();
+    this.#setNotice(message);
+    this.#shown = { docId: doc.docId, seq: doc.seq, version: doc.version };
+    this.#root.dataset['folioPreviewVersion'] = String(doc.version);
+    this.#updateSyncEnabled();
+    this.#complete(this.#shown, this.#now() - (this.#dirtySince ?? this.#now()), 0);
+  }
+
+  #setNotice(message: string | undefined): void {
+    this.#notice.textContent = message ?? '';
+    this.#notice.hidden = message === undefined;
+    if (message === undefined) delete this.#root.dataset['folioPreviewNotice'];
+    else this.#root.dataset['folioPreviewNotice'] = '';
+  }
+
+  #clearContent(): void {
+    this.#content.replaceChildren();
+    this.#mounted = [];
+    this.#mountedId = null;
+    this.#mountedDocId = undefined;
+    this.#map = undefined;
+  }
+
+  #updateSyncEnabled(): void {
+    if (this.#sync !== undefined) this.#sync.enabled = this.#mode === 'split' && this.#mounted.length > 0;
+  }
+
+  // ---- Scroll ----------------------------------------------------------------------------------
+
+  #scrollMap(): ScrollMap {
+    if (this.#map !== undefined) return this.#map;
+    const rootBox = this.#root.getBoundingClientRect();
+    const base = rootBox.top - this.#root.scrollTop;
+    const anchors: Anchor[] = [];
+    for (const el of this.#content.querySelectorAll('[data-source-start]')) {
+      const start = Number(el.getAttribute('data-source-start'));
+      const end = Number(el.getAttribute('data-source-end') ?? start);
+      const box = el.getBoundingClientRect();
+      anchors.push({ start, end, top: box.top - base, bottom: box.bottom - base });
+    }
+
+    this.#map = buildScrollMap(anchors, this.#lineCount, this.#root.scrollHeight);
+    return this.#map;
+  }
+
+  #captureAnchor(): ScrollAnchor | undefined {
+    if (this.#mounted.length === 0) return undefined;
+    const top = this.#root.scrollTop;
+    if (top <= 0) return { node: undefined, offsetWithin: 0, line: 1, atTop: true };
+    const base = this.#root.getBoundingClientRect().top - top;
+    for (const block of this.#mounted) {
+      if (!(block.node instanceof Element)) continue;
+      const box = block.node.getBoundingClientRect();
+      if (box.bottom - base > top) return { node: block.node, offsetWithin: top - (box.top - base), line: lineForY(this.#scrollMap(), top), atTop: false };
+    }
+
+    return { node: undefined, offsetWithin: 0, line: lineForY(this.#scrollMap(), top), atTop: false };
+  }
+
+  #restoreScroll(anchor: ScrollAnchor | undefined, docId: string): void {
+    const set = (top: number): void => {
+      if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', top);
+      else this.#root.scrollTop = top;
+    };
+
+    if (this.#restoreTop) {
+      this.#restoreTop = false;
+      if (this.#mode === 'split' && this.#sync !== undefined) {
+        this.#sync.enabled = true;
+        this.#sync.sync('editor');
+        return;
+      }
+
+      const line = this.#topLines.get(docId) ?? Number(this.#storage?.getItem(STORAGE_PREFIX + docId) ?? 'NaN');
+      if (Number.isFinite(line) && line > 1) set(yForLine(this.#scrollMap(), line));
+      return;
+    }
+
+    if (this.#mode === 'split' && this.#sync !== undefined && this.#sync.lastSource === 'editor') {
+      this.#sync.enabled = true;
+      this.#sync.sync('editor');
+      return;
+    }
+
+    if (anchor === undefined) return;
+    if (anchor.atTop) set(0);
+    else if (anchor.node?.isConnected === true && anchor.node instanceof Element) {
+      const base = this.#root.getBoundingClientRect().top - this.#root.scrollTop;
+      set(anchor.node.getBoundingClientRect().top - base + anchor.offsetWithin);
+    } else set(yForLine(this.#scrollMap(), anchor.line));
+  }
+
+  #scheduleSaveTopLine(): void {
+    if (this.#saveScheduled) return;
+    this.#saveScheduled = true;
+    this.#schedule(() => {
+      this.#saveScheduled = false;
+      const docId = this.#mountedDocId;
+      if (docId === undefined || this.#mounted.length === 0 || this.#disposed) return;
+      const line = Math.round(lineForY(this.#scrollMap(), this.#root.scrollTop) * 100) / 100;
+      this.#topLines.set(docId, line);
+      try {
+        this.#storage?.setItem(STORAGE_PREFIX + docId, String(line));
+      } catch {
+        // Storage full or unavailable: the in-memory copy still covers a reopen.
+      }
+    });
+  }
+
+  // ---- Links -----------------------------------------------------------------------------------
+
+  #onLinkClick(e: MouseEvent): void {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
+    const link = target.closest('a');
+    if (link === null || !this.#root.contains(link)) return;
+    // Never navigate the page; opening links through the host is folio-7aq.5.
+    e.preventDefault();
+    const href = link.getAttribute('href');
+    if (href?.startsWith('#') !== true) return;
+    let id: string;
+    try {
+      id = decodeURIComponent(href.slice(1));
+    } catch {
+      id = href.slice(1);
+    }
+
+    const doc = this.#root.ownerDocument;
+    const el = doc.getElementById(id.startsWith(this.#idPrefix) ? id : this.#idPrefix + id) ?? doc.getElementById(id);
+    if (el !== null && this.#content.contains(el)) {
+      const base = this.#root.getBoundingClientRect().top - this.#root.scrollTop;
+      this.#root.scrollTop = el.getBoundingClientRect().top - base;
+    }
+  }
+}

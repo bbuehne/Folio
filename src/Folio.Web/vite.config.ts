@@ -38,6 +38,25 @@ function buildIdFile(): Plugin {
   };
 }
 
+/**
+ * The render worker has no DOM (ADR 0213), but Vite resolves packages with the `browser` export
+ * condition, and decode-named-character-reference (used by micromark for `&name;` references) maps
+ * `browser` to `index.dom.js`, which decodes through `document.createElement`. Its `worker` and
+ * default entry (`index.js`, a lookup table) is the right one inside a worker, so worker bundles get it.
+ */
+function workerSafeEntityDecoder(): Plugin {
+  return {
+    name: 'folio-worker-entity-decoder',
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if (source !== 'decode-named-character-reference') return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved === null) return null;
+      return { ...resolved, id: resolved.id.replace(/index\.dom\.js$/, 'index.js') };
+    },
+  };
+}
+
 // `base: './'` keeps asset URLs relative so the build works under the WebView2 virtual host
 // mapping https://app.folio.invalid/ and under any local preview origin.
 export default defineConfig({
@@ -48,6 +67,10 @@ export default defineConfig({
     __FOLIO_BUILD_ID__: JSON.stringify(BUILD_ID),
   },
   plugins: [monacoNotices(), buildIdFile()],
+  // Worker bundles (Monaco's editor worker, the Markdown render worker) are built separately.
+  worker: {
+    plugins: () => [workerSafeEntityDecoder()],
+  },
   build: {
     outDir: 'dist',
     emptyOutDir: true,

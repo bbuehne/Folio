@@ -4,6 +4,7 @@
  */
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
 import type { Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+import type { EditorScrollSurface } from '../render/preview';
 import type { ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
 import { READ_ONLY_MESSAGE } from './session';
 import type { Monaco } from './monacoSetup';
@@ -210,4 +211,45 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
     },
   };
   return port;
+}
+
+/**
+ * The editor side of Split-mode scroll sync (folio-7aq.14, ADR 0217): fractional source lines
+ * against Monaco's vertical layout, word wrap included (`getTopForLineNumber` /
+ * `getBottomForLineNumber` give a source line's whole wrapped extent).
+ */
+export function createMonacoScrollSurface(editor: MonacoEditor.IStandaloneCodeEditor): EditorScrollSurface {
+  const lineCount = (): number => editor.getModel()?.getLineCount() ?? 1;
+  return {
+    scrollTop: () => editor.getScrollTop(),
+    maxScrollTop: () => Math.max(0, editor.getScrollHeight() - editor.getLayoutInfo().height),
+    setScrollTop(top: number): number {
+      editor.setScrollTop(top); // ScrollType.Immediate is the default (codeEditorWidget.js)
+      return editor.getScrollTop();
+    },
+    lineAt(top: number): number {
+      // Last line whose top is at or above `top`.
+      let lo = 1;
+      let hi = lineCount();
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (editor.getTopForLineNumber(mid) <= top) lo = mid;
+        else hi = mid - 1;
+      }
+
+      const lineTop = editor.getTopForLineNumber(lo);
+      const height = editor.getBottomForLineNumber(lo) - lineTop;
+      return lo + (height > 0 ? Math.min(1, Math.max(0, (top - lineTop) / height)) : 0);
+    },
+    topForLine(line: number): number {
+      const n = Math.min(lineCount(), Math.max(1, Math.floor(line)));
+      const lineTop = editor.getTopForLineNumber(n);
+      return lineTop + Math.min(1, Math.max(0, line - n)) * (editor.getBottomForLineNumber(n) - lineTop);
+    },
+    onDidScroll(listener: () => void): Disposable {
+      return editor.onDidScrollChange((e) => {
+        if (e.scrollTopChanged) listener();
+      });
+    },
+  };
 }

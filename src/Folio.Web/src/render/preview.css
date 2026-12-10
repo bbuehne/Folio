@@ -1,0 +1,198 @@
+/* Live Markdown preview (folio-7aq.14). GitHub-like reading styles; themes follow data-folio-theme. */
+.folio-pane-preview {
+  --folio-md-fg: #1f2328;
+  --folio-md-muted: #59636e;
+  --folio-md-border: #d1d9e0;
+  --folio-md-code-bg: rgba(129, 139, 152, 0.12);
+  --folio-md-pre-bg: #f6f8fa;
+  --folio-md-link: #0969da;
+  --folio-md-mark: #fff8c5;
+  --folio-md-note: #0969da;
+  --folio-md-tip: #1a7f37;
+  --folio-md-important: #8250df;
+  --folio-md-warning: #9a6700;
+  --folio-md-caution: #d1242f;
+}
+
+html[data-folio-theme='dark'] .folio-pane-preview {
+  --folio-md-fg: #d4d4d4;
+  --folio-md-muted: #9198a1;
+  --folio-md-border: #3d444d;
+  --folio-md-code-bg: rgba(101, 108, 118, 0.3);
+  --folio-md-pre-bg: #252526;
+  --folio-md-link: #4493f8;
+  --folio-md-mark: #5c4b00;
+  --folio-md-note: #4493f8;
+  --folio-md-tip: #3fb950;
+  --folio-md-important: #ab7df8;
+  --folio-md-warning: #d29922;
+  --folio-md-caution: #f85149;
+}
+
+html[data-folio-theme='highContrast'] .folio-pane-preview {
+  --folio-md-fg: #ffffff;
+  --folio-md-muted: #ffffff;
+  --folio-md-border: #ffffff;
+  --folio-md-code-bg: transparent;
+  --folio-md-pre-bg: #000000;
+  --folio-md-link: #ffff00;
+  --folio-md-mark: #000080;
+  background: #000000;
+}
+
+.folio-preview-notice {
+  margin: 16px 32px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--folio-md-border);
+  border-radius: 6px;
+  color: var(--folio-md-muted);
+  font: 14px/1.5 'Segoe UI', system-ui, sans-serif;
+}
+
+.folio-markdown {
+  box-sizing: border-box;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 32px 48px;
+  color: var(--folio-md-fg);
+  font: 16px/1.5 'Segoe UI', system-ui, -apple-system, sans-serif;
+  overflow-wrap: break-word;
+}
+
+.folio-markdown > :first-child {
+  margin-top: 0;
+}
+
+.folio-markdown :is(p, blockquote, ul, ol, dl, table, pre, details, .markdown-alert) {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+
+.folio-markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 24px 0 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.folio-markdown h1 { font-size: 2em; padding-bottom: 0.3em; border-bottom: 1px solid var(--folio-md-border); }
+.folio-markdown h2 { font-size: 1.5em; padding-bottom: 0.3em; border-bottom: 1px solid var(--folio-md-border); }
+.folio-markdown h3 { font-size: 1.25em; }
+.folio-markdown h4 { font-size: 1em; }
+.folio-markdown h5 { font-size: 0.875em; }
+.folio-markdown h6 { font-size: 0.85em; color: var(--folio-md-muted); }
+
+.folio-markdown a { color: var(--folio-md-link); text-decoration: underline; text-underline-offset: 0.2rem; }
+.folio-markdown a:not([href]) { color: inherit; text-decoration: none; }
+
+.folio-markdown :is(ul, ol) { padding-left: 2em; }
+.folio-markdown li + li { margin-top: 0.25em; }
+.folio-markdown li > :is(ul, ol) { margin-bottom: 0; }
+.folio-markdown .contains-task-list { list-style: none; padding-left: 1.2em; }
+.folio-markdown .task-list-item input { margin: 0 0.4em 0.2em -1.2em; vertical-align: middle; }
+
+.folio-markdown blockquote {
+  padding: 0 1em;
+  color: var(--folio-md-muted);
+  border-left: 0.25em solid var(--folio-md-border);
+}
+
+.folio-markdown hr {
+  height: 0.25em;
+  margin: 24px 0;
+  padding: 0;
+  border: 0;
+  background: var(--folio-md-border);
+}
+
+.folio-markdown code,
+.folio-markdown kbd,
+.folio-markdown samp,
+.folio-markdown pre {
+  font-family: 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 85%;
+}
+
+.folio-markdown code {
+  padding: 0.2em 0.4em;
+  border-radius: 6px;
+  background: var(--folio-md-code-bg);
+}
+
+.folio-markdown pre {
+  padding: 16px;
+  overflow: auto;
+  line-height: 1.45;
+  border-radius: 6px;
+  background: var(--folio-md-pre-bg);
+}
+
+.folio-markdown pre code {
+  padding: 0;
+  font-size: 100%;
+  background: transparent;
+}
+
+.folio-markdown kbd {
+  padding: 0.2em 0.4em;
+  border: 1px solid var(--folio-md-border);
+  border-radius: 6px;
+}
+
+.folio-markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+
+.folio-markdown :is(th, td) {
+  padding: 6px 13px;
+  border: 1px solid var(--folio-md-border);
+}
+
+.folio-markdown th { font-weight: 600; }
+.folio-markdown mark { background: var(--folio-md-mark); color: inherit; }
+.folio-markdown dt { font-weight: 600; margin-top: 16px; }
+.folio-markdown dd { margin-left: 0; padding-left: 16px; }
+.folio-markdown abbr[title] { text-decoration: underline dotted; cursor: help; }
+.folio-markdown img { max-width: 100%; }
+
+/* Images are not loaded until folio-7aq.5 (ADR 0216): show the alt text in a dashed box. */
+.folio-markdown img.folio-blocked-image {
+  display: inline-block;
+  min-width: 1em;
+  min-height: 1em;
+  padding: 2px 6px;
+  border: 1px dashed var(--folio-md-border);
+  color: var(--folio-md-muted);
+  font-size: 0.875em;
+}
+
+.folio-markdown .markdown-alert {
+  padding: 0.5em 1em;
+  border-left: 0.25em solid var(--folio-md-border);
+}
+
+.folio-markdown .markdown-alert > :last-child { margin-bottom: 0; }
+.folio-markdown .markdown-alert-title { font-weight: 600; margin-bottom: 4px; }
+.folio-markdown .markdown-alert-note { border-left-color: var(--folio-md-note); }
+.folio-markdown .markdown-alert-note .markdown-alert-title { color: var(--folio-md-note); }
+.folio-markdown .markdown-alert-tip { border-left-color: var(--folio-md-tip); }
+.folio-markdown .markdown-alert-tip .markdown-alert-title { color: var(--folio-md-tip); }
+.folio-markdown .markdown-alert-important { border-left-color: var(--folio-md-important); }
+.folio-markdown .markdown-alert-important .markdown-alert-title { color: var(--folio-md-important); }
+.folio-markdown .markdown-alert-warning { border-left-color: var(--folio-md-warning); }
+.folio-markdown .markdown-alert-warning .markdown-alert-title { color: var(--folio-md-warning); }
+.folio-markdown .markdown-alert-caution { border-left-color: var(--folio-md-caution); }
+.folio-markdown .markdown-alert-caution .markdown-alert-title { color: var(--folio-md-caution); }
+
+.folio-markdown .footnotes { font-size: 0.875em; color: var(--folio-md-muted); border-top: 1px solid var(--folio-md-border); }
+.folio-markdown .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}

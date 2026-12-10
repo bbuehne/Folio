@@ -7,7 +7,7 @@
  * crash recovery).
  */
 import type { BridgeClient } from '../bridge/client';
-import type { HelloResult } from '../bridge/protocol';
+import type { EditorSettings, HelloResult } from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
 
 /** Sends a page event, reporting (not throwing) when the bridge cannot take it. */
@@ -24,7 +24,7 @@ export function bridgeEmitter(client: BridgeClient): EmitFn {
 }
 
 /** Registers the document and app-state handlers on `client`. Call before `client.connect()`. */
-export function registerDocumentHandlers(client: BridgeClient, session: EditorSession): void {
+export function registerDocumentHandlers(client: BridgeClient, session: EditorSession, options: PageHostOptions = {}): void {
   client.handle('doc.open', (payload) => session.open(payload));
   client.handle('doc.getText', ({ docId }) => session.getText(docId));
   client.handle('doc.flush', ({ docId }) => session.flush(docId));
@@ -46,20 +46,24 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   });
   client.on('settings.changed', (payload) => {
     session.setSettings(payload);
+    options.onSettings?.(payload);
   });
 }
 
 export interface PageHostOptions {
   /** Receives the forwarded-shortcut table from `bridge.hello`. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
+  /** Receives the settings from `bridge.hello` and every `settings.changed` (the live preview's threshold). */
+  onSettings?: (settings: EditorSettings) => void;
 }
 
 /** Registers the handlers, performs the handshake, then applies the host's theme and settings. */
 export async function startPageHost(client: BridgeClient, session: EditorSession, options: PageHostOptions = {}): Promise<HelloResult> {
-  registerDocumentHandlers(client, session);
+  registerDocumentHandlers(client, session, options);
   const hello = await client.connect();
   session.setTheme(hello.theme);
   session.setSettings(hello.settings);
+  options.onSettings?.(hello.settings);
   options.onShortcuts?.(hello.forwardedShortcuts);
   return hello;
 }

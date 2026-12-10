@@ -1,6 +1,6 @@
 /**
  * View modes Raw / Rendered / Split in the built editor page (folio-7aq.13, ADR 0170), against the
- * fake host of harness.ts. The preview pane is the empty seam folio-7aq.14 fills.
+ * fake host of harness.ts. The live preview that fills the pane is covered by preview.spec.ts (folio-7aq.14).
  */
 import { expect, test, type Page } from '@playwright/test';
 import type { DocChangedPayload, DocOpenPayload, ViewStatePayload } from '../../src/bridge/protocol';
@@ -30,7 +30,7 @@ async function box(page: Page, selector: string): Promise<{ x: number; width: nu
 }
 
 test.describe('view modes', () => {
-  test('raw, rendered and split lay out the editor and the empty preview seam; the model survives', async ({ page }) => {
+  test('raw, rendered and split lay out the editor and the preview pane; the model survives', async ({ page }) => {
     const env = await openEditorPage(page);
     await open(page);
     const app = page.locator('#app');
@@ -57,7 +57,8 @@ test.describe('view modes', () => {
     await expect(page.locator('#folio-editor')).toBeHidden();
     await expect(page.locator('#folio-preview')).toBeVisible();
     expect((await box(page, '#folio-preview'))?.width ?? 0).toBeGreaterThan(editor.width * 1.5);
-    await expect(page.locator('#folio-preview > *')).toHaveCount(0);
+    // The pane now holds the live preview (folio-7aq.14) of the Markdown document: one paragraph.
+    await expect(page.locator('#folio-preview .folio-markdown > p')).toHaveText('one\ntwo');
 
     await setMode(page, 'raw');
     await expect(page.locator('#folio-editor')).toBeVisible();

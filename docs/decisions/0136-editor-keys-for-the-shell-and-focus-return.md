@@ -175,6 +175,8 @@ Facts checked while building the tests:
 
 ## Not verified (only real keys can show it)
 
+**Owner check with real keys, 2026-12-10 (after the Esc amendment):** everything in this list passed except AltGr and IME, which were not checked (no such layout or input method installed). Alt+Up/Down moves one logical line; a wrapped paragraph moves as a whole, as in Monaco.
+
 - That WebView2 raises `AcceleratorKeyPressed` for the Alt key's own press and release. If it does not, a lone Alt
   will not activate the menu, while Alt+F still works.
 - The kind and modifier state that WebView2 reports for Alt+F, F10 and AltGr.

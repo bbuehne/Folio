@@ -179,6 +179,147 @@ public sealed class CurrentUserPipeTests
         Assert.True(CurrentUserPipe.IsCurrentUserOnly(security, User));
     }
 
+    // folio-6rf: the client also checks the process that serves the pipe. A server of another elevation cannot be created
+    // in a non-elevated test run without UAC, so the rule is tested as a pure function and through a stubbed reader;
+    // the real reader is tested against a server in this process.
+
+    [Fact]
+    public async Task Real_reader_identifies_a_server_in_this_process_as_this_user_and_elevation()
+    {
+        string name = NewIdentity().PipeName;
+        await using NamedPipeServerStream server = CurrentUserPipe.CreateServer(name, firstInstance: true);
+        await using NamedPipeClientStream client = CurrentUserPipe.CreateClient(name);
+        await client.ConnectAsync(Guard, Ct);
+
+        CurrentUserPipe.ServerProcess process = CurrentUserPipe.ReadServerProcess(client);
+
+        Assert.Equal(Environment.ProcessId, process.ProcessId);
+        Assert.Equal(User, process.User);
+        Assert.Equal(Environment.IsPrivilegedProcess, process.Elevated);
+    }
+
+    [Fact]
+    public async Task VerifyServer_accepts_a_Folio_server_in_this_process()
+    {
+        string name = NewIdentity().PipeName;
+        await using NamedPipeServerStream server = CurrentUserPipe.CreateServer(name, firstInstance: true);
+        await using NamedPipeClientStream client = CurrentUserPipe.CreateClient(name);
+        await client.ConnectAsync(Guard, Ct);
+
+        CurrentUserPipe.VerifyServer(client); // does not throw
+    }
+
+    [Fact]
+    public void Server_rule_accepts_the_same_user_and_elevation()
+    {
+        Assert.True(CurrentUserPipe.IsServerSameUserAndElevation(User, false, User, false));
+        Assert.True(CurrentUserPipe.IsServerSameUserAndElevation(User, true, User, true));
+    }
+
+    [Fact]
+    public void Server_rule_refuses_a_non_elevated_server_for_an_elevated_client()
+    {
+        // The folio-6rf attack: a non-elevated process of the user squats the elevated identity's pipe.
+        Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(User, serverElevated: false, User, ourElevated: true));
+    }
+
+    [Fact]
+    public void Server_rule_refuses_an_elevated_server_for_a_non_elevated_client()
+    {
+        Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(User, serverElevated: true, User, ourElevated: false));
+    }
+
+    [Fact]
+    public void Server_rule_refuses_another_user_at_either_elevation()
+    {
+        var localSystem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(localSystem, false, User, false));
+        Assert.False(CurrentUserPipe.IsServerSameUserAndElevation(localSystem, true, User, true));
+    }
+
+    [Fact]
+    public async Task VerifyServerProcess_refuses_a_server_of_another_elevation()
+    {
+        await using ConnectedPair pair = await ConnectedPair.CreateAsync();
+        bool ours = Environment.IsPrivilegedProcess;
+
+        UnauthorizedAccessException refused = Assert.Throws<UnauthorizedAccessException>(() => CurrentUserPipe.VerifyServerProcess(
+            pair.Client, _ => new CurrentUserPipe.ServerProcess(4242, User, Elevated: !ours), User, ours));
+        Assert.Contains("4242", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task VerifyServerProcess_fails_closed_when_the_server_process_cannot_be_read()
+    {
+        await using ConnectedPair pair = await ConnectedPair.CreateAsync();
+        var denied = new System.ComponentModel.Win32Exception(5); // ERROR_ACCESS_DENIED
+
+        UnauthorizedAccessException refused = Assert.Throws<UnauthorizedAccessException>(() => CurrentUserPipe.VerifyServerProcess(
+            pair.Client, _ => throw denied, User, Environment.IsPrivilegedProcess));
+        Assert.Same(denied, refused.InnerException);
+    }
+
+    [Fact]
+    public async Task VerifyServerProcess_fails_closed_when_the_server_process_has_exited()
+    {
+        // E.g. the process went away between reading its id and opening it.
+        await using ConnectedPair pair = await ConnectedPair.CreateAsync();
+        var exited = new InvalidOperationException("The process has exited.");
+
+        UnauthorizedAccessException refused = Assert.Throws<UnauthorizedAccessException>(() => CurrentUserPipe.VerifyServerProcess(
+            pair.Client, _ => throw exited, User, Environment.IsPrivilegedProcess));
+        Assert.Same(exited, refused.InnerException);
+    }
+
+    [Fact]
+    public async Task VerifyServerProcess_passes_the_readers_own_access_failure_through()
+    {
+        await using ConnectedPair pair = await ConnectedPair.CreateAsync();
+        var denied = new UnauthorizedAccessException("The Folio pipe server's process id could not be read.");
+
+        UnauthorizedAccessException refused = Assert.Throws<UnauthorizedAccessException>(() => CurrentUserPipe.VerifyServerProcess(
+            pair.Client, _ => throw denied, User, Environment.IsPrivilegedProcess));
+        Assert.Same(denied, refused);
+    }
+
+    [Fact]
+    public async Task VerifyServerProcess_accepts_the_same_user_and_elevation_from_the_reader()
+    {
+        await using ConnectedPair pair = await ConnectedPair.CreateAsync();
+        bool ours = Environment.IsPrivilegedProcess;
+
+        CurrentUserPipe.VerifyServerProcess(pair.Client, _ => new CurrentUserPipe.ServerProcess(4242, User, ours), User, ours);
+    }
+
+    /// <summary>A connected Folio-secured server/client pair in this process.</summary>
+    private sealed class ConnectedPair : IAsyncDisposable
+    {
+        private ConnectedPair(NamedPipeServerStream server, NamedPipeClientStream client)
+        {
+            Server = server;
+            Client = client;
+        }
+
+        public NamedPipeServerStream Server { get; }
+
+        public NamedPipeClientStream Client { get; }
+
+        public static async Task<ConnectedPair> CreateAsync()
+        {
+            string name = NewIdentity().PipeName;
+            NamedPipeServerStream server = CurrentUserPipe.CreateServer(name, firstInstance: true);
+            NamedPipeClientStream client = CurrentUserPipe.CreateClient(name);
+            await client.ConnectAsync(Guard, Ct);
+            return new ConnectedPair(server, client);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Client.DisposeAsync();
+            await Server.DisposeAsync();
+        }
+    }
+
     [Fact]
     public void Rule_refuses_a_descriptor_without_owner()
     {

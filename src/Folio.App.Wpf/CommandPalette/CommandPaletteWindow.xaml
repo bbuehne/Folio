@@ -1,0 +1,89 @@
+<Window x:Class="Folio.App.Wpf.CommandPalette.CommandPaletteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Command Palette"
+        Width="580"
+        Height="440"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource ApplicationBackgroundBrush}"
+        Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+        AutomationProperties.AutomationId="CommandPalette"
+        AutomationProperties.Name="Command palette">
+    <!-- DataContext: CommandPaletteViewModel (ADR 0165). The view only forwards keys; filtering, ranking, enabled
+         state and running are in the view model. Colours are theme brushes so light, dark and high contrast follow the app. -->
+    <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1">
+        <DockPanel>
+            <TextBox x:Name="QueryBox"
+                     DockPanel.Dock="Top"
+                     Margin="12,12,12,8"
+                     Padding="8,6"
+                     FontSize="15"
+                     Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.AutomationId="PaletteQuery"
+                     AutomationProperties.Name="Filter commands"
+                     AutomationProperties.HelpText="Type to filter. Up and Down choose, Enter runs, Escape closes." />
+
+            <Border DockPanel.Dock="Bottom"
+                    Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                    BorderThickness="0,1,0,0"
+                    Padding="12,6">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="_Run"
+                            MinWidth="72"
+                            Margin="8,0,0,0"
+                            IsTabStop="False"
+                            Click="OnRunClick"
+                            AutomationProperties.AutomationId="PaletteRun"
+                            AutomationProperties.Name="Run selected command" />
+                    <TextBlock Text="{Binding StatusText}"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               AutomationProperties.AutomationId="PaletteStatus"
+                               AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
+            </Border>
+
+            <ListBox x:Name="CommandList"
+                     Margin="4,0,4,4"
+                     BorderThickness="0"
+                     Background="Transparent"
+                     ItemsSource="{Binding Items}"
+                     SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                     IsTabStop="False"
+                     VirtualizingPanel.IsVirtualizing="False"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AutomationProperties.AutomationId="PaletteList"
+                     AutomationProperties.Name="Commands">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id, StringFormat=Palette_{0}}" />
+                        <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                        <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick" />
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel LastChildFill="True" Margin="4,3">
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="{Binding GestureText}"
+                                       Margin="16,0,0,0"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="{Binding Category}"
+                                       Width="64"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+    </Border>
+</Window>

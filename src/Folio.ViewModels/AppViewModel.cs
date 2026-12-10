@@ -38,6 +38,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private SettingsStore? _settingsStore;
     private ISettingsPresenter? _settingsPresenter;
+    private ICommandPalettePresenter? _palettePresenter;
     private SettingsViewModel? _settingsViewModel;
     private AutosaveService? _autosave;
 
@@ -127,6 +128,39 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         }
 
         _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>True when the palette command can run (the shell attached a palette window).</summary>
+    public bool CanShowCommandPalette => _palettePresenter is not null && !_disposed;
+
+    /// <summary>Connects the shell's command palette window (ADR 0165). Call once at startup.</summary>
+    public void AttachCommandPalette(ICommandPalettePresenter presenter)
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        if (_palettePresenter is not null)
+        {
+            throw new InvalidOperationException("The command palette is already attached.");
+        }
+
+        _palettePresenter = presenter;
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>
+    /// Opens the command palette over the registry, or brings it forward when it is open. Each call hands the presenter a
+    /// fresh model, so the list always reflects the commands registered now.
+    /// </summary>
+    public void ShowCommandPalette()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_palettePresenter is null)
+        {
+            throw new InvalidOperationException("The command palette is not attached.");
+        }
+
+        _palettePresenter.Show(new CommandPaletteViewModel(
+            _commands,
+            (command, ex) => Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message)));
     }
 
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>

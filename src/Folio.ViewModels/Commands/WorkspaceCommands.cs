@@ -73,7 +73,7 @@ internal static class WorkspaceCommands
             async (_, ct) => await Active()!.RevertAsync(ct).ConfigureAwait(true),
             () => Active() is { CanRevert: true }));
 
-        registry.Register(new FolioCommand(CommandIds.FileCopyPath, "Copy Path", File, null,
+        registry.Register(new FolioCommand(CommandIds.FileCopyPath, "Copy Path", File, "Ctrl+Shift+C",
             async (_, _) => await app.Clipboard.SetTextAsync(Active()!.FilePath!).ConfigureAwait(true),
             () => Active()?.FilePath is not null));
 
@@ -100,12 +100,20 @@ internal static class WorkspaceCommands
             },
             () => app.CanShowSettings));
 
+        registry.Register(new FolioCommand(CommandIds.AppCommandPalette, "Show Command Palette", "App", "Ctrl+Shift+P",
+            (_, _) =>
+            {
+                app.ShowCommandPalette();
+                return Task.CompletedTask;
+            },
+            () => app.CanShowCommandPalette));
+
         registry.Register(new FolioCommand(CommandIds.FileExit, "Exit", File, "Alt+F4",
             async (_, ct) => await app.ExitAsync(ct).ConfigureAwait(true)));
 
-        RegisterViewMode(registry, CommandIds.ViewRaw, "Raw View", ViewMode.Raw, Active);
-        RegisterViewMode(registry, CommandIds.ViewRendered, "Rendered View", ViewMode.Rendered, Active);
-        RegisterViewMode(registry, CommandIds.ViewSplit, "Split View", ViewMode.Split, Active);
+        RegisterViewMode(registry, CommandIds.ViewRaw, "Raw View", "Ctrl+1", ViewMode.Raw, Active);
+        RegisterViewMode(registry, CommandIds.ViewRendered, "Rendered View", "Ctrl+2", ViewMode.Rendered, Active);
+        RegisterViewMode(registry, CommandIds.ViewSplit, "Split View", "Ctrl+3", ViewMode.Split, Active);
 
         registry.Register(new FolioCommand(CommandIds.ViewCycle, "Cycle View Mode", View, "Ctrl+Shift+V",
             (_, _) =>
@@ -176,9 +184,10 @@ internal static class WorkspaceCommands
         CommandRegistry registry,
         string id,
         string name,
+        string gesture,
         ViewMode mode,
         Func<DocumentTabViewModel?> active) =>
-        registry.Register(new FolioCommand(id, name, View, null,
+        registry.Register(new FolioCommand(id, name, View, gesture,
             (_, _) =>
             {
                 active()!.ViewMode = mode;

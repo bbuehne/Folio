@@ -42,6 +42,9 @@ public static class CommandIds
     /// <summary>Open the settings window (File menu, Ctrl+,).</summary>
     public const string AppSettings = "app.settings";
 
+    /// <summary>Open the command palette (Ctrl+Shift+P, SPEC 5.10).</summary>
+    public const string AppCommandPalette = "app.commandPalette";
+
     /// <summary>Switch the active tab to Raw view.</summary>
     public const string ViewRaw = "view.raw";
 

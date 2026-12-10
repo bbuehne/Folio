@@ -45,6 +45,8 @@
                           IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
                 <Separator />
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
+                <Separator />
+                <MenuItem Header="Command _Palette..." Tag="app.commandPalette" />
             </MenuItem>
             <MenuItem Header="_Window" AutomationProperties.AutomationId="Menu_Window">
                 <MenuItem Header="_Next Tab" Tag="tab.next" />

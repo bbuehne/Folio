@@ -15,6 +15,7 @@ internal sealed class UiResponsiveness
     private readonly UiThreadMonitor _monitor;
     private readonly GcPauseRecorder _gc;
     private readonly ThreadCpuClock _uiCpu = ThreadCpuClock.ForCurrentThread();
+    private readonly UiStallSampler _stalls;
 
     /// <summary>Starts measuring. Call on the dispatcher's thread.</summary>
     public UiResponsiveness(Dispatcher dispatcher)
@@ -22,6 +23,7 @@ internal sealed class UiResponsiveness
         _gc = new GcPauseRecorder(_origin);
         _monitor = new UiThreadMonitor(dispatcher, _origin);
         Probe = new UiLatencyProbe(dispatcher, _origin, _uiCpu);
+        _stalls = new UiStallSampler(UiStallSampler.CurrentThreadId(), _origin, () => Probe.ForegroundPendingSince, () => _monitor.Phase);
     }
 
     public UiLatencyProbe Probe { get; }
@@ -40,6 +42,6 @@ internal sealed class UiResponsiveness
     }
 
     public override string ToString() =>
-        $"{Probe}; {_monitor}; {_gc}; {Environment.ProcessorCount} logical processors, server GC {System.Runtime.GCSettings.IsServerGC}, " +
+        $"{Probe}; {_stalls}; {_monitor}; {_gc}; {Environment.ProcessorCount} logical processors, server GC {System.Runtime.GCSettings.IsServerGC}, " +
         $"GC latency mode {System.Runtime.GCSettings.LatencyMode}";
 }

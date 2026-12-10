@@ -63,6 +63,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     private readonly EditorWebViewOptions _options;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly DispatcherTimer _resuspendTimer;
+    private readonly WebViewBridgeTransport _transport;
 
     private WebView2? _control;
     private CoreWebView2? _core;
@@ -78,8 +79,9 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     {
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _transport = new WebViewBridgeTransport(Dispatcher, () => _core, OnResumedForSend);
         Endpoint = new BridgeEndpoint(
-            new WebViewBridgeTransport(Dispatcher, () => _core, OnResumedForSend),
+            _transport,
             new BridgeEndpointOptions { HostBuildId = options.BuildId, Diagnostics = options.BridgeDiagnostics });
         Endpoint.SetHelloHandler(options.Hello);
         Endpoint.HandshakeCompleted += OnHandshakeCompleted;
@@ -144,6 +146,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
         Endpoint.HandshakeCompleted -= OnHandshakeCompleted;
         TearDownControl();
         await Endpoint.DisposeAsync();
+        _transport.Dispose();
         _lifetime.Dispose();
     }
 

@@ -134,6 +134,10 @@ Consequences and limits:
   from the probe, not measured with real input. Shell code must not rely on Background-priority
   work running promptly during a large transfer.
 
+## Amendment 2026-12-10: the probe and the transport took the dispatcher lock (folio-72m.29)
+
+The CI failure at 284 ms was a priority inversion on WPF's dispatcher lock, and the probe itself was caught holding that lock. ADR 0134 records the evidence, the posted-message probe that replaces the cross-thread Send-priority operation (the limit stays 250 ms), and the transport change.
+
 ## References
 
 - SPEC 5.10; ARCHITECTURE 4.5, 6.5, 7; ADR 0045, 0048, 0090.

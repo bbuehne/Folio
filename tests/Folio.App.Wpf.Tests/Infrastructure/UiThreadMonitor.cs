@@ -18,7 +18,8 @@ namespace Folio.App.Wpf.Tests.Infrastructure;
 /// </list>
 /// A long delay with a long operation is work in a dispatcher operation; with a long message gap
 /// but no long operation, it is work or waiting inside that message (for example WebView2's own
-/// <c>Chrome_MessageWindow</c> tasks); with neither, the thread was not scheduled.
+/// <c>Chrome_MessageWindow</c> tasks, or a wait for the dispatcher's lock before an operation starts);
+/// <see cref="UiStallSampler"/> tells these apart from a thread that was not scheduled.
 /// </summary>
 /// <remarks>Create and dispose on the dispatcher's thread.</remarks>
 internal sealed class UiThreadMonitor : IDisposable
@@ -36,6 +37,8 @@ internal sealed class UiThreadMonitor : IDisposable
     private double _operationTotalMs;
     private long _lastMessageAt;
     private string _lastMessage = "";
+    private PhaseMark _phase = new("start", null, "");
+    private readonly Dictionary<IntPtr, string> _classNames = [];
 
     public UiThreadMonitor(Dispatcher dispatcher, long origin)
     {
@@ -60,7 +63,24 @@ internal sealed class UiThreadMonitor : IDisposable
         $"UI dispatcher operations: {_operationCount}, total {_operationTotalMs:0} ms, longest {_operations}; " +
         $"longest gaps after a posted message: {_messageGaps}";
 
-    private void OnStarted(object? sender, DispatcherHookEventArgs e) => _running.Push((e.Operation, Stopwatch.GetTimestamp()));
+    /// <summary>
+    /// The last thing seen on the UI thread (readable from any thread, for <see cref="UiStallSampler"/>):
+    /// inside a dispatcher operation, after one finished, or after the pump retrieved a posted message.
+    /// </summary>
+    public string Phase
+    {
+        get
+        {
+            PhaseMark p = Volatile.Read(ref _phase);
+            return p.Op is null ? $"{p.Kind} {p.Message}".TrimEnd() : $"{p.Kind} {Describe(p.Op)}";
+        }
+    }
+
+    private void OnStarted(object? sender, DispatcherHookEventArgs e)
+    {
+        Volatile.Write(ref _phase, new PhaseMark("in operation", e.Operation, ""));
+        _running.Push((e.Operation, Stopwatch.GetTimestamp()));
+    }
 
     private void OnFinished(object? sender, DispatcherHookEventArgs e)
     {
@@ -91,9 +111,18 @@ internal sealed class UiThreadMonitor : IDisposable
         }
 
         _lastMessageAt = now;
-        var className = new StringBuilder(64);
-        _ = GetClassName(msg.hwnd, className, className.Capacity);
+        // Class names are cached per window: GetClassName takes the window manager's global lock, which
+        // other processes' threads also hold, so calling it per message adds waits of its own.
+        if (!_classNames.TryGetValue(msg.hwnd, out string? className))
+        {
+            var buffer = new StringBuilder(64);
+            _ = GetClassName(msg.hwnd, buffer, buffer.Capacity);
+            className = buffer.ToString();
+            _classNames[msg.hwnd] = className;
+        }
+
         _lastMessage = $"0x{msg.message:X4} {className}";
+        Volatile.Write(ref _phase, new PhaseMark("retrieved message", null, _lastMessage));
     }
 
     private static string Describe(DispatcherOperation op)
@@ -101,6 +130,8 @@ internal sealed class UiThreadMonitor : IDisposable
         string name = MethodField?.GetValue(op) is Delegate d ? $"{d.Method.DeclaringType?.Name}.{d.Method.Name}" : "?";
         return $"{op.Priority} {name}";
     }
+
+    private sealed record PhaseMark(string Kind, DispatcherOperation? Op, string Message);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);

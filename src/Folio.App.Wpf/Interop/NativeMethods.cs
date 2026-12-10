@@ -29,6 +29,18 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AllowSetForegroundWindow(int processId);
 
+    /// <summary>GetWindowLongPtr index of the extended window style.</summary>
+    public const int GwlExStyle = -20;
+
+    /// <summary>WS_EX_NOACTIVATE: the window (and so a WebView2 child focusing itself) never becomes the foreground window.</summary>
+    public const long WsExNoActivate = 0x08000000;
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    public static partial nint GetWindowLongPtr(nint hwnd, int index);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    public static partial nint SetWindowLongPtr(nint hwnd, int index, nint value);
+
     /// <summary>ShowWindow command: show in the most recent size and position without activating (restores a minimized window).</summary>
     public const int SwShowNoActivate = 4;
 

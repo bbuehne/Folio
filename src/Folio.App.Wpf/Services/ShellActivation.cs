@@ -23,7 +23,25 @@ internal static class ShellActivation
         if (NoActivate)
         {
             window.ShowActivated = false;
+            // ShowActivated only covers Show(). When a tab's WebView2 editor appears, WebView2 focuses its own child
+            // window, which activates the top-level window and takes the foreground from the person at the machine
+            // (seen 2026-12-10: every UI-test Folio became the foreground as a file opened). WS_EX_NOACTIVATE stops
+            // that, as TestWindows.MakeNonActivating already does for in-process test windows.
+            if (new WindowInteropHelper(window).Handle is var hwnd and not 0)
+            {
+                ApplyNoActivateStyle(hwnd);
+            }
+            else
+            {
+                window.SourceInitialized += (_, _) => ApplyNoActivateStyle(new WindowInteropHelper(window).Handle);
+            }
         }
+    }
+
+    private static void ApplyNoActivateStyle(nint hwnd)
+    {
+        long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
+        NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, (nint)(style | NativeMethods.WsExNoActivate));
     }
 
     /// <summary>

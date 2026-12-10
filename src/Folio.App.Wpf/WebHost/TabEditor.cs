@@ -45,6 +45,12 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
     /// <summary>The window host the view is in, or null while it is not placed.</summary>
     public WindowEditorHost? Owner { get; set; }
 
+    /// <summary>True once <see cref="EditorHostService.ReleaseAsync(TabEditor, bool)"/> started on it; it is no longer the tab's live editor.</summary>
+    public bool IsReleased { get; set; }
+
+    /// <summary>The release in progress or done (drain, then dispose), or null while the editor is live.</summary>
+    public Task? Releasing { get; set; }
+
     /// <summary>Recency for the live-editor cap (higher is more recent).</summary>
     public long LastShown { get; set; }
 

@@ -306,6 +306,173 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.Null(editor.View.CoreWebView2);
     });
 
+    /// <summary>A second window on the same app view model and editor service (moves between windows).</summary>
+    private async Task<Shell> StartSecondWindowAsync(EditorHostService service)
+    {
+        WindowViewModel model = _app.App.NewWindow();
+        var panel = new EditorHostPanel();
+        Window window = TestWindows.MakeNonActivating(new Window
+        {
+            Title = "Folio tab editor test (second window)",
+            Width = 900,
+            Height = 700,
+            WindowStyle = WindowStyle.None,
+            Content = panel,
+        });
+        var host = new WindowEditorHost(window, model, service);
+        window.Show();
+        await ui.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+        host.AttachPanel(panel);
+        return new Shell(window, model, host, service);
+    }
+
+    /// <summary>The page text, or null while the page cannot answer (it is being reopened from Core).</summary>
+    private static async Task<string?> PageTextOrNullAsync(TabEditor editor)
+    {
+        try
+        {
+            return await PageTextAsync(editor);
+        }
+        catch (BridgeException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task PressCtrlEndAsync(TabEditor editor)
+    {
+        CoreWebView2 core = editor.View.CoreWebView2!;
+        await CdpAsync(core, "Emulation.setFocusEmulationEnabled", new { enabled = true });
+        JsonElement point = await Cdp.EvaluateAsync(core,
+            "(() => { const r = document.querySelector('.monaco-editor .view-lines').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 5 }; })()");
+        double x = point.GetProperty("x").GetDouble(), y = point.GetProperty("y").GetDouble();
+        foreach (string type in new[] { "mousePressed", "mouseReleased" })
+        {
+            await CdpAsync(core, "Input.dispatchMouseEvent", new { type, x, y, button = "left", clickCount = 1 });
+        }
+
+        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "rawKeyDown", key = "End", code = "End", windowsVirtualKeyCode = 35, modifiers = 2 });
+        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "keyUp", key = "End", code = "End", windowsVirtualKeyCode = 35, modifiers = 2 });
+    }
+
+    /// <summary>The text of the lines Monaco currently renders (NBSP back to spaces).</summary>
+    private static async Task<string[]> RenderedLinesAsync(TabEditor editor)
+    {
+        JsonElement lines = await Cdp.EvaluateAsync(editor.View.CoreWebView2!,
+            "Array.from(document.querySelectorAll('.monaco-editor .view-line')).map(e => e.textContent)");
+        return [.. lines.EnumerateArray().Select(l => l.GetString()!.Replace(' ', ' '))];
+    }
+
+    [Fact]
+    public Task A_tab_moved_to_another_window_gets_a_new_editor_there_with_Cores_text_view_state_and_its_last_edit() => ui.RunAsync(async () =>
+    {
+        await using Shell first = await StartAsync();
+        await using Shell second = await StartSecondWindowAsync(first.Service);
+        string body = string.Concat(Enumerable.Range(1, 300).Select(i => $"Line {i}\r\n"));
+        await OpenAsync(first, WriteFile("stay.md", "# Stays\r\n"));
+        DocumentTabViewModel tab = await OpenAsync(first, WriteFile("moved.md", body));
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        TabEditor before = await RenderedAsync(first, tab);
+
+        // Caret to the end (scrolls there); the page reports it with view.state.
+        await PressCtrlEndAsync(before);
+        await UntilAsync(() => tab.ViewState.CaretLine >= 300, "the caret position at the end from view.state");
+        Folio.Core.Session.TabViewState state = tab.ViewState;
+
+        // Type and move at once: the edit is still on its way from the old page when the tab leaves the window, so the
+        // old editor must hand it over before it goes (ADR 0140).
+        await CdpAsync(before.View.CoreWebView2!, "Input.insertText", new { text = "Z" });
+        _app.App.MoveTabToWindow(tab, second.Model, 0);
+        Assert.Same(second.Model, _app.App.Windows.Single(w => w.Tabs.Contains(tab)));
+
+        TabEditor after = await RenderedAsync(second, tab);
+        Assert.NotSame(before, after);
+        Assert.Same(second.Host, after.Owner);
+        Assert.Same(after, second.Service.Find(tab));
+        Assert.Contains(after, Automation.AutomationSurfaces.VisibleIn(second.Window));
+        await UntilAsync(() => before.View.CoreWebView2 is null, "the old editor to be drained and disposed");
+        Assert.DoesNotContain(before, first.Host.Editors);
+        Assert.Single(first.Host.Editors); // stay.md's
+
+        // Core kept the edit typed just before the move; the new page shows Core's text.
+        await UntilAsync(() => tab.Document.Text.Contains('Z', StringComparison.Ordinal), "the last edit to reach Core");
+        Assert.True(tab.IsDirty);
+        await UntilAsync(() => after.Session.Version > 0 && after.Session.IsRenderComplete, "the new page to settle");
+        Assert.Equal(LfText.Of(tab.Document), await PageTextAsync(after));
+
+        // The new page opened where the old one was: scrolled to the end, not at line 1.
+        Assert.Equal(state.CaretLine, tab.ViewState.CaretLine);
+        string[] lines = await RenderedLinesAsync(after);
+        Assert.Contains("Line 300", lines);
+        Assert.DoesNotContain("Line 1", lines);
+        Assert.Equal(Folio.ViewModels.Documents.ViewMode.Raw, tab.ViewMode);
+        Assert.False(TestWindows.ForegroundIsOurs(), "Moving a tab made a test window the foreground window.");
+        Assert.DoesNotContain(_logs.Messages, m => m.Contains("did not confirm its last edits", StringComparison.Ordinal));
+
+        // Merging back: the tab returns to the first window with a new editor again and nothing lost.
+        _app.App.NotifyWindowActivated(first.Model);
+        Assert.Equal(1, _app.App.MergeAllWindows());
+        Assert.Contains(tab, first.Model.Tabs);
+        first.Model.ActiveTab = tab;
+        TabEditor merged = await RenderedAsync(first, tab);
+        Assert.Same(first.Host, merged.Owner);
+        Assert.Equal(LfText.Of(tab.Document), await PageTextAsync(merged));
+    });
+
+    [Fact]
+    public Task Host_edits_sent_to_a_suspended_page_are_applied_and_a_burst_reloads_from_Core_without_losing_edits() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        DocumentTabViewModel hidden = await OpenAsync(shell, WriteFile("hidden.md", "one\r\ntwo\r\n"));
+        TabEditor editor = await RenderedAsync(shell, hidden);
+        DocumentTabViewModel shown = await OpenAsync(shell, WriteFile("shown.md", "shown\r\n"));
+        await RenderedAsync(shell, shown);
+        Assert.False(editor.IsShown);
+        Assert.True(await editor.View.TrySuspendAsync(), "The hidden page could not be suspended.");
+        Assert.True(editor.View.IsSuspended);
+
+        // One edit from Folio's side (an agent's rewrite, an auto-reload) while the page sleeps: doc.applyEdits, which
+        // the transport delivers after resuming the page (ADR 0091). Nothing is read from the page before the echo, so
+        // nothing else could have woken it.
+        long version = editor.Session.Version;
+        hidden.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(1, 1, "Agent: ")]);
+        await UntilAsync(() => editor.Session.Version == version + 1, "the suspended page to apply and echo the host edit");
+        Assert.DoesNotContain(_logs.Messages, m => m.Contains("Reloading the editor of hidden.md", StringComparison.Ordinal));
+        Assert.Equal(LfText.Of(hidden.Document), await PageTextAsync(editor));
+
+        // It goes back to sleep after the quiet period (still hidden).
+        await UntilAsync(() => editor.View.IsSuspended, "the page to be suspended again");
+
+        // A burst while it sleeps: changes that overlap an unanswered doc.applyEdits make the session reload the page
+        // from Core (ADR 0122). Either way no edit is lost and page and Core agree.
+        for (int i = 0; i < 20; i++)
+        {
+            hidden.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(1, 1, $"{i},")]);
+        }
+
+        Assert.StartsWith("19,18,17,", hidden.Document.Text, StringComparison.Ordinal);
+        Assert.Contains("0,Agent: one", hidden.Document.Text, StringComparison.Ordinal);
+        // Polled with doc.getText (render-complete needs a visible page: requestAnimationFrame, ADR 0124).
+        string expected = LfText.Of(hidden.Document);
+        var sw = Stopwatch.StartNew();
+        while (await PageTextOrNullAsync(editor) != expected)
+        {
+            if (sw.Elapsed > EditorHarness.Timeout) throw new TimeoutException("The page never matched Core after the burst.");
+            await Task.Delay(20);
+        }
+
+        Assert.True(hidden.IsDirty);
+
+        // Showing it later shows the same text, from the same (resumed) editor.
+        shell.Model.ActiveTab = hidden;
+        Assert.Same(editor, shell.Service.Find(hidden));
+        await RenderedAsync(shell, hidden);
+        await PaintedAsync(editor, Stopwatch.GetTimestamp());
+        Assert.False(editor.View.IsSuspended);
+        Assert.Equal(expected, await PageTextAsync(editor));
+        Assert.Contains("19,18,17,", string.Join("\n", await RenderedLinesAsync(editor)), StringComparison.Ordinal);
+    });
+
     private static double Median(IEnumerable<double> values)
     {
         double[] sorted = [.. values.Order()];

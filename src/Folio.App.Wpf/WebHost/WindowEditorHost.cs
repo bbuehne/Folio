@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Folio.App.Wpf.Controls;
 using Folio.ViewModels;
 
@@ -159,7 +160,33 @@ internal sealed class WindowEditorHost : IDisposable
         Hosts.Remove(_window);
         foreach (TabEditor editor in _editors.ToArray())
         {
-            _ = _service.ReleaseAsync(editor.Tab);
+            // Editors already being released (a moved tab's, draining) are left to finish; the rest belong to tabs
+            // that closed with the window.
+
+            _ = _service.ReleaseAsync(editor, drain: false);
+        }
+    }
+
+    /// <summary>
+    /// Completes when every editor still placed in this window that is being released (a moved tab's editor handing its
+    /// last edits to Core, ADR 0141) has been disposed. The window manager keeps a closing window alive, hidden, until then.
+    /// </summary>
+    public Task WhenDrainedAsync()
+    {
+        Task[] pending = [.. _editors.Select(e => e.Releasing).OfType<Task>().Where(t => !t.IsCompleted)];
+        return pending.Length == 0 ? Task.CompletedTask : Task.WhenAll(pending);
+    }
+
+    /// <summary>
+    /// The window manager calls this when <paramref name="tab"/> moved to another window (<c>IWindowManager.TabMoved</c>):
+    /// its editor here hands its last edits to Core and is then disposed (ADR 0141). The target window creates a new one
+    /// when it shows the tab (ADR 0130); if it already did, this editor is being released already.
+    /// </summary>
+    public void ReleaseMovedTab(DocumentTabViewModel tab)
+    {
+        foreach (TabEditor editor in _editors.Where(e => e.Tab == tab && !e.IsReleased).ToArray())
+        {
+            _ = _service.ReleaseAsync(editor, drain: true);
         }
     }
 
@@ -173,11 +200,20 @@ internal sealed class WindowEditorHost : IDisposable
 
     private void OnTabsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        // Closed or moved to another window: the WebView goes (a moved tab gets a new one in its new window, from
-        // Core's text and its saved view state; ADR 0130).
-        foreach (TabEditor editor in _editors.Where(ed => !_model.Tabs.Contains(ed.Tab)).ToArray())
+        // Closed or moved to another window: the WebView goes. Which one is not known yet (the view models remove the
+        // tab before adding it to its new window), so decide on the next dispatcher turn. A moved tab's editor is by then
+        // being drained and released (ReleaseMovedTab, or the target window's Acquire; ADR 0141) and gets a new editor in
+        // its new window from Core's text and saved view state (ADR 0130). A closed tab's editor is disposed at once.
+        foreach (TabEditor editor in _editors.Where(ed => !ed.IsReleased && !_model.Tabs.Contains(ed.Tab)).ToArray())
         {
-            _ = _service.ReleaseAsync(editor.Tab);
+            editor.Hide();
+            _window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+            {
+                if (!editor.IsReleased && !_model.Tabs.Contains(editor.Tab))
+                {
+                    _ = _service.ReleaseAsync(editor, drain: false);
+                }
+            });
         }
     }
 }

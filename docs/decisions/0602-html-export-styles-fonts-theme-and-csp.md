@@ -46,3 +46,7 @@ The file must look like the preview and load with the network off: no external s
 - An exported Markdown file with math is about 0.5 MB larger than one without.
 - The look follows the preview's styles but is not compared pixel by pixel with it (only checked by eye during
   development and through the Playwright checks of fonts, colours and drawn sizes).
+
+## Owner decision (2026-12-10)
+
+The owner accepted SIL OFL-1.1 as "similarly permissive" for fonts (docket q12): exports keep embedding KaTeX's fonts unmodified, with the license notice in each file.

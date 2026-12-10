@@ -458,3 +458,4 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 
 #### Decisions (ADR links, owner decisions)
 - ADRs 0600, 0601, 0602, 0603, all Accepted (revisit).
+- Owner decision (2026-12-10, q12): SIL OFL-1.1 is acceptable for fonts; exports embed KaTeX's fonts with their license notice (ADR 0602).

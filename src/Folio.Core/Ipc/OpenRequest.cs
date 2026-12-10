@@ -42,7 +42,7 @@ public sealed class OpenRequest
     public int ProtocolVersion { get; }
 
     /// <summary>Process id the client reported (informational; the shell may pass it to
-    /// diagnostics). Not authenticated beyond <c>PipeOptions.CurrentUserOnly</c>.</summary>
+    /// diagnostics). Not authenticated beyond the pipe being open to the current user only (<see cref="CurrentUserPipe"/>).</summary>
     public int ClientProcessId { get; }
 
     /// <summary>The client's working directory, fully qualified.</summary>

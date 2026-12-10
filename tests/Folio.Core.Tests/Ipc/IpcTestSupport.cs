@@ -38,8 +38,9 @@ internal static class IpcTestSupport
     /// <summary>Connects without speaking the protocol, for malformed-input tests.</summary>
     public static async Task<NamedPipeClientStream> ConnectRawAsync(InstanceIdentity identity)
     {
-        var pipe = new NamedPipeClientStream(".", identity.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        await pipe.ConnectAsync(Guard, TestContext.Current.CancellationToken);
+        // The product's pipe check (owner = token user), so the helper also works in an elevated test run (folio-72m.33).
+        NamedPipeClientStream pipe = CurrentUserPipe.CreateClient(identity.PipeName);
+        await CurrentUserPipe.ConnectAsync(pipe, Guard, TestContext.Current.CancellationToken);
         return pipe;
     }
 

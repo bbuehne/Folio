@@ -458,10 +458,10 @@ public sealed class InstanceServerTests : IAsyncLifetime
             _shell.HandleAsync,
             new InstanceServerOptions { HandshakeTimeout = TimeSpan.FromMilliseconds(200) });
 
-        var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream pipe = CurrentUserPipe.CreateClient(name);
         await using (pipe)
         {
-            await pipe.ConnectAsync(Guard, Ct);
+            await CurrentUserPipe.ConnectAsync(pipe, Guard, Ct);
             Assert.Equal(IpcProtocol.ErrorCodes.Timeout, await ReceiveErrorCodeAsync(pipe));
         }
 

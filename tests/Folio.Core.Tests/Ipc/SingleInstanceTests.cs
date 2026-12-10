@@ -141,8 +141,9 @@ public sealed class SingleInstanceTests
     public async Task PipeSquattedByANonFolioServer_TimesOutAsInstanceUnavailable()
     {
         InstanceIdentity identity = NewIdentity();
-        await using var squatter = new NamedPipeServerStream(
-            identity.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        // A same-user server that never speaks the protocol. Created like Folio's pipe, so the owner check passes on an
+        // elevated runner too (PipeOptions.CurrentUserOnly would make BUILTIN\Administrators the owner there).
+        await using NamedPipeServerStream squatter = CurrentUserPipe.CreateServer(identity.PipeName, firstInstance: true, maxNumberOfServerInstances: 1);
         var options = new SingleInstanceOptions
         {
             StartupTimeout = TimeSpan.FromMilliseconds(500),
@@ -157,8 +158,7 @@ public sealed class SingleInstanceTests
     public async Task Cancellation_StopsTheStartupLoop()
     {
         InstanceIdentity identity = NewIdentity();
-        await using var squatter = new NamedPipeServerStream(
-            identity.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using NamedPipeServerStream squatter = CurrentUserPipe.CreateServer(identity.PipeName, firstInstance: true, maxNumberOfServerInstances: 1);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         cts.CancelAfter(TimeSpan.FromMilliseconds(200));
 

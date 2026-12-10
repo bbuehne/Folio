@@ -24,6 +24,7 @@
                 <Separator />
                 <MenuItem Header="Open _Folder..." Tag="workspace.openFolder" />
                 <MenuItem Header="Close F_older" Tag="workspace.closeFolder" />
+                <MenuItem Header="F_ind in Files..." Tag="search.findInFiles" />
                 <Separator />
                 <MenuItem Header="_Save" Tag="file.save" />
                 <MenuItem Header="Save _As..." Tag="file.saveAs" />
@@ -179,7 +180,7 @@
                              AutomationProperties.Name="{Binding Window.Workspace.Name, StringFormat='Folder {0}'}"
                              Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
                              DataContext="{Binding Window.Workspace}"
-                             Visibility="{Binding DataContext.Window.IsSidebarVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}">
+                             Visibility="{Binding DataContext.Window.ShowsWorkspaceTree, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}">
                 <DockPanel>
                     <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="10,6,4,4">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -251,10 +252,13 @@
                     </controls:WorkspaceTreeView>
                 </DockPanel>
             </controls:Region>
+            <!-- Find in Files (SPEC 5.7, folio-y2u.6, ADR 0507): takes the left pane while it is open, with or without a folder. -->
+            <controls:FindInFilesPanel Grid.Column="0" x:Name="FindPanel" DataContext="{Binding Window.FindInFiles}"
+                                       Visibility="{Binding IsOpen, Converter={StaticResource VisibleWhen}}" />
             <GridSplitter Grid.Column="1" x:Name="SidebarSplitter" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
                           Background="{DynamicResource DividerStrokeColorDefaultBrush}" Focusable="False"
                           AutomationProperties.AutomationId="SidebarSplitter"
-                          Visibility="{Binding Window.IsSidebarVisible, Converter={StaticResource VisibleWhen}}" />
+                          Visibility="{Binding Window.ShowsLeftPane, Converter={StaticResource VisibleWhen}}" />
 
             <Grid Grid.Column="2">
             <controls:DocumentTabControl x:Name="TabHost"

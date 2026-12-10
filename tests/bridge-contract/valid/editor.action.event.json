@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-13",
+  "kind": "event",
+  "type": "editor.action",
+  "payload": { "docId": "d-7f3a", "action": "formatTable" }
+}

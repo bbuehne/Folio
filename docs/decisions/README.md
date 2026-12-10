@@ -107,6 +107,12 @@ Status meanings:
 | [0220](0220-encoding-commands-reopen-and-save-with-encoding.md) | Encoding commands: Reopen with Encoding and Save with Encoding | Accepted (revisit) | 2026-12-10 |
 | [0221](0221-line-ending-conversion-and-doc-setoptions-eol.md) | Line-ending conversion and the page's model EOL (`doc.setOptions.eol`) | Accepted (revisit) | 2026-12-10 |
 | [0222](0222-status-bar-word-count-render-state-and-clickable-items.md) | Status bar: word count, render status and clickable items | Accepted (revisit) | 2026-12-10 |
+| [0240](0240-markdown-emphasis-toggle.md) | Markdown emphasis toggle (Ctrl+B / Ctrl+I) | Accepted (revisit) | 2026-12-10 |
+| [0241](0241-ctrl-k-link-binding-and-chord-prefix.md) | Ctrl+K link binding and the Monaco chord prefix | Accepted (revisit) | 2026-12-10 |
+| [0242](0242-markdown-link-and-paste-url-rules.md) | Markdown link and paste-URL rules | Accepted (revisit) | 2026-12-10 |
+| [0243](0243-markdown-table-formatter-and-editor-action.md) | Markdown table formatter and the editor.action event | Accepted (revisit) | 2026-12-10 |
+| [0244](0244-paste-image-host-saves-asset.md) | Paste image: the host reads the clipboard and saves the asset | Accepted (revisit) | 2026-12-10 |
+| [0245](0245-page-to-host-request-helper.md) | Minimal page-to-host request helper | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

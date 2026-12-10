@@ -109,6 +109,12 @@ internal sealed class FakeClipboard : IClipboard
 {
     public string? Text { get; private set; }
 
+    /// <summary>What <see cref="GetImageAsync"/> returns; null means the clipboard holds no image.</summary>
+    public ClipboardImage? Image { get; set; }
+
+    /// <summary>How many times the image was read.</summary>
+    public int ImageReads { get; private set; }
+
     public Task SetTextAsync(string text)
     {
         Text = text;
@@ -116,6 +122,12 @@ internal sealed class FakeClipboard : IClipboard
     }
 
     public Task<string?> GetTextAsync() => Task.FromResult(Text);
+
+    public Task<ClipboardImage?> GetImageAsync()
+    {
+        ImageReads++;
+        return Task.FromResult(Image);
+    }
 }
 
 internal sealed class FakeTheme : IThemeService

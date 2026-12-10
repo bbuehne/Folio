@@ -1,10 +1,11 @@
 import './editor/editor.css';
 import './views/views.css';
 import './render/preview.css';
-import { BridgeClient } from './bridge/client';
+import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
 import { installKeyboardRouter } from './editor/keyboard';
+import { MarkdownHelpers } from './editor/markdownHelpers';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
@@ -65,6 +66,24 @@ const session = new EditorSession(editorPort, {
   observer: preview.observer,
 });
 
+// Ctrl+B/I/K, paste URL/image and the table formatter (folio-7aq.15). The image comes from the host, which reads
+// the clipboard itself: only the document id crosses the bridge.
+const markdownHelpers = new MarkdownHelpers(monaco, editorPort.editor, layout.editorPane, {
+  docId: () => session.current?.docId,
+  pasteImage:
+    client === undefined
+      ? undefined
+      : async (docId) => {
+          try {
+            return (await client.request('clipboard.pasteImage', { docId })).relativePath;
+          } catch (e) {
+            // The host explains refusals itself (untitled or read-only document, write failure).
+            if (!(e instanceof BridgeRequestError)) console.error('[bridge] clipboard.pasteImage failed', e);
+            return undefined;
+          }
+        },
+});
+
 const keyboard = installKeyboardRouter(window, {
   onCommand: (commandId) => {
     emit('command.invoke', { commandId });
@@ -94,6 +113,9 @@ async function connectHost(): Promise<void> {
     await startPageHost(client, session, {
       onShortcuts: (shortcuts) => {
         keyboard.setShortcuts(shortcuts);
+      },
+      onEditorAction: ({ docId, action }) => {
+        if (session.current?.docId === docId && action === 'formatTable') markdownHelpers.formatTable();
       },
       onSettings: (settings) => {
         preview.setThresholdBytes(settings.previewThresholdBytes);

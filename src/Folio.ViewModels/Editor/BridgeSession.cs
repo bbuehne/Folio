@@ -138,8 +138,10 @@ public sealed class BridgeSession : IDisposable
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
         endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
+        endpoint.HandleRequest(BridgeMessages.ClipboardPasteImage, PasteImageAsync);
 
         _tab.DocumentChanged += OnTabDocumentChanged;
+        _tab.EditorActionRequested += OnTabEditorActionRequested;
         _tab.PropertyChanged += OnTabPropertyChanged;
         _tab.SaveVerifier = VerifyBeforeSaveAsync;
         _context.ThemeChanged += OnThemeChanged;
@@ -312,6 +314,7 @@ public sealed class BridgeSession : IDisposable
         _disposed = true;
         UpdateRenderState();
         _tab.DocumentChanged -= OnTabDocumentChanged;
+        _tab.EditorActionRequested -= OnTabEditorActionRequested;
         _tab.PropertyChanged -= OnTabPropertyChanged;
         if (_tab.SaveVerifier == VerifyBeforeSaveAsync)
         {
@@ -695,6 +698,92 @@ public sealed class BridgeSession : IDisposable
             return false;
         }
     }
+
+    // ---- Editor actions and paste-image (folio-7aq.15) ------------------------------------------------
+
+    /// <summary>The tab asked the page to run an action (<c>editor.action</c>, ADR 0243). The page edits like a user, so the
+    /// result comes back as an ordinary <c>doc.changed</c>.</summary>
+    private void OnTabEditorActionRequested(object? sender, EditorActionEventArgs e)
+    {
+        if (_documentOpen)
+        {
+            Send(BridgeMessages.EditorAction, new EditorActionPayload { DocId = DocId, Action = e.Action });
+        }
+    }
+
+    /// <summary>
+    /// <c>clipboard.pasteImage</c> (ADR 0244): the page saw an image and no text on the clipboard. The host reads the clipboard
+    /// image itself (on the UI thread, through <see cref="IClipboard"/>), saves it as a new file in <c>assets/</c> beside the
+    /// document and answers with the relative path; the page inserts the Markdown link as an ordinary edit. Untitled and
+    /// read-only documents are refused with a message. Nothing but the new image file is ever written.
+    /// </summary>
+    private async ValueTask<ClipboardPasteImageResult> PasteImageAsync(ClipboardPasteImagePayload request, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(request.DocId, DocId, StringComparison.Ordinal))
+        {
+            throw new BridgeException(ErrorCode.NotFound, $"Document '{request.DocId}' is not open in this editor.");
+        }
+
+        IClipboard clipboard = _context.Clipboard
+            ?? throw new BridgeException(ErrorCode.Internal, "The host has no clipboard to read an image from.");
+
+        // Everything about the tab and the clipboard is read on the UI thread; the file write happens off it.
+        var read = new TaskCompletionSource<(string? Path, bool ReadOnly, string Title, ClipboardImage? Image)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _dispatcher.Post(async () =>
+        {
+            try
+            {
+                string? path = _tab.FilePath;
+                bool readOnly = _tab.IsReadOnly;
+                string title = _tab.Title;
+                ClipboardImage? image = path is null || readOnly ? null : await clipboard.GetImageAsync().ConfigureAwait(true);
+                read.TrySetResult((path, readOnly, title, image));
+            }
+            catch (Exception e)
+            {
+                read.TrySetException(e);
+            }
+        });
+        (string? documentPath, bool isReadOnly, string title, ClipboardImage? image) = await read.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        if (isReadOnly)
+        {
+            ShowPasteImageError("Cannot paste the image", $"\"{title}\" is read-only, so Folio will not add an image next to it.");
+            throw new BridgeException(ErrorCode.Forbidden, "The document is read-only.");
+        }
+
+        if (documentPath is null)
+        {
+            ShowPasteImageError("Save the document first", "Pasted images are saved in an \"assets\" folder next to the document. Save this document, then paste the image again.");
+            throw new BridgeException(ErrorCode.Forbidden, "The document has no folder yet.");
+        }
+
+        if (image is null)
+        {
+            throw new BridgeException(ErrorCode.NotFound, "The clipboard holds no image.");
+        }
+
+        try
+        {
+            SavedAsset saved = await Task.Run(() => ImageAssets.SaveNew(documentPath, image.Bytes, image.Extension, DateTimeOffset.Now), cancellationToken).ConfigureAwait(false);
+            _log.LogInformation("Saved a pasted image for {Title} as {Path}", title, saved.FullPath);
+            return new ClipboardPasteImageResult { RelativePath = saved.RelativePath };
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            ShowPasteImageError("Cannot paste the image", "The image on the clipboard is too large to save.");
+            throw new BridgeException(ErrorCode.TooLarge, "The image is too large.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _log.LogWarning(e, "Could not save a pasted image for {Title}", title);
+            ShowPasteImageError("Cannot paste the image", e.Message);
+            throw new BridgeException(ErrorCode.Internal, "The image could not be saved: " + e.Message);
+        }
+    }
+
+    private void ShowPasteImageError(string title, string message) =>
+        _dispatcher.Post(() => _ = _dialogs.ShowErrorAsync(title, message));
 
     // ---- Core -> page -----------------------------------------------------------------------------
 

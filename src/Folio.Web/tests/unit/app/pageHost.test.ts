@@ -22,20 +22,21 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[] }> {
+async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
   const editor = new FakeEditor();
   const session = new EditorSession(editor, { emit: bridgeEmitter(client), setRenderState: () => undefined });
   const shortcuts: unknown[] = [];
-  const started = startPageHost(client, session, { onShortcuts: (s) => shortcuts.push(...s) });
+  const actions: unknown[] = [];
+  const started = startPageHost(client, session, { onShortcuts: (s) => shortcuts.push(...s), onEditorAction: (a) => actions.push(a) });
   const hello = await transport.next((m) => m['type'] === 'bridge.hello');
   transport.deliver({ v: 1, id: 'h-1', kind: 'response', type: 'bridge.hello', correlationId: hello['id'], payload: helloResult });
   // ADR 0092: the host may send doc.open right behind its hello reply.
   transport.deliver({ v: 1, id: 'h-2', kind: 'request', type: 'doc.open', payload: openPayload });
   await started;
   await transport.next((m) => m['kind'] === 'response' && m['correlationId'] === 'h-2');
-  return { transport, editor, session, shortcuts };
+  return { transport, editor, session, shortcuts, actions };
 }
 
 function request(transport: TestTransport, id: string, type: string, payload: unknown): Promise<Sent> {
@@ -99,6 +100,12 @@ describe('page host', () => {
     const { transport, session } = await connected();
     transport.deliver({ v: 1, id: 'h-7', kind: 'event', type: 'view.setMode', payload: { docId: 'd1', mode: 'rendered' } });
     expect(session.viewMode).toBe('rendered');
+  });
+
+  it('hands editor.action events to the page', async () => {
+    const { transport, actions } = await connected();
+    transport.deliver({ v: 1, id: 'h-8', kind: 'event', type: 'editor.action', payload: { docId: 'd1', action: 'formatTable' } });
+    expect(actions).toEqual([{ docId: 'd1', action: 'formatTable' }]);
   });
 
   it('a later doc.open replaces the model (reload or crash recovery)', async () => {

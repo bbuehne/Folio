@@ -135,6 +135,42 @@ describe('handshake', () => {
   });
 });
 
+describe('page requests', () => {
+  it('sends a request, resolves with the host result and uses the catalogue timeout', async () => {
+    const { transport, client } = await ready();
+    const result = client.request('clipboard.pasteImage', { docId: 'd1' });
+    const sent = await transport.next(isType('clipboard.pasteImage', 'request'));
+    expect(sent).toMatchObject({ v: 1, kind: 'request', type: 'clipboard.pasteImage', payload: { docId: 'd1' } });
+    respond(transport, sent, { payload: { relativePath: 'assets/image-1.png' } });
+    await expect(result).resolves.toEqual({ relativePath: 'assets/image-1.png' });
+  });
+
+  it('rejects with the host error reply', async () => {
+    const { transport, client } = await ready();
+    const result = client.request('clipboard.pasteImage', { docId: 'd1' });
+    respond(transport, await transport.next(isType('clipboard.pasteImage', 'request')), { error: { code: 'forbidden', message: 'untitled' } });
+    const error = await result.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(BridgeRequestError);
+    expect((error as BridgeRequestError).code).toBe('forbidden');
+  });
+
+  it('times out after the catalogue timeout and refuses before the handshake', async () => {
+    vi.useFakeTimers();
+    const { client } = await ready();
+    const result = client.request('clipboard.pasteImage', { docId: 'd1' });
+    const settled = result.then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(((await settled) as BridgeRequestError).code).toBe('timeout');
+    expect(() => setup().client.request('clipboard.pasteImage', { docId: 'd1' })).toThrow(/not ready/);
+  });
+});
+
 describe('host requests', () => {
   it('answers with the typed handler result', async () => {
     const { transport, client } = await ready();

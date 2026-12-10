@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "h-12",
+  "kind": "response",
+  "type": "clipboard.pasteImage",
+  "correlationId": "w-9",
+  "payload": { "relativePath": "assets/image-20261210-101500.png" }
+}

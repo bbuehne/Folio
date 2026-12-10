@@ -42,6 +42,8 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'theme.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
+  'clipboard.pasteImage': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
+  'editor.action': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'log.write': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'error.report': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
 };
@@ -57,10 +59,12 @@ type Select<Kind extends string, Dir extends Direction> = {
 }[MessageType];
 
 /**
- * Requests the page sends and the host answers. In M1 that is only `bridge.hello`, which
- * `BridgeClient.connect()` sends; a public `request()` arrives with the first other such type.
+ * Requests the page sends and the host answers: `bridge.hello`, which `BridgeClient.connect()` sends, and the
+ * others, which `BridgeClient.request()` sends (first user: `clipboard.pasteImage`, folio-7aq.15).
  */
 export type PageRequestType = Select<'request', 'pageToHost'>;
+/** Requests the page can send with `request()` (everything except the handshake). */
+export type PageCallType = Exclude<PageRequestType, 'bridge.hello'>;
 /** Requests the host sends and the page answers. */
 export type HostRequestType = Select<'request', 'hostToPage'>;
 /** Events the page may emit; `transfer.chunk` is internal to the client. */

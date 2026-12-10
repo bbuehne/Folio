@@ -19,9 +19,10 @@ namespace Folio.Core.Ipc;
 /// rule .NET applies to <c>NamedWaitHandleOptions.CurrentUserOnly</c> for the primary's mutex.</para>
 /// <para>Server: owner = the user SID, and a protected DACL with a single allow entry (full control) for that SID.
 /// Client: after connecting, and before sending anything, the pipe's owner must be the user SID and every allow entry in
-/// its DACL must be for that SID; otherwise <see cref="UnauthorizedAccessException"/>. The server in turn identifies
-/// each client (<see cref="IsClientSameUserAndElevation"/>), because the user-SID entry alone does not separate
-/// elevation levels.</para>
+/// its DACL must be for that SID, and the process serving the pipe instance must run as that SID with the client's
+/// elevation (folio-6rf); otherwise <see cref="UnauthorizedAccessException"/>. The server in turn identifies each client
+/// (<see cref="IsClientSameUserAndElevation"/>). Both sides check elevation because the user-SID entry alone does not
+/// separate elevation levels.</para>
 /// </summary>
 internal static partial class CurrentUserPipe
 {
@@ -108,9 +109,11 @@ internal static partial class CurrentUserPipe
         }
     }
 
-    /// <summary>Connects <paramref name="pipe"/> and checks that the server belongs to the current user only.</summary>
+    /// <summary>Connects <paramref name="pipe"/> and checks that the server belongs to the current user only and runs
+    /// at this process's elevation (<see cref="VerifyServer"/>).</summary>
     /// <exception cref="TimeoutException">No server accepted the connection in time.</exception>
-    /// <exception cref="UnauthorizedAccessException">The pipe belongs to someone else, or others may use it too.</exception>
+    /// <exception cref="UnauthorizedAccessException">The pipe belongs to someone else, others may use it too, or the
+    /// serving process is not of this user and elevation (or could not be checked).</exception>
     public static async Task ConnectAsync(NamedPipeClientStream pipe, TimeSpan timeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pipe);
@@ -118,8 +121,16 @@ internal static partial class CurrentUserPipe
         VerifyServer(pipe);
     }
 
-    /// <summary>Throws unless the connected pipe's owner is the current user and only that user is allowed in.</summary>
-    /// <exception cref="UnauthorizedAccessException">The check failed.</exception>
+    /// <summary>
+    /// Throws unless the connected pipe's owner is the current user, only that user is allowed in, and the process that
+    /// serves this pipe instance runs as the current user with this process's elevation (folio-6rf). Call it before
+    /// sending anything.
+    /// <para>The owner/DACL check alone cannot separate elevation levels: a non-elevated process of the same user can
+    /// create the elevated identity's pipe (or another instance of an elevated Folio's pipe, which the user-SID entry
+    /// allows) with the user as owner, and would then receive an elevated launch's <c>hello</c> and <c>open</c>
+    /// paths.</para>
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">A check failed or could not be made.</exception>
     public static void VerifyServer(PipeStream pipe)
     {
         ArgumentNullException.ThrowIfNull(pipe);
@@ -133,7 +144,93 @@ internal static partial class CurrentUserPipe
             throw new UnauthorizedAccessException(
                 "The Folio pipe is not owned by the current user alone (wrong owner or extra access entries); it was not used.");
         }
+
+        VerifyServerProcess(pipe, ReadServerProcess, CurrentUserSid(), Environment.IsPrivilegedProcess);
     }
+
+    /// <summary>The user and elevation of the process serving a connected pipe instance.</summary>
+    internal readonly record struct ServerProcess(int ProcessId, SecurityIdentifier User, bool Elevated);
+
+    /// <summary>
+    /// The server-process half of <see cref="VerifyServer"/>, with the reader injectable so the fail-closed path is
+    /// testable. Any failure to read (the reader throws anything) and any mismatch become
+    /// <see cref="UnauthorizedAccessException"/>, which <see cref="SingleInstance"/> maps to exit 3.
+    /// </summary>
+    internal static void VerifyServerProcess(
+        PipeStream pipe, Func<PipeStream, ServerProcess> read, SecurityIdentifier ourUser, bool ourElevated)
+    {
+        ArgumentNullException.ThrowIfNull(pipe);
+        ArgumentNullException.ThrowIfNull(read);
+        ArgumentNullException.ThrowIfNull(ourUser);
+
+        ServerProcess server;
+        try
+        {
+            server = read(pipe);
+        }
+        catch (Exception ex) when (ex is not UnauthorizedAccessException)
+        {
+            // Fail closed: a server that cannot be identified (exited, access denied, anything else) is never used.
+            throw new UnauthorizedAccessException(
+                "The process serving the Folio pipe could not be identified; the pipe was not used.", ex);
+        }
+
+        if (!IsServerSameUserAndElevation(server.User, server.Elevated, ourUser, ourElevated))
+        {
+            throw new UnauthorizedAccessException(
+                $"The Folio pipe is served by process {server.ProcessId}, which does not run as the current user at this " +
+                "process's elevation; the pipe was not used.");
+        }
+    }
+
+    /// <summary>The client's rule for the serving process (pure): same user SID and the same elevation as ours.</summary>
+    public static bool IsServerSameUserAndElevation(
+        SecurityIdentifier serverUser, bool serverElevated, SecurityIdentifier ourUser, bool ourElevated)
+    {
+        ArgumentNullException.ThrowIfNull(serverUser);
+        ArgumentNullException.ThrowIfNull(ourUser);
+        return serverUser == ourUser && serverElevated == ourElevated;
+    }
+
+    /// <summary>
+    /// Reads the user and elevation of the process that created the server end of <paramref name="pipe"/>'s instance
+    /// (<c>GetNamedPipeServerProcessId</c>), with the least access: <c>PROCESS_QUERY_LIMITED_INFORMATION</c> on the
+    /// process and <c>TOKEN_QUERY</c> on its token. Both reads go through one process handle, so they describe one
+    /// process: its id cannot be reused while the handle is open. What remains is the moment between reading the id and
+    /// opening the process (see ADR 0041, amendment for folio-6rf).
+    /// </summary>
+    /// <exception cref="UnauthorizedAccessException">Anything could not be read (inner: the Win32 error).</exception>
+    [SupportedOSPlatform("windows")]
+    internal static ServerProcess ReadServerProcess(PipeStream pipe)
+    {
+        ArgumentNullException.ThrowIfNull(pipe);
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out uint processId))
+        {
+            throw Unreadable("process id");
+        }
+
+        using SafeProcessHandle process = OpenProcess(ProcessQueryLimitedInformation, inheritHandle: false, processId);
+        if (process.IsInvalid)
+        {
+            throw Unreadable($"process {processId}");
+        }
+
+        if (!OpenProcessToken(process, TokenQuery, out SafeAccessTokenHandle token))
+        {
+            UnauthorizedAccessException failure = Unreadable($"token of process {processId}"); // before Dispose touches the last error
+            token.Dispose();
+            throw failure;
+        }
+
+        using (token)
+        {
+            return new ServerProcess((int)processId, TokenUser(token), IsElevated(token));
+        }
+    }
+
+    private static UnauthorizedAccessException Unreadable(string what) =>
+        new($"The Folio pipe server's {what} could not be read; the pipe was not used.",
+            new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
 
     /// <summary>The security a Folio pipe is created with: owner <paramref name="user"/>, inherited entries off, and a
     /// single allow entry granting <paramref name="user"/> full control (needed to create further instances).</summary>
@@ -195,7 +292,11 @@ internal static partial class CurrentUserPipe
         return identity.User ?? throw new InvalidOperationException("The current Windows user has no SID.");
     }
 
+    private const int TokenUserClass = 1; // TOKEN_INFORMATION_CLASS.TokenUser
     private const int TokenElevationClass = 20; // TOKEN_INFORMATION_CLASS.TokenElevation
+    private const uint ProcessQueryLimitedInformation = 0x1000; // PROCESS_QUERY_LIMITED_INFORMATION
+    private const uint TokenQuery = 0x0008; // TOKEN_QUERY
+    private const int ErrorInsufficientBuffer = 122;
 
     // TOKEN_ELEVATION.TokenIsElevated, the same flag Environment.IsPrivilegedProcess reads for this process.
     private static bool IsElevated(SafeAccessTokenHandle token)
@@ -203,13 +304,57 @@ internal static partial class CurrentUserPipe
         if (!GetTokenInformation(token, TokenElevationClass, out int isElevated, sizeof(int), out _))
         {
             throw new UnauthorizedAccessException(
-                "The client's elevation could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
+                "The token's elevation could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
         }
 
         return isElevated != 0;
     }
 
+    // TOKEN_USER.User.Sid. The first call asks for the size; the SID it points to lives inside the same buffer.
+    [SupportedOSPlatform("windows")]
+    private static SecurityIdentifier TokenUser(SafeAccessTokenHandle token)
+    {
+        if (GetTokenInformation(token, TokenUserClass, IntPtr.Zero, 0, out int length)
+            || Marshal.GetLastPInvokeError() != ErrorInsufficientBuffer
+            || length <= 0)
+        {
+            throw new UnauthorizedAccessException(
+                "The token's user could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
+        }
+
+        IntPtr buffer = Marshal.AllocHGlobal(length);
+        try
+        {
+            if (!GetTokenInformation(token, TokenUserClass, buffer, length, out _))
+            {
+                throw new UnauthorizedAccessException(
+                    "The token's user could not be read.", new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()));
+            }
+
+            return new SecurityIdentifier(Marshal.ReadIntPtr(buffer));
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
     [LibraryImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool GetTokenInformation(SafeAccessTokenHandle token, int informationClass, out int information, int length, out int returnLength);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "GetTokenInformation", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetTokenInformation(SafeAccessTokenHandle token, int informationClass, IntPtr information, int length, out int returnLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint serverProcessId);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial SafeProcessHandle OpenProcess(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(SafeProcessHandle process, uint desiredAccess, out SafeAccessTokenHandle token);
 }

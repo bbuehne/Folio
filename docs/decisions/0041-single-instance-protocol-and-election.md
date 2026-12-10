@@ -164,7 +164,7 @@ Known gap, not addressed here: the client checks the pipe's owner and DACL again
 server's elevation. A non-elevated process of the same user could pre-create the elevated identity's pipe (owner =
 user SID passes `VerifyServer`) and receive an elevated launch's `hello` and `open` paths. Closing it needs a
 client-side check of the server process's token elevation (e.g. `GetNamedPipeServerProcessId` and
-`TokenElevation`); to be tracked separately.
+`TokenElevation`); to be tracked separately. (Closed by the folio-6rf amendment below.)
 
 Verification: `ForeignPipeTests` (Core) create a same-name pipe with `CurrentUserPipe.CreateSecurity` plus an
 Everyone allow entry (connects, `VerifyServer` refuses) and one whose only allow entry is LocalSystem (access denied
@@ -173,6 +173,73 @@ at open), and an event under the mutex's `Local\` name. `StartAsync` and `Connec
 after the squatter goes the next `StartAsync` becomes primary. All five tests failed against the previous code
 with the raw exceptions. Not verified: a real other account's or older build's pipe, and the exit-3 path through
 `Program`/Folio.exe end to end (no UI test).
+
+## Amendment (2026-12-10, folio-6rf): the client checks the server process's user and elevation
+
+Status of this amendment: Accepted (revisit).
+
+Problem: the owner/DACL check cannot tell elevation levels apart. A non-elevated process of the same user can create
+the elevated identity's pipe with the user SID as owner and only ACE (it passes the check), or add its own instance to
+a running elevated Folio's pipe (the user-SID ACE grants `FILE_CREATE_PIPE_INSTANCE`; an instance takes the pipe's
+existing security). An elevated launch would then send it `hello` and the `open` paths: information disclosure across
+the elevation boundary.
+
+Decision (`CurrentUserPipe.VerifyServer`, called by `ConnectAsync` right after connecting, before anything is sent):
+
+- After the owner/DACL check, read the process that created the server end of *this* pipe instance:
+  `GetNamedPipeServerProcessId`, then `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, `OpenProcessToken(TOKEN_QUERY)`,
+  `GetTokenInformation(TokenUser)` and `(TokenElevation)`. Require token user = our user SID and `TokenIsElevated` =
+  ours (`Environment.IsPrivilegedProcess`, the input `InstanceIdentity` uses). The rule is the pure
+  `IsServerSameUserAndElevation(serverUser, serverElevated, ourUser, ourElevated)`.
+- Fail closed: if anything cannot be read (the process exited, access denied, any other exception from the reader),
+  or the rule fails, `UnauthorizedAccessException`. `SingleInstance` already maps that to `InstanceUnavailableException`
+  at once (exit 3, amendment for folio-72m.34). No new exit path, nothing sent, server DACL unchanged.
+- Least access: per the Win32 docs, `OpenProcessToken` needs only `PROCESS_QUERY_LIMITED_INFORMATION`, and a
+  non-elevated process may open an elevated process's token if both run as the same account. The case where that
+  read could fail (a non-elevated client, an elevated server) is a refusal in any case.
+- Session is not checked: a server of the same user and elevation in another session is not across a privilege
+  boundary.
+
+TOCTOU analysis. The check binds a process id, not a kernel object, to the pipe:
+
+- Both token reads go through one process handle, so they describe one process; a process id is not reused while a
+  handle to the process is open. The window is between `GetNamedPipeServerProcessId` and `OpenProcess`, plus any time
+  before the connection if the creator had already exited.
+- `GetNamedPipeServerProcessId` names the process that created the server end. Our client handle keeps the
+  connection's server end alive only while some process still holds the server handle; if the creator exits without
+  having passed that handle on, the pipe breaks and our first write fails. So the attack needs the squatter to duplicate
+  its server handle into a helper, exit, and have its process id reused by an **elevated process of the same user**
+  inside that window. A non-elevated process cannot start an elevated one without a UAC prompt, except through an
+  auto-elevation path, which is a UAC bypass in its own right (and Microsoft does not treat the same-user UAC split as
+  a security boundary). We judged the residual risk acceptable for M1.
+- Not added: a "process created before we connected" check (`GetProcessTimes`). It only narrows the window after
+  connect, and a backwards system-clock jump (e.g. a time sync after resume) would refuse the real primary for as long
+  as the jump, which is an availability cost in the common case for a marginal gain.
+- Possible later hardening that closes the window at the object level: give the elevated primary's pipe a High
+  mandatory label (`SetSecurityInfo` with `LABEL_SECURITY_INFORMATION` after creation, not `PipeSecurity`, which drops
+  the label; see the folio-72m.33 amendment) and have the client require it. A medium-integrity squatter cannot set a
+  High label, and No-Write-Up would also stop it adding instances. Not done here; it needs its own verification in an
+  elevated run.
+
+Mutex analysis. A non-elevated process of the same user can create, and hold, the elevated identity's mutex: the name is
+derivable, and `NamedWaitHandleOptions.CurrentUserOnly` on open only checks that the object is the user's, which it is.
+Effects on the elevated launch: (a) `WaitOne(0)` fails, so it does not become primary and tries the pipe; with no pipe
+it retries until the deadline and exits 3; with a squatted pipe the new client check refuses it and it exits 3 at once.
+(b) A `--wait` launch sees the mutex, starts no primary, and times out with exit 3. (c) If the squatter abandons the
+mutex instead, the elevated launch becomes primary with `PreviousPrimaryCrashed = true`, which today is only logged;
+hot-exit recovery reads the elevated Folio's data directory, which that same user can already write without the mutex.
+The mutex carries no data and never makes the launch send anything to anyone: the only path from the mutex to data is
+the pipe connection, which is now checked. So the mutex is a denial of service only, not fixed here; the mutex API
+gives no way to learn its creator's elevation, and a label-based fix would follow the pipe's (above).
+
+Verification (Core, `CurrentUserPipeTests`): the real reader, against a server in the test process, returns this
+process id, the user SID and `Environment.IsPrivilegedProcess`; `VerifyServer` accepts that server; the pure rule
+accepts same user and elevation and refuses each elevation mismatch and another user; `VerifyServerProcess` with a
+stubbed reader refuses a server of the other elevation and fails closed with `UnauthorizedAccessException` (inner
+exception kept) when the reader throws an access-denied `Win32Exception` or an "exited" exception. All IPC tests,
+including the real-process ones (`ProcessSingleInstanceTests`), pass, five runs in a row. Not verified: a real elevated
+client against a real non-elevated squatter (needs UAC, not done), the elevated-reads-elevated case (the CI runner is
+elevated, so CI covers it), and the PID-reuse race (not reproducible on purpose).
 
 ## Alternatives considered
 
@@ -185,7 +252,10 @@ with the raw exceptions. Not verified: a real other account's or older build's p
 ## References
 
 - SPEC 5.9; ARCHITECTURE 9; ADR 0027, 0028, 0040, 0042
-- Beads: folio-72m.5, folio-72m.8, folio-72m.12, folio-72m.33, folio-72m.34
+- Beads: folio-72m.5, folio-72m.8, folio-72m.12, folio-72m.33, folio-72m.34, folio-6rf
+- GetNamedPipeServerProcessId: https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid
+- OpenProcessToken: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocesstoken
+- GetTokenInformation: https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation
 - NamedWaitHandleOptions.CurrentUserOnly: https://learn.microsoft.com/en-us/dotnet/api/system.threading.namedwaithandleoptions.currentuseronly
 - PipeOptions: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.pipeoptions
 - NamedPipeServerStreamAcl.Create: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.namedpipeserverstreamacl.create

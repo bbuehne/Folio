@@ -7,6 +7,7 @@ import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
 import { installKeyboardRouter } from './editor/keyboard';
 import { MarkdownHelpers } from './editor/markdownHelpers';
+import { TaskToggler } from './editor/taskToggle';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
@@ -47,6 +48,8 @@ const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
 // Math and code blocks (folio-7aq.6, .10, ADR 0260): the page side waits for KaTeX fonts and adds the code toolbar.
 const codeTools = new CodeTools({ root: layout.previewPane, clipboard: navigator.clipboard, storage: localStorageOrUndefined() });
 const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer()] });
+// Set once the session exists; the preview and the session refer to each other through it (folio-7aq.12).
+const tasks: { toggler?: TaskToggler } = {};
 
 // The live preview (folio-7aq.14, .17): Markdown and the CSV/TSV table parse in workers, patch the pane, sync scrolling.
 const preview = new LivePreview({
@@ -78,6 +81,8 @@ const preview = new LivePreview({
     const result = await client.request('content.requestRemote', { docId });
     return result.allowed;
   },
+  // A clicked task checkbox becomes a one-character edit in the Monaco model (folio-7aq.12, ADR 0280).
+  toggleTask: (request) => tasks.toggler?.toggle(request) ?? { toggled: false, reason: 'no-document' },
 });
 
 const session = new EditorSession(editorPort, {
@@ -92,6 +97,8 @@ const session = new EditorSession(editorPort, {
   mark: (name) => performance.mark(name),
   observer: preview.observer,
 });
+
+tasks.toggler = new TaskToggler(monaco, editorPort.editor, () => session.current);
 
 // Ctrl+B/I/K, paste URL/image and the table formatter (folio-7aq.15). The image comes from the host, which reads
 // the clipboard itself: only the document id crosses the bridge.

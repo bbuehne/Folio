@@ -295,6 +295,43 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.False(tab.IsDirty);
     });
 
+    /// <summary>
+    /// A click on a task checkbox in the rendered preview (folio-7aq.12, ADR 0280-0283) is one ordinary edit in the page:
+    /// the tab turns unsaved through <c>doc.changed</c>, the file is not touched until Save, and Save writes the file
+    /// with exactly the one character changed and every original line terminator (the mixed-EOL fixture).
+    /// </summary>
+    [Fact]
+    public Task Clicking_a_task_checkbox_in_the_preview_marks_the_tab_unsaved_and_Save_changes_only_that_character() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        string path = CopyFixture("encoding", "mixed-line-endings.md", "tasks-mixed.md");
+        byte[] original = await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken);
+        DocumentTabViewModel tab = await OpenAsync(shell, path);
+        TabEditor editor = await RenderedAsync(shell, tab);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        await UntilAsync(async () => (await Cdp.EvaluateAsync(editor.View,
+            "document.querySelectorAll('#folio-preview input[data-task-marker]:not(:disabled)').length")).GetInt32() == 1, "the enabled task checkbox to appear");
+        Assert.False(tab.IsDirty);
+
+        // The page's own click handler (synthetic DOM click inside the page; no OS input, ADR 0072, 0114).
+        await Cdp.EvaluateAsync(editor.View, "document.querySelector('#folio-preview input[data-task-marker]').click()");
+        await UntilAsync(() => tab.IsDirty, "the toggle to reach Core as a page edit");
+        await UntilAsync(async () => (await Cdp.EvaluateAsync(editor.View,
+            "document.querySelector('#folio-preview input[data-task-marker]').hasAttribute('checked')")).GetBoolean(), "the preview to show the item checked");
+        Assert.Equal(original, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken)); // nothing is written until Save
+        Assert.Contains("- [x] a task item", tab.Document.Text, StringComparison.Ordinal);
+
+        Assert.True(await tab.SaveAsync());
+        byte[] expected = (byte[])original.Clone();
+        byte[] needle = Encoding.UTF8.GetBytes("- [ ] a task item");
+        int at = expected.AsSpan().IndexOf(needle);
+        Assert.True(at >= 0, "the fixture must hold the task item");
+        expected[at + 3] = (byte)'x';
+        Assert.Equal(expected, await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+        Assert.False(tab.IsDirty);
+    });
+
     [Fact]
     public Task Twenty_tabs_keep_eight_live_editors_and_a_disposed_tab_comes_back_with_its_text() => ui.RunAsync(async () =>
     {

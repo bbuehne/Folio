@@ -27,6 +27,7 @@
 import type { ContentPolicy, RenderCompletedPayload, ViewMode } from '../bridge/protocol';
 import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
+import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
 import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
 import type { RenderRequest, RenderResponse } from './renderer';
 import { TableView } from '../csv/tableView';
@@ -51,6 +52,8 @@ export interface PreviewDocument {
   readonly seq: number;
   readonly version: number;
   readonly languageId: string;
+  /** Read-only documents never toggle task checkboxes. Absent (tests): treated as read-only. */
+  readonly readOnly?: boolean;
   getText(): string;
 }
 
@@ -94,6 +97,13 @@ export interface PreviewOptions {
    * a render completes (`render.completed`, the page render state) only after its blocks settled.
    */
   readonly asyncBlocks?: AsyncBlockHost;
+
+  /**
+   * A task checkbox was clicked (folio-7aq.12, ADR 0280-0283): write the toggle into the source buffer.
+   * Without it every checkbox stays disabled. The preview then re-renders from the edited buffer; it never
+   * flips a checkbox by itself.
+   */
+  readonly toggleTask?: (request: TaskToggleRequest) => TaskToggleOutcome;
 }
 
 /** Statistics of the last applied render, for tests and diagnostics. */
@@ -183,6 +193,7 @@ export class LivePreview {
   readonly #barButton: HTMLButtonElement;
   readonly #openLink: ((docId: string, href: string) => void) | undefined;
   readonly #requestRemote: ((docId: string) => Promise<boolean>) | undefined;
+  readonly #toggleTask: ((request: TaskToggleRequest) => TaskToggleOutcome) | undefined;
   readonly #policies = new Map<string, ContentPolicy>();
   #shownPolicy: ContentPolicy | undefined;
   #remoteBlocked = 0;
@@ -240,6 +251,7 @@ export class LivePreview {
     this.#openLink = options.openLink;
     this.#requestRemote = options.requestRemote;
     this.#asyncBlocks = options.asyncBlocks;
+    this.#toggleTask = options.toggleTask;
 
     const doc = this.#root.ownerDocument;
     // The remote-content bar (ADR 0234): app UI, outside the document's content and painted above it
@@ -298,6 +310,7 @@ export class LivePreview {
       this.#scheduleSaveTopLine();
     };
     const onClick = (e: MouseEvent): void => {
+      if (this.#onTaskClick(e)) return;
       this.#onLinkClick(e);
     };
     const onAuxClick = (e: MouseEvent): void => {
@@ -354,6 +367,9 @@ export class LivePreview {
       changed: (doc) => {
         this.changed(doc);
       },
+      readOnlyChanged: (doc) => {
+        this.readOnlyChanged(doc);
+      },
       languageChanged: (doc) => {
         this.languageChanged(doc);
       },
@@ -373,8 +389,16 @@ export class LivePreview {
     }
 
     this.#doc = doc;
+    this.#syncTasks();
     this.#dirtySince = this.#now();
     this.#refresh(0);
+  }
+
+  /** `doc.setOptions` changed the read-only state: the task checkboxes follow without a render. */
+  readOnlyChanged(doc: PreviewDocument): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#doc = doc;
+    this.#syncTasks();
   }
 
   /** A content change the session forwarded (user, undo, redo or host). */
@@ -408,6 +432,7 @@ export class LivePreview {
     const enteringSplit = mode === 'split';
     this.#mode = mode;
     this.#map = undefined;
+    this.#syncTasks();
     this.#updateSyncEnabled();
     if (!this.#visible()) {
       this.#cancelTimer();
@@ -473,6 +498,12 @@ export class LivePreview {
 
   #visible(): boolean {
     return this.#mode !== 'raw';
+  }
+
+  /** True when the pane shows a render of exactly this text (document, open and version), whatever the policy. */
+  #showsTextOf(doc: PreviewDocument): boolean {
+    const shown = this.#shown;
+    return shown !== undefined && shown.docId === doc.docId && shown.seq === doc.seq && shown.version === doc.version;
   }
 
   #isCurrent(): boolean {
@@ -578,6 +609,7 @@ export class LivePreview {
     } else {
       if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
       const anchor = this.#captureAnchor();
+      const focusedTask = this.#focusedTaskMarker();
       try {
         const result = patchBlocks(this.#content, this.#mounted, response.blocks, request.policy);
         this.#mounted = result.mounted;
@@ -594,6 +626,8 @@ export class LivePreview {
       this.#setNotice(undefined);
       this.#setRemoteBlocked(response.remoteBlocked, request.policy);
       this.#showKind('markdown');
+      this.#syncTasks();
+      this.#refocusTask(focusedTask);
       this.#mountedId = response.id;
       this.#mountedDocId = request.docId;
       this.#lineCount = response.lineCount;
@@ -883,6 +917,77 @@ export class LivePreview {
         // Storage full or unavailable: the in-memory copy still covers a reopen.
       }
     });
+  }
+
+  // ---- Task lists (folio-7aq.12, ADR 0280-0283) -------------------------------------------------
+
+  /**
+   * Task checkboxes are clickable only while the pane is shown, the document is writable and a toggle
+   * handler exists. Only a checkbox the worker marked (`data-task-marker`) is ever enabled; every other
+   * input, whatever the document's HTML says, stays disabled.
+   */
+  #tasksEnabled(): boolean {
+    return this.#toggleTask !== undefined && this.#visible() && this.#doc?.readOnly === false && this.#kind === 'markdown';
+  }
+
+  #syncTasks(): void {
+    const enabled = this.#tasksEnabled();
+    for (const box of this.#content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-task-marker]')) {
+      box.disabled = !enabled;
+      if (!box.hasAttribute('aria-label')) {
+        const text = (box.parentElement?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        box.setAttribute('aria-label', text === '' ? 'Task' : text);
+      }
+    }
+  }
+
+  /** The marker of the task checkbox that has focus, so focus survives the re-render a toggle causes. */
+  #focusedTaskMarker(): string | undefined {
+    const active = this.#root.ownerDocument.activeElement;
+    return active instanceof HTMLInputElement && this.#content.contains(active) ? (active.getAttribute('data-task-marker') ?? undefined) : undefined;
+  }
+
+  #refocusTask(marker: string | undefined): void {
+    if (marker === undefined) return;
+    const active = this.#root.ownerDocument.activeElement;
+    if (active instanceof HTMLInputElement && active.isConnected && this.#content.contains(active)) return;
+    for (const box of this.#content.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-task-marker]')) {
+      if (box.getAttribute('data-task-marker') === marker) {
+        box.focus({ preventScroll: true });
+        return;
+      }
+    }
+  }
+
+  /**
+   * A click (or Space) on a task checkbox. Always cancelled: the box is never flipped locally, the
+   * preview shows whatever the source says after the edit. Returns true when the click was on a task
+   * checkbox. A stale preview (the source moved on) is refused and re-rendered.
+   */
+  #onTaskClick(e: MouseEvent): boolean {
+    const box = e.target;
+    if (!(box instanceof HTMLInputElement) || box.type !== 'checkbox' || !this.#content.contains(box)) return false;
+    e.preventDefault();
+    const doc = this.#doc;
+    const marker = box.getAttribute('data-task-marker');
+    if (marker === null || box.disabled || !this.#tasksEnabled() || doc === undefined || this.#toggleTask === undefined) return true;
+    // The marker offsets belong to the text the preview shows: the same document, open and version is
+    // enough. A pending re-render for another reason (a new content policy, async blocks settling) does
+    // not move them, so the click is not lost then (folio-7aq.12 merge). The toggler checks the buffer again.
+    if (!this.#showsTextOf(doc)) {
+      this.#refresh(0);
+      return true;
+    }
+
+    const outcome = this.#toggleTask({ docId: doc.docId, version: doc.version, offset: Number(marker), checked: box.hasAttribute('checked') });
+    if (!outcome.toggled && outcome.reason !== 'read-only') {
+      // The buffer and the preview disagree: draw the preview again from the buffer.
+      this.#shown = undefined;
+      this.#dirtySince ??= this.#now();
+      this.#refresh(0);
+    }
+
+    return true;
   }
 
   // ---- Links -----------------------------------------------------------------------------------

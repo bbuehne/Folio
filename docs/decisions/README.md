@@ -135,6 +135,10 @@ Status meanings:
 | [0272](0272-user-stylesheet-security-model.md) | The user's stylesheet and the security model: restyle yes, network no | Accepted (revisit) | 2026-12-10 |
 | [0273](0273-user-stylesheet-size-limit-encoding-and-failures.md) | The user's stylesheet: 256 KiB limit, UTF-8, last good kept on failure | Accepted (revisit) | 2026-12-10 |
 | [0274](0274-preview-stylesheet-variable-names-and-the-first-party-contract.md) | The `--folio-md-*` variables are the contract between preview stylesheets | Accepted (revisit) | 2026-12-10 |
+| [0280](0280-task-marker-offsets-from-the-worker.md) | Task checkboxes carry the offset of their `[ ]` marker (`data-task-marker`) | Accepted (revisit) | 2026-12-10 |
+| [0281](0281-task-toggle-is-one-monaco-edit.md) | A task toggle is one Monaco edit, verified against the buffer | Accepted (revisit) | 2026-12-10 |
+| [0282](0282-task-checkbox-enabling-focus-and-read-only.md) | When a task checkbox is clickable, and how it behaves | Accepted (revisit) | 2026-12-10 |
+| [0283](0283-task-toggle-test-coverage-and-uia.md) | Task toggle tests: what is covered where | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

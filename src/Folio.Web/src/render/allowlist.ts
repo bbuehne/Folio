@@ -56,7 +56,7 @@ const ID_REFERENCES = new Set(['id', 'name', 'aria-describedby', 'aria-labelledb
 /**
  * The page's check of an attribute value that is not a URL or a style (ADR 0230): ids and id references
  * must already be prefixed (the worker prefixes them), classes must be Folio's own (plus the
- * blocked-image marker), and an `input` is only ever a task-list checkbox. Returns the value to keep,
+ * blocked-image marker), and an `input` is only ever a task-list checkbox (`data-task-marker` is valid on it alone). Returns the value to keep,
  * or null to drop the attribute.
  */
 export function checkedAttributeValue(tag: string, name: string, value: string): string | null {
@@ -70,6 +70,8 @@ export function checkedAttributeValue(tag: string, name: string, value: string):
     return kept.length > 0 ? kept.join(' ') : null;
   }
 
+  // The worker's offset of a task item's `[ ]` (ADR 0280): a plain number, and only on a checkbox.
+  if (name === 'data-task-marker') return tag === 'input' && /^\d{1,10}$/.test(value) ? value : null;
   if (tag === 'input' && name === 'type') return value === 'checkbox' ? value : null;
   if (tag === 'input' && (name === 'value' || name === 'name')) return null;
   return value;

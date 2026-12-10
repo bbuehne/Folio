@@ -48,6 +48,8 @@ export interface Block {
 
 export const SOURCE_LINE_ATTRS = ['data-source-start', 'data-source-end'] as const;
 export const SOURCE_OFFSET_ATTRS = ['data-source-offset-start', 'data-source-offset-end'] as const;
+/** A task checkbox's marker offset (ADR 0280): an absolute source offset like the `data-source-offset-*` ones. */
+export const TASK_MARKER_ATTR = 'data-task-marker';
 
 /**
  * Attribute name and string value of a hast property, or null when the property must not be set
@@ -160,7 +162,7 @@ function serialize(node: LightNode, baseLine: number | null, baseOffset: number 
   for (const [name, value] of node.attrs) {
     let v = value;
     if (baseLine !== null && (name === 'data-source-start' || name === 'data-source-end')) v = String(Number(value) - baseLine);
-    else if (baseOffset !== null && (name === 'data-source-offset-start' || name === 'data-source-offset-end')) v = String(Number(value) - baseOffset);
+    else if (baseOffset !== null && (name === 'data-source-offset-start' || name === 'data-source-offset-end' || name === TASK_MARKER_ATTR)) v = String(Number(value) - baseOffset);
     out.push(' ', name, '=', v.length.toString(36), ':', v);
   }
 

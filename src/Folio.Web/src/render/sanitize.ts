@@ -11,6 +11,8 @@
  *    other raw-text or embedding elements are dropped with their content);
  * 3. adds the `data-source-*` positions (the Markdown module's stage), after the sanitizer, so every
  *    such attribute is Folio's and none comes from the document's HTML;
+ * 3b. adds `data-task-marker` (the offset of the `[ ]` of each task item) to its checkbox, the same way
+ *    (ADR 0280);
  * 4. prefixes `id`, `name` and ARIA id references with `user-content-` (idempotently, so Markdown
  *    heading ids are not prefixed twice), filters `class` to the classes Folio's own Markdown output
  *    uses, filters `style` (`styleFilter.ts`), and applies the URL policy (`urlPolicy.ts`).
@@ -26,7 +28,7 @@ import { raw } from 'hast-util-raw';
 import { defaultSchema, sanitize, type Schema } from 'hast-util-sanitize';
 import { VFile } from 'vfile';
 import type { ContentPolicy } from '../bridge/protocol';
-import { addSourcePositions } from '../markdown';
+import { addSourcePositions, addTaskMarkers } from '../markdown';
 import { ALLOWED_CLASS, ALLOWED_TAGS, CLOBBER_PREFIX } from './allowlist';
 import { sanitizeStyle } from './styleFilter';
 import { blockedImageTitle, decideImage, isSafeHref } from './urlPolicy';
@@ -164,6 +166,7 @@ export function sanitizePreviewTree(tree: HastRoot, source: string, policy: Cont
   const clean = sanitize(root, FOLIO_SCHEMA);
   const result: HastRoot = clean.type === 'root' ? clean : { type: 'root', children: [] };
   addSourcePositions(result);
+  addTaskMarkers(result, source);
   walk(result, (el) => {
     filterAttributes(el, policy, counts);
   });

@@ -20,7 +20,7 @@
 import type { ContentPolicy } from '../bridge/protocol';
 import { checkedAttributeValue, isAllowedAttributeName, isAllowedTag } from './allowlist';
 import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, isScopedTag, isSvgTag, scopedAttributeValue, SVG_NAMESPACE } from './blockPolicy';
-import { type Block, type LightNode, SOURCE_LINE_ATTRS, SOURCE_OFFSET_ATTRS } from './blocks';
+import { type Block, type LightNode, SOURCE_LINE_ATTRS, SOURCE_OFFSET_ATTRS, TASK_MARKER_ATTR } from './blocks';
 import { purifyInPlace } from './purify';
 import { sanitizeStyle } from './styleFilter';
 import { isLoadableImageSrc, isSafeHref, NO_CONTENT } from './urlPolicy';
@@ -140,10 +140,10 @@ function shiftAttribute(el: Element, name: string, delta: number): void {
 /** Adds the deltas to every `data-source-*` attribute in `node` (itself included). */
 function shiftPositions(node: Node, lineDelta: number, offsetDelta: number): void {
   if (!(node instanceof Element)) return;
-  const all = [node, ...node.querySelectorAll('[data-source-start],[data-source-offset-start]')];
+  const all = [node, ...node.querySelectorAll('[data-source-start],[data-source-offset-start],[data-task-marker]')];
   for (const el of all) {
     if (lineDelta !== 0) for (const name of SOURCE_LINE_ATTRS) shiftAttribute(el, name, lineDelta);
-    if (offsetDelta !== 0) for (const name of SOURCE_OFFSET_ATTRS) shiftAttribute(el, name, offsetDelta);
+    if (offsetDelta !== 0) for (const name of [...SOURCE_OFFSET_ATTRS, TASK_MARKER_ATTR]) shiftAttribute(el, name, offsetDelta);
   }
 }
 

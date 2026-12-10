@@ -23,6 +23,7 @@ function setup(): { editor: FakeEditor; session: EditorSession; log: string[]; d
         docs.push(d);
       },
       languageChanged: (d) => log.push(`language ${d.languageId}`),
+      readOnlyChanged: (d) => log.push(`readOnly ${String(d.readOnly)}`),
       closed: () => log.push('closed'),
     },
   });
@@ -52,5 +53,16 @@ describe('EditorSession observer', () => {
     session.setOptions({ docId: 'd1', languageId: 'plaintext' });
     session.setOptions({ docId: 'd1', languageId: 'plaintext' });
     expect(log.filter((l) => l.startsWith('language'))).toEqual(['language plaintext']);
+  });
+
+  it('carries the read-only state and reports each change of it once (task checkboxes follow it)', () => {
+    const { session, log, docs } = setup();
+    session.open(open);
+    expect(docs.at(-1)?.readOnly).toBe(false);
+    session.setOptions({ docId: 'd1', readOnly: true });
+    session.setOptions({ docId: 'd1', readOnly: true });
+    session.setOptions({ docId: 'd1', readOnly: false });
+    expect(log.filter((l) => l.startsWith('readOnly'))).toEqual(['readOnly true', 'readOnly false']);
+    expect(docs.at(-1)?.readOnly).toBe(false);
   });
 });

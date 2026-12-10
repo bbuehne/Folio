@@ -109,6 +109,7 @@ export const XSS_CORPUS: readonly XssCase[] = [
   { name: 'clobber app ids', markdown: '<div id="folio-preview">x</div><a id="app" name="app">y</a>' },
   { name: 'proto id', markdown: '<a id="__proto__">x</a>' },
   { name: 'app classes', markdown: '<div class="folio-remote-bar folio-preview-notice folio-markdown">fake bar</div>' },
+  { name: 'task marker spoofing on raw inputs', markdown: '<input type="checkbox" disabled data-task-marker="0"><p data-task-marker="1">x</p><input type="text" data-task-marker="2">' },
   { name: 'data attribute spoofing', markdown: '<p data-source-start="999" data-source-offset-start="999" data-folio-remote-src="https://evil.test/x.png" data-pwned="1">x</p>' },
   { name: 'aria-describedby clobber', markdown: '<span aria-describedby="folio-preview">x</span>' },
   // Remote and local resources

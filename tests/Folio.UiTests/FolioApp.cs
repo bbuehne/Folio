@@ -394,6 +394,19 @@ internal sealed class FolioApp : IDisposable
             $"No element named '{name}' appeared in the page element '#{pageElementId}' ({inside}). Bounded tree:{Environment.NewLine}{dump}");
     }
 
+    /// <summary>
+    /// Waits for a control of <paramref name="type"/> inside the page's element with HTML id <paramref name="pageElementId"/>,
+    /// with the same bounded walk as <see cref="WaitForPageElementText"/> (folio-7aq.12: the preview's task checkboxes).
+    /// </summary>
+    public static AutomationElement WaitForPageControl(AutomationElement editorHost, string pageElementId, FlaUI.Core.Definitions.ControlType type)
+    {
+        AutomationElement? found = Retry.WhileNull(
+            () => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByControlType(type)),
+            Timeout,
+            TimeSpan.FromMilliseconds(250)).Result;
+        return found ?? throw new TimeoutException($"No {type} appeared in the page element '#{pageElementId}'.");
+    }
+
     /// <summary>Children-only dump of control type, class, AutomationId and name, skipping Monaco, at most <paramref name="budget"/> nodes.</summary>
     private static void DumpTree(AutomationElement root, int depth, int indent, System.Text.StringBuilder output, ref int budget)
     {

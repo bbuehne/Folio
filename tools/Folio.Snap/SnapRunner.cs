@@ -211,6 +211,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         info.Environment.Remove(AppPaths.DataDirEnvironmentVariable);
         // --automation already implies no-activate (ADR 0114); stated explicitly so a Snap run never takes the foreground.
         info.Environment[AutomationLaunchPolicy.NoActivateEnvironmentVariable] = "1";
+        info.Environment[TestMonitor.EnvironmentVariable] = Environment.GetEnvironmentVariable(TestMonitor.EnvironmentVariable) ?? TestMonitor.HarnessDefault;
 
         Process folio = Process.Start(info) ?? throw new SnapException("Folio.exe did not start.");
         folio.EnableRaisingEvents = true;

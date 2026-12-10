@@ -41,6 +41,38 @@ internal static unsafe partial class MonitorInterop
         return [.. primary, .. others];
     }
 
+    /// <summary>The work areas of all monitors in device pixels (virtual-screen coordinates), in enumeration order.</summary>
+    public static IReadOnlyList<PlacementRect> GetWorkAreasInDevicePixels()
+    {
+        var monitors = new List<nint>();
+        GCHandle handle = GCHandle.Alloc(monitors);
+        try
+        {
+            EnumDisplayMonitors(0, null, &OnMonitor, GCHandle.ToIntPtr(handle));
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        var areas = new List<PlacementRect>(monitors.Count);
+        foreach (nint monitor in monitors)
+        {
+            var info = new MonitorInfo { Size = (uint)sizeof(MonitorInfo) };
+            if (GetMonitorInfoW(monitor, ref info))
+            {
+                Rect work = info.Work;
+                var area = new PlacementRect(work.Left, work.Top, work.Right - work.Left, work.Bottom - work.Top);
+                if (area.IsValid)
+                {
+                    areas.Add(area);
+                }
+            }
+        }
+
+        return areas;
+    }
+
     /// <summary>The work area (DIPs) of the monitor that holds most of <paramref name="hwnd"/>, or null.</summary>
     public static PlacementRect? GetWorkAreaOfWindow(nint hwnd)
     {

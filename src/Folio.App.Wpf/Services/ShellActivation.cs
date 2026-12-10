@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Interop;
 using Folio.App.Wpf.Interop;
+using Folio.Core.CommandLine;
+using Folio.Core.Session;
 
 namespace Folio.App.Wpf.Services;
 
@@ -14,7 +16,14 @@ internal static class ShellActivation
 {
     public static bool NoActivate { get; private set; }
 
-    public static void Configure(bool noActivate) => NoActivate = noActivate;
+    /// <summary>The <see cref="TestMonitor.EnvironmentVariable"/> value; used only in no-activate mode (ADR 0377).</summary>
+    public static string? TestMonitorValue { get; private set; }
+
+    public static void Configure(bool noActivate, string? testMonitor = null)
+    {
+        NoActivate = noActivate;
+        TestMonitorValue = noActivate ? testMonitor : null;
+    }
 
     /// <summary>Prepares a window before its first Show/ShowDialog.</summary>
     public static void PrepareToShow(Window window)
@@ -35,7 +44,51 @@ internal static class ShellActivation
             {
                 window.SourceInitialized += (_, _) => ApplyNoActivateStyle(new WindowInteropHelper(window).Handle);
             }
+
+            PlaceOnTestMonitor(window);
         }
+    }
+
+    /// <summary>
+    /// In no-activate mode with <see cref="TestMonitor.EnvironmentVariable"/> set (ADR 0377), a window with no owner and
+    /// no position of its own (a new window, or one Windows or WPF would centre on the primary screen) is centred on the
+    /// chosen monitor instead, before it is first shown. Windows placed explicitly (session restore, tab tear-off,
+    /// owned dialogs centred on their owner) keep their position.
+    /// </summary>
+    private static void PlaceOnTestMonitor(Window window)
+    {
+        if (TestMonitorValue is null || window.Owner is not null)
+        {
+            return;
+        }
+
+        bool unplaced = window.WindowStartupLocation == WindowStartupLocation.CenterScreen
+            || (window.WindowStartupLocation == WindowStartupLocation.Manual && (double.IsNaN(window.Left) || double.IsNaN(window.Top)));
+        if (!unplaced || new WindowInteropHelper(window).Handle != 0)
+        {
+            return;
+        }
+
+        if (TestMonitor.Choose(TestMonitorValue, MonitorInterop.GetWorkAreasInDevicePixels()) is not { } area)
+        {
+            return;
+        }
+
+        // Manual with no Left/Top keeps WPF from re-centring on the primary screen after the move below.
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.SourceInitialized += (_, _) => MoveInto(new WindowInteropHelper(window).Handle, area);
+    }
+
+    private static void MoveInto(nint hwnd, PlacementRect area)
+    {
+        if (hwnd == 0 || !NativeMethods.GetWindowRectangle(hwnd, out NativeMethods.WindowRect rect))
+        {
+            return;
+        }
+
+        (double left, double top) = TestMonitor.CentreIn(area, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        NativeMethods.SetWindowPos(hwnd, 0, (int)Math.Round(left), (int)Math.Round(top), 0, 0,
+            NativeMethods.SwpNoSize | NativeMethods.SwpNoZOrder | NativeMethods.SwpNoActivate);
     }
 
     private static void ApplyNoActivateStyle(nint hwnd)

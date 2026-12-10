@@ -113,6 +113,13 @@ internal sealed class FolioApp : IDisposable
     /// </summary>
     private const string NoActivateVariable = "FOLIO_NO_ACTIVATE";
 
+    /// <summary>
+    /// FOLIO_TEST_MONITOR (ADR 0377): the monitor test windows open on, so they stay off the screens the person at the
+    /// machine is using. The caller's own value wins; unset, the right-most monitor (on a single monitor, the only one).
+    /// </summary>
+    public static string TestMonitorValue { get; } =
+        Environment.GetEnvironmentVariable(Folio.Core.CommandLine.TestMonitor.EnvironmentVariable) ?? Folio.Core.CommandLine.TestMonitor.HarnessDefault;
+
     /// <summary>Launches Folio with <paramref name="args"/>; callers pass <c>--data-dir</c> (see <see cref="TestWorkspace.Args"/>).</summary>
     public static FolioApp Launch(IReadOnlyList<string> args)
     {
@@ -124,6 +131,7 @@ internal sealed class FolioApp : IDisposable
         string exe = LocateExe();
         var info = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false };
         info.Environment[NoActivateVariable] = "1";
+        info.Environment[Folio.Core.CommandLine.TestMonitor.EnvironmentVariable] = TestMonitorValue;
         foreach (string arg in args)
         {
             info.ArgumentList.Add(arg);
@@ -175,6 +183,7 @@ internal sealed class FolioApp : IDisposable
             UseShellExecute = false,
         };
         info.Environment[NoActivateVariable] = "1";
+        info.Environment[Folio.Core.CommandLine.TestMonitor.EnvironmentVariable] = TestMonitorValue;
         foreach (string arg in args)
         {
             info.ArgumentList.Add(arg);

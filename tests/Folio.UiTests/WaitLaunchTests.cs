@@ -259,6 +259,7 @@ public class WaitLaunchTests
         info.Environment.Remove("EDITOR");
         info.Environment.Remove("VISUAL");
         info.Environment["FOLIO_NO_ACTIVATE"] = "1";
+        info.Environment[Folio.Core.CommandLine.TestMonitor.EnvironmentVariable] = FolioApp.TestMonitorValue;
         foreach (string arg in (string[])["-c", "user.name=Folio Test", "-c", "user.email=folio-test@example.invalid", "-c", "commit.gpgsign=false", .. args])
         {
             info.ArgumentList.Add(arg);

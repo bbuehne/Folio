@@ -21,7 +21,11 @@ public class SessionRestoreTests
     /// (no-activate mode, added by the Folio.Snap work; honoured only with an overridden data dir, which every test
     /// uses). Set on this test process so every Folio.exe it starts inherits it; until that mode is merged it is ignored.
     /// </summary>
-    public SessionRestoreTests() => Environment.SetEnvironmentVariable("FOLIO_NO_ACTIVATE", "1");
+    public SessionRestoreTests()
+    {
+        Environment.SetEnvironmentVariable("FOLIO_NO_ACTIVATE", "1");
+        Environment.SetEnvironmentVariable(Folio.Core.CommandLine.TestMonitor.EnvironmentVariable, FolioApp.TestMonitorValue);
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

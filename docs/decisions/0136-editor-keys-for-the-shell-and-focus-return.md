@@ -120,6 +120,12 @@ Facts checked while building the tests:
      other dialogs, and Alt+Tab.
    - When the menu bar loses keyboard focus after being entered while the page had it (Esc, a command, a click
      elsewhere), the same restore runs.
+   - **Amendment (owner keyboard check, 2026-12-09):** WPF's first Esc in an open submenu only closes the submenu.
+     The header keeps the keyboard in menu mode, so the menu bar never lost focus, the restore above never ran, and
+     the next key reopened the menu. `EditorKeyboard` therefore handles Esc itself (`PreviewKeyDown` on the menu
+     bar) when the menu was entered from the page and the page can take the keyboard: one Esc closes every submenu
+     and gives the active editor the keyboard (`LeaveMenuToPage`). A menu entered from a WPF element keeps WPF's
+     two-step Esc. Tests: `EditorKeyboardTests.One_Esc_in_a_menu_entered_from_the_page_*` and `Esc_in_a_menu_entered_from_a_wpf_element_*`.
    - `RestorePageFocus` does nothing unless the window is active and enabled and no modal dialog runs. A command that
      opens a window therefore keeps its focus.
    - `RestorePageFocus` calls `EditorWebView.FocusPage()`: WPF focus to the host, then `MoveFocus(Programmatic)`

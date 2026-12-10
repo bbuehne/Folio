@@ -172,6 +172,49 @@ public sealed class EditorKeyboardTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task One_Esc_in_a_menu_entered_from_the_page_closes_it_and_gives_the_page_the_focus_back() => ui.RunAsync(async () =>
+    {
+        // Owner keyboard check (folio-72m.36): Alt+F, Esc closed the submenu but left File focused in menu mode, and
+        // the next key reopened File. The Esc is routed through the menu as a real key event would be.
+        await using Fixture f = Fixture.Show(_env, []);
+        f.Keyboard.OnPageGotFocus(f.View);
+        f.Keyboard.OnMenuFocusWithin(true);
+        f.File.IsSubmenuOpen = true;
+
+        bool handled = PressEscape(f.File);
+
+        Assert.True(handled, "Esc is taken by the keyboard, not left to WPF's menu");
+        Assert.False(f.File.IsSubmenuOpen);
+        Assert.Equal([f.View], f.Restored);
+
+        // The menu losing focus afterwards does not restore a second time.
+        f.Keyboard.OnMenuFocusWithin(false);
+        await IdleAsync();
+        Assert.Equal([f.View], f.Restored);
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    [Fact]
+    public Task Esc_in_a_menu_entered_from_a_wpf_element_is_left_to_wpf() => ui.RunAsync(async () =>
+    {
+        await using Fixture f = Fixture.Show(_env, []);
+        f.Keyboard.OnWpfFocusChanged(f.Button);
+        f.Keyboard.OnMenuFocusWithin(true);
+        f.File.IsSubmenuOpen = true;
+
+        Assert.False(PressEscape(f.File));
+        Assert.Empty(f.Restored);
+
+        // Nor while the window cannot take focus (a dialog runs): WPF's own Esc applies.
+        f.Keyboard.OnPageGotFocus(f.View);
+        f.Keyboard.OnMenuFocusWithin(true);
+        f.CanTakeFocus = false;
+        Assert.False(PressEscape(f.File));
+        Assert.Empty(f.Restored);
+        await Task.Yield();
+    });
+
+    [Fact]
     public Task Top_level_access_keys_come_from_the_menu_headers() => ui.RunAsync(async () =>
     {
         await Task.Yield();
@@ -181,6 +224,15 @@ public sealed class EditorKeyboardTests(WpfUiThread ui) : IDisposable
             "<Separator/><MenuItem Header='_Window'/></Menu>");
         Assert.Equal(['F', 'V', 'W'], EditorKeyboard.TopLevelAccessKeys(menu).Order());
     });
+
+    /// <summary>Raises a routed Esc (preview, then bubbling) on <paramref name="target"/>; returns whether it was handled.</summary>
+    private static bool PressEscape(UIElement target)
+    {
+        PresentationSource source = PresentationSource.FromVisual(target) ?? throw new InvalidOperationException("not in a window");
+        var preview = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Escape) { RoutedEvent = UIElement.PreviewKeyDownEvent };
+        target.RaiseEvent(preview);
+        return preview.Handled;
+    }
 
     private static async Task IdleAsync() =>
         await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);

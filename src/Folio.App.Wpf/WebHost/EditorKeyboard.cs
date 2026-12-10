@@ -54,9 +54,15 @@ internal sealed class EditorKeyboard : IDisposable
     public void Configure(Menu menu, IEnumerable<string> commandGestures)
     {
         ArgumentNullException.ThrowIfNull(menu);
-        if (_menu is not null) _menu.IsKeyboardFocusWithinChanged -= OnMenuFocusWithinChanged;
+        if (_menu is not null)
+        {
+            _menu.IsKeyboardFocusWithinChanged -= OnMenuFocusWithinChanged;
+            _menu.PreviewKeyDown -= OnMenuPreviewKeyDown;
+        }
+
         _menu = menu;
         _menu.IsKeyboardFocusWithinChanged += OnMenuFocusWithinChanged;
+        _menu.PreviewKeyDown += OnMenuPreviewKeyDown;
         _map = ShellKeyMap.Create(TopLevelAccessKeys(menu), commandGestures);
         foreach (EditorWebView view in _views) view.ShellKeys = _map;
     }
@@ -153,7 +159,12 @@ internal sealed class EditorKeyboard : IDisposable
         _window.Activated -= OnWindowActivated;
         _window.Deactivated -= OnWindowDeactivated;
         _window.PreviewGotKeyboardFocus -= OnWindowPreviewGotKeyboardFocus;
-        if (_menu is not null) _menu.IsKeyboardFocusWithinChanged -= OnMenuFocusWithinChanged;
+        if (_menu is not null)
+        {
+            _menu.IsKeyboardFocusWithinChanged -= OnMenuFocusWithinChanged;
+            _menu.PreviewKeyDown -= OnMenuPreviewKeyDown;
+        }
+
         foreach (EditorWebView view in _views.ToArray()) Detach(view);
     }
 
@@ -234,6 +245,28 @@ internal sealed class EditorKeyboard : IDisposable
         {
             if (_menu is { IsKeyboardFocusWithin: false }) RestorePageFocus();
         });
+    }
+
+    private void OnMenuPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && LeaveMenuToPage()) e.Handled = true;
+    }
+
+    /// <summary>
+    /// Esc inside the menu bar (a submenu open or not) when the menu was entered from the page: closes every submenu,
+    /// leaves menu mode and gives the active editor the keyboard, in one press. WPF's own first Esc only closes the
+    /// submenu and keeps the header focused in menu mode, so the next key reopened the menu (owner keyboard check,
+    /// folio-72m.36). Returns false, leaving Esc to WPF, when the menu was entered from a WPF element or the page
+    /// cannot take the keyboard now.
+    /// </summary>
+    internal bool LeaveMenuToPage()
+    {
+        if (_disposed || _menu is null || !_menuEnteredFromPage) return false;
+        if (!(CanTakeFocus ?? WindowCanTakeFocus)() || _activeView() is not { IsVisible: true }) return false;
+        // Cleared first: the focus loss below raises OnMenuFocusWithin(false), which must not restore a second time.
+        _menuEnteredFromPage = false;
+        foreach (MenuItem item in _menu.Items.OfType<MenuItem>()) item.IsSubmenuOpen = false;
+        return RestorePageFocus();
     }
 
     /// <summary>

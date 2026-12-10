@@ -31,8 +31,7 @@ internal sealed class WindowManager(ILogger log) : IWindowManager
         var view = new MainWindow(app, window, log);
         _windows[window] = view;
         WindowPlacementTracker.Attach(view, window); // restored placement before Show (session restore, ADR 0102)
-        ShellActivation.PrepareToShow(view);
-        view.Show();
+        ShellActivation.Show(view);
         if (ShellActivation.NoActivate)
         {
             // The window is not activated (ADR 0114), so OnActivated will not run; keep the app's notion of the

@@ -143,18 +143,22 @@ test.describe('live preview', () => {
         w.__holdRender = false;
         for (const deliver of held.splice(0)) deliver();
       };
-      const add = Worker.prototype.addEventListener;
-      Worker.prototype.addEventListener = function (this: Worker, type: string, listener: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) {
-        if (type !== 'message' || typeof listener !== 'function') {
-          add.call(this, type, listener, opts);
-          return;
-        }
+      window.Worker = class extends window.Worker {
+        override addEventListener(type: string, listener: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions): void {
+          if (type !== 'message' || typeof listener !== 'function') {
+            super.addEventListener(type, listener, opts);
+            return;
+          }
 
-        add.call(this, type, (e: Event) => {
-          if (w.__holdRender) held.push(() => listener.call(this, e));
-          else listener.call(this, e);
-        }, opts);
-      } as typeof Worker.prototype.addEventListener;
+          super.addEventListener(type, (e: Event) => {
+            if (w.__holdRender) {
+              held.push(() => {
+                listener.call(this, e);
+              });
+            } else listener.call(this, e);
+          }, opts);
+        }
+      };
     });
     await openEditorPage(page);
     await open(page, '# Doc\n\nbody\n', 'split');

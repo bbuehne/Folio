@@ -23,7 +23,9 @@ Rules every test here follows:
     `DocumentTab` or `EditorHost`. Use them only under WPF-only roots: the settings window, the command palette,
     shell dialogs and menus.
   - A test about page content (the WebView2 host is present) uses a bounded search, e.g. `FolioApp.HasChromeHost`
-    (three levels below `EditorHost`, never into the page).
+    (three levels below `EditorHost`, never into the page). To check page content, `FolioApp.WaitForPageElementText`
+    walks children-only (at most ten levels, skipping the Monaco pane `folio-editor`) to one page element by its HTML
+    id (for example `folio-preview`) and searches only that element's subtree (`PreviewTests`, folio-7aq.14).
   - `FolioApp` sets modest UIA timeouts (connection 5 s, transaction 30 s). That is a backstop, not a substitute
     for scoping. There is deliberately no retry wrapper around UIA calls.
 

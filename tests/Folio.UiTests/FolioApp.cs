@@ -354,6 +354,54 @@ internal sealed class FolioApp : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Waits for an element named <paramref name="name"/> inside the page's element with HTML id <paramref name="pageElementId"/>
+    /// (Chromium exposes an element's id as its AutomationId), under <paramref name="editorHost"/>. A bounded search in
+    /// the spirit of the UIA search rule (folio-72m.35): the walk down to the page element is children-only and at most
+    /// <see cref="PageElementMaxDepth"/> levels, never enters the Monaco editor pane (<c>folio-editor</c>), and only the
+    /// found element's own subtree (the preview's rendered document, small for a test fixture) is searched by descendants.
+    /// </summary>
+    public static AutomationElement WaitForPageElementText(AutomationElement editorHost, string pageElementId, string name)
+    {
+        AutomationElement? found = Retry.WhileNull(
+            () => FindPageElement(editorHost, pageElementId, PageElementMaxDepth)?.FindFirstDescendant(cf => cf.ByName(name)),
+            Timeout,
+            TimeSpan.FromMilliseconds(250)).Result;
+        return found ?? throw new TimeoutException($"No element named '{name}' appeared in the page element '#{pageElementId}'.");
+    }
+
+    /// <summary>EditorHost, HwndHost, Chrome_WidgetWin, render widget, document, then the page's own nesting (body, app root, pane).</summary>
+    private const int PageElementMaxDepth = 10;
+
+    private static AutomationElement? FindPageElement(AutomationElement root, string pageElementId, int depth)
+    {
+        if (depth == 0)
+        {
+            return null;
+        }
+
+        foreach (AutomationElement child in root.FindAllChildren())
+        {
+            string id = child.Properties.AutomationId.ValueOrDefault ?? string.Empty;
+            if (id == pageElementId)
+            {
+                return child;
+            }
+
+            if (id == "folio-editor")
+            {
+                continue; // Monaco's tree is large; the preview is never inside it.
+            }
+
+            if (FindPageElement(child, pageElementId, depth - 1) is { } hit)
+            {
+                return hit;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Opens a top-level menu and invokes the item with the given AutomationId (a command id).</summary>
     public static void InvokeMenu(Window window, string menuAutomationId, string itemAutomationId)
     {

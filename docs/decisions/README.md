@@ -217,10 +217,15 @@ Status meanings:
 | [0525](0525-opening-a-folder.md) | Opening a folder: the window's workspace, or a new window if it already has another | Accepted (revisit) | 2026-12-10 |
 | [0530](0530-outline-panel-scope-extraction-and-placement.md) | Outline panel: Markdown and HTML headings only, parsed on the page, closed by default with a floating toggle | Accepted (revisit) | 2026-12-10 |
 | [0531](0531-outline-navigation-targets.md) | Outline navigation: what a click moves (editor, Markdown preview) and why the HTML preview does not move yet | Accepted (revisit) | 2026-12-10 |
+<<<<<<< HEAD
 | [0540](0540-quick-open-fuzzy-scoring.md) | Quick Open scoring: subsequence match, best alignment, filename over folder, smart case, stable ties | Accepted (revisit) | 2026-12-10 |
 | [0541](0541-quick-open-file-index.md) | Quick Open file index: one per workspace, built off the UI thread, debounced rebuild on folder events; 20,000-file measurement | Accepted (revisit) | 2026-12-10 |
 | [0542](0542-quick-open-without-a-folder.md) | Quick Open without a folder: recent files and Open Folder | Accepted (revisit) | 2026-12-10 |
 | [0543](0543-quick-open-command-gesture-and-window.md) | Quick Open command (Ctrl+P, "Go to File..."), presenter and window | Accepted (revisit) | 2026-12-10 |
+=======
+| [0390](0390-readable-text-on-author-backgrounds.md) | Raw HTML with an author background and no colour gets a contrasting text colour | Accepted (revisit) | 2026-12-10 |
+| [0391](0391-gantt-axis-duplicate-ticks-and-sub-clipping.md) | Gantt axis: drop duplicate neighbouring ticks; the raw HTML `<sub>` is not clipped | Accepted (revisit) | 2026-12-10 |
+>>>>>>> worktree-agent-a1857e6a9815cebba
 
 ## ARCHITECTURE.md section 11 -> ADR
 

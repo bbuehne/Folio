@@ -70,7 +70,7 @@ describe('allowed content survives', () => {
     expect(styles).toContain('color: red');
     expect(styles).toContain('color: #0a7d2c; font-weight: bold');
     const div = find(elements, 'div').find((d) => attr(d, 'align') === 'center');
-    expect(attr(div, 'style')).toBe('background: #eef; padding: 8px');
+    expect(attr(div, 'style')).toBe('background: #eef; padding: 8px; color: #1f2328');
     expect(find(elements, 'details')).toHaveLength(1);
     expect(find(elements, 'summary')).toHaveLength(1);
     expect(find(elements, 'kbd')).toHaveLength(2);

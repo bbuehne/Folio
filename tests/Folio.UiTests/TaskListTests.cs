@@ -37,9 +37,11 @@ public class TaskListTests
 
         first.Toggle();
 
-        Assert.True(
-            Retry.WhileFalse(() => FolioApp.HasVisibleChild(tab, "DirtyMarker"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
-            "the toggle must reach the tab as an edit and mark it unsaved");
+        bool dirty = Retry.WhileFalse(() => FolioApp.HasVisibleChild(tab, "DirtyMarker"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result;
+        if (!dirty)
+        {
+            Assert.Fail("the toggle must reach the tab as an edit and mark it unsaved. " + Diagnose(window, host, tab, first)); // folio-6e8
+        }
         Assert.Equal(Before, Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file, ct))); // nothing is written until Save
 
         FolioApp.InvokeMenu(window, "Menu_File", "file.save");
@@ -48,5 +50,27 @@ public class TaskListTests
         Assert.True(
             Retry.WhileFalse(() => Encoding.UTF8.GetString(File.ReadAllBytes(file)) == expected, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
             "Save must write the file with only the marker character changed, every CRLF kept");
+    }
+
+    /// <summary>What the page and the tab show when the toggle did not arrive, so an intermittent failure says where it stopped (folio-6e8).</summary>
+    private static string Diagnose(Window window, AutomationElement host, AutomationElement tab, CheckBox clicked)
+    {
+        string Safe(Func<string> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception ex)
+            {
+                return $"({ex.GetType().Name}: {ex.Message})";
+            }
+        }
+
+        string clickedState = Safe(() => $"{clicked.ToggleState}, available={clicked.IsAvailable}");
+        string refound = Safe(() => FolioApp.WaitForPageControl(host, "folio-preview", ControlType.CheckBox).AsCheckBox().ToggleState.ToString());
+        string markers = Safe(() => string.Join(",", new[] { "DirtyMarker", "ChangedOnDiskMarker", "ExternallyChangedMarker" }.Where(m => FolioApp.HasVisibleChild(tab, m))));
+        string mode = Safe(() => FolioApp.TryRegion(window, "StatusBar")?.FindAllChildren(cf => cf.ByAutomationId("StatusViewMode")).FirstOrDefault()?.Name ?? "(none)");
+        return $"Clicked checkbox now: {clickedState}; first checkbox found again: {refound}; tab markers: [{markers}]; {mode}.";
     }
 }

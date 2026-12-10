@@ -30,6 +30,10 @@
                 <MenuItem Header="Save A_ll" Tag="file.saveAll" />
                 <MenuItem Header="Re_vert File" Tag="file.revert" />
                 <Separator />
+                <MenuItem Header="_Export" AutomationProperties.AutomationId="Menu_File_Export">
+                    <MenuItem Header="_HTML..." Tag="file.exportHtml" />
+                </MenuItem>
+                <Separator />
                 <MenuItem Header="Copy _Path" Tag="file.copyPath" />
                 <Separator />
                 <MenuItem Header="_Close Tab" Tag="file.close" />

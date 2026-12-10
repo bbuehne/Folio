@@ -28,7 +28,11 @@ public sealed record OpenFileRequest(IReadOnlyList<FileTypeFilter> Filters, stri
 /// <param name="SuggestedFileName">File name pre-filled in the dialog.</param>
 /// <param name="InitialDirectory">Folder to start in, or null for the shell's default.</param>
 /// <param name="Filters">Type groups; the first one matches the document's own format.</param>
-public sealed record SaveFileRequest(string SuggestedFileName, string? InitialDirectory, IReadOnlyList<FileTypeFilter> Filters);
+public sealed record SaveFileRequest(string SuggestedFileName, string? InitialDirectory, IReadOnlyList<FileTypeFilter> Filters)
+{
+    /// <summary>The dialog title; null for "Save As".</summary>
+    public string? Title { get; init; }
+}
 
 /// <summary>A yes/no question where "yes" does something the user may regret.</summary>
 /// <param name="Title">Dialog title.</param>

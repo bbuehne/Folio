@@ -48,6 +48,15 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, <c>diff.open</c> is answered with this error instead of a result (a page without the document).</summary>
     public BridgeError? DiffOpenError { get; set; }
 
+    /// <summary>The <c>export.html</c> payloads the host sent, in order.</summary>
+    public ConcurrentQueue<ExportHtmlPayload> ExportRequests { get; } = new();
+
+    /// <summary>What the page answers <c>export.html</c> with (built from the page's model version when the request arrives).</summary>
+    public Func<long, ExportHtmlResult>? ExportResult { get; set; }
+
+    /// <summary>When set, <c>export.html</c> is answered with this error instead.</summary>
+    public BridgeError? ExportError { get; set; }
+
     /// <summary>Number of <c>transfer.chunk</c> events the host sent (chunked payloads, ADR 0045).</summary>
     public int ChunkEvents => Volatile.Read(ref _chunkEvents);
 
@@ -356,6 +365,23 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 long version;
                 lock (_gate) version = Version;
                 await ReplyAsync(request, new DiffOpenResult { Version = version }, BridgeJsonContext.Default.DiffOpenResult);
+                break;
+            }
+
+            case "export.html":
+            {
+                ExportRequests.Enqueue(payload.Deserialize(BridgeJsonContext.Default.ExportHtmlPayload)!);
+                if (ExportError is { } exportError)
+                {
+                    await ReplyErrorAsync(request, exportError);
+                    break;
+                }
+
+                long version;
+                lock (_gate) version = Version;
+                ExportHtmlResult result = ExportResult?.Invoke(version)
+                    ?? new ExportHtmlResult { Html = "<!DOCTYPE html><p>empty</p>", Images = [], Version = version, BlockErrors = 0 };
+                await ReplyAsync(request, result, BridgeJsonContext.Default.ExportHtmlResult);
                 break;
             }
 

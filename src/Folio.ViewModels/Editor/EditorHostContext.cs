@@ -161,6 +161,13 @@ public sealed class EditorHostContext
     /// </summary>
     public Folio.Core.Preview.RemoteDataFetcher? RemoteData { get; init; }
 
+    /// <summary>
+    /// Fetches the remote images an HTML export embeds when the document's remote content is allowed (folio-u6y.2, ADR 0601):
+    /// the same host fetcher as the preview's remote images (ADR 0407). Null: exports embed no remote image. Owned by the
+    /// shell. Set once.
+    /// </summary>
+    public Folio.Core.Net.RemoteResourceProxy? RemoteImages { get; init; }
+
     /// <summary>Opens local preview links in Folio; null refuses them (ADR 0232). Set by the shell once the app exists.</summary>
     public IDocumentLinkOpener? LinkOpener { get; set; }
 

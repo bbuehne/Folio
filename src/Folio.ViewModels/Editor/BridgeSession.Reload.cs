@@ -28,6 +28,9 @@ internal interface IEditorPageLink
 
     /// <summary>Opens the diff view (<see cref="BridgeSession.OpenDiffAsync"/>).</summary>
     Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken);
+
+    /// <summary>Makes the self-contained HTML export of the document (<see cref="BridgeSession.ExportHtmlAsync"/>, ADR 0600).</summary>
+    Task<HtmlExportAttempt> ExportHtmlAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

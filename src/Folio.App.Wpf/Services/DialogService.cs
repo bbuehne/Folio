@@ -59,9 +59,16 @@ internal sealed class DialogService(Func<Window?> owner) : IDialogService
     public Task<string?> PickSaveFileAsync(SaveFileRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (ShellActivation.NoActivate)
+        {
+            // The common dialog always activates and cannot be driven by UI tests; in no-activate mode (tests and automation
+            // with an overridden data dir, ADR 0114) the shell's own dialog asks for the full path instead (ADR 0603).
+            return Task.FromResult(PromptForSavePath(request));
+        }
+
         var dialog = new SaveFileDialog
         {
-            Title = "Save As",
+            Title = request.Title ?? "Save As",
             FileName = request.SuggestedFileName,
             Filter = BuildFilter(request.Filters),
             OverwritePrompt = true,
@@ -75,6 +82,66 @@ internal sealed class DialogService(Func<Window?> owner) : IDialogService
 
         bool ok = owner() is { IsLoaded: true } window ? dialog.ShowDialog(window) == true : dialog.ShowDialog() == true;
         return Task.FromResult(ok ? dialog.FileName : null);
+    }
+
+    /// <summary>
+    /// The no-activate stand-in for the Save dialog (ADR 0603): a text prompt for a full path, pre-filled with the suggested
+    /// name in the initial folder, checked like the common dialog checks it (full path, existing folder, the first filter's
+    /// extension added when there is none), and the same overwrite question.
+    /// </summary>
+    private string? PromptForSavePath(SaveFileRequest request)
+    {
+        string defaultExtension = request.Filters.FirstOrDefault()?.Extensions.FirstOrDefault(e => e != "*") ?? string.Empty;
+        string initial = request.InitialDirectory is { } dir && Directory.Exists(dir)
+            ? Path.Combine(dir, request.SuggestedFileName)
+            : request.SuggestedFileName;
+        string Complete(string text)
+        {
+            string path = text.Trim().Trim('"');
+            return defaultExtension.Length > 0 && Path.GetExtension(path).Length == 0 ? $"{path}.{defaultExtension}" : path;
+        }
+
+        string? Validate(string text)
+        {
+            string path = Complete(text);
+            if (!Path.IsPathFullyQualified(path))
+            {
+                return "Enter a full path, for example C:\\Users\\me\\Documents\\notes.html.";
+            }
+
+            return Directory.Exists(Path.GetDirectoryName(path)) ? null : "That folder does not exist.";
+        }
+
+        string? answer = ShellDialog.ShowTextPrompt(
+            owner(),
+            request.Title ?? "Save As",
+            "File name (full path):",
+            new DialogTextInput(initial, initial.Length, Validate),
+            "_Save");
+        if (answer is null)
+        {
+            return null;
+        }
+
+        string target = Complete(answer);
+        if (File.Exists(target))
+        {
+            object replace = ShellDialog.Show(
+                owner(),
+                request.Title ?? "Save As",
+                $"{Path.GetFileName(target)} already exists. Do you want to replace it?",
+                null,
+                [
+                    new DialogButton("_Replace", "ConfirmButton", true),
+                    new DialogButton("Cancel", "CancelButton", false, IsDefault: true, IsCancel: true),
+                ]);
+            if (replace is not true)
+            {
+                return null;
+            }
+        }
+
+        return target;
     }
 
     public Task<bool> ConfirmAsync(ConfirmRequest request)

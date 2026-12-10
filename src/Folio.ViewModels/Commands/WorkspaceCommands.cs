@@ -77,6 +77,10 @@ internal static class WorkspaceCommands
             async (_, ct) => await Active()!.RevertAsync(ct).ConfigureAwait(true),
             () => Active() is { CanRevert: true }));
 
+        registry.Register(new FolioCommand(CommandIds.FileExportHtml, "Export to HTML...", File, null,
+            async (_, ct) => await Active()!.ExportHtmlAsync(ct).ConfigureAwait(true),
+            () => Active() is { CanExportHtml: true }));
+
         registry.Register(new FolioCommand(CommandIds.FileCopyPath, "Copy Path", File, "Ctrl+Shift+C",
             async (_, _) => await app.Clipboard.SetTextAsync(Active()!.FilePath!).ConfigureAwait(true),
             () => Active()?.FilePath is not null));

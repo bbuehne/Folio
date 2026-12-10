@@ -107,3 +107,6 @@ The deferred spare was measured. It cuts tab open to render-complete from 336-44
 - The spare counts against `MaxLiveEditors`. It exists only while fewer than the cap's number of editors are live, and it is disposed when the cap is reached. With 8 or more live editors there is no spare.
 - When the window closes, its spare is disposed.
 
+## Amendment 2026-12-09 (folio-6oh): editors are hosted through a child window, controllers on their own thread
+
+`EditorWebView` no longer contains the WPF `WebView2` control. It hosts a plain child window (`WebViewHostWindow`) on the UI thread. The controller lives on the WebView2 thread with that window as its parent (ADR 0135). The tab switch is still a Visibility flip. The UI thread posts the change to `Controller.IsVisible` and does not wait for it. Moving a tab between windows still recreates the editor. Re-parenting is now technically possible (`Controller.ParentWindow`), but it was not adopted.

@@ -359,6 +359,11 @@ export class EditorSession {
     // A newer doc.open superseded this one: it never reports complete (ARCHITECTURE 10.1).
     if (seq !== this.#seq || this.#doc?.docId !== docId) return;
     this.#mark('folio:doc.open:rendered');
+    // One view.state straight away (not throttled) so the host knows the restored or initial caret
+    // before the user moves it: the status bar shows Ln/Col at once (folio-72m.26). It goes out
+    // before view.ready and after the doc.open reply. Every doc.open, including a resync reopen,
+    // passes through here.
+    this.#sendViewState();
     this.#setRenderState('complete', seq);
     this.#emit('view.ready', { docId, surface: 'editor', seq });
   }
@@ -395,6 +400,12 @@ export class EditorSession {
   #sendViewState(): void {
     const doc = this.#doc;
     if (doc === undefined) return;
+    // A trailing event scheduled by an earlier cursor change is superseded by this snapshot.
+    if (this.#viewStateTimer !== undefined) {
+      clearTimeout(this.#viewStateTimer);
+      this.#viewStateTimer = undefined;
+    }
+
     const snap = this.#editor.getViewSnapshot();
     const first: Selection | undefined = snap.selections[0];
     const state: EditorViewState = {

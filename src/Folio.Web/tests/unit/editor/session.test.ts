@@ -115,6 +115,55 @@ describe('EditorSession doc.open', () => {
   });
 });
 
+describe('EditorSession first view.state (folio-72m.26)', () => {
+  const viewStates = (sent: Sent[]): unknown[] => sent.flatMap((s) => (s.type === 'view.state' ? [s.payload] : []));
+  const order = (sent: Sent[]): string[] => sent.map((s) => s.type);
+
+  it('sends one view.state at 1:1 right after the document renders, before view.ready', async () => {
+    const { session, sent } = setup();
+    session.open(openPayload);
+    expect(viewStates(sent)).toEqual([]); // not before the doc.open reply is out
+    await vi.waitFor(() => {
+      expect(order(sent)).toContain('view.ready');
+    });
+    expect(order(sent)).toEqual(['view.state', 'view.ready']);
+    expect(viewStates(sent)).toEqual([
+      { docId: 'd1', state: { cursor: { line: 1, column: 1 }, selections: [], firstVisibleLine: 1, scrollTop: 0, zoom: 1, viewMode: 'raw' } },
+    ]);
+  });
+
+  it('reports the restored caret, first visible line and zoom', async () => {
+    const { editor, session, sent } = setup();
+    const selections = [{ anchor: { line: 2, column: 1 }, active: { line: 2, column: 3 } }];
+    editor.snapshot = { selections, firstVisibleLine: 2, scrollTop: 40 };
+    session.open({ ...openPayload, viewState: { cursor: { line: 2, column: 3 }, selections, firstVisibleLine: 2, scrollTop: 40, zoom: 1.5, viewMode: 'raw' } });
+    await vi.waitFor(() => {
+      expect(order(sent)).toContain('view.ready');
+    });
+    expect(viewStates(sent)).toEqual([
+      { docId: 'd1', state: { cursor: { line: 2, column: 3 }, selections, firstVisibleLine: 2, scrollTop: 40, zoom: 1.5, viewMode: 'raw' } },
+    ]);
+  });
+
+  it('sends again after every reopen (a resync re-sends doc.open) and only for the newest open', async () => {
+    const { editor, session, sent } = setup();
+    editor.autoRender = false;
+    session.open(openPayload);
+    session.open({ ...openPayload, version: 9 }); // supersedes the first before it rendered
+    editor.render();
+    await vi.waitFor(() => {
+      expect(order(sent)).toContain('view.ready');
+    });
+    expect(order(sent)).toEqual(['view.state', 'view.ready']);
+    editor.autoRender = true;
+    session.open({ ...openPayload, version: 12 });
+    await vi.waitFor(() => {
+      expect(order(sent).filter((t) => t === 'view.ready')).toHaveLength(2);
+    });
+    expect(order(sent)).toEqual(['view.state', 'view.ready', 'view.state', 'view.ready']);
+  });
+});
+
 describe('EditorSession doc.changed', () => {
   it('sends each model event as one doc.changed with consecutive versions', () => {
     const { editor, session, sent } = setup();

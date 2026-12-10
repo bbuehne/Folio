@@ -216,6 +216,30 @@ test.describe('editor page with a host', () => {
     await expect(page.locator('.find-widget.visible')).toBeVisible();
   });
 
+  test('view.state: one is sent as soon as a document opens (1:1), and the restored view is reported (folio-72m.26)', async ({ page }) => {
+    await openEditorPage(page);
+    const states = (): Promise<ViewStatePayload[]> => page.evaluate(() => window.__folioHost.events('view.state')) as Promise<ViewStatePayload[]>;
+    await open(page, docOpen(), 1);
+    // No caret movement and no wait for the throttle: the first event is already there.
+    const first = await states();
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({ docId: 'd1', state: { cursor: { line: 1, column: 1 }, firstVisibleLine: 1, zoom: 1 } });
+
+    const content = Array.from({ length: 200 }, (_, i) => `line ${String(i + 1)}`).join('\n');
+    const selection = { anchor: { line: 120, column: 3 }, active: { line: 120, column: 5 } };
+    await open(
+      page,
+      docOpen({ content, version: 2, viewState: { cursor: selection.active, selections: [selection], firstVisibleLine: 100, scrollTop: 1900, zoom: 1.2, viewMode: 'raw' } }),
+      2,
+    );
+    await expect.poll(async () => (await states()).length).toBeGreaterThanOrEqual(2);
+    const restored = (await states()).find((s) => s.state.cursor.line === 120);
+    expect(restored?.state).toMatchObject({ cursor: { line: 120, column: 5 }, zoom: 1.2 });
+    // scrollTop is the pixel-exact part of the restore; the first visible line follows from it and the zoomed line height.
+    expect(restored?.state.scrollTop).toBe(1900);
+    expect(restored?.state.firstVisibleLine).toBeGreaterThan(70);
+  });
+
   test('zoom: Ctrl+wheel and Ctrl+= grow the font, Ctrl+0 resets, view.state reports it', async ({ page }) => {
     await openEditorPage(page);
     await open(page, docOpen(), 1);

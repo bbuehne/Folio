@@ -203,6 +203,66 @@ test.describe('Vega and Vega-Lite charts', () => {
     expect(page.frames()).toHaveLength(1);
   });
 
+  test('data files next to the document come from the host (content.readData); ../ and other schemes never reach it', async ({ page }) => {
+    const env = await openEditorPage(page, { answers: { 'content.readData': { result: { text: fixture('markdown', 'data', 'cars.csv') } } } });
+    const requested: string[] = [];
+    page.on('request', (r) => requested.push(r.url()));
+    const scatter = (url: string): unknown => ({
+      width: 120,
+      height: 80,
+      data: { url },
+      mark: 'point',
+      encoding: { x: { field: 'Horsepower', type: 'quantitative' }, y: { field: 'Miles_per_Gallon', type: 'quantitative' } },
+    });
+    const doc = [
+      fence('vega-lite', scatter('data/cars.csv')),
+      fence('vega', { width: 50, height: 50, data: [{ name: 'd', url: 'data/cars.csv', format: { type: 'csv' } }], marks: [{ type: 'text', from: { data: 'd' }, encode: { enter: { text: { field: 'Name' } } } }] }),
+      fence('vega-lite', scatter('../secret.csv')),
+      fence('vega-lite', scatter('%2e%2e/secret.csv')),
+      fence('vega-lite', scatter('https://evil.example/data.csv')),
+      fence('vega-lite', scatter('javascript:alert(1)')),
+    ].join('\n');
+    const payload: DocOpenPayload = {
+      docId: 'd1', displayName: 'charts.md', languageId: 'markdown', newLineEol: 'lf', content: doc, version: 1, readOnly: false,
+      contentPolicy: { resourceBase: 'https://doc-0123456789abcdef.folio.invalid/', remoteAllowed: false },
+    };
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
+    await waitRendered(page, 1);
+    await expect(page.locator('#folio-preview .folio-vega[data-folio-block-state="done"] svg')).toHaveCount(2);
+    await expect(page.locator('#folio-preview .folio-vega').nth(1).locator('svg text', { hasText: 'buick skylark 320' })).toHaveCount(1);
+    const errors = page.locator('#folio-preview .folio-vega.folio-block-error');
+    await expect(errors).toHaveCount(4);
+    await expect(errors.nth(0)).toContainText("cannot load data from ../secret.csv: the file is outside the document's folder");
+    await expect(errors.nth(2)).toContainText('remote content is blocked for this document');
+    expect((await completed(page)).at(-1)).toEqual(expect.objectContaining({ blockErrors: 4 }));
+    const asked = await page.evaluate(() => window.__folioHost.received.filter((m) => m.kind === 'request' && m.type === 'content.readData').map((m) => m.payload));
+    // Each of the two charts asked for its data once; nothing refused reached the host.
+    expect(asked).toEqual([
+      { docId: 'd1', url: 'data/cars.csv' },
+      { docId: 'd1', url: 'data/cars.csv' },
+    ]);
+    expect(env.blocked).toEqual([]);
+    expect(env.served).toEqual([]);
+    expect(requested.filter((u) => !u.startsWith(APP_ORIGIN) && !u.startsWith('blob:') && !u.startsWith('data:'))).toEqual([]);
+    expect(env.errors).toEqual([]);
+  });
+
+  test('remote chart data is asked of the host only when the document allows remote content', async ({ page }) => {
+    await openEditorPage(page, { answers: { 'content.readData': { result: { text: 'a,b\n1,2\n3,4\n' } } } });
+    const spec = { data: { url: 'https://data.example.test/x.csv' }, mark: 'point', encoding: { x: { field: 'a', type: 'quantitative' }, y: { field: 'b', type: 'quantitative' } } };
+    const payload: DocOpenPayload = {
+      docId: 'd1', displayName: 'charts.md', languageId: 'markdown', newLineEol: 'lf', content: fence('vega-lite', spec), version: 1, readOnly: false,
+      contentPolicy: { resourceBase: 'https://doc-0123456789abcdef.folio.invalid/', remoteAllowed: true },
+    };
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
+    await waitRendered(page, 1);
+    await expect(page.locator('#folio-preview .folio-vega[data-folio-block-state="done"] svg')).toHaveCount(1);
+    const asked = await page.evaluate(() => window.__folioHost.received.filter((m) => m.kind === 'request' && m.type === 'content.readData').map((m) => m.payload));
+    expect(asked).toEqual([{ docId: 'd1', url: 'https://data.example.test/x.csv' }]);
+  });
+
   test('a runaway spec is stopped by the time budget, becomes an error box, and the next chart still renders', async ({ page }) => {
     test.setTimeout(90_000);
     const env = await openEditorPage(page);

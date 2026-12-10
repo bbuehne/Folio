@@ -46,7 +46,7 @@ public sealed record BridgeSessionOptions
 /// web host (<see cref="HelloAsync"/>, <see cref="CreateOpenPayloadAsync"/>) and <see cref="NotifyDocumentOpened"/>
 /// must be called on the UI thread.
 /// </remarks>
-public sealed class BridgeSession : IDisposable
+public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 {
     private readonly DocumentTabViewModel _tab;
     private readonly EditorHostContext _context;
@@ -171,6 +171,7 @@ public sealed class BridgeSession : IDisposable
         _tab.EditorActionRequested += OnTabEditorActionRequested;
         _tab.PropertyChanged += OnTabPropertyChanged;
         _tab.SaveVerifier = VerifyBeforeSaveAsync;
+        _tab.PageLink = this; // external-change reloads and "Show changes" go through this page (ADR 0347)
         _context.ThemeChanged += OnThemeChanged;
         _context.SettingsChanged += OnSettingsChanged;
         _context.CustomCssChanged += OnCustomCssChanged;
@@ -191,6 +192,7 @@ public sealed class BridgeSession : IDisposable
             _previewSeq = 0;
             _previewVersion = -1;
             _pendingHostBatches.Clear();
+            _pendingReload = null; // the new page never saw it; the reload's caller retries (ADR 0347)
             Interlocked.Exchange(ref _resyncing, 0);
             SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
             UpdateRenderState();
@@ -354,6 +356,13 @@ public sealed class BridgeSession : IDisposable
         {
             _tab.SaveVerifier = null;
         }
+
+        if (ReferenceEquals(_tab.PageLink, this))
+        {
+            _tab.PageLink = null;
+        }
+
+        _pendingReload = null;
 
         _context.ThemeChanged -= OnThemeChanged;
         _context.SettingsChanged -= OnSettingsChanged;
@@ -666,6 +675,7 @@ public sealed class BridgeSession : IDisposable
         try
         {
             _pendingHostBatches.Clear();
+            _pendingReload = null; // the page gets Core's text, which does not include a reload that had no echo yet
             DocOpenPayload payload = BuildOpenPayload();
             DocOpenResult result = await endpoint.RequestAsync(BridgeMessages.DocOpen, payload).ConfigureAwait(true);
             OnDocumentOpened(result.Version);
@@ -705,20 +715,35 @@ public sealed class BridgeSession : IDisposable
         if (change.Origin == ChangeOrigin.Host)
         {
             // ADR 0122: Core already holds the text of its own edits (terminators included); take only the version.
-            if (!_pendingHostBatches.TryDequeue(out _) || change.BaseVersion != _version)
+            if (!_pendingHostBatches.TryDequeue(out DocumentEdit[]? batch) || change.BaseVersion != _version)
             {
                 _ = ReopenFromCoreAsync($"unexpected host echo {change.BaseVersion}->{change.Version} at Core version {_version}");
                 return;
+            }
+
+            // A reload is applied in the page first; Core takes it now, from the echo (ADR 0347).
+            if (_pendingReload is { } reload && ReferenceEquals(batch, reload.Batch))
+            {
+                TakeReload(reload);
             }
         }
         else
         {
             if (_pendingHostBatches.Count > 0)
             {
-                // The page edited a model Core no longer holds (Core's own change is on its way); the page answers
-                // that change with a conflict and is then reloaded from Core.
-                _log.LogInformation("Dropped a {Origin} edit of {Title} that raced with a change from Folio", change.Origin, _tab.Title);
-                return;
+                if (IsOnlyPendingReload())
+                {
+                    // Core still holds the text this edit was made on: a reload waits for its echo before Core changes.
+                    // Keep the edit (folio-4mr); the page answers the reload with a conflict and the reload is abandoned.
+                    _pendingReload!.OvertakenByUser = true;
+                }
+                else
+                {
+                    // The page edited a model Core no longer holds (Core's own change is on its way); the page answers
+                    // that change with a conflict and is then reloaded from Core.
+                    _log.LogInformation("Dropped a {Origin} edit of {Title} that raced with a change from Folio", change.Origin, _tab.Title);
+                    return;
+                }
             }
 
             if (change.BaseVersion != _version)
@@ -934,8 +959,8 @@ public sealed class BridgeSession : IDisposable
     /// Core, dirty tracking and hot exit need nothing special. Returns false when no page document is open or the page refused;
     /// nothing is thrown for a page that is gone. Call on the UI thread.
     /// </summary>
-    /// <remarks>Not yet called by any command or banner: that wiring belongs to the change monitor (folio-e33.5) and to
-    /// "What changed" (folio-e33.7) (ADR 0350).</remarks>
+    /// <remarks>Called by <c>ExternalChangeViewModel.ShowChangesCommand</c> (ADR 0348); the banner that shows that command is
+    /// folio-e33.5 (ADR 0350).</remarks>
     /// <param name="diskText">The text on disk.</param>
     /// <param name="diskLabel">Optional caption for the disk side, for example <c>On disk, changed 14:03</c>.</param>
     /// <param name="cancellationToken">Cancels the wait for the page's answer.</param>
@@ -1107,7 +1132,7 @@ public sealed class BridgeSession : IDisposable
             // An automatic reload of what another program wrote is the one change the page highlights and explains (SPEC 5.4,
             // ADR 0352); a revert or reopen is the user's own action, and the other host edits are bookkeeping.
             ApplyEditsReason reason = e.Cause is DocumentChangeCause.Reverted or DocumentChangeCause.Reopened ? ApplyEditsReason.Revert : ApplyEditsReason.Reload;
-            _ = PushCoreChangeAsync(reason, highlight: e.Cause == DocumentChangeCause.ExternalReload);
+            _ = PushCoreChangeAsync(reason, highlight: e.Cause == DocumentChangeCause.ExternalReload && HighlightsReloadOf(e.Current));
         }
         else
         {

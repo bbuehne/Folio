@@ -142,9 +142,14 @@ internal sealed class PrimaryShell
         var windowManager = new WindowManager(_logging.LoggerFactory.CreateLogger("Folio.Window"));
         _dialogs = new DialogService(() => windowManager.MostRecentWindow);
         var clipboard = new WpfClipboard();
+
+        // The app's one change monitor (SPEC 5.4, ADR 0348). Declared before the app view model so it is disposed after it:
+        // tabs drop their watches first.
+        using var changeMonitor = new Folio.Core.Watching.FileChangeMonitor();
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
+        appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.CommandPalette")));
 

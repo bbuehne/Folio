@@ -58,6 +58,12 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, <c>doc.flush</c> answers with this hash instead of the real one (a desynchronized page).</summary>
     public string? FlushHashOverride { get; set; }
 
+    /// <summary>When set, awaited when a <c>doc.applyEdits</c> arrives, before the page looks at it (a test can type first: a racing keystroke).</summary>
+    public Func<DocApplyEditsPayload, Task>? BeforeApplyEdits { get; set; }
+
+    /// <summary>The <c>doc.applyEdits</c> payloads the host sent, in order.</summary>
+    public ConcurrentQueue<DocApplyEditsPayload> ApplyEdits { get; } = new();
+
     /// <summary>Sends <c>view.ready</c> after each <c>doc.open</c>, like a shown page.</summary>
     public bool AutoReady { get; set; } = true;
 
@@ -336,6 +342,12 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
             case "doc.applyEdits":
             {
                 DocApplyEditsPayload edits = payload.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!;
+                ApplyEdits.Enqueue(edits);
+                if (BeforeApplyEdits is { } hold)
+                {
+                    await hold(edits);
+                }
+
                 long baseVersion;
                 lock (_gate) baseVersion = Version;
                 if (edits.BaseVersion != baseVersion)

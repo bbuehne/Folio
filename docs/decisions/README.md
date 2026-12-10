@@ -166,6 +166,13 @@ Status meanings:
 | [0340](0340-file-change-monitor-design.md) | File change monitor: watcher, coalescer, probe, events | Accepted (revisit) | 2026-12-10 |
 | [0341](0341-self-save-suppression.md) | Self-save suppression: registration before the write, no time window after it | Accepted (revisit) | 2026-12-10 |
 | [0342](0342-polling-and-network-paths.md) | Polling fallback and poll-only network and WSL paths | Accepted (revisit) | 2026-12-10 |
+| [0343](0343-per-document-change-state-machine.md) | Per-document change state machine: pure, effects out, five notice kinds | Accepted (revisit) | 2026-12-10 |
+| [0344](0344-reload-as-a-line-diff.md) | A reload is a line diff from the buffer to the disk text, sent as one doc.applyEdits | Accepted | 2026-12-10 |
+| [0345](0345-reload-rate-limit.md) | Automatic reloads: at most one per 250 ms per document, the newest content wins | Accepted (revisit) | 2026-12-10 |
+| [0346](0346-deleted-file-grace-window.md) | Deleted files: a 3 s grace window, renamed away is deleted | Accepted (revisit) | 2026-12-10 |
+| [0347](0347-reload-never-discards-input.md) | A reload never discards input: applied in the page first, taken into Core from the echo | Accepted (revisit) | 2026-12-10 |
+| [0348](0348-change-monitor-app-wiring.md) | One change monitor per app; tabs watch through ExternalChangeService | Accepted (revisit) | 2026-12-10 |
+| [0349](0349-disk-equal-buffer-and-lossy-content.md) | Disk equal to the buffer is adopted silently; lossy, binary and line-ending-only content | Accepted (revisit) | 2026-12-10 |
 | [0350](0350-diff-bridge-messages.md) | Diff view bridge: `diff.open` request, `diff.close` and `diff.state` events, host API not yet wired | Accepted (revisit) | 2026-12-10 |
 | [0351](0351-diff-view-in-the-page.md) | Diff view in the page: Monaco diff editor over the live model, Folio's own accept, replaces the panes | Accepted (revisit) | 2026-12-10 |
 | [0352](0352-reload-edit-contract-and-page-local-what-changed.md) | Reload edit contract: doc.applyEdits already says why and whether to highlight, What changed is page-local, diff.state kind | Accepted (revisit) | 2026-12-10 |

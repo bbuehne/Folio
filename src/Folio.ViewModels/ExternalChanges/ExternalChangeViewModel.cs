@@ -1,0 +1,509 @@
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Folio.Core.Changes;
+using Folio.Core.Documents;
+using Folio.Core.Watching;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
+
+namespace Folio.ViewModels.ExternalChanges;
+
+/// <summary>
+/// One tab's view of its file changing on disk (SPEC 5.4, ADR 0343 to 0348): the notice the banner shows (folio-e33.5), its
+/// actions, the background-tab marker, and the glue between the tab, its <see cref="DocumentChangeStateMachine"/>, the
+/// change monitor and the editor page. Lives as long as the tab (<see cref="DocumentTabViewModel.ExternalChange"/>); it is
+/// active while <see cref="ExternalChangeService"/> tracks the tab.
+/// </summary>
+/// <remarks>Everything runs on the UI thread.</remarks>
+public sealed partial class ExternalChangeViewModel : ObservableObject
+{
+    private readonly DocumentTabViewModel _tab;
+    private readonly AsyncRelayCommand _reloadCommand;
+    private readonly AsyncRelayCommand _showChangesCommand;
+    private readonly RelayCommand _keepMineCommand;
+    private readonly RelayCommand _keepOpenAsUnsavedCommand;
+    private readonly AsyncRelayCommand _closeCommand;
+    private readonly RelayCommand _dismissCommand;
+    private ExternalChangeService? _service;
+    private DocumentChangeStateMachine? _machine;
+    private IDisposable? _watch;
+    private string? _watchedPath;
+    private ITimer? _timer;
+    private int _timerVersion;
+    private bool _syncingFlag;
+    private ExternalChangeNotice? _notice;
+
+    internal ExternalChangeViewModel(DocumentTabViewModel tab)
+    {
+        _tab = tab;
+        _reloadCommand = new AsyncRelayCommand(ReloadAsync, () => Allows(ExternalChangeActions.Reload));
+        _showChangesCommand = new AsyncRelayCommand(ShowChangesAsync, () => Allows(ExternalChangeActions.ShowChanges));
+        _keepMineCommand = new RelayCommand(KeepMine, () => Allows(ExternalChangeActions.KeepMine));
+        _keepOpenAsUnsavedCommand = new RelayCommand(KeepOpenAsUnsaved, () => Allows(ExternalChangeActions.KeepOpenAsUnsaved));
+        _closeCommand = new AsyncRelayCommand(CloseAsync, () => Allows(ExternalChangeActions.Close));
+        _dismissCommand = new RelayCommand(Dismiss, () => Allows(ExternalChangeActions.Dismiss));
+    }
+
+    /// <summary>Raised after <see cref="Notice"/> changed (also announced through <see cref="INotifyPropertyChanged"/>).</summary>
+    public event EventHandler? NoticeChanged;
+
+    /// <summary>The notice to show, or null. A new instance replaces the previous one.</summary>
+    public ExternalChangeNotice? Notice => _notice;
+
+    /// <summary>True when a notice is waiting.</summary>
+    public bool HasNotice => _notice is not null;
+
+    /// <summary>
+    /// The marker for a background tab (SPEC 5.4 "background tabs get a marker"): a notice is waiting. The banner shows the
+    /// notice on the active tab; the tab strip shows this marker on the others.
+    /// </summary>
+    public bool IsMarked => _notice is not null;
+
+    /// <summary>The notice's kind, or null.</summary>
+    public ExternalChangeKind? Kind => _notice?.Kind;
+
+    /// <summary>The banner's sentence for the notice, or null.</summary>
+    public string? Message => _notice is null ? null : MessageFor(_notice);
+
+    /// <summary>The banner's second sentence (what differs, why it cannot be read), or null.</summary>
+    public string? Detail => _notice?.Kind == ExternalChangeKind.Deleted ? null : _notice?.Detail;
+
+    /// <summary>The user kept their version over a changed file: the next save asks before it overwrites (SPEC 5.4).</summary>
+    public bool IsDiverged => _machine?.IsDiverged ?? false;
+
+    /// <summary>True while the tab's file is watched.</summary>
+    public bool IsWatching => _watch is not null;
+
+    /// <summary>Loads the content on disk. With unsaved edits it asks first (they are discarded).</summary>
+    public IAsyncRelayCommand ReloadCommand => _reloadCommand;
+
+    /// <summary>Opens the diff view: the content on disk against the buffer (ADR 0350).</summary>
+    public IAsyncRelayCommand ShowChangesCommand => _showChangesCommand;
+
+    /// <summary>Keeps the buffer; the next save asks before it overwrites the file.</summary>
+    public IRelayCommand KeepMineCommand => _keepMineCommand;
+
+    /// <summary>Keeps a deleted file's tab open; its text becomes unsaved changes.</summary>
+    public IRelayCommand KeepOpenAsUnsavedCommand => _keepOpenAsUnsavedCommand;
+
+    /// <summary>Closes the tab of a deleted file (asks first when it has unsaved edits).</summary>
+    public IAsyncRelayCommand CloseCommand => _closeCommand;
+
+    /// <summary>Hides an "unreadable" notice.</summary>
+    public IRelayCommand DismissCommand => _dismissCommand;
+
+    /// <summary>The state machine while the file is (or was) watched; tests read it.</summary>
+    internal DocumentChangeStateMachine? Machine => _machine;
+
+    private BufferState Buffer => new(_tab.Document, _tab.IsDirty);
+
+    /// <summary>Starts following the tab: watches its file (if it has one) and listens to its changes.</summary>
+    internal void Attach(ExternalChangeService service)
+    {
+        if (_service is not null)
+        {
+            return;
+        }
+
+        _service = service;
+        _tab.DocumentChanged += OnDocumentChanged;
+        _tab.PropertyChanged += OnTabPropertyChanged;
+        StartWatching();
+        Sync();
+    }
+
+    /// <summary>Stops following the tab (closed, or leaving its window). The state machine and notice are kept for a re-attach.</summary>
+    internal void Detach()
+    {
+        if (_service is not { } service)
+        {
+            return;
+        }
+
+        _tab.DocumentChanged -= OnDocumentChanged;
+        _tab.PropertyChanged -= OnTabPropertyChanged;
+        StopWatching(service);
+        _service = null;
+    }
+
+    /// <summary>A confirmed change of the watched file, with its content decoded off the UI thread.</summary>
+    internal void OnFileChange(FileChange change, DiskContent? content)
+    {
+        if (_machine is not { } machine || _service is null)
+        {
+            return;
+        }
+
+        if (change.Kind is FileChangeKind.Changed or FileChangeKind.Reappeared && content is null)
+        {
+            // Only possible when the monitor sends a change without a snapshot; treat as unreadable rather than guess.
+            change = change with { Kind = FileChangeKind.Unreadable, Error = change.Error ?? "Its content was not available." };
+        }
+
+        Execute(machine.OnFileChange(change, content, Buffer));
+    }
+
+    /// <summary>The "Auto-reload when clean" setting changed.</summary>
+    internal void SetAutoReload(bool autoReload)
+    {
+        if (_machine is { } machine)
+        {
+            Execute(machine.SetAutoReload(autoReload, Buffer));
+        }
+    }
+
+    private bool Allows(ExternalChangeActions action) => _notice?.Allows(action) ?? false;
+
+    private string MessageFor(ExternalChangeNotice notice)
+    {
+        string title = _tab.Title;
+        return notice.Kind switch
+        {
+            ExternalChangeKind.ChangedOnDisk => $"\"{title}\" changed on disk.",
+            ExternalChangeKind.Diverged => $"\"{title}\" changed on disk, and you have changes that are not saved.",
+            ExternalChangeKind.LineEndingsOnly => $"\"{title}\" changed on disk, but only its line endings or encoding differ, so the diff shows no differences.",
+            ExternalChangeKind.Deleted => notice.Detail ?? $"\"{title}\" was deleted.",
+            _ => $"\"{title}\" changed on disk but could not be loaded.",
+        };
+    }
+
+    private void StartWatching()
+    {
+        if (_service is not { } service || _tab.FilePath is not { } filePath || _watch is not null)
+        {
+            return;
+        }
+
+        string path = PathPolicy.Normalize(filePath);
+        if (_machine is null || !PathPolicy.Comparer.Equals(_machine.Path, path))
+        {
+            _machine = new DocumentChangeStateMachine(
+                path,
+                _tab.Document.Disk?.Sha256,
+                service.AutoReload,
+                diverged: _tab.IsExternallyChanged,
+                service.Time,
+                service.Options);
+        }
+        else if (_machine.AutoReload != service.AutoReload)
+        {
+            Execute(_machine.SetAutoReload(service.AutoReload, Buffer));
+        }
+
+        try
+        {
+            _watch = service.Source.WatchFile(path, _machine.LastSeenSha256);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or ObjectDisposedException)
+        {
+            service.Log.LogWarning("Could not watch {Path} for changes: {Message}", path, e.Message);
+            return;
+        }
+
+        _watchedPath = path;
+        service.Register(path, this);
+        _tab.SelfSaveRegistry = service.Source;
+        OnPropertyChanged(nameof(IsWatching));
+    }
+
+    private void StopWatching(ExternalChangeService service)
+    {
+        CancelTimer();
+        if (_watchedPath is { } path)
+        {
+            service.Unregister(path, this);
+            _watchedPath = null;
+        }
+
+        if (ReferenceEquals(_tab.SelfSaveRegistry, service.Source))
+        {
+            _tab.SelfSaveRegistry = null;
+        }
+
+        if (_watch is { } watch)
+        {
+            _watch = null;
+            watch.Dispose();
+            OnPropertyChanged(nameof(IsWatching));
+        }
+    }
+
+    private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
+    {
+        if (_service is not { } service)
+        {
+            return;
+        }
+
+        switch (e.Cause)
+        {
+            case DocumentChangeCause.ExternalReload:
+                return; // Our own doing.
+
+            case DocumentChangeCause.SavedAs:
+                // The tab belongs to another file now: watch that one with a fresh machine (Folio wrote it, so it is in sync).
+                StopWatching(service);
+                _machine = null;
+                SetNotice(null);
+                StartWatching();
+                Sync();
+                return;
+
+            case DocumentChangeCause.Saved or DocumentChangeCause.Reverted or DocumentChangeCause.Reopened when e.Current.Disk is { } disk && _machine is { } synced:
+                Execute(synced.OnSynced(disk));
+                return;
+
+            default:
+                if (_machine is { } machine)
+                {
+                    Execute(machine.OnBufferChanged(Buffer));
+                }
+
+                return;
+        }
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DocumentTabViewModel.IsExternallyChanged)
+            && !_syncingFlag
+            && _tab.IsExternallyChanged
+            && _machine is { RequiresOverwriteConfirmation: false } machine)
+        {
+            machine.MarkDiverged(); // Set from outside (session restore): keep the save-asks rule in force.
+            OnPropertyChanged(nameof(IsDiverged));
+        }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.Title) && _notice is not null)
+        {
+            OnPropertyChanged(nameof(Message));
+        }
+    }
+
+    private void Execute(IReadOnlyList<DocumentChangeEffect> effects)
+    {
+        foreach (DocumentChangeEffect effect in effects)
+        {
+            switch (effect)
+            {
+                case NoticeChanged changed:
+                    SetNotice(changed.Notice);
+                    break;
+                case DiskAdopted adopted when adopted.Content.Document is { } disk:
+                    _tab.AdoptDisk(disk);
+                    break;
+                case ReloadRequested reload:
+                    _ = RunReloadAsync(reload);
+                    break;
+            }
+        }
+
+        Sync();
+    }
+
+    /// <summary>Carries the machine's state to the tab (save asks, autosave blocked) and arms the timer for <see cref="DocumentChangeStateMachine.NextDue"/>.</summary>
+    private void Sync()
+    {
+        if (_machine is not { } machine)
+        {
+            CancelTimer();
+            return;
+        }
+
+        bool block = machine.RequiresOverwriteConfirmation;
+        if (_tab.IsExternallyChanged != block)
+        {
+            _syncingFlag = true;
+            try
+            {
+                _tab.IsExternallyChanged = block;
+            }
+            finally
+            {
+                _syncingFlag = false;
+            }
+        }
+
+        OnPropertyChanged(nameof(IsDiverged));
+        ScheduleDue(machine);
+    }
+
+    private void ScheduleDue(DocumentChangeStateMachine machine)
+    {
+        CancelTimer();
+        if (_service is not { } service || machine.NextDue is not { } due)
+        {
+            return;
+        }
+
+        TimeSpan delay = due - service.Time.GetUtcNow();
+        if (delay < TimeSpan.Zero)
+        {
+            delay = TimeSpan.Zero;
+        }
+
+        int version = _timerVersion;
+        _timer = service.Time.CreateTimer(_ => service.Dispatcher.Post(() => OnDue(machine, version)), null, delay, Timeout.InfiniteTimeSpan);
+    }
+
+    private void CancelTimer()
+    {
+        _timerVersion++;
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    private void OnDue(DocumentChangeStateMachine machine, int version)
+    {
+        if (version != _timerVersion || !ReferenceEquals(machine, _machine) || _service is null)
+        {
+            return;
+        }
+
+        _timer?.Dispose();
+        _timer = null;
+        Execute(machine.ProcessDue(Buffer));
+    }
+
+    private async Task RunReloadAsync(ReloadRequested request)
+    {
+        DocumentChangeStateMachine? machine = _machine;
+        ReloadOutcome outcome;
+        try
+        {
+            outcome = await ApplyAsync(request).ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            _service?.Log.LogWarning(e, "Reloading {Title} from disk failed", _tab.Title);
+            outcome = ReloadOutcome.Failed;
+        }
+
+        if (machine is not null && ReferenceEquals(machine, _machine))
+        {
+            Execute(machine.OnReloadCompleted(outcome, Buffer));
+        }
+    }
+
+    private async Task<ReloadOutcome> ApplyAsync(ReloadRequested request)
+    {
+        TextDocument reloaded = request.Content.Document
+            ?? throw new InvalidOperationException("Only text content is reloaded.");
+        if (_tab.IsBusy)
+        {
+            return ReloadOutcome.Busy; // A save, revert or reopen is running; the machine retries.
+        }
+
+        if (request.IsExplicit)
+        {
+            // The user chose Reload (and confirmed discarding edits): Core first, the page follows (ADR 0131).
+            _tab.ApplyReload(reloaded);
+            return ReloadOutcome.Applied;
+        }
+
+        if (_tab.PageLink is { } page)
+        {
+            return await page.ApplyReloadAsync(reloaded, CancellationToken.None).ConfigureAwait(true);
+        }
+
+        if (_tab.IsDirty)
+        {
+            return ReloadOutcome.BufferDirty;
+        }
+
+        _tab.ApplyReload(reloaded); // No editor page: Core is all there is.
+        return ReloadOutcome.Applied;
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_machine is not { } machine || _service is not { } service || _notice is not { } notice)
+        {
+            return;
+        }
+
+        if ((_tab.IsDirty || machine.IsDiverged)
+            && !await service.Dialogs.ConfirmAsync(new ConfirmRequest(
+                "Reload from disk",
+                $"Discard your changes to \"{_tab.Title}\" and load the version on disk?",
+                "Reload")).ConfigureAwait(true))
+        {
+            return;
+        }
+
+        if (ReferenceEquals(notice, _notice) || _notice?.Allows(ExternalChangeActions.Reload) == true)
+        {
+            Execute(machine.Reload());
+        }
+    }
+
+    private async Task ShowChangesAsync()
+    {
+        if (_notice is not { Disk.Document: { } disk } notice || _service is not { } service)
+        {
+            return;
+        }
+
+        string label = $"On disk, changed {notice.ObservedAt.ToLocalTime():HH:mm}";
+        if (_tab.PageLink is not { } page || !await page.OpenDiffAsync(disk.Text, label, CancellationToken.None).ConfigureAwait(true))
+        {
+            await service.Dialogs.ShowErrorAsync("Cannot show changes", $"The editor of \"{_tab.Title}\" could not open the diff view.").ConfigureAwait(true);
+        }
+    }
+
+    private void KeepMine()
+    {
+        if (_machine is { } machine)
+        {
+            Execute(machine.KeepMine());
+        }
+    }
+
+    private void KeepOpenAsUnsaved()
+    {
+        if (_machine is { } machine && Allows(ExternalChangeActions.KeepOpenAsUnsaved))
+        {
+            Execute(machine.KeepOpenAsUnsaved());
+            _tab.KeepAsUnsaved();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (_service is { } service)
+        {
+            await service.CloseTabAsync(_tab).ConfigureAwait(true);
+        }
+    }
+
+    private void Dismiss()
+    {
+        if (_machine is { } machine)
+        {
+            Execute(machine.Dismiss());
+        }
+    }
+
+    private void SetNotice(ExternalChangeNotice? notice)
+    {
+        if (ReferenceEquals(_notice, notice))
+        {
+            return;
+        }
+
+        _notice = notice;
+        OnPropertyChanged(nameof(Notice));
+        OnPropertyChanged(nameof(HasNotice));
+        OnPropertyChanged(nameof(IsMarked));
+        OnPropertyChanged(nameof(Kind));
+        OnPropertyChanged(nameof(Message));
+        OnPropertyChanged(nameof(Detail));
+        _reloadCommand.NotifyCanExecuteChanged();
+        _showChangesCommand.NotifyCanExecuteChanged();
+        _keepMineCommand.NotifyCanExecuteChanged();
+        _keepOpenAsUnsavedCommand.NotifyCanExecuteChanged();
+        _closeCommand.NotifyCanExecuteChanged();
+        _dismissCommand.NotifyCanExecuteChanged();
+        NoticeChanged?.Invoke(this, EventArgs.Empty);
+    }
+}

@@ -380,3 +380,35 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 
 #### Decisions (ADR links, owner decisions)
 - ADRs 0520 to 0525, all Accepted (revisit). ADR 0181 is superseded by 0525.
+
+### Find in Files panel (folio-y2u.6)
+#### Built
+- **Find in Files panel** (`folio-y2u.6`, SPEC 5.7, ADRs 0504 to 0508; branch `worktree-agent-a30a8211f9a4e20f8`, not yet merged), on the Core engine of folio-y2u.4 (no search reimplemented). Ctrl+Shift+F (command `search.findInFiles`, also File > Find in Files..., the palette and a search button in the sidebar header) opens a panel in the window's left pane, in place of the folder tree while open. It has the query, match case / whole word / regex toggles, include and exclude globs, an error line (invalid regex), a status line (searching, counts, stopped at 10,000, cancelled, no matches, open a folder) and a detail line (skipped binary, over 10 MB and unreadable files, unlistable folders, regex timeouts). Results stream into a virtualized tree grouped by file, sorted by path, with counts and highlighted previews.
+- Searches 300 ms after typing, Enter at once; a new search cancels the previous one; Escape cancels, then closes. The root is `WindowViewModel.WorkspaceRoot`; a root change drops the results. The query is seeded from the editor's last reported one-line selection.
+- Results reach the UI thread in coalesced batches: at most one delivery queued, 200 files each, late results of older runs dropped. No file is read on the UI thread.
+- Opening a match uses the window's open path (an open tab in any window is activated) and the existing `view.reveal` with its optional column; a rendered-only tab switches to Split. No bridge schema or generated-code change.
+- Folio.Snap: a `setValue` afterLoad step; shot `find-in-files` in `m5.snap.json` on the new fixture `fixtures/find-in-files/`. `docs/screenshots/m5/find-in-files-{light,dark}.png` were looked at by eye; the WPF chrome is present in both.
+- Tests:
+  - ViewModels `FindInFilesViewModelTests` (12): grouping, order, positions and previews; options and globs reaching the engine; streaming while running; a new search cancels the old one and its late results never show; 10,000 capped matches batched (fewer UI posts than files, at most 2 queued); status, detail and error texts; debounce on a fake clock; seed and focus; selection seed cases; open-at-match through a real window (reveal line and column, Rendered to Split, tab reused); command, gesture and left-pane properties; long-line preview cut.
+  - `BridgeSessionTests`: reveal sends the column, and a repeat is sent again.
+  - App.Wpf `FindInFilesPanelTests`: 10,000 capped matches stream into the shown panel on the real WPF dispatcher with no UI-thread wait of 250 ms or more, and the tree virtualizes.
+  - FlaUI `FindInFilesTests`: menu accelerator, panel replaces the tree, query typed, status and file rows, invoking a match opens the file with the caret at Ln 4, Col 7, closing brings the tree back.
+  - Snap `SnapStepTests`: `setValue` parsing.
+
+#### Results (folio-y2u.6 branch, 2026-12-10, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- xUnit: Core 1710, ViewModels 498, Architecture 4, Snap 80, App.Wpf 264, UiTests (FlaUI) 74; all passed, each window-test project run once at the end.
+
+#### Deferred (each item: what, why, Beads id)
+- Selecting the whole match range on open: needs `endLine`/`endColumn` on `view.reveal`, a bridge schema change not allowed in this task (`folio-y2u.11`, ADR 0506).
+- A settings key for the skipped folders (`node_modules`, `.git`, `bin`, `obj`): settings have no list type yet (`folio-y2u.12`, ADR 0508).
+
+#### Known issues / unverified
+- Real keyboard input was not tested (UI tests run in no-activate mode and use UI Automation): Ctrl+Shift+F from inside the editor, Enter and Escape in the panel, double click on a row. The view model behaviour behind them is unit tested.
+- The selection seed reads the throttled `view.state`, so a selection made just before Ctrl+Shift+F may be missed (ADR 0504); not exercised end to end.
+- Results are not refreshed when files change after a search; a stale position is clamped by the page.
+- The responsiveness test ran on a Debug build with a warm disk; cold disks, network folders and very large trees through the panel were not measured.
+- `CommandPaletteTests` reserved Ctrl+Shift+F; that line now asserts this command owns it. Quick Open (folio-y2u.3) is likely to change the same line, `CommandIds.cs`, the File menu and the command registration: expect merge conflicts there.
+
+#### Decisions (ADR links, owner decisions)
+- ADRs 0504 to 0508, all Accepted (revisit).

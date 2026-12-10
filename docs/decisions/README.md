@@ -36,7 +36,7 @@ Status meanings:
 | [0019](0019-tab-tear-off-webview2.md) | Tab tear-off: try reparenting the WebView2, fall back to recreating from Core | Accepted (revisit) | 2026-12-09 |
 | [0020](0020-separate-udf-for-user-content.md) | Separate WebView2 user data folder (not a profile) for user content | Accepted | 2026-12-09 |
 | [0021](0021-remote-content-in-user-html.md) | Remote content in user HTML: blocked by default, one-click allow per document | Accepted (revisit) | 2026-12-09 |
-| [0022](0022-vega-relative-data-via-bridge.md) | Vega relative data files are read through the bridge, not CORS | Accepted (revisit) | 2026-12-09 |
+| [0022](0022-vega-relative-data-via-bridge.md) | Vega relative data files are read through the bridge, not CORS | Accepted (revisit); built as `content.readData` by 0310 | 2026-12-09 |
 | [0023](0023-bridge-codegen.md) | Bridge protocol: TypeScript types are the source; C# records are generated | Accepted (revisit) | 2026-12-09 |
 | [0024](0024-bridge-message-size-and-chunking.md) | Bridge messages capped at 1 MiB; larger payloads are chunked | Accepted (revisit) | 2026-12-09 |
 | [0025](0025-keybindings-owned-by-core.md) | Core owns keybindings; the page forwards app shortcuts | Accepted (revisit) | 2026-12-09 |
@@ -150,7 +150,8 @@ Status meanings:
 | [0302](0302-charts-vega-scope-allowlist-and-ids.md) | Charts: the vega scope allowlist and per-chart ids | Accepted (revisit) | 2026-12-10 |
 | [0303](0303-charts-theme-config-cache-and-errors.md) | Charts: theme config, caching, errors | Accepted (revisit) | 2026-12-10 |
 | [0304](0304-charts-license-closure-and-delaunay-stub.md) | Charts: license closure and the d3-delaunay stub | Accepted (revisit) | 2026-12-10 |
-| [0305](0305-charts-relative-data-interaction-deferred.md) | Charts: relative-file data, interaction and links deferred | Accepted (revisit) | 2026-12-10 |
+| [0305](0305-charts-relative-data-interaction-deferred.md) | Charts: relative-file data, interaction and links deferred | Accepted (revisit); relative data superseded by 0310 | 2026-12-10 |
+| [0310](0310-chart-data-files-through-a-bridge-request.md) | Chart data next to the document: read by the host through `content.readData`, not fetched by the page | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -166,7 +167,7 @@ Status meanings:
 | 6 | Tab tear-off | 0019 |
 | 7 | Separate user data folder for user content | 0020 |
 | 8 | Remote content in user HTML | 0021 |
-| 9 | Vega relative data via `fs.readRelative` | 0022 |
+| 9 | Vega relative data via the bridge (`content.readData`) | 0022, 0310 |
 | 10 | Bridge codegen | 0023, 0046, 0048 |
 | 11 | Message size cap and chunking | 0024, 0045 |
 | 12 | Keyboard shortcuts | 0025 |

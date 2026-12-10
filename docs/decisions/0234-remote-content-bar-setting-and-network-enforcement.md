@@ -1,6 +1,6 @@
 # 0234. Remote images: blocked by default, a per-document bar, a global setting, enforced in three places
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); amended by [ADR 0310](0310-chart-data-files-through-a-bridge-request.md): when remote content is allowed, chart data may also be remote, fetched by the host (public addresses only), never by the page
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.5
 

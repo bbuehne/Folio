@@ -1,6 +1,6 @@
 # 0301. Charts: no eval, no network, a refusing loader
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); the loader is amended by [ADR 0310](0310-chart-data-files-through-a-bridge-request.md): `load` hands data URLs to the page, which applies its rules and asks the host (folio-7aq.20). `http`, `file` and `sanitize` still refuse.
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.8
 

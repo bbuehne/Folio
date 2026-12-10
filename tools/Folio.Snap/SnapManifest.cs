@@ -19,11 +19,27 @@ internal sealed class SnapFileSpec
     public string? Base64 { get; init; }
 }
 
+/// <summary>Seeds the session Folio restores at startup so its restore notice appears (the shot captures that dialog, not
+/// a window). Each list adds tabs to the saved session; the notice is built by Folio from what it finds on restore.</summary>
+internal sealed class SnapRestoreNoticeSpec
+{
+    /// <summary>File names (in the shot's input folder) of clean tabs whose files no longer exist when Folio starts.</summary>
+    public string[]? MissingFiles { get; init; }
+
+    /// <summary>Files with unsaved changes whose hot-exit buffer is damaged, so the changes cannot be restored.</summary>
+    public SnapFileSpec[]? LostBuffers { get; init; }
+
+    /// <summary>Files with unsaved changes (intact buffer) that were changed on disk while Folio was closed.</summary>
+    public SnapFileSpec[]? ChangedFiles { get; init; }
+}
+
 internal sealed class SnapShotSpec
 {
     public required string Name { get; init; }
 
     public SnapFileSpec[]? Files { get; init; }
+
+    public SnapRestoreNoticeSpec? RestoreNotice { get; init; }
 
     public string? ViewMode { get; init; }
 
@@ -64,9 +80,17 @@ internal sealed partial class SnapJsonContext : JsonSerializerContext;
 /// <summary>A resolved input: copy <see cref="SourcePath"/> or write <see cref="Bytes"/> as <see cref="FileName"/>.</summary>
 internal sealed record SnapInput(string FileName, string? SourcePath, byte[]? Bytes);
 
-/// <summary>A validated shot.</summary>
+/// <summary>A validated restore-notice seed: see <see cref="SnapRestoreNoticeSpec"/>.</summary>
+internal sealed record SnapRestoreNotice(
+    IReadOnlyList<string> MissingFiles, IReadOnlyList<SnapInput> LostBuffers, IReadOnlyList<SnapInput> ChangedFiles);
+
+/// <summary>A validated shot. A shot with a <see cref="RestoreNotice"/> captures the restore dialog of its own Folio
+/// process (its data directory is seeded with a session) instead of a window.</summary>
 internal sealed record SnapShot(
-    string Name, IReadOnlyList<SnapInput> Inputs, AutomationViewMode? ViewMode, int Width, int Height, IReadOnlyList<AutomationTheme> Themes);
+    string Name, IReadOnlyList<SnapInput> Inputs, AutomationViewMode? ViewMode, int Width, int Height, IReadOnlyList<AutomationTheme> Themes)
+{
+    public SnapRestoreNotice? RestoreNotice { get; init; }
+}
 
 /// <summary>
 /// The shot list for one Folio.Snap run (ADR 0113). JSON, comments allowed, unknown properties rejected:
@@ -169,6 +193,17 @@ internal sealed partial class SnapManifest
                 inputs.Add(input);
             }
 
+            SnapRestoreNotice? restoreNotice = null;
+            if (shot.RestoreNotice is { } noticeSpec)
+            {
+                if (files.Length > 0 || shot.ViewMode is not null)
+                {
+                    throw new SnapException($"{where}: a restoreNotice shot captures a dialog; it takes no files or viewMode.");
+                }
+
+                restoreNotice = ResolveRestoreNotice(noticeSpec, baseDirectory, where);
+            }
+
             AutomationViewMode? viewMode = shot.ViewMode switch
             {
                 null => null,
@@ -211,7 +246,7 @@ internal sealed partial class SnapManifest
                 themes.Add(parsed);
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes));
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice });
         }
 
         return new SnapManifest(shots);
@@ -220,6 +255,55 @@ internal sealed partial class SnapManifest
     /// <summary>The output file of a shot in a theme: <c>&lt;name&gt;-light.png</c> / <c>&lt;name&gt;-dark.png</c>.</summary>
     public static string OutputFileName(string shotName, AutomationTheme theme) =>
         $"{shotName}-{(theme == AutomationTheme.Dark ? "dark" : "light")}.png";
+
+    private static SnapRestoreNotice ResolveRestoreNotice(SnapRestoreNoticeSpec spec, string baseDirectory, string where)
+    {
+        string[] missing = spec.MissingFiles ?? [];
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in missing)
+        {
+            if (string.IsNullOrEmpty(name) || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || name is "." or "..")
+            {
+                throw new SnapException($"{where}: '{name}' is not a valid file name in restoreNotice.missingFiles.");
+            }
+
+            if (!names.Add(name))
+            {
+                throw new SnapException($"{where}: two restoreNotice files are named '{name}'.");
+            }
+        }
+
+        SnapInput[] Resolve(SnapFileSpec[]? files)
+        {
+            var inputs = new List<SnapInput>();
+            foreach (SnapFileSpec file in files ?? [])
+            {
+                SnapInput input = ResolveInput(file, baseDirectory, where);
+                if (!names.Add(input.FileName))
+                {
+                    throw new SnapException($"{where}: two restoreNotice files are named '{input.FileName}'.");
+                }
+
+                inputs.Add(input);
+            }
+
+            return [.. inputs];
+        }
+
+        SnapInput[] lost = Resolve(spec.LostBuffers);
+        SnapInput[] changed = Resolve(spec.ChangedFiles);
+        if (names.Count == 0)
+        {
+            throw new SnapException($"{where}: restoreNotice lists nothing (give missingFiles, lostBuffers or changedFiles).");
+        }
+
+        if (names.Count > AutomationProtocol.MaxPaths)
+        {
+            throw new SnapException($"{where}: at most {AutomationProtocol.MaxPaths} restoreNotice files.");
+        }
+
+        return new SnapRestoreNotice(missing, lost, changed);
+    }
 
     private static SnapInput ResolveInput(SnapFileSpec file, string baseDirectory, string where)
     {

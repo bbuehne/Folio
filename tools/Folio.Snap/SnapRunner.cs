@@ -39,21 +39,35 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         var written = new List<string>();
         try
         {
-            Dictionary<SnapShot, IReadOnlyList<string>> inputs = PrepareInputs(inputsDir);
-            Start(dataDir);
-            AutomationClient client = _client!;
-
-            // The first command also proves the shell is up: commands wait inside Folio until it is ready.
-            await StepAsync("waiting for Folio to start", ct => client.SetThemeAsync(AutomationTheme.Light, ct), _timeouts.Startup, cancellationToken)
-                .ConfigureAwait(false);
-
-            foreach (SnapShot shot in options.Manifest.Shots)
+            SnapShot[] windowShots = [.. options.Manifest.Shots.Where(s => s.RestoreNotice is null)];
+            Dictionary<SnapShot, IReadOnlyList<string>> inputs = PrepareInputs(inputsDir, windowShots);
+            if (windowShots.Length > 0)
             {
-                written.AddRange(await RunShotAsync(client, shot, inputs[shot], cancellationToken).ConfigureAwait(false));
+                Start(dataDir);
+                AutomationClient client = _client!;
+
+                // The first command also proves the shell is up: commands wait inside Folio until it is ready.
+                await StepAsync("waiting for Folio to start", ct => client.SetThemeAsync(AutomationTheme.Light, ct), _timeouts.Startup, cancellationToken)
+                    .ConfigureAwait(false);
+
+                foreach (SnapShot shot in windowShots)
+                {
+                    written.AddRange(await RunShotAsync(client, shot, inputs[shot], cancellationToken).ConfigureAwait(false));
+                }
+
+                await QuitAndWaitAsync(client, cancellationToken).ConfigureAwait(false);
             }
 
-            await StepAsync("quit", ct => client.QuitAsync(ct), _timeouts.Step, cancellationToken).ConfigureAwait(false);
-            await WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            // A restore-notice shot is a process of its own: the dialog appears while Folio restores the seeded session.
+            foreach (SnapShot shot in options.Manifest.Shots.Where(s => s.RestoreNotice is not null))
+            {
+                string shotData = Path.Combine(root, "data-" + shot.Name);
+                Directory.CreateDirectory(shotData);
+                dataDir = shotData;
+                await RestoreNoticeSeeder.SeedAsync(shot, shotData, Path.Combine(inputsDir, shot.Name), cancellationToken).ConfigureAwait(false);
+                written.AddRange(await RunRestoreNoticeShotAsync(shot, shotData, cancellationToken).ConfigureAwait(false));
+            }
+
             succeeded = true;
             return written;
         }
@@ -77,10 +91,58 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         }
     }
 
-    private Dictionary<SnapShot, IReadOnlyList<string>> PrepareInputs(string inputsDir)
+    private async Task QuitAndWaitAsync(AutomationClient client, CancellationToken cancellationToken)
+    {
+        await StepAsync("quit", ct => client.QuitAsync(ct), _timeouts.Step, cancellationToken).ConfigureAwait(false);
+        await WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        _folio?.Dispose();
+        _folio = null;
+        _client = null;
+    }
+
+    /// <summary>Starts Folio on a data directory holding a seeded session, captures the restore-notice dialog it shows in
+    /// each theme, dismisses it and quits.</summary>
+    private async Task<IReadOnlyList<string>> RunRestoreNoticeShotAsync(SnapShot shot, string dataDir, CancellationToken cancellationToken)
+    {
+        string label = $"shot '{shot.Name}'";
+        Start(dataDir);
+        AutomationClient client = _client!;
+        await StepAsync($"{label}: waiting for Folio to start", ct => client.SetThemeAsync(AutomationTheme.Light, ct), _timeouts.Startup, cancellationToken)
+            .ConfigureAwait(false);
+
+        var written = new List<string>();
+        foreach (AutomationTheme theme in shot.Themes)
+        {
+            string themeLabel = $"{label} ({theme.ToString().ToLowerInvariant()})";
+            await StepAsync($"{themeLabel}: set theme", ct => client.SetThemeAsync(theme, ct), _timeouts.Step, cancellationToken)
+                .ConfigureAwait(false);
+            AutomationCaptured captured = await StepAsync(
+                $"{themeLabel}: capture the restore notice",
+                ct => client.CaptureDialogAsync(_timeouts.Render, ct),
+                _timeouts.Render + TimeSpan.FromSeconds(30),
+                cancellationToken).ConfigureAwait(false);
+
+            string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
+            File.Move(captured.Path, target, overwrite: true);
+            written.Add(target);
+            output.WriteLine($"Folio.Snap: {Path.GetFileName(target)} {captured.PixelWidth}x{captured.PixelHeight} (dialog{(captured.Stable ? string.Empty : ", NOT STABLE")})");
+            if (!captured.Stable && !options.AllowUnstable)
+            {
+                throw new SnapException(
+                    $"{themeLabel}: consecutive captures never matched (something keeps changing on screen). " +
+                    "The image was written anyway; pass --allow-unstable to accept it.");
+            }
+        }
+
+        await StepAsync($"{label}: dismiss the dialog", ct => client.DismissDialogAsync(ct), _timeouts.Step, cancellationToken).ConfigureAwait(false);
+        await QuitAndWaitAsync(client, cancellationToken).ConfigureAwait(false);
+        return written;
+    }
+
+    private Dictionary<SnapShot, IReadOnlyList<string>> PrepareInputs(string inputsDir, IEnumerable<SnapShot> shots)
     {
         var result = new Dictionary<SnapShot, IReadOnlyList<string>>();
-        foreach (SnapShot shot in options.Manifest.Shots)
+        foreach (SnapShot shot in shots)
         {
             // One folder per shot: two shots may use the same file without sharing (or re-activating) a tab.
             string folder = Path.Combine(inputsDir, shot.Name);

@@ -33,6 +33,17 @@
       ]
     },
     {
+      // The notice Folio shows after a restart when part of the last session could not come back (ADR 0100): a file that
+      // is gone, unsaved changes whose saved copy is damaged, and a file another program changed while Folio was closed.
+      // Folio.Snap seeds a session for it with Core's SessionStore, then captures the dialog (ADR 0113 amendment).
+      "name": "restore-notice",
+      "restoreNotice": {
+        "missingFiles": [ "old-plan.md" ],
+        "lostBuffers": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+        "changedFiles": [ { "path": "../../fixtures/encoding/utf8-bom-crlf.md" } ]
+      }
+    },
+    {
       "name": "empty-window",
       "files": [],
       "width": 1024,

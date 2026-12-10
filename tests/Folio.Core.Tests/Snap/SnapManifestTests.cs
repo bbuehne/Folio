@@ -114,8 +114,65 @@ public sealed class SnapManifestTests : IDisposable
         SnapManifest parsed = SnapManifest.Load(manifest);
 
         Assert.Contains(parsed.Shots, s => s.Name == "empty-window" && s.Inputs.Count == 0);
+        Assert.Contains(parsed.Shots, s => s.Name == "restore-notice" && s.RestoreNotice is { MissingFiles.Count: 1, LostBuffers.Count: 1, ChangedFiles.Count: 1 });
         Assert.Contains(parsed.Shots, s => s.Inputs.Any(i => i.Bytes is not null));
         Assert.All(parsed.Shots.SelectMany(s => s.Inputs).Where(i => i.SourcePath is not null), i => Assert.True(File.Exists(i.SourcePath)));
+    }
+
+    [Fact]
+    public void RestoreNoticeShot_ListsTheSeededFiles()
+    {
+        SnapManifest manifest = Parse(
+            """
+            { "version": 1, "shots": [ { "name": "notice", "restoreNotice": {
+                "missingFiles": ["gone.md"], "lostBuffers": [ { "path": "a.md" } ], "changedFiles": [ { "name": "b.md", "base64": "AAEC" } ] } } ] }
+            """);
+
+        SnapRestoreNotice notice = Assert.IsType<SnapRestoreNotice>(Assert.Single(manifest.Shots).RestoreNotice);
+        Assert.Equal(["gone.md"], notice.MissingFiles);
+        Assert.Equal("a.md", Assert.Single(notice.LostBuffers).FileName);
+        Assert.Equal("b.md", Assert.Single(notice.ChangedFiles).FileName);
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "n", "restoreNotice": {} }""", "lists nothing")]
+    [InlineData("""{ "name": "n", "restoreNotice": { "missingFiles": ["a/b.md"] } }""", "not a valid file name")]
+    [InlineData("""{ "name": "n", "restoreNotice": { "missingFiles": ["x.md", "X.md"] } }""", "two restoreNotice files")]
+    [InlineData("""{ "name": "n", "restoreNotice": { "missingFiles": ["a.md"], "lostBuffers": [ { "path": "a.md" } ] } }""", "two restoreNotice files")]
+    [InlineData("""{ "name": "n", "files": [ { "path": "a.md" } ], "restoreNotice": { "missingFiles": ["x.md"] } }""", "takes no files")]
+    [InlineData("""{ "name": "n", "viewMode": "raw", "restoreNotice": { "missingFiles": ["x.md"] } }""", "takes no files")]
+    public void InvalidRestoreNoticeShots_AreRejected(string shot, string expected)
+    {
+        Assert.Contains(expected, Fails($$"""{ "version": 1, "shots": [ {{shot}} ] }"""), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SeededSession_RestoresAsAMissingFile_ALostBuffer_AndAFileChangedOnDisk()
+    {
+        string data = Path.Combine(_dir, "data");
+        string work = Path.Combine(_dir, "work");
+        File.WriteAllText(Path.Combine(_dir, "lost.md"), "# lost\n");
+        File.WriteAllText(Path.Combine(_dir, "changed.md"), "# changed\n");
+        SnapManifest manifest = Parse(
+            """
+            { "version": 1, "shots": [ { "name": "notice", "restoreNotice": {
+                "missingFiles": ["gone.md"], "lostBuffers": [ { "path": "lost.md" } ], "changedFiles": [ { "path": "changed.md" } ] } } ] }
+            """);
+
+        await RestoreNoticeSeeder.SeedAsync(Assert.Single(manifest.Shots), data, work, TestContext.Current.CancellationToken);
+
+        using var store = new Folio.Core.Session.SessionStore(Folio.Core.Paths.AppPaths.FromEnvironment(data));
+        Folio.Core.Session.SessionRestoreResult restored = await store.RestoreAsync(TestContext.Current.CancellationToken);
+        Folio.Core.Session.TabRestore[] tabs = [.. Assert.Single(restored.Windows).Tabs];
+        Assert.Equal(3, tabs.Length);
+        Assert.Equal(Path.Combine(work, "gone.md"), Assert.IsType<Folio.Core.Session.TabRestoreOutcome.Missing>(tabs[0].Outcome).Path);
+        Assert.False(File.Exists(Path.Combine(work, "gone.md")));
+        var unavailable = Assert.IsType<Folio.Core.Session.TabRestoreOutcome.BufferUnavailable>(tabs[1].Outcome);
+        Assert.Equal(Path.Combine(work, "lost.md"), unavailable.Path);
+        var dirty = Assert.IsType<Folio.Core.Session.TabRestoreOutcome.DirtyRestored>(tabs[2].Outcome);
+        Assert.Equal(Folio.Core.Session.DiskChange.Changed, dirty.DiskChange);
+        Assert.StartsWith("A line typed", dirty.Buffer.Text, StringComparison.Ordinal);
+        Assert.Equal("# changed\n", File.ReadAllText(Path.Combine(_dir, "changed.md")));
     }
 
     [Fact]

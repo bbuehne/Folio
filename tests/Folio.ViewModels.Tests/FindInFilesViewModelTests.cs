@@ -113,6 +113,32 @@ public sealed class FindInFilesViewModelTests : IDisposable
     }
 
     [Fact]
+    public void A_match_far_into_a_long_line_keeps_little_text_before_it_but_its_name_keeps_the_whole_preview()
+    {
+        int keep = FindInFilesMatchViewModel.KeptContextBefore;
+        string before = new string('x', 100) + " \U0001F600" + new string('y', keep - 1); // the cut would start inside the emoji
+        string preview = before + "agent tail";
+        var far = new SearchMatch(9, 501, 5, 9, 506, preview, 400, before.Length, 5);
+        string words = "lorem ipsum dolor sit amet, and then the ";
+        var wordy = new SearchMatch(4, 42, 5, 4, 47, words + "agent", 0, words.Length, 5);
+        string limit = new string('z', FindInFilesMatchViewModel.MaxContextBefore);
+        var near = new SearchMatch(2, 27, 5, 2, 32, "  " + limit + "agent", 0, 2 + limit.Length, 5);
+        var file = new FindInFilesFileViewModel(new FileSearchResult("C:/w/a.md", "a.md", DocumentEncoding.Utf8, [far, wordy, near], false));
+
+        FindInFilesMatchViewModel farRow = file.Matches[0];
+        Assert.Equal("…" + new string('y', keep - 1), farRow.PreviewBefore); // keeping all would split the surrogate pair: one fewer
+        Assert.Equal(("agent", " tail"), (farRow.PreviewMatch, farRow.PreviewAfter));
+        Assert.Equal($"Line 9: …{preview}", farRow.Name);
+
+        Assert.Equal("…and then the ", file.Matches[1].PreviewBefore); // cut at a word start within the kept characters
+        Assert.Equal($"Line 4: {words}agent", file.Matches[1].Name);
+
+        FindInFilesMatchViewModel nearRow = file.Matches[2];
+        Assert.Equal((limit, "agent"), (nearRow.PreviewBefore, nearRow.PreviewMatch)); // up to the limit: not cut, indentation dropped
+        Assert.Equal($"Line 2: {limit}agent", nearRow.Name);
+    }
+
+    [Fact]
     public async Task Options_and_globs_reach_the_engine()
     {
         Write("a.md", "Word word words\n");
@@ -414,9 +440,10 @@ public sealed class FindInFilesViewModelTests : IDisposable
         Assert.Equal(DocViewMode.Split, tab.ViewMode);
         Assert.Equal((4, 5), (tab.PendingRevealLine, tab.PendingRevealColumn));
 
-        // Activating a file row folds it.
+        // Activating a file row opens nothing (the tree folds it itself).
         await vm.ActivateAsync(file);
-        Assert.False(file.IsExpanded);
+        Assert.True(file.IsExpanded);
+        Assert.Equal(2, window.Tabs.Count);
     }
 
     [Fact]

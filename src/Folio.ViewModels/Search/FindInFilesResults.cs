@@ -90,6 +90,7 @@ public sealed class FindInFilesMatchViewModel : ObservableObject
 {
     private bool _isSelected;
     private bool _isExpanded;
+    private readonly string _fullPreview;
 
     internal FindInFilesMatchViewModel(FindInFilesFileViewModel file, SearchMatch match)
     {
@@ -110,10 +111,37 @@ public sealed class FindInFilesMatchViewModel : ObservableObject
             skip++;
         }
 
-        PreviewBefore = (match.PreviewOffset > 0 ? "…" : string.Empty) + preview[skip..start];
+        // A narrow pane shows only the start of a row, so keep the match near it: when more than MaxContextBefore
+        // characters come before the match, keep only the last KeptContextBefore, from the next word start if there is one
+        // (never inside a surrogate pair), with an ellipsis where text was dropped.
+        bool cut = match.PreviewOffset > 0;
+        _fullPreview = (cut ? "…" : string.Empty) + preview[skip..];
+        if (start - skip > MaxContextBefore)
+        {
+            skip = start - KeptContextBefore;
+            int space = preview.IndexOf(' ', skip, start - skip);
+            if (space >= 0 && space < start - 1)
+            {
+                skip = space + 1;
+            }
+            else if (char.IsLowSurrogate(preview[skip]))
+            {
+                skip++;
+            }
+
+            cut = true;
+        }
+
+        PreviewBefore = (cut ? "…" : string.Empty) + preview[skip..start];
         PreviewMatch = preview.Substring(start, length);
         PreviewAfter = preview[(start + length)..];
     }
+
+    /// <summary>Most characters of a match's line shown before it uncut (ADR 0507); the full line is the row's tooltip.</summary>
+    public const int MaxContextBefore = 24;
+
+    /// <summary>Characters kept before a match when the text before it is cut (at most; less when it starts a word).</summary>
+    public const int KeptContextBefore = 14;
 
     /// <summary>Always <see cref="FindInFilesRowKind.Match"/>.</summary>
     public FindInFilesRowKind Kind => FindInFilesRowKind.Match;
@@ -143,7 +171,7 @@ public sealed class FindInFilesMatchViewModel : ObservableObject
     public string PreviewAfter { get; }
 
     /// <summary>The accessible name of the row: "Line N: preview".</summary>
-    public string Name => $"Line {Line}: {PreviewBefore}{PreviewMatch}{PreviewAfter}";
+    public string Name => $"Line {Line}: {_fullPreview}";
 
     /// <summary>Tree selection state.</summary>
     public bool IsSelected

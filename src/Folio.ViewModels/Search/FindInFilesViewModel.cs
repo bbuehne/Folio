@@ -350,19 +350,15 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Activates a row: a match opens its file (or activates its tab) and reveals the match in the editor; a file row is
-    /// expanded or collapsed.
+    /// Activates a row (double click, Enter, UI Automation Invoke): a match opens its file (or activates its tab) and reveals
+    /// the match in the editor. A file row does nothing here: the tree itself folds and unfolds it (double click, arrow keys,
+    /// UI Automation ExpandCollapse), and doing it here too would undo the tree's own double-click toggle (ADR 0507).
     /// </summary>
     public async Task ActivateAsync(object? item)
     {
-        switch (item)
+        if (item is FindInFilesMatchViewModel match)
         {
-            case FindInFilesMatchViewModel match:
-                await OpenMatchAsync(match).ConfigureAwait(true);
-                break;
-            case FindInFilesFileViewModel file:
-                file.IsExpanded = !file.IsExpanded;
-                break;
+            await OpenMatchAsync(match).ConfigureAwait(true);
         }
     }
 

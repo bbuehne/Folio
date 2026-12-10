@@ -1,0 +1,264 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Folio.App.Wpf.WebHost;
+
+/// <summary>
+/// The shell side of keyboard and focus for the editors of one window (ADR 0136). UI thread only.
+/// <list type="bullet">
+/// <item>Gives every editor of the window the window's <see cref="ShellKeyMap"/> and carries out the keys the
+/// editors hand over: Alt+access key opens that menu, a lone Alt or F10 puts the menu bar in menu mode.</item>
+/// <item>Remembers whether the page or a WPF element of the window had the keyboard last, and gives the active
+/// editor the focus back when the window is activated again (a closed palette, dialog or Settings window, Alt+Tab)
+/// or when the menu bar is left (Esc) and the page had it before.</item>
+/// </list>
+/// </summary>
+internal sealed class EditorKeyboard : IDisposable
+{
+    private readonly Window _window;
+    private readonly Func<EditorWebView?> _activeView;
+    private readonly HashSet<EditorWebView> _views = [];
+    private Menu? _menu;
+    private ShellKeyMap _map = ShellKeyMap.Empty;
+    private bool _pageHadFocus;
+    private bool _restoreOnActivate;
+    private bool _menuEnteredFromPage;
+    private bool _disposed;
+
+    public EditorKeyboard(Window window, Func<EditorWebView?> activeView)
+    {
+        _window = window;
+        _activeView = activeView;
+        _window.Activated += OnWindowActivated;
+        _window.Deactivated += OnWindowDeactivated;
+        _window.PreviewGotKeyboardFocus += OnWindowPreviewGotKeyboardFocus;
+    }
+
+    /// <summary>True while the page (rather than a WPF element of the window) had the keyboard last. For tests and diagnostics.</summary>
+    public bool PageHadFocus => _pageHadFocus;
+
+    /// <summary>The current map (empty until <see cref="Configure"/>).</summary>
+    public ShellKeyMap Map => _map;
+
+    /// <summary>Raised after the active editor was given the focus back (ADR 0136). For tests and diagnostics.</summary>
+    public event Action<EditorWebView>? FocusRestored;
+
+    /// <summary>
+    /// Uses <paramref name="menu"/> as the window's menu bar: its top-level access keys, minus those bound to a
+    /// command's <c>Alt+X</c> gesture in <paramref name="commandGestures"/>, become shell keys.
+    /// </summary>
+    public void Configure(Menu menu, IEnumerable<string> commandGestures)
+    {
+        ArgumentNullException.ThrowIfNull(menu);
+        if (_menu is not null) _menu.IsKeyboardFocusWithinChanged -= OnMenuFocusWithinChanged;
+        _menu = menu;
+        _menu.IsKeyboardFocusWithinChanged += OnMenuFocusWithinChanged;
+        _map = ShellKeyMap.Create(TopLevelAccessKeys(menu), commandGestures);
+        foreach (EditorWebView view in _views) view.ShellKeys = _map;
+    }
+
+    /// <summary>Starts routing keys and focus of <paramref name="view"/> (an editor placed in the window).</summary>
+    public void Attach(EditorWebView view)
+    {
+        if (_disposed || !_views.Add(view)) return;
+        view.ShellKeys = _map;
+        view.ShellKeyRequested += OnShellKeyRequested;
+        view.PageGotFocus += OnPageGotFocus;
+    }
+
+    /// <summary>Stops routing for <paramref name="view"/> (released or moved out of the window).</summary>
+    public void Detach(EditorWebView view)
+    {
+        if (!_views.Remove(view)) return;
+        view.ShellKeys = ShellKeyMap.Empty;
+        view.ShellKeyRequested -= OnShellKeyRequested;
+        view.PageGotFocus -= OnPageGotFocus;
+    }
+
+    /// <summary>Carries out a key the page handed to the shell. Returns true if a menu took it.</summary>
+    public bool Execute(KeyDecision decision)
+    {
+        if (_disposed || _menu is null || !_window.IsVisible) return false;
+        switch (decision.Route)
+        {
+            case KeyRoute.ShellAccessKey:
+                if (ResolveAccessKey(decision.AccessKey) is not { } item) return false;
+                if (!item.HasItems)
+                {
+                    // A top-level command item: click it, as its access key would.
+                    return Invoke(item);
+                }
+
+                // What WPF's MenuItem.OnAccessKey does for a top-level header (OpenSubmenuWithKeyboard): focus it (menu
+                // mode), open it and select its first item. WPF's own access-key path is not used: AccessKeyManager
+                // checks the live Alt state, which may already be released when this post runs.
+                if (!item.Focus()) return false;
+                item.IsSubmenuOpen = true;
+                item.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+                {
+                    if (item.IsSubmenuOpen) FirstUsable(item.Items)?.Focus();
+                });
+                return true;
+            case KeyRoute.ShellActivateMenu:
+                if (_menu.IsKeyboardFocusWithin) return true;
+                return FirstUsable(_menu.Items) is { } first && first.Focus();
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>The item a lone Alt or F10 gives the keyboard: the first enabled, visible top-level item.</summary>
+    internal MenuItem? MenuModeTarget => _menu is null ? null : FirstUsable(_menu.Items);
+
+    /// <summary>The enabled, visible top-level menu item whose access key is <paramref name="key"/>, or null.</summary>
+    internal MenuItem? ResolveAccessKey(char key) =>
+        _menu?.Items.OfType<MenuItem>().FirstOrDefault(i =>
+            i.IsEnabled && i.IsVisible && i.Header is string header &&
+            AccessKeyOf(header) is { } c && char.ToUpperInvariant(c) == char.ToUpperInvariant(key));
+
+    private static MenuItem? FirstUsable(ItemCollection items) =>
+        items.OfType<MenuItem>().FirstOrDefault(i => i.IsEnabled && i.IsVisible);
+
+    private static bool Invoke(MenuItem item)
+    {
+        var peer = new System.Windows.Automation.Peers.MenuItemAutomationPeer(item);
+        if (peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke) is not System.Windows.Automation.Provider.IInvokeProvider invoke)
+        {
+            return false;
+        }
+
+        invoke.Invoke();
+        return true;
+    }
+
+    /// <summary>Gives the active editor the keyboard (ADR 0136). Returns false if there is none or the window cannot take focus now.</summary>
+    public bool RestorePageFocus()
+    {
+        if (_disposed || !(CanTakeFocus ?? WindowCanTakeFocus)()) return false;
+        if (_activeView() is not { IsVisible: true } view) return false;
+        view.FocusPage();
+        _pageHadFocus = true;
+        FocusRestored?.Invoke(view);
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _window.Activated -= OnWindowActivated;
+        _window.Deactivated -= OnWindowDeactivated;
+        _window.PreviewGotKeyboardFocus -= OnWindowPreviewGotKeyboardFocus;
+        if (_menu is not null) _menu.IsKeyboardFocusWithinChanged -= OnMenuFocusWithinChanged;
+        foreach (EditorWebView view in _views.ToArray()) Detach(view);
+    }
+
+    /// <summary>The access-key characters of the top-level items of <paramref name="menu"/> (<c>_File</c> gives F).</summary>
+    internal static IEnumerable<char> TopLevelAccessKeys(Menu menu)
+    {
+        foreach (MenuItem item in menu.Items.OfType<MenuItem>())
+        {
+            if (item.Header is string header && AccessKeyOf(header) is { } key) yield return key;
+        }
+    }
+
+    /// <summary>The character after the first single underscore (<c>__</c> is a literal underscore), or null.</summary>
+    internal static char? AccessKeyOf(string header)
+    {
+        for (int i = 0; i < header.Length - 1; i++)
+        {
+            if (header[i] != '_') continue;
+            if (header[i + 1] == '_')
+            {
+                i++;
+                continue;
+            }
+
+            return header[i + 1];
+        }
+
+        return null;
+    }
+
+    // ---- Focus tracking ------------------------------------------------------------------------------
+
+    internal void OnPageGotFocus(EditorWebView view) => _pageHadFocus = true;
+
+    private void OnShellKeyRequested(EditorWebView view, KeyDecision decision) => Execute(decision);
+
+    private void OnWindowPreviewGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => OnWpfFocusChanged(e.NewFocus);
+
+    /// <summary>WPF keyboard focus is moving to <paramref name="newFocus"/> inside the window.</summary>
+    internal void OnWpfFocusChanged(IInputElement? newFocus)
+    {
+        // Focus inside the menu bar or its submenus is transient: leaving the menu gives the page the focus back.
+        if (newFocus is not DependencyObject target || IsInMenu(target)) return;
+        _pageHadFocus = target is WebViewHostWindow;
+    }
+
+    private void OnWindowDeactivated(object? sender, EventArgs e)
+    {
+        // Taken now, before reactivation: WPF's own focus restore on activation may move focus to a WPF element first.
+        _restoreOnActivate = _pageHadFocus;
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (!_restoreOnActivate) return;
+        _restoreOnActivate = false;
+        // After WPF's own restore (it runs on WM_SETFOCUS, after Activated), and before input already queued.
+        _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () => RestorePageFocus());
+    }
+
+    private void OnMenuFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e) => OnMenuFocusWithin((bool)e.NewValue);
+
+    /// <summary>The menu bar got (<paramref name="within"/>) or lost the keyboard.</summary>
+    internal void OnMenuFocusWithin(bool within)
+    {
+        if (within)
+        {
+            _menuEnteredFromPage = _pageHadFocus;
+            return;
+        }
+
+        if (!_menuEnteredFromPage) return;
+        _menuEnteredFromPage = false;
+        // The menu bar was left (Esc, a command, a click elsewhere). WPF's menu first restores focus to the element it
+        // had before, which is not the page (WPF never knew the page had it). A command that opens a window or dialog
+        // deactivates this one, and RestorePageFocus does nothing in an inactive or disabled window.
+        _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (_menu is { IsKeyboardFocusWithin: false }) RestorePageFocus();
+        });
+    }
+
+    /// <summary>
+    /// Test seam: replaces the "window is active, enabled and no modal dialog runs" check. Tests never activate a
+    /// window (ADR 0072, 0114), so without it a restore could not be exercised.
+    /// </summary>
+    internal Func<bool>? CanTakeFocus { get; set; }
+
+    private bool WindowCanTakeFocus() =>
+        _window.IsActive && _window.IsEnabled && !System.Windows.Interop.ComponentDispatcher.IsThreadModal;
+
+    private static bool IsInMenu(DependencyObject target)
+    {
+        for (DependencyObject? node = target; node is not null; node = Parent(node))
+        {
+            if (node is MenuBase or MenuItem) return true;
+        }
+
+        return false;
+    }
+
+    private static DependencyObject? Parent(DependencyObject node) =>
+        node is Visual or System.Windows.Media.Media3D.Visual3D
+            ? VisualTreeHelper.GetParent(node) ?? LogicalTreeHelper.GetParent(node) ?? (node as FrameworkElement)?.TemplatedParent ?? PopupParent(node)
+            : LogicalTreeHelper.GetParent(node);
+
+    private static DependencyObject? PopupParent(DependencyObject node) => node is FrameworkElement { Parent: Popup popup } ? popup : null;
+}

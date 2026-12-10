@@ -33,12 +33,20 @@ internal sealed class WindowEditorHost : IDisposable
         _window = window;
         _model = model;
         _service = service;
+        Keyboard = new EditorKeyboard(window, () => ActiveView);
         Hosts.AddOrUpdate(window, this);
         model.PropertyChanged += OnModelPropertyChanged;
         ((INotifyCollectionChanged)model.Tabs).CollectionChanged += OnTabsChanged;
     }
 
     public WindowViewModel Model => _model;
+
+    /// <summary>Shell keys and focus return for this window's editors (ADR 0136). The window configures its menu on it.</summary>
+    public EditorKeyboard Keyboard { get; }
+
+    /// <summary>The live editor of the active tab, or null.</summary>
+    public EditorWebView? ActiveView =>
+        _model.ActiveTab is { } active ? _editors.FirstOrDefault(e => e.Tab == active && !e.IsReleased)?.View : null;
 
     /// <summary>The editors placed in this window.</summary>
     public IReadOnlyList<TabEditor> Editors => _editors;
@@ -95,6 +103,7 @@ internal sealed class WindowEditorHost : IDisposable
         editor.Owner = this;
         editor.View.Visibility = Visibility.Collapsed;
         _editors.Add(editor);
+        Keyboard.Attach(editor.View);
         if (ReferenceEquals(editor.View, _spare))
         {
             _spare = null;
@@ -131,6 +140,7 @@ internal sealed class WindowEditorHost : IDisposable
     public void Unplace(TabEditor editor)
     {
         _editors.Remove(editor);
+        Keyboard.Detach(editor.View);
         _panel?.Children.Remove(editor.View);
         if (_failures.Remove(editor, out TextBlock? failure))
         {
@@ -201,6 +211,7 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         _disposed = true;
+        Keyboard.Dispose();
         _model.PropertyChanged -= OnModelPropertyChanged;
         ((INotifyCollectionChanged)_model.Tabs).CollectionChanged -= OnTabsChanged;
         Hosts.Remove(_window);

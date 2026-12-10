@@ -102,6 +102,7 @@ Status meanings:
 |---|---|---|
 | 1 | Buffer ownership | 0014 |
 | [0135](0135-webview2-controllers-on-a-dedicated-thread.md) | WebView2 controllers on a dedicated thread; UI thread above normal priority | Accepted (revisit) | 2026-12-09 |
+| [0136](0136-editor-keys-for-the-shell-and-focus-return.md) | Editor page keys for the shell (Alt access keys, menu mode) and focus return to the editor | Accepted (revisit) | 2026-12-10 |
 | 2 | Line/column edit protocol, per-line terminators, hash check | 0015, 0049 |
 | 3 | Non-round-trippable files read-only | 0016, 0034 |
 | 4 | Virtual host names | 0017 |

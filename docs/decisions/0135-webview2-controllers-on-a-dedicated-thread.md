@@ -60,7 +60,8 @@ The browser's own threads already run at p9-p12. This is plain CPU scheduling, n
    - size (`WM_SIZE` of the host window) to `Controller.Bounds`;
    - visibility (`IsVisibleChanged`) to `Controller.IsVisible`;
    - top-level moves to `NotifyParentWindowPositionChanged`;
-   - keyboard focus entering the host to `MoveFocus(Programmatic)`;
+   - keyboard focus entering the host to `MoveFocus(Programmatic)` (and, since ADR 0136, `WM_SETFOCUS` on the host
+     window);
    - `MoveFocusRequested` (Tab out of the page) back to WPF focus traversal.
 3. **Posts to the WebView2 thread use `PostMessage` to a message-only window**, with a lock-free queue,
    never `Dispatcher.BeginInvoke` from the UI thread. ADR 0134: a cross-thread `BeginInvoke` takes the
@@ -136,7 +137,15 @@ Local starvation is milder than CI's. The old code passed every 1-burner run, so
 - `AppWebEnvironment` is `IDisposable` (it stops the thread). The shell does not dispose it: it is a
   background thread and ends with the process. Tests dispose it per test.
 - `AcceleratorKeyPressed` keys were re-raised as WPF input by the WPF control. That path is gone. The
-  editor's shortcuts reach the host through the bridge (ADR 0123), which did not depend on it.
+  editor's shortcuts reach the host through the bridge (ADR 0123), which did not depend on it. **Amended
+  2026-12-10 (folio-72m.36, ADR 0136):** losing it broke Alt menu access keys from the editor. The WPF control's
+  `WM_SETFOCUS` handling (focus restored onto the host window) was also not carried over, and nothing returned
+  the keyboard to the editor after the palette closed. ADR 0136 adds both on this thread design:
+  - `AcceleratorKeyPressed` is routed on the WebView2 thread by a pure function, and the shell's action is posted
+    to the UI thread (Alt+access key, lone Alt, F10);
+  - `WM_SETFOCUS` on the host window posts `MoveFocus`;
+  - `EditorKeyboard` gives the active editor the focus back on reactivation and after the menu bar.
+  - `MoveFocusRequested` now posts to the UI thread through `UiThreadMailbox` instead of `Dispatcher.BeginInvoke`.
 - A tab could now be moved between windows by changing `Controller.ParentWindow`, which the WPF control did
   not support. ADR 0130 still recreates; not revisited here.
 

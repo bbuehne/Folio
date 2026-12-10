@@ -33,9 +33,58 @@ internal sealed class SnapRestoreNoticeSpec
     public SnapFileSpec[]? ChangedFiles { get; init; }
 }
 
+/// <summary>
+/// One <c>afterLoad</c> step as written in the manifest. <see cref="Step"/> picks the kind; the other properties belong to
+/// particular kinds (validated in <see cref="SnapManifest.Parse"/>, which rejects a property a step does not use).
+/// </summary>
+internal sealed class SnapStepSpec
+{
+    public required string Step { get; init; }
+
+    /// <summary>writeFile, editFile, deleteFile: a plain file name inside the shot's input folder.</summary>
+    public string? File { get; init; }
+
+    /// <summary>writeFile: the new content as UTF-8 text (no BOM; write <c>\r\n</c> for CRLF).</summary>
+    public string? Text { get; init; }
+
+    /// <summary>writeFile: the new content as exact bytes.</summary>
+    public string? Base64 { get; init; }
+
+    /// <summary>writeFile: the new content is a copy of this file (relative to the manifest; only read).</summary>
+    public string? Path { get; init; }
+
+    /// <summary>editFile: text that must occur exactly once in the file.</summary>
+    public string? Find { get; init; }
+
+    /// <summary>editFile: what replaces <see cref="Find"/>.</summary>
+    public string? ReplaceWith { get; init; }
+
+    /// <summary>waitElement, invoke: the element's AutomationId (at least one of id, name, nameContains).</summary>
+    public string? Id { get; init; }
+
+    /// <summary>waitElement, invoke: the element's exact accessible name. selectTab: the tab's title.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>waitElement, invoke: the element's accessible name must contain this.</summary>
+    public string? NameContains { get; init; }
+
+    /// <summary>waitElement, invoke: look inside the web page (the editor, diff view and "What changed" bar) instead of the WPF shell.</summary>
+    public bool? InPage { get; init; }
+
+    /// <summary>waitElement, invoke, selectTab, waitRendered: seconds to wait (default: the run's step timeout).</summary>
+    public int? TimeoutSeconds { get; init; }
+}
+
 internal sealed class SnapShotSpec
 {
     public required string Name { get; init; }
+
+    /// <summary>Settings written to the shot's own settings file before Folio starts, as flat dotted keys
+    /// (<c>"autoReloadWhenClean": false</c>, <c>"editor.minimap": false</c>). See <see cref="SnapManifest.SettingKinds"/>.</summary>
+    public Dictionary<string, JsonElement>? Settings { get; init; }
+
+    /// <summary>Steps run in order after the window's first render has completed.</summary>
+    public SnapStepSpec[]? AfterLoad { get; init; }
 
     public SnapFileSpec[]? Files { get; init; }
 
@@ -90,6 +139,61 @@ internal sealed record SnapInput(string FileName, string? SourcePath, byte[]? By
 internal sealed record SnapRestoreNotice(
     IReadOnlyList<string> MissingFiles, IReadOnlyList<SnapInput> LostBuffers, IReadOnlyList<SnapInput> ChangedFiles);
 
+/// <summary>A validated <c>afterLoad</c> step (<see cref="SnapStepSpec"/>); <see cref="Number"/> is its 1-based position.</summary>
+internal abstract record SnapStep(int Number)
+{
+    public abstract string Describe();
+}
+
+/// <summary>Replace a file in the shot's input folder the way an agent saves: a temporary file, then a rename over the target.</summary>
+internal sealed record WriteFileStep(int Number, string File, string? Text, byte[]? Bytes, string? SourcePath) : SnapStep(Number)
+{
+    public override string Describe() => $"writeFile {File}";
+}
+
+internal sealed record EditFileStep(int Number, string File, string Find, string ReplaceWith) : SnapStep(Number)
+{
+    public override string Describe() => $"editFile {File}";
+}
+
+internal sealed record DeleteFileStep(int Number, string File) : SnapStep(Number)
+{
+    public override string Describe() => $"deleteFile {File}";
+}
+
+/// <summary>
+/// Which UI Automation element a step means: by AutomationId and/or accessible name (exact, or containing text), in the WPF shell
+/// or, with <see cref="InPage"/>, inside the web page (Chromium exposes an HTML element's id as its AutomationId and its
+/// aria-label as its name).
+/// </summary>
+internal sealed record SnapElement(string? Id, string? Name, string? NameContains, bool InPage)
+{
+    public override string ToString() =>
+        string.Join(' ', new[] { Id is null ? null : $"id={Id}", Name is null ? null : $"name='{Name}'", NameContains is null ? null : $"nameContains='{NameContains}'", InPage ? "inPage" : null }.OfType<string>());
+}
+
+/// <summary>Wait until a shown UI Automation element with the AutomationId (and name conditions) exists.</summary>
+internal sealed record WaitElementStep(int Number, SnapElement Element, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"waitElement {Element}";
+}
+
+/// <summary>Wait for the element as <see cref="WaitElementStep"/>, then invoke it (UIA Invoke pattern).</summary>
+internal sealed record InvokeStep(int Number, SnapElement Element, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"invoke {Element}";
+}
+
+internal sealed record SelectTabStep(int Number, string TabName, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"selectTab {TabName}";
+}
+
+internal sealed record WaitRenderedStep(int Number, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => "waitRendered";
+}
+
 /// <summary>A validated shot. A shot with a <see cref="RestoreNotice"/> captures the restore dialog of its own Folio
 /// process (its data directory is seeded with a session) instead of a window.</summary>
 internal sealed record SnapShot(
@@ -99,6 +203,15 @@ internal sealed record SnapShot(
 
     /// <summary>Copied into the shot's folder (<see cref="SnapInput.FileName"/> is a relative path there), never opened.</summary>
     public IReadOnlyList<SnapInput> SupportFiles { get; init; } = [];
+
+    /// <summary>Settings for the shot's own Folio process (key path to value); empty: the defaults.</summary>
+    public IReadOnlyList<KeyValuePair<string, JsonElement>> Settings { get; init; } = [];
+
+    /// <summary>Steps after the first render.</summary>
+    public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
+
+    /// <summary>True for a shot that needs a Folio process of its own per theme: settings to apply, or state its steps change.</summary>
+    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0;
 }
 
 /// <summary>
@@ -234,6 +347,13 @@ internal sealed partial class SnapManifest
                 _ => throw new SnapException($"{where}: viewMode '{shot.ViewMode}' is not one of raw, rendered, split."),
             };
 
+            KeyValuePair<string, JsonElement>[] settings = ResolveSettings(shot.Settings, where);
+            SnapStep[] afterLoad = ResolveSteps(shot.AfterLoad, inputs, baseDirectory, where);
+            if (shot.RestoreNotice is not null && (settings.Length > 0 || afterLoad.Length > 0))
+            {
+                throw new SnapException($"{where}: a restoreNotice shot takes no settings or afterLoad.");
+            }
+
             int width = shot.Width ?? spec.Defaults?.Width ?? DefaultWidth;
             int height = shot.Height ?? spec.Defaults?.Height ?? DefaultHeight;
             if (width is < AutomationProtocol.MinWindowWidth or > AutomationProtocol.MaxWindowWidth
@@ -267,7 +387,7 @@ internal sealed partial class SnapManifest
                 themes.Add(parsed);
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, SupportFiles = supportFiles });
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad });
         }
 
         return new SnapManifest(shots);
@@ -308,6 +428,235 @@ internal sealed partial class SnapManifest
         }
 
         return new SnapInput(string.Join(System.IO.Path.DirectorySeparatorChar, segments), source, null);
+    }
+
+    /// <summary>
+    /// The settings a shot may override (flat dotted keys, as in settings.json) and the kind of value each takes. A short list
+    /// on purpose: a key Folio ignores would silently produce the wrong screenshot, so unknown keys are errors here, and a test
+    /// checks that Core's <c>SettingsStore</c> accepts every key listed (and a run re-checks the written file the same way).
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> SettingKinds { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["autoReloadWhenClean"] = "bool",
+        ["hotExit"] = "bool",
+        ["autosave.enabled"] = "bool",
+        ["editor.wordWrap"] = "bool",
+        ["editor.minimap"] = "bool",
+        ["editor.lineNumbers"] = "bool",
+        ["editor.fontSize"] = "int",
+        ["editor.zoom"] = "number",
+    };
+
+    private static KeyValuePair<string, JsonElement>[] ResolveSettings(Dictionary<string, JsonElement>? settings, string where)
+    {
+        if (settings is null)
+        {
+            return [];
+        }
+
+        if (settings.Count == 0)
+        {
+            throw new SnapException($"{where}: settings is empty (leave it out for the defaults).");
+        }
+
+        var result = new List<KeyValuePair<string, JsonElement>>(settings.Count);
+        foreach ((string key, JsonElement value) in settings.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            if (!SettingKinds.TryGetValue(key, out string? kind))
+            {
+                throw new SnapException(
+                    $"{where}: setting '{key}' is not one of: {string.Join(", ", SettingKinds.Keys.Order(StringComparer.Ordinal))}.");
+            }
+
+            bool valid = kind switch
+            {
+                "bool" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                "int" => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
+                _ => value.ValueKind == JsonValueKind.Number,
+            };
+            if (!valid)
+            {
+                throw new SnapException($"{where}: setting '{key}' needs {(kind == "bool" ? "true or false" : kind == "int" ? "a whole number" : "a number")}.");
+            }
+
+            result.Add(new KeyValuePair<string, JsonElement>(key, value.Clone()));
+        }
+
+        return [.. result];
+    }
+
+    private const int MaxSteps = 64;
+    private const int MaxStepSeconds = 600;
+
+    private static SnapStep[] ResolveSteps(SnapStepSpec[]? specs, IReadOnlyList<SnapInput> inputs, string baseDirectory, string where)
+    {
+        if (specs is null)
+        {
+            return [];
+        }
+
+        if (specs.Length == 0)
+        {
+            throw new SnapException($"{where}: afterLoad is empty (leave it out for none).");
+        }
+
+        if (specs.Length > MaxSteps)
+        {
+            throw new SnapException($"{where}: at most {MaxSteps} afterLoad steps.");
+        }
+
+        if (inputs.Count == 0)
+        {
+            throw new SnapException($"{where}: afterLoad needs the shot to open files (the steps act on a window and on its files).");
+        }
+
+        var fileNames = new HashSet<string>(inputs.Select(i => i.FileName), StringComparer.OrdinalIgnoreCase);
+        var steps = new List<SnapStep>(specs.Length);
+        for (int i = 0; i < specs.Length; i++)
+        {
+            SnapStepSpec spec = specs[i] ?? throw new SnapException($"{where}: afterLoad must not contain null.");
+            int number = i + 1;
+            string at = $"{where}, afterLoad step {number} ('{spec.Step}')";
+
+            // The properties this step may carry; anything else is a mistake worth naming.
+            (string Name, bool Present)[] given =
+            [
+                ("file", spec.File is not null), ("text", spec.Text is not null), ("base64", spec.Base64 is not null),
+                ("path", spec.Path is not null), ("find", spec.Find is not null), ("replaceWith", spec.ReplaceWith is not null),
+                ("id", spec.Id is not null), ("name", spec.Name is not null), ("nameContains", spec.NameContains is not null),
+                ("inPage", spec.InPage is not null), ("timeoutSeconds", spec.TimeoutSeconds is not null),
+            ];
+
+            void Allow(params string[] allowed)
+            {
+                foreach ((string name, bool present) in given)
+                {
+                    if (present && !allowed.Contains(name, StringComparer.Ordinal))
+                    {
+                        throw new SnapException($"{at}: '{name}' is not used by this step.");
+                    }
+                }
+            }
+
+            string RequireFile(bool mustBeInput)
+            {
+                string? file = spec.File ?? throw new SnapException($"{at}: needs 'file'.");
+                if (file.Length == 0 || file.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || file is "." or "..")
+                {
+                    throw new SnapException($"{at}: '{file}' is not a plain file name (the file is inside the shot's input folder).");
+                }
+
+                if (mustBeInput && !fileNames.Contains(file))
+                {
+                    throw new SnapException($"{at}: '{file}' is not one of the shot's files ({string.Join(", ", fileNames.Order(StringComparer.OrdinalIgnoreCase))}).");
+                }
+
+                return file;
+            }
+
+            TimeSpan? Timeout()
+            {
+                if (spec.TimeoutSeconds is not { } seconds)
+                {
+                    return null;
+                }
+
+                return seconds is < 1 or > MaxStepSeconds
+                    ? throw new SnapException($"{at}: timeoutSeconds must be 1 to {MaxStepSeconds}.")
+                    : TimeSpan.FromSeconds(seconds);
+            }
+
+            SnapElement RequireElement()
+            {
+                if (string.IsNullOrWhiteSpace(spec.Id) && string.IsNullOrEmpty(spec.Name) && string.IsNullOrEmpty(spec.NameContains))
+                {
+                    throw new SnapException($"{at}: needs 'id' (an AutomationId), 'name' or 'nameContains'.");
+                }
+
+                return new SnapElement(spec.Id, spec.Name, spec.NameContains, spec.InPage ?? false);
+            }
+
+            switch (spec.Step)
+            {
+                case "writeFile":
+                {
+                    Allow("file", "text", "base64", "path");
+                    string file = RequireFile(mustBeInput: false);
+                    if ((spec.Text is null ? 0 : 1) + (spec.Base64 is null ? 0 : 1) + (spec.Path is null ? 0 : 1) != 1)
+                    {
+                        throw new SnapException($"{at}: needs exactly one of 'text', 'base64' and 'path'.");
+                    }
+
+                    byte[]? bytes = null;
+                    string? source = null;
+                    if (spec.Base64 is not null)
+                    {
+                        try
+                        {
+                            bytes = Convert.FromBase64String(spec.Base64);
+                        }
+                        catch (FormatException)
+                        {
+                            throw new SnapException($"{at}: the base64 is not valid.");
+                        }
+                    }
+                    else if (spec.Path is not null)
+                    {
+                        source = System.IO.Path.GetFullPath(spec.Path, baseDirectory);
+                        if (!File.Exists(source))
+                        {
+                            throw new SnapException($"{at}: the file '{source}' does not exist.");
+                        }
+                    }
+
+                    steps.Add(new WriteFileStep(number, file, spec.Text, bytes, source));
+                    break;
+                }
+
+                case "editFile":
+                    Allow("file", "find", "replaceWith");
+                    string edited = RequireFile(mustBeInput: true);
+                    if (string.IsNullOrEmpty(spec.Find) || spec.ReplaceWith is null)
+                    {
+                        throw new SnapException($"{at}: needs a non-empty 'find' and a 'replaceWith'.");
+                    }
+
+                    steps.Add(new EditFileStep(number, edited, spec.Find, spec.ReplaceWith));
+                    break;
+
+                case "deleteFile":
+                    Allow("file");
+                    steps.Add(new DeleteFileStep(number, RequireFile(mustBeInput: true)));
+                    break;
+
+                case "waitElement":
+                case "invoke":
+                {
+                    Allow("id", "name", "nameContains", "inPage", "timeoutSeconds");
+                    SnapElement element = RequireElement();
+                    steps.Add(spec.Step == "invoke"
+                        ? new InvokeStep(number, element, Timeout())
+                        : new WaitElementStep(number, element, Timeout()));
+                    break;
+                }
+
+                case "selectTab":
+                    Allow("name", "timeoutSeconds");
+                    steps.Add(new SelectTabStep(number, string.IsNullOrEmpty(spec.Name) ? throw new SnapException($"{at}: needs 'name' (the tab title).") : spec.Name, Timeout()));
+                    break;
+
+                case "waitRendered":
+                    Allow("timeoutSeconds");
+                    steps.Add(new WaitRenderedStep(number, Timeout()));
+                    break;
+
+                default:
+                    throw new SnapException(
+                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, selectTab or waitRendered.");
+            }
+        }
+
+        return [.. steps];
     }
 
     private static SnapRestoreNotice ResolveRestoreNotice(SnapRestoreNoticeSpec spec, string baseDirectory, string where)

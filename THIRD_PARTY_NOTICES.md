@@ -56,7 +56,7 @@ same change that introduces it.
 | Component | Version | License | Used by | Source URL |
 |-----------|---------|---------|---------|------------|
 | xunit.v3.mtp-v2 | 4.0.4 | Apache-2.0 | .NET tests | https://github.com/xunit/xunit |
-| FlaUI.Core / FlaUI.UIA3 | 5.0.0 | MIT | UI tests | https://github.com/FlaUI/FlaUI |
+| FlaUI.Core / FlaUI.UIA3 | 5.0.0 | MIT | UI tests, Folio.Snap (dev tool) | https://github.com/FlaUI/FlaUI |
 | Microsoft.Extensions.TimeProvider.Testing | 11.1.0 | MIT (nuspec license expression, checked 2026-12-10) | Folio.Core.Tests: `FakeTimeProvider` for the change monitor tests (ADR 0340) | https://github.com/dotnet/extensions |
 | vite | 8.4.2 | MIT | web build | https://github.com/vitejs/vite |
 | vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |

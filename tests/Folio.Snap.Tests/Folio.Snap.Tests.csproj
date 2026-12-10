@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Folio.Snap manifest parsing, step validation, file steps and the settings it writes (ADR 0113, 0376). Folio.Snap is
+       net10.0-windows (it drives the app through UI Automation), so this project is too. These tests never start Folio. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+    <ProjectReference Include="..\..\tools\Folio.Snap\Folio.Snap.csproj" />
+  </ItemGroup>
+
+</Project>

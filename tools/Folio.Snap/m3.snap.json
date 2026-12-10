@@ -1,0 +1,96 @@
+// Folio.Snap manifest for the M3 gate (folio-e33.9): the external-change features of SPEC 5.4 in the real app, light and dark.
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m3 --manifest tools/Folio.Snap/m3.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+// Every shot here has afterLoad steps, so each theme runs in a Folio process of its own with a pristine copy of the inputs.
+// The steps act as "another program" (editFile / deleteFile on the temp copy, saved the way an agent does: temp file + rename) and
+// drive the real app through UI Automation patterns only (no real keyboard or mouse). See README.md, "afterLoad steps".
+//
+// How the "unsaved text" of the diverged shots is made without typing: the line-ending picker of the status bar (LF -> CRLF) marks
+// the tab unsaved and changes no text, and Folio's line diff ignores line terminators (ADR 0350), so the diff shows only what the
+// other program wrote.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 900, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // 1. A clean tab, auto-reload off: the "changed on disk" banner (Reload, Show changes, Keep mine).
+      "name": "external-changed-banner",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "settings": { "autoReloadWhenClean": false },
+      "afterLoad": [
+        { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "changed on disk" },
+        { "step": "waitElement", "id": "ChangedOnDiskMarker" }
+      ]
+    },
+    {
+      // 2. Unsaved text and a change on disk: the diverged banner (Reload asks first, Show diff, Keep mine) with the unsaved marker.
+      "name": "external-diverged-banner",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "invoke", "id": "StatusLineEnding" },
+        { "step": "invoke", "id": "Choice_crlf" },
+        { "step": "waitElement", "id": "DirtyMarker" },
+        { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" }
+      ]
+    },
+    {
+      // 3. The file is deleted: the monitor confirms it and a grace period passes (about 3.3 s) before the banner appears.
+      "name": "external-deleted-banner",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "deleteFile", "file": "alerts.md" },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "deleted", "timeoutSeconds": 30 }
+      ]
+    },
+    {
+      // 4. Two tabs, auto-reload off, the tab that is not selected is rewritten: it only gets the marker; its banner shows when selected.
+      "name": "external-background-tab-marker",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" }, { "path": "../../fixtures/markdown/task-lists.md" } ],
+      "viewMode": "split",
+      "settings": { "autoReloadWhenClean": false },
+      "afterLoad": [
+        { "step": "selectTab", "name": "alerts.md" },
+        { "step": "waitRendered" },
+        { "step": "editFile", "file": "task-lists.md", "find": "- [ ] Unchecked item", "replaceWith": "- [ ] Unchecked item, reworded by an agent" },
+        { "step": "waitElement", "id": "ChangedOnDiskMarker" }
+      ]
+    },
+    {
+      // 5. "Show diff" opened from the diverged banner: the diff view replaces the panes (disk on the left, the buffer on the right).
+      "name": "external-diff-view",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "invoke", "id": "StatusLineEnding" },
+        { "step": "invoke", "id": "Choice_crlf" },
+        { "step": "waitElement", "id": "DirtyMarker" },
+        { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" },
+        { "step": "invoke", "id": "ExternalChange_ShowChanges" },
+        { "step": "waitElement", "nameContains": "compared with your buffer", "inPage": true },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // 6. TIMING-DEPENDENT. Auto-reload on (the default), split view: the reload keeps the scroll position and marks the changed
+      // lines in the editor and the preview for 1.8 s (ADR 0353) while the "What changed" bar is offered (ADR 0356). The capture
+      // is taken as soon as the page reports the reload's render complete, which is well inside the 1.8 s fade but not guaranteed:
+      // on a starved machine the highlight can already be gone, and then the shot shows the reloaded text with the bar only.
+      "name": "external-reload-highlight",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "editFile", "file": "alerts.md",
+          "find": "> Helpful advice for doing things better or more easily.\n\n> [!IMPORTANT]\n> Key information users need to know to achieve their goal.\n\n> [!WARNING]\n> Urgent info that needs immediate user attention to avoid problems.",
+          "replaceWith": "> Helpful advice, reworded by an agent while this file was open.\n\n> [!IMPORTANT]\n> Key information users need to know, rewritten by the agent.\n\n> [!WARNING]\n> Urgent: the build is failing, read the log first." },
+        { "step": "waitElement", "name": "File reloaded", "inPage": true },
+        { "step": "waitRendered" }
+      ]
+    }
+  ]
+}

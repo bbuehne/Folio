@@ -39,8 +39,9 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         var written = new List<string>();
         try
         {
-            SnapShot[] windowShots = [.. options.Manifest.Shots.Where(s => s.RestoreNotice is null)];
+            SnapShot[] windowShots = [.. options.Manifest.Shots.Where(s => s.RestoreNotice is null && !s.NeedsOwnProcess)];
             Dictionary<SnapShot, IReadOnlyList<string>> inputs = PrepareInputs(inputsDir, windowShots);
+            _currentDataDir = dataDir;
             if (windowShots.Length > 0)
             {
                 Start(dataDir);
@@ -58,12 +59,21 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                 await QuitAndWaitAsync(client, cancellationToken).ConfigureAwait(false);
             }
 
+            // A shot with settings or afterLoad steps gets a process per theme (see RunOwnProcessShotAsync).
+            foreach (SnapShot shot in options.Manifest.Shots.Where(s => s.RestoreNotice is null && s.NeedsOwnProcess))
+            {
+                foreach (AutomationTheme theme in shot.Themes)
+                {
+                    written.Add(await RunOwnProcessShotAsync(shot, theme, root, cancellationToken).ConfigureAwait(false));
+                }
+            }
+
             // A restore-notice shot is a process of its own: the dialog appears while Folio restores the seeded session.
             foreach (SnapShot shot in options.Manifest.Shots.Where(s => s.RestoreNotice is not null))
             {
                 string shotData = Path.Combine(root, "data-" + shot.Name);
                 Directory.CreateDirectory(shotData);
-                dataDir = shotData;
+                _currentDataDir = shotData;
                 await RestoreNoticeSeeder.SeedAsync(shot, shotData, Path.Combine(inputsDir, shot.Name), cancellationToken).ConfigureAwait(false);
                 written.AddRange(await RunRestoreNoticeShotAsync(shot, shotData, cancellationToken).ConfigureAwait(false));
             }
@@ -76,7 +86,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             if (!succeeded)
             {
                 await StopAfterFailureAsync().ConfigureAwait(false);
-                output.WriteLine($"Folio.Snap: Folio's logs and data are kept in {dataDir}");
+                output.WriteLine($"Folio.Snap: Folio's logs and data are kept in {_currentDataDir ?? dataDir}");
             }
 
             _folio?.Dispose();
@@ -237,29 +247,134 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                 ct => client.WaitRenderedAsync(window.WindowId, _timeouts.Render, ct),
                 _timeouts.Render + TimeSpan.FromSeconds(30),
                 cancellationToken).ConfigureAwait(false);
-            AutomationCaptured captured = await StepAsync(
-                $"{themeLabel}: capture", ct => client.CaptureAsync(window.WindowId, ct), _timeouts.Step, cancellationToken)
-                .ConfigureAwait(false);
-
-            string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
-            File.Move(captured.Path, target, overwrite: true);
-            written.Add(target);
-            output.WriteLine(
-                $"Folio.Snap: {Path.GetFileName(target)} {captured.PixelWidth}x{captured.PixelHeight} " +
-                $"(tabs {window.TabCount}, view {window.ActiveViewMode?.ToString().ToLowerInvariant() ?? "none"}, web surfaces {rendered.SurfaceCount}" +
-                $"{(captured.Stable ? string.Empty : ", NOT STABLE")})");
-            if (!captured.Stable && !options.AllowUnstable)
-            {
-                throw new SnapException(
-                    $"{themeLabel}: consecutive captures never matched (something keeps changing on screen). " +
-                    "The image was written anyway; pass --allow-unstable to accept it.");
-            }
+            written.Add(await CaptureAsync(client, shot, theme, themeLabel, window, rendered, cancellationToken).ConfigureAwait(false));
         }
 
         await StepAsync($"{label}: close window", ct => client.CloseWindowAsync(window.WindowId, ct), _timeouts.Step, cancellationToken)
             .ConfigureAwait(false);
         return written;
     }
+
+    /// <summary>Captures the window, moves the PNG to the output folder and reports it. Returns the PNG's path.</summary>
+    private async Task<string> CaptureAsync(
+        AutomationClient client,
+        SnapShot shot,
+        AutomationTheme theme,
+        string themeLabel,
+        AutomationWindowOpened window,
+        AutomationRendered rendered,
+        CancellationToken cancellationToken)
+    {
+        AutomationCaptured captured = await StepAsync(
+            $"{themeLabel}: capture", ct => client.CaptureAsync(window.WindowId, ct), _timeouts.Step, cancellationToken)
+            .ConfigureAwait(false);
+
+        string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
+        File.Move(captured.Path, target, overwrite: true);
+        output.WriteLine(
+            $"Folio.Snap: {Path.GetFileName(target)} {captured.PixelWidth}x{captured.PixelHeight} " +
+            $"(tabs {window.TabCount}, view {window.ActiveViewMode?.ToString().ToLowerInvariant() ?? "none"}, web surfaces {rendered.SurfaceCount}" +
+            $"{(captured.Stable ? string.Empty : ", NOT STABLE")})");
+        if (!captured.Stable && !options.AllowUnstable)
+        {
+            throw new SnapException(
+                $"{themeLabel}: consecutive captures never matched (something keeps changing on screen). " +
+                "The image was written anyway; pass --allow-unstable to accept it.");
+        }
+
+        return target;
+    }
+
+    /// <summary>
+    /// A shot with settings or afterLoad steps: one Folio process per theme (its own data directory with the shot's settings file,
+    /// its own copy of the inputs), because the steps change files and state that the next theme must find pristine, and because
+    /// Folio reads its settings at startup. Per theme: start, set the theme, open the window, wait for the first render, run the
+    /// steps, wait for the render again, capture, quit. Quitting (not closing the window) keeps a tab with unsaved text from
+    /// asking whether to save: Folio's hot exit keeps it in the temporary data directory.
+    /// </summary>
+    private async Task<string> RunOwnProcessShotAsync(SnapShot shot, AutomationTheme theme, string root, CancellationToken cancellationToken)
+    {
+        string themeName = theme.ToString().ToLowerInvariant();
+        string themeLabel = $"shot '{shot.Name}' ({themeName})";
+        string tag = $"{shot.Name}-{themeName}";
+        string shotData = Path.Combine(root, "data-" + tag);
+        string shotInputs = Path.Combine(root, "inputs-" + tag);
+        Directory.CreateDirectory(shotData);
+        _currentDataDir = shotData;
+        SnapFiles.WriteSettings(shot.Settings, shotData, $"shot '{shot.Name}'");
+        string folder = Path.Combine(shotInputs, shot.Name);
+        IReadOnlyList<string> paths = PrepareInputs(shotInputs, [shot])[shot];
+
+        Start(shotData);
+        AutomationClient client = _client!;
+        await StepAsync($"{themeLabel}: waiting for Folio to start", ct => client.SetThemeAsync(theme, ct), _timeouts.Startup, cancellationToken)
+            .ConfigureAwait(false);
+        AutomationWindowOpened window = await StepAsync(
+            $"{themeLabel}: open window",
+            ct => client.OpenWindowAsync(new AutomationOpenWindow(paths, shot.ViewMode, shot.Width, shot.Height), ct),
+            _timeouts.Step,
+            cancellationToken).ConfigureAwait(false);
+        AutomationRendered rendered = await WaitRenderedAsync(client, window, $"{themeLabel}: wait for the first render", _timeouts.Render, cancellationToken)
+            .ConfigureAwait(false);
+
+        using (var uia = new UiaDriver(_folio!.Id))
+        {
+            foreach (SnapStep step in shot.AfterLoad)
+            {
+                string label = $"{themeLabel}: afterLoad step {step.Number} ({step.Describe()})";
+                try
+                {
+                    switch (step)
+                    {
+                    case WriteFileStep or EditFileStep or DeleteFileStep:
+                        SnapFiles.Apply(step, folder);
+                        break;
+                    case WaitElementStep wait:
+                        await StepAsync(label, ct => uia.WaitForElementAsync(wait.Element, wait.Timeout ?? _timeouts.Step, ct), Bound(wait.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case InvokeStep invoke:
+                        await StepAsync(label, ct => uia.InvokeAsync(invoke.Element, invoke.Timeout ?? _timeouts.Step, ct), Bound(invoke.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case SelectTabStep select:
+                        await StepAsync(label, ct => uia.SelectTabAsync(select.TabName, select.Timeout ?? _timeouts.Step, ct), Bound(select.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case WaitRenderedStep waitRendered:
+                        rendered = await WaitRenderedAsync(client, window, label, waitRendered.Timeout ?? _timeouts.Render, cancellationToken).ConfigureAwait(false);
+                        break;
+                    default:
+                        throw new SnapException("unsupported step.");
+                    }
+                }
+                catch (SnapException ex) when (!ex.Message.StartsWith(themeLabel, StringComparison.Ordinal))
+                {
+                    throw new SnapException($"{label}: {ex.Message}", ex);
+                }
+            }
+        }
+
+        // The state the steps left must be on screen, with every web surface done, before the capture.
+        rendered = await WaitRenderedAsync(client, window, $"{themeLabel}: wait for the final render", _timeouts.Render, cancellationToken)
+            .ConfigureAwait(false);
+        string target = await CaptureAsync(client, shot, theme, themeLabel, window, rendered, cancellationToken).ConfigureAwait(false);
+        await QuitAndWaitAsync(client, cancellationToken).ConfigureAwait(false);
+        return target;
+
+        // The step's own wait ends first and says what was missing; the outer bound only catches a hung UI Automation call.
+        TimeSpan Bound(TimeSpan? timeout) => (timeout ?? _timeouts.Step) + TimeSpan.FromSeconds(30);
+    }
+
+    private Task<AutomationRendered> WaitRenderedAsync(
+        AutomationClient client, AutomationWindowOpened window, string step, TimeSpan timeout, CancellationToken cancellationToken) =>
+        StepAsync(
+            step,
+            ct => client.WaitRenderedAsync(window.WindowId, timeout, ct),
+            timeout + TimeSpan.FromSeconds(30),
+            cancellationToken);
+
+    private string? _currentDataDir;
 
     private async Task StepAsync(string step, Func<CancellationToken, Task> action, TimeSpan timeout, CancellationToken cancellationToken) =>
         await StepAsync(

@@ -126,6 +126,30 @@ public class PreviewTests
     }
 
     /// <summary>
+    /// A GeoJSON fence shows a map in Rendered (folio-7aq.9, ADR 0330): the map is one SVG image whose accessible name
+    /// says what it shows (feature counts and names), so UI Automation can find and read it. The file is never written.
+    /// </summary>
+    [Fact]
+    public void Rendered_mode_shows_a_GeoJSON_map_as_a_named_image()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("markdown", "geojson.md");
+        byte[] before = File.ReadAllBytes(file);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "geojson.md");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        AutomationElement map = FolioApp.WaitForPageElementText(host, "folio-preview", "Map of 3 features: 1 area, 1 line, 1 point. Dallas; A rough box; A line");
+        Assert.False(map.IsOffscreen);
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
+    /// <summary>
     /// A Markdown file with Mermaid diagrams shows them in Rendered (folio-7aq.7, ADR 0290): flowchart labels are
     /// real SVG text in the page, exposed to UI Automation (the diagram's source is hidden once it is drawn).
     /// </summary>

@@ -384,6 +384,49 @@ export interface RenderCompletedPayload {
   blockErrors: Int;
 }
 
+// ---- M3: diff view (folio-e33.6) -------------------------------------------------------------
+
+/**
+ * `diff.open` (H->W request, M3, ADR 0350): show the Monaco diff editor for the open document, the text on disk
+ * (original, read-only) against the page's live model (modified). The page keeps its model: edits, undo and
+ * `doc.changed` work as usual, and accepting a change is an ordinary undoable edit that comes back as `doc.changed`
+ * (origin `user`). Opening again replaces the shown disk text. A large `diskText` is chunked like `doc.open` content (ADR 0045).
+ * Errors: `not_found` (the document is not open in this page).
+ */
+export interface DiffOpenPayload {
+  docId: string;
+  /** The file's text on disk as Core decoded it (same form as `doc.open` content: any line terminators). */
+  diskText: string;
+  /** Short caption for the disk side, for example `On disk, changed 14:03`. Absent: the page says `On disk`. */
+  diskLabel?: string;
+}
+
+/** `diff.open` result. The diff itself is computed afterwards; `diff.state` reports the hunk count. */
+export interface DiffOpenResult {
+  /** The page's model version when the diff opened. */
+  version: Int;
+}
+
+/** `diff.close` (H->W event, M3, ADR 0350): hide the diff view and show the editor or preview again. Ignored when none is open. */
+export interface DiffClosePayload {
+  docId: string;
+}
+
+/** Why the diff view closed: the user (Close, Escape), the host (`diff.close`) or a new `doc.open` replaced the document. */
+export type DiffCloseReason = 'user' | 'host' | 'documentReplaced';
+
+/**
+ * `diff.state` (W->H event, M3, ADR 0350): the diff view opened, its number of changes changed (the user accepted one,
+ * or the buffer changed) or it closed. `hunkCount` is the number of changed blocks the diff editor computed; it is 0 once
+ * the buffer equals the disk text, and while a closed view reports 0 with `closeReason` set.
+ */
+export interface DiffStatePayload {
+  docId: string;
+  open: boolean;
+  hunkCount: Int;
+  closeReason?: DiffCloseReason;
+}
+
 // ---- M2: Markdown editing helpers ------------------------------------------------------------
 
 /**
@@ -516,7 +559,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1' | 'M2';
+export type Milestone = 'M1' | 'M2' | 'M3';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -687,6 +730,26 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M2';
     payload: EditorActionPayload;
+  };
+  'diff.open': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M3';
+    timeoutMs: 60000;
+    payload: DiffOpenPayload;
+    result: DiffOpenResult;
+  };
+  'diff.close': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M3';
+    payload: DiffClosePayload;
+  };
+  'diff.state': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M3';
+    payload: DiffStatePayload;
   };
   'log.write': {
     kind: 'event';

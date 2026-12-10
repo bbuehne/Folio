@@ -34,6 +34,7 @@ import type {
   DocOpenPayload,
   DocOpenResult,
   DocSavedPayload,
+  DiffStatePayload,
   DocSetOptionsPayload,
   EditorSettings,
   EditorViewState,
@@ -64,6 +65,8 @@ export interface SessionEvents {
   'command.invoke': CommandInvokePayload;
   /** Sent by the live preview (folio-7aq.14), through the same emitter. */
   'render.completed': RenderCompletedPayload;
+  /** Sent by the diff view (folio-e33.6), through the same emitter. */
+  'diff.state': DiffStatePayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;

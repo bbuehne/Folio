@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-15",
+  "kind": "event",
+  "type": "diff.close",
+  "payload": { "docId": "d-7f3a" }
+}

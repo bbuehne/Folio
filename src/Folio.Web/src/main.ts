@@ -1,4 +1,5 @@
 import './editor/editor.css';
+import './editor/diff.css';
 import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
@@ -9,6 +10,7 @@ import { installKeyboardRouter } from './editor/keyboard';
 import { MarkdownHelpers } from './editor/markdownHelpers';
 import { TaskToggler } from './editor/taskToggle';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
+import { DiffView } from './editor/diffView';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
@@ -124,6 +126,17 @@ const session = new EditorSession(editorPort, {
   observer: preview.observer,
 });
 
+// The diff view (folio-e33.6, ADR 0350, 0351): disk text against the live model, replacing the panes while open.
+const diffView = new DiffView({
+  monaco,
+  editor: editorPort.editor,
+  layout,
+  emitState: (state) => {
+    emit('diff.state', state);
+  },
+  currentDocument: () => session.current,
+});
+
 deps.preview = preview;
 deps.session = session;
 tasks.toggler = new TaskToggler(monaco, editorPort.editor, () => session.current);
@@ -189,6 +202,12 @@ async function connectHost(): Promise<void> {
   if (client === undefined) return;
   try {
     await startPageHost(client, session, {
+      diff: {
+        open: (payload) => diffView.open(payload),
+        close: (payload) => {
+          if (session.current?.docId === payload.docId) diffView.close('host');
+        },
+      },
       onShortcuts: (shortcuts) => {
         keyboard.setShortcuts(shortcuts);
       },

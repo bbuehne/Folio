@@ -74,6 +74,9 @@ public sealed class BridgeSession : IDisposable
     private long _previewSeq;
     private long _previewVersion = -1;
     private bool _applyingFromPage;
+    private bool _diffOpen;
+    private int _diffHunkCount;
+    private int _diffStateEvents;
     private int _resyncing;
     private bool _disposed;
 
@@ -106,6 +109,16 @@ public sealed class BridgeSession : IDisposable
 
     /// <summary>True between the page's answer to <c>doc.open</c> and the next handshake (UI thread).</summary>
     public bool IsDocumentOpen => _documentOpen;
+
+    /// <summary>True while the page shows the diff view for this tab (<see cref="OpenDiffAsync"/>; the page's <c>diff.state</c>
+    /// events keep it current, so it turns false when the user closes the view) (UI thread).</summary>
+    public bool IsDiffOpen => _diffOpen;
+
+    /// <summary>The number of changes the page's diff view computed, 0 when it is closed or the buffer equals the disk text (UI thread).</summary>
+    public int DiffHunkCount => _diffHunkCount;
+
+    /// <summary>Raised on the UI thread when <see cref="IsDiffOpen"/> or <see cref="DiffHunkCount"/> changed (ADR 0350).</summary>
+    public event EventHandler<DiffStateChangedEventArgs>? DiffStateChanged;
 
     /// <summary>
     /// True when the page reported render-complete (<c>view.ready</c>) for the newest <c>doc.open</c> of its current
@@ -148,6 +161,7 @@ public sealed class BridgeSession : IDisposable
         endpoint.OnEvent(BridgeMessages.ViewState, p => Post(() => OnViewState(p)));
         endpoint.OnEvent(BridgeMessages.ViewReady, p => Post(() => OnViewReady(p)));
         endpoint.OnEvent(BridgeMessages.RenderCompleted, p => Post(() => OnRenderCompleted(p)));
+        endpoint.OnEvent(BridgeMessages.DiffState, p => Post(() => OnDiffState(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
         endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
@@ -178,6 +192,7 @@ public sealed class BridgeSession : IDisposable
             _previewVersion = -1;
             _pendingHostBatches.Clear();
             Interlocked.Exchange(ref _resyncing, 0);
+            SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
             UpdateRenderState();
         }).ConfigureAwait(false);
         return _context.CreateHelloResult();
@@ -910,6 +925,84 @@ public sealed class BridgeSession : IDisposable
 
     // ---- Editor actions and paste-image (folio-7aq.15) ------------------------------------------------
 
+    // ---- Diff view (folio-e33.6, ADR 0350) ----------------------------------------------------------
+
+    /// <summary>
+    /// Shows the page's diff view for this tab: <paramref name="diskText"/> (the file as Core decoded it, any terminators) on the left,
+    /// the page's live buffer on the right. Large text is chunked by the bridge like <c>doc.open</c> content. Opening again replaces
+    /// the disk text. Accepting a change in the view is an ordinary edit that arrives as <c>doc.changed</c> (origin <c>user</c>), so
+    /// Core, dirty tracking and hot exit need nothing special. Returns false when no page document is open or the page refused;
+    /// nothing is thrown for a page that is gone. Call on the UI thread.
+    /// </summary>
+    /// <remarks>Not yet called by any command or banner: that wiring belongs to the change monitor (folio-e33.5) and to
+    /// "What changed" (folio-e33.7) (ADR 0350).</remarks>
+    /// <param name="diskText">The text on disk.</param>
+    /// <param name="diskLabel">Optional caption for the disk side, for example <c>On disk, changed 14:03</c>.</param>
+    /// <param name="cancellationToken">Cancels the wait for the page's answer.</param>
+    public async Task<bool> OpenDiffAsync(string diskText, string? diskLabel = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(diskText);
+        if (_disposed || !_documentOpen || _endpoint is not { IsReady: true } endpoint)
+        {
+            return false;
+        }
+
+        int eventsBefore = _diffStateEvents;
+        try
+        {
+            await endpoint.RequestAsync(BridgeMessages.DiffOpen, new DiffOpenPayload { DocId = DocId, DiskText = diskText, DiskLabel = diskLabel }, cancellationToken)
+                .ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
+        {
+            _log.LogWarning("The editor of {Title} could not open the diff view: {Message}", _tab.Title, e.Message);
+            return false;
+        }
+
+        // The page's diff.state follows with the hunk count. If one already arrived while this call resumed, it is newer
+        // than the page's answer and stays authoritative.
+        if (_diffStateEvents == eventsBefore)
+        {
+            SetDiffState(open: true, _diffHunkCount, closeReason: null);
+        }
+
+        return true;
+    }
+
+    /// <summary>Hides the page's diff view (<c>diff.close</c>). Does nothing when none is open. The page answers with a <c>diff.state</c>
+    /// event, which clears <see cref="IsDiffOpen"/>. Call on the UI thread.</summary>
+    public void CloseDiff()
+    {
+        if (_diffOpen)
+        {
+            Send(BridgeMessages.DiffClose, new DiffClosePayload { DocId = DocId });
+        }
+    }
+
+    private void OnDiffState(DiffStatePayload state)
+    {
+        if (_disposed || !string.Equals(state.DocId, DocId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _diffStateEvents++;
+        SetDiffState(state.Open, (int)Math.Clamp(state.HunkCount, 0, int.MaxValue), state.CloseReason);
+    }
+
+    private void SetDiffState(bool open, int hunkCount, DiffCloseReason? closeReason)
+    {
+        int count = open ? hunkCount : 0;
+        if (_diffOpen == open && _diffHunkCount == count)
+        {
+            return;
+        }
+
+        _diffOpen = open;
+        _diffHunkCount = count;
+        DiffStateChanged?.Invoke(this, new DiffStateChangedEventArgs(open, count, closeReason));
+    }
+
     /// <summary>The tab asked the page to run an action (<c>editor.action</c>, ADR 0243). The page edits like a user, so the
     /// result comes back as an ordinary <c>doc.changed</c>.</summary>
     private void OnTabEditorActionRequested(object? sender, EditorActionEventArgs e)
@@ -1228,3 +1321,9 @@ public sealed class BridgeSession : IDisposable
         }
     });
 }
+
+/// <summary>The page's diff view opened, closed or found a different number of changes (<see cref="BridgeSession.DiffStateChanged"/>).</summary>
+/// <param name="IsOpen">True while the view is shown.</param>
+/// <param name="HunkCount">The number of changed blocks, 0 when the buffer equals the disk text or the view is closed.</param>
+/// <param name="CloseReason">Why the view closed (user, host or a new document); null while it is open or when a page reload ended it.</param>
+public sealed record DiffStateChangedEventArgs(bool IsOpen, int HunkCount, DiffCloseReason? CloseReason);

@@ -166,6 +166,8 @@ Status meanings:
 | [0340](0340-file-change-monitor-design.md) | File change monitor: watcher, coalescer, probe, events | Accepted (revisit) | 2026-12-10 |
 | [0341](0341-self-save-suppression.md) | Self-save suppression: registration before the write, no time window after it | Accepted (revisit) | 2026-12-10 |
 | [0342](0342-polling-and-network-paths.md) | Polling fallback and poll-only network and WSL paths | Accepted (revisit) | 2026-12-10 |
+| [0350](0350-diff-bridge-messages.md) | Diff view bridge: `diff.open` request, `diff.close` and `diff.state` events, host API not yet wired | Accepted (revisit) | 2026-12-10 |
+| [0351](0351-diff-view-in-the-page.md) | Diff view in the page: Monaco diff editor over the live model, Folio's own accept, replaces the panes | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

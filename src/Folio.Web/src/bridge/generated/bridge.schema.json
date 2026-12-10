@@ -870,6 +870,84 @@
       ],
       "description": "`render.completed` (W->H event, M2, ADR 0215): the preview pane shows page document `version` of the load's `doc.open` number `seq` (the same seq as `view.ready`), fully patched into the DOM. Also sent when the pane shows a notice instead of a rendering (large file, a format without a preview yet). Never sent in raw mode."
     },
+    "DiffOpenPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "diskText": {
+          "type": "string",
+          "description": "The file's text on disk as Core decoded it (same form as `doc.open` content: any line terminators)."
+        },
+        "diskLabel": {
+          "type": "string",
+          "description": "Short caption for the disk side, for example `On disk, changed 14:03`. Absent: the page says `On disk`."
+        }
+      },
+      "required": [
+        "docId",
+        "diskText"
+      ],
+      "description": "`diff.open` (H->W request, M3, ADR 0350): show the Monaco diff editor for the open document, the text on disk (original, read-only) against the page's live model (modified). The page keeps its model: edits, undo and `doc.changed` work as usual, and accepting a change is an ordinary undoable edit that comes back as `doc.changed` (origin `user`). Opening again replaces the shown disk text. A large `diskText` is chunked like `doc.open` content (ADR 0045). Errors: `not_found` (the document is not open in this page)."
+    },
+    "DiffOpenResult": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "$ref": "#/definitions/Int",
+          "description": "The page's model version when the diff opened."
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "description": "`diff.open` result. The diff itself is computed afterwards; `diff.state` reports the hunk count."
+    },
+    "DiffClosePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`diff.close` (H->W event, M3, ADR 0350): hide the diff view and show the editor or preview again. Ignored when none is open."
+    },
+    "DiffCloseReason": {
+      "type": "string",
+      "enum": [
+        "user",
+        "host",
+        "documentReplaced"
+      ],
+      "description": "Why the diff view closed: the user (Close, Escape), the host (`diff.close`) or a new `doc.open` replaced the document."
+    },
+    "DiffStatePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "hunkCount": {
+          "$ref": "#/definitions/Int"
+        },
+        "closeReason": {
+          "$ref": "#/definitions/DiffCloseReason"
+        }
+      },
+      "required": [
+        "docId",
+        "open",
+        "hunkCount"
+      ],
+      "description": "`diff.state` (W->H event, M3, ADR 0350): the diff view opened, its number of changes changed (the user accepted one, or the buffer changed) or it closed. `hunkCount` is the number of changed blocks the diff editor computed; it is 0 once the buffer equals the disk text, and while a closed view reports 0 with `closeReason` set."
+    },
     "ClipboardPasteImagePayload": {
       "type": "object",
       "properties": {
@@ -1114,7 +1192,8 @@
       "type": "string",
       "enum": [
         "M1",
-        "M2"
+        "M2",
+        "M3"
       ]
     },
     "ProtocolMap": {
@@ -1827,6 +1906,93 @@
             "payload"
           ]
         },
+        "diff.open": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M3"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 60000
+            },
+            "payload": {
+              "$ref": "#/definitions/DiffOpenPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/DiffOpenResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "diff.close": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M3"
+            },
+            "payload": {
+              "$ref": "#/definitions/DiffClosePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "diff.state": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M3"
+            },
+            "payload": {
+              "$ref": "#/definitions/DiffStatePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "log.write": {
           "type": "object",
           "properties": {
@@ -1905,6 +2071,9 @@
         "command.invoke",
         "clipboard.pasteImage",
         "editor.action",
+        "diff.open",
+        "diff.close",
+        "diff.state",
         "log.write",
         "error.report"
       ],

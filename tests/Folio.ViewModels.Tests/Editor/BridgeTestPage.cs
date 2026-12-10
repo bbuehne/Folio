@@ -42,6 +42,19 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
 
     public ConcurrentQueue<DocOpenPayload> OpenPayloads { get; } = new();
 
+    /// <summary>The <c>diff.open</c> payloads the host sent, in order (a chunked one is reassembled first).</summary>
+    public ConcurrentQueue<DiffOpenPayload> DiffOpens { get; } = new();
+
+    /// <summary>When set, <c>diff.open</c> is answered with this error instead of a result (a page without the document).</summary>
+    public BridgeError? DiffOpenError { get; set; }
+
+    /// <summary>Number of <c>transfer.chunk</c> events the host sent (chunked payloads, ADR 0045).</summary>
+    public int ChunkEvents => Volatile.Read(ref _chunkEvents);
+
+    private readonly TransferAssembler _transfers = new((int)ProtocolConstants.ChunkChars, (int)ProtocolConstants.MaxTransferChars, (int)ProtocolConstants.MaxConcurrentTransfers);
+    private readonly Dictionary<string, Envelope> _carriers = new(StringComparer.Ordinal);
+    private int _chunkEvents;
+
     /// <summary>When set, <c>doc.flush</c> answers with this hash instead of the real one (a desynchronized page).</summary>
     public string? FlushHashOverride { get; set; }
 
@@ -175,10 +188,49 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     {
         DecodeResult decoded = EnvelopeCodec.Decode(json);
         Envelope envelope = decoded.Envelope ?? throw new InvalidOperationException("The host sent an invalid envelope: " + decoded.Error?.Message);
+        if (envelope.Transfer is { } carrier)
+        {
+            // A chunked payload: wait for its chunks, then handle the message as if it had arrived whole.
+            lock (_gate)
+            {
+                BridgeError? refused = _transfers.Begin(carrier);
+                if (refused is not null) throw new InvalidOperationException("The host sent a transfer the page refuses: " + refused.Message);
+                _carriers[carrier.TransferId] = envelope;
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        if (envelope.Kind == Kind.Event && envelope.Type == BridgeMessages.TransferChunk.Name)
+        {
+            Interlocked.Increment(ref _chunkEvents);
+            TransferChunk chunk = envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.TransferChunk)!;
+            Envelope? whole = null;
+            lock (_gate)
+            {
+                TransferUpdate update = _transfers.Add(chunk);
+                if (update.Status == TransferStatus.Completed && _carriers.Remove(chunk.TransferId, out Envelope? carrierEnvelope))
+                {
+                    whole = carrierEnvelope with { Transfer = null, Payload = JsonDocument.Parse(update.PayloadJson!).RootElement.Clone() };
+                }
+                else if (update.Status == TransferStatus.Failed)
+                {
+                    throw new InvalidOperationException("A chunked host message failed to reassemble: " + update.Error?.Message);
+                }
+            }
+
+            if (whole is null) return ValueTask.CompletedTask;
+            envelope = whole;
+        }
+
         // Recorded on receipt, before waiters are signalled: a test that waited for the Nth doc.open must see its payload.
         if (envelope.Kind == Kind.Request && envelope.Type == "doc.open")
         {
             OpenPayloads.Enqueue(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocOpenPayload)!);
+        }
+        else if (envelope.Kind == Kind.Request && envelope.Type == "diff.open")
+        {
+            DiffOpens.Enqueue(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.DiffOpenPayload)!);
         }
 
         lock (_gate)
@@ -235,6 +287,20 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                     await SendEventAsync(BridgeMessages.ViewReady, new ViewReadyPayload { DocId = open.DocId, Surface = Surface.Editor, Seq = seq });
                 }
 
+                break;
+            }
+
+            case "diff.open":
+            {
+                if (DiffOpenError is { } error)
+                {
+                    await ReplyErrorAsync(request, error);
+                    break;
+                }
+
+                long version;
+                lock (_gate) version = Version;
+                await ReplyAsync(request, new DiffOpenResult { Version = version }, BridgeJsonContext.Default.DiffOpenResult);
                 break;
             }
 

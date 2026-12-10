@@ -4,7 +4,7 @@ import type { DocOpenPayload, HelloResult } from '../../../src/bridge/protocol';
 import { lfSha256 } from '../../../src/bridge/text';
 import { TestTransport } from '../../../src/bridge/transport';
 import { EditorSession } from '../../../src/editor/session';
-import { bridgeEmitter, startPageHost } from '../../../src/host/pageHost';
+import { bridgeEmitter, startPageHost, type DiffHandlers } from '../../../src/host/pageHost';
 import { readJson } from '../bridge/fixtures';
 import { FakeEditor } from '../editor/fakeEditor';
 
@@ -23,7 +23,7 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
+async function connected(diff?: DiffHandlers): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
   const editor = new FakeEditor();
@@ -32,6 +32,7 @@ async function connected(): Promise<{ transport: TestTransport; editor: FakeEdit
   const actions: unknown[] = [];
   const css: string[] = [];
   const started = startPageHost(client, session, {
+    ...(diff === undefined ? {} : { diff }),
     onShortcuts: (s) => shortcuts.push(...s),
     onEditorAction: (a) => actions.push(a),
     onCustomCss: (text) => css.push(text),
@@ -112,6 +113,31 @@ describe('page host', () => {
     const { transport, actions } = await connected();
     transport.deliver({ v: 1, id: 'h-8', kind: 'event', type: 'editor.action', payload: { docId: 'd1', action: 'formatTable' } });
     expect(actions).toEqual([{ docId: 'd1', action: 'formatTable' }]);
+  });
+
+  it('hands diff.open to the page and answers with its result, and diff.close as an event', async () => {
+    const opened: unknown[] = [];
+    const closed: unknown[] = [];
+    const { transport } = await connected({
+      open: (payload) => {
+        opened.push(payload);
+        return { version: 7 };
+      },
+      close: (payload) => {
+        closed.push(payload);
+      },
+    });
+    const reply = await request(transport, 'h-20', 'diff.open', { docId: 'd1', diskText: 'a b', diskLabel: 'On disk' });
+    expect(reply['payload']).toEqual({ version: 7 });
+    expect(opened).toEqual([{ docId: 'd1', diskText: 'a b', diskLabel: 'On disk' }]);
+    transport.deliver({ v: 1, id: 'h-21', kind: 'event', type: 'diff.close', payload: { docId: 'd1' } });
+    expect(closed).toEqual([{ docId: 'd1' }]);
+  });
+
+  it('refuses diff.open when the page has no diff view registered', async () => {
+    const { transport } = await connected();
+    const reply = await request(transport, 'h-22', 'diff.open', { docId: 'd1', diskText: 'x' });
+    expect(reply['error']).toBeDefined();
   });
 
   it('hands the user stylesheet from bridge.hello to the page, then every theme.customCss', async () => {

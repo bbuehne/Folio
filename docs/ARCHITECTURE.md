@@ -249,7 +249,7 @@ flowchart TD
 - Polling (ADR 0342): stat every 2 s for every watched file (1 s and no watcher on UNC, WSL and mapped network paths), a hash sweep every 30 s for files up to 16 MB, folder rescans every 30 s (5 s poll-only).
 - Background tabs: the state machine runs for every open document; ViewModels show the tab marker immediately and the banner when the tab is focused.
 - Rate limiting: at most a few reloads per second per document, always landing on the final content; intermediate contents are skipped, not queued.
-- "Show changes"/"Show diff": Core sends the disk text to the page (`diff.open`, M3); the Monaco diff editor shows disk (original) against the live model (modified). Per-hunk accept is a model edit and flows back as `doc.changed`.
+- "Show changes"/"Show diff": Core sends the disk text to the page (`diff.open`, M3); the Monaco diff editor shows disk (original) against the live model (modified). Per-hunk accept is a model edit and flows back as `doc.changed`. **[The diff view is implemented, folio-e33.6, ADR 0350, 0351: page (`diffView.ts`, `diffHunks.ts`), bridge messages `diff.open`, `diff.close`, `diff.state`, and `BridgeSession.OpenDiffAsync` / `CloseDiff`. It is not reachable from the app yet: the banner and command that call `OpenDiffAsync` come with the change monitor (folio-e33.5) and "What changed" (folio-e33.7). Not verified in the real WebView2 app, only in Chromium through Playwright. The line diff ignores line terminators, so a change of only the line endings shows "No differences" and needs the host's own EOL notice.]**
 - Workspace folders (M5) use the same monitor; tree updates are separate events from document changes.
 
 ### 4.5 Large files
@@ -420,7 +420,9 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `clipboard.pasteImage` | W->H | Req | `{docId}` -> `{relativePath}`: the host reads the clipboard image itself and saves a new file under `assets/` (ADR 0244) | M2 **[implemented: `BridgeSession`, `ImageAssets`, `PasteImageTests`, `markdownHelpers.spec.ts`]** |
 | `editor.action` | H->W | Event | `{docId, action}` (`formatTable`; ADR 0243) | M2 **[implemented]** |
 | `theme.customCss` | H->W | Ev | `{css}` from `styles\preview.css` in the settings folder; empty string removes it. `bridge.hello` also carries it as optional `customCss` (ADR 0271). **[implemented, folio-7aq.11]** | M2 |
-| `diff.open` / `diff.close` | H->W | Req | `{docId, diskText}` -> `{}` | M3 |
+| `diff.open` | H->W | Req | `{docId, diskText, diskLabel?}` -> `{version}`: the page shows the diff view, the text on disk (read-only, left) against its live model (right); `not_found` when the document is not open in the page. A large `diskText` is a transfer (6.5; timeout 60 s) (ADR 0350, 0351) **[implemented in the page and in `BridgeSession.OpenDiffAsync`; nothing in the app calls it yet, folio-e33.5 and e33.7 do]** | M3 |
+| `diff.close` | H->W | Ev | `{docId}`: hide the diff view (ignored when none is open) (ADR 0350) **[implemented, `BridgeSession.CloseDiff`]** | M3 |
+| `diff.state` | W->H | Ev | `{docId, open, hunkCount, closeReason?:"user"|"host"|"documentReplaced"}`: the view opened, its number of changes changed (accept, typing) or it closed (ADR 0350) **[implemented, `BridgeSession.IsDiffOpen`, `DiffHunkCount`, `DiffStateChanged`]** | M3 |
 
 Shortcut ownership: the command registry (Core-defined gestures, ADR 0025, 0064) owns keybindings; `bridge.hello` tells the page which key chords to forward as `command.invoke` instead of handling them in Monaco. A chord is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. Only gestures with Ctrl or Alt, or F-keys, are forwarded; Win chords never (ADR 0131, 0123). This keeps keybindings in one place and works the same in a WinUI shell. **[implemented; user overrides of keybindings are not built, ADR 0165]**
 

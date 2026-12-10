@@ -526,6 +526,63 @@ public sealed class SurfaceJsonConverter : JsonConverter<Surface>
 }
 
 /// <summary>
+/// Why the diff view closed: the user (Close, Escape), the host (<c>diff.close</c>) or a new <c>doc.open</c> replaced the document.
+/// </summary>
+[JsonConverter(typeof(DiffCloseReasonJsonConverter))]
+public enum DiffCloseReason
+{
+    /// <summary>Wire value <c>user</c>.</summary>
+    User,
+    /// <summary>Wire value <c>host</c>.</summary>
+    Host,
+    /// <summary>Wire value <c>documentReplaced</c>.</summary>
+    DocumentReplaced,
+}
+
+/// <summary>Wire names of <see cref="DiffCloseReason"/>.</summary>
+public static class DiffCloseReasonWire
+{
+    public static string ToWire(this DiffCloseReason value) => value switch
+    {
+        DiffCloseReason.User => "user",
+        DiffCloseReason.Host => "host",
+        DiffCloseReason.DocumentReplaced => "documentReplaced",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out DiffCloseReason value)
+    {
+        switch (wire)
+        {
+            case "user": value = DiffCloseReason.User; return true;
+            case "host": value = DiffCloseReason.Host; return true;
+            case "documentReplaced": value = DiffCloseReason.DocumentReplaced; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="DiffCloseReason"/> as its wire string. Unknown values fail.</summary>
+public sealed class DiffCloseReasonJsonConverter : JsonConverter<DiffCloseReason>
+{
+    public override DiffCloseReason Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("DiffCloseReason must be a JSON string.");
+        }
+
+        return DiffCloseReasonWire.TryParse(reader.GetString(), out DiffCloseReason value) ? value : throw new JsonException("Unknown DiffCloseReason value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, DiffCloseReason value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// What the host did with a link (ADR 0232): <c>external</c> opened in the system browser or mail client, <c>document</c> opened (or activated) in Folio, <c>refused</c> not allowed (scheme, target outside what Folio opens), <c>notFound</c> a local file that does not exist.
 /// </summary>
 [JsonConverter(typeof(LinkOpenOutcomeJsonConverter))]
@@ -759,6 +816,8 @@ public enum Milestone
     M1,
     /// <summary>Wire value <c>M2</c>.</summary>
     M2,
+    /// <summary>Wire value <c>M3</c>.</summary>
+    M3,
 }
 
 /// <summary>Wire names of <see cref="Milestone"/>.</summary>
@@ -768,6 +827,7 @@ public static class MilestoneWire
     {
         Milestone.M1 => "M1",
         Milestone.M2 => "M2",
+        Milestone.M3 => "M3",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -777,6 +837,7 @@ public static class MilestoneWire
         {
             case "M1": value = Milestone.M1; return true;
             case "M2": value = Milestone.M2; return true;
+            case "M3": value = Milestone.M3; return true;
             default: value = default; return false;
         }
     }

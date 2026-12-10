@@ -24,12 +24,32 @@ describe('view layout (ADR 0170)', () => {
   });
 
   it('builds the editor pane, the splitter and the empty preview seam, starting in raw', () => {
-    expect([...host.children]).toEqual([layout.editorPane, layout.splitter, layout.previewPane]);
+    expect([...host.children]).toEqual([layout.editorPane, layout.splitter, layout.previewPane, layout.diffPane]);
+    expect(layout.diffPane.hidden).toBe(true);
+    expect(layout.diffPane.id).toBe('folio-diff');
     expect(layout.previewPane.id).toBe('folio-preview');
     expect(layout.previewPane.dataset['folioPreviewRoot']).toBe('');
     expect(layout.previewPane.childElementCount).toBe(0);
     expect(host.dataset['folioViewMode']).toBe('raw');
     expect(layout.mode).toBe('raw');
+  });
+
+  it.each<ViewMode>(['raw', 'rendered', 'split'])('the diff pane replaces the panes of %s mode and gives them back (ADR 0351)', (mode) => {
+    layout.setMode(mode);
+    const before = shown();
+    layout.setDiffOpen(true);
+    expect(layout.diffOpen).toBe(true);
+    expect(shown()).toEqual({ editor: false, splitter: false, preview: false });
+    expect(layout.diffPane.hidden).toBe(false);
+    expect(host.dataset['folioDiff']).toBe('open');
+    expect(layout.mode).toBe(mode);
+    layout.setMode(mode === 'raw' ? 'split' : 'raw'); // a mode change while the diff is open stays hidden behind it
+    expect(shown()).toEqual({ editor: false, splitter: false, preview: false });
+    layout.setMode(mode);
+    layout.setDiffOpen(false);
+    expect(shown()).toEqual(before);
+    expect(layout.diffPane.hidden).toBe(true);
+    expect(host.dataset['folioDiff']).toBeUndefined();
   });
 
   it.each<[ViewMode, { editor: boolean; splitter: boolean; preview: boolean }]>([

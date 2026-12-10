@@ -93,7 +93,7 @@ public class PreviewTests
     }
 
     /// <summary>
-    /// A Markdown file with Mermaid diagrams shows them in Rendered (folio-7aq.7, ADR 0290): a flowchart node label is
+    /// A Markdown file with Mermaid diagrams shows them in Rendered (folio-7aq.7, ADR 0290): flowchart labels are
     /// real SVG text in the page, exposed to UI Automation (the diagram's source is hidden once it is drawn).
     /// </summary>
     [Fact]
@@ -110,9 +110,11 @@ public class PreviewTests
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
-        AutomationElement label = FolioApp.WaitForPageElementText(host, "folio-preview", "Show banner");
-        Assert.False(label.IsOffscreen);
-        FolioApp.WaitForPageElementText(host, "folio-preview", "Read bytes");
+        // Mermaid writes each word of an SVG label as its own tspan, and UI Automation exposes each as a text node
+        // ("Show", " banner"): look for a one-word edge label and the first word of a node label.
+        AutomationElement edge = FolioApp.WaitForPageElementText(host, "folio-preview", "yes");
+        Assert.False(edge.IsOffscreen);
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Show");
 
         Assert.Equal(before, File.ReadAllBytes(file));
     }

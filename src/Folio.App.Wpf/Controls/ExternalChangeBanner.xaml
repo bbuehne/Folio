@@ -1,0 +1,120 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.ExternalChangeBanner"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Folio.App.Wpf"
+             IsTabStop="False"
+             Focusable="False"
+             AutomationProperties.AutomationId="ExternalChangeBanner"
+             AutomationProperties.Name="{Binding Message}"
+             AutomationProperties.HelpText="{Binding Detail}"
+             AutomationProperties.LiveSetting="Polite">
+    <!-- A non-modal info bar above the editor (SPEC 5.4, ADR 0360). DataContext: the tab's ExternalChangeViewModel.
+         The control's own Visibility follows HasNotice (set in code, the root cannot see its own resources). It never
+         takes focus when it appears. The kind is told apart by icon, wording and colour (never colour alone); every
+         colour is a Fluent theme brush, so light, dark and high contrast follow the app theme. -->
+    <UserControl.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
+        <local:OffersActionConverter x:Key="Offers" />
+        <local:ShowChangesLabelConverter x:Key="ShowChangesLabel" />
+        <Style x:Key="BannerIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{DynamicResource IconFont}" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="Margin" Value="0,1,12,0" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Text" Value="&#xE946;" />
+            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorAttentionBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="Diverged">
+                    <Setter Property="Text" Value="&#xE7BA;" />
+                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Deleted">
+                    <Setter Property="Text" Value="&#xE74D;" />
+                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Unreadable">
+                    <Setter Property="Text" Value="&#xE783;" />
+                    <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="BannerChrome" TargetType="Border">
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Background" Value="{DynamicResource SystemFillColorAttentionBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorAttentionBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="Diverged">
+                    <Setter Property="Background" Value="{DynamicResource SystemFillColorCautionBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Deleted">
+                    <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Unreadable">
+                    <Setter Property="Background" Value="{DynamicResource SystemFillColorCriticalBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <Border Style="{StaticResource BannerChrome}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource BannerIcon}" />
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="ExternalChangeMessage" />
+                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AutomationId="ExternalChangeDetail"
+                           Visibility="{Binding Detail, Converter={StaticResource VisibleWhen}}" />
+                <WrapPanel Margin="0,8,0,0" Orientation="Horizontal">
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding ReloadCommand}"
+                            Content="_Reload"
+                            AutomationProperties.AutomationId="ExternalChange_Reload"
+                            AutomationProperties.Name="Reload"
+                            ToolTip="Load the version on disk. Unsaved changes are discarded after you confirm."
+                            Visibility="{Binding Notice, Converter={StaticResource Offers}, ConverterParameter=Reload}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding ShowChangesCommand}"
+                            Content="{Binding Kind, Converter={StaticResource ShowChangesLabel}}"
+                            AutomationProperties.AutomationId="ExternalChange_ShowChanges"
+                            AutomationProperties.Name="{Binding Kind, Converter={StaticResource ShowChangesLabel}, ConverterParameter=Name}"
+                            ToolTip="Compare the version on disk with the text in the editor."
+                            Visibility="{Binding Notice, Converter={StaticResource Offers}, ConverterParameter=ShowChanges}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding KeepMineCommand}"
+                            Content="_Keep mine"
+                            AutomationProperties.AutomationId="ExternalChange_KeepMine"
+                            AutomationProperties.Name="Keep mine"
+                            ToolTip="Keep the text in the editor. Saving will ask before it overwrites the file."
+                            Visibility="{Binding Notice, Converter={StaticResource Offers}, ConverterParameter=KeepMine}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding KeepOpenAsUnsavedCommand}"
+                            Content="Keep _open as unsaved"
+                            AutomationProperties.AutomationId="ExternalChange_KeepOpen"
+                            AutomationProperties.Name="Keep open as unsaved"
+                            ToolTip="Keep this tab open with its text as unsaved changes."
+                            Visibility="{Binding Notice, Converter={StaticResource Offers}, ConverterParameter=KeepOpenAsUnsaved}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding CloseCommand}"
+                            Content="_Close"
+                            AutomationProperties.AutomationId="ExternalChange_Close"
+                            AutomationProperties.Name="Close"
+                            ToolTip="Close this tab."
+                            Visibility="{Binding Notice, Converter={StaticResource Offers}, ConverterParameter=Close}" />
+                </WrapPanel>
+            </StackPanel>
+            <Button Grid.Column="2" Margin="8,0,0,0" Padding="6" VerticalAlignment="Top"
+                    Command="{Binding DismissCommand}"
+                    AutomationProperties.AutomationId="ExternalChange_Dismiss"
+                    AutomationProperties.Name="Dismiss"
+                    ToolTip="Dismiss"
+                    Visibility="{Binding Notice, Converter={StaticResource Offers}, ConverterParameter=Dismiss}">
+                <TextBlock FontFamily="{DynamicResource IconFont}" FontSize="12" Text="&#xE711;" />
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>

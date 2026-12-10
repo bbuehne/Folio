@@ -1,0 +1,780 @@
+using System.ComponentModel;
+using Folio.Core.Bridge;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
+using DocumentEdit = Folio.Core.Documents.TextEdit;
+using LogLevel = Microsoft.Extensions.Logging.LogLevel;
+using PageLogLevel = Folio.Core.Bridge.Protocol.LogLevel;
+
+namespace Folio.ViewModels.Editor;
+
+/// <summary>Settings of a <see cref="BridgeSession"/>.</summary>
+public sealed record BridgeSessionOptions
+{
+    /// <summary>How long a save waits for <c>doc.changed</c> events the page sent before its <c>doc.flush</c> reply.</summary>
+    public TimeSpan FlushCatchUpTimeout { get; init; } = TimeSpan.FromSeconds(5);
+}
+
+/// <summary>
+/// Connects one tab's editor page to its <see cref="DocumentTabViewModel"/> (ARCHITECTURE 4, 6; ADR 0014, 0049,
+/// 0120-0124, 0132). Core (the tab's <see cref="TextDocument"/>) owns the text; the page is a view of it:
+/// <list type="bullet">
+/// <item><c>bridge.hello</c> gets theme, settings, forwarded shortcuts and locale from <see cref="EditorHostContext"/>;
+/// <c>theme.changed</c> / <c>settings.changed</c> follow it.</item>
+/// <item><c>doc.open</c> carries the tab's current snapshot and restored view state; it is re-sent after every handshake
+/// (reload, crash recovery) and whenever the two sides are found out of step.</item>
+/// <item><c>doc.changed</c> (user, undo, redo) is applied as one <see cref="DocumentTabViewModel.ApplyEdits"/> batch per
+/// event; <c>origin: host</c> echoes are not re-applied (ADR 0122), only their version is taken.</item>
+/// <item>Text changes made by Core itself (revert) go to the page as one <c>doc.applyEdits</c> covering only the lines
+/// that differ.</item>
+/// <item>Before every save the page is flushed and its LF hash compared with Core's; a mismatch blocks the save,
+/// takes the page's text into Core (editor wins, ARCHITECTURE 4.3) and shows an error.</item>
+/// <item><c>view.state</c> goes to <see cref="DocumentTabViewModel.ViewState"/>; <see cref="DocumentTabViewModel.PendingRevealLine"/>
+/// becomes <c>view.reveal</c>; <c>command.invoke</c> runs registry commands; <c>log.write</c> and <c>error.report</c>
+/// are logged, and an <c>error.report</c> triggers a consistency check.</item>
+/// </list>
+/// </summary>
+/// <remarks>
+/// All state lives on the UI thread. Bridge events arrive on the endpoint's loop and are posted to the UI thread in
+/// arrival order through <see cref="IUiDispatcher.Post"/>; public members other than the two delegates handed to the
+/// web host (<see cref="HelloAsync"/>, <see cref="CreateOpenPayloadAsync"/>) and <see cref="NotifyDocumentOpened"/>
+/// must be called on the UI thread.
+/// </remarks>
+public sealed class BridgeSession : IDisposable
+{
+    private readonly DocumentTabViewModel _tab;
+    private readonly EditorHostContext _context;
+    private readonly ICommandRegistry _commands;
+    private readonly IDialogService _dialogs;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ILogger _log;
+    private readonly BridgeSessionOptions _options;
+    private readonly Queue<DocumentEdit[]> _pendingHostBatches = new();
+    private readonly List<(long Version, TaskCompletionSource Signal)> _versionWaiters = [];
+    private readonly List<TaskCompletionSource> _renderWaiters = [];
+
+    private BridgeEndpoint? _endpoint;
+    private TextDocument? _pageDocument;
+    private long _version;
+    private long _altVersionId;
+    private long? _openingVersion;
+    private bool _documentOpen;
+    private int _opensSinceHello;
+    private long _readySeq;
+    private bool _applyingFromPage;
+    private int _resyncing;
+    private bool _disposed;
+
+    public BridgeSession(
+        DocumentTabViewModel tab,
+        EditorHostContext context,
+        ICommandRegistry commands,
+        IDialogService dialogs,
+        IUiDispatcher dispatcher,
+        ILogger log,
+        BridgeSessionOptions? options = null)
+    {
+        _tab = tab ?? throw new ArgumentNullException(nameof(tab));
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _commands = commands ?? throw new ArgumentNullException(nameof(commands));
+        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+        _options = options ?? new BridgeSessionOptions();
+        DocId = tab.Id.ToString("N");
+    }
+
+    /// <summary>The <c>docId</c> of this tab on the bridge: the tab id, stable across Save As and window moves.</summary>
+    public string DocId { get; }
+
+    public DocumentTabViewModel Tab => _tab;
+
+    /// <summary>The page version Core is in step with (UI thread).</summary>
+    public long Version => _version;
+
+    /// <summary>True between the page's answer to <c>doc.open</c> and the next handshake (UI thread).</summary>
+    public bool IsDocumentOpen => _documentOpen;
+
+    /// <summary>
+    /// True when the page reported render-complete (<c>view.ready</c>) for the newest <c>doc.open</c> of its current
+    /// load (ARCHITECTURE 10.1). The page only renders while shown, so a hidden editor stays false.
+    /// </summary>
+    public bool IsRenderComplete => _documentOpen && _opensSinceHello > 0 && _readySeq == _opensSinceHello;
+
+    /// <summary>Registers the bridge handlers on <paramref name="endpoint"/> and starts tracking the tab. Call once,
+    /// before the page can connect (before the web view navigates).</summary>
+    public void Attach(BridgeEndpoint endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_endpoint is not null)
+        {
+            throw new InvalidOperationException("The session is already attached.");
+        }
+
+        _endpoint = endpoint;
+        endpoint.OnEvent(BridgeMessages.DocChanged, p => Post(() => OnDocChanged(p)));
+        endpoint.OnEvent(BridgeMessages.ViewState, p => Post(() => OnViewState(p)));
+        endpoint.OnEvent(BridgeMessages.ViewReady, p => Post(() => OnViewReady(p)));
+        endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
+        endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
+        endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
+
+        _tab.DocumentChanged += OnTabDocumentChanged;
+        _tab.PropertyChanged += OnTabPropertyChanged;
+        _tab.SaveVerifier = VerifyBeforeSaveAsync;
+        _context.ThemeChanged += OnThemeChanged;
+        _context.SettingsChanged += OnSettingsChanged;
+    }
+
+    // ---- Delegates for the web host (thread pool) -----------------------------------------------
+
+    /// <summary><c>bridge.hello</c> handler: a new page load. Resets the per-load state.</summary>
+    public async ValueTask<HelloResult> HelloAsync(HelloPayload hello, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(hello);
+        await _dispatcher.InvokeAsync(() =>
+        {
+            _documentOpen = false;
+            _openingVersion = null;
+            _opensSinceHello = 0;
+            _readySeq = 0;
+            _pendingHostBatches.Clear();
+            Interlocked.Exchange(ref _resyncing, 0);
+        }).ConfigureAwait(false);
+        return _context.CreateHelloResult();
+    }
+
+    /// <summary>The <c>doc.open</c> payload for the page, from the tab's current snapshot (read on the UI thread).</summary>
+    public async ValueTask<DocOpenPayload> CreateOpenPayloadAsync(CancellationToken cancellationToken)
+    {
+        DocOpenPayload? payload = null;
+        await _dispatcher.InvokeAsync(() => payload = BuildOpenPayload()).ConfigureAwait(false);
+        return payload!;
+    }
+
+    /// <summary>Tells the session the page answered a <c>doc.open</c> sent by the web host. Any thread.</summary>
+    public void NotifyDocumentOpened(long version) => Post(() => OnDocumentOpened(version));
+
+    // ---- Render-complete ------------------------------------------------------------------------
+
+    /// <summary>Completes when <see cref="IsRenderComplete"/> holds (UI thread). Never completes for a superseded load.</summary>
+    public async Task WaitForRenderCompleteAsync(CancellationToken cancellationToken)
+    {
+        while (!IsRenderComplete)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _renderWaiters.Add(signal);
+            await signal.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    // ---- Save check -----------------------------------------------------------------------------
+
+    /// <summary>
+    /// The pre-save consistency check (ARCHITECTURE 4.2, 4.3): <c>doc.flush</c>, wait for the page's pending
+    /// <c>doc.changed</c>, compare version and LF hash. True when saving may go ahead (also when no page holds the
+    /// document: then Core is all there is). False after a mismatch (the page's text was taken into Core and an error
+    /// shown) or when the page did not answer.
+    /// </summary>
+    internal async Task<bool> VerifyBeforeSaveAsync(CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (_disposed || _endpoint is not { IsReady: true } endpoint || !_documentOpen)
+            {
+                return true;
+            }
+
+            DocFlushResult result;
+            try
+            {
+                result = await endpoint.RequestAsync(BridgeMessages.DocFlush, new DocFlushPayload { DocId = DocId }, cancellationToken)
+                    .ConfigureAwait(true);
+            }
+            catch (BridgeException e) when (e.Code == ErrorCode.Cancelled)
+            {
+                // The page restarted; the new load gets Core's text, which is what will be saved.
+                return true;
+            }
+            catch (InvalidOperationException) when (!endpoint.IsReady)
+            {
+                return true;
+            }
+            catch (BridgeException e)
+            {
+                _log.LogError("doc.flush for {Title} failed ({Code}): {Message}; not saving", _tab.Title, e.Code, e.Message);
+                await _dialogs.ShowErrorAsync(
+                    $"Could not save \"{_tab.Title}\"",
+                    "The editor did not confirm its content, so nothing was written. Your text is still in Folio; try saving again.")
+                    .ConfigureAwait(true);
+                return false;
+            }
+
+            await WaitForVersionAsync(result.Version, cancellationToken).ConfigureAwait(true);
+            if (_disposed || !_documentOpen)
+            {
+                return true;
+            }
+
+            if (_version != result.Version)
+            {
+                // The user typed after the flush; the comparison needs both sides at one version. Ask again.
+                continue;
+            }
+
+            TextDocument core = _tab.Document;
+            string coreHash = await Task.Run(core.ComputeLfNormalizedSha256, cancellationToken).ConfigureAwait(true);
+            if (string.Equals(coreHash, result.LfSha256, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            _log.LogError(
+                "Editor and Folio's copy of {Title} disagree at version {Version}: page LF hash {PageHash} (length {Length}), Core LF hash {CoreHash}. Save blocked; taking the editor's text",
+                _tab.Title, result.Version, result.LfSha256, result.Length, coreHash);
+            bool kept = await ResyncFromPageAsync().ConfigureAwait(true);
+            await _dialogs.ShowErrorAsync(
+                $"Could not save \"{_tab.Title}\"",
+                kept
+                    ? "The editor and Folio's copy of this document disagreed, so nothing was written. Folio now holds the editor's text (lines both sides agreed on keep their original line endings). Check the document and save again."
+                    : "The editor and Folio's copy of this document disagreed, so nothing was written. The editor was reloaded with Folio's copy. Check the document and save again.")
+                .ConfigureAwait(true);
+            return false;
+        }
+
+        _log.LogWarning("doc.flush for {Title} kept racing with new edits; not saving this time", _tab.Title);
+        await _dialogs.ShowErrorAsync(
+            $"Could not save \"{_tab.Title}\"",
+            "The document kept changing while Folio checked it, so nothing was written. Try saving again.").ConfigureAwait(true);
+        return false;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _tab.DocumentChanged -= OnTabDocumentChanged;
+        _tab.PropertyChanged -= OnTabPropertyChanged;
+        if (_tab.SaveVerifier == VerifyBeforeSaveAsync)
+        {
+            _tab.SaveVerifier = null;
+        }
+
+        _context.ThemeChanged -= OnThemeChanged;
+        _context.SettingsChanged -= OnSettingsChanged;
+        foreach ((_, TaskCompletionSource signal) in _versionWaiters)
+        {
+            signal.TrySetResult();
+        }
+
+        _versionWaiters.Clear();
+        foreach (TaskCompletionSource signal in _renderWaiters)
+        {
+            signal.TrySetException(new ObjectDisposedException(nameof(BridgeSession)));
+        }
+
+        _renderWaiters.Clear();
+    }
+
+    // ---- Opening ----------------------------------------------------------------------------------
+
+    private DocOpenPayload BuildOpenPayload()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        TextDocument document = _tab.Document;
+        long version = Math.Max(_version, _openingVersion ?? 0) + 1;
+        _openingVersion = version;
+        _documentOpen = false;
+        _pageDocument = document;
+        _opensSinceHello++;
+        SignalRender();
+        return new DocOpenPayload
+        {
+            DocId = DocId,
+            DisplayName = _tab.Title,
+            LanguageId = _tab.Format.LanguageId,
+            // The model EOL only decides what Monaco writes for typed breaks; Core re-terminates them (ADR 0120).
+            // The protocol has no CR: a CR-dominant document opens as LF.
+            NewLineEol = document.NewLineEnding == LineEnding.CrLf ? EolKind.Crlf : EolKind.Lf,
+            Content = document.Text,
+            Version = version,
+            ReadOnly = _tab.IsReadOnly,
+            ViewState = EditorViewStates.ToEditorViewState(_tab.ViewState, _context.DefaultZoom),
+        };
+    }
+
+    private void OnDocumentOpened(long version)
+    {
+        if (_disposed || _openingVersion != version)
+        {
+            return; // A newer doc.open superseded this one.
+        }
+
+        _openingVersion = null;
+        _version = version;
+        _altVersionId = version;
+        _documentOpen = true;
+        SignalVersion();
+        SignalRender();
+
+        // Core may have changed (revert) while the page was loading the older snapshot.
+        if (_pageDocument is { } sent && !string.Equals(sent.Text, _tab.Document.Text, StringComparison.Ordinal))
+        {
+            _ = PushCoreChangeAsync(ApplyEditsReason.Reload);
+        }
+
+        SendPendingReveal();
+    }
+
+    /// <summary>Re-sends <c>doc.open</c> with Core's text: the page is out of step and Core is authoritative.</summary>
+    private async Task ReopenFromCoreAsync(string reason)
+    {
+        if (_disposed || _endpoint is not { IsReady: true } endpoint)
+        {
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _resyncing, 1) == 1)
+        {
+            return; // One resync at a time; it already brings the page to Core's current text.
+        }
+
+        _log.LogWarning("Reloading the editor of {Title} from Folio's copy: {Reason}", _tab.Title, reason);
+        try
+        {
+            _pendingHostBatches.Clear();
+            DocOpenPayload payload = BuildOpenPayload();
+            DocOpenResult result = await endpoint.RequestAsync(BridgeMessages.DocOpen, payload).ConfigureAwait(true);
+            OnDocumentOpened(result.Version);
+        }
+        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
+        {
+            // A reload or crash recovery will send its own doc.open from Core.
+            _log.LogWarning("Reloading the editor of {Title} failed: {Message}", _tab.Title, e.Message);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _resyncing, 0);
+        }
+    }
+
+    // ---- Page -> Core -----------------------------------------------------------------------------
+
+    private void OnDocChanged(DocChangedPayload change)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (!string.Equals(change.DocId, DocId, StringComparison.Ordinal) || !_documentOpen)
+        {
+            _log.LogWarning("Ignored doc.changed for {DocId} (open {Open}) in the editor of {Title}", change.DocId, _documentOpen, _tab.Title);
+            return;
+        }
+
+        if (Volatile.Read(ref _resyncing) == 1)
+        {
+            _log.LogDebug("Dropped doc.changed {Version} of {Title} during a resync", change.Version, _tab.Title);
+            return;
+        }
+
+        if (change.Origin == ChangeOrigin.Host)
+        {
+            // ADR 0122: Core already holds the text of its own edits (terminators included); take only the version.
+            if (!_pendingHostBatches.TryDequeue(out _) || change.BaseVersion != _version)
+            {
+                _ = ReopenFromCoreAsync($"unexpected host echo {change.BaseVersion}->{change.Version} at Core version {_version}");
+                return;
+            }
+        }
+        else
+        {
+            if (_pendingHostBatches.Count > 0)
+            {
+                // The page edited a model Core no longer holds (Core's own change is on its way); the page answers
+                // that change with a conflict and is then reloaded from Core.
+                _log.LogInformation("Dropped a {Origin} edit of {Title} that raced with a change from Folio", change.Origin, _tab.Title);
+                return;
+            }
+
+            if (change.BaseVersion != _version)
+            {
+                _ = ReopenFromCoreAsync($"doc.changed based on version {change.BaseVersion}, Core is at {_version}");
+                return;
+            }
+
+            try
+            {
+                IReadOnlyList<DocumentEdit> edits = BridgeTextEdits.ToDocumentEdits(change.Changes);
+                _applyingFromPage = true;
+                _tab.ApplyEdits(edits);
+            }
+            catch (Exception e) when (e is BridgeException or ArgumentException or InvalidOperationException)
+            {
+                _log.LogError("Could not apply doc.changed {Version} to {Title}: {Message}", change.Version, _tab.Title, e.Message);
+                _ = ReopenFromCoreAsync("an edit from the page could not be applied");
+                return;
+            }
+            finally
+            {
+                _applyingFromPage = false;
+            }
+
+            _pageDocument = _tab.Document;
+        }
+
+        _version = change.Version;
+        _altVersionId = change.AltVersionId;
+        SignalVersion();
+    }
+
+    private void OnViewState(ViewStatePayload payload)
+    {
+        if (_disposed || !string.Equals(payload.DocId, DocId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var next = EditorViewStates.ToTabViewState(payload.State, _tab.ViewState);
+        if (!EditorViewStates.SameEditorState(next, _tab.ViewState))
+        {
+            _tab.ViewState = next;
+        }
+    }
+
+    private void OnViewReady(ViewReadyPayload payload)
+    {
+        if (_disposed || !string.Equals(payload.DocId, DocId, StringComparison.Ordinal) || payload.Surface != Surface.Editor)
+        {
+            return;
+        }
+
+        _readySeq = payload.Seq;
+        SignalRender();
+    }
+
+    private async Task InvokeCommandAsync(CommandInvokePayload payload)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            CommandExecutionResult result = await _commands.ExecuteAsync(payload.CommandId, payload.Args).ConfigureAwait(true);
+            if (result != CommandExecutionResult.Executed)
+            {
+                _log.LogInformation("command.invoke {CommandId} from the editor of {Title}: {Result}", payload.CommandId, _tab.Title, result);
+            }
+        }
+        catch (Exception e)
+        {
+            _log.LogError(e, "command.invoke {CommandId} from the editor of {Title} failed", payload.CommandId, _tab.Title);
+        }
+    }
+
+    private void OnLogWrite(LogWritePayload payload)
+    {
+        LogLevel level = payload.Level switch
+        {
+            PageLogLevel.Debug => LogLevel.Debug,
+            PageLogLevel.Info => LogLevel.Information,
+            PageLogLevel.Warn => LogLevel.Warning,
+            _ => LogLevel.Error,
+        };
+        string context = payload.Context is { Count: > 0 } c ? " " + string.Join(", ", c.Select(kv => $"{kv.Key}={kv.Value}")) : string.Empty;
+        _log.Log(level, "[editor page {DocId}] {Message}{Context}", DocId, payload.Message, context);
+    }
+
+    private void OnErrorReport(ErrorReportPayload payload)
+    {
+        _log.LogError("[editor page {DocId}] {Source}: {Message}{Stack}", DocId, payload.Source, payload.Message,
+            payload.Stack is null ? string.Empty : Environment.NewLine + payload.Stack);
+        Post(() => _ = CheckAfterPageErrorAsync());
+    }
+
+    /// <summary>After a page error the page's model may have changed without a forwarded event (ADR 0120): compare,
+    /// and reload the page from Core if they differ.</summary>
+    private async Task CheckAfterPageErrorAsync()
+    {
+        if (_disposed || _endpoint is not { IsReady: true } endpoint || !_documentOpen)
+        {
+            return;
+        }
+
+        try
+        {
+            DocFlushResult result = await endpoint.RequestAsync(BridgeMessages.DocFlush, new DocFlushPayload { DocId = DocId }).ConfigureAwait(true);
+            await WaitForVersionAsync(result.Version, CancellationToken.None).ConfigureAwait(true);
+            if (_disposed || !_documentOpen || _version != result.Version)
+            {
+                return; // Moved on meanwhile; the next save checks again.
+            }
+
+            string coreHash = await Task.Run(_tab.Document.ComputeLfNormalizedSha256).ConfigureAwait(true);
+            if (!string.Equals(coreHash, result.LfSha256, StringComparison.Ordinal))
+            {
+                await ReopenFromCoreAsync($"page error left it out of step (page {result.LfSha256}, Core {coreHash})").ConfigureAwait(true);
+            }
+        }
+        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
+        {
+            _log.LogWarning("Consistency check after a page error in {Title} failed: {Message}", _tab.Title, e.Message);
+        }
+    }
+
+    /// <summary>
+    /// Save mismatch: the editor's text wins (ARCHITECTURE 4.3). Core takes it as one edit over the lines that differ,
+    /// so lines both sides agree on keep their own terminators. Returns false when the page text could not be taken
+    /// (read-only document, page gone); then the page is reloaded from Core instead.
+    /// </summary>
+    private async Task<bool> ResyncFromPageAsync()
+    {
+        if (_disposed || _endpoint is not { IsReady: true } endpoint)
+        {
+            return false;
+        }
+
+        if (_tab.IsReadOnly)
+        {
+            await ReopenFromCoreAsync("read-only document differed from the editor").ConfigureAwait(true);
+            return false;
+        }
+
+        try
+        {
+            DocGetTextResult page = await endpoint.RequestAsync(BridgeMessages.DocGetText, new DocGetTextPayload { DocId = DocId }).ConfigureAwait(true);
+            TextDocument core = _tab.Document;
+            DocumentEdit? edit = await Task.Run(() => LfText.Diff(LfText.Of(core), LfText.Normalize(page.Content))).ConfigureAwait(true);
+            if (!ReferenceEquals(core, _tab.Document))
+            {
+                await ReopenFromCoreAsync("the document changed during the resync").ConfigureAwait(true);
+                return false;
+            }
+
+            if (edit is not null)
+            {
+                _applyingFromPage = true;
+                try
+                {
+                    _tab.ApplyEdits([edit]);
+                }
+                finally
+                {
+                    _applyingFromPage = false;
+                }
+            }
+
+            _pageDocument = _tab.Document;
+            _version = page.Version;
+            SignalVersion();
+            _log.LogWarning("Took the editor's text into Folio's copy of {Title} (version {Version})", _tab.Title, page.Version);
+            return true;
+        }
+        catch (Exception e) when (e is BridgeException or ArgumentException or InvalidOperationException or ObjectDisposedException)
+        {
+            _log.LogError("Taking the editor's text of {Title} failed: {Message}", _tab.Title, e.Message);
+            await ReopenFromCoreAsync("taking the editor's text failed").ConfigureAwait(true);
+            return false;
+        }
+    }
+
+    // ---- Core -> page -----------------------------------------------------------------------------
+
+    private void OnTabDocumentChanged(object? sender, DocumentChangedEventArgs e)
+    {
+        if (_disposed || _applyingFromPage || !_documentOpen)
+        {
+            return; // Our own edit, or no page yet (OnDocumentOpened catches up).
+        }
+
+        if (e.Cause is DocumentChangeCause.Saved or DocumentChangeCause.SavedAs)
+        {
+            SendSaved(e);
+        }
+
+        if (!string.Equals(e.Previous.Text, e.Current.Text, StringComparison.Ordinal))
+        {
+            _ = PushCoreChangeAsync(e.Cause == DocumentChangeCause.Reverted ? ApplyEditsReason.Revert : ApplyEditsReason.Reload);
+        }
+        else
+        {
+            _pageDocument = e.Current;
+        }
+    }
+
+    /// <summary>Sends Core's change since <see cref="_pageDocument"/> as one <c>doc.applyEdits</c> (ADR 0122).</summary>
+    private async Task PushCoreChangeAsync(ApplyEditsReason reason)
+    {
+        if (_disposed || _endpoint is not { IsReady: true } endpoint || _pageDocument is not { } sent)
+        {
+            return;
+        }
+
+        TextDocument current = _tab.Document;
+        if (_pendingHostBatches.Count > 0)
+        {
+            await ReopenFromCoreAsync("another change from Folio is still in flight").ConfigureAwait(true);
+            return;
+        }
+
+        DocumentEdit? edit = LfText.Diff(LfText.Of(sent), LfText.Of(current));
+        _pageDocument = current;
+        if (edit is null)
+        {
+            return; // Only terminators changed: the page's LF view is already right.
+        }
+
+        DocumentEdit[] batch = [edit];
+        _pendingHostBatches.Enqueue(batch);
+        try
+        {
+            await endpoint.RequestAsync(BridgeMessages.DocApplyEdits, new DocApplyEditsPayload
+            {
+                DocId = DocId,
+                BaseVersion = _version,
+                Edits = BridgeTextEdits.ToWireEdits(batch),
+                Reason = reason,
+                Highlight = false,
+                KeepScroll = true,
+            }).ConfigureAwait(true);
+            if (_pendingHostBatches.Contains(batch))
+            {
+                await ReopenFromCoreAsync("doc.applyEdits was answered without its doc.changed echo").ConfigureAwait(true);
+            }
+        }
+        catch (BridgeException e) when (e.Code == ErrorCode.Conflict)
+        {
+            await ReopenFromCoreAsync("the page had moved on (conflict)").ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
+        {
+            _log.LogWarning("doc.applyEdits to the editor of {Title} failed: {Message}", _tab.Title, e.Message);
+            await ReopenFromCoreAsync("doc.applyEdits failed").ConfigureAwait(true);
+        }
+    }
+
+    private void SendSaved(DocumentChangedEventArgs e)
+    {
+        Send(BridgeMessages.DocSaved, new DocSavedPayload { DocId = DocId, Version = _version, AltVersionId = _altVersionId });
+        if (e.Cause == DocumentChangeCause.SavedAs)
+        {
+            Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, LanguageId = _tab.Format.LanguageId });
+        }
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DocumentTabViewModel.PendingRevealLine))
+        {
+            SendPendingReveal();
+        }
+    }
+
+    private void SendPendingReveal()
+    {
+        if (_disposed || !_documentOpen || _tab.PendingRevealLine is not { } line || _endpoint is not { IsReady: true })
+        {
+            return;
+        }
+
+        _tab.PendingRevealLine = null;
+        Send(BridgeMessages.ViewReveal, new ViewRevealPayload { DocId = DocId, Line = line });
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeChanged, _context.Theme);
+
+    private void OnSettingsChanged(object? sender, EventArgs e) => Send(BridgeMessages.SettingsChanged, _context.Settings);
+
+    /// <summary>Sends a host event if the page is connected; failures are logged (the next load gets the state in hello).</summary>
+    private void Send<T>(BridgeEventType<T> type, T payload)
+    {
+        if (_disposed || _endpoint is not { IsReady: true } endpoint)
+        {
+            return;
+        }
+
+        _ = SendCoreAsync();
+
+        async Task SendCoreAsync()
+        {
+            try
+            {
+                await endpoint.SendEventAsync(type, payload).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException or OperationCanceledException)
+            {
+                _log.LogDebug("Could not send {Type} to the editor of {Title}: {Message}", type.Name, _tab.Title, e.Message);
+            }
+        }
+    }
+
+    // ---- Waiting ------------------------------------------------------------------------------------
+
+    private async Task WaitForVersionAsync(long version, CancellationToken cancellationToken)
+    {
+        if (_version >= version || _disposed)
+        {
+            return;
+        }
+
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _versionWaiters.Add((version, signal));
+        try
+        {
+            await signal.Task.WaitAsync(_options.FlushCatchUpTimeout, cancellationToken).ConfigureAwait(true);
+        }
+        catch (TimeoutException)
+        {
+            _log.LogWarning("The editor of {Title} reported version {Version}, but Core reached only {Core}", _tab.Title, version, _version);
+        }
+        finally
+        {
+            _versionWaiters.RemoveAll(w => w.Signal == signal);
+        }
+    }
+
+    private void SignalVersion()
+    {
+        foreach ((long version, TaskCompletionSource signal) in _versionWaiters.ToArray())
+        {
+            if (_version >= version)
+            {
+                signal.TrySetResult();
+            }
+        }
+    }
+
+    private void SignalRender()
+    {
+        TaskCompletionSource[] waiters = [.. _renderWaiters];
+        _renderWaiters.Clear();
+        foreach (TaskCompletionSource signal in waiters)
+        {
+            signal.TrySetResult();
+        }
+    }
+
+    private void Post(Action action) => _dispatcher.Post(() =>
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e)
+        {
+            _log.LogError(e, "Handling a message from the editor of {Title} failed", _tab.Title);
+        }
+    });
+}

@@ -1,0 +1,225 @@
+using System.Globalization;
+using Folio.Core.Bridge.Protocol;
+using Folio.ViewModels.Commands;
+using CoreSettings = Folio.Core.Settings.FolioSettings;
+using WireEditorSettings = Folio.Core.Bridge.Protocol.EditorSettings;
+
+namespace Folio.ViewModels.Editor;
+
+/// <summary>
+/// The app state every editor page receives in <c>bridge.hello</c> and later as <c>theme.changed</c> /
+/// <c>settings.changed</c> (ARCHITECTURE 6.6). One instance per app, shared by every <see cref="BridgeSession"/>.
+/// The shell feeds it (<see cref="UpdateTheme"/>, <see cref="UpdateSettings"/>); it never reads WPF itself, so it is
+/// testable and survives a WinUI port.
+/// </summary>
+/// <remarks>Thread-safe: values are immutable records swapped atomically; events are raised on the updating thread.</remarks>
+public sealed class EditorHostContext
+{
+    /// <summary>Font family of the editor until the settings schema has one (ADR 0130).</summary>
+    public const string DefaultFontFamily = "'Cascadia Mono', Consolas, 'Courier New', monospace";
+
+    /// <summary>Tab size and indentation fallback until the settings schema has them; the page detects indentation
+    /// from the file first (ADR 0124).</summary>
+    public const int DefaultTabSize = 4;
+
+    private ThemeInfo _theme;
+    private WireEditorSettings _settings;
+    private double _zoom;
+
+    /// <param name="theme">The theme in effect now.</param>
+    /// <param name="settings">The settings in effect now.</param>
+    /// <param name="commands">Command table; every command with a default gesture is forwarded by the page (ADR 0025, 0123).</param>
+    /// <param name="locale">BCP 47 tag; null uses the current UI culture.</param>
+    public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(commands);
+        _theme = theme;
+        _settings = MapSettings(settings);
+        _zoom = settings.Editor.Zoom;
+        ForwardedShortcuts = EditorShortcuts.FromCommands(commands.Commands);
+        Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
+    }
+
+    /// <summary>Raised after <see cref="Theme"/> changed.</summary>
+    public event EventHandler? ThemeChanged;
+
+    /// <summary>Raised after <see cref="Settings"/> changed (only when the page-visible part changed).</summary>
+    public event EventHandler? SettingsChanged;
+
+    public ThemeInfo Theme => Volatile.Read(ref _theme);
+
+    public WireEditorSettings Settings => Volatile.Read(ref _settings);
+
+    /// <summary>The <c>editor.zoom</c> setting: the zoom of a view that has no saved view state.</summary>
+    public double DefaultZoom => Volatile.Read(ref _zoom);
+
+    /// <summary>Chords the page forwards as <c>command.invoke</c>. Fixed for the process: the command table does not
+    /// change at runtime in M1 (a user keybinding table would need a new message, ADR 0123).</summary>
+    public IReadOnlyList<ForwardedShortcut> ForwardedShortcuts { get; }
+
+    public string Locale { get; }
+
+    /// <summary>The <c>bridge.hello</c> result (the endpoint fills in protocol version and build id).</summary>
+    public HelloResult CreateHelloResult() => new()
+    {
+        ProtocolVersion = 0,
+        BuildId = string.Empty,
+        Theme = Theme,
+        Settings = Settings,
+        ForwardedShortcuts = ForwardedShortcuts,
+        Locale = Locale,
+    };
+
+    public void UpdateTheme(ThemeInfo theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        ThemeInfo previous = Interlocked.Exchange(ref _theme, theme);
+        if (previous != theme)
+        {
+            ThemeChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void UpdateSettings(CoreSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        Volatile.Write(ref _zoom, settings.Editor.Zoom);
+        WireEditorSettings next = MapSettings(settings);
+        WireEditorSettings previous = Interlocked.Exchange(ref _settings, next);
+        if (previous != next)
+        {
+            SettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>The page's settings from Core's (ADR 0050). Font family, tab size and insert-spaces are not in the
+    /// settings schema yet and use the defaults above.</summary>
+    public static WireEditorSettings MapSettings(CoreSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new WireEditorSettings
+        {
+            WordWrap = settings.Editor.WordWrap,
+            Minimap = settings.Editor.Minimap,
+            LineNumbers = settings.Editor.LineNumbers,
+            FontFamily = DefaultFontFamily,
+            FontSize = settings.Editor.FontSize,
+            TabSize = DefaultTabSize,
+            InsertSpaces = true,
+        };
+    }
+
+    private static string CurrentLocale()
+    {
+        string name = CultureInfo.CurrentUICulture.Name;
+        return string.IsNullOrEmpty(name) ? "en-US" : name;
+    }
+}
+
+/// <summary>
+/// Translates the command registry's gestures (ADR 0064: <c>Ctrl+Shift+S</c>) to the page's chord format
+/// (ADR 0123: <c>[Ctrl+][Alt+][Shift+]&lt;KeyboardEvent.code&gt;</c>, for example <c>Ctrl+Shift+KeyS</c>).
+/// </summary>
+public static class EditorShortcuts
+{
+    private static readonly Dictionary<string, string> NamedCodes = new(StringComparer.Ordinal)
+    {
+        ["Tab"] = "Tab",
+        ["Enter"] = "Enter",
+        ["Escape"] = "Escape",
+        ["Space"] = "Space",
+        ["Backspace"] = "Backspace",
+        ["Delete"] = "Delete",
+        ["Insert"] = "Insert",
+        ["Home"] = "Home",
+        ["End"] = "End",
+        ["PageUp"] = "PageUp",
+        ["PageDown"] = "PageDown",
+        ["Up"] = "ArrowUp",
+        ["Down"] = "ArrowDown",
+        ["Left"] = "ArrowLeft",
+        ["Right"] = "ArrowRight",
+        // WPF maps both to OemPlus, the "=/+" key (KeyboardEvent.code "Equal").
+        ["Plus"] = "Equal",
+        ["Equals"] = "Equal",
+        ["Minus"] = "Minus",
+        ["Comma"] = "Comma",
+        ["Period"] = "Period",
+        ["Slash"] = "Slash",
+        ["Backslash"] = "Backslash",
+        ["Semicolon"] = "Semicolon",
+        ["Quote"] = "Quote",
+        ["Backquote"] = "Backquote",
+        ["OpenBracket"] = "BracketLeft",
+        ["CloseBracket"] = "BracketRight",
+    };
+
+    /// <summary>
+    /// The forwarded table for <paramref name="commands"/>: every command whose default gesture has Ctrl or Alt, or is a
+    /// function key. Bare keys and Shift-only chords are typing and stay with Monaco; Windows-key chords belong to the
+    /// OS and are never intercepted by the page.
+    /// </summary>
+    public static IReadOnlyList<ForwardedShortcut> FromCommands(IEnumerable<FolioCommand> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var result = new List<ForwardedShortcut>();
+        foreach (FolioCommand command in commands)
+        {
+            if (command.DefaultGesture is { } gesture && ToChord(gesture) is { } chord)
+            {
+                result.Add(new ForwardedShortcut { Chord = chord, CommandId = command.Id });
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>The page chord for a canonical gesture, or null when the page must not forward it.</summary>
+    public static string? ToChord(string gesture)
+    {
+        if (!Gesture.IsValid(gesture))
+        {
+            return null;
+        }
+
+        string[] parts = gesture.Split('+');
+        string key = parts[^1];
+        bool ctrl = false, alt = false, shift = false;
+        foreach (string modifier in parts[..^1])
+        {
+            switch (modifier)
+            {
+                case "Ctrl": ctrl = true; break;
+                case "Alt": alt = true; break;
+                case "Shift": shift = true; break;
+                default: return null; // Win
+            }
+        }
+
+        string? code = KeyCode(key);
+        bool functionKey = key.Length > 1 && key[0] == 'F' && char.IsAsciiDigit(key[1]);
+        if (code is null || (!ctrl && !alt && !functionKey))
+        {
+            return null;
+        }
+
+        return $"{(ctrl ? "Ctrl+" : "")}{(alt ? "Alt+" : "")}{(shift ? "Shift+" : "")}{code}";
+    }
+
+    private static string? KeyCode(string key)
+    {
+        if (key.Length == 1)
+        {
+            return char.IsAsciiLetterUpper(key[0]) ? "Key" + key : char.IsAsciiDigit(key[0]) ? "Digit" + key : null;
+        }
+
+        if (key[0] == 'F' && char.IsAsciiDigit(key[1]))
+        {
+            return key;
+        }
+
+        return NamedCodes.GetValueOrDefault(key);
+    }
+}

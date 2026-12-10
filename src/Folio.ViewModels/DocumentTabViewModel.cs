@@ -190,6 +190,16 @@ public sealed class DocumentTabViewModel : ObservableObject
     /// <summary>Test seam for Save As, like <see cref="SaveWriter"/> (default: <see cref="DocumentFile.SaveAsAsync"/> with overwrite).</summary>
     internal Func<TextDocument, string, CancellationToken, Task<SaveResult>>? SaveAsWriter { get; set; }
 
+    /// <summary>
+    /// Set by the editor's <see cref="Editor.BridgeSession"/> while a page shows this tab: the pre-save consistency check
+    /// (<c>doc.flush</c> + LF hash, ARCHITECTURE 4.2). Save and Save As run it before taking the snapshot to write and
+    /// write nothing when it returns false. Null when no page is attached (Core's text is all there is).
+    /// </summary>
+    internal Func<CancellationToken, Task<bool>>? SaveVerifier { get; set; }
+
+    private async Task<bool> VerifyEditorAsync(CancellationToken cancellationToken) =>
+        SaveVerifier is not { } verify || await verify(cancellationToken).ConfigureAwait(true);
+
     private Task<SaveResult> SaveToFileAsync(TextDocument snapshot, CancellationToken cancellationToken) =>
         SaveWriter is { } writer ? writer(snapshot, cancellationToken) : DocumentFile.SaveAsync(snapshot, cancellationToken);
 
@@ -376,6 +386,13 @@ public sealed class DocumentTabViewModel : ObservableObject
                 return false;
             }
 
+            // Every save first checks that the editor and Core hold the same text (this also brings in edits the
+            // page had not sent yet, which can make a clean tab dirty).
+            if (!await VerifyEditorAsync(cancellationToken).ConfigureAwait(true))
+            {
+                return false;
+            }
+
             if (!_isDirty && !_isExternallyChanged)
             {
                 return true; // Nothing to write; do not touch the file's timestamp for agents watching it.
@@ -449,6 +466,11 @@ public sealed class DocumentTabViewModel : ObservableObject
                 await _dialogs.ShowErrorAsync(
                     $"Could not save \"{_title}\"",
                     $"\"{other.Title}\" is already open in another tab for {identity}. Close that tab first, or save under a different name. Nothing was written.").ConfigureAwait(true);
+                return false;
+            }
+
+            if (!await VerifyEditorAsync(cancellationToken).ConfigureAwait(true))
+            {
                 return false;
             }
 

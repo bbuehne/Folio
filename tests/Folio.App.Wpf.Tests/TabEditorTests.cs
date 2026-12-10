@@ -9,6 +9,7 @@ using Folio.App.Wpf.Tests.Infrastructure;
 using Folio.App.Wpf.WebHost;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Session;
 using Folio.Core.Settings;
 using Folio.ViewModels;
 using Folio.ViewModels.Editor;
@@ -304,6 +305,67 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         await UntilAsync(() => shell.Service.Find(a) is null, "the editor to be released");
         Assert.Single(shell.Host.Editors);
         Assert.Null(editor.View.CoreWebView2);
+    });
+
+    [Fact]
+    public Task A_new_tab_reports_Ln_1_Col_1_at_once_and_a_saved_view_state_round_trips_through_Monaco() => ui.RunAsync(async () =>
+    {
+        // folio-72m.26 and folio-72m.24: no caret movement at all, and the tab still gets a position (the status bar's
+        // Ln/Col binds to Tab.ViewState); then caret, scroll position and zoom from a (session) TabViewState go into a
+        // fresh editor, show up in the page, and come back out through view.state.
+        await using Shell shell = await StartAsync(maxLiveEditors: 1);
+        string body = string.Concat(Enumerable.Repeat("A line of text for the view state test.\n", 250));
+        DocumentTabViewModel a = await OpenAsync(shell, WriteFile("a.md", body));
+        TabEditor first = await RenderedAsync(shell, a);
+        await UntilAsync(() => a.ViewState.CaretLine == 1 && a.ViewState.CaretColumn == 1, "the first view.state (Ln 1, Col 1)");
+        Assert.NotEmpty(a.ViewState.Blobs);
+
+        // Opening another tab disposes a's editor (cap 1); its saved state is the only thing that brings it back.
+        DocumentTabViewModel b = await OpenAsync(shell, WriteFile("b.md", "b\n"));
+        await RenderedAsync(shell, b);
+        await UntilAsync(() => shell.Service.Find(a) is null, "a's editor to be released");
+
+        var caret = new Position { Line = 120, Column = 5 };
+        var saved = new EditorViewState
+        {
+            Cursor = caret,
+            Selections = [new Selection { Anchor = caret, Active = caret }],
+            FirstVisibleLine = 90,
+            ScrollTop = 1900,
+            Zoom = 1.2,
+            ViewMode = Folio.Core.Bridge.Protocol.ViewMode.Raw,
+        };
+        a.ViewState = EditorViewStates.ToTabViewState(saved, new TabViewState());
+
+        shell.Model.ActiveTab = a;
+        TabEditor restored = await RenderedAsync(shell, a);
+        Assert.NotSame(first, restored);
+        CoreWebView2 core = restored.View.CoreWebView2!;
+        // The page reports what it really restored (view.state right after the open). The seeded first visible line (90)
+        // is deliberately not what 1900 px of scroll gives, so a report from the page is what changes the tab's state;
+        // a page that ignored the restore would report Ln 1.
+        await UntilAsync(() => a.ViewState.FirstVisibleLine is { } line && line != 90, "the restored page's own view.state");
+        Assert.Equal(120, a.ViewState.CaretLine);
+        Assert.Equal(5, a.ViewState.CaretColumn);
+        EditorViewState reported = EditorViewStates.ToEditorViewState(a.ViewState, 1.0)!;
+        Assert.Equal(1.2, reported.Zoom);
+        Assert.InRange(reported.ScrollTop, 1800, 2000);
+        Assert.InRange(a.ViewState.FirstVisibleLine ?? -1, 70, 100);
+
+        // And back out: moving the caret reports the new position, and the zoom stays in the stored page state.
+        await CdpAsync(core, "Emulation.setFocusEmulationEnabled", new { enabled = true });
+        JsonElement point = await Cdp.EvaluateAsync(core, "(() => { const r = document.querySelector('.monaco-editor .view-lines').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 5 }; })()");
+        foreach (string type in new[] { "mousePressed", "mouseReleased" })
+        {
+            await CdpAsync(core, "Input.dispatchMouseEvent", new { type, x = point.GetProperty("x").GetDouble(), y = point.GetProperty("y").GetDouble(), button = "left", clickCount = 1 });
+        }
+
+        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "rawKeyDown", key = "End", code = "End", windowsVirtualKeyCode = 35, modifiers = 2 });
+        await CdpAsync(core, "Input.dispatchKeyEvent", new { type = "keyUp", key = "End", code = "End", windowsVirtualKeyCode = 35, modifiers = 2 });
+        await UntilAsync(() => a.ViewState.CaretLine == 251, "the caret at the end of the document to reach the tab");
+        EditorViewState back = EditorViewStates.ToEditorViewState(a.ViewState, 1.0)!;
+        Assert.Equal(1.2, back.Zoom);
+        Assert.False(TestWindows.ForegroundIsOurs(), "Driving the page made a test window the foreground window.");
     });
 
     private static double Median(IEnumerable<double> values)

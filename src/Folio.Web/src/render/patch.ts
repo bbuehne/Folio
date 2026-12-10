@@ -19,6 +19,7 @@
  */
 import type { ContentPolicy } from '../bridge/protocol';
 import { checkedAttributeValue, isAllowedAttributeName, isAllowedTag } from './allowlist';
+import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, isScopedTag, isSvgTag, scopedAttributeValue, SVG_NAMESPACE } from './blockPolicy';
 import { type Block, type LightNode, SOURCE_LINE_ATTRS, SOURCE_OFFSET_ATTRS } from './blocks';
 import { purifyInPlace } from './purify';
 import { sanitizeStyle } from './styleFilter';
@@ -62,9 +63,40 @@ function attributeValue(tag: string, name: string, value: string, policy: Conten
   return checkedAttributeValue(tag, lower, value);
 }
 
+/** The async-block kind a light element opens (ADR 0260), or null. */
+function scopeOpenedBy(light: LightNode): BlockKind | null {
+  if (light.t !== 'e') return null;
+  for (const [name, value] of light.attrs) if (name === BLOCK_ATTRIBUTE) return blockKindOf(value);
+  return null;
+}
+
+/**
+ * Builds an element inside an async-block scope with that scope's allowlist (`blockPolicy.ts`). A
+ * refused tag is dropped with its content (renderers never write one). SVG tags are created in the SVG
+ * namespace.
+ */
+function buildScoped(doc: Document, light: LightNode, kind: BlockKind, isRoot: boolean): Node | null {
+  if (light.t === 'x') return doc.createTextNode(light.text);
+  if (!isScopedTag(kind, light.tag)) return null;
+  const el = isSvgTag(light.tag) ? doc.createElementNS(SVG_NAMESPACE, light.tag) : doc.createElement(light.tag);
+  for (const [name, value] of light.attrs) {
+    const kept = scopedAttributeValue(kind, light.tag, name, value, isRoot);
+    if (kept !== null) el.setAttribute(name, kept);
+  }
+
+  for (const child of light.children) {
+    const built = buildScoped(doc, child, kind, false);
+    if (built !== null) el.appendChild(built);
+  }
+
+  return el;
+}
+
 /** Builds `light` with `doc`'s factory methods. A refused tag becomes a `span` with its children (text stays visible). */
 function build(doc: Document, light: LightNode, policy: ContentPolicy): Node {
   if (light.t === 'x') return doc.createTextNode(light.text);
+  const kind = scopeOpenedBy(light);
+  if (kind !== null) return buildScoped(doc, light, kind, true) ?? doc.createTextNode('');
   const tag = isAllowedTag(light.tag) ? light.tag : 'span';
   const el = doc.createElement(tag);
   for (const [name, value] of light.attrs) {

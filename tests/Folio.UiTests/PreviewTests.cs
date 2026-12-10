@@ -67,6 +67,31 @@ public class PreviewTests
         Assert.True(grown, $"The relative image did not load: {loaded.BoundingRectangle} vs the missing one {missing.BoundingRectangle}.");
     }
 
+    /// <summary>
+    /// A Markdown file with math shows KaTeX formulas in Rendered (folio-7aq.6): an inline formula is an image whose
+    /// accessible name is its TeX source, and a display formula is shown too.
+    /// </summary>
+    [Fact]
+    public void Rendered_mode_shows_math_formulas_rendered_by_KaTeX()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("markdown", "math.md");
+        byte[] before = File.ReadAllBytes(file);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "math.md");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        AutomationElement inline = FolioApp.WaitForPageElementText(host, "folio-preview", @"e^{i\pi} + 1 = 0");
+        Assert.False(inline.IsOffscreen);
+        FolioApp.WaitForPageElementText(host, "folio-preview", @"\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}");
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
     /// <summary>A CSV tab in Rendered shows the table view (folio-7aq.17): a header cell and a quoted cell with a comma.</summary>
     [Fact]
     public void Rendered_mode_shows_a_CSV_file_as_a_table_with_a_header_cell()

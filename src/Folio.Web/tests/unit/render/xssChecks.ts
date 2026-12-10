@@ -5,6 +5,7 @@
  */
 import type { ContentPolicy } from '../../../src/bridge/protocol';
 import { ALLOWED_TAGS } from '../../../src/render/allowlist';
+import { BLOCK_ATTRIBUTE, blockKindOf, type BlockKind, isScopedTag, scopedAttributeValue } from '../../../src/render/blockPolicy';
 import { sanitizeStyle } from '../../../src/render/styleFilter';
 import { isLoadableImageSrc, isSafeHref } from '../../../src/render/urlPolicy';
 
@@ -25,7 +26,28 @@ const DANGEROUS_CSS = /url\s*\(|expression|image-set|@import|position|z-index|tr
 
 export function violations(elements: readonly CheckedElement[], policy: ContentPolicy): string[] {
   const out: string[] = [];
+  // An async-block scope (ADR 0260) is checked against its own allowlist, never the general one.
+  const visitScoped = (el: CheckedElement, kind: BlockKind, isRoot: boolean): void => {
+    if (!isScopedTag(kind, el.tag)) out.push(`${kind} scope element <${el.tag}>`);
+    for (const [name, value] of el.attrs) {
+      const where = `<${el.tag} ${name}="${value}">`;
+      // aria-label of a formula is its TeX source as text (the accessible name), never a URL.
+      const checked = name === 'aria-label' ? '' : value;
+      if (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked)) out.push(`${kind} scope attribute ${where}`);
+      else if (scopedAttributeValue(kind, el.tag, name, value, isRoot) !== value) out.push(`${kind} scope attribute ${where}`);
+    }
+
+    for (const child of el.children) visitScoped(child, kind, false);
+  };
   const visit = (el: CheckedElement): void => {
+    const opened = el.attrs.find(([n]) => n === BLOCK_ATTRIBUTE);
+    if (opened !== undefined) {
+      const kind = blockKindOf(opened[1]);
+      if (kind === null) out.push(`unknown scope <${el.tag} ${BLOCK_ATTRIBUTE}="${opened[1]}">`);
+      else visitScoped(el, kind, true);
+      return;
+    }
+
     if (!TAGS.has(el.tag)) out.push(`element <${el.tag}>`);
     for (const [name, value] of el.attrs) {
       const where = `<${el.tag} ${name}="${value}">`;

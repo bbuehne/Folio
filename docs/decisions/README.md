@@ -123,6 +123,13 @@ Status meanings:
 | [0251](0251-table-header-row-and-column-sorting.md) | Table view: first row is the header (toggle), sorting is a stable, numeric-aware view operation | Accepted (revisit) | 2026-12-10 |
 | [0252](0252-table-worker-row-cap-and-render-state.md) | Table view: parse in a worker, cap rows, reuse the preview's render state | Accepted (revisit) | 2026-12-10 |
 | [0253](0253-table-scroll-sync-by-source-line.md) | Table view: scroll sync by source line, off while sorted | Accepted (revisit) | 2026-12-10 |
+| [0260](0260-async-block-seam-and-scoped-sanitization.md) | Async blocks: rendered in the worker, sanitized by per-kind scope allowlists, settled on the page | Accepted (revisit) | 2026-12-10 |
+| [0261](0261-inline-math-dollar-rules.md) | Inline math: Pandoc's dollar rules, so prices are not math | Accepted (revisit) | 2026-12-10 |
+| [0262](0262-katex-options-and-math-scope.md) | KaTeX options, HTML-only output, the math scope allowlist and error boxes | Accepted (revisit) | 2026-12-10 |
+| [0263](0263-katex-fonts-bundled-ofl.md) | KaTeX fonts bundled locally (woff2 only) under the SIL Open Font License 1.1 | Accepted (revisit) | 2026-12-10 |
+| [0264](0264-shiki-engine-themes-and-limits.md) | Shiki: JavaScript regex engine in the worker, three themes as CSS variables, size limits | Accepted (revisit) | 2026-12-10 |
+| [0265](0265-shiki-grammar-set-and-licenses.md) | Shiki grammar set: 56 permissively licensed grammars; cpp, ruby, julia, nginx and others excluded | Accepted (revisit) | 2026-12-10 |
+| [0266](0266-code-block-copy-button-and-line-numbers.md) | Code blocks: copy button through the async clipboard, one page-wide line-number toggle | Accepted (revisit) | 2026-12-10 |
 | [0270](0270-rendered-themes-and-the-folio-md-variable-contract.md) | Rendered themes: one variable set per theme, GitHub-like styles, alert icons, high contrast | Accepted (revisit) | 2026-12-10 |
 | [0271](0271-user-preview-stylesheet-location-delivery-and-setting.md) | The user's preview stylesheet: `styles\preview.css`, a watched store, `theme.customCss`, `markdown.customCss` | Accepted (revisit) | 2026-12-10 |
 | [0272](0272-user-stylesheet-security-model.md) | The user's stylesheet and the security model: restyle yes, network no | Accepted (revisit) | 2026-12-10 |

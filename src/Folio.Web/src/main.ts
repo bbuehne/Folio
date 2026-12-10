@@ -12,6 +12,8 @@ import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
+import { AsyncBlockHost } from './render/asyncBlockHost';
+import { CodeTools, mathFontsRenderer } from './render/pageBlocks';
 import { LivePreview } from './render/preview';
 import { UserCssLayer } from './render/userCss';
 import { createWorkerBackend } from './render/workerBackend';
@@ -42,6 +44,10 @@ const emit: EmitFn = client === undefined ? () => undefined : bridgeEmitter(clie
 const monaco = initMonaco();
 const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
 
+// Math and code blocks (folio-7aq.6, .10, ADR 0260): the page side waits for KaTeX fonts and adds the code toolbar.
+const codeTools = new CodeTools({ root: layout.previewPane, clipboard: navigator.clipboard, storage: localStorageOrUndefined() });
+const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer()] });
+
 // The live preview (folio-7aq.14, .17): Markdown and the CSV/TSV table parse in workers, patch the pane, sync scrolling.
 const preview = new LivePreview({
   root: layout.previewPane,
@@ -55,6 +61,7 @@ const preview = new LivePreview({
   },
   editorScroll: createMonacoScrollSurface(editorPort.editor),
   storage: sessionStorageOrUndefined(),
+  asyncBlocks,
   // Links and remote content go through the host (folio-7aq.5, ADR 0232, 0234); outside WebView2 nothing happens.
   openLink: (docId, href) => {
     client?.request('link.open', { docId, href }).then(
@@ -115,6 +122,14 @@ const keyboard = installKeyboardRouter(window, {
     session.zoomBy(key);
   },
 });
+
+function localStorageOrUndefined(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 function sessionStorageOrUndefined(): Storage | undefined {
   try {

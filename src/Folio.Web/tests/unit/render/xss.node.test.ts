@@ -11,6 +11,16 @@ import { type CheckedElement, violations } from './xssChecks';
 
 const BASE = 'https://doc-0123456789abcdef.folio.invalid/';
 
+// One renderer with KaTeX and the grammars loaded on first use (renderAsync), as in the worker.
+const shared = new MarkdownRenderer();
+
+async function renderAll(markdown: string, policy: ContentPolicy): Promise<CheckedElement[]> {
+  const r = await shared.renderAsync({ id: 1, text: markdown, baseId: null, policy });
+  expect(r.error).toBeUndefined();
+  const convert = (n: LightNode): CheckedElement[] => (n.t === 'e' ? [{ tag: n.tag, attrs: n.attrs, children: n.children.flatMap(convert) }] : []);
+  return r.blocks.flatMap((b) => (b.node === undefined ? [] : convert(b.node)));
+}
+
 function render(markdown: string, policy?: ContentPolicy): { elements: CheckedElement[]; text: string; remoteBlocked: number } {
   const r = new MarkdownRenderer().render(policy === undefined ? { id: 1, text: markdown, baseId: null } : { id: 1, text: markdown, baseId: null, policy });
   expect(r.error).toBeUndefined();
@@ -30,8 +40,9 @@ describe('XSS corpus in the render worker', () => {
   for (const policy of [{ remoteAllowed: false }, { resourceBase: BASE, remoteAllowed: true }] satisfies ContentPolicy[]) {
     describe(policy.remoteAllowed ? 'with a folder and remote content allowed' : 'with nothing allowed', () => {
       for (const c of XSS_CORPUS) {
-        it(c.name, () => {
+        it(c.name, async () => {
           expect(violations(render(c.markdown, policy).elements, policy)).toEqual([]);
+          expect(violations(await renderAll(c.markdown, policy), policy)).toEqual([]);
         });
       }
     });

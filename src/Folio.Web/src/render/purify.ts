@@ -11,6 +11,7 @@
 import createDOMPurify, { type Config, type DOMPurify } from 'dompurify';
 import type { ContentPolicy } from '../bridge/protocol';
 import { ALLOWED_ATTRIBUTES, ALLOWED_TAGS, checkedAttributeValue } from './allowlist';
+import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, scopedAttributeNames, scopedAttributeValue } from './blockPolicy';
 import { sanitizeStyle } from './styleFilter';
 import { isLoadableImageSrc, isSafeHref, NO_CONTENT } from './urlPolicy';
 
@@ -60,8 +61,80 @@ function instance(): DOMPurify {
   return p;
 }
 
-/** Sanitizes `root` (an allowed element, usually a `div` wrapper) and its subtree in place under `policy`. */
+// ---- Async-block scopes (ADR 0260) ---------------------------------------------------------------
+
+const scopedPurifiers = new Map<BlockKind, DOMPurify>();
+let scopeRoot: Element | null = null;
+
+function scopedConfig(kind: BlockKind): Config {
+  const attributes = scopedAttributeNames(kind);
+  return {
+    IN_PLACE: true,
+    // '#text': DOMPurify treats text nodes as a tag; without it every text node is removed.
+    ALLOWED_TAGS: ['#text', ...(kind === 'math' ? ['span', 'div', 'code', 'svg', 'path', 'line'] : ['pre', 'code', 'span', 'div'])],
+    ALLOWED_ATTR: attributes,
+    // None of these is a URL; their values are checked by the hook (scopedAttributeValue).
+    ADD_URI_SAFE_ATTR: attributes,
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+    ALLOW_UNKNOWN_PROTOCOLS: false,
+    KEEP_CONTENT: false,
+    SANITIZE_DOM: true,
+    SAFE_FOR_XML: true,
+  };
+}
+
+function scopedInstance(kind: BlockKind): DOMPurify {
+  const existing = scopedPurifiers.get(kind);
+  if (existing !== undefined) return existing;
+  const p = createDOMPurify(window);
+  if (!p.isSupported) throw new Error('DOMPurify is not supported in this environment; the preview is not shown unsanitized.');
+  p.addHook('uponSanitizeAttribute', (node, data) => {
+    const clean = scopedAttributeValue(kind, node.nodeName.toLowerCase(), data.attrName, data.attrValue, node === scopeRoot);
+    if (clean === null) data.keepAttr = false;
+    else data.attrValue = clean;
+  });
+  scopedPurifiers.set(kind, p);
+  return p;
+}
+
+/** Sanitizes the async-block scope root `el` (with its subtree) in place under its scope's allowlist. */
+function purifyScope(el: Element, kind: BlockKind): void {
+  const doc = el.ownerDocument;
+  const parent = el.parentNode;
+  const next = el.nextSibling;
+  const wrapper = doc.createElement('div');
+  wrapper.appendChild(el);
+  scopeRoot = el;
+  try {
+    scopedInstance(kind).sanitize(wrapper, scopedConfig(kind));
+  } finally {
+    scopeRoot = null;
+  }
+
+  // DOMPurify may have removed the root (it never does for a root `build` made): then nothing goes back.
+  if (wrapper.firstChild === el && parent !== null) parent.insertBefore(el, next);
+}
+
+/**
+ * Sanitizes `root` (an allowed element, usually a `div` wrapper) and its subtree in place under `policy`.
+ *
+ * Async-block scopes (`[data-folio-block]`, ADR 0260) are taken out first and replaced by empty slot
+ * elements, the rest is sanitized with the general allowlist, then each scope is sanitized on its own
+ * with its scope's allowlist and put back into its slot. The general pass therefore never sees (and
+ * never widens for) math or code markup, and a scope's wider rules never apply outside it.
+ */
 export function purifyInPlace(root: Element, policy: ContentPolicy): void {
+  const doc = root.ownerDocument;
+  const scopes: { el: Element; kind: BlockKind | null; slot: Element }[] = [];
+  for (const el of root.querySelectorAll(`[${BLOCK_ATTRIBUTE}]`)) {
+    if (el.parentElement?.closest(`[${BLOCK_ATTRIBUTE}]`) !== null) continue; // nested: part of its outer scope
+    const slot = doc.createElement('span');
+    slot.setAttribute(SLOT_ATTRIBUTE, String(scopes.length));
+    el.replaceWith(slot);
+    scopes.push({ el, kind: blockKindOf(el.getAttribute(BLOCK_ATTRIBUTE)), slot });
+  }
+
   const p = instance();
   current = policy;
   try {
@@ -69,4 +142,19 @@ export function purifyInPlace(root: Element, policy: ContentPolicy): void {
   } finally {
     current = NO_CONTENT;
   }
+
+  for (const { el, kind, slot } of scopes) {
+    if (!root.contains(slot)) continue; // the general pass removed the slot (or its parent)
+    if (kind === null) {
+      slot.remove(); // an unknown kind is never shown
+      continue;
+    }
+
+    slot.replaceWith(el);
+    purifyScope(el, kind);
+  }
+
+  for (const slot of root.querySelectorAll(`[${SLOT_ATTRIBUTE}]`)) slot.remove();
 }
+
+const SLOT_ATTRIBUTE = 'data-folio-scope-slot';

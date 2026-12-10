@@ -63,3 +63,8 @@ serialize back. Checked on npm on 2026-12-10:
 - mdast-util-to-hast options and handlers: https://github.com/syntax-tree/mdast-util-to-hast
 - yaml options (`maxAliasCount`, core schema): https://eemeli.org/yaml/ (Context7 /eemeli/yaml/v2.9.1)
 - gemoji: https://github.com/wooorm/gemoji; github-slugger: https://github.com/Flet/github-slugger
+
+## Amendment (2026-12-10, folio-7aq.6)
+
+remark-math is replaced by micromark-extension-math 3.1.0 + mdast-util-math 3.0.0 used directly, with an
+in-repo inline construct that applies Pandoc's dollar rules (ADR 0261). The mdast nodes are unchanged.

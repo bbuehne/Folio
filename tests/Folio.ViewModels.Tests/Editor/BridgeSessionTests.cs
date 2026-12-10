@@ -56,9 +56,9 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     /// <summary>A tab for a file with <paramref name="bytes"/>, a session attached like the WPF host does it, and a connected page.</summary>
-    private async Task StartAsync(string bytes, Action<DocumentTabViewModel>? configure = null)
+    private async Task StartAsync(string bytes, Action<DocumentTabViewModel>? configure = null, string fileName = "doc.md")
     {
-        string path = Path.Combine(_dir.Path, "doc.md");
+        string path = Path.Combine(_dir.Path, fileName);
         await File.WriteAllBytesAsync(path, Encoding.UTF8.GetBytes(bytes), TestContext.Current.CancellationToken);
         DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: TestContext.Current.CancellationToken);
         await _ui.RunAsync(() =>
@@ -364,6 +364,23 @@ public sealed class BridgeSessionTests : IAsyncDisposable
         await StartAsync("# T\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered);
         await _page.WaitForAsync("view.setMode");
         Assert.Equal(ViewMode.Rendered, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
+    }
+
+    [Fact]
+    public async Task An_html_tab_keeps_its_editor_page_in_raw_whatever_the_tab_mode()
+    {
+        // The rendered view of HTML is the isolated WebView2 beside the page (SPEC 5.6, ADR 0406), never the page's own preview.
+        await StartAsync("<p>x</p>\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered, fileName: "page.html");
+        await _page.WaitForAsync("view.setMode");
+        Assert.Equal(ViewMode.Raw, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
+
+        await _ui.RunAsync(() =>
+        {
+            Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split;
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.setMode", 2);
+        Assert.Equal(ViewMode.Raw, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
     }
 
     [Fact]

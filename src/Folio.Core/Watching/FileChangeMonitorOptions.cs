@@ -1,0 +1,105 @@
+using Folio.Core.Documents;
+
+namespace Folio.Core.Watching;
+
+/// <summary>Timing and limits of the <see cref="FileChangeMonitor"/> (ADR 0340, 0341, 0342). The defaults are the product values.</summary>
+public sealed record FileChangeMonitorOptions
+{
+    /// <summary>
+    /// Quiet period after the last watcher event for a path before it is probed (trailing debounce). A burst of events
+    /// shorter than this, such as one atomic save, costs one probe.
+    /// </summary>
+    public TimeSpan QuietPeriod { get; init; } = TimeSpan.FromMilliseconds(75);
+
+    /// <summary>
+    /// Longest a path waits after its first event while events keep arriving, so an agent streaming edits still gets a
+    /// probe at least this often (the state machine rate-limits reloads on top, folio-e33.3).
+    /// </summary>
+    public TimeSpan MaxDelay { get; init; } = TimeSpan.FromMilliseconds(400);
+
+    /// <summary>
+    /// How long a watched file must stay missing before <see cref="FileChangeKind.Deleted"/> is reported. Delete + create
+    /// saves (git checkout, temp + delete + rename, vim's backup rename) whose gap is shorter arrive as one
+    /// <see cref="FileChangeKind.Changed"/>.
+    /// </summary>
+    public TimeSpan DeleteConfirmDelay { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>First retry delay after a sharing violation; doubles per attempt up to <see cref="MaxReadRetryDelay"/>.</summary>
+    public TimeSpan InitialReadRetryDelay { get; init; } = TimeSpan.FromMilliseconds(25);
+
+    /// <summary>Cap of the sharing-violation backoff.</summary>
+    public TimeSpan MaxReadRetryDelay { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Read attempts before <see cref="FileChangeKind.Unreadable"/> is reported (with the defaults about 4 s of retries).
+    /// Retrying continues afterwards at the poll interval.
+    /// </summary>
+    public int MaxReadAttempts { get; init; } = 10;
+
+    /// <summary>Stat poll (existence, size, last write time) of every watched file that has a working watcher.</summary>
+    public TimeSpan LocalPollInterval { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// Stat poll of files on network and WSL paths, and of files whose folder has no working watcher. Polling is the only
+    /// mechanism there (ADR 0342).
+    /// </summary>
+    public TimeSpan PollOnlyInterval { get; init; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Every watched file up to <see cref="HashSweepMaxBytes"/> is read and hashed at least this often, even when its
+    /// size and last write time look unchanged (a same-size rewrite within the file system's time resolution).
+    /// </summary>
+    public TimeSpan HashSweepInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Files larger than this are left out of the hash sweep; size and time polling still covers them.</summary>
+    public long HashSweepMaxBytes { get; init; } = 16L * 1024 * 1024;
+
+    /// <summary>Snapshot rescan of each watched folder that has a working watcher.</summary>
+    public TimeSpan LocalFolderPollInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Snapshot rescan of each watched folder on a network or WSL path, or without a working watcher.</summary>
+    public TimeSpan PollOnlyFolderInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often a folder whose watcher failed (for example because it was deleted) tries to get one again.</summary>
+    public TimeSpan WatcherRetryInterval { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// A self-save registration that is neither completed nor disposed after this long is treated as failed (ADR 0341).
+    /// It only matters if a caller forgets to dispose its registration.
+    /// </summary>
+    public TimeSpan SelfSaveInFlightTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Files larger than this are hashed while streaming and reported without <see cref="FileContentSnapshot.Bytes"/>.</summary>
+    public long MaxContentBytes { get; init; } = DocumentLoadOptions.DefaultMaxBytes;
+
+    /// <summary><see cref="FileSystemWatcher.InternalBufferSize"/> per watcher (64 KB is the documented maximum).</summary>
+    public int WatcherBufferBytes { get; init; } = 64 * 1024;
+
+    internal void Validate()
+    {
+        static void Positive(TimeSpan value, string name)
+        {
+            if (value <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(name, value, "Must be positive.");
+            }
+        }
+
+        Positive(QuietPeriod, nameof(QuietPeriod));
+        Positive(MaxDelay, nameof(MaxDelay));
+        Positive(DeleteConfirmDelay, nameof(DeleteConfirmDelay));
+        Positive(InitialReadRetryDelay, nameof(InitialReadRetryDelay));
+        Positive(MaxReadRetryDelay, nameof(MaxReadRetryDelay));
+        Positive(LocalPollInterval, nameof(LocalPollInterval));
+        Positive(PollOnlyInterval, nameof(PollOnlyInterval));
+        Positive(HashSweepInterval, nameof(HashSweepInterval));
+        Positive(LocalFolderPollInterval, nameof(LocalFolderPollInterval));
+        Positive(PollOnlyFolderInterval, nameof(PollOnlyFolderInterval));
+        Positive(WatcherRetryInterval, nameof(WatcherRetryInterval));
+        Positive(SelfSaveInFlightTimeout, nameof(SelfSaveInFlightTimeout));
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaxReadAttempts, 1, nameof(MaxReadAttempts));
+        ArgumentOutOfRangeException.ThrowIfNegative(MaxContentBytes, nameof(MaxContentBytes));
+        ArgumentOutOfRangeException.ThrowIfNegative(HashSweepMaxBytes, nameof(HashSweepMaxBytes));
+        ArgumentOutOfRangeException.ThrowIfLessThan(WatcherBufferBytes, 4096, nameof(WatcherBufferBytes));
+    }
+}

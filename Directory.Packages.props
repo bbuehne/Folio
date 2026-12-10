@@ -19,6 +19,8 @@
     <!-- UI automation (MIT) -->
     <PackageVersion Include="FlaUI.Core" Version="5.0.0" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />
+    <!-- Test-only fake clock for the change monitor tests (MIT, dotnet/extensions). ADR 0340. -->
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
   </ItemGroup>
 
 </Project>

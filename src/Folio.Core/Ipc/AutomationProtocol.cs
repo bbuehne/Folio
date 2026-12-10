@@ -67,6 +67,13 @@ public static class AutomationProtocol
         /// <summary><c>{windowId}</c> -> <see cref="Done"/>. Closes the window (closing the last one exits Folio).</summary>
         public const string CloseWindow = "automationCloseWindow";
 
+        /// <summary><c>{timeoutMs}</c> -> <see cref="Captured"/>. Waits (up to <c>timeoutMs</c>) for a modal shell dialog,
+        /// for example the session-restore notice, then captures it to a PNG under the data directory.</summary>
+        public const string CaptureDialog = "automationCaptureDialog";
+
+        /// <summary><c>{}</c> -> <see cref="Done"/>. Closes the open shell dialog as if its cancel button was pressed.</summary>
+        public const string DismissDialog = "automationDismissDialog";
+
         /// <summary><c>{}</c> -> <see cref="Done"/>. Exits Folio after the reply is sent.</summary>
         public const string Quit = "automationQuit";
 
@@ -74,7 +81,7 @@ public static class AutomationProtocol
         public const string Done = "automationDone";
 
         internal static bool IsRequest(string type) =>
-            type is OpenWindow or SetTheme or WaitRendered or Capture or CloseWindow or Quit;
+            type is OpenWindow or SetTheme or WaitRendered or Capture or CaptureDialog or DismissDialog or CloseWindow or Quit;
 
         internal static bool IsKnown(string type) =>
             IsRequest(type) || type is WindowOpened or Rendered or Captured or Done;

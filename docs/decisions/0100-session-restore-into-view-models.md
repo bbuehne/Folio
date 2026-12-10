@@ -54,3 +54,13 @@ files (folio-72m.20 brief).
 
 - SPEC 5.1, 5.4, 5.9; ADR 0063, 0070, 0080, 0081, 0082, 0101, 0102, 0103
 - Beads: folio-72m.20
+
+## Amendment (folio-72m.24): wording of the restore notice
+
+Seen in `docs/screenshots/m1/restore-notice-*.png` the first version quoted full temp paths in the middle of sentences
+and leaked Core's internal reason ("the buffer file failed its hash check"). Now: a lead sentence ("Folio could not bring
+back everything from your last session."), then one paragraph per problem: what happened to the file by its name, the
+full path on its own line, and what the user can do or what Folio did ("If the file was moved, open it from its new
+place", "The file was reopened as it is on disk, without those changes", "Saving asks before it overwrites the newer
+file"). A damaged, missing or unreadable saved copy is said in words; a reason Core gives that is not recognised stays
+in brackets so nothing is hidden. The title stays "Restoring the last session".

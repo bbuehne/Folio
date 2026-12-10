@@ -54,6 +54,10 @@ or manifest error.
 - `width`/`height`: window size in DIPs (320..7680 x 240..4320). PNGs are in device
   pixels, so at 150 % a 1280x800 window gives about 1898x1189.
 - Comments and trailing commas are allowed; unknown properties are errors.
+- `restoreNotice` (instead of `files`/`viewMode`): `{ "missingFiles": ["gone.md"], "lostBuffers": [ { "path": ... } ],
+  "changedFiles": [ { "path": ... } ] }`. The shot seeds a session in its own data directory (a file that is gone, a
+  hot-exit buffer that is damaged, a file changed while Folio was closed), starts Folio, and captures the restore notice
+  dialog it shows (ADR 0113 amendment, ADR 0110 amendment).
 
 ## Safety
 

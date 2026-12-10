@@ -27,6 +27,10 @@ tests; captures use `PrintWindow` (ADR 0111), which needs no focus.
   - a forwarding second instance does not call `AllowSetForegroundWindow`;
   - error messages use the shell's own dialog (with an `OkButton`) instead of
     `MessageBox`, which always activates.
+  - `ShellActivation.PrepareToShow` also sets `WS_EX_NOACTIVATE` on every main window and shell dialog.
+    `ShowActivated = false` only covers `Show()`: when a tab's WebView2 editor appears, WebView2 focuses its own
+    child window, which activates the top-level window and took the foreground on every opened file
+    (seen 2026-12-10). The extended style stops that; the window can still be driven through UI Automation.
 - Folio.Snap sets `FOLIO_NO_ACTIVATE=1` (besides `--automation`); the UI test
   launch helper (`FolioApp.Launch`, `StartProcess`) sets it for every launch.
 
@@ -42,6 +46,15 @@ tests; captures use `PrintWindow` (ADR 0111), which needs no focus.
   in the foreground); `ShowActivated = false` maps to `SW_SHOWNA`, which should
   not activate.
 
+## Regression guard (folio-72m.32)
+
+`tests/Folio.UiTests/ForegroundGuard.cs` is an assembly-level xUnit before/after-test attribute, so every UI test
+class is covered. A background thread polls `GetForegroundWindow` every 25 ms; when the foreground window belongs
+to a `Folio.exe` process that started after the test run began, it records the window title and time, and the
+test fails in its `After` step. Verified once by launching with `FOLIO_NO_ACTIVATE` removed: the smoke test failed
+with the window title and timestamp (the experiment was reverted). Limits: a window that is foreground for less
+than one poll interval can be missed, and a Folio the owner starts by hand mid-run would be reported.
+
 ## Alternatives considered
 
 - **Run tests on a separate desktop or session:** the right long-term answer
@@ -54,4 +67,4 @@ tests; captures use `PrintWindow` (ADR 0111), which needs no focus.
 - ADR 0041, 0072, 0110, 0111
 - ShowWindow commands: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
 - Window.ShowActivated: https://learn.microsoft.com/en-us/dotnet/api/system.windows.window.showactivated
-- Beads: folio-72m.12
+- Beads: folio-72m.12, folio-72m.32

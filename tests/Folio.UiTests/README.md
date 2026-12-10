@@ -1,0 +1,58 @@
+# Folio.UiTests
+
+FlaUI smoke tests that launch the real `Folio.exe` (SPEC 8.1: at least one per user-facing shell feature).
+
+Rules every test here follows:
+
+- UI Automation patterns only (`Invoke`, `ExpandCollapse`, window `Close`); no real mouse or keyboard input (ADR 0072).
+- Every launch passes `--data-dir <temp>` and runs in no-activate mode (`FOLIO_NO_ACTIVATE=1`, ADR 0114); real app
+  data is never touched. Fixtures are copied to a temp folder first.
+- `ForegroundGuard.cs` is an assembly-level before/after-test attribute: a test fails if a window of a `Folio.exe`
+  started during the run becomes the foreground window (folio-72m.32, ADR 0114).
+- The project runs serially.
+
+## M1 feature to test map (folio-72m.13)
+
+| M1 feature (SPEC) | Test |
+|---|---|
+| Launch, main window, title (5.1) | `LaunchSmokeTests.App_launches_and_shows_main_window_titled_Folio` |
+| Open from the command line, tab and title (5.1) | `ShellTests.Opening_a_file_from_the_command_line_shows_a_tab_with_its_name_and_the_window_title` |
+| Open at a line, `--line`, Monaco in WebView2, bridge, caret in status bar (5.9, 5.3) | `EditorTests.A_file_opened_at_a_line_renders_in_the_editor_and_the_caret_reaches_the_status_bar` |
+| Web layer present in the app output | `WebOutputTests.App_output_contains_web_editor_html_and_the_scripts_it_references` |
+| New file, untitled tab (5.1) | `ShellTests.File_New_from_the_menu_adds_an_untitled_tab` |
+| Close tab (button, File > Close Tab), empty window (5.1) | `ShellTests.The_close_button_and_File_Close_Tab_close_tabs_and_the_last_close_leaves_an_empty_window` |
+| Save with exact bytes (BOM, CRLF kept), dirty marker clears (5.3) | `ShellFeatureTests.File_Save_writes_the_unsaved_buffer_with_the_original_bom_and_crlf_and_clears_the_marker` |
+| Revert (5.3) | `ShellFeatureTests.File_Revert_discards_the_unsaved_buffer_after_confirmation_and_leaves_the_file_untouched` |
+| Close prompt: Cancel, Don't save (5.1) | `SessionRestoreTests.With_hot_exit_off_closing_the_window_asks_about_unsaved_changes` |
+| Close prompt: Save (5.1) | `ShellFeatureTests.With_hot_exit_off_choosing_Save_in_the_close_prompt_saves_the_file_exactly_and_exits` |
+| Encoding and line ending shown (5.3) | `ShellTests.The_status_bar_shows_encoding_and_line_endings_of_a_crlf_file_with_bom` |
+| Read-only file: marker, banner, status, never written (5.3) | `ShellFeatureTests.A_read_only_file_shows_the_read_only_marker_banner_and_status_and_is_never_written` |
+| View modes Raw / Rendered / Split, cycle (5.2) | `ShellFeatureTests.The_View_menu_switches_the_tab_between_raw_rendered_and_split_and_cycle_advances_it` |
+| Recent files menu, reopen from it (5.1) | `ShellFeatureTests.A_file_opened_from_the_command_line_is_listed_in_Open_Recent_and_choosing_it_reopens_it` |
+| Recent files menu, empty state | `ShellFeatureTests.Open_Recent_says_so_when_nothing_was_opened_yet` |
+| New window, close window (5.1) | `ShellFeatureTests.New_Window_and_Close_Window_from_the_File_menu_open_and_close_a_second_window` |
+| Reorder tabs by command, shortcuts shown (5.1, 5.10) | `ShellTests.Move_tab_left_and_right_commands_reorder_tabs_and_show_their_shortcuts` |
+| Move tab to new window, Merge all windows (5.1) | `TabMoveTests.Move_tab_to_new_window_opens_a_second_window_and_merge_all_brings_every_tab_back_with_files_untouched` |
+| Tab drag and tear-off with the mouse (5.1) | Not here (needs real input, ADR 0072). In-process: `Folio.App.Wpf.Tests/TabDragTests.cs` |
+| Single instance: second launch adds its file (5.9) | `ShellTests.A_second_launch_adds_its_file_to_the_running_window_and_exits_0` |
+| `--new-window` (5.9) | `ShellFeatureTests.A_launch_with_new_window_opens_its_file_in_a_second_window_and_exits_0` |
+| `--wait`, second launch (5.9) | `ShellTests.A_waiting_second_launch_exits_0_when_its_tab_is_closed` |
+| `--wait`, first launch starts Folio, shared primary, killed primary, git editor (5.9) | `WaitLaunchTests` (all five tests) |
+| `--wait` while the tab moves windows | `TabMoveTests.A_waiting_launch_keeps_waiting_while_its_tab_moves_to_a_new_window_and_exits_0_when_it_closes_there` |
+| CLI `--help`, `--version`, bad option exits 2 (5.9) | `ShellTests.Help_prints_usage_and_exits_0`, `Version_prints_the_version_and_exits_0`, `Invalid_arguments_print_an_error_and_exit_2_without_starting_the_app` |
+| Session restore: dirty tabs, view mode, placement, maximized, CLI file joins restored window (5.1) | `SessionRestoreTests` (`Dirty_buffers_from_the_last_session...`, `Windows_come_back_with_their_placement...`, `A_file_on_the_command_line_of_a_restoring_launch...`) |
+| Hot exit: close keeps buffers byte exact, kill then relaunch, setting off (5.1) | `SessionRestoreTests` (`Closing_the_window_with_hot_exit_on...`, `Killing_Folio_after_a_session_write...`, `With_hot_exit_off...`) |
+| Settings window: controls, live theme, invalid file, external edit, validation (5.10) | `SettingsWindowTests` (all five tests) |
+| Theme follows the settings file, light and dark painted (5.9, 5.10) | `ShellTests.The_theme_setting_switches_between_light_and_dark_live` |
+| Command palette: list, filter, run, disabled, no match (5.10) | `CommandPaletteTests` (all three tests) |
+| Folio.Snap screenshots against the real app | `SnapIntegrationTests` |
+
+## Not covered here
+
+- Real keystrokes and mouse gestures (Ctrl+wheel zoom, tab drag, middle-click close, typing in Monaco): ADR 0072.
+  Editing and the pre-save flush are covered in `Folio.App.Wpf.Tests` (`TabEditorTests`); key bindings in two halves
+  (registry to `KeyBinding` in-process, menu `AcceleratorKey` here).
+- Save As, Open File and Save All with an untitled tab: they open the Windows common file dialogs, which activate
+  and cannot be driven without real input in a way that respects ADR 0114. Save All with only file tabs shares the
+  Save path tested above.
+- Windows jump list, file associations, Explorer integration (installer and shell extension milestones).

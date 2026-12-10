@@ -18,6 +18,7 @@ Tests and tools **must copy fixtures to a temp directory before opening, saving,
 | `data/` | `sample.csv` (quoted commas, embedded quotes, a multi-line field, numeric and text columns), `sample.tsv`, JSON, YAML, TOML, XML, and `.cs`, `.ts`, `.py` for language detection. |
 | `binary/` | `sample.bin`: PNG signature followed by seeded random bytes with NULs, for "refuse politely" binary detection. |
 | `workspace/` | A small project folder for the workspace tree (folio-y2u.1): nested folders, Markdown, LaTeX, HTML, CSV, a `.gitignore` (`build/`, `*.log`) with ignored files, and a hidden `.env` (fake value). Snap copies it; tests build their own trees in temp dirs. |
+| `find-in-files/` | A small project folder for the Find in Files panel (folio-y2u.6): the word "agent" in Markdown, HTML and a log across nested folders, an indented match, a long line whose preview is cut, and a `.gitignore`d `build/` whose match must not be listed. Snap copies it. |
 
 ## Regenerating generated files
 

@@ -330,6 +330,32 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_requested_reveal_sends_line_and_column_and_a_repeat_of_the_same_position_is_sent_again()
+    {
+        // Find in Files (folio-y2u.6, ADR 0506): RequestReveal carries the match column; --line (PendingRevealLine) has none.
+        await StartAsync("1\n2\nab needle\n4\n", tab => tab.RequestReveal(3, 4));
+        await _page.WaitForAsync("view.reveal");
+        ViewRevealPayload first = _page.LastEvent(BridgeMessages.ViewReveal)!;
+        Assert.Equal((3L, 4L), (first.Line, first.Column));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Null(Tab.PendingRevealLine);
+            Assert.Null(Tab.PendingRevealColumn);
+            Tab.RequestReveal(3, 4); // the same match activated again (the user scrolled away meanwhile)
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.reveal", 2);
+        Assert.Equal((3L, 4L), (_page.LastEvent(BridgeMessages.ViewReveal)!.Line, _page.LastEvent(BridgeMessages.ViewReveal)!.Column));
+        await _ui.RunAsync(() =>
+        {
+            Tab.PendingRevealLine = 2; // --line: no column
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.reveal", 3);
+        Assert.Null(_page.LastEvent(BridgeMessages.ViewReveal)!.Column);
+    }
+
+    [Fact]
     public async Task A_raw_tab_gets_raw_after_open_and_a_mode_change_sends_view_setMode()
     {
         // Raw is sent too: the page keeps its mode across a doc.open of the same page, so a tab switched back to raw

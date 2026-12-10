@@ -104,6 +104,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     internal IClipboard Clipboard => _clipboard;
 
+    internal IUiDispatcher Dispatcher => _dispatcher;
+
     /// <summary>The session coordinator, once one is attached (session restore and hot exit, ADR 0100).</summary>
     public SessionCoordinator? Session => _session;
 

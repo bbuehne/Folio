@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
 using Folio.Core.Session;
 using WireViewMode = Folio.Core.Bridge.Protocol.ViewMode;
 
@@ -53,6 +54,37 @@ public static class EditorViewStates
         }
 
         return Build(line, state.CaretColumn ?? 1, state.FirstVisibleLine ?? line, defaultZoom);
+    }
+
+    /// <summary>
+    /// The text of the editor's primary selection as last reported in <paramref name="state"/> (the <see cref="MonacoBlob"/>),
+    /// when it is not empty and lies on one line of <paramref name="document"/>; else null. Seeds Find in Files (folio-y2u.6).
+    /// The report is throttled by the page, so a selection made a moment ago may not be in it yet (ADR 0504).
+    /// </summary>
+    public static string? SingleLineSelectionText(TabViewState state, TextDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(document);
+        if (!state.Blobs.TryGetValue(MonacoBlob, out string? json) || TryParse(json) is not { Selections.Count: > 0 } saved)
+        {
+            return null;
+        }
+
+        Selection selection = saved.Selections[0];
+        if (selection.Anchor.Line != selection.Active.Line || selection.Anchor.Line < 1 || selection.Anchor.Line > document.LineCount)
+        {
+            return null;
+        }
+
+        ReadOnlySpan<char> line = document.GetLineContent((int)selection.Anchor.Line);
+        long from = Math.Min(selection.Anchor.Column, selection.Active.Column) - 1;
+        long to = Math.Max(selection.Anchor.Column, selection.Active.Column) - 1;
+        if (from < 0 || to > line.Length || from == to)
+        {
+            return null;
+        }
+
+        return line[(int)from..(int)to].ToString();
     }
 
     /// <summary>True when both describe the same page state (the session is not touched for a repeat report).</summary>

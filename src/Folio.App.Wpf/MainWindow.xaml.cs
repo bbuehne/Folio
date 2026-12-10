@@ -38,6 +38,7 @@ public partial class MainWindow : Window
 
         WorkspaceTree.OpenItemCommand = Model.OpenWorkspaceItem;
         WireToolbarCommands(SidebarHeader);
+        WireToolbarCommands(FindPanel);
         WireMenuCommands(WorkspaceContextMenu);
         AddTreeKeyBindings();
         window.PropertyChanged += OnWindowPropertyChanged;
@@ -170,16 +171,18 @@ public partial class MainWindow : Window
 
     private void OnWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(WindowViewModel.IsSidebarVisible))
+        if (e.PropertyName == nameof(WindowViewModel.ShowsLeftPane))
         {
             UpdateSidebarColumn();
         }
     }
 
-    /// <summary>The sidebar column keeps the width the user dragged it to while it is hidden.</summary>
+    /// <summary>
+    /// The left pane (folder tree or Find in Files) keeps the width the user dragged it to while it is hidden.
+    /// </summary>
     private void UpdateSidebarColumn()
     {
-        if (Model.Window.IsSidebarVisible)
+        if (Model.Window.ShowsLeftPane)
         {
             SidebarColumn.MinWidth = 140;
             SidebarColumn.Width = _sidebarWidth;

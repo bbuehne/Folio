@@ -1,4 +1,4 @@
-// Folio.Snap manifest for the workspace folder tree (folio-y2u.1, SPEC 5.7), light and dark.
+// Folio.Snap manifest for the workspace folder tree (folio-y2u.1) and Find in Files (folio-y2u.6), SPEC 5.7, light and dark.
 //   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out <folder> --manifest tools/Folio.Snap/m5.snap.json
 // Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
 // "workspace": true opens the shot's copied folder as the window's workspace (the sidebar tree) before its files.
@@ -49,6 +49,28 @@
         { "step": "invoke", "name": "guides", "timeoutSeconds": 20 },
         { "step": "invoke", "name": "notes" },
         { "step": "waitElement", "name": "install.md", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // 3. Find in Files (folio-y2u.6): the sidebar's search button opens the panel in the tree's place; "agent" is searched in
+      //    the folder: results grouped by file (sorted by path, count badges), the highlighted match in each preview, an
+      //    indented match without its indentation, a long line cut around the match, and the .gitignored build/ left out.
+      "name": "find-in-files",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/find-in-files/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/find-in-files/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/find-in-files/index.html", "name": "index.html" },
+        { "path": "../../fixtures/find-in-files/build/out.md", "name": "build/out.md" },
+        { "path": "../../fixtures/find-in-files/docs/agents.md", "name": "docs/agents.md" },
+        { "path": "../../fixtures/find-in-files/notes/log.md", "name": "notes/log.md" }
+      ],
+      "viewMode": "raw",
+      "afterLoad": [
+        { "step": "invoke", "id": "Toolbar_search.findInFiles" },
+        { "step": "setValue", "id": "FindQuery", "text": "agent" },
+        { "step": "waitElement", "id": "FindStatus", "nameContains": "matches in 4 files", "timeoutSeconds": 20 },
         { "step": "waitRendered" }
       ]
     }

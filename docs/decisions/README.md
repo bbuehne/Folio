@@ -200,6 +200,11 @@ Status meanings:
 | [0501](0501-find-in-files-defaults-and-limits.md) | Find in Files defaults and limits: skipped folders, size and match caps, regex timeout, parallelism | Accepted (revisit) | 2026-12-10 |
 | [0502](0502-find-in-files-encoding-lines-columns-and-matching.md) | Find in Files: decode as the editor does; Monaco lines and UTF-16 columns; matching rules | Accepted (revisit) | 2026-12-10 |
 | [0503](0503-find-in-files-streaming-and-cancellation-contract.md) | Find in Files engine contract: a run with a result stream, a summary that never throws, newest search wins | Accepted (revisit) | 2026-12-10 |
+| [0504](0504-find-in-files-query-opening-and-seeding.md) | Find in Files query: Ctrl+Shift+F, the editor's one-line selection as seed, search 300 ms after typing | Accepted (revisit) | 2026-12-10 |
+| [0505](0505-find-in-files-results-reach-the-ui-in-coalesced-batches.md) | Find in Files results reach the UI thread in coalesced batches (at most one queued, 200 files each), sorted by path | Accepted (revisit) | 2026-12-10 |
+| [0506](0506-opening-a-find-in-files-match.md) | Opening a Find in Files match: the window's open path, then view.reveal line and column (no range selection yet) | Accepted (revisit) | 2026-12-10 |
+| [0507](0507-find-in-files-panel-placement-and-keys.md) | Find in Files panel takes the window's left pane in place of the tree; Escape cancels, then closes | Accepted (revisit) | 2026-12-10 |
+| [0508](0508-find-in-files-skipped-folders-stay-a-constant.md) | The folders Find in Files skips stay a constant for now (no settings key) | Accepted (revisit) | 2026-12-10 |
 | [0510](0510-host-edits-converge-and-rebase.md) | Host edits converge on the page and rebase past a racing keystroke; the user's edit wins on overlap | Accepted (revisit) | 2026-12-10 |
 | [0511](0511-confirmed-destructive-actions-snapshot-rule.md) | A confirmed Revert, Reopen or Reload discards only what the user saw; a later edit cancels it | Accepted (revisit) | 2026-12-10 |
 | [0512](0512-host-edit-inventory.md) | Inventory of host edits and how each meets a racing keystroke | Accepted (revisit) | 2026-12-10 |

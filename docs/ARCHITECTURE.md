@@ -270,7 +270,8 @@ flowchart TD
 
 ### 4.6 Workspace enumeration and Find in Files (SPEC 5.7, M5)
 
-**Built in Core (folio-y2u.4, ADR 0500 to 0503); the panel, Ctrl+Shift+F and open-at-line are not built (folio-y2u.6).**
+**Built in Core (folio-y2u.4, ADR 0500 to 0503); the panel, Ctrl+Shift+F and open-at-line in folio-y2u.6 (ADR 0504 to 0508,
+below).**
 
 - `Folio.Core.Workspace` is the shared file-list component for Find in Files, Quick Open (folio-y2u.3) and the tree
   (folio-y2u.1): `WorkspaceFileEnumerator` (lazy, depth first, never lists a skipped folder, does not follow folder links),
@@ -289,7 +290,27 @@ flowchart TD
   breaks, a Monaco range (ADR 0502).
 - Measured (ADR 0501): 20,000 files searched in about 0.3 s, first result after about 33 ms, with 20,000 more files in
   `node_modules` and a `.gitignore`d folder never listed or read (warm cache, Debug, 8 workers; cold disk not measured).
-- Not built: the view model and WPF panel (folio-y2u.6), a settings key for the skipped-folder list, `core.excludesFile`.
+- Not built: a settings key for the skipped-folder list (folio-y2u.12, ADR 0508), `core.excludesFile`.
+
+**Find in Files panel (folio-y2u.6, ADR 0504 to 0508).**
+
+- ViewModels: `WindowViewModel.FindInFiles` (`Search.FindInFilesViewModel`), one per window, searching
+  `WindowViewModel.WorkspaceRoot` through one `FindInFilesSession` (a new search cancels the previous one; a root change drops
+  the results). Typing or an option change searches after 300 ms; Enter at once. A pump task on the thread pool reads the
+  run's results and hands them to the UI thread through `IUiDispatcher.Post`, at most one delivery queued and 200 files per
+  delivery; files are inserted sorted by relative path; a generation number drops late results of older runs (ADR 0505).
+  Status, detail (skipped files, regex timeouts) and error (invalid regex) texts come from the run's summary. Rows:
+  `FindInFilesFileViewModel`, `FindInFilesMatchViewModel` (Monaco range, preview split around the match).
+- Command `search.findInFiles` (Ctrl+Shift+F, `Commands/SearchCommands`) opens the panel seeded with the active tab's last
+  reported one-line editor selection (`EditorViewStates.SingleLineSelectionText`, ADR 0504).
+- Opening a match: the window's open path (`OpenDocumentAsync`, which activates an open tab in any window), then
+  `DocumentTabViewModel.RequestReveal(line, column)`, sent by `BridgeSession` as the existing `view.reveal` with its optional
+  column; a rendered-only tab switches to Split. No bridge schema change; selecting the whole match range needs one
+  (folio-y2u.11, ADR 0506).
+- WPF: `Controls/FindInFilesPanel` in the window's left column, in place of the folder tree while open
+  (`ShowsWorkspaceTree`, `ShowsLeftPane`); results in a virtualized `WorkspaceTreeView` (double click, Enter or UIA Invoke
+  opens a match); Escape cancels, then closes (ADR 0507). Entry points: File > Find in Files..., the palette, the sidebar's
+  search button.
 
 **Workspace folder tree (folio-y2u.1, ADR 0520 to 0525).**
 

@@ -45,6 +45,9 @@ public static class CommandIds
     /// <summary>Open the command palette (Ctrl+Shift+P, SPEC 5.10).</summary>
     public const string AppCommandPalette = "app.commandPalette";
 
+    /// <summary>"Find in Files": show the window's Find in Files panel and focus its query, seeded with the editor's selection (folio-y2u.6).</summary>
+    public const string SearchFindInFiles = "search.findInFiles";
+
     /// <summary>Switch the active tab to Raw view.</summary>
     public const string ViewRaw = "view.raw";
 

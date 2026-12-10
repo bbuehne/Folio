@@ -364,7 +364,7 @@ internal sealed class FolioApp : IDisposable
     public static AutomationElement WaitForPageElementText(AutomationElement editorHost, string pageElementId, string name)
     {
         AutomationElement? found = Retry.WhileNull(
-            () => FindPageElement(editorHost, pageElementId, PageElementMaxDepth)?.FindFirstDescendant(cf => cf.ByName(name)),
+            () => FindInPage(editorHost, pageElementId)?.FindFirstDescendant(cf => cf.ByName(name)),
             Timeout,
             TimeSpan.FromMilliseconds(250)).Result;
         if (found is not null)
@@ -374,10 +374,10 @@ internal sealed class FolioApp : IDisposable
 
         // Diagnostics for a failure seen only on CI (2026-12-10): say whether the page element was found and what the
         // bounded walk saw, so the next run tells "not rendered" from "laid out differently".
-        AutomationElement? element = FindPageElement(editorHost, pageElementId, PageElementMaxDepth);
+        AutomationElement? element = FindInPage(editorHost, pageElementId);
         var dump = new System.Text.StringBuilder();
         int budget = 150;
-        DumpTree(editorHost, PageElementMaxDepth, 0, dump, ref budget);
+        DumpTree(editorHost, BrowserChromeMaxDepth + PageElementMaxDepth, 0, dump, ref budget);
         string inside = element is null
             ? "the page element was not found"
             : $"the page element was found with {element.FindAllChildren().Length} children";
@@ -413,8 +413,22 @@ internal sealed class FolioApp : IDisposable
         }
     }
 
-    /// <summary>EditorHost, HwndHost, Chrome_WidgetWin, render widget, document, then the page's own nesting (body, app root, pane).</summary>
-    private const int PageElementMaxDepth = 10;
+    /// <summary>Levels inside the page, counted from the document (RootWebArea): body wrapper, app root, pane, and the element itself.</summary>
+    private const int PageElementMaxDepth = 8;
+
+    /// <summary>
+    /// Levels between EditorHost and the page's document (<c>RootWebArea</c>): HwndHost, Static, Chrome_WidgetWin_1,
+    /// RootView, then the WebView2 runtime's own views. Their number differs between WebView2 runtimes (the CI runner's
+    /// adds NonClientView, NativeFrameView and ClientView; folio-w7b), so the page is found first and the
+    /// <see cref="PageElementMaxDepth"/> budget is counted from the document, not from EditorHost.
+    /// </summary>
+    private const int BrowserChromeMaxDepth = 10;
+
+    /// <summary>The page element with HTML id <paramref name="pageElementId"/>: the document first, then a bounded walk inside it.</summary>
+    private static AutomationElement? FindInPage(AutomationElement editorHost, string pageElementId) =>
+        FindPageElement(editorHost, "RootWebArea", BrowserChromeMaxDepth) is { } document
+            ? FindPageElement(document, pageElementId, PageElementMaxDepth)
+            : null;
 
     private static AutomationElement? FindPageElement(AutomationElement root, string pageElementId, int depth)
     {

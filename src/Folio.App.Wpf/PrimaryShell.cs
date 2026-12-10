@@ -181,13 +181,17 @@ internal sealed class PrimaryShell
             editorContext.UpdateUserStyle(style);
         };
         var webEnvironment = new AppWebEnvironment(_paths);
+        // Rendered HTML documents (SPEC 5.6, ADR 0400): a separate environment, user data folder and WebView2 thread, created
+        // when the first HTML view needs it. Like the app's environment it lives as long as the process (background thread).
+        var userContentEnvironment = new UserContentWebEnvironment(_paths);
         windowManager.Editors = new EditorHostService(
             webEnvironment, editorContext, appViewModel.Commands, _dialogs, _dispatcher, _logging.LoggerFactory,
             new EditorHostOptions
             {
                 MaxLiveEditors = EditorHostOptions.MaxLiveEditorsFromEnvironment(Environment.GetEnvironmentVariable),
                 PrewarmSpare = EditorHostOptions.PrewarmSpareFromEnvironment(Environment.GetEnvironmentVariable),
-            });
+            },
+            userContentEnvironment);
         session.Attach(appViewModel, _dispatcher);
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);

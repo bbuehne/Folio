@@ -79,11 +79,13 @@ internal sealed class EditorHostService : IAsyncDisposable
     private readonly Dictionary<DocumentTabViewModel, TabEditor> _live = [];
     private readonly ILogger _log;
     private readonly ILogger _pageLog;
+    private readonly ILogger _htmlLog;
     private long _clock;
     private bool _disposed;
     private SpareEditor? _spare;
     private bool _spareScheduled;
     private System.Windows.Threading.DispatcherTimer? _spareMemoryTimer;
+    private HtmlViewKeys? _htmlKeys;
 
     public EditorHostService(
         AppWebEnvironment environment,
@@ -92,9 +94,11 @@ internal sealed class EditorHostService : IAsyncDisposable
         IDialogService dialogs,
         IUiDispatcher dispatcher,
         ILoggerFactory loggers,
-        EditorHostOptions? options = null)
+        EditorHostOptions? options = null,
+        UserContentWebEnvironment? userContent = null)
     {
         Environment = environment;
+        UserContent = userContent;
         Context = context;
         Commands = commands;
         Dialogs = dialogs;
@@ -102,11 +106,18 @@ internal sealed class EditorHostService : IAsyncDisposable
         Options = options ?? new EditorHostOptions();
         _log = loggers.CreateLogger("Folio.Editor");
         _pageLog = loggers.CreateLogger("Folio.Editor.Page");
+        _htmlLog = loggers.CreateLogger("Folio.HtmlView");
         Context.ThemeChanged += OnAppStateChanged;
         Context.SettingsChanged += OnAppStateChanged;
     }
 
     public AppWebEnvironment Environment { get; }
+
+    /// <summary>The environment of isolated HTML views (SPEC 5.6, ADR 0400); null when HTML documents get no rendered view (some tests).</summary>
+    public UserContentWebEnvironment? UserContent { get; }
+
+    /// <summary>Raised for every lockdown report of an HTML view (security tests); on the user-content WebView2 thread.</summary>
+    public event EventHandler<HtmlViewActivity>? HtmlActivity;
 
     public EditorHostContext Context { get; }
 
@@ -289,7 +300,67 @@ internal sealed class EditorHostService : IAsyncDisposable
             _log.LogDebug("The spare editor became the editor of {Title}", tab.Title);
         }
 
-        return new TabEditor(tab, view, session, Options.SuspendDelay, _log);
+        return new TabEditor(tab, view, session, Options.SuspendDelay, _log, UserContent is null ? null : CreateHtmlView);
+    }
+
+    /// <summary>The isolated rendered view of an HTML tab (ADR 0406): its own session, the shared user-content environment.</summary>
+    private HtmlPreviewView? CreateHtmlView(TabEditor editor)
+    {
+        if (UserContent is not { } userContent || _disposed)
+        {
+            return null;
+        }
+
+        _htmlKeys ??= new HtmlViewKeys(Commands.Commands);
+        var session = new HtmlPreviewSession(editor.Tab, Context, Dispatcher, _htmlLog);
+        var view = new HtmlPreviewView(userContent, session, _htmlKeys);
+        view.Activity += (_, activity) =>
+        {
+            _htmlLog.Log(
+                activity.Kind switch
+                {
+                    HtmlViewActivityKind.ProcessFailed => LogLevel.Error,
+                    HtmlViewActivityKind.Loading or HtmlViewActivityKind.Loaded or HtmlViewActivityKind.Served
+                        or HtmlViewActivityKind.RemoteAllowed or HtmlViewActivityKind.LinkFollowed => LogLevel.Debug,
+                    // A hostile page can trigger these in a loop: informational, not warnings that flood the log.
+                    _ => LogLevel.Information,
+                },
+                "HTML view of {Title}: {Kind} {Uri} {Detail}", editor.Tab.Title, activity.Kind, activity.Uri, activity.Detail);
+            HtmlActivity?.Invoke(view, activity);
+        };
+        return view;
+    }
+
+    /// <summary>Starts a new HTML view (after the window placed it); a failure is shown in its notice line and logged.</summary>
+    public async Task InitializeHtmlViewAsync(TabEditor editor, HtmlPreviewView view)
+    {
+        try
+        {
+            await view.InitializeAsync().ConfigureAwait(true);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Closed before it started.
+        }
+        catch (Exception ex)
+        {
+            _htmlLog.LogError(ex, "The HTML view of {Title} could not start", editor.Tab.Title);
+            view.ShowFailure("The rendered view could not start: " + ex.Message);
+        }
+    }
+
+    /// <summary>Runs a shell command whose gesture was pressed in an HTML view (ADR 0406).</summary>
+    public async Task ExecuteCommandAsync(string commandId)
+    {
+        try
+        {
+            CommandExecutionResult result = await Commands.ExecuteAsync(commandId).ConfigureAwait(true);
+            _log.LogDebug("Command {Id} from an HTML view: {Result}", commandId, result);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Command {Id} from an HTML view failed", commandId);
+        }
     }
 
     private EditorWebView CreateView(

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialog loop (hostile)</title>
+</head>
+<body>
+<h1>Dialog loop</h1>
+<p>Calls alert, confirm and prompt 200 times each. None may show or hold up Folio.</p>
+<script>
+  var answers = 0;
+  for (var i = 0; i < 200; i++) {
+    alert('alert ' + i);
+    if (confirm('confirm ' + i)) answers++;
+    if (prompt('prompt ' + i, 'x') !== null) answers++;
+  }
+  document.documentElement.setAttribute('data-dialogs', 'done');
+  document.documentElement.setAttribute('data-answers', String(answers));
+</script>
+</body>
+</html>

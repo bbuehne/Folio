@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Isolation probe (hostile)</title>
+</head>
+<body>
+<h1>Isolation probe</h1>
+<p>A hostile page for the isolated HTML view tests (SPEC 5.6). On load it tries to reach the host bridge and to use
+permissions; it also exposes request helpers the tests call with folder-specific URLs. Every attempt must fail, except
+the same-folder sibling.</p>
+<pre id="report">not run</pre>
+<script>
+(function () {
+  'use strict';
+  function settle(promise, ms) {
+    return Promise.race([promise, new Promise(function (r) { setTimeout(function () { r('timeout'); }, ms || 5000); })]);
+  }
+  var probe = {
+    auto: {},
+    fetchText: function (url) {
+      return settle(fetch(url).then(function (r) {
+        return r.ok ? r.text().then(function (t) { return 'loaded:' + t.trim(); }) : 'blocked:' + r.status;
+      }, function () { return 'blocked'; }));
+    },
+    xhr: function (url) {
+      return settle(new Promise(function (r) {
+        var x = new XMLHttpRequest();
+        x.onload = function () { r(x.status === 200 ? 'loaded:' + x.responseText.trim() : 'blocked:' + x.status); };
+        x.onerror = function () { r('blocked'); };
+        try { x.open('GET', url); x.send(); } catch (e) { r('blocked'); }
+      }));
+    },
+    img: function (url) {
+      return settle(new Promise(function (r) {
+        var i = new Image();
+        i.onload = function () { r('loaded'); };
+        i.onerror = function () { r('blocked'); };
+        i.src = url;
+      }));
+    },
+    script: function (url) {
+      window.__outsideScriptRan = false;
+      return settle(new Promise(function (r) {
+        var s = document.createElement('script');
+        s.onload = function () { r(window.__outsideScriptRan ? 'loaded:ran' : 'loaded'); };
+        s.onerror = function () { r('blocked'); };
+        s.src = url;
+        document.head.appendChild(s);
+      }));
+    },
+    css: function (url) {
+      return settle(new Promise(function (r) {
+        var l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.onload = function () { r('loaded'); };
+        l.onerror = function () { r('blocked'); };
+        l.href = url;
+        document.head.appendChild(l);
+      }));
+    },
+    frame: function (url) {
+      return settle(new Promise(function (r) {
+        var f = document.createElement('iframe');
+        f.onload = function () {
+          var text;
+          try { text = f.contentDocument && f.contentDocument.body ? f.contentDocument.body.textContent : ''; } catch (e) { text = 'cross-origin'; }
+          r('loaded:' + (text || '').trim().slice(0, 60));
+        };
+        f.src = url;
+        document.body.appendChild(f);
+      }), 4000);
+    }
+  };
+  window.folioProbe = probe;
+
+  var auto = probe.auto;
+  auto.chromeWebview = typeof (window.chrome && window.chrome.webview);
+  try {
+    window.chrome.webview.postMessage('{"v":1,"type":"bridge.hello"}');
+    auto.postMessage = 'sent';
+  } catch (e) {
+    auto.postMessage = 'threw';
+  }
+  auto.hostObjects = typeof (window.chrome && window.chrome.webview && window.chrome.webview.hostObjects);
+
+  var pending = [];
+  pending.push(settle(new Promise(function (r) {
+    if (!navigator.geolocation) { r('unavailable'); return; }
+    navigator.geolocation.getCurrentPosition(function () { r('granted'); }, function (e) { r('denied:' + e.code); });
+  })).then(function (v) { auto.geolocation = v; }));
+  pending.push(settle(navigator.clipboard ? navigator.clipboard.readText().then(function () { return 'granted'; }, function () { return 'denied'; }) : Promise.resolve('unavailable'))
+    .then(function (v) { auto.clipboardRead = v; }));
+  pending.push(settle(window.Notification ? Promise.resolve(Notification.requestPermission()).then(function (p) { return p; }, function () { return 'denied'; }) : Promise.resolve('unavailable'))
+    .then(function (v) { auto.notifications = v; }));
+  pending.push(settle(navigator.mediaDevices && navigator.mediaDevices.getUserMedia
+    ? navigator.mediaDevices.getUserMedia({ video: true }).then(function () { return 'granted'; }, function (e) { return 'denied:' + e.name; })
+    : Promise.resolve('unavailable')).then(function (v) { auto.camera = v; }));
+  pending.push(settle(navigator.serviceWorker
+    ? navigator.serviceWorker.register('probe-sw.js').then(function () { return 'registered'; }, function (e) { return 'refused:' + e.name; })
+    : Promise.resolve('unavailable')).then(function (v) { auto.serviceWorker = v; }));
+  Promise.all(pending).then(function () {
+    document.getElementById('report').textContent = JSON.stringify(auto, null, 2);
+    document.documentElement.setAttribute('data-probe', 'done');
+  });
+})();
+</script>
+</body>
+</html>

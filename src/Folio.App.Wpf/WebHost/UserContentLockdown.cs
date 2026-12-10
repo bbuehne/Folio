@@ -1,0 +1,182 @@
+using System.Collections.Frozen;
+using System.Windows.Input;
+using Folio.App.Wpf.Input;
+using Folio.ViewModels.Commands;
+using Microsoft.Web.WebView2.Core;
+
+namespace Folio.App.Wpf.WebHost;
+
+/// <summary>
+/// The settings of an isolated HTML view (SPEC 5.6; folio-7kw.6, ADR 0400). Applied once per <c>CoreWebView2</c>, before the
+/// first navigation, on the user-content WebView2 thread. Unlike app pages (<see cref="AppPageLockdown"/>) nothing here depends
+/// on the build: user pages never get dev tools, the full context menu or browser keys, not even in Debug.
+/// </summary>
+internal static class UserContentLockdown
+{
+    /// <summary>The only default context-menu items kept (by <c>CoreWebView2ContextMenuItem.Name</c>): copying and editing text.
+    /// Gone: back/forward/reload, save as, print, view source, inspect, open link in a new window, share, read aloud, and the rest.</summary>
+    public static readonly FrozenSet<string> ContextMenuItems = new[]
+    {
+        "copy", "copyLinkLocation", "copyImage", "copyImageLocation", "selectAll", "cut", "paste", "pasteAndMatchStyle", "undo", "redo",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    public static void ApplySettings(CoreWebView2Settings settings, bool scriptsEnabled)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        settings.IsScriptEnabled = scriptsEnabled;
+        settings.IsWebMessageEnabled = false;          // no bridge: chrome.webview.postMessage reaches nothing (SPEC 3.4)
+        settings.AreHostObjectsAllowed = false;
+        settings.AreDefaultScriptDialogsEnabled = false; // alert/confirm/prompt raise ScriptDialogOpening, which never accepts
+        settings.IsStatusBarEnabled = false;
+        settings.IsZoomControlEnabled = true;           // Ctrl+wheel zooms this view (SPEC 5.2 "zoom per view")
+        settings.IsPinchZoomEnabled = true;
+        settings.IsSwipeNavigationEnabled = false;      // no history navigation
+        settings.IsGeneralAutofillEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.IsReputationCheckingRequired = false;  // nothing is downloaded or navigated to; no URLs leave for SmartScreen
+        settings.AreDevToolsEnabled = false;
+        settings.AreDefaultContextMenusEnabled = true;  // reduced to ContextMenuItems by the guard
+        settings.AreBrowserAcceleratorKeysEnabled = false; // no print, save, find, reload, caret browsing, history keys
+        settings.IsBuiltInErrorPageEnabled = true;
+    }
+
+    /// <summary>Removes every context-menu item not in <see cref="ContextMenuItems"/> (and separators left at the ends).</summary>
+    public static void ReduceContextMenu(IList<CoreWebView2ContextMenuItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            CoreWebView2ContextMenuItem item = items[i];
+            if (item.Kind != CoreWebView2ContextMenuItemKind.Separator && !ContextMenuItems.Contains(item.Name))
+            {
+                items.RemoveAt(i);
+            }
+        }
+
+        // Tidy separators: none first, none last, never two in a row.
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            bool separator = items[i].Kind == CoreWebView2ContextMenuItemKind.Separator;
+            if (separator && (i == 0 || i == items.Count - 1 || items[i - 1].Kind == CoreWebView2ContextMenuItemKind.Separator))
+            {
+                items.RemoveAt(i);
+            }
+        }
+    }
+}
+
+/// <summary>What a key pressed in an isolated HTML view does (<see cref="HtmlViewKeys"/>).</summary>
+internal enum HtmlKeyAction
+{
+    /// <summary>Not Folio's: the page gets it (browser accelerator keys are off, so the browser does nothing with it).</summary>
+    Page,
+
+    /// <summary>F5 or Ctrl+R: load the document again.</summary>
+    Reload,
+
+    /// <summary>Ctrl+0: reset this view's zoom.</summary>
+    ResetZoom,
+
+    /// <summary>A shell command's gesture (<see cref="HtmlKeyDecision.CommandId"/>): run it in the shell.</summary>
+    Command,
+
+    /// <summary>The release or auto-repeat of a key Folio took: swallowed.</summary>
+    Swallow,
+}
+
+/// <summary>The decision for one key.</summary>
+internal readonly record struct HtmlKeyDecision(HtmlKeyAction Action, string? CommandId = null)
+{
+    public static readonly HtmlKeyDecision Page = new(HtmlKeyAction.Page);
+
+    public bool Handled => Action != HtmlKeyAction.Page;
+}
+
+/// <summary>
+/// Keys of the isolated HTML view (ADR 0406). The page has no bridge to forward shell chords as the editor page does (ADR 0123),
+/// so the view's <c>AcceleratorKeyPressed</c> handler takes them: the gestures of the command registry (Ctrl+Shift+V cycles the
+/// view mode, Ctrl+S saves, Ctrl+W closes...), F5/Ctrl+R (reload the view) and Ctrl+0 (reset its zoom). Everything else
+/// goes to the page; with browser accelerator keys off the browser itself acts on none of them. Immutable after construction;
+/// <see cref="Route"/> runs on the user-content WebView2 thread.
+/// </summary>
+internal sealed class HtmlViewKeys
+{
+    private const int VkF5 = 0x74;
+    private const int VkR = 0x52;
+    private const int Vk0 = 0x30;
+    private const int VkNumpad0 = 0x60;
+
+    private readonly FrozenDictionary<(Key Key, ModifierKeys Modifiers), string> _commands;
+    private readonly HashSet<int> _taken = [];
+
+    public HtmlViewKeys(IEnumerable<FolioCommand> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var table = new Dictionary<(Key, ModifierKeys), string>();
+        foreach (FolioCommand command in commands)
+        {
+            // The same rule as the editor page's forwarding (EditorShortcuts.FromCommands): Ctrl or Alt chords and function keys.
+            if (command.DefaultGesture is { } gesture && Folio.ViewModels.Editor.EditorShortcuts.ToChord(gesture) is not null
+                && KeyGestures.TryCreate(gesture) is { } wpf)
+            {
+                table.TryAdd((wpf.Key, wpf.Modifiers), command.Id);
+            }
+        }
+
+        _commands = table.ToFrozenDictionary();
+    }
+
+    /// <summary>The command bound to the chord, if any (for tests).</summary>
+    public string? CommandFor(Key key, ModifierKeys modifiers) => _commands.GetValueOrDefault((key, modifiers));
+
+    /// <summary>Routes one accelerator key event. Not thread-safe: one instance per view, called on its WebView2 thread.</summary>
+    public HtmlKeyDecision Route(AcceleratorKey key)
+    {
+        if (!key.IsDown)
+        {
+            return _taken.Remove(key.VirtualKey) ? new HtmlKeyDecision(HtmlKeyAction.Swallow) : HtmlKeyDecision.Page;
+        }
+
+        if (key.Win)
+        {
+            return HtmlKeyDecision.Page;
+        }
+
+        if (_taken.Contains(key.VirtualKey))
+        {
+            if (key.IsRepeat) return new HtmlKeyDecision(HtmlKeyAction.Swallow);
+            _taken.Remove(key.VirtualKey);
+        }
+
+        ModifierKeys modifiers = (key.Ctrl ? ModifierKeys.Control : 0) | (key.Alt ? ModifierKeys.Alt : 0) | (key.Shift ? ModifierKeys.Shift : 0);
+        HtmlKeyDecision decision = Decide(key.VirtualKey, modifiers);
+        if (decision.Handled)
+        {
+            _taken.Add(key.VirtualKey);
+            if (key.IsRepeat && decision.Action == HtmlKeyAction.Command) return new HtmlKeyDecision(HtmlKeyAction.Swallow);
+        }
+
+        return decision;
+    }
+
+    private HtmlKeyDecision Decide(int virtualKey, ModifierKeys modifiers)
+    {
+        Key wpfKey = KeyInterop.KeyFromVirtualKey(virtualKey);
+        if (_commands.TryGetValue((wpfKey, modifiers), out string? id))
+        {
+            return new HtmlKeyDecision(HtmlKeyAction.Command, id);
+        }
+
+        if ((virtualKey == VkF5 && modifiers == ModifierKeys.None) || (virtualKey == VkR && modifiers == ModifierKeys.Control))
+        {
+            return new HtmlKeyDecision(HtmlKeyAction.Reload);
+        }
+
+        if (virtualKey is Vk0 or VkNumpad0 && modifiers == ModifierKeys.Control)
+        {
+            return new HtmlKeyDecision(HtmlKeyAction.ResetZoom);
+        }
+
+        return HtmlKeyDecision.Page;
+    }
+}

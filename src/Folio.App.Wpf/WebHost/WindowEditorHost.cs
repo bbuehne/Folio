@@ -77,6 +77,11 @@ internal sealed class WindowEditorHost : IDisposable
         {
             old?.Children.Remove(editor.View);
             panel.Children.Add(editor.View);
+            if (editor.HtmlView is { } html)
+            {
+                old?.Children.Remove(html);
+                panel.Children.Add(html);
+            }
         }
 
         if (_spare is not null)
@@ -104,6 +109,8 @@ internal sealed class WindowEditorHost : IDisposable
         editor.View.Visibility = Visibility.Collapsed;
         _editors.Add(editor);
         Keyboard.Attach(editor.View);
+        editor.LayoutChanged += OnEditorLayoutChanged;
+        editor.View.PageGotFocus += OnEditorPageGotFocus;
         if (ReferenceEquals(editor.View, _spare))
         {
             _spare = null;
@@ -141,7 +148,14 @@ internal sealed class WindowEditorHost : IDisposable
     {
         _editors.Remove(editor);
         Keyboard.Detach(editor.View);
+        editor.LayoutChanged -= OnEditorLayoutChanged;
+        editor.View.PageGotFocus -= OnEditorPageGotFocus;
         _panel?.Children.Remove(editor.View);
+        if (editor.HtmlView is { } html)
+        {
+            UnwireHtml(html);
+            _panel?.Children.Remove(html);
+        }
         if (_failures.Remove(editor, out TextBlock? failure))
         {
             _panel?.Children.Remove(failure);
@@ -199,9 +213,106 @@ internal sealed class WindowEditorHost : IDisposable
         if (active is not null)
         {
             TabEditor editor = _service.Acquire(active, this);
+            PlaceHtmlView(editor);
             editor.Show();
+            ApplyLayout(editor);
+        }
+        else
+        {
+            ApplyLayout(null);
         }
     }
+
+    // ---- The isolated HTML view beside the editor (SPEC 5.6, ADR 0406) ----------------------------------------------
+
+    /// <summary>Creates (or drops) the tab's HTML view as its format and mode need, and puts a new one in the panel's second column.</summary>
+    private void PlaceHtmlView(TabEditor editor)
+    {
+        HtmlPreviewView? created = editor.EnsureHtmlView();
+        if (created is null || _panel is null)
+        {
+            return;
+        }
+
+        Grid.SetColumn(created, 1);
+        created.Visibility = Visibility.Collapsed;
+        created.ShellKeysSource = () => Keyboard.Map;
+        created.ShellKeyRequested += OnHtmlShellKey;
+        created.CommandRequested += OnHtmlCommand;
+        _panel.Children.Add(created);
+        _ = _service.InitializeHtmlViewAsync(editor, created);
+    }
+
+    private void UnwireHtml(HtmlPreviewView html)
+    {
+        html.ShellKeysSource = static () => ShellKeyMap.Empty;
+        html.ShellKeyRequested -= OnHtmlShellKey;
+        html.CommandRequested -= OnHtmlCommand;
+    }
+
+    /// <summary>
+    /// Splits the panel between the editor page (column 0) and the HTML view (column 1) for the active tab: Raw editor only,
+    /// Rendered the HTML view only (the page stays alive at zero width, so it keeps its undo and the bridge), Split half each.
+    /// Every non-HTML tab uses column 0 alone; its page lays out its own preview.
+    /// </summary>
+    private void ApplyLayout(TabEditor? editor)
+    {
+        if (_panel is null)
+        {
+            return;
+        }
+
+        (bool showEditor, bool showHtml) = editor is { HtmlView: not null } ? editor.Panes : (true, false);
+        if (!showEditor && !showHtml)
+        {
+            showEditor = true;
+        }
+
+        _panel.SetColumns(showEditor, showHtml);
+    }
+
+    private void OnEditorLayoutChanged(TabEditor editor)
+    {
+        if (_disposed || editor.IsReleased || editor.Tab != _model.ActiveTab)
+        {
+            // A hidden tab's layout is applied when it is shown; a stale HTML view of a tab that is no longer HTML goes now.
+            if (!editor.IsHtml && editor.HtmlView is { } stale) UnwireHtml(stale);
+            if (!editor.IsHtml) editor.EnsureHtmlView();
+            return;
+        }
+
+        bool editorHadFocus = editor.View.IsKeyboardFocusWithin;
+        bool htmlHadFocus = editor.HtmlView?.IsPageFocused ?? false;
+        if (!editor.IsHtml && editor.HtmlView is { } old) UnwireHtml(old);
+        PlaceHtmlView(editor);
+        editor.Show();
+        ApplyLayout(editor);
+
+        // Keep the keyboard on a pane that is still shown.
+        (bool showEditor, bool showHtml) = editor.HtmlView is null ? (true, false) : editor.Panes;
+        if (editorHadFocus && !showEditor && editor.HtmlView is { } html)
+        {
+            html.FocusPage();
+        }
+        else if (htmlHadFocus && !showHtml)
+        {
+            editor.View.FocusPage();
+        }
+    }
+
+    /// <summary>The editor page took the keyboard while its tab shows only the HTML view (a focus restore): pass it on.</summary>
+    private void OnEditorPageGotFocus(EditorWebView view)
+    {
+        if (_editors.FirstOrDefault(e => ReferenceEquals(e.View, view)) is { HtmlView: { } html } editor
+            && editor.Tab == _model.ActiveTab && editor.Panes is (false, true))
+        {
+            html.FocusPage();
+        }
+    }
+
+    private void OnHtmlShellKey(HtmlPreviewView view, KeyDecision decision) => Keyboard.Execute(decision);
+
+    private void OnHtmlCommand(HtmlPreviewView view, string commandId) => _ = _service.ExecuteCommandAsync(commandId);
 
     public void Dispose()
     {

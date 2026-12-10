@@ -113,6 +113,67 @@ dropping an unidentifiable client. Locally the owner test cannot tell old from n
 user when not elevated); on the elevated CI runner it can, and the CI run of the git test is the real
 end-to-end verification. A client of another elevation could not be produced locally (no UAC changes).
 
+## Amendment (2026-12-10, folio-72m.34): a foreign pipe or mutex ends the launch with exit 3
+
+Status of this amendment: Accepted (revisit).
+
+Problem: `SingleInstance.StartAsync` and `ConnectOrStartPrimaryAsync` did not catch the
+`UnauthorizedAccessException` from `CurrentUserPipe.ConnectAsync`, and `StartAsync` did not catch the
+`WaitHandleCannotBeOpenedException` / `UnauthorizedAccessException` the mutex constructor throws when the name is
+held by an object this user may not use (or of another type). The launch fell through to `Program`'s catch-all and
+exited 1 with "unexpected error".
+
+When it happens. The identity hashes user SID, data directory, **elevation** and session (ADR 0027, 0042), so an
+elevated and a non-elevated Folio of the same user have different pipe and mutex names and never meet; nor do two
+users. A foreign object under Folio's name therefore means: another account's process (or anything else) created
+`\\.\pipe\Folio.<id>` first (the name is derivable from public inputs and pipe names are machine-wide); an older
+Folio build whose pipe has another owner (pre-folio-72m.33, elevated: BUILTIN\Administrators); or a different object
+type squatting the mutex name in the session namespace.
+
+Decision:
+
+- Both entry points turn an `UnauthorizedAccessException` from connecting (access denied at open, or
+  `VerifyServer` refusing owner/DACL) into `InstanceUnavailableException` **at once**, with the access failure as
+  inner exception and a message naming the pipe. `StartAsync` does the same for the mutex exceptions. No retry until
+  the deadline: Folio's own pipe gets its security atomically at creation, so a foreign pipe is not a passing state.
+- `Program` already maps `InstanceUnavailableException` to: log the error with the exception, print `folio: <message>`
+  on stderr, exit **3** (ADR 0040) for both a normal launch and `--wait` (ADR 0150). No `Program` change was needed.
+- Never a second primary: `StartAsync` only becomes primary after creating the pipe with `FirstPipeInstance`, which
+  fails while the foreign pipe exists, and it releases the mutex before trying to connect. A `--wait` launch never
+  owns the mutex; the background primary it may have started hits the same failure in its own `StartAsync`, logs it
+  and exits 3.
+- Security unchanged: nothing is written to a pipe that fails `VerifyServer`; the server DACL is not widened.
+- **Interactive launch (no console):** it exits 3 too, after logging; stderr goes nowhere when there is no parent
+  console, so the user sees nothing beyond the log. Chosen over running an independent, non-single-instance shell,
+  which would break SPEC 5.9 and let two shells share one data directory's session and hot-exit files, and over
+  connecting anyway, which the security model forbids. A message box for interactive exit-3 launches (this case
+  and the existing deadline case alike, never in automation or no-activate mode) is a reasonable follow-up but
+  is shell UI that needs its own FlaUI coverage; it is not part of this change. The condition needs a squatter or a
+  stale old build, so it is rare.
+
+Mutex analysis (from `PrimaryMutex` and the .NET docs for `NamedWaitHandleOptions`): the mutex is created with
+`CurrentUserOnly = true, CurrentSessionOnly = true`. Per the docs, creating limits access to the calling user; opening
+an existing object verifies its access controls for the calling user, and an incompatible object makes the
+constructor throw `WaitHandleCannotBeOpenedException` (`TryOpenExisting` returns false or throws
+`UnauthorizedAccessException`, which `PrimaryMutex.Exists` already treats as "present"). The election never waits
+(`WaitOne(0)`), and every loop is bounded by a deadline, so nothing blocks forever. An elevated and a non-elevated
+Folio of the same user each own their own mutex (different identity names) and are both, correctly, primary of
+their own identity; they do not contend for one name.
+
+Known gap, not addressed here: the client checks the pipe's owner and DACL against the user SID but not the
+server's elevation. A non-elevated process of the same user could pre-create the elevated identity's pipe (owner =
+user SID passes `VerifyServer`) and receive an elevated launch's `hello` and `open` paths. Closing it needs a
+client-side check of the server process's token elevation (e.g. `GetNamedPipeServerProcessId` and
+`TokenElevation`); to be tracked separately.
+
+Verification: `ForeignPipeTests` (Core) create a same-name pipe with `CurrentUserPipe.CreateSecurity` plus an
+Everyone allow entry (connects, `VerifyServer` refuses) and one whose only allow entry is LocalSystem (access denied
+at open), and an event under the mutex's `Local\` name. `StartAsync` and `ConnectOrStartPrimaryAsync` throw
+`InstanceUnavailableException` well under the 20 s deadline, the squatter reads end of stream (nothing sent), and
+after the squatter goes the next `StartAsync` becomes primary. All five tests failed against the previous code
+with the raw exceptions. Not verified: a real other account's or older build's pipe, and the exit-3 path through
+`Program`/Folio.exe end to end (no UI test).
+
 ## Alternatives considered
 
 - **Connect-first with `FirstPipeInstance` as the only arbiter (ADR 0027):** works
@@ -124,7 +185,8 @@ end-to-end verification. A client of another elevation could not be produced loc
 ## References
 
 - SPEC 5.9; ARCHITECTURE 9; ADR 0027, 0028, 0040, 0042
-- Beads: folio-72m.5, folio-72m.8, folio-72m.12
+- Beads: folio-72m.5, folio-72m.8, folio-72m.12, folio-72m.33, folio-72m.34
+- NamedWaitHandleOptions.CurrentUserOnly: https://learn.microsoft.com/en-us/dotnet/api/system.threading.namedwaithandleoptions.currentuseronly
 - PipeOptions: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.pipeoptions
 - NamedPipeServerStreamAcl.Create: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.namedpipeserverstreamacl.create
 - Mutex: https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex

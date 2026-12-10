@@ -187,6 +187,9 @@ Status meanings:
 | [0370](0370-csv-table-reload-highlight.md) | CSV/TSV table: rows changed by a reload are highlighted by source line (sort-safe, shown page only) | Accepted (revisit) | 2026-12-10 |
 | [0375](0375-reads-and-other-programs-replace-renames.md) | Folio's reads can make another program's atomic save fail; keep them short and rare (measured) | Accepted (revisit) | 2026-12-10 |
 | [0376](0376-snap-settings-afterload-steps-and-windows-tfm.md) | Folio.Snap: per-shot settings and afterLoad steps through UI Automation; Snap becomes net10.0-windows | Accepted (revisit) | 2026-12-10 |
+| [0510](0510-host-edits-converge-and-rebase.md) | Host edits converge on the page and rebase past a racing keystroke; the user's edit wins on overlap | Accepted (revisit) | 2026-12-10 |
+| [0511](0511-confirmed-destructive-actions-snapshot-rule.md) | A confirmed Revert, Reopen or Reload discards only what the user saw; a later edit cancels it | Accepted (revisit) | 2026-12-10 |
+| [0512](0512-host-edit-inventory.md) | Inventory of host edits and how each meets a racing keystroke | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

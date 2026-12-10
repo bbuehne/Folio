@@ -309,11 +309,22 @@ Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run onc
 
 ---
 
-## M4 HTML  (status: in progress)
+## M4 HTML  (status: gate passed, tag m4, 2026-12-10)
 
 ### Built
 - **Isolated rendered view of HTML documents** (`folio-7kw.6`, SPEC 5.6, ADRs 0400 to 0406): its own WebView2 environment, user data folder, browser process and WebView2 thread, with no bridge, no host objects and no dev tools. The document is served from a per-folder `*.folio-user.invalid` host. Only the folder and its subfolders are reachable: no dotfiles, no traversal, no links or junctions. The view shows the buffer, reloads after a 700 ms pause in typing or at once on a change from disk, and keeps the scroll position. Scripts are on by default, with a per-document "Disable scripts" toggle. Remote content is off, with a bar and the new setting `html.allowRemoteContent`. Clicked links go to the system browser or open in Folio, at most once a second. Popups, downloads, permissions, dialogs, external schemes and service workers are refused. An HTML tab shows Monaco and the view in two columns (Raw / Rendered / Split).
 - Tests: Core `UserContentTests`, ViewModels `HtmlPreviewSessionTests`, `BridgeSessionTests` (HTML page stays Raw), App.Wpf `HtmlPreviewTests` (13 real-WebView2 tests with hostile fixtures in `fixtures/html/isolation/`), FlaUI `HtmlPreviewUiTests`. Folio.Snap `tools/Folio.Snap/m4.snap.json`, 8 screenshots in `docs/screenshots/m4/`, looked at.
+- **Test windows open on a chosen monitor** (`folio-zig`, ADR 0377, owner request): Folio started by the UI tests, the wait-launch tests and Folio.Snap centres new windows on the monitor named by `FOLIO_TEST_MONITOR` (a number counting left to right, or `last`); the harnesses default to `last`. Honoured only in no-activate mode with an overridden data dir. Restored placements, tear-offs and owned dialogs keep their positions. Core `TestMonitorTests` (17).
+
+### Gate M4 results
+Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 build 26200, all suites run once, UI tests with FOLIO_NO_ACTIVATE=1 and test windows on the owner's third monitor:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- xUnit: Core 1493, ViewModels 445, Architecture 4, Snap 76, App.Wpf 253, UiTests (FlaUI) 72; all passed, no "Application failed to exit".
+- Web: Vitest 1572 passed (typecheck and lint clean), Playwright 210 passed. Tools (node): 44 passed.
+- Folio.Snap: `tools/Folio.Snap/m4.snap.json`, 8 screenshots in `docs/screenshots/m4/` (4 states, light and dark), looked at by the agent and by the orchestrator (Split with scripts, remote-content bar, relative assets, Raw dark). Nothing to fix; the user page keeps its own white background in dark theme, as intended (Folio does not restyle user HTML).
+- No GPU driver events (Display, amdkmdag, LiveKernelEvent) logged during the gate run.
+- CI: green on `ab8ec97` (run 48651405280) before the tag.
+- The M5 work merged during M4 (Find in Files Core engine `folio-y2u.4`, host-edit races `folio-4mr`) was in the same runs; it is recorded in its own sections.
 
 ### Deferred (each item: what, why, Beads id)
 - None from the folio-7kw.6 scope. Follow-ups found while building it, outside that scope: reload when a file the page loads changes on disk (`folio-7kw.9`), a draggable splitter in Split mode (`folio-7kw.10`).
@@ -323,7 +334,9 @@ Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run onc
 - Once remote content is allowed, a public DNS name that resolves to a private address is not caught. The filter cannot resolve names, the same limit as the Markdown preview (ADR 0404, `folio-7kw.11`).
 - The "Disable scripts" choice is not saved with the session (ADR 0405, `folio-7kw.8`).
 - DevTools clicks in the never-activated test window only land with focus emulation and a mouse move first. The test helper logs whether each click arrived.
+- **Two machine crashes on 2026-12-10 came from the AMD display driver** (`amdkmdag.sys`): a bugcheck 0x3B in its per-app profile code at 13:27, then display timeouts (LiveKernelEvent 0x117) at 14:07 while WebView2 window tests ran. Starting many WebView2 GPU processes triggered it; a driver must not crash the machine whatever an app does. The owner updated the driver (32.0.31007.1017 to 32.0.32029.2010); two full suite runs since logged no driver events. If it recurs, the next step is software rendering (`--disable-gpu`) for test runs only.
 - The first Folio.Snap run of `m4.snap.json` coincided with the machine's AMD driver crash (before the driver update). After the update, the shot ran once alone with no display events.
 
 ### Decisions (ADR links, owner decisions)
-- ADRs 0400 to 0406, all Accepted (revisit).
+- ADRs 0400 to 0406, all Accepted (revisit); ADR 0377 (test windows on a chosen monitor), Accepted (revisit).
+- Owner decisions in M4: keep the FlaUI UI tests in GitHub Actions CI (no extra VMs or cloud runners); test windows open on the rarely used third monitor (ADR 0377).

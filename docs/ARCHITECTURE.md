@@ -399,7 +399,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `doc.applyEdits` | H->W | Req | `{docId, baseVersion, edits:[range+text], reason:"reload"|"revert"|"eolChange"|"acceptHunk", highlight, keepScroll}` -> `{version}`, or `conflict` / `bad_request`; the page then sends one `doc.changed` with `origin:"host"` (ADR 0122) | M1 (revert), M3 (reload) |
 | `doc.getText` | H->W | Req | `{docId}` -> `{version, content}` (a transfer if large; resync only, never exact bytes; timeout 60 s) | M1 |
 | `doc.saved` | H->W | Ev | `{docId, version, altVersionId}` | M1 |
-| `doc.setOptions` | H->W | Ev | `{docId, languageId?, wordWrap?, minimap?, lineNumbers?, fontSize?, tabSize?, readOnly?}` | M1 |
+| `doc.setOptions` | H->W | Ev | `{docId, languageId?, wordWrap?, minimap?, lineNumbers?, fontSize?, tabSize?, readOnly?, eol?}` | M1 (`eol` "lf"|"crlf" added in M2, ADR 0221) |
 | `view.state` | W->H | Ev | `{docId, state:{cursor, selections, firstVisibleLine, scrollTop, zoom, viewMode}}` (throttled, plus one when a document has opened; feeds status bar and session) | M1 |
 | `view.reveal` | H->W | Ev | `{docId, line, column?}` (CLI `--line` now; outline and error list later) | M1 |
 | `view.ready` | W->H | Ev | `{docId, surface:"editor"|"preview", seq}` | M1 |

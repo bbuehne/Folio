@@ -119,6 +119,33 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
         lock (_gate) Text = lfText;
     }
 
+    /// <summary>
+    /// Sends a page-to-host request (<c>link.open</c>, <c>content.requestRemote</c>) and returns the host's result;
+    /// throws <see cref="BridgeException"/> for an error reply.
+    /// </summary>
+    public async Task<TResult> RequestAsync<TPayload, TResult>(BridgeRequestType<TPayload, TResult> type, TPayload payload)
+    {
+        string id = NextId();
+        var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate) _waiters.Add((e => e.Kind == Kind.Response && e.CorrelationId == id, signal));
+        await Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = type.Name }, payload, type.Payload));
+        await signal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        (Envelope Envelope, JsonElement? Payload) response;
+        lock (_gate) response = _received.Last(r => r.Envelope.Kind == Kind.Response && r.Envelope.CorrelationId == id);
+        if (response.Envelope.Error is { } error)
+        {
+            throw new BridgeException(error.Code, error.Message);
+        }
+
+        return response.Payload!.Value.Deserialize(type.Result)!;
+    }
+
+    /// <summary>The host messages of <paramref name="type"/>, in order (requests and events).</summary>
+    public IReadOnlyList<string> Types()
+    {
+        lock (_gate) return [.. _received.Select(r => r.Envelope.Kind == Kind.Response ? "response:" + r.Envelope.Type : r.Envelope.Type)];
+    }
+
     public Task SendEventAsync<T>(BridgeEventType<T> type, T payload) =>
         Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = NextId(), Kind = Kind.Event, Type = type.Name }, payload, type.Payload));
 

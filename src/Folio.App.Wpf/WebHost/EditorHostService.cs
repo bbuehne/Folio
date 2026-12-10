@@ -274,7 +274,7 @@ internal sealed class EditorHostService : IAsyncDisposable
             spare.Label.Value = session.DocId;
         }
 
-        session.Attach(view.Endpoint);
+        session.Attach(view.Endpoint, view);
         view.DocumentOpened += (_, info) =>
         {
             session.NotifyDocumentOpened(info.Version);

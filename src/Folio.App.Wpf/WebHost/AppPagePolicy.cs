@@ -58,6 +58,37 @@ public static class AppPagePolicy
     public static bool IsAllowedRequest(string? uri) => IsAppUri(uri);
 
     /// <summary>
+    /// The request rule with the document's content policy (ADR 0234): besides the app origin, an image request to a
+    /// remote http(s) host passes when <paramref name="remoteImagesAllowed"/> is set. Never a non-image request (no
+    /// script, style, fetch, frame or media), never a URL with a user name, never a Folio host (<c>*.folio.invalid</c>).
+    /// Document-folder hosts are served by their virtual host mapping, which WebView2 does not run through this filter.
+    /// </summary>
+    public static bool IsAllowedRequest(string? uri, bool isImageRequest, bool remoteImagesAllowed) =>
+        IsAppUri(uri) || (remoteImagesAllowed && isImageRequest && IsRemoteImageUri(uri));
+
+    /// <summary>True when <paramref name="uri"/> is an absolute URL whose host is <paramref name="host"/> (any scheme or port:
+    /// the caller refuses everything but https on the default port).</summary>
+    public static bool IsRequestToHost(string? uri, string host) =>
+        uri is not null && Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed)
+        && string.Equals(parsed.Host.TrimEnd('.'), host, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>An absolute http or https URL with a host, no user name or password, not a Folio host.</summary>
+    public static bool IsRemoteImageUri(string? uri)
+    {
+        if (uri is null || !Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed))
+        {
+            return false;
+        }
+
+        return (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp)
+            && parsed.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6
+            && parsed.Host.Length > 0
+            && parsed.UserInfo.Length == 0
+            && !parsed.Host.TrimEnd('.').EndsWith(".folio.invalid", StringComparison.OrdinalIgnoreCase)
+            && !parsed.Host.TrimEnd('.').Equals("folio.invalid", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// The host-side gate for <c>WebMessageReceived</c> (ARCHITECTURE 6.4): the sender must be this
     /// tab's current <c>CoreWebView2</c> and <c>args.Source</c> the app origin. Core's
     /// <see cref="BridgeEndpoint.ReceiveAsync"/> repeats the origin check (defense in depth).

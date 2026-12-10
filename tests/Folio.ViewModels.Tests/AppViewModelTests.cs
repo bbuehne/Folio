@@ -44,6 +44,44 @@ public sealed class AppViewModelTests
         Assert.Equal([w1, w2], t.App.Windows);
     }
 
+    // ---- preview links (folio-7aq.5, ADR 0232) ----
+
+    [Fact]
+    public async Task A_linked_document_opens_in_the_window_of_the_tab_it_was_clicked_in()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        WindowViewModel w2 = t.App.NewWindow();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "b\n");
+        DocumentTabViewModel from = (await w1.OpenDocumentAsync(a, Ct)).Tab!;
+        t.App.NotifyWindowActivated(w2);
+
+        Assert.Equal(Folio.Core.Bridge.Protocol.LinkOpenOutcome.Document, await t.App.OpenLinkedDocumentAsync(from, b));
+        Assert.Contains(w1.Tabs, tab => tab.FilePath == b);
+        Assert.Empty(w2.Tabs);
+
+        // Already open: activated, not opened twice.
+        Assert.Equal(Folio.Core.Bridge.Protocol.LinkOpenOutcome.Document, await t.App.OpenLinkedDocumentAsync(from, b));
+        Assert.Single(w1.Tabs, tab => tab.FilePath == b);
+    }
+
+    [Fact]
+    public async Task A_missing_linked_document_shows_a_message_and_reports_not_found()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        DocumentTabViewModel from = (await w1.OpenDocumentAsync(t.Temp.Write("a.md", "a\n"), Ct)).Tab!;
+
+        Assert.Equal(Folio.Core.Bridge.Protocol.LinkOpenOutcome.NotFound, await t.App.OpenLinkedDocumentAsync(from, Path.Combine(t.Temp.Path, "missing.md")));
+        Assert.Contains(t.Dialogs.Errors, e => e.Title == "Link target not found");
+        Assert.Single(w1.Tabs);
+
+        // A folder is refused (with the folder message), not opened.
+        Assert.Equal(Folio.Core.Bridge.Protocol.LinkOpenOutcome.Refused, await t.App.OpenLinkedDocumentAsync(from, t.Temp.Path));
+        Assert.Single(w1.Tabs);
+    }
+
     // ---- open from single instance / command line ----
 
     [Fact]

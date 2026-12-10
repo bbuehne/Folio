@@ -33,6 +33,15 @@ public enum WebHostActivityKind
 
     /// <summary>The editor page failed to load (NavigationCompleted with IsSuccess false).</summary>
     PageLoadFailed,
+
+    /// <summary>A remote image request passed the filter because the document's policy allows remote content (ADR 0234).</summary>
+    RemoteImageAllowed,
+
+    /// <summary>An image of the document's folder was served (<see cref="WebHostActivity.Detail"/>: the file; ADR 0233).</summary>
+    DocumentFileServed,
+
+    /// <summary>A request to the document's folder host was answered 404 (<see cref="WebHostActivity.Detail"/>: why).</summary>
+    DocumentFileRefused,
 }
 
 /// <summary>One report from the web host, for logging and tests. Raised on the UI thread.</summary>

@@ -122,6 +122,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private ReadOnlyReason _readOnlyReason;
     private bool _fileReadOnly;
     private int? _pendingRevealLine;
+    private bool _remoteContentAllowed;
     private bool _autosaveFailed;
 
     /// <summary>
@@ -423,6 +424,17 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
             SetProperty(ref _pendingRevealLine, value);
         }
+    }
+
+    /// <summary>
+    /// The user chose "Load for this document" in the preview's remote-content bar (folio-7aq.5, ADR 0234): remote
+    /// images of this tab load even when <c>markdown.allowRemoteContent</c> is off. For this session only; it is not
+    /// saved with the session and a new tab starts blocked.
+    /// </summary>
+    public bool RemoteContentAllowed
+    {
+        get => _remoteContentAllowed;
+        set => SetProperty(ref _remoteContentAllowed, value);
     }
 
     /// <summary>The document format derived from the extension (untitled tabs are Markdown).</summary>

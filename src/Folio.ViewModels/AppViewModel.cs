@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Bridge.Protocol;
 using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
 using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Editor;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
@@ -21,7 +23,7 @@ namespace Folio.ViewModels;
 /// Everything runs on the UI thread; Core events (recent list, theme) are marshalled with
 /// <see cref="IUiDispatcher"/>.
 /// </remarks>
-public sealed partial class AppViewModel : ObservableObject, IDisposable
+public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocumentLinkOpener
 {
     private readonly IUiDispatcher _dispatcher;
     private readonly IWindowManager _windowManager;
@@ -521,6 +523,30 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
 
     private WindowViewModel? FindWindowOf(DocumentTabViewModel tab) =>
         _windows.FirstOrDefault(w => w.Tabs.Contains(tab));
+
+    /// <summary>
+    /// A local link clicked in a preview (folio-7aq.5, ADR 0232): opens <paramref name="path"/> in the window of
+    /// <paramref name="from"/> (or the most recent window), like File > Open. A missing file shows a message.
+    /// </summary>
+    public async Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (_disposed)
+        {
+            return LinkOpenOutcome.Refused;
+        }
+
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            await Dialogs.ShowErrorAsync("Link target not found", $"\"{path}\" does not exist.").ConfigureAwait(true);
+            return LinkOpenOutcome.NotFound;
+        }
+
+        WindowViewModel target = FindWindowOf(from) ?? MostRecentWindow ?? NewWindow();
+        OpenDocumentResult result = await target.OpenDocumentAsync(path).ConfigureAwait(true);
+        return result.Status is OpenStatus.Opened or OpenStatus.Activated ? LinkOpenOutcome.Document : LinkOpenOutcome.Refused;
+    }
 
     private void MoveTab(DocumentTabViewModel tab, WindowViewModel target, int index, bool activate)
     {

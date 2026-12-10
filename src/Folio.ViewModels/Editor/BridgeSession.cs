@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Folio.Core.Bridge;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
+using Folio.Core.Preview;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
@@ -59,6 +60,10 @@ public sealed class BridgeSession : IDisposable
     private readonly List<TaskCompletionSource> _renderWaiters = [];
 
     private BridgeEndpoint? _endpoint;
+    private IContentPolicyTarget? _policyTarget;
+    private PreviewContentPolicy? _policy;
+    private PreviewContentPolicy? _openPolicy;
+    private Task _policyUpdate = Task.CompletedTask;
     private TextDocument? _pageDocument;
     private long _version;
     private long _altVersionId;
@@ -121,7 +126,10 @@ public sealed class BridgeSession : IDisposable
     /// already handshaken without a document (ADR 0018 amendment), before the document is assigned to it. A spare's
     /// handshake did not go through <see cref="HelloAsync"/>; a new session's per-load state already equals the state
     /// <see cref="HelloAsync"/> resets to.</summary>
-    public void Attach(BridgeEndpoint endpoint)
+    /// <param name="endpoint">The page's bridge.</param>
+    /// <param name="policyTarget">The web host's content-policy switches (ADR 0233, 0234); null when nothing enforces them
+    /// (unit tests), then policies go to the page only.</param>
+    public void Attach(BridgeEndpoint endpoint, IContentPolicyTarget? policyTarget = null)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -131,6 +139,10 @@ public sealed class BridgeSession : IDisposable
         }
 
         _endpoint = endpoint;
+        _policyTarget = policyTarget;
+        endpoint.HandleRequest(BridgeMessages.LinkOpen, (p, _) => new ValueTask<LinkOpenResult>(OnUiAsync(() => OpenLinkAsync(p))));
+        endpoint.HandleRequest(BridgeMessages.ContentRequestRemote, (p, _) => new ValueTask<ContentRequestRemoteResult>(OnUiAsync(() => AllowRemoteAsync(p))));
+        _context.ContentSettingsChanged += OnContentSettingsChanged;
         endpoint.OnEvent(BridgeMessages.DocChanged, p => Post(() => OnDocChanged(p)));
         endpoint.OnEvent(BridgeMessages.ViewState, p => Post(() => OnViewState(p)));
         endpoint.OnEvent(BridgeMessages.ViewReady, p => Post(() => OnViewReady(p)));
@@ -170,6 +182,11 @@ public sealed class BridgeSession : IDisposable
     /// <summary>The <c>doc.open</c> payload for the page, from the tab's current snapshot (read on the UI thread).</summary>
     public async ValueTask<DocOpenPayload> CreateOpenPayloadAsync(CancellationToken cancellationToken)
     {
+        // The web host enforces the content policy before the page learns it (ADR 0233): a new load (spare, reload,
+        // recreated WebView) gets the folder mapping and the remote switch first.
+        Task? policyApplied = null;
+        await _dispatcher.InvokeAsync(() => policyApplied = UpdateContentPolicyAsync(sendToPage: false, force: true)).ConfigureAwait(false);
+        await policyApplied!.ConfigureAwait(false);
         DocOpenPayload? payload = null;
         await _dispatcher.InvokeAsync(() => payload = BuildOpenPayload()).ConfigureAwait(false);
         return payload!;
@@ -320,6 +337,7 @@ public sealed class BridgeSession : IDisposable
 
         _context.ThemeChanged -= OnThemeChanged;
         _context.SettingsChanged -= OnSettingsChanged;
+        _context.ContentSettingsChanged -= OnContentSettingsChanged;
         foreach ((_, TaskCompletionSource signal) in _versionWaiters)
         {
             signal.TrySetResult();
@@ -358,7 +376,124 @@ public sealed class BridgeSession : IDisposable
             Version = version,
             ReadOnly = _tab.IsReadOnly,
             ViewState = EditorViewStates.ToEditorViewState(_tab.ViewState, _context.DefaultZoom),
+            ContentPolicy = (_openPolicy = _policy ?? CurrentContentPolicy()).ToWire(),
         };
+    }
+
+    // ---- Content policy and links (folio-7aq.5, ADR 0232-0234) -----------------------------------
+
+    /// <summary>The tab's content policy now: its folder (if saved and servable) and whether remote images may load.</summary>
+    public PreviewContentPolicy CurrentContentPolicy()
+    {
+        string? folder = _tab.FilePath is { } path ? DocumentFolderHost.Normalize(Path.GetDirectoryName(path)) : null;
+        string? host = DocumentFolderHost.HostFor(folder);
+        return new PreviewContentPolicy(host is null ? null : folder, host, _context.AllowRemoteContent || _tab.RemoteContentAllowed);
+    }
+
+    /// <summary>
+    /// Brings the web host and then the page to <see cref="CurrentContentPolicy"/>. Updates run one after another, so the
+    /// page always ends with the newest policy and never learns one before the host enforces it. UI thread.
+    /// </summary>
+    private Task UpdateContentPolicyAsync(bool sendToPage, bool force = false)
+    {
+        Task previous = _policyUpdate;
+        _policyUpdate = RunAsync();
+        return _policyUpdate;
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await previous.ConfigureAwait(true);
+            }
+            catch (Exception e)
+            {
+                _log.LogDebug("An earlier content policy update of {Title} failed: {Message}", _tab.Title, e.Message);
+            }
+
+            if (_disposed)
+            {
+                return;
+            }
+
+            PreviewContentPolicy next = CurrentContentPolicy();
+            if (!force && next == _policy)
+            {
+                return;
+            }
+
+            if (_policyTarget is { } target)
+            {
+                await target.ApplyContentPolicyAsync(next).ConfigureAwait(true);
+            }
+
+            _policy = next;
+            if (sendToPage && !_disposed && _documentOpen && _endpoint is { IsReady: true } endpoint)
+            {
+                try
+                {
+                    await endpoint.SendEventAsync(BridgeMessages.ContentPolicy, new ContentPolicyPayload { DocId = DocId, Policy = next.ToWire() })
+                        .ConfigureAwait(true);
+                }
+                catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException or OperationCanceledException)
+                {
+                    _log.LogDebug("Could not send content.policy to the editor of {Title}: {Message}", _tab.Title, e.Message);
+                }
+            }
+        }
+    }
+
+    private void OnContentSettingsChanged(object? sender, EventArgs e) => Post(() => _ = UpdateContentPolicyAsync(sendToPage: true));
+
+    /// <summary><c>content.requestRemote</c>: the user clicked "Load for this document" (ADR 0234). The new policy reaches the
+    /// page as <c>content.policy</c> before this answer.</summary>
+    private async Task<ContentRequestRemoteResult> AllowRemoteAsync(ContentRequestRemotePayload payload)
+    {
+        if (_disposed || !string.Equals(payload.DocId, DocId, StringComparison.Ordinal))
+        {
+            throw new BridgeException(ErrorCode.NotFound, $"No document '{payload.DocId}' in this editor.");
+        }
+
+        _tab.RemoteContentAllowed = true; // raises PropertyChanged, which starts the update
+        await UpdateContentPolicyAsync(sendToPage: true).ConfigureAwait(true);
+        _log.LogInformation("Remote content allowed for {Title} (this session)", _tab.Title);
+        return new ContentRequestRemoteResult { Allowed = true };
+    }
+
+    /// <summary><c>link.open</c>: a link clicked in the preview (ADR 0232). The page never navigates; Folio decides.</summary>
+    private async Task<LinkOpenResult> OpenLinkAsync(LinkOpenPayload payload)
+    {
+        if (_disposed || !string.Equals(payload.DocId, DocId, StringComparison.Ordinal))
+        {
+            throw new BridgeException(ErrorCode.NotFound, $"No document '{payload.DocId}' in this editor.");
+        }
+
+        LinkTarget target = LinkResolver.Resolve(payload.Href, _tab.FilePath);
+        switch (target.Kind)
+        {
+            case LinkTargetKind.External when _context.ExternalLauncher is { } launcher:
+                bool opened = launcher.TryOpen(target.Uri!);
+                if (!opened)
+                {
+                    _log.LogWarning("The system could not open a link from {Title}: {Uri}", _tab.Title, target.Uri);
+                }
+
+                return new LinkOpenResult { Opened = opened, Outcome = opened ? LinkOpenOutcome.External : LinkOpenOutcome.Refused };
+            case LinkTargetKind.LocalFile when _context.LinkOpener is { } opener:
+                LinkOpenOutcome outcome = await opener.OpenLinkedDocumentAsync(_tab, target.Path!).ConfigureAwait(true);
+                return new LinkOpenResult { Opened = outcome == LinkOpenOutcome.Document, Outcome = outcome };
+            default:
+                _log.LogInformation("Refused a link from the preview of {Title}: {Reason}", _tab.Title, target.Reason ?? "no handler");
+                return new LinkOpenResult { Opened = false, Outcome = LinkOpenOutcome.Refused };
+        }
+    }
+
+    /// <summary>Runs <paramref name="work"/> on the UI thread and returns its result (for request handlers on the bridge loop).</summary>
+    private async Task<T> OnUiAsync<T>(Func<Task<T>> work)
+    {
+        Task<T>? task = null;
+        await _dispatcher.InvokeAsync(() => task = work()).ConfigureAwait(false);
+        return await task!.ConfigureAwait(false);
     }
 
     /// <summary>The protocol has no CR: a CR-dominant document uses LF for typed breaks (Core re-terminates them anyway, ADR 0120).</summary>
@@ -420,6 +555,12 @@ public sealed class BridgeSession : IDisposable
 
         SendPendingReveal();
         SendViewMode();
+
+        // The policy changed while the page was loading the doc.open that carried the old one.
+        if (_policy is { } policy && policy != _openPolicy)
+        {
+            Send(BridgeMessages.ContentPolicy, new ContentPolicyPayload { DocId = DocId, Policy = policy.ToWire() });
+        }
     }
 
     /// <summary>Re-sends <c>doc.open</c> with Core's text: the page is out of step and Core is authoritative.</summary>
@@ -795,6 +936,11 @@ public sealed class BridgeSession : IDisposable
         {
             SendViewMode();
             SignalRender(); // Raw needs no preview: a waiter may be done now (ADR 0215).
+        }
+        else if (e.PropertyName is nameof(DocumentTabViewModel.FilePath) or nameof(DocumentTabViewModel.RemoteContentAllowed))
+        {
+            // Save As moves the document to another folder; "Load" allows remote images (ADR 0233, 0234).
+            _ = UpdateContentPolicyAsync(sendToPage: true);
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {

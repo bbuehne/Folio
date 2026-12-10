@@ -1,0 +1,119 @@
+using Folio.Core.Preview;
+using Xunit;
+
+namespace Folio.Core.Tests.Preview;
+
+public sealed class LinkResolverTests
+{
+    private const string Doc = @"C:\notes\project\readme.md";
+
+    [Theory]
+    [InlineData("https://example.com/a?b=1#c", "https://example.com/a?b=1#c")]
+    [InlineData("http://example.com/", "http://example.com/")]
+    [InlineData("HTTPS://Example.com/x", "https://example.com/x")]
+    [InlineData("  https://example.com/  ", "https://example.com/")]
+    [InlineData("ht\ttps://example.com/", "https://example.com/")]
+    [InlineData("mailto:me@example.com?subject=hi", "mailto:me@example.com?subject=hi")]
+    public void Http_https_and_mailto_are_external(string href, string expected)
+    {
+        LinkTarget target = LinkResolver.Resolve(href, Doc);
+        Assert.Equal(LinkTargetKind.External, target.Kind);
+        Assert.Equal(expected, target.Uri!.AbsoluteUri);
+    }
+
+    [Fact]
+    public void External_links_work_from_an_untitled_document()
+    {
+        Assert.Equal(LinkTargetKind.External, LinkResolver.Resolve("https://example.com/", null).Kind);
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("JavaScript:alert(1)")]
+    [InlineData("java\tscript:alert(1)")]
+    [InlineData("\u0001javascript:alert(1)")]
+    [InlineData("vbscript:msgbox(1)")]
+    [InlineData("data:text/html,<script>alert(1)</script>")]
+    [InlineData("file:///C:/Windows/System32/calc.exe")]
+    [InlineData("file://server/share/x.exe")]
+    [InlineData("ms-settings:privacy")]
+    [InlineData("search-ms:query=x")]
+    [InlineData("shell:startup")]
+    [InlineData("ftp://example.com/x")]
+    [InlineData("about:blank")]
+    [InlineData("https://user:pass@example.com/")]
+    [InlineData("https://user@example.com/")]
+    [InlineData("https:///nohost")]
+    [InlineData("https:example.com")]
+    [InlineData("http://[::1")]
+    public void Other_schemes_and_malformed_urls_are_refused(string href)
+    {
+        Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve(href, Doc).Kind);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("#section")]
+    [InlineData("C:\\Windows\\System32\\calc.exe")]
+    [InlineData("C:/Windows/System32/calc.exe")]
+    [InlineData("C:calc.exe")]
+    [InlineData("/Windows/System32/calc.exe")]
+    [InlineData("\\Windows\\calc.exe")]
+    [InlineData("\\\\server\\share\\x.md")]
+    [InlineData("//server/share/x.md")]
+    [InlineData("%5C%5Cserver%5Cshare%5Cx.md")]
+    [InlineData("%2FWindows%2Fwin.ini")]
+    [InlineData("other.md:stream")]
+    [InlineData("other%3Astream.md")]
+    [InlineData("a%00b.md")]
+    [InlineData("a%0Ab.md")]
+    [InlineData("a*.md")]
+    [InlineData("a%3F.md")]
+    [InlineData("sub/")]
+    [InlineData("..")]
+    [InlineData("?query")]
+    public void Unsafe_or_unusable_local_links_are_refused(string href)
+    {
+        Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve(href, Doc).Kind);
+    }
+
+    [Theory]
+    [InlineData("other.md", @"C:\notes\project\other.md", null)]
+    [InlineData("./docs/guide.md#install", @"C:\notes\project\docs\guide.md", "install")]
+    [InlineData("docs\\guide.md", @"C:\notes\project\docs\guide.md", null)]
+    [InlineData("my%20notes.md?x=1#a%20b", @"C:\notes\project\my notes.md", "a b")]
+    [InlineData("../shared/intro.md", @"C:\notes\shared\intro.md", null)]
+    [InlineData("%2e%2e/shared/intro.md", @"C:\notes\shared\intro.md", null)]
+    [InlineData("../../../../../../x.md", @"C:\x.md", null)]
+    [InlineData("a%zz.md", @"C:\notes\project\a%zz.md", null)] // an invalid escape stays literal, as in the browser
+    public void Relative_links_resolve_against_the_document_folder(string href, string path, string? fragment)
+    {
+        LinkTarget target = LinkResolver.Resolve(href, Doc);
+        Assert.Equal(LinkTargetKind.LocalFile, target.Kind);
+        Assert.Equal(path, target.Path);
+        Assert.Equal(fragment, target.Fragment);
+    }
+
+    [Fact]
+    public void Relative_links_stay_on_the_share_of_a_unc_document()
+    {
+        const string unc = @"\\server\share\notes\a.md";
+        Assert.Equal(@"\\server\share\b.md", LinkResolver.Resolve("../b.md", unc).Path);
+        // GetFullPath never climbs above the share root, so the root check holds even here.
+        Assert.Equal(@"\\server\share\x.md", LinkResolver.Resolve("../../../x.md", unc).Path);
+    }
+
+    [Fact]
+    public void Relative_links_of_an_untitled_document_are_refused()
+    {
+        Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve("other.md", null).Kind);
+        Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve("other.md", "relative\\doc.md").Kind);
+    }
+
+    [Fact]
+    public void Very_long_links_are_refused()
+    {
+        Assert.Equal(LinkTargetKind.Refused, LinkResolver.Resolve("https://example.com/" + new string('a', 9000), Doc).Kind);
+    }
+}

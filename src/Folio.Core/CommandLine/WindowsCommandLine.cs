@@ -34,6 +34,29 @@ public static class WindowsCommandLine
         return builder.ToString();
     }
 
+    /// <summary>
+    /// Joins <paramref name="arguments"/> into the argument part of a command line (no program), quoted like
+    /// <see cref="Build"/>. For APIs that take the arguments separately, such as a jump list task.
+    /// </summary>
+    /// <exception cref="ArgumentException">An argument contains a NUL character.</exception>
+    public static string BuildArguments(IEnumerable<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        var builder = new StringBuilder();
+        foreach (string argument in arguments)
+        {
+            ArgumentNullException.ThrowIfNull(argument, nameof(arguments));
+            if (builder.Length > 0)
+            {
+                builder.Append(' ');
+            }
+
+            AppendQuoted(builder, argument);
+        }
+
+        return builder.ToString();
+    }
+
     /// <summary>Appends one argument, quoted only when needed (empty, whitespace or a quote).</summary>
     private static void AppendQuoted(StringBuilder builder, string argument)
     {

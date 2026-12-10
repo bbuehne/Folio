@@ -19,6 +19,89 @@ public sealed class DocumentTabViewModelTests
 
     private static TextEdit Insert(string text) => TextEdit.Insert(1, 1, text);
 
+    // ---- read-only attribute (folio-72m.21, ADR 0180) ----
+
+    [Fact]
+    public async Task File_read_only_attribute_makes_the_tab_read_only_with_a_reason_but_keeps_Save_As()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("ro.md", "original\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        var changed = new List<string?>();
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        Assert.False(tab.IsReadOnly);
+        Assert.True(tab.CanSave);
+
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        await tab.RefreshFileAttributesAsync();
+
+        Assert.True(tab.IsReadOnly);
+        Assert.True(tab.IsReadOnlyFile);
+        Assert.Equal(ReadOnlyReason.None, tab.ReadOnlyReason); // the text is fine; the file is what is locked
+        Assert.Contains("read-only attribute", tab.ReadOnlyMessage);
+        Assert.False(tab.CanSave);
+        Assert.True(tab.CanSaveAs);
+        Assert.Contains(nameof(DocumentTabViewModel.IsReadOnly), changed);
+        Assert.Contains(nameof(DocumentTabViewModel.ReadOnlyMessage), changed);
+        Assert.False(await tab.SaveAsync(Ct));
+
+        File.SetAttributes(path, FileAttributes.Normal);
+        await tab.RefreshFileAttributesAsync();
+
+        Assert.False(tab.IsReadOnly);
+        Assert.Null(tab.ReadOnlyMessage);
+        Assert.True(tab.CanSave);
+    }
+
+    [Fact]
+    public async Task Save_As_from_a_file_with_the_read_only_attribute_writes_the_copy_and_clears_the_state()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("ro.md", "original\n");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        var dialogs = new FakeDialogs();
+        DocumentTabViewModel tab = await OpenTabAsync(path, dialogs);
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnly);
+        string copy = dir.File("copy.md");
+        dialogs.SaveAsAnswers.Enqueue(copy);
+
+        Assert.True(await tab.SaveAsAsync(Ct));
+
+        Assert.Equal("original\n", await File.ReadAllTextAsync(copy, Ct));
+        Assert.Equal("original\n", await File.ReadAllTextAsync(path, Ct));
+        Assert.False(tab.IsReadOnly);
+        Assert.Equal(copy, tab.FilePath);
+    }
+
+    [Fact]
+    public async Task Revert_picks_up_a_changed_read_only_attribute()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "x\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+
+        Assert.True(await tab.RevertAsync(Ct));
+
+        Assert.True(tab.IsReadOnly);
+    }
+
+    [Fact]
+    public async Task Content_read_only_still_blocks_Save_As_and_the_attribute_does_not_hide_it()
+    {
+        using var dir = new TempDir();
+        string path = dir.Write("bad.txt", [.. "caf"u8, 0xC3, 0xA9, 0x20, 0xFF, 0x20, .. "ok"u8]);
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        Assert.Equal(ReadOnlyReason.InvalidEncodedData, tab.ReadOnlyReason);
+
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        await tab.RefreshFileAttributesAsync();
+
+        Assert.False(tab.CanSaveAs);
+        Assert.Contains("cannot read as text", tab.ReadOnlyMessage);
+    }
+
     // ---- identity, derived display properties ----
 
     [Fact]

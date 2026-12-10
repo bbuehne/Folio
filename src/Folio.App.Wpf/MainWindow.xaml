@@ -112,6 +112,7 @@
         <Grid>
             <controls:DocumentTabControl x:Name="TabHost"
                                          Style="{DynamicResource {x:Type TabControl}}"
+                                         ItemContainerStyle="{StaticResource DocumentTabItemStyle}"
                                          AutomationProperties.AutomationId="TabHost"
                                          AutomationProperties.Name="Documents"
                                          ItemsSource="{Binding Window.Tabs}"

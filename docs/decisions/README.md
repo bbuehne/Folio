@@ -88,6 +88,11 @@ Status meanings:
 | [0133](0133-one-build-id-for-host-and-page.md) | One build id (version + commit) stamped into Folio.exe and the editor bundle | Accepted (revisit) | 2026-12-09 |
 | [0150](0150-wait-launch-starts-a-background-primary.md) | A `--wait` launch never becomes the primary: it starts a background primary (no inherited handles) and waits as a client; exit 6 on Ctrl+C | Accepted (revisit) | 2026-12-10 |
 | [0165](0165-command-palette-in-the-wpf-shell.md) | Command palette: a WPF window over the registry, logic in Folio.ViewModels, subsequence ranking, new default shortcuts | Accepted (revisit) | 2026-12-10 |
+| [0180](0180-read-only-attribute-is-file-state.md) | The Windows read-only attribute is file state, shown from the first paint | Accepted (revisit) | 2026-12-09 |
+| [0181](0181-folders-open-in-a-later-version.md) | A folder on the command line says folders open in a later version | Accepted (revisit) | 2026-12-09 |
+| [0182](0182-prune-recent-list-after-first-paint.md) | Prune the recent list after first paint, on the thread pool | Accepted (revisit) | 2026-12-09 |
+| [0183](0183-selected-tab-style.md) | The shell draws the document tab: accent bar, fill and primary text when selected | Accepted (revisit) | 2026-12-09 |
+| [0184](0184-taskbar-jump-list.md) | Taskbar jump list from the recent store, applied through a seam | Accepted (revisit) | 2026-12-09 |
 | [0200](0200-latex-out-of-the-initial-release.md) | LaTeX is out of the initial release | Accepted | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR

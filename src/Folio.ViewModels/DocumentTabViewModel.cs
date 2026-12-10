@@ -111,6 +111,7 @@ public sealed class DocumentTabViewModel : ObservableObject
     private string _encodingDisplay = string.Empty;
     private string _lineEndingDisplay = string.Empty;
     private ReadOnlyReason _readOnlyReason;
+    private bool _fileReadOnly;
     private int? _pendingRevealLine;
     private bool _autosaveFailed;
 
@@ -291,20 +292,83 @@ public sealed class DocumentTabViewModel : ObservableObject
     /// <summary>True when the text differs from the last loaded or saved state (see the class remarks).</summary>
     public bool IsDirty => _isDirty;
 
-    /// <summary>True when the document cannot be edited or saved in place (ADR 0016).</summary>
-    public bool IsReadOnly => _readOnlyReason != ReadOnlyReason.None;
+    /// <summary>
+    /// True when the document cannot be edited or saved in place: its content cannot be preserved (ADR 0016) or the
+    /// file has the Windows read-only attribute (ADR 0180).
+    /// </summary>
+    public bool IsReadOnly => _readOnlyReason != ReadOnlyReason.None || _fileReadOnly;
 
-    /// <summary>Why the document is read-only, or <see cref="ReadOnlyReason.None"/>.</summary>
+    /// <summary>Why the document content is read-only, or <see cref="ReadOnlyReason.None"/>. Not set by the file attribute: see <see cref="IsReadOnlyFile"/>.</summary>
     public ReadOnlyReason ReadOnlyReason => _readOnlyReason;
+
+    /// <summary>
+    /// True when the file on disk has the read-only attribute (ADR 0180). Unlike <see cref="ReadOnlyReason"/> this is a
+    /// property of the file, not of the text, so Save As stays available and the state follows the file
+    /// (<see cref="RefreshFileAttributesAsync"/>).
+    /// </summary>
+    public bool IsReadOnlyFile => _fileReadOnly;
 
     /// <summary>The notice to show for a read-only document, or null.</summary>
     public string? ReadOnlyMessage => _readOnlyReason switch
     {
-        ReadOnlyReason.None => null,
+        ReadOnlyReason.None => _fileReadOnly
+            ? "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy."
+            : null,
         ReadOnlyReason.InvalidEncodedData => "This file contains bytes Folio cannot read as text; editing is disabled so they are not changed.",
         ReadOnlyReason.NotRoundTrippable => "This file contains bytes Folio cannot preserve; editing is disabled.",
         _ => "This file is read-only.",
     };
+
+    /// <summary>
+    /// Re-reads the file's read-only attribute (ADR 0180) and updates <see cref="IsReadOnly"/>. Cheap (one stat, off the
+    /// UI thread); called when the tab is opened, becomes the active tab, is reverted or saved. The M3 change monitor can
+    /// call it when it sees an attribute-only change. Failures to read the attribute leave the state as it was.
+    /// </summary>
+    public async Task RefreshFileAttributesAsync()
+    {
+        if (_filePath is not { } path)
+        {
+            SetFileReadOnly(false);
+            return;
+        }
+
+        bool? readOnly = await Task.Run(() => ReadsAsReadOnly(path)).ConfigureAwait(true);
+        if (readOnly is { } value && string.Equals(_filePath, path, StringComparison.Ordinal))
+        {
+            SetFileReadOnly(value);
+        }
+    }
+
+    /// <summary>The read-only attribute of <paramref name="path"/>, or null when it cannot be read (missing, no access).</summary>
+    internal static bool? ReadsAsReadOnly(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    internal void SetFileReadOnly(bool value)
+    {
+        if (_fileReadOnly == value)
+        {
+            return;
+        }
+
+        bool before = IsReadOnly;
+        _fileReadOnly = value;
+        OnPropertyChanged(nameof(IsReadOnlyFile));
+        OnPropertyChanged(nameof(ReadOnlyMessage));
+        if (before != IsReadOnly)
+        {
+            OnPropertyChanged(nameof(IsReadOnly));
+            OnPropertyChanged(nameof(CanSave));
+        }
+    }
 
     /// <summary>
     /// Marker for "the file changed on disk after it was loaded" (SPEC 5.4). Set and cleared by the change
@@ -387,7 +451,7 @@ public sealed class DocumentTabViewModel : ObservableObject
     public bool CanSave => !IsReadOnly && !_isBusy;
 
     /// <summary>True when Save As is possible (read-only documents need an explicit encoding conversion first; not built yet).</summary>
-    public bool CanSaveAs => !IsReadOnly && !_isBusy;
+    public bool CanSaveAs => _readOnlyReason == ReadOnlyReason.None && !_isBusy;
 
     /// <summary>True when Revert is possible: the tab has a file to reload.</summary>
     public bool CanRevert => _filePath is not null && !_isBusy;
@@ -534,7 +598,7 @@ public sealed class DocumentTabViewModel : ObservableObject
     /// </summary>
     public async Task<bool> SaveAsAsync(CancellationToken cancellationToken = default)
     {
-        if (IsReadOnly)
+        if (_readOnlyReason != ReadOnlyReason.None)
         {
             return false;
         }
@@ -542,7 +606,7 @@ public sealed class DocumentTabViewModel : ObservableObject
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
-            if (IsReadOnly)
+            if (_readOnlyReason != ReadOnlyReason.None)
             {
                 return false;
             }
@@ -632,6 +696,7 @@ public sealed class DocumentTabViewModel : ObservableObject
                         SetBaselineKnown();
                         Replace(load.Document, DocumentChangeCause.Reverted);
                         IsExternallyChanged = false;
+                        await RefreshFileAttributesAsync().ConfigureAwait(true);
                         return true;
                     case DocumentLoadStatus.Binary:
                         await _dialogs.ShowErrorAsync("Cannot revert", $"\"{_title}\" is now a binary file, so it was not reloaded.").ConfigureAwait(true);
@@ -696,6 +761,7 @@ public sealed class DocumentTabViewModel : ObservableObject
 
         Replace(next, cause);
         IsExternallyChanged = false;
+        SetFileReadOnly(false); // A write only succeeds on a file without the attribute.
     }
 
     private void SetAutosaveFailed(bool failed)

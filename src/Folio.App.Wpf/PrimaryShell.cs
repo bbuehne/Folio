@@ -161,12 +161,36 @@ internal sealed class PrimaryShell
             _log.LogWarning(ex, "Settings file watching could not start; external edits apply after restart");
         }
 
+        using var pruneCancel = new CancellationTokenSource();
+        Task<int> prune = Task.FromResult(0);
+        JumpListService? jumpList = null;
         application.Startup += (_, _) =>
         {
             webEnvironment.PrewarmWhenIdle(application.Dispatcher);
             _ = StartAsync(options);
+            // ADR 0182: after the window had its first chance to paint, off the UI thread.
+            _ = application.Dispatcher.InvokeAsync(
+                () =>
+                {
+                    prune = RecentPruner.StartAsync(recent, _logging.LoggerFactory.CreateLogger("Folio.Recent"), pruneCancel.Token);
+                    // ADR 0184: never with an overridden data directory (tests, Folio.Snap, --data-dir): the jump list belongs
+                    // to the user's Folio taskbar button, and a run on temporary data must not write into it.
+                    if (!_paths.IsOverridden && Environment.ProcessPath is { } exePath)
+                    {
+                        jumpList = new JumpListService(
+                            recent,
+                            new WpfJumpListSink(application, exePath),
+                            action => application.Dispatcher.BeginInvoke(action, DispatcherPriority.Background),
+                            _logging.LoggerFactory.CreateLogger("Folio.JumpList"));
+                        jumpList.Start();
+                    }
+                },
+                DispatcherPriority.ApplicationIdle);
         };
         int exitCode = application.Run();
+        jumpList?.Dispose();
+        pruneCancel.Cancel();
+        prune.Wait(TimeSpan.FromSeconds(5)); // never faults; bounded so a stuck check cannot hold up exit
 
         _shuttingDown = true;
         _log.LogInformation("Shutting down (exit code {Code})", exitCode);
@@ -304,45 +328,26 @@ internal sealed class PrimaryShell
     }
 
     /// <summary>
-    /// Opens file targets (folders are reported: the workspace arrives in M5), stores <c>--line</c> on the tabs for the
-    /// editor, and returns the tabs that now show the targets.
+    /// Opens the targets, stores <c>--line</c> on the tabs for the editor, and returns the tabs that now show them.
+    /// A folder target gets the "folders open in a later version" notice from the view models (ADR 0181).
     /// </summary>
     private async Task<IReadOnlyCollection<DocumentTabViewModel>> OpenTargetsAsync(IReadOnlyList<OpenTarget> targets, bool newWindow)
     {
         AppViewModel app = _appViewModel!;
-        OpenTarget[] files = [.. targets.Where(t => !Directory.Exists(t.Path))];
-        OpenTarget[] folders = [.. targets.Where(t => Directory.Exists(t.Path))];
-
+        IReadOnlyList<OpenDocumentResult> results = await app.OpenPathsAsync([.. targets.Select(t => t.Path)], newWindow).ConfigureAwait(true);
         var tabs = new HashSet<DocumentTabViewModel>();
-        if (files.Length > 0)
+        for (int i = 0; i < results.Count; i++)
         {
-            IReadOnlyList<OpenDocumentResult> results = await app.OpenPathsAsync([.. files.Select(f => f.Path)], newWindow).ConfigureAwait(true);
-            for (int i = 0; i < results.Count; i++)
+            if (results[i].Tab is not { } tab)
             {
-                if (results[i].Tab is not { } tab)
-                {
-                    continue;
-                }
-
-                tabs.Add(tab);
-                if (files[i].Line is int line)
-                {
-                    tab.PendingRevealLine = line;
-                }
+                continue;
             }
-        }
-        else if (newWindow || app.MostRecentWindow is null)
-        {
-            app.NewWindow();
-        }
 
-        if (folders.Length > 0)
-        {
-            string names = string.Join(Environment.NewLine, folders.Select(f => f.Path));
-            await _dialogs!.ShowErrorAsync(
-                "Folders cannot be opened yet",
-                "Opening a folder needs the workspace view, which is not built yet. These folders were not opened:" + Environment.NewLine + names)
-                .ConfigureAwait(true);
+            tabs.Add(tab);
+            if (targets[i].Line is int line)
+            {
+                tab.PendingRevealLine = line;
+            }
         }
 
         return tabs;

@@ -709,6 +709,11 @@ public sealed class BridgeSession : IDisposable
         {
             SendPendingReveal();
         }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
+        {
+            // The file's read-only attribute changed while the tab is open (ADR 0180): lock or unlock the editor.
+            Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, ReadOnly = _tab.IsReadOnly });
+        }
     }
 
     private void SendPendingReveal()

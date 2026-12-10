@@ -48,3 +48,10 @@ and an enabled state. Core's settings schema has no keybinding table yet.
 - SPEC 5.10, 3.2
 - ADR 0025
 - Beads: folio-72m.7, folio-72m.15
+
+## Amendment 2026-12-09 (folio-72m.21): Alt+F4
+
+`file.exit` no longer has a default gesture. Alt+F4 as a registered gesture quit every window; it is now left to Windows,
+which closes the focused window through the system menu (`MainWindow.OnClosing` -> `WindowViewModel.CloseAsync`, with the
+unsaved-changes prompt). Exit stays on the File menu. `file.closeWindow` (Ctrl+Shift+W) is the same action by command.
+No separate `window.close` id was added: it would duplicate `file.closeWindow`. Not verified by real key input (ADR 0072).

@@ -44,7 +44,7 @@
   text-align: left;
   vertical-align: top;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .folio-csv-table :is(th, td):first-child {
@@ -91,6 +91,7 @@
 }
 
 .folio-csv-table .folio-csv-num {
+  white-space: nowrap;
   text-align: right;
 }
 

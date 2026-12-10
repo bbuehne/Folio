@@ -83,7 +83,8 @@ export class TableView {
     this.#moreButton.type = 'button';
     this.#more.append(this.#moreText, doc.createTextNode(' '), this.#moreButton);
 
-    this.element.append(bar, this.#table, this.#more);
+    // The <table> is attached while rows are shown only, so a Markdown preview never sees a stray table.
+    this.element.append(bar, this.#more);
 
     this.#toggle.addEventListener('change', () => {
       if (this.#docId === undefined) return;
@@ -132,6 +133,7 @@ export class TableView {
     this.#body.replaceChildren();
     this.#headRow.replaceChildren();
     this.#rows = [];
+    this.#table.remove();
     this.#more.hidden = true;
     this.element.hidden = true;
     delete this.element.dataset['folioCsvRows'];
@@ -147,6 +149,7 @@ export class TableView {
 
     this.#docId = docId;
     const state = this.#state(docId);
+    if (this.#table.parentNode === null) this.element.insertBefore(this.#table, this.#more);
     this.#toggle.checked = state.headerRow;
     this.element.hidden = false;
     this.element.dataset['folioCsvRows'] = String(response.totalRows);

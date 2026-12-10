@@ -78,6 +78,21 @@ afterEach(() => {
 });
 
 describe('LivePreview with a CSV/TSV document', () => {
+  it('adds no <table> to the pane until a CSV document shows rows', async () => {
+    const { root, table, preview } = setup();
+    expect(root.querySelectorAll('table')).toHaveLength(0);
+    preview.setMode('rendered');
+    preview.open(doc('a,b\n1,2\n'));
+    vi.advanceTimersByTime(1);
+    await table.answer();
+    expect(root.querySelectorAll('table')).toHaveLength(1);
+    preview.languageChanged(doc('a,b\n1,2\n', 1, 1, 'markdown'));
+    vi.advanceTimersByTime(1);
+    await vi.waitFor(() => {
+      expect(root.querySelectorAll('table')).toHaveLength(0);
+    });
+  });
+
   it('renders the table in Rendered mode and completes with the document version', async () => {
     const { root, table, preview, completed, pending } = setup();
     preview.setMode('rendered');

@@ -81,54 +81,12 @@ public static class DocumentCodec
         options ??= new DocumentLoadOptions();
         cancellationToken.ThrowIfCancellationRequested();
 
-        DocumentEncoding? encoding = options.ForcedEncoding is { } forced ? ForcedFor(bytes, forced) : DetectBom(bytes);
-        string text;
-        ReadOnlyReason reason = ReadOnlyReason.None;
-
-        if (encoding is not null)
-        {
-            if (!TryDecodeStrict(bytes, encoding, out text))
-            {
-                text = Lossy(bytes, encoding);
-                reason = ReadOnlyReason.InvalidEncodedData;
-            }
-        }
-        else if (bytes.Contains((byte)0))
-        {
-            // NUL bytes: either UTF-16 without a BOM, or binary.
-            encoding = DetectUtf16WithoutBom(bytes);
-            if (encoding is null || !TryDecodeStrict(bytes, encoding, out text))
-            {
-                return new DocumentLoadResult(DocumentLoadStatus.Binary, null, disk);
-            }
-        }
-        else if (TryDecodeStrict(bytes, DocumentEncoding.Utf8, out text))
-        {
-            encoding = DocumentEncoding.Utf8;
-        }
-        else if (LooksLikeDamagedUtf8(bytes))
-        {
-            // Valid multi-byte UTF-8 next to invalid bytes: show it as UTF-8 so the text is readable, read-only.
-            encoding = DocumentEncoding.Utf8;
-            text = Lossy(bytes, encoding);
-            reason = ReadOnlyReason.InvalidEncodedData;
-        }
-        else
-        {
-            encoding = DocumentEncoding.Windows1252;
-            if (!TryDecodeStrict(bytes, encoding, out text))
-            {
-                text = Lossy(bytes, encoding);
-                reason = ReadOnlyReason.InvalidEncodedData;
-            }
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        if (LooksBinary(text))
+        if (!TryDetectAndDecode(bytes, options.ForcedEncoding, out string text, out DocumentEncoding encoding, out ReadOnlyReason reason))
         {
             return new DocumentLoadResult(DocumentLoadStatus.Binary, null, disk);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (reason == ReadOnlyReason.None && !EncodesTo(text, encoding, bytes))
         {
             reason = ReadOnlyReason.NotRoundTrippable;
@@ -177,6 +135,80 @@ public static class DocumentCodec
         }
 
         return new EncodedDocument(bytes, ContentHash.Compute(bytes));
+    }
+
+    /// <summary>
+    /// Decodes <paramref name="bytes"/> exactly as the editor would show them (same encoding detection, same lossy fallback for
+    /// undecodable bytes, same binary refusal) without the round-trip check or building a <see cref="TextDocument"/>. Find in
+    /// Files uses it so its results match what the editor shows (ADR 0502). Never throws for any input content.
+    /// </summary>
+    /// <returns>False when the bytes look binary (the editor refuses them).</returns>
+    internal static bool TryDecodeText(ReadOnlySpan<byte> bytes, out string text, out DocumentEncoding encoding) =>
+        TryDetectAndDecode(bytes, null, out text, out encoding, out _);
+
+    /// <summary>
+    /// Detection and decoding shared by <see cref="Decode"/> and <see cref="TryDecodeText"/>: BOM (or the forced encoding),
+    /// UTF-16 without a BOM when there are NUL bytes, strict UTF-8, damaged UTF-8 shown lossily, then Windows-1252 (ADR 0034).
+    /// </summary>
+    /// <returns>False when the bytes look binary.</returns>
+    private static bool TryDetectAndDecode(
+        ReadOnlySpan<byte> bytes,
+        TextEncodingKind? forcedEncoding,
+        out string text,
+        out DocumentEncoding encoding,
+        out ReadOnlyReason reason)
+    {
+        DocumentEncoding? detected = forcedEncoding is { } forced ? ForcedFor(bytes, forced) : DetectBom(bytes);
+        reason = ReadOnlyReason.None;
+
+        if (detected is not null)
+        {
+            if (!TryDecodeStrict(bytes, detected, out text))
+            {
+                text = Lossy(bytes, detected);
+                reason = ReadOnlyReason.InvalidEncodedData;
+            }
+        }
+        else if (bytes.Contains((byte)0))
+        {
+            // NUL bytes: either UTF-16 without a BOM, or binary.
+            detected = DetectUtf16WithoutBom(bytes);
+            if (detected is null || !TryDecodeStrict(bytes, detected, out text))
+            {
+                text = string.Empty;
+                encoding = DocumentEncoding.Utf8;
+                return false;
+            }
+        }
+        else if (TryDecodeStrict(bytes, DocumentEncoding.Utf8, out text))
+        {
+            detected = DocumentEncoding.Utf8;
+        }
+        else if (LooksLikeDamagedUtf8(bytes))
+        {
+            // Valid multi-byte UTF-8 next to invalid bytes: show it as UTF-8 so the text is readable, read-only.
+            detected = DocumentEncoding.Utf8;
+            text = Lossy(bytes, detected);
+            reason = ReadOnlyReason.InvalidEncodedData;
+        }
+        else
+        {
+            detected = DocumentEncoding.Windows1252;
+            if (!TryDecodeStrict(bytes, detected, out text))
+            {
+                text = Lossy(bytes, detected);
+                reason = ReadOnlyReason.InvalidEncodedData;
+            }
+        }
+
+        encoding = detected;
+        if (LooksBinary(text))
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        return true;
     }
 
     private static DocumentEncoding ForcedFor(ReadOnlySpan<byte> bytes, TextEncodingKind kind) =>

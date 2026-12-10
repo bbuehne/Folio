@@ -1,4 +1,5 @@
 using Folio.Core.Bridge;
+using Folio.Core.Net;
 
 namespace Folio.App.Wpf.WebHost;
 
@@ -72,21 +73,14 @@ public static class AppPagePolicy
         uri is not null && Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed)
         && string.Equals(parsed.Host.TrimEnd('.'), host, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>An absolute http or https URL with a host, no user name or password, not a Folio host.</summary>
-    public static bool IsRemoteImageUri(string? uri)
-    {
-        if (uri is null || !Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed))
-        {
-            return false;
-        }
-
-        return (parsed.Scheme == Uri.UriSchemeHttps || parsed.Scheme == Uri.UriSchemeHttp)
-            && parsed.HostNameType is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6
-            && parsed.Host.Length > 0
-            && parsed.UserInfo.Length == 0
-            && !parsed.Host.TrimEnd('.').EndsWith(".folio.invalid", StringComparison.OrdinalIgnoreCase)
-            && !parsed.Host.TrimEnd('.').Equals("folio.invalid", StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>
+    /// An absolute http or https URL with a host, no user name or password, that the shared address rule accepts without the
+    /// network (ADR 0407, <see cref="RemoteAddressPolicy.CheckUrl(Uri?)"/>): not a Folio host, <c>localhost</c>, <c>.local</c>
+    /// or single-label name, and not a loopback, private or otherwise non-public IP literal in any spelling. Such a request is
+    /// then fetched by the host (<see cref="RemoteContentProxies.Images"/>), which resolves names and refuses local addresses.
+    /// </summary>
+    public static bool IsRemoteImageUri(string? uri) =>
+        uri is not null && Uri.TryCreate(uri, UriKind.Absolute, out Uri? parsed) && RemoteAddressPolicy.CheckUrl(parsed) is null;
 
     /// <summary>
     /// The host-side gate for <c>WebMessageReceived</c> (ARCHITECTURE 6.4): the sender must be this

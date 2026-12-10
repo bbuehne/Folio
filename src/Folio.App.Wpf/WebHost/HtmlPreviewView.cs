@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Folio.Core.Net;
 using Folio.Core.Preview;
 using Folio.ViewModels.Editor;
 using Microsoft.Web.WebView2.Core;
@@ -32,8 +33,12 @@ public enum HtmlViewActivityKind
     /// <summary>A remote request was refused because remote content is off.</summary>
     RemoteBlocked,
 
-    /// <summary>A remote request was passed to the network (remote content allowed).</summary>
+    /// <summary>A remote request passed the filter (remote content allowed) and was handed to the host's fetcher (ADR 0407).</summary>
     RemoteAllowed,
+
+    /// <summary>The host's fetcher did not load an allowed remote request (<see cref="HtmlViewActivity.Detail"/>: why, such as a
+    /// name that resolves to a local address); the page got an error status.</summary>
+    RemoteRefused,
 
     /// <summary>Any other request was refused (file:, other hosts, Folio's hosts, service worker scripts, other methods).</summary>
     RequestBlocked,
@@ -664,7 +669,8 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         {
             case UserRequestAction.Network:
                 Report(new HtmlViewActivity(HtmlViewActivityKind.RemoteAllowed, uri, e.ResourceContext.ToString()));
-                return; // not answered here: WebView2 fetches it
+                FetchRemote(e, environment, uri);
+                return;
             case UserRequestAction.BlockedRemote:
                 e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
                 Report(new HtmlViewActivity(HtmlViewActivityKind.RemoteBlocked, uri, e.ResourceContext.ToString()));
@@ -678,6 +684,68 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
                 Report(new HtmlViewActivity(HtmlViewActivityKind.RequestBlocked, uri, e.ResourceContext.ToString()));
                 return;
         }
+    }
+
+    /// <summary>
+    /// Answers an allowed remote request with what the host's fetcher got (ADR 0407): the host resolves the name, refuses
+    /// loopback, private and other non-public addresses, and connects to the address it checked, so Chromium never connects to a
+    /// remote host itself. The request is read here (method, headers, body up to the cap); the fetch runs on the thread pool; the
+    /// answer is set back on this thread. Every path sets a response: a deferral completed without one would let WebView2 fetch
+    /// the request itself.
+    /// </summary>
+    private async void FetchRemote(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment environment, string uri)
+    {
+        CoreWebView2Deferral deferral = e.GetDeferral();
+        try
+        {
+            RemoteResourceProxy remote = RemoteContentProxies.Pages;
+            if (e.Request.Headers.Contains("Service-Worker"))
+            {
+                // As for the folder (ADR 0401): no service worker, which would outlive the page and answer requests itself.
+                e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
+                Report(new HtmlViewActivity(HtmlViewActivityKind.RequestBlocked, uri, "service worker script"));
+                return;
+            }
+
+            string method = e.Request.Method;
+            List<KeyValuePair<string, string>> headers = [.. e.Request.Headers];
+            byte[]? body = ReadRequestBody(e.Request.Content, remote.Options.MaxRequestBytes);
+            RemoteFetchResponse answer = await Task.Run(() => remote.FetchAsync(new RemoteFetchRequest(method, uri, headers, body))).ConfigureAwait(true);
+            Stream? content = answer.Body is { } bytes ? new MemoryStream(bytes, writable: false) : null;
+            e.Response = environment.CreateWebResourceResponse(content, answer.StatusCode, answer.ReasonPhrase, answer.HeadersText);
+            if (answer.Outcome != RemoteFetchOutcome.Fetched)
+            {
+                Report(new HtmlViewActivity(HtmlViewActivityKind.RemoteRefused, uri, answer.Problem));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            Try(() => e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders));
+            Report(new HtmlViewActivity(HtmlViewActivityKind.RemoteRefused, uri, ex.Message));
+        }
+        finally
+        {
+            Try(deferral.Complete);
+        }
+    }
+
+    /// <summary>The request body, or null when there is none; one byte over <paramref name="cap"/> so the fetcher refuses it.</summary>
+    private static byte[]? ReadRequestBody(Stream? content, long cap)
+    {
+        if (content is null)
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        byte[] chunk = new byte[81920];
+        int read;
+        while (buffer.Length <= cap && (read = content.Read(chunk, 0, chunk.Length)) > 0)
+        {
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.Length == 0 ? null : buffer.ToArray();
     }
 
     private void ServeLocal(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment environment, HtmlViewState state, string uri)

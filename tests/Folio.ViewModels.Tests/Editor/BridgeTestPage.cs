@@ -96,6 +96,18 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
 
     private (string Id, TaskCompletionSource<HelloResult> Response)? _pendingHello;
 
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<Envelope>> _pageRequests = new();
+
+    /// <summary>The page sends a request to the host (like <c>clipboard.pasteImage</c>) and returns the host's response envelope.</summary>
+    public async Task<Envelope> RequestAsync<TPayload, TResult>(BridgeRequestType<TPayload, TResult> type, TPayload payload)
+    {
+        string id = NextId();
+        var response = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pageRequests[id] = response;
+        await Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = type.Name }, payload, type.Payload));
+        return await response.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     /// <summary>The user edits the model: one <c>doc.changed</c> with these changes (old ranges, end of document first).</summary>
     public Task TypeAsync(ChangeOrigin origin, params TextEdit[] changes)
     {
@@ -155,7 +167,11 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
             }
         }
 
-        if (envelope.Kind == Kind.Response && _pendingHello is { } hello && envelope.CorrelationId == hello.Id)
+        if (envelope.Kind == Kind.Response && envelope.CorrelationId is { } correlation && _pageRequests.TryRemove(correlation, out var pageRequest))
+        {
+            pageRequest.TrySetResult(envelope);
+        }
+        else if (envelope.Kind == Kind.Response && _pendingHello is { } hello && envelope.CorrelationId == hello.Id)
         {
             _pendingHello = null;
             hello.Response.TrySetResult(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.HelloResult)!);

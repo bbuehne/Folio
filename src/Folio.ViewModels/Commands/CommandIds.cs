@@ -92,4 +92,7 @@ public static class CommandIds
 
     /// <summary>Convert the active tab's line endings to CRLF.</summary>
     public const string LineEndingCrLf = "lineEnding.crlf";
+
+    /// <summary>"Format Markdown Table": align the pipes of the GFM table at the caret in the active Markdown tab (ADR 0243).</summary>
+    public const string MarkdownFormatTable = "markdown.formatTable";
 }

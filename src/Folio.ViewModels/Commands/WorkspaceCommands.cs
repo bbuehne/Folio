@@ -17,6 +17,7 @@ internal static class WorkspaceCommands
     private const string WindowCategory = "Window";
     private const string EncodingCategory = "Encoding";
     private const string LineEndingCategory = "Line Endings";
+    private const string MarkdownCategory = "Markdown";
 
     public static void Register(AppViewModel app, CommandRegistry registry)
     {
@@ -176,6 +177,15 @@ internal static class WorkspaceCommands
             () => Window() is { Tabs.Count: > 1, ActiveTab: not null }));
 
         RegisterEncodingAndLineEndings(registry, Active);
+
+        // No default gesture: palette and menus only (SPEC 5.1 "table formatting command"; ADR 0243).
+        registry.Register(new FolioCommand(CommandIds.MarkdownFormatTable, "Format Markdown Table", MarkdownCategory, null,
+            (_, _) =>
+            {
+                Active()!.RequestEditorAction(EditorActions.FormatTable);
+                return Task.CompletedTask;
+            },
+            () => Active() is { CanFormatMarkdownTable: true }));
 
         registry.Register(new FolioCommand(CommandIds.WindowMergeAll, "Merge All Windows", WindowCategory, null,
             (_, _) =>

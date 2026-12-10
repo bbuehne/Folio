@@ -1,6 +1,7 @@
 using System.Globalization;
 using Folio.Core.Bridge.Protocol;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Shell;
 using CoreSettings = Folio.Core.Settings.FolioSettings;
 using WireEditorSettings = Folio.Core.Bridge.Protocol.EditorSettings;
 
@@ -30,7 +31,8 @@ public sealed class EditorHostContext
     /// <param name="settings">The settings in effect now.</param>
     /// <param name="commands">Command table; every command with a default gesture is forwarded by the page (ADR 0025, 0123).</param>
     /// <param name="locale">BCP 47 tag; null uses the current UI culture.</param>
-    public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null)
+    /// <param name="clipboard">The clipboard the host reads for paste-image (ADR 0244); null answers every paste-image request with an error.</param>
+    public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null, IClipboard? clipboard = null)
     {
         ArgumentNullException.ThrowIfNull(theme);
         ArgumentNullException.ThrowIfNull(settings);
@@ -40,6 +42,7 @@ public sealed class EditorHostContext
         _zoom = settings.Editor.Zoom;
         ForwardedShortcuts = EditorShortcuts.FromCommands(commands.Commands);
         Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
+        Clipboard = clipboard;
     }
 
     /// <summary>Raised after <see cref="Theme"/> changed.</summary>
@@ -60,6 +63,9 @@ public sealed class EditorHostContext
     public IReadOnlyList<ForwardedShortcut> ForwardedShortcuts { get; }
 
     public string Locale { get; }
+
+    /// <summary>The shell's clipboard (UI thread only), or null when the host has none.</summary>
+    public IClipboard? Clipboard { get; }
 
     /// <summary>The <c>bridge.hello</c> result (the endpoint fills in protocol version and build id).</summary>
     public HelloResult CreateHelloResult() => new()

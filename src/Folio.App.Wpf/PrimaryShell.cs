@@ -132,7 +132,8 @@ internal sealed class PrimaryShell
 
         var windowManager = new WindowManager(_logging.LoggerFactory.CreateLogger("Folio.Window"));
         _dialogs = new DialogService(() => windowManager.MostRecentWindow);
-        using var appViewModel = new AppViewModel(_dialogs, _dispatcher, new WpfClipboard(), theme, windowManager, recent);
+        var clipboard = new WpfClipboard();
+        using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
@@ -140,7 +141,7 @@ internal sealed class PrimaryShell
 
         // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
         // each tab's editor is created when the tab is first shown.
-        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands);
+        var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard);
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);
         var webEnvironment = new AppWebEnvironment(_paths);

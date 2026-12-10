@@ -523,4 +523,55 @@ public sealed class CommandTests
         Assert.Equal(FormatKind.Text, FormatInfo.FromPath(null).Kind);
         Assert.Equal(".md", FormatInfo.Untitled.DefaultExtension);
     }
+
+    // ---- Format Markdown Table (folio-7aq.15, ADR 0243) ----
+
+    [Fact]
+    public async Task Format_table_is_enabled_for_a_writable_markdown_tab_in_an_editor_view_and_asks_the_editor()
+    {
+        using var t = new TestApp();
+        Assert.False(Enabled(t, CommandIds.MarkdownFormatTable));
+
+        WindowViewModel window = t.App.NewWindow();
+        await window.OpenDocumentAsync(t.Temp.Write("doc.md", "| a |\n|-|\n| 1 |\n"), Ct);
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.True(Enabled(t, CommandIds.MarkdownFormatTable));
+        Assert.Null(t.App.Commands.Commands.Single(c => c.Id == CommandIds.MarkdownFormatTable).DefaultGesture);
+
+        var requested = new List<string>();
+        window.ActiveTab!.EditorActionRequested += (_, e) => requested.Add(e.Action);
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.MarkdownFormatTable, null, Ct));
+        Assert.Equal([EditorActions.FormatTable], requested);
+
+        window.ActiveTab.ViewMode = ViewMode.Rendered;
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.False(Enabled(t, CommandIds.MarkdownFormatTable));
+        window.ActiveTab.ViewMode = ViewMode.Split;
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.True(Enabled(t, CommandIds.MarkdownFormatTable));
+    }
+
+    [Fact]
+    public async Task Format_table_is_disabled_for_non_markdown_and_read_only_tabs()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        await window.OpenDocumentAsync(t.Temp.Write("doc.txt", "| a |\n|-|\n"), Ct);
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.False(Enabled(t, CommandIds.MarkdownFormatTable));
+
+        string readOnly = t.Temp.Write("ro.md", "| a |\n|-|\n");
+        File.SetAttributes(readOnly, FileAttributes.ReadOnly);
+        try
+        {
+            await window.OpenDocumentAsync(readOnly, Ct);
+            await window.ActiveTab!.RefreshFileAttributesAsync();
+            t.App.Commands.NotifyAllEnabledChanged();
+            Assert.False(Enabled(t, CommandIds.MarkdownFormatTable));
+        }
+        finally
+        {
+            File.SetAttributes(readOnly, FileAttributes.Normal);
+        }
+    }
 }

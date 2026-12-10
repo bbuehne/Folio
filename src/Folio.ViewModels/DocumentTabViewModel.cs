@@ -741,6 +741,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 return false;
             }
 
+            // What the user agreed to discard (ADR 0511): the text as it is now. The question is modal, so every edit Core holds
+            // at this point was typed before it was asked; anything that arrives later cancels the revert and is kept.
+            TextDocument confirmed = _document;
             SetBusy(true);
             try
             {
@@ -748,12 +751,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 switch (load.Status)
                 {
                     case DocumentLoadStatus.Loaded when load.Document is not null:
-                        _baseline = load.Document;
-                        SetBaselineKnown();
-                        Replace(load.Document, DocumentChangeCause.Reverted);
-                        IsExternallyChanged = false;
-                        await RefreshFileAttributesAsync().ConfigureAwait(true);
-                        return true;
+                        return await ReplaceFromDiskAsync(confirmed, load.Document, DocumentChangeCause.Reverted, "Revert").ConfigureAwait(true);
                     case DocumentLoadStatus.Binary:
                         await _dialogs.ShowErrorAsync("Cannot revert", $"\"{_title}\" is now a binary file, so it was not reloaded.").ConfigureAwait(true);
                         return false;

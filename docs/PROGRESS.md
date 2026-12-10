@@ -268,7 +268,7 @@ Written for Gate M3 (`folio-e33.9`) on 2026-12-10 from the Beads closes, notes a
 - `folio-e33.1`: one `FileChangeMonitor` per app: FileSystemWatcher into a channel, a coalescer (75 ms quiet, 400 ms cap, 300 ms delete confirmation), a probe that reads and hashes the whole file and retries sharing violations, overflow rescans, polling fallback, poll-only UNC/WSL/mapped paths. Events: Changed, Deleted, Reappeared, Unreadable. ADRs 0340, 0342, 0348.
 - `folio-e33.2`: self-save suppression. A save registers its expected hash before the first byte is written; events during the save are held and rechecked when it completes; no time window. ADR 0341.
 - `folio-e33.3`: a pure per-document state machine (injected clock) with five notice kinds (ChangedOnDisk, Diverged, LineEndingsOnly, Deleted, Unreadable). Reloads are a line diff sent as one edit, at most one per 250 ms, newest content wins; deleted files get a 3 s grace window; content equal to the buffer is adopted silently. ADRs 0343 to 0349.
-- `folio-4mr` (partly): an automatic reload never discards input. It is applied in the page first and Core takes it from the echo, so a racing keystroke turns it into a Diverged notice (ADR 0347). Revert and line-ending host edits still use the old path (open, P3).
+- `folio-4mr` (partly): an automatic reload never discards input. It is applied in the page first and Core takes it from the echo, so a racing keystroke turns it into a Diverged notice (ADR 0347). Completed in folio-4mr (ADR 0510 to 0512): Revert, Reopen with Encoding and the explicit Reload go page first against the confirmed text and are cancelled with a message if a keystroke overtakes them; Core-first changes rebase a racing keystroke; line-ending changes send no edit.
 - `folio-e33.4`: Core tests for atomic save patterns, bursts, overflow, reordering and self-saves, on a fake clock and file system, plus a smaller set on real watchers.
 - `folio-53e`: Folio's reads hold a file open only for the read itself, hash after closing, wait 75 ms while a neighbouring file is busy (the agent's temp file), and the full hash sweep of unchanged files runs every 10 minutes instead of 30 s. ADR 0375; ADRs 0031, 0340, 0342 amended.
 
@@ -291,7 +291,7 @@ Run on 2026-12-10 on the gate commit, Windows 11 build 26200, all suites run onc
 - Fixed at the gate because CI or the gate run found them: the agent-simulator Reload test assumed one Reload lands on the final content; the WebView2 suspension test asserted a behaviour WebView2 does not always have (ADR 0091 amended); the Snap integration tests looked for a net10.0 build; the task-list UI test clicked before the preview finished rendering (`folio-6e8`: 10 of 10 single runs and the full run passed after the fix).
 
 ### Deferred (each item: what, why, Beads id)
-- Revert and line-ending host edits still drop a keystroke that races them (the reload path is fixed). `folio-4mr`, P3.
+- A keystroke that reaches the host while the page is being reopened from Core after a fault is still dropped (logged at Warning). No race path reaches that reopen since folio-4mr. `folio-ea2`, P3, ADR 0512.
 - The WPF image request filter hands WebView2 an open stream, so an agent's rename over an image shown in the preview fails until WebView2 releases it. `folio-64r`, P2.
 - The reload rate limit (ADR 0345) is unit tested but not asserted end to end: the app exposes no reload count.
 

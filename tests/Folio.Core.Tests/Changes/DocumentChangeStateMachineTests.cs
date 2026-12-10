@@ -277,6 +277,27 @@ public sealed class DocumentChangeStateMachineTests
     }
 
     [Fact]
+    public void ExplicitReload_OvertakenByAnEditAfterTheConfirmation_KeepsTheEdit_AndTheNoticeSaysWhy()
+    {
+        var h = new MachineHarness("one\n");
+        h.Type("mine\n");
+        h.Changed("theirs\n");
+
+        // Not through Run: the host has not applied the explicit reload yet when the user types again (ADR 0511).
+        ReloadRequested reload = Assert.Single(h.Machine.Reload().OfType<ReloadRequested>());
+        Assert.True(reload.IsExplicit);
+        h.Buffer = MachineHarness.Disk("mine, and more\n").Document!;
+        h.Run(h.Machine.OnReloadCompleted(ReloadOutcome.BufferDirty, h.State));
+
+        Assert.Equal("mine, and more\n", h.Buffer.Text);
+        ExternalChangeNotice notice = h.Machine.Notice!;
+        Assert.Equal(ExternalChangeKind.Diverged, notice.Kind);
+        Assert.Equal(DocumentChangeStateMachine.ExplicitReloadOvertakenDetail, notice.Detail);
+        Assert.True(notice.Allows(ExternalChangeActions.Reload));
+        Assert.False(h.Machine.IsReloadInFlight);
+    }
+
+    [Fact]
     public void ReloadRacingAKeystroke_IsAbandoned_AndTheDocumentBecomesDiverged()
     {
         var h = new MachineHarness("one\n") { AutoApply = false };

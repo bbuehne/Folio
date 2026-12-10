@@ -330,17 +330,20 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task A_raw_tab_gets_no_view_mode_after_open_and_a_mode_change_sends_view_setMode()
+    public async Task A_raw_tab_gets_raw_after_open_and_a_mode_change_sends_view_setMode()
     {
+        // Raw is sent too: the page keeps its mode across a doc.open of the same page, so a tab switched back to raw
+        // while a reopen was in flight would otherwise stay rendered.
         await StartAsync("# T\n");
-        Assert.Equal(0, _page.Count("view.setMode"));
+        await _page.WaitForAsync("view.setMode");
+        Assert.Equal(ViewMode.Raw, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
 
         await _ui.RunAsync(() =>
         {
             Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split;
             return Task.CompletedTask;
         });
-        await _page.WaitForAsync("view.setMode");
+        await _page.WaitForAsync("view.setMode", 2);
         ViewSetModePayload split = _page.LastEvent(BridgeMessages.ViewSetMode)!;
         Assert.Equal(Session.DocId, split.DocId);
         Assert.Equal(ViewMode.Split, split.Mode);
@@ -351,7 +354,7 @@ public sealed class BridgeSessionTests : IAsyncDisposable
             Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
             return Task.CompletedTask;
         });
-        await _page.WaitForAsync("view.setMode", 3);
+        await _page.WaitForAsync("view.setMode", 4);
         Assert.Equal(ViewMode.Raw, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
     }
 

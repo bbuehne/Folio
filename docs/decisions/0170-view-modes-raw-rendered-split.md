@@ -27,10 +27,11 @@ of truth is `protocol.ts`; `Bridge/Generated/*.g.cs` and `bridge.schema.json` we
 `pnpm --dir src/Folio.Web run gen:bridge`; golden `tests/bridge-contract/valid/view.setMode.event.json` was added.
 
 **When the host sends it** (`BridgeSession`): on every change of `DocumentTabViewModel.ViewMode` while the document is
-open, and right after every `doc.open` completes when the mode is not `raw` (a restored tab, a resync reopen, a
-renderer-crash reload). The page starts every load in raw, so a raw tab needs no message after an open. A stale
-`docId` is ignored by the page, like `view.reveal`. No `view.setMode` is sent for a tab whose format offers only Raw:
-the view model refuses the other modes (ADR 0063), so it never has one.
+open, and right after every `doc.open` completes, `raw` included (a restored tab, a resync reopen, a renderer-crash
+reload). **Amended at merge (orchestrator review):** the first version skipped `raw` after an open because a fresh page
+starts in raw, but the page keeps its mode across a `doc.open` of the same page, so a tab switched back to raw while a
+reopen was in flight stayed rendered. One extra small message per open is the cost. A stale `docId` is ignored by the
+page, like `view.reveal`. A tab whose format offers only Raw only ever sends `raw` (ADR 0063).
 
 **Page layout** (`src/Folio.Web/src/views/viewLayout.ts`, `views.css`): `#app` holds `#folio-editor` (Monaco),
 `#folio-splitter` and `#folio-preview`, laid out as a flex row. Raw shows the editor pane, Rendered the preview pane,

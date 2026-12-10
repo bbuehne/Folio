@@ -367,7 +367,7 @@ public sealed class BridgeSession : IDisposable
         }
 
         SendPendingReveal();
-        SendViewMode(onlyIfNotRaw: true);
+        SendViewMode();
     }
 
     /// <summary>Re-sends <c>doc.open</c> with Core's text: the page is out of step and Core is authoritative.</summary>
@@ -717,7 +717,7 @@ public sealed class BridgeSession : IDisposable
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.ViewMode))
         {
-            SendViewMode(onlyIfNotRaw: false);
+            SendViewMode();
         }
         else if (e.PropertyName == nameof(DocumentTabViewModel.IsReadOnly) && _documentOpen)
         {
@@ -727,13 +727,14 @@ public sealed class BridgeSession : IDisposable
     }
 
     /// <summary>
-    /// Tells the page the tab's view mode (<c>view.setMode</c>, ADR 0170). The page starts every load in raw, so right
-    /// after a <c>doc.open</c> only a non-raw mode is sent; a change while the document is open is always sent. A change
-    /// while the document is still loading is picked up by that open.
+    /// Tells the page the tab's view mode (<c>view.setMode</c>, ADR 0170): after every <c>doc.open</c> and on every change
+    /// while the document is open. A change while a (re)open is in flight is picked up by that open. Sent after every open,
+    /// raw included: the page keeps its mode across a <c>doc.open</c> of the same page, so a tab switched back to raw
+    /// during a reopen would otherwise stay rendered.
     /// </summary>
-    private void SendViewMode(bool onlyIfNotRaw)
+    private void SendViewMode()
     {
-        if (!_documentOpen || (onlyIfNotRaw && _tab.ViewMode == TabViewMode.Raw))
+        if (!_documentOpen)
         {
             return;
         }

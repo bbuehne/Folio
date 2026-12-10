@@ -296,8 +296,8 @@ export class EditorSession {
 
   /**
    * `view.setMode`: the tab's view mode changed. A stale docId (another document's page state) is
-   * ignored, like `view.reveal`. The mode stays across `doc.open`: the host re-sends it after an
-   * open only when it is not `raw`, and a reloaded page starts at `raw` (ADR 0170).
+   * ignored, like `view.reveal`. The mode stays across `doc.open`: the host re-sends it after every
+   * open (`raw` included), and a reloaded page starts at `raw` (ADR 0170).
    */
   setViewMode(payload: ViewSetModePayload): void {
     if (this.#doc?.docId !== payload.docId) return;

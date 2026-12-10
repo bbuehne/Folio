@@ -92,6 +92,31 @@ public class PreviewTests
         Assert.Equal(before, File.ReadAllBytes(file));
     }
 
+    /// <summary>
+    /// A Markdown file with Mermaid diagrams shows them in Rendered (folio-7aq.7, ADR 0290): a flowchart node label is
+    /// real SVG text in the page, exposed to UI Automation (the diagram's source is hidden once it is drawn).
+    /// </summary>
+    [Fact]
+    public void Rendered_mode_shows_Mermaid_diagrams_with_their_labels_as_text()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("markdown", "mermaid.md");
+        byte[] before = File.ReadAllBytes(file);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "mermaid.md");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        AutomationElement label = FolioApp.WaitForPageElementText(host, "folio-preview", "Show banner");
+        Assert.False(label.IsOffscreen);
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Read bytes");
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
     /// <summary>A CSV tab in Rendered shows the table view (folio-7aq.17): a header cell and a quoted cell with a comma.</summary>
     [Fact]
     public void Rendered_mode_shows_a_CSV_file_as_a_table_with_a_header_cell()

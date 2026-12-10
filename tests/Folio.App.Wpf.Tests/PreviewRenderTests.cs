@@ -100,6 +100,49 @@ public sealed class PreviewRenderTests(WpfUiThread ui) : IDisposable
         Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
     });
 
+    /// <summary>
+    /// A Mermaid flowchart renders in the real WebView2 page (folio-7aq.7, ADR 0290): Mermaid's chunks load from the
+    /// app host, the diagram is sanitized and adopted, and render-complete is reached only after it. No request leaves
+    /// the app host (the WebView2 request filter would block it; none is attempted).
+    /// </summary>
+    [Fact]
+    public Task A_Mermaid_flowchart_renders_before_render_complete() => ui.RunAsync(async () =>
+    {
+        const string text = "# Diagram\r\n\r\n```mermaid\r\nflowchart LR\r\n  A[Open file] --> B{Changed?}\r\n  B -- yes --> C[Show banner]\r\n```\r\n";
+        var completed = new EventLog<RenderCompletedPayload>();
+        await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, text, beforeInitialize: harness =>
+            harness.Editor.Endpoint.OnEvent(BridgeMessages.RenderCompleted, completed.Add));
+        await h.WaitForOpenAsync(1);
+        await h.Rendered.WaitForAsync(r => r.Value.Seq == 1, EditorHarness.Timeout, "view.ready for the open");
+
+        await h.Editor.Endpoint.SendEventAsync(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = h.DocId, Mode = ViewMode.Rendered });
+        RenderCompletedPayload done = await completed.WaitForAsync(c => c.DocId == h.DocId, EditorHarness.Timeout, "render.completed");
+        Assert.Equal(h.DocumentVersion, done.Version);
+        Assert.Equal(0, done.BlockErrors);
+
+        JsonElement state = await h.EvaluateAsync(
+            "(() => { const p = document.querySelector('#folio-preview .folio-markdown'); const svg = p.querySelector('.folio-mermaid > .folio-mermaid-diagram > svg'); " +
+            "return JSON.stringify({ state: document.documentElement.dataset.folioRenderState, " +
+            "blockState: p.querySelector('.folio-mermaid')?.getAttribute('data-folio-block-state') ?? null, " +
+            "svgId: svg?.id ?? null, labels: [...(svg?.querySelectorAll('text') ?? [])].map(t => t.textContent.trim()).filter(t => t.length > 0), " +
+            "width: svg?.getBoundingClientRect().width ?? 0, sourceShown: getComputedStyle(p.querySelector('.folio-mermaid-source')).display !== 'none', " +
+            "foreign: p.querySelectorAll('foreignObject, script').length, errors: p.querySelectorAll('.folio-block-error').length }); })()");
+        using JsonDocument page = JsonDocument.Parse(state.GetString()!);
+        JsonElement root = page.RootElement;
+        TestContext.Current.TestOutputHelper?.WriteLine($"page: {root}; render.completed after {done.DurationMs:0.0} ms");
+        Assert.Equal("complete", root.GetProperty("state").GetString());
+        Assert.Equal("done", root.GetProperty("blockState").GetString());
+        Assert.StartsWith("user-content-mermaid-", root.GetProperty("svgId").GetString());
+        string[] labels = [.. root.GetProperty("labels").EnumerateArray().Select(l => l.GetString() ?? "")];
+        Assert.Contains("Open file", labels);
+        Assert.Contains("Show banner", labels);
+        Assert.True(root.GetProperty("width").GetDouble() > 50, $"diagram drawn: {root}");
+        Assert.False(root.GetProperty("sourceShown").GetBoolean());
+        Assert.Equal(0, root.GetProperty("foreign").GetInt32());
+        Assert.Equal(0, root.GetProperty("errors").GetInt32());
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
+    });
+
     [Fact]
     public Task A_CSV_page_in_Rendered_mode_shows_the_table_and_reaches_render_complete() => ui.RunAsync(async () =>
     {

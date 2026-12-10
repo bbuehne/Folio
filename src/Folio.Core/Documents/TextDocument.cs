@@ -326,7 +326,114 @@ public sealed class TextDocument
     public TextDocument ConvertEncoding(DocumentEncoding encoding)
     {
         ArgumentNullException.ThrowIfNull(encoding);
+        EncodingFitReport report = FindUnrepresentable(encoding);
+        if (!report.Fits)
+        {
+            throw new DocumentEncodingException(report.Describe(encoding), report);
+        }
+
         return new TextDocument(Text, _lineStarts, encoding, NewLineEnding, Disk, ReadOnlyReason.None);
+    }
+
+    /// <summary>Like <see cref="ConvertEncoding"/> but reports a refusal as a value; nothing changes on a refusal.</summary>
+    public bool TryConvertEncoding(DocumentEncoding encoding, out TextDocument? converted, out EncodingFitReport report)
+    {
+        ArgumentNullException.ThrowIfNull(encoding);
+        report = FindUnrepresentable(encoding);
+        converted = report.Fits ? new TextDocument(Text, _lineStarts, encoding, NewLineEnding, Disk, ReadOnlyReason.None) : null;
+        return report.Fits;
+    }
+
+    /// <summary>
+    /// Finds the characters <paramref name="encoding"/> cannot write: for the Unicode encodings only lone surrogates; for
+    /// Windows-1252 every character outside its 256. Cheap when the whole text fits (one counting pass).
+    /// </summary>
+    /// <param name="encoding">The target encoding.</param>
+    /// <param name="maxDistinct">How many distinct characters to list in the report.</param>
+    public EncodingFitReport FindUnrepresentable(DocumentEncoding encoding, int maxDistinct = 8)
+    {
+        ArgumentNullException.ThrowIfNull(encoding);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDistinct, 1);
+        Encoding strict = encoding.CreateStrict();
+        try
+        {
+            _ = strict.GetByteCount(Text);
+            return new EncodingFitReport(0, [], 0);
+        }
+        catch (EncoderFallbackException)
+        {
+            // Fall through to find which characters.
+        }
+
+        var fits = new Dictionary<int, bool>();
+        var found = new Dictionary<int, (int Index, int Count)>();
+        var order = new List<int>();
+        int total = 0;
+        ReadOnlySpan<char> text = Text;
+        for (int i = 0; i < text.Length;)
+        {
+            char c = text[i];
+            if (c < 0x80)
+            {
+                i++;
+                continue;
+            }
+
+            int key;
+            int length;
+            bool ok;
+            if (Rune.DecodeFromUtf16(text[i..], out Rune rune, out int consumed) == OperationStatus.Done)
+            {
+                key = rune.Value;
+                length = consumed;
+                if (!fits.TryGetValue(key, out ok))
+                {
+                    try
+                    {
+                        _ = strict.GetByteCount(text.Slice(i, length));
+                        ok = true;
+                    }
+                    catch (EncoderFallbackException)
+                    {
+                        ok = false;
+                    }
+
+                    fits[key] = ok;
+                }
+            }
+            else
+            {
+                key = c; // a lone surrogate: no encoding can write it
+                length = 1;
+                ok = false;
+            }
+
+            if (!ok)
+            {
+                total++;
+                if (found.TryGetValue(key, out (int Index, int Count) entry))
+                {
+                    found[key] = (entry.Index, entry.Count + 1);
+                }
+                else
+                {
+                    found[key] = (i, 1);
+                    order.Add(key);
+                }
+            }
+
+            i += length;
+        }
+
+        var characters = new List<UnrepresentableCharacter>(Math.Min(order.Count, maxDistinct));
+        foreach (int key in order.Take(maxDistinct))
+        {
+            (int index, int count) = found[key];
+            (int line, int column) = PositionOf(index);
+            characters.Add(new UnrepresentableCharacter(line, column, Text.Substring(index, key > 0xFFFF ? 2 : 1), key, count));
+        }
+
+        return new EncodingFitReport(total, characters, order.Count);
     }
 
     /// <summary>

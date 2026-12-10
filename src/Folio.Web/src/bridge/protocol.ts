@@ -320,6 +320,8 @@ export interface DocSetOptionsPayload {
   fontSize?: Int;
   tabSize?: Int;
   readOnly?: boolean;
+  /** The EOL Monaco writes for typed breaks and clipboard text; sent after "Change Line Endings" (ADR 0221). */
+  eol?: EolKind;
 }
 
 // ---- M1: view --------------------------------------------------------------------------------

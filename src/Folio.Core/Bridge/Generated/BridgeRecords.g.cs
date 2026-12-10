@@ -498,6 +498,12 @@ public sealed record DocSetOptionsPayload
 
     [JsonPropertyName("readOnly")]
     public bool? ReadOnly { get; init; }
+
+    /// <summary>
+    /// The EOL Monaco writes for typed breaks and clipboard text; sent after "Change Line Endings" (ADR 0221).
+    /// </summary>
+    [JsonPropertyName("eol")]
+    public EolKind? Eol { get; init; }
 }
 
 /// <summary>

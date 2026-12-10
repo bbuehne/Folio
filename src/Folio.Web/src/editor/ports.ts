@@ -36,6 +36,11 @@ export interface TextModelPort {
    */
   applyEdits(edits: readonly TextEdit[]): TextRange[];
   setLanguage(languageId: string): void;
+  /**
+   * Sets the model's single EOL (typed breaks, clipboard text). Monaco reports it as one `isEolChange`
+   * content event, synchronously and not undoable; the session ignores that one event (ADR 0221).
+   */
+  setEol(eol: EolKind): void;
   /** Tab size and spaces; `detect` lets Monaco override them from the content (VS Code default). */
   setIndentation(tabSize: number, insertSpaces: boolean, detect: boolean): void;
   dispose(): void;

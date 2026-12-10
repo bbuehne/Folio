@@ -100,6 +100,9 @@ Status meanings:
 | [0211](0211-sub-sup-mark-abbr-syntax.md) | Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off | Accepted (revisit) | 2026-12-10 |
 | [0212](0212-markdown-hast-stages-positions-and-sanitizer-seam.md) | Markdown hast stages: source-position attributes, ids, raw HTML policy and the sanitizer seam | Accepted (revisit) | 2026-12-10 |
 | [0213](0213-markdown-parse-in-a-worker.md) | Markdown parsing runs in a dedicated Web Worker for the live preview (supersedes 0032) | Accepted (revisit) | 2026-12-10 |
+| [0220](0220-encoding-commands-reopen-and-save-with-encoding.md) | Encoding commands: Reopen with Encoding and Save with Encoding | Accepted (revisit) | 2026-12-10 |
+| [0221](0221-line-ending-conversion-and-doc-setoptions-eol.md) | Line-ending conversion and the page's model EOL (`doc.setOptions.eol`) | Accepted (revisit) | 2026-12-10 |
+| [0222](0222-status-bar-word-count-render-state-and-clickable-items.md) | Status bar: word count, render status and clickable items | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

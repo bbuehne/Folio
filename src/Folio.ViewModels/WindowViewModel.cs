@@ -426,7 +426,8 @@ public sealed class WindowViewModel : ObservableObject
             or nameof(DocumentTabViewModel.IsReadOnly) or nameof(DocumentTabViewModel.FilePath)
             or nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.AvailableViewModes)
             or nameof(DocumentTabViewModel.CanSave) or nameof(DocumentTabViewModel.CanSaveAs)
-            or nameof(DocumentTabViewModel.CanRevert))
+            or nameof(DocumentTabViewModel.CanRevert) or nameof(DocumentTabViewModel.CanChangeLineEndings)
+            or nameof(DocumentTabViewModel.CanChangeEncoding) or nameof(DocumentTabViewModel.CanReopenWithEncoding))
         {
             RaiseStateChanged();
         }

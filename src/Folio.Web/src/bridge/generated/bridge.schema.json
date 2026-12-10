@@ -710,6 +710,10 @@
         },
         "readOnly": {
           "type": "boolean"
+        },
+        "eol": {
+          "$ref": "#/definitions/EolKind",
+          "description": "The EOL Monaco writes for typed breaks and clipboard text; sent after \"Change Line Endings\" (ADR 0221)."
         }
       },
       "required": [

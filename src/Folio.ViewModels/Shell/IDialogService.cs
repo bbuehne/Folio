@@ -36,6 +36,17 @@ public sealed record SaveFileRequest(string SuggestedFileName, string? InitialDi
 /// <param name="ConfirmText">Label of the confirming button, for example "Revert".</param>
 public sealed record ConfirmRequest(string Title, string Message, string ConfirmText);
 
+/// <summary>One answer in a <see cref="ChoiceRequest"/>.</summary>
+/// <param name="Id">Stable id returned when it is chosen (also the automation id suffix: <c>Choice_{Id}</c>).</param>
+/// <param name="Label">Button text.</param>
+public sealed record ChoiceOption(string Id, string Label);
+
+/// <summary>A question with a short list of answers (the encoding and line-ending pickers, ADR 0220, 0221).</summary>
+/// <param name="Title">Dialog title.</param>
+/// <param name="Message">What is being chosen, and the current state.</param>
+/// <param name="Options">The answers, in display order.</param>
+public sealed record ChoiceRequest(string Title, string Message, IReadOnlyList<ChoiceOption> Options);
+
 /// <summary>
 /// Every dialog the view models need. Implementations show native UI and complete when the user has
 /// answered; they never throw for "the user said no" (that is a return value). The WPF shell wraps its
@@ -57,6 +68,9 @@ public interface IDialogService
 
     /// <summary>Asks a yes/no question; true means the user confirmed.</summary>
     Task<bool> ConfirmAsync(ConfirmRequest request);
+
+    /// <summary>Asks the user to pick one of <see cref="ChoiceRequest.Options"/>; returns its id, or null when cancelled.</summary>
+    Task<string?> PickChoiceAsync(ChoiceRequest request);
 
     /// <summary>Shows an error message the user must acknowledge.</summary>
     Task ShowErrorAsync(string title, string message);

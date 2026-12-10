@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-10",
+  "kind": "event",
+  "type": "doc.setOptions",
+  "payload": { "docId": "d-7f3a", "eol": "crlf" }
+}

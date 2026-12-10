@@ -1,3 +1,4 @@
+using Folio.Core.Documents;
 using Folio.ViewModels.Documents;
 
 namespace Folio.ViewModels.Commands;
@@ -14,6 +15,8 @@ internal static class WorkspaceCommands
     private const string View = "View";
     private const string Tab = "Tab";
     private const string WindowCategory = "Window";
+    private const string EncodingCategory = "Encoding";
+    private const string LineEndingCategory = "Line Endings";
 
     public static void Register(AppViewModel app, CommandRegistry registry)
     {
@@ -172,6 +175,8 @@ internal static class WorkspaceCommands
             },
             () => Window() is { Tabs.Count: > 1, ActiveTab: not null }));
 
+        RegisterEncodingAndLineEndings(registry, Active);
+
         registry.Register(new FolioCommand(CommandIds.WindowMergeAll, "Merge All Windows", WindowCategory, null,
             (_, _) =>
             {
@@ -179,6 +184,73 @@ internal static class WorkspaceCommands
                 return Task.CompletedTask;
             },
             () => app.Windows.Count > 1));
+    }
+
+    // Encoding and line-ending commands (ADR 0220, 0221). With a string argument they run without a dialog (scripts, tests);
+    // without one they ask. They act on the active tab and are enabled from the tab's own Can... properties.
+    private static void RegisterEncodingAndLineEndings(CommandRegistry registry, Func<DocumentTabViewModel?> active)
+    {
+        registry.Register(new FolioCommand(CommandIds.EncodingChange, "Change Encoding...", EncodingCategory, null,
+            async (_, _) => await active()!.ChangeEncodingAsync().ConfigureAwait(true),
+            () => active() is { } tab && (tab.CanChangeEncoding || tab.CanReopenWithEncoding)));
+
+        registry.Register(new FolioCommand(CommandIds.EncodingSaveWith, "Save with Encoding...", EncodingCategory, null,
+            async (arg, _) =>
+            {
+                DocumentEncoding? target = null;
+                if (arg is string id)
+                {
+                    if (!DocumentEncoding.TryParseId(id, out DocumentEncoding parsed))
+                    {
+                        throw new ArgumentException($"'{id}' is not an encoding id (for example utf-8, utf-8-bom, utf-16le, windows-1252).", nameof(arg));
+                    }
+
+                    target = parsed;
+                }
+
+                await active()!.SaveWithEncodingAsync(target).ConfigureAwait(true);
+            },
+            () => active() is { CanChangeEncoding: true }));
+
+        registry.Register(new FolioCommand(CommandIds.EncodingReopenWith, "Reopen with Encoding...", EncodingCategory, null,
+            async (arg, _) =>
+            {
+                TextEncodingKind? kind = null;
+                if (arg is string id)
+                {
+                    if (!DocumentEncoding.TryParseId(id, out DocumentEncoding parsed))
+                    {
+                        throw new ArgumentException($"'{id}' is not an encoding id (for example utf-8, utf-16le, windows-1252).", nameof(arg));
+                    }
+
+                    kind = parsed.Kind;
+                }
+
+                await active()!.ReopenWithEncodingAsync(kind).ConfigureAwait(true);
+            },
+            () => active() is { CanReopenWithEncoding: true }));
+
+        registry.Register(new FolioCommand(CommandIds.LineEndingChange, "Change Line Endings...", LineEndingCategory, null,
+            async (arg, _) =>
+            {
+                LineEnding? target = arg switch
+                {
+                    null => null,
+                    string s when string.Equals(s, "lf", StringComparison.OrdinalIgnoreCase) => LineEnding.Lf,
+                    string s when string.Equals(s, "crlf", StringComparison.OrdinalIgnoreCase) => LineEnding.CrLf,
+                    _ => throw new ArgumentException($"{CommandIds.LineEndingChange} takes 'lf' or 'crlf'.", nameof(arg)),
+                };
+                await active()!.ChangeLineEndingsAsync(target).ConfigureAwait(true);
+            },
+            () => active() is { CanChangeLineEndings: true }));
+
+        registry.Register(new FolioCommand(CommandIds.LineEndingLf, "Convert Line Endings to LF", LineEndingCategory, null,
+            async (_, _) => await active()!.ChangeLineEndingsAsync(LineEnding.Lf).ConfigureAwait(true),
+            () => active() is { CanChangeLineEndings: true }));
+
+        registry.Register(new FolioCommand(CommandIds.LineEndingCrLf, "Convert Line Endings to CRLF", LineEndingCategory, null,
+            async (_, _) => await active()!.ChangeLineEndingsAsync(LineEnding.CrLf).ConfigureAwait(true),
+            () => active() is { CanChangeLineEndings: true }));
     }
 
     private static void RegisterViewMode(

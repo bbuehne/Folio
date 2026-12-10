@@ -41,6 +41,8 @@ internal sealed class NoDialogs : IDialogService
 
     public Task<bool> ConfirmAsync(ConfirmRequest request) => Task.FromResult(false);
 
+    public Task<string?> PickChoiceAsync(ChoiceRequest request) => Task.FromResult<string?>(null);
+
     public Task ShowErrorAsync(string title, string message) => Task.CompletedTask;
 }
 

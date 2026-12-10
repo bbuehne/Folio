@@ -21,7 +21,7 @@ internal sealed class ShellDialog : Window
 {
     private readonly object _cancelResult;
 
-    private ShellDialog(string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons)
+    private ShellDialog(string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons, bool stackButtons)
     {
         _cancelResult = buttons.Single(b => b.IsCancel).Result;
         Result = _cancelResult;
@@ -48,7 +48,10 @@ internal sealed class ShellDialog : Window
             root.Children.Add(list);
         }
 
-        var buttonRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        // A short list of choices (encoding and line-ending pickers) reads better as a column; prompts keep the usual row.
+        var buttonRow = stackButtons
+            ? new StackPanel { Orientation = Orientation.Vertical, MinWidth = 380, Margin = new Thickness(0, 8, 0, 0) }
+            : new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
         foreach (DialogButton spec in buttons)
         {
             var button = new Button
@@ -57,9 +60,15 @@ internal sealed class ShellDialog : Window
                 IsDefault = spec.IsDefault,
                 IsCancel = spec.IsCancel,
                 MinWidth = 96,
-                Margin = new Thickness(8, 0, 0, 0),
+                Margin = stackButtons ? new Thickness(0, 0, 0, 6) : new Thickness(8, 0, 0, 0),
             };
             AutomationProperties.SetAutomationId(button, spec.AutomationId);
+            if (stackButtons)
+            {
+                button.HorizontalContentAlignment = HorizontalAlignment.Left;
+                button.Padding = new Thickness(12, 5, 12, 5);
+            }
+
             if (spec.IsDefault)
             {
                 button.SetResourceReference(StyleProperty, "AccentButtonStyle");
@@ -91,9 +100,9 @@ internal sealed class ShellDialog : Window
     public void Dismiss() => DialogResult = false;
 
     /// <summary>Shows the dialog modally over <paramref name="owner"/> (if any) and returns the chosen result.</summary>
-    public static object Show(Window? owner, string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons)
+    public static object Show(Window? owner, string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons, bool stackButtons = false)
     {
-        var dialog = new ShellDialog(title, message, items, buttons);
+        var dialog = new ShellDialog(title, message, items, buttons, stackButtons);
         if (owner is { IsLoaded: true })
         {
             dialog.Owner = owner;

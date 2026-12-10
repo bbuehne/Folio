@@ -35,6 +35,8 @@ public partial class MainWindow : Window
 
         WireMenuCommands(this);
         WireToolbarCommands(ViewToolbar);
+        WireStatusButton(StatusEncodingButton, CommandIds.EncodingChange);
+        WireStatusButton(StatusLineEndingButton, CommandIds.LineEndingChange);
         AddKeyBindings(app.Commands);
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;
@@ -150,6 +152,17 @@ public partial class MainWindow : Window
                 WireMenuCommands(node);
             }
         }
+    }
+
+    /// <summary>A clickable status bar item runs a registry command (no argument: the command asks).</summary>
+    private void WireStatusButton(System.Windows.Controls.Button button, string commandId)
+    {
+        if (!Model.App.Commands.TryGet(commandId, out FolioCommand? command))
+        {
+            throw new InvalidOperationException($"Status bar item refers to unknown command '{commandId}'.");
+        }
+
+        button.Command = command;
     }
 
     /// <summary>Toolbar buttons carry a command id in Tag, like menu items: bind the registry command, name the button, show the gesture in its tooltip.</summary>

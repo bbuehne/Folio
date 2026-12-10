@@ -74,4 +74,22 @@ public static class CommandIds
 
     /// <summary>Move every tab of every window into the most recent window.</summary>
     public const string WindowMergeAll = "window.mergeAll";
+
+    /// <summary>Ask whether to reopen the active file with another encoding or save it with another encoding (status bar encoding item, ADR 0220).</summary>
+    public const string EncodingChange = "encoding.change";
+
+    /// <summary>"Save with Encoding": the next save writes the active tab in another encoding. Optional string argument: an encoding id (<c>utf-8</c>, <c>utf-8-bom</c>, <c>utf-16le</c>, <c>windows-1252</c>, ...).</summary>
+    public const string EncodingSaveWith = "encoding.saveWith";
+
+    /// <summary>"Reopen with Encoding": read the active file again as another encoding. Optional string argument: an encoding id; a BOM suffix is ignored.</summary>
+    public const string EncodingReopenWith = "encoding.reopenWith";
+
+    /// <summary>"Change Line Endings": convert the active tab to LF or CRLF. Optional string argument: <c>lf</c> or <c>crlf</c> (status bar line-ending item, ADR 0221).</summary>
+    public const string LineEndingChange = "lineEnding.change";
+
+    /// <summary>Convert the active tab's line endings to LF.</summary>
+    public const string LineEndingLf = "lineEnding.lf";
+
+    /// <summary>Convert the active tab's line endings to CRLF.</summary>
+    public const string LineEndingCrLf = "lineEnding.crlf";
 }

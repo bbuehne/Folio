@@ -12,7 +12,8 @@
  *   forwarded, would move that one.
  * - Monaco EOL changes (`isEolChange`) are never forwarded: Monaco reports them as one change that
  *   replaces the whole document with itself, which Core would apply as "rewrite every terminator".
- *   The page never switches EOL after `doc.open`; if Monaco does anyway, it is reported as an error.
+ *   The page switches EOL after `doc.open` only when the host sends `doc.setOptions.eol` (Change Line Endings,
+ *   ADR 0221); if Monaco does it anyway, it is reported as an error.
  * - Flushes (`isFlush`, a `setValue`) are never forwarded either. The page never calls `setValue`
  *   (a new `doc.open` creates a new model); if one happens it is reported and the next
  *   `doc.flush` hash check catches the difference (ARCHITECTURE 4.3 resync).
@@ -37,6 +38,7 @@ import type {
   EditorSettings,
   EditorViewState,
   ErrorReportPayload,
+  EolKind,
   Selection,
   TextEdit,
   ThemeInfo,
@@ -119,6 +121,8 @@ export class EditorSession {
   #applyingHostEdits = false;
   #lastSaved: DocSavedPayload | undefined;
   #hostEventCount = 0;
+  /** Set while the page switches the model EOL on the host's request, so the resulting event is not an error. */
+  #settingEol = false;
   #viewStateTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #viewSubscription: Disposable;
 
@@ -260,13 +264,28 @@ export class EditorSession {
   setOptions(payload: DocSetOptionsPayload): void {
     const doc = this.#doc;
     if (doc?.docId !== payload.docId) return;
-    const { docId, languageId, readOnly, ...rest } = payload;
+    const { docId, languageId, readOnly, eol, ...rest } = payload;
     if (doc.docId !== docId) return;
     if (languageId !== undefined) doc.model.setLanguage(resolveLanguageId(languageId));
     if (readOnly !== undefined) doc.readOnly = readOnly;
+    if (eol !== undefined) this.#setEol(doc, eol);
     if (rest.tabSize !== undefined) doc.model.setIndentation(rest.tabSize, this.#settings.insertSpaces, false);
     doc.overrides = { ...doc.overrides, ...rest };
     this.#applyView();
+  }
+
+  /**
+   * The host converted the document's line endings (ADR 0221): the text is the same lines, so only the model's EOL
+   * (typed breaks, clipboard text) follows. Monaco reports the switch as one `isEolChange` event while `setEol` runs;
+   * that one event is expected and dropped, anything later is still reported (see `#onContentChanged`).
+   */
+  #setEol(doc: OpenDocument, eol: EolKind): void {
+    this.#settingEol = true;
+    try {
+      doc.model.setEol(eol);
+    } finally {
+      this.#settingEol = false;
+    }
   }
 
   /** `settings.changed` and the `bridge.hello` settings. */
@@ -346,6 +365,7 @@ export class EditorSession {
   #onContentChanged(doc: OpenDocument, e: ContentChangeEvent): void {
     if (this.#doc !== doc) return;
     if (e.isEolChange) {
+      if (this.#settingEol) return;
       this.#report('Monaco switched the model EOL after doc.open; not forwarded (ADR 0120).');
       return;
     }

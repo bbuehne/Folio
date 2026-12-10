@@ -3,7 +3,7 @@
  * every rule about versions, EOLs and echoes lives in `session.ts`; this file only translates.
  */
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
-import type { Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+import type { EolKind, Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
 import type { ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
 import { READ_ONLY_MESSAGE } from './session';
 import type { Monaco } from './monacoSetup';
@@ -66,6 +66,10 @@ class MonacoModelPort implements TextModelPort {
 
   setLanguage(languageId: string): void {
     this.monaco.editor.setModelLanguage(this.model, languageId);
+  }
+
+  setEol(eol: EolKind): void {
+    this.model.setEOL(eol === 'crlf' ? this.monaco.editor.EndOfLineSequence.CRLF : this.monaco.editor.EndOfLineSequence.LF);
   }
 
   setIndentation(tabSize: number, insertSpaces: boolean, detect: boolean): void {

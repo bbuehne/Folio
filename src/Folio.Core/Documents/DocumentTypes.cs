@@ -51,6 +51,47 @@ public sealed class EncodedDocument
     public string Sha256 { get; }
 }
 
+/// <summary>One character a target encoding cannot represent (ADR 0220).</summary>
+/// <param name="Line">1-based line of its first occurrence.</param>
+/// <param name="Column">1-based column (UTF-16 code units) of its first occurrence.</param>
+/// <param name="Text">The character as text (one or two UTF-16 code units; a lone surrogate is a single unit).</param>
+/// <param name="CodePoint">Its Unicode scalar value, or the surrogate code unit for a lone surrogate.</param>
+/// <param name="Occurrences">How many times it occurs in the document.</param>
+public sealed record UnrepresentableCharacter(int Line, int Column, string Text, int CodePoint, int Occurrences)
+{
+    /// <summary>"U+20AC" style code point label.</summary>
+    public string CodePointLabel => $"U+{CodePoint:X4}";
+
+    /// <summary>For messages: the character (when printable) and its code point, for example <c>"€" U+20AC</c>.</summary>
+    public string Describe() => char.IsControl(Text, 0) || char.IsSurrogate(Text, 0) && Text.Length == 1
+        ? CodePointLabel
+        : $"\"{Text}\" {CodePointLabel}";
+}
+
+/// <summary>Which characters of a document a target encoding cannot represent. Empty when the document fits.</summary>
+/// <param name="TotalOccurrences">How many characters do not fit in all.</param>
+/// <param name="Characters">The distinct characters, in order of first occurrence, at most the requested number.</param>
+/// <param name="DistinctCount">How many distinct characters do not fit (may exceed <c>Characters.Count</c>).</param>
+public sealed record EncodingFitReport(int TotalOccurrences, IReadOnlyList<UnrepresentableCharacter> Characters, int DistinctCount)
+{
+    /// <summary>True when every character can be written.</summary>
+    public bool Fits => TotalOccurrences == 0;
+
+    /// <summary>A sentence for dialogs, naming the first characters and where they are.</summary>
+    public string Describe(DocumentEncoding encoding)
+    {
+        ArgumentNullException.ThrowIfNull(encoding);
+        if (Fits)
+        {
+            return $"Every character can be written as {encoding.KindDisplayName}.";
+        }
+
+        string list = string.Join(", ", Characters.Select(c => $"{c.Describe()} (line {c.Line}, column {c.Column}" + (c.Occurrences > 1 ? $", {c.Occurrences} times" : string.Empty) + ")"));
+        string more = DistinctCount > Characters.Count ? $" and {DistinctCount - Characters.Count} more kinds of character" : string.Empty;
+        return $"{encoding.KindDisplayName} cannot represent {TotalOccurrences} character(s) in this document: {list}{more}.";
+    }
+}
+
 /// <summary>The text cannot be represented in the document's encoding (for example a CJK character in Windows-1252).</summary>
 public sealed class DocumentEncodingException : Exception
 {
@@ -74,6 +115,20 @@ public sealed class DocumentEncodingException : Exception
         Line = line;
         Column = column;
     }
+
+    internal DocumentEncodingException(string message, EncodingFitReport report)
+        : base(message)
+    {
+        Report = report;
+        if (report.Characters.Count > 0)
+        {
+            Line = report.Characters[0].Line;
+            Column = report.Characters[0].Column;
+        }
+    }
+
+    /// <summary>Every character that does not fit, when known (a conversion refused by <see cref="TextDocument.ConvertEncoding"/>), otherwise null.</summary>
+    public EncodingFitReport? Report { get; }
 
     /// <summary>1-based line of the first character that cannot be encoded, or 0 if unknown.</summary>
     public int Line { get; }

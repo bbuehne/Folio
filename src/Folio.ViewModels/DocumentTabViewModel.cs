@@ -20,6 +20,15 @@ public enum DocumentChangeCause
 
     /// <summary>Reloaded from disk by Revert.</summary>
     Reverted,
+
+    /// <summary>Re-read from disk and decoded with an encoding the user chose ("Reopen with Encoding", ADR 0220).</summary>
+    Reopened,
+
+    /// <summary>Every line ending converted by the user ("Change Line Endings", ADR 0221). Only terminators differ from before.</summary>
+    LineEndingsChanged,
+
+    /// <summary>The encoding the next save uses was changed by the user ("Save with Encoding", ADR 0220). The text is unchanged.</summary>
+    EncodingChanged,
 }
 
 /// <summary>Why autosave leaves a tab alone (ADR 0160).</summary>
@@ -89,7 +98,7 @@ public sealed class DocumentChangedEventArgs(TextDocument previous, TextDocument
 /// </para>
 /// <para>Like every view model here, a tab is touched only on the UI thread (<see cref="IUiDispatcher"/>).</para>
 /// </remarks>
-public sealed class DocumentTabViewModel : ObservableObject
+public sealed partial class DocumentTabViewModel : ObservableObject
 {
     private static readonly DocumentEncoding UntitledEncoding = DocumentEncoding.Utf8;
 
@@ -160,6 +169,7 @@ public sealed class DocumentTabViewModel : ObservableObject
         _viewMode = viewMode;
         _title = ComputeTitle();
         RefreshDerived();
+        ScheduleWordCount();
     }
 
     /// <summary>Creates a new empty untitled tab.</summary>
@@ -363,10 +373,12 @@ public sealed class DocumentTabViewModel : ObservableObject
         _fileReadOnly = value;
         OnPropertyChanged(nameof(IsReadOnlyFile));
         OnPropertyChanged(nameof(ReadOnlyMessage));
+        OnPropertyChanged(nameof(CanChangeEncoding));
         if (before != IsReadOnly)
         {
             OnPropertyChanged(nameof(IsReadOnly));
             OnPropertyChanged(nameof(CanSave));
+            OnPropertyChanged(nameof(CanChangeLineEndings));
         }
     }
 
@@ -783,6 +795,11 @@ public sealed class DocumentTabViewModel : ObservableObject
         TextDocument previous = _document;
         _document = next;
         RefreshDerived();
+        if (!ReferenceEquals(previous.Text, next.Text))
+        {
+            ScheduleWordCount();
+        }
+
         OnPropertyChanged(nameof(Document));
         DocumentChanged?.Invoke(this, new DocumentChangedEventArgs(previous, next, cause));
     }
@@ -810,6 +827,7 @@ public sealed class DocumentTabViewModel : ObservableObject
             OnPropertyChanged(nameof(ReadOnlyMessage));
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(CanSaveAs));
+            OnPropertyChanged(nameof(CanChangeLineEndings));
         }
 
         SetProperty(ref _encodingDisplay, _document.Encoding.DisplayName, nameof(EncodingDisplay));
@@ -823,6 +841,9 @@ public sealed class DocumentTabViewModel : ObservableObject
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(CanSaveAs));
             OnPropertyChanged(nameof(CanRevert));
+            OnPropertyChanged(nameof(CanChangeLineEndings));
+            OnPropertyChanged(nameof(CanChangeEncoding));
+            OnPropertyChanged(nameof(CanReopenWithEncoding));
         }
     }
 

@@ -209,6 +209,30 @@ describe('EditorSession doc.changed', () => {
     expect(await session.flush('d1')).toEqual({ version: 7, ...(await lfSha256('one\ntwo\nthree\nfour')) });
   });
 
+  it('switches the model EOL on doc.setOptions.eol without forwarding or reporting it (Change Line Endings, ADR 0221)', async () => {
+    const { editor, session, sent } = setup();
+    session.open(openPayload);
+    session.setOptions({ docId: 'd1', eol: 'crlf' });
+    expect(editor.models[0]?.getText()).toBe('one\r\ntwo\r\nthree\r\nfour');
+    expect(changed(sent)).toEqual([]);
+    expect(errors(sent)).toEqual([]);
+    expect(session.current?.version).toBe(7);
+    // Same lines: the LF hash the host compares at save time is unchanged.
+    expect(await session.flush('d1')).toEqual({ version: 7, ...(await lfSha256('one\ntwo\nthree\nfour')) });
+    // A later EOL switch Monaco makes on its own is still an error.
+    editor.models[0]?.switchEol('lf');
+    expect(errors(sent)).toHaveLength(1);
+  });
+
+  it('keeps forwarding edits after an EOL switch with the next version', () => {
+    const { editor, session, sent } = setup();
+    session.open(openPayload);
+    session.setOptions({ docId: 'd1', eol: 'crlf' });
+    editor.models[0]?.userEdit([edit(1, 4, 1, 4, 'X')]);
+    expect(changed(sent)).toHaveLength(1);
+    expect(changed(sent)[0]).toMatchObject({ baseVersion: 7, version: 8, origin: 'user' });
+  });
+
   it('never forwards a flush (whole-model replace) and reports it', () => {
     const { editor, session, sent } = setup();
     session.open(openPayload);

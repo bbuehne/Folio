@@ -47,6 +47,13 @@ public sealed record DocumentLoadOptions
 
     /// <summary>Terminator for inserted line breaks when the file has none (empty or one line). ADR 0034: LF.</summary>
     public LineEnding DefaultNewLineEnding { get; init; } = LineEnding.Lf;
+
+    /// <summary>
+    /// "Reopen with Encoding" (ADR 0220): decode with this encoding instead of detecting one. The BOM is kept only when the
+    /// bytes start with this encoding's own BOM. Every other check still runs: undecodable bytes make the document read-only
+    /// (lossy text), text that looks binary is refused, and a document that does not encode back to the same bytes is read-only.
+    /// </summary>
+    public TextEncodingKind? ForcedEncoding { get; init; }
 }
 
 /// <summary>
@@ -74,7 +81,7 @@ public static class DocumentCodec
         options ??= new DocumentLoadOptions();
         cancellationToken.ThrowIfCancellationRequested();
 
-        DocumentEncoding? encoding = DetectBom(bytes);
+        DocumentEncoding? encoding = options.ForcedEncoding is { } forced ? ForcedFor(bytes, forced) : DetectBom(bytes);
         string text;
         ReadOnlyReason reason = ReadOnlyReason.None;
 
@@ -171,6 +178,11 @@ public static class DocumentCodec
 
         return new EncodedDocument(bytes, ContentHash.Compute(bytes));
     }
+
+    private static DocumentEncoding ForcedFor(ReadOnlySpan<byte> bytes, TextEncodingKind kind) =>
+        kind != TextEncodingKind.Windows1252 && bytes.StartsWith(DocumentEncoding.BomFor(kind))
+            ? new DocumentEncoding(kind, true)
+            : new DocumentEncoding(kind, false);
 
     /// <summary>The encoding announced by a BOM at the start of <paramref name="bytes"/>, or null.</summary>
     internal static DocumentEncoding? DetectBom(ReadOnlySpan<byte> bytes)

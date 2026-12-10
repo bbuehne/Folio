@@ -3,8 +3,9 @@
  * stylesheet as a string without applying it to the page. This module is only reached through the dynamic import in
  * `exporter.ts`, so the strings are a chunk of their own, loaded on the first export.
  *
- * The list must name every stylesheet the rendered Markdown uses; `tests/e2e/export.spec.ts` compares the exported
- * file's look with the preview's.
+ * The list must name every stylesheet the rendered Markdown uses; `tests/unit/export/css.test.ts` fails when a render
+ * module imports a stylesheet that is missing here. The exported file's look is not compared pixel by pixel with the
+ * preview (checked by eye; `tests/e2e/export.spec.ts` checks fonts, highlighting colours and drawn sizes).
  */
 import katex from 'katex/dist/katex.min.css?inline';
 import code from '../render/code.css?inline';

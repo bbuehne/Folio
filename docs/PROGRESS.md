@@ -380,3 +380,31 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 
 #### Decisions (ADR links, owner decisions)
 - ADRs 0520 to 0525, all Accepted (revisit). ADR 0181 is superseded by 0525.
+
+## M6 Export and print  (status: in progress)
+
+### Self-contained HTML export (folio-u6y.2)
+#### Built
+- **File > Export > HTML...** (`file.exportHtml`, "Export to HTML..." in the palette; SPEC 5.8, ADRs 0600 to 0603; branch `worktree-agent-ab6b75633bdc9b534`, not yet merged) for Markdown tabs, in any view mode: one `.html` file with the preview's styles and the user's preview stylesheet inlined (its remote `@import`/`url()` neutralized), KaTeX CSS and woff2 fonts as `data:` URLs, Shiki highlighting in the markup, Mermaid, Vega and map output as inline SVG, local images (and remote images when allowed for the document) as `data:` URLs, no script, a closed CSP, the app's theme at export time.
+- Page: `src/Folio.Web/src/export/` (`HtmlExporter` renders again off screen with its own worker and block host; `prepareContent`, `buildStylesheet`, `buildExportDocument`). New bridge request `export.html` (H->W, M6): `protocol.ts`, `catalogue.ts`, regenerated schema and C# (`BridgeMessages.ExportHtml`, records `ExportHtmlPayload`, `ExportImage`, `ExportHtmlResult`, `Milestone.M6`), golden files `tests/bridge-contract/valid/export.html.*.json`.
+- Host: Core `Folio.Core.Export.HtmlExportImages` (tokens to `data:` URLs under the preview's folder and remote rules) and `HtmlExportFile` (UTF-8 without BOM, atomic, never over the source document, also through a hard link: `FileLinks.TryGetIdentity`); ViewModels `BridgeSession.ExportHtmlAsync`, `DocumentTabViewModel.ExportHtmlAsync`, `EditorHostContext.RemoteImages`, `SaveFileRequest.Title`; WPF: File > Export > HTML menu item, `RemoteImages = RemoteContentProxies.Images`, and in no-activate mode the Save dialog is a path prompt (ADR 0603).
+- Tests: Vitest `tests/unit/export/` (`assemble.test.ts`, `css.test.ts`, `exporter.test.ts`: tokens, cleanup, inline SVG, fonts, user CSS, the XSS corpus through the whole export, refusals, stage and worker cleanup, and a guard that every render stylesheet is inlined); Playwright `tests/e2e/export.spec.ts` (a Raw-mode document with math, Mermaid, Vega-Lite, GeoJSON, code, a local and a blocked remote image is exported, the image token filled as the host does, and the file loaded into a fresh offline context that aborts every request: the image decodes at 64x64, KaTeX_Main and KaTeX_Math load from `data:`, diagram, chart and map SVG are drawn, no script, zero requests, no console error; refusals for CSV and an unknown document); Core `HtmlExportImagesTests` (12), `HtmlExportFileTests` (6, one skipped off Windows); ViewModels `HtmlExportTests` (9); FlaUI `Folio.UiTests.ExportHtmlTests` (compiles, not run here).
+
+#### Results (folio-u6y.2 branch, 2026-12-10, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- xUnit: Core 1730, ViewModels 494, Architecture 4; all passed. Not run (owned by another agent at the time): Folio.App.Wpf.Tests, Folio.UiTests (incl. the new `ExportHtmlTests`), Folio.Snap.Tests.
+- Web: `pnpm run ci` (typecheck, lint, Vitest 1644 in 63 files, build) passed; Playwright 222 passed; `node --test tools/**/*.test.mjs` 44 passed.
+- Negative check of the offline test (by hand, not committed): with the fonts pointed at an `https:` URL instead of `data:`, the test fails on the font check.
+
+#### Deferred (each item: what, why, Beads id)
+- Export of an HTML document (and CSV): refused in this version; an HTML document lives in the isolated user-content view with no bridge and needs its own design (`folio-u6y.5`).
+- An informational message type: omissions ("with omissions") are shown through the error dialog, the only acknowledgement dialog the seam has (ADR 0600, revisit).
+
+#### Known issues
+- Not verified in the real WebView2 app: the FlaUI test must run at merge. Playwright runs the built page in Edge against the fake host; the host's image step is done by the test there and by Core in the app.
+- The KaTeX fonts in an exported file are a redistribution under SIL OFL-1.1, which is outside the literal license allowlist; it relies on ADR 0263 (Accepted (revisit)). Owner decision needed; the fallback is to leave the fonts out of exports.
+- The exported look is not compared pixel by pixel with the preview; no Folio.Snap screenshot of an export was taken.
+- No progress indicator during an export; a document near the preview threshold renders a second time (seconds).
+
+#### Decisions (ADR links, owner decisions)
+- ADRs 0600, 0601, 0602, 0603, all Accepted (revisit).

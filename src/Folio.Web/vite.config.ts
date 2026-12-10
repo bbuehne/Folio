@@ -50,6 +50,7 @@ function katexWoff2Only(): Plugin {
     name: 'folio-katex-woff2-only',
     enforce: 'pre',
     transform(code, id) {
+      // `?inline` too: the HTML export's copy of the stylesheet (src/export/styles.ts, ADR 0602) embeds the woff2 files only.
       if (!/[\\/]katex[\\/]dist[\\/]katex(?:\.min)?\.css(?:\?.*)?$/.test(id)) return null;
       const out = code.replace(/,\s*url\([^)]*\.(?:woff|ttf)\)\s*format\("(?:woff|truetype)"\)/g, '');
       if (/\.(?:woff|ttf)\)/.test(out)) throw new Error('katexWoff2Only: a woff/ttf font URL is left in katex.css; the stylesheet format changed.');

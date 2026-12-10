@@ -1,5 +1,7 @@
 // The export stylesheet (folio-u6y.2, ADR 0602): which url()s count as loading something, the user stylesheet's
 // neutralization, the </style escape, KaTeX font inlining and the "built-in styles load nothing" guard.
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { blobToDataUrl, buildStylesheet, escapeStyleText, externalUrls, inlineFonts, neutralizeUserCss } from '../../../src/export/css';
 import { buildExportDocument, escapeHtml } from '../../../src/export/document';
@@ -82,5 +84,25 @@ describe('buildExportDocument', () => {
     expect(html).toContain("default-src 'none'");
     expect(html).not.toContain('<!-- This file embeds the KaTeX fonts');
     expect(escapeHtml('a<b')).toBe('a&lt;b');
+  });
+});
+
+describe('EXPORT_STYLES source list', () => {
+  it('inlines every stylesheet the rendered Markdown imports on the page', () => {
+    const src = resolve(import.meta.dirname, '../../../src');
+    const styles = readFileSync(resolve(src, 'export/styles.ts'), 'utf8');
+    const used = new Set<string>(['render/preview.css']); // main.ts imports the preview stylesheet
+    for (const name of readdirSync(resolve(src, 'render')).filter((f) => f.endsWith('.ts'))) {
+      for (const m of readFileSync(resolve(src, 'render', name), 'utf8').matchAll(/^import '([^']+\.css)';$/gm)) {
+        const spec = m[1] ?? '';
+        used.add(spec.startsWith('./') ? `render/${spec.slice(2)}` : spec);
+      }
+    }
+
+    expect(used.size).toBeGreaterThanOrEqual(7);
+    for (const sheet of used) {
+      const inline = sheet.startsWith('render/') ? `'../${sheet}?inline'` : `'${sheet}?inline'`;
+      expect(styles, sheet).toContain(inline);
+    }
   });
 });

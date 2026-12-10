@@ -212,6 +212,10 @@ Status meanings:
 | [0525](0525-opening-a-folder.md) | Opening a folder: the window's workspace, or a new window if it already has another | Accepted (revisit) | 2026-12-10 |
 | [0530](0530-outline-panel-scope-extraction-and-placement.md) | Outline panel: Markdown and HTML headings only, parsed on the page, closed by default with a floating toggle | Accepted (revisit) | 2026-12-10 |
 | [0531](0531-outline-navigation-targets.md) | Outline navigation: what a click moves (editor, Markdown preview) and why the HTML preview does not move yet | Accepted (revisit) | 2026-12-10 |
+| [0600](0600-html-export-assembled-in-the-page.md) | HTML export: assembled in the page by a separate off-screen render, returned through a new `export.html` request | Accepted (revisit) | 2026-12-10 |
+| [0601](0601-html-export-images-embedded-by-the-host.md) | HTML export images: page tokens, embedded by the host under the preview's own rules | Accepted (revisit) | 2026-12-10 |
+| [0602](0602-html-export-styles-fonts-theme-and-csp.md) | HTML export: inlined styles, embedded KaTeX fonts (OFL), the app's theme at export time, no script, a closed CSP | Accepted (revisit) | 2026-12-10 |
+| [0603](0603-no-activate-save-dialog-prompt.md) | In no-activate mode the Save dialog is the shell's own path prompt | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

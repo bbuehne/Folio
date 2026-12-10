@@ -50,6 +50,14 @@ internal sealed class TestEnvironment : IDisposable
     }
 }
 
+/// <summary>An event and the <see cref="System.Diagnostics.Stopwatch"/> timestamp at which it was raised.</summary>
+internal sealed record Stamped<T>(T Value, long At);
+
+internal static class Stamped
+{
+    public static Stamped<T> Now<T>(T value) => new(value, System.Diagnostics.Stopwatch.GetTimestamp());
+}
+
 /// <summary>An <see cref="EditorWebView"/> in an off-screen window, with its events recorded.</summary>
 internal sealed class EditorHarness : IAsyncDisposable
 {
@@ -86,11 +94,25 @@ internal sealed class EditorHarness : IAsyncDisposable
 
     public EventLog<BridgeDiagnostic> Diagnostics { get; } = new();
 
+    /// <summary>Completed <c>bridge.hello</c> handshakes (one per page load), with the <see cref="System.Diagnostics.Stopwatch"/> time they arrived.</summary>
+    public EventLog<Stamped<HelloPayload>> Handshakes { get; } = new();
+
+    /// <summary><c>view.ready</c> events: render-complete for a <c>doc.open</c> (ADR 0124), with their arrival time.</summary>
+    public EventLog<Stamped<ViewReadyPayload>> Rendered { get; } = new();
+
+    /// <summary><see cref="EditorWebView.DocumentOpened"/> events with their arrival time.</summary>
+    public EventLog<Stamped<DocumentOpenedInfo>> OpenedAt { get; } = new();
+
     public static HelloResult HelloResult { get; } = ReadHelloResult();
 
     /// <summary>Creates the window and editor and starts initialization. Call on the UI thread.</summary>
+    /// <param name="beforeInitialize">Runs after the window is shown and before <see cref="EditorWebView.InitializeAsync"/>.</param>
     public static async Task<EditorHarness> StartAsync(
-        AppWebEnvironment environment, string text, Func<EditorWebViewOptions, EditorWebViewOptions>? configure = null, Action? afterWindowShown = null)
+        AppWebEnvironment environment,
+        string text,
+        Func<EditorWebViewOptions, EditorWebViewOptions>? configure = null,
+        Action? afterWindowShown = null,
+        Action<EditorHarness>? beforeInitialize = null)
     {
         EditorHarness? harness = null;
         var options = new EditorWebViewOptions
@@ -115,10 +137,14 @@ internal sealed class EditorHarness : IAsyncDisposable
         editor.Activity += (_, a) => harness.Activities.Add(a);
         editor.DocumentOpened += (_, o) => harness.Opened.Add(o);
         editor.DocumentOpenFailed += (_, e) => harness.OpenFailures.Add(e);
+        editor.DocumentOpened += (_, o) => harness.OpenedAt.Add(Stamped.Now(o));
+        editor.Endpoint.HandshakeCompleted += (_, hello) => harness.Handshakes.Add(Stamped.Now(hello));
+        editor.Endpoint.OnEvent(BridgeMessages.ViewReady, ready => harness.Rendered.Add(Stamped.Now(ready)));
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         window.Show();
         harness.WindowShowTime = System.Diagnostics.Stopwatch.GetElapsedTime(t0);
         afterWindowShown?.Invoke();
+        beforeInitialize?.Invoke(harness);
         t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         await editor.InitializeAsync();
         harness.InitializeTime = System.Diagnostics.Stopwatch.GetElapsedTime(t0);

@@ -44,15 +44,34 @@ internal sealed record EditorHostOptions
     /// <summary>Options for each tab's <see cref="BridgeSession"/>.</summary>
     public BridgeSessionOptions Session { get; init; } = new();
 
+    /// <summary>Environment variable that turns the pre-warmed spare off with <c>0</c> (for measurements).</summary>
+    public const string SpareVariable = "FOLIO_SPARE_EDITOR";
+
+    /// <summary>
+    /// Keep one pre-warmed spare editor (ADR 0018, amended by folio-72m.27): created when idle after an editor rendered,
+    /// loaded and handshaken but collapsed and without a document; the next tab shown in its window takes it over.
+    /// </summary>
+    public bool PrewarmSpare { get; init; } = true;
+
+    /// <summary>True when memory is short: no spare is created, and an existing one is disposed.</summary>
+    public Func<bool> IsMemoryLow { get; init; } = SystemMemory.IsLow;
+
+    /// <summary>How often <see cref="IsMemoryLow"/> is checked while a spare exists.</summary>
+    public TimeSpan SpareMemoryCheckInterval { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>The cap from <see cref="MaxLiveEditorsVariable"/>, or the default when unset or invalid.</summary>
     public static int MaxLiveEditorsFromEnvironment(Func<string, string?> getVariable) =>
         int.TryParse(getVariable(MaxLiveEditorsVariable), out int value) && value is >= 1 and <= 64 ? value : DefaultMaxLiveEditors;
+
+    /// <summary>False when <see cref="SpareVariable"/> is <c>0</c>; true otherwise.</summary>
+    public static bool PrewarmSpareFromEnvironment(Func<string, string?> getVariable) => getVariable(SpareVariable) != "0";
 }
 
 /// <summary>
 /// Owns every tab's editor (ARCHITECTURE 5.4, ADR 0018, 0090, 0130): one shared <see cref="AppWebEnvironment"/>, an
 /// <see cref="EditorWebView"/> + <see cref="BridgeSession"/> per tab created when the tab is first shown, the cap on
 /// live editors (least recently shown hidden ones are disposed), and disposal when a tab closes or leaves its window.
+/// Also at most one pre-warmed spare (ADR 0018 amendment, folio-72m.27): see <see cref="EditorHostOptions.PrewarmSpare"/>.
 /// UI thread only.
 /// </summary>
 internal sealed class EditorHostService : IAsyncDisposable
@@ -62,6 +81,9 @@ internal sealed class EditorHostService : IAsyncDisposable
     private readonly ILogger _pageLog;
     private long _clock;
     private bool _disposed;
+    private SpareEditor? _spare;
+    private bool _spareScheduled;
+    private System.Windows.Threading.DispatcherTimer? _spareMemoryTimer;
 
     public EditorHostService(
         AppWebEnvironment environment,
@@ -80,6 +102,8 @@ internal sealed class EditorHostService : IAsyncDisposable
         Options = options ?? new EditorHostOptions();
         _log = loggers.CreateLogger("Folio.Editor");
         _pageLog = loggers.CreateLogger("Folio.Editor.Page");
+        Context.ThemeChanged += OnAppStateChanged;
+        Context.SettingsChanged += OnAppStateChanged;
     }
 
     public AppWebEnvironment Environment { get; }
@@ -100,13 +124,22 @@ internal sealed class EditorHostService : IAsyncDisposable
     /// <summary>Raised when an editor first reports render-complete: the tab and the time from creation.</summary>
     public event EventHandler<(DocumentTabViewModel Tab, TimeSpan Elapsed)>? EditorRendered;
 
+    /// <summary>The pre-warmed spare (no document, collapsed), or null.</summary>
+    public EditorWebView? Spare => _spare?.View;
+
+    /// <summary>The window that holds <see cref="Spare"/>, or null.</summary>
+    public WindowEditorHost? SpareHost => _spare?.Host;
+
+    /// <summary>How many spares were created and how many of them became a tab's editor (for logs and tests).</summary>
+    public (int Created, int Adopted) SpareCounts { get; private set; }
+
     /// <summary>The live editor of <paramref name="tab"/>, or null.</summary>
     public TabEditor? Find(DocumentTabViewModel tab) => _live.GetValueOrDefault(tab);
 
     /// <summary>
     /// The editor of <paramref name="tab"/> for <paramref name="host"/>: the existing one, or a new one (an editor that is
-    /// still placed in another window is released first, ADR 0130: moves recreate). Marks it most recently shown and
-    /// enforces the cap.
+    /// still placed in another window is released first, ADR 0130: moves recreate). A new one takes over the spare when
+    /// the spare is in <paramref name="host"/>. Marks it most recently shown and enforces the cap.
     /// </summary>
     public TabEditor Acquire(DocumentTabViewModel tab, WindowEditorHost host)
     {
@@ -122,13 +155,23 @@ internal sealed class EditorHostService : IAsyncDisposable
             _ = ReleaseAsync(existing, drain: true);
         }
 
-        TabEditor editor = Create(tab);
+        SpareEditor? spare = TakeSpare(host);
+        TabEditor editor = Create(tab, spare);
         editor.LastShown = ++_clock;
         _live[tab] = editor;
         host.Place(editor);
         EnforceCap();
-        _ = InitializeAsync(editor);
+        _ = InitializeAsync(editor, spare?.Initialization);
         return editor;
+    }
+
+    /// <summary>Called by <see cref="WindowEditorHost.Dispose"/>: a spare in that window goes with it.</summary>
+    public void OnHostDisposed(WindowEditorHost host)
+    {
+        if (_spare is { } spare && spare.Host == host)
+        {
+            _ = DiscardSpare("its window closed");
+        }
     }
 
     /// <summary>Disposes the editor of <paramref name="tab"/> without draining it. Core keeps the text.</summary>
@@ -185,6 +228,13 @@ internal sealed class EditorHostService : IAsyncDisposable
         }
 
         _disposed = true;
+        Context.ThemeChanged -= OnAppStateChanged;
+        Context.SettingsChanged -= OnAppStateChanged;
+        if (DiscardSpare("the editor service is closing") is { } spareDisposal)
+        {
+            await spareDisposal.ConfigureAwait(true);
+        }
+
         foreach (TabEditor editor in _live.Values.ToArray())
         {
             await ReleaseAsync(editor, drain: false).ConfigureAwait(true);
@@ -206,23 +256,24 @@ internal sealed class EditorHostService : IAsyncDisposable
         return $"#{color.R:x2}{color.G:x2}{color.B:x2}";
     }
 
-    private TabEditor Create(DocumentTabViewModel tab)
+    /// <summary>
+    /// A tab's editor: a new view, or <paramref name="spare"/>'s, which then gets the tab's session and document
+    /// (<see cref="EditorWebView.AssignDocument"/>).
+    /// </summary>
+    private TabEditor Create(DocumentTabViewModel tab, SpareEditor? spare)
     {
         var session = new BridgeSession(tab, Context, Commands, Dialogs, Dispatcher, _log, Options.Session);
-        var view = new EditorWebView(Environment, new EditorWebViewOptions
+        EditorWebView view;
+        if (spare is null)
         {
-            BuildId = Options.BuildId,
-            Hello = session.HelloAsync,
-            OpenDocument = session.CreateOpenPayloadAsync,
-            BridgeDiagnostics = d => _pageLog.Log(
-                d.Level switch
-                {
-                    BridgeDiagnosticLevel.Info => LogLevel.Debug,
-                    BridgeDiagnosticLevel.Warning => LogLevel.Warning,
-                    _ => LogLevel.Error,
-                },
-                "Bridge ({Type}) of {DocId}: {Message}", d.MessageType, session.DocId, d.Message),
-        });
+            view = CreateView(new ViewLabel(session.DocId), session.HelloAsync, session.CreateOpenPayloadAsync);
+        }
+        else
+        {
+            view = spare.View;
+            spare.Label.Value = session.DocId;
+        }
+
         session.Attach(view.Endpoint);
         view.DocumentOpened += (_, info) =>
         {
@@ -230,17 +281,48 @@ internal sealed class EditorHostService : IAsyncDisposable
             _log.LogDebug("doc.open {Generation} of {DocId}: {Length} chars in {Ms:0} ms", info.Generation, session.DocId, info.ContentLength, info.Elapsed.TotalMilliseconds);
         };
         view.DocumentOpenFailed += (_, ex) => _log.LogError(ex, "doc.open of {DocId} failed", session.DocId);
-        view.Activity += (_, activity) => _log.Log(
-            activity.Kind is WebHostActivityKind.ProcessFailed or WebHostActivityKind.PageLoadFailed ? LogLevel.Error : LogLevel.Warning,
-            "Editor web host of {DocId}: {Kind} {Uri} {Detail}", session.DocId, activity.Kind, activity.Uri, activity.Detail);
+        if (spare is not null)
+        {
+            // Last: the session's handlers and DocumentOpened are in place before doc.open can go out.
+            view.AssignDocument(session.HelloAsync, session.CreateOpenPayloadAsync);
+            SpareCounts = SpareCounts with { Adopted = SpareCounts.Adopted + 1 };
+            _log.LogDebug("The spare editor became the editor of {Title}", tab.Title);
+        }
+
         return new TabEditor(tab, view, session, Options.SuspendDelay, _log);
     }
 
-    private async Task InitializeAsync(TabEditor editor)
+    private EditorWebView CreateView(
+        ViewLabel label,
+        Func<HelloPayload, CancellationToken, ValueTask<HelloResult>> hello,
+        Func<CancellationToken, ValueTask<DocOpenPayload>>? openDocument)
+    {
+        var view = new EditorWebView(Environment, new EditorWebViewOptions
+        {
+            BuildId = Options.BuildId,
+            Hello = hello,
+            OpenDocument = openDocument,
+            BridgeDiagnostics = d => _pageLog.Log(
+                d.Level switch
+                {
+                    BridgeDiagnosticLevel.Info => LogLevel.Debug,
+                    BridgeDiagnosticLevel.Warning => LogLevel.Warning,
+                    _ => LogLevel.Error,
+                },
+                "Bridge ({Type}) of {DocId}: {Message}", d.MessageType, label.Value, d.Message),
+        });
+        view.Activity += (_, activity) => _log.Log(
+            activity.Kind is WebHostActivityKind.ProcessFailed or WebHostActivityKind.PageLoadFailed ? LogLevel.Error : LogLevel.Warning,
+            "Editor web host of {DocId}: {Kind} {Uri} {Detail}", label.Value, activity.Kind, activity.Uri, activity.Detail);
+        return view;
+    }
+
+    /// <param name="initialization">The spare's initialization when the editor was built on the spare; null to start it.</param>
+    private async Task InitializeAsync(TabEditor editor, Task? initialization)
     {
         try
         {
-            await editor.View.InitializeAsync().ConfigureAwait(true);
+            await (initialization ?? editor.View.InitializeAsync()).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -255,8 +337,12 @@ internal sealed class EditorHostService : IAsyncDisposable
         {
             await editor.Session.WaitForRenderCompleteAsync(CancellationToken.None).ConfigureAwait(true);
             TimeSpan elapsed = Stopwatch.GetElapsedTime(editor.CreatedAt);
-            _log.LogInformation("Editor of {Title} rendered {Ms:0} ms after creation ({Live} live)", editor.Tab.Title, elapsed.TotalMilliseconds, _live.Count);
+            _log.LogInformation(
+                "Editor of {Title} rendered {Ms:0} ms after creation ({Live} live, {Kind})",
+                editor.Tab.Title, elapsed.TotalMilliseconds, _live.Count, initialization is null ? "new WebView" : "from the spare");
             EditorRendered?.Invoke(this, (editor.Tab, elapsed));
+            // After a first paint, and the next new tab in this window should find a spare (ADR 0018 amendment).
+            ScheduleSpare(editor.Owner);
         }
         catch (ObjectDisposedException)
         {
@@ -264,9 +350,17 @@ internal sealed class EditorHostService : IAsyncDisposable
         }
     }
 
+    private int Cap => Math.Max(1, Options.MaxLiveEditors);
+
     private void EnforceCap()
     {
-        int excess = _live.Count - Math.Max(1, Options.MaxLiveEditors);
+        // The spare counts against the cap: it exists only while live editors leave room for it.
+        if (_spare is not null && _live.Count >= Cap)
+        {
+            _ = DiscardSpare($"the live-editor cap ({Cap}) is reached");
+        }
+
+        int excess = _live.Count - Cap;
         if (excess <= 0)
         {
             return;
@@ -278,4 +372,189 @@ internal sealed class EditorHostService : IAsyncDisposable
             _ = ReleaseAsync(victim, drain: true); // its tab is still open
         }
     }
+
+    // ---- The pre-warmed spare (ADR 0018, amended by folio-72m.27) ------------------------------------------------
+
+    /// <summary>Creates a spare in <paramref name="host"/> once the dispatcher is idle, unless one is already scheduled.</summary>
+    private void ScheduleSpare(WindowEditorHost? host)
+    {
+        if (!Options.PrewarmSpare || _disposed || host is null || _spareScheduled)
+        {
+            return;
+        }
+
+        _spareScheduled = true;
+        host.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            _spareScheduled = false;
+            CreateSpare(host);
+        });
+    }
+
+    private void CreateSpare(WindowEditorHost host)
+    {
+        if (_disposed || !host.CanHostSpare)
+        {
+            return;
+        }
+
+        if (_spare is { } existing)
+        {
+            if (existing.Host == host)
+            {
+                return;
+            }
+
+            // At most one: it follows the window where tabs were opened last.
+            _ = DiscardSpare("a tab was opened in another window");
+        }
+
+        if (_live.Count >= Cap)
+        {
+            return;
+        }
+
+        if (Options.IsMemoryLow())
+        {
+            _log.LogInformation("No spare editor: memory is low");
+            return;
+        }
+
+        var label = new ViewLabel("spare");
+        long created = Stopwatch.GetTimestamp();
+        // The spare answers its handshake with the app-wide state a tab's session would send (theme, settings,
+        // shortcuts); a later change of theme or settings replaces the spare (OnAppStateChanged).
+        EditorWebView view = CreateView(label, (_, _) => ValueTask.FromResult(Context.CreateHelloResult()), openDocument: null);
+        int handshakes = 0;
+        view.Endpoint.HandshakeCompleted += (_, _) =>
+        {
+            if (Interlocked.Increment(ref handshakes) == 1)
+            {
+                _log.LogDebug("Spare editor ready {Ms:0} ms after creation", Stopwatch.GetElapsedTime(created).TotalMilliseconds);
+            }
+        };
+        host.PlaceSpare(view);
+        var spare = new SpareEditor(view, host, label, view.InitializeAsync());
+        _spare = spare;
+        SpareCounts = SpareCounts with { Created = SpareCounts.Created + 1 };
+        _ = ObserveSpareAsync(spare);
+        StartSpareMemoryTimer(host);
+    }
+
+    private async Task ObserveSpareAsync(SpareEditor spare)
+    {
+        try
+        {
+            await spare.Initialization.ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            // Once adopted, the tab's InitializeAsync reports it (the editor area shows the failure).
+            if (ReferenceEquals(_spare, spare))
+            {
+                _log.LogWarning(ex, "The spare editor could not start");
+                _ = DiscardSpare("it could not start");
+            }
+        }
+    }
+
+    /// <summary>Hands the spare to a new editor in <paramref name="host"/>, or null when there is none usable there.</summary>
+    private SpareEditor? TakeSpare(WindowEditorHost host)
+    {
+        if (_spare is not { } spare || spare.Host != host)
+        {
+            return null;
+        }
+
+        if (spare.Initialization.IsFaulted || spare.Initialization.IsCanceled)
+        {
+            _ = DiscardSpare("it could not start");
+            return null;
+        }
+
+        _spare = null;
+        StopSpareMemoryTimer();
+        return spare;
+    }
+
+    /// <summary>Removes and disposes the spare, if any. Returns the disposal, or null when there was no spare.</summary>
+    private Task? DiscardSpare(string reason)
+    {
+        if (_spare is not { } spare)
+        {
+            return null;
+        }
+
+        _spare = null;
+        StopSpareMemoryTimer();
+        _log.LogInformation("Disposing the spare editor: {Reason}", reason);
+        spare.Host.UnplaceSpare(spare.View);
+        return DisposeViewAsync(spare.View);
+    }
+
+    private async Task DisposeViewAsync(EditorWebView view)
+    {
+        try
+        {
+            await view.DisposeAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Disposing the spare editor failed");
+        }
+    }
+
+    private void StartSpareMemoryTimer(WindowEditorHost host)
+    {
+        StopSpareMemoryTimer();
+        _spareMemoryTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, host.Dispatcher)
+        {
+            Interval = Options.SpareMemoryCheckInterval,
+        };
+        _spareMemoryTimer.Tick += OnSpareMemoryTimer;
+        _spareMemoryTimer.Start();
+    }
+
+    private void StopSpareMemoryTimer()
+    {
+        if (_spareMemoryTimer is { } timer)
+        {
+            timer.Stop();
+            timer.Tick -= OnSpareMemoryTimer;
+            _spareMemoryTimer = null;
+        }
+    }
+
+    private void OnSpareMemoryTimer(object? sender, EventArgs e)
+    {
+        if (_spare is not null && Options.IsMemoryLow())
+        {
+            _ = DiscardSpare("memory is low");
+        }
+    }
+
+    /// <summary>Theme or settings changed (any thread): the spare's handshake carried the old ones, so it is replaced.</summary>
+    private void OnAppStateChanged(object? sender, EventArgs e) => Dispatcher.Post(() =>
+    {
+        if (_spare is { } spare)
+        {
+            WindowEditorHost host = spare.Host;
+            _ = DiscardSpare("the theme or settings changed");
+            ScheduleSpare(host);
+        }
+    });
+
+    /// <summary>The doc id a view's log lines carry: "spare" until a tab takes it over. Read from any thread.</summary>
+    private sealed class ViewLabel(string value)
+    {
+        private volatile string _value = value;
+
+        public string Value
+        {
+            get => _value;
+            set => _value = value;
+        }
+    }
+
+    private sealed record SpareEditor(EditorWebView View, WindowEditorHost Host, ViewLabel Label, Task Initialization);
 }

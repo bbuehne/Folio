@@ -24,8 +24,10 @@ public sealed record EditorWebViewOptions
     /// <summary>
     /// Returns the document to show, read from Core (which owns the text, ADR 0014). Called on a
     /// thread-pool thread after every successful handshake: first load, reload and crash recovery.
+    /// Null for a pre-warmed spare (ADR 0018 amendment): its page loads and handshakes, and gets no
+    /// <c>doc.open</c> until <see cref="EditorWebView.AssignDocument"/> supplies the document.
     /// </summary>
-    public required Func<CancellationToken, ValueTask<DocOpenPayload>> OpenDocument { get; init; }
+    public Func<CancellationToken, ValueTask<DocOpenPayload>>? OpenDocument { get; init; }
 
     /// <summary>Receives bridge diagnostics (dropped messages, handler failures). Called off the UI thread.</summary>
     public Action<BridgeDiagnostic>? BridgeDiagnostics { get; init; }
@@ -71,6 +73,8 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     private RequestBlocker? _requests;
     private NavigationGuard? _navigation;
     private WebMessagePump? _messages;
+    private readonly Lock _documentGate = new();
+    private Func<CancellationToken, ValueTask<DocOpenPayload>>? _openDocument;
     private int _generation;
     private bool _wantSuspended;
     private bool _disposed;
@@ -79,6 +83,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
     {
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _openDocument = options.OpenDocument;
         _transport = new WebViewBridgeTransport(Dispatcher, () => _core, OnResumedForSend);
         Endpoint = new BridgeEndpoint(
             _transport,
@@ -97,6 +102,43 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
 
     /// <summary>True while the page is suspended (<see cref="TrySuspendAsync"/>).</summary>
     public bool IsSuspended => _core?.IsSuspended ?? false;
+
+    /// <summary>False for a spare (no <see cref="EditorWebViewOptions.OpenDocument"/>) until <see cref="AssignDocument"/>.</summary>
+    public bool HasDocument
+    {
+        get
+        {
+            lock (_documentGate) return _openDocument is not null;
+        }
+    }
+
+    /// <summary>
+    /// Gives a spare (created without <see cref="EditorWebViewOptions.OpenDocument"/>) its document (ADR 0018
+    /// amendment): <paramref name="hello"/> answers every later handshake (reload, crash recovery), and
+    /// <paramref name="openDocument"/> is sent as <c>doc.open</c> now if the page has already handshaken, else right
+    /// after its handshake. Register the session's bridge handlers on <see cref="Endpoint"/> and subscribe to
+    /// <see cref="DocumentOpened"/> first. Once per view.
+    /// </summary>
+    public void AssignDocument(
+        Func<HelloPayload, CancellationToken, ValueTask<HelloResult>> hello,
+        Func<CancellationToken, ValueTask<DocOpenPayload>> openDocument)
+    {
+        ArgumentNullException.ThrowIfNull(hello);
+        ArgumentNullException.ThrowIfNull(openDocument);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Endpoint.SetHelloHandler(hello);
+        int generation;
+        lock (_documentGate)
+        {
+            if (_openDocument is not null) throw new InvalidOperationException("The view already has a document.");
+            _openDocument = openDocument;
+            generation = _generation;
+        }
+
+        // A handshake that came before the document sent nothing; this is its doc.open. A later handshake sends its own
+        // (OnHandshakeCompleted reads the delegate under the same lock, so exactly one of the two sends per generation).
+        if (generation > 0) _ = OpenDocumentAsync(generation, openDocument);
+    }
 
     /// <summary>Lockdown and recovery reports. Raised on the UI thread.</summary>
     public event EventHandler<WebHostActivity>? Activity;
@@ -224,17 +266,25 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable
 
     private void OnHandshakeCompleted(object? sender, HelloPayload hello)
     {
-        int generation = Interlocked.Increment(ref _generation);
-        _ = OpenDocumentAsync(generation);
+        int generation;
+        Func<CancellationToken, ValueTask<DocOpenPayload>>? openDocument;
+        lock (_documentGate)
+        {
+            generation = ++_generation;
+            openDocument = _openDocument;
+        }
+
+        // A spare without a document stays handshaken and empty until AssignDocument.
+        if (openDocument is not null) _ = OpenDocumentAsync(generation, openDocument);
     }
 
-    private async Task OpenDocumentAsync(int generation)
+    private async Task OpenDocumentAsync(int generation, Func<CancellationToken, ValueTask<DocOpenPayload>> openDocument)
     {
         CancellationToken token = _lifetime.Token;
         try
         {
             long t0 = Stopwatch.GetTimestamp();
-            DocOpenPayload payload = await _options.OpenDocument(token).ConfigureAwait(false);
+            DocOpenPayload payload = await openDocument(token).ConfigureAwait(false);
             DocOpenResult result = await Endpoint.RequestAsync(BridgeMessages.DocOpen, payload, token).ConfigureAwait(false);
             DocumentOpened?.Invoke(this, new DocumentOpenedInfo(generation, result.Version, payload.Content.Length, Stopwatch.GetElapsedTime(t0)));
         }

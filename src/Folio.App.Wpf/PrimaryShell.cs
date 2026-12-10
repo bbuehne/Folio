@@ -145,7 +145,11 @@ internal sealed class PrimaryShell
         var webEnvironment = new AppWebEnvironment(_paths);
         windowManager.Editors = new EditorHostService(
             webEnvironment, editorContext, appViewModel.Commands, _dialogs, _dispatcher, _logging.LoggerFactory,
-            new EditorHostOptions { MaxLiveEditors = EditorHostOptions.MaxLiveEditorsFromEnvironment(Environment.GetEnvironmentVariable) });
+            new EditorHostOptions
+            {
+                MaxLiveEditors = EditorHostOptions.MaxLiveEditorsFromEnvironment(Environment.GetEnvironmentVariable),
+                PrewarmSpare = EditorHostOptions.PrewarmSpareFromEnvironment(Environment.GetEnvironmentVariable),
+            });
         session.Attach(appViewModel, _dispatcher);
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);

@@ -128,7 +128,9 @@ test.describe('where it must not toggle', () => {
   test('a read-only document shows disabled boxes and refuses a forced click', async ({ page }) => {
     await open(page, DOC, 'split', { readOnly: true });
     await expect(boxes(page).first()).toBeDisabled();
-    await boxes(page).first().evaluate((el: HTMLInputElement) => el.click());
+    await boxes(page).first().evaluate((el: HTMLInputElement) => {
+      el.click();
+    });
     await page.waitForTimeout(200);
     expect(await text(page)).toBe(DOC);
     expect(await changes(page)).toHaveLength(0);
@@ -139,7 +141,9 @@ test.describe('where it must not toggle', () => {
     await expect(boxes(page).first()).toBeEnabled();
     await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', readOnly: true }));
     await expect(boxes(page).first()).toBeDisabled();
-    await boxes(page).first().evaluate((el: HTMLInputElement) => el.click());
+    await boxes(page).first().evaluate((el: HTMLInputElement) => {
+      el.click();
+    });
     await page.waitForTimeout(200);
     expect(await text(page)).toBe(DOC);
     await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', readOnly: false }));
@@ -152,7 +156,9 @@ test.describe('where it must not toggle', () => {
     await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'raw' }));
     await expect(page.locator('#folio-preview')).toBeHidden();
     await expect(boxes(page).first()).toBeDisabled();
-    await boxes(page).first().evaluate((el: HTMLInputElement) => el.click());
+    await boxes(page).first().evaluate((el: HTMLInputElement) => {
+      el.click();
+    });
     await page.waitForTimeout(200);
     expect(await text(page)).toBe(DOC);
     expect(await changes(page)).toHaveLength(0);
@@ -171,7 +177,9 @@ test.describe('where it must not toggle', () => {
     await expect(boxes(page).first()).toBeDisabled();
     await expect(boxes(page).first()).not.toHaveAttribute('data-task-marker', /./);
     await expect(boxes(page).nth(1)).toBeEnabled();
-    await boxes(page).first().evaluate((el: HTMLInputElement) => el.click());
+    await boxes(page).first().evaluate((el: HTMLInputElement) => {
+      el.click();
+    });
     await page.waitForTimeout(200);
     expect(await text(page)).toBe(hostile);
   });
@@ -179,7 +187,7 @@ test.describe('where it must not toggle', () => {
   test('an edit above moves the offsets: the next click still lands on the right item', async ({ page }) => {
     await open(page, DOC);
     // Insert a line above (a host edit), wait for the re-render, then click: the item hit is still the right one.
-    const outcome = await page.evaluate(async () => {
+    const outcome = await page.evaluate(() => {
       const box = document.querySelector<HTMLInputElement>('#folio-preview .folio-markdown input[data-task-marker]');
       const host = window.__folioHost;
       void host.request('doc.applyEdits', {

@@ -1,0 +1,38 @@
+/*
+ * Vega and Vega-Lite chart blocks (folio-7aq.8, ADR 0300 to 0303). The chart is an SVG inside
+ * div.folio-vega; its colours were chosen from --folio-md-* when it was rendered (a theme change renders it
+ * again), so nothing here needs to know the palette. The spec text is kept in pre.folio-vega-source, never shown.
+ */
+.folio-markdown .folio-vega {
+  display: block;
+  margin: 0 0 1em;
+  overflow-x: auto;
+  line-height: 0; /* the svg is a block; no baseline gap */
+}
+
+.folio-markdown .folio-vega > .folio-vega-source {
+  display: none;
+}
+
+.folio-markdown .folio-vega > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--folio-md-font);
+}
+
+.folio-markdown .folio-vega[data-folio-block-state='pending']:empty,
+.folio-markdown .folio-vega[data-folio-block-state='pending']:not(:has(> svg)) {
+  min-height: 3em;
+  line-height: 1.4;
+  color: var(--folio-md-muted);
+}
+
+.folio-markdown .folio-vega[data-folio-block-state='pending']:not(:has(> svg))::after {
+  content: 'Rendering chart...';
+  font-size: 0.9em;
+}
+
+.folio-markdown .folio-vega.folio-block-error {
+  line-height: 1.5;
+}

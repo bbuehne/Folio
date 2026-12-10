@@ -17,6 +17,8 @@ import { AsyncBlockHost } from './render/asyncBlockHost';
 import { CodeTools, mathFontsRenderer } from './render/pageBlocks';
 import { LivePreview } from './render/preview';
 import { UserCssLayer } from './render/userCss';
+import { VegaBlocks } from './render/vega';
+import { createChartWorkerBackend } from './render/vegaBackend';
 import { createWorkerBackend } from './render/workerBackend';
 import { PageRenderTracker, setRenderState } from './renderState';
 import { createViewLayout } from './views/viewLayout';
@@ -47,7 +49,9 @@ const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
 
 // Math and code blocks (folio-7aq.6, .10, ADR 0260): the page side waits for KaTeX fonts and adds the code toolbar.
 const codeTools = new CodeTools({ root: layout.previewPane, clipboard: navigator.clipboard, storage: localStorageOrUndefined() });
-const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer()] });
+// Charts (folio-7aq.8, ADR 0300): Vega renders in its own worker and the SVG is sanitized on the page.
+const vegaBlocks = new VegaBlocks({ root: layout.previewPane, backend: createChartWorkerBackend() });
+const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTools.renderer(), vegaBlocks.renderer()] });
 // Set once the session exists; the preview and the session refer to each other through it (folio-7aq.12).
 const tasks: { toggler?: TaskToggler } = {};
 

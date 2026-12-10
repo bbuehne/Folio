@@ -36,6 +36,8 @@ import { BLOCK_ATTRIBUTE, type BlockKind, sanitizeScopedTree } from './blockPoli
 import { markStable } from './blocks';
 import { CodeHighlighter, type CodeRendering, grammarFor } from './highlight';
 import { MathRenderer, type MathRendering } from './math';
+import { vegaScopeRoot } from './vegaBlock';
+import { isVegaLanguage } from './vegaPolicy';
 
 /** Counts of the last {@link AsyncBlockStage.apply}. */
 export interface AsyncBlockCounts {
@@ -111,7 +113,8 @@ function positionsOf(el: Element): Properties {
 /** What one placeholder is. */
 type Found =
   | { readonly kind: 'math'; readonly tex: string; readonly display: boolean; readonly source: Element }
-  | { readonly kind: 'code'; readonly code: string; readonly language: string | null; readonly source: Element };
+  | { readonly kind: 'code'; readonly code: string; readonly language: string | null; readonly source: Element }
+  | { readonly kind: 'vega'; readonly spec: string; readonly language: 'vega' | 'vega-lite'; readonly source: Element };
 
 function onlyElementChild(el: Element): Element | null {
   let found: Element | null = null;
@@ -133,6 +136,9 @@ function classify(el: Element): Found | null {
     const classes = classesOf(code);
     if (classes.includes('language-math')) return { kind: 'math', tex: textOf(code), display: true, source: el };
     const language = classes.find((c) => c.startsWith('language-'))?.slice('language-'.length) ?? null;
+    // Chart fences are rendered by the page (folio-7aq.8, ADR 0300): the worker only keeps the spec text.
+    const lower = language?.toLowerCase();
+    if (isVegaLanguage(lower)) return { kind: 'vega', spec: textOf(code).replace(/\r?\n$/, ''), language: lower, source: el };
     // mdast-util-to-hast ends a code block's text with one newline that is not part of the code.
     return { kind: 'code', code: textOf(code).replace(/\r?\n$/, ''), language, source: el };
   }
@@ -212,7 +218,7 @@ export class AsyncBlockStage {
     const grammars = new Set<string>();
     for (const found of findAll(tree)) {
       if (found.kind === 'math') needsMath ||= !this.math.ready;
-      else {
+      else if (found.kind === 'code') {
         const grammar = found.language === null ? null : grammarFor(found.language);
         if (grammar !== null && !this.highlighter.isReady(grammar) && !this.highlighter.hasFailed(grammar)) grammars.add(grammar);
       }
@@ -248,6 +254,8 @@ export class AsyncBlockStage {
             : { className: [...classes, 'folio-block-error'], dataFolioDisplay: display, dataFolioError: 'true', role: 'note' };
         if (found.display) Object.assign(properties, positionsOf(found.source));
         replacements.set(found.source, scopeRoot('math', found.display ? 'div' : 'span', properties, rendering.children));
+      } else if (found.kind === 'vega') {
+        replacements.set(found.source, vegaScopeRoot(found.spec, found.language, positionsOf(found.source)));
       } else {
         counts.code++;
         const grammar = found.language === null ? null : grammarFor(found.language);

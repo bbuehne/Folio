@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -73,6 +73,86 @@ function renderNotices(): Plugin {
   };
 }
 
+/**
+ * Ships the license texts of every third-party package inside the chart worker (Vega, Vega-Lite and their
+ * d3 and vega-* closure: BSD-3-Clause, ISC, MIT, 0BSD, Unlicense) as `licenses/vega/NOTICES.txt` (folio-7aq.8, ADR 0304).
+ * Runs in the worker build, whose module list is exactly what ships: packages Vega only needs for its command
+ * line tools (yargs, commander, ...) never appear. Other worker builds (the Markdown and table workers) are skipped.
+ */
+const VEGA_LICENSES: ReadonlySet<string> = new Set(['BSD-3-Clause', 'BSD-2-Clause', 'ISC', 'MIT', '0BSD', 'Apache-2.0', 'MPL-2.0']);
+
+function vegaNotices(): Plugin {
+  const slashes = (path: string): string => path.split(String.fromCharCode(92)).join('/');
+  const packageOf = (id: string): string | null => {
+    const clean = slashes(id.split('?')[0] ?? id);
+    const marker = '/node_modules/';
+    const at = clean.lastIndexOf(marker);
+    if (at < 0) return null;
+    const rest = clean.slice(at + marker.length).split('/');
+    const name = rest[0]?.startsWith('@') === true ? `${rest[0]}/${rest[1] ?? ''}` : (rest[0] ?? '');
+    return name === '' ? null : clean.slice(0, at + marker.length) + name;
+  };
+  return {
+    name: 'folio-vega-notices',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+      if (!chunks.some((c) => slashes(c.facadeModuleId ?? '').endsWith('/render/vegaWorker.ts'))) return;
+      const dirs = new Set<string>();
+      for (const chunk of chunks) {
+        for (const id of chunk.moduleIds) {
+          const dir = packageOf(id);
+          if (dir !== null) dirs.add(dir);
+        }
+      }
+
+      const rule = '='.repeat(78);
+      const bad: string[] = [];
+      const entries: string[] = [];
+      for (const dir of [...dirs].sort()) {
+        const pj = JSON.parse(readFileSync(resolve(dir, 'package.json'), 'utf8')) as { name: string; version: string; license?: string };
+        const file = ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENCE', 'license'].map((f) => resolve(dir, f)).find((f) => existsSync(f));
+        if (!VEGA_LICENSES.has(pj.license ?? '')) bad.push(`${pj.name} ${pj.version} (${pj.license ?? 'no license field'})`);
+        const text = file === undefined ? `(this package ships no license file; its package.json declares: ${pj.license ?? 'unknown'})` : readFileSync(file, 'utf8').trim();
+        entries.push([rule, `${pj.name} ${pj.version} (${pj.license ?? 'unknown'})`, rule, text, ''].join('\n'));
+      }
+
+      if (bad.length > 0) throw new Error(`folio-vega-notices: licenses outside the allowlist (CLAUDE.md) are bundled in the chart worker: ${bad.join(', ')}`);
+      if (entries.length === 0) throw new Error('folio-vega-notices: the chart worker bundles no third-party package; the plugin is out of date.');
+      this.emitFile({
+        type: 'asset',
+        fileName: 'licenses/vega/NOTICES.txt',
+        source: `Third-party packages in the chart worker (Vega, Vega-Lite and their dependencies), ${String(entries.length)} in all.\n\n${entries.join('\n')}`,
+      });
+    },
+  };
+}
+
+/**
+ * `d3-delaunay` 6.0.6 ships its dependencies inlined, including `robust-predicates` (Unlicense: a public domain
+ * dedication). That is not on the project's license allowlist (CLAUDE.md), and the only user is Vega's `voronoi`
+ * transform, so the chart worker gets a stand-in whose constructor says so instead of the real package (ADR 0304).
+ * To ship the transform, accept the Unlicense for the shipped code and delete this plugin.
+ */
+function noDelaunay(): Plugin {
+  const ID = '\0folio-no-delaunay';
+  return {
+    name: 'folio-no-delaunay',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      return source === 'd3-delaunay' && importer?.includes('vega-voronoi') === true ? ID : null;
+    },
+    load(id) {
+      if (id !== ID) return null;
+      return [
+        "const refused = () => { throw new Error('The voronoi transform is not available in Folio (its d3-delaunay dependency carries a license outside the allowlist; ADR 0304).'); };",
+        'export class Delaunay { constructor() { refused(); } static from() { return refused(); } }',
+        'export class Voronoi { constructor() { refused(); } }',
+      ].join('\n');
+    },
+  };
+}
+
 const BUILD_ID = process.env.FOLIO_BUILD_ID ?? 'dev';
 
 /**
@@ -123,7 +203,7 @@ export default defineConfig({
     // ES module workers (ADR 0264): the render worker loads KaTeX and each Shiki grammar as its own chunk
     // on first use; the classic (iife) format cannot split chunks and would inline every grammar.
     format: 'es',
-    plugins: () => [workerSafeEntityDecoder()],
+    plugins: () => [workerSafeEntityDecoder(), noDelaunay(), vegaNotices()],
   },
   build: {
     outDir: 'dist',

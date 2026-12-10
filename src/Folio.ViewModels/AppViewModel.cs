@@ -165,34 +165,22 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     /// makes it active there. The shell is told through <see cref="IWindowManager.TabMoved"/>. A source window
     /// left without tabs is closed (nothing is lost: it had no tabs). Within one window this is a reorder.
     /// </summary>
-    public void MoveTabToWindow(DocumentTabViewModel tab, WindowViewModel target, int index)
-    {
-        ArgumentNullException.ThrowIfNull(tab);
-        ArgumentNullException.ThrowIfNull(target);
-        WindowViewModel source = FindWindowOf(tab)
-            ?? throw new ArgumentException("The tab does not belong to any open window.", nameof(tab));
-
-        if (ReferenceEquals(source, target))
-        {
-            source.MoveTab(tab, Math.Clamp(index, 0, source.Tabs.Count - 1));
-            return;
-        }
-
-        source.RemoveTab(tab);
-        target.AddTab(tab, index);
-        target.ActiveTab = tab;
-        _windowManager.TabMoved(tab, source, target);
-        if (source.Tabs.Count == 0)
-        {
-            RemoveWindow(source);
-        }
-    }
+    /// <exception cref="ArgumentException">The tab is in no open window, or <paramref name="target"/> is not an open window of this app.</exception>
+    public void MoveTabToWindow(DocumentTabViewModel tab, WindowViewModel target, int index) =>
+        MoveTab(tab, target, index, activate: true);
 
     /// <summary>
     /// Opens a new window and moves <paramref name="tab"/> into it. Returns the new window, or null when
     /// <paramref name="tab"/> is the only tab of its window (moving it would only swap one window for another).
     /// </summary>
-    public WindowViewModel? DetachTab(DocumentTabViewModel tab)
+    public WindowViewModel? DetachTab(DocumentTabViewModel tab) => DetachTab(tab, null);
+
+    /// <summary>
+    /// Opens a new window at <paramref name="placement"/> (tab tear-off: where the tab was dropped; null for the shell's
+    /// default placement) and moves <paramref name="tab"/> into it. Returns the new window, or null when
+    /// <paramref name="tab"/> is the only tab of its window; then nothing changes (the shell may move that window).
+    /// </summary>
+    public WindowViewModel? DetachTab(DocumentTabViewModel tab, WindowPlacement? placement)
     {
         ArgumentNullException.ThrowIfNull(tab);
         WindowViewModel source = FindWindowOf(tab)
@@ -202,7 +190,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
             return null;
         }
 
-        WindowViewModel window = NewWindow();
+        WindowViewModel window = NewWindow(placement);
         MoveTabToWindow(tab, window, 0);
         return window;
     }
@@ -225,7 +213,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         {
             foreach (DocumentTabViewModel tab in window.Tabs.ToArray())
             {
-                MoveTabToWindow(tab, target, target.Tabs.Count);
+                // Not activated one by one: each activation would show the tab and so create its editor (ADR 0130),
+                // only for the next tab to hide it again.
+                MoveTab(tab, target, target.Tabs.Count, activate: target.ActiveTab is null);
                 moved++;
             }
 
@@ -417,6 +407,39 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
 
     private WindowViewModel? FindWindowOf(DocumentTabViewModel tab) =>
         _windows.FirstOrDefault(w => w.Tabs.Contains(tab));
+
+    private void MoveTab(DocumentTabViewModel tab, WindowViewModel target, int index, bool activate)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        ArgumentNullException.ThrowIfNull(target);
+        WindowViewModel source = FindWindowOf(tab)
+            ?? throw new ArgumentException("The tab does not belong to any open window.", nameof(tab));
+
+        // Checked before the tab leaves its window: a failure after RemoveTab would leave the tab in no window at all.
+        if (target.IsClosed || !_windows.Contains(target))
+        {
+            throw new ArgumentException("The target window is not an open window.", nameof(target));
+        }
+
+        if (ReferenceEquals(source, target))
+        {
+            source.MoveTab(tab, Math.Clamp(index, 0, source.Tabs.Count - 1));
+            return;
+        }
+
+        source.RemoveTab(tab);
+        target.AddTab(tab, index);
+        if (activate)
+        {
+            target.ActiveTab = tab;
+        }
+
+        _windowManager.TabMoved(tab, source, target);
+        if (source.Tabs.Count == 0)
+        {
+            RemoveWindow(source); // Nothing is lost: the window had no other tab. No prompt (ADR 0063).
+        }
+    }
 
     private void RaiseShutdownOnce()
     {

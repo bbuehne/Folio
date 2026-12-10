@@ -290,6 +290,23 @@ flowchart TD
   `node_modules` and a `.gitignore`d folder never listed or read (warm cache, Debug, 8 workers; cold disk not measured).
 - Not built: the view model and WPF panel (folio-y2u.6), a settings key for the skipped-folder list, `core.excludesFile`.
 
+**Workspace folder tree (folio-y2u.1, ADR 0520 to 0525).**
+
+- Core: `WorkspaceTreeLister` lists one folder on demand (folders first, hidden and ignored flags from the same
+  `IgnoreRules`, per-folder rule cache, `InvalidateIgnoreRules`). `WorkspaceFileOperations` validates names and
+  creates and renames without ever overwriting. `ShellRecycleBin` (`IRecycleBin`) recycles through `IFileOperation`
+  and refuses a permanent delete. `IFolderChangeSource.WatchFolder` (implemented by `FileChangeMonitor`) feeds live
+  updates.
+- ViewModels: `WindowViewModel.Workspace` (`WorkspaceViewModel`) and **`WindowViewModel.WorkspaceRoot`, the window's
+  current workspace root** for Quick Open and Find in Files (null when no folder is open; `PropertyChanged` reports
+  changes). `WorkspaceItemViewModel` rows load lazily. `ExternalChangeService.FolderChanged` reaches the window whose
+  root matches through `AppViewModel`. `DocumentTabViewModel.FollowMove` keeps a renamed file's tabs and their unsaved
+  text (`DocumentChangeCause.Moved`). Commands are `workspace.*` in `WorkspaceTreeCommands`. Shell seam:
+  `IWorkspaceShell` (folder picker, name prompt, Explorer).
+- WPF: `WorkspaceShellService` (`OpenFolderDialog`, `ShellDialog.ShowTextPrompt`, `SHOpenFolderAndSelectItems`).
+  `Controls.WorkspaceTreeView`, whose rows support UIA Invoke. The sidebar column in `MainWindow` with a splitter,
+  menus and a context menu; F2 and Delete act only while the tree has the keyboard.
+
 ---
 
 ## 5. WebView2 process model

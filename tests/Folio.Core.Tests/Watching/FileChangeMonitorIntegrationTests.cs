@@ -76,7 +76,7 @@ public sealed class FileChangeMonitorIntegrationTests
         byte[] next = Utf8("# rewritten by temp + rename\n");
         string tmp = path + ".agent.tmp";
         await File.WriteAllBytesAsync(tmp, next, Ct);
-        File.Move(tmp, path, overwrite: true);
+        AgentWrites.ReplaceByRename(tmp, path);
 
         FileChange change = await NextFileChangeAsync(monitor);
         Assert.Equal(FileChangeKind.Changed, change.Kind);
@@ -138,7 +138,7 @@ public sealed class FileChangeMonitorIntegrationTests
             last = Utf8($"# burst {i}\n" + new string('x', i));
             string tmp = path + $".{i}.tmp";
             await File.WriteAllBytesAsync(tmp, last, Ct);
-            File.Move(tmp, path, overwrite: true);
+            AgentWrites.ReplaceByRename(tmp, path);
             await Task.Delay(5, Ct);
         }
 

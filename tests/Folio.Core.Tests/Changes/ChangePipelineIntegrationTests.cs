@@ -2,6 +2,7 @@ using System.Text;
 using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.Tests.Documents;
+using Folio.Core.Tests.Watching;
 using Folio.Core.Watching;
 using Xunit;
 
@@ -139,7 +140,7 @@ public sealed class ChangePipelineIntegrationTests
             final = $"# revision {i}\n\nwritten by temp + rename\n";
             string temp = live.Path + $".{i}.tmp";
             await File.WriteAllBytesAsync(temp, Utf8(final), Ct);
-            File.Move(temp, live.Path, overwrite: true);
+            AgentWrites.ReplaceByRename(temp, live.Path);
             await Task.Delay(10, Ct);
         }
 

@@ -25,6 +25,7 @@ internal sealed class WindowEditorHost : IDisposable
     private readonly List<TabEditor> _editors = [];
     private readonly Dictionary<TabEditor, TextBlock> _failures = [];
     private EditorHostPanel? _panel;
+    private EditorWebView? _spare;
     private bool _disposed;
 
     public WindowEditorHost(Window window, WindowViewModel model, EditorHostService service)
@@ -41,6 +42,14 @@ internal sealed class WindowEditorHost : IDisposable
 
     /// <summary>The editors placed in this window.</summary>
     public IReadOnlyList<TabEditor> Editors => _editors;
+
+    /// <summary>The pre-warmed spare placed (collapsed) in this window, or null (ADR 0018 amendment).</summary>
+    public EditorWebView? Spare => _spare;
+
+    /// <summary>True while this window can hold a spare: not disposed and its editor panel is attached.</summary>
+    public bool CanHostSpare => !_disposed && _panel is not null;
+
+    public System.Windows.Threading.Dispatcher Dispatcher => _window.Dispatcher;
 
     /// <summary>The host of <paramref name="window"/>, or null.</summary>
     public static WindowEditorHost? Find(Window? window) =>
@@ -62,6 +71,12 @@ internal sealed class WindowEditorHost : IDisposable
             panel.Children.Add(editor.View);
         }
 
+        if (_spare is not null)
+        {
+            old?.Children.Remove(_spare);
+            panel.Children.Add(_spare);
+        }
+
         foreach (TextBlock failure in _failures.Values)
         {
             old?.Children.Remove(failure);
@@ -71,14 +86,45 @@ internal sealed class WindowEditorHost : IDisposable
         Update();
     }
 
-    /// <summary>Called by <see cref="EditorHostService.Acquire"/>: puts a new editor in this window, hidden.</summary>
+    /// <summary>
+    /// Called by <see cref="EditorHostService.Acquire"/>: puts a new editor in this window, hidden. An editor built on
+    /// this window's spare is already in the panel; it stops being the spare.
+    /// </summary>
     public void Place(TabEditor editor)
     {
         editor.Owner = this;
         editor.View.Visibility = Visibility.Collapsed;
         _editors.Add(editor);
-        _panel?.Children.Add(editor.View);
+        if (ReferenceEquals(editor.View, _spare))
+        {
+            _spare = null;
+        }
+        else
+        {
+            _panel?.Children.Add(editor.View);
+        }
+
         editor.RegisterSurface(_window);
+    }
+
+    /// <summary>
+    /// Called by <see cref="EditorHostService"/>: puts the spare in this window's panel, collapsed, so WebView2 can
+    /// initialize it (it needs a parent window) without showing it or giving it focus.
+    /// </summary>
+    public void PlaceSpare(EditorWebView spare)
+    {
+        if (_spare is not null) throw new InvalidOperationException("This window already holds a spare.");
+        spare.Visibility = Visibility.Collapsed;
+        _spare = spare;
+        _panel?.Children.Add(spare);
+    }
+
+    /// <summary>Called by <see cref="EditorHostService"/>: takes the spare out of this window before it is disposed.</summary>
+    public void UnplaceSpare(EditorWebView spare)
+    {
+        if (!ReferenceEquals(_spare, spare)) return;
+        _spare = null;
+        _panel?.Children.Remove(spare);
     }
 
     /// <summary>Called by <see cref="EditorHostService.ReleaseAsync"/>: takes an editor out of this window.</summary>
@@ -158,6 +204,7 @@ internal sealed class WindowEditorHost : IDisposable
         _model.PropertyChanged -= OnModelPropertyChanged;
         ((INotifyCollectionChanged)_model.Tabs).CollectionChanged -= OnTabsChanged;
         Hosts.Remove(_window);
+        _service.OnHostDisposed(this);
         foreach (TabEditor editor in _editors.ToArray())
         {
             // Editors already being released (a moved tab's, draining) are left to finish; the rest belong to tabs

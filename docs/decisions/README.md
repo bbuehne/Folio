@@ -32,7 +32,7 @@ Status meanings:
 | [0015](0015-line-column-edit-protocol.md) | Edit protocol in line/column ranges; per-line terminators in Core; hash check before save | Accepted (revisit) | 2026-12-09 |
 | [0016](0016-non-round-trip-files-read-only.md) | Files that do not round-trip open read-only | Accepted (revisit) | 2026-12-09 |
 | [0017](0017-virtual-host-names.md) | Virtual host names under .invalid, with minimal access kinds | Accepted (revisit) | 2026-12-09 |
-| [0018](0018-per-tab-webview2.md) | One WebView2 per tab, created lazily, with a spare and suspension | Accepted (revisit) | 2026-12-09 |
+| [0018](0018-per-tab-webview2.md) | One WebView2 per tab, created lazily, with a spare and suspension (spare measured and built, amended 2026-12-10) | Accepted (revisit) | 2026-12-09 |
 | [0019](0019-tab-tear-off-webview2.md) | Tab tear-off: try reparenting the WebView2, fall back to recreating from Core | Accepted (revisit) | 2026-12-09 |
 | [0020](0020-separate-udf-for-user-content.md) | Separate WebView2 user data folder (not a profile) for user content | Accepted | 2026-12-09 |
 | [0021](0021-remote-content-in-user-html.md) | Remote content in user HTML: blocked by default, one-click allow per document | Accepted (revisit) | 2026-12-09 |
@@ -82,7 +82,7 @@ Status meanings:
 | [0112](0112-render-complete-contract-automation-surface.md) | Render-complete for automation: shell idle now, IAutomationSurface for web views | Accepted (revisit) | 2026-12-09 |
 | [0113](0113-folio-snap-cli-and-manifest.md) | Folio.Snap: a console tool driven by a JSON manifest, temp copies only, light and dark per shot | Accepted (revisit) | 2026-12-09 |
 | [0114](0114-no-activate-mode-for-automation-and-tests.md) | No-activate mode: automation and UI test runs never take the foreground | Accepted (revisit) | 2026-12-09 |
-| [0130](0130-tab-editor-hosting-and-live-editor-cap.md) | Tab editors: one panel per window, created on first show, 8 live (owner q5), moves recreate, spare deferred | Accepted; cap by owner (q5) | 2026-12-09 |
+| [0130](0130-tab-editor-hosting-and-live-editor-cap.md) | Tab editors: one panel per window, created on first show, 8 live (owner q5), moves recreate, spare built (amended 2026-12-10, folio-72m.27) | Accepted; cap by owner (q5) | 2026-12-09 |
 | [0131](0131-bridge-session-keeps-core-and-the-page-in-step.md) | BridgeSession: one ApplyEdits per doc.changed, host echo, reopen from Core when out of step | Accepted (revisit) | 2026-12-09 |
 | [0132](0132-flush-and-hash-check-before-every-save.md) | Every save flushes the page and checks the LF hash; on mismatch the editor wins and nothing is saved | Accepted (revisit) | 2026-12-09 |
 | [0133](0133-one-build-id-for-host-and-page.md) | One build id (version + commit) stamped into Folio.exe and the editor bundle | Accepted (revisit) | 2026-12-09 |

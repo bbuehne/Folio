@@ -97,3 +97,13 @@ Suspension did not reduce private bytes in this measurement. The cap is what bou
 - A moved or evicted tab's old editor first hands its last edits to Core (`doc.flush`), and only then is it disposed. Editors are released one by one, not by tab. See ADR 0141.
 - Tab drag is described in ADR 0140.
 
+## Amendment 2026-12-10 (folio-72m.27): the spare is built
+
+The deferred spare was measured. It cuts tab open to render-complete from 336-447 ms to 53-194 ms (median, by size and core count). It is now built. ADR 0018's amendment has the numbers and the full design. For hosting and the cap:
+
+- The spare sits, `Collapsed`, in the `EditorHostPanel` of one window. `AttachPanel` moves it along with the editors.
+- `Place` recognises an editor built on the window's spare and leaves it where it is, so nothing is re-parented.
+- A new tab in another window does not take the spare. Re-parenting a WebView2 across top-level windows is still avoided, as for moved tabs.
+- The spare counts against `MaxLiveEditors`. It exists only while fewer than the cap's number of editors are live, and it is disposed when the cap is reached. With 8 or more live editors there is no spare.
+- When the window closes, its spare is disposed.
+

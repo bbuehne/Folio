@@ -105,7 +105,10 @@ public sealed class BridgeSession : IDisposable
     public bool IsRenderComplete => _documentOpen && _opensSinceHello > 0 && _readySeq == _opensSinceHello;
 
     /// <summary>Registers the bridge handlers on <paramref name="endpoint"/> and starts tracking the tab. Call once,
-    /// before the page can connect (before the web view navigates).</summary>
+    /// before the page can receive <c>doc.open</c>: before the web view navigates, or, for a pre-warmed spare that has
+    /// already handshaken without a document (ADR 0018 amendment), before the document is assigned to it. A spare's
+    /// handshake did not go through <see cref="HelloAsync"/>; a new session's per-load state already equals the state
+    /// <see cref="HelloAsync"/> resets to.</summary>
     public void Attach(BridgeEndpoint endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);

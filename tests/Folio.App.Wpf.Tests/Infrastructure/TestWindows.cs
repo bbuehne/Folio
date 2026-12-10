@@ -44,6 +44,13 @@ internal static class TestWindows
         return pid == (uint)Environment.ProcessId;
     }
 
+    /// <summary>True if <paramref name="hwnd"/> and all its parents have <c>WS_VISIBLE</c> (IsWindowVisible).</summary>
+    public static bool IsShown(IntPtr hwnd) => IsWindowVisible(hwnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
 

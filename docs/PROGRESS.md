@@ -340,3 +340,29 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 ### Decisions (ADR links, owner decisions)
 - ADRs 0400 to 0406, all Accepted (revisit); ADR 0377 (test windows on a chosen monitor), Accepted (revisit).
 - Owner decisions in M4: keep the FlaUI UI tests in GitHub Actions CI (no extra VMs or cloud runners); test windows open on the rarely used third monitor (ADR 0377).
+
+---
+
+## M5 Workspace  (status: in progress)
+
+### Built
+- **Workspace folder tree** (`folio-y2u.1`, SPEC 5.7, ADRs 0520 to 0525; branch `worktree-agent-a412e734e7eaf37da`, not yet merged): Open Folder (File menu, command line, second launch), a sidebar tree with lazy listing, folders first, the hidden-files toggle (off), ignored entries dimmed (on), the supported-files filter (off), New File, New Folder and Rename (never overwrite), Delete to the Recycle Bin only (IFileOperation with a guard against permanent deletion), Reveal in File Explorer, Copy Path, Refresh, Collapse, live updates from the Core folder watcher, and the tree following the active tab. Open tabs follow a rename and keep their unsaved text (`DocumentChangeCause.Moved`). A folder opened into a window that already shows another folder opens in a new window. **The window's current workspace root is `WindowViewModel.WorkspaceRoot`**, for Quick Open (`folio-y2u.3`) and Find in Files (`folio-y2u.6`).
+- Tests: Core `WorkspaceTreeListerTests`, `WorkspaceFileOperationsTests`, `ShellRecycleBinTests` (real Recycle Bin, removes only its own items); ViewModels `WorkspaceViewModelTests` (19); Snap manifest tests for `workspace` shots; FlaUI `WorkspaceTreeTests` (folder arg, tree listing, live create, Invoke opens the file, New File prompt).
+
+### Results (folio-y2u.1 branch, 2026-12-10, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- xUnit: Core 1541, ViewModels 464, Architecture 4, Snap 79, App.Wpf 253, UiTests (FlaUI) 73; all passed, each window-test project run once.
+- ViewModels: `BridgeSessionHostEditRaceTests.Revert_WithALateEcho_AndAKeystrokeBeforeIt_KeepsTheKeystroke` failed once in 10 repeated runs (code not touched here; `folio-awp`).
+
+### Deferred (each item: what, why, Beads id)
+- Screenshots for `docs/screenshots/m5/`: `tools/Folio.Snap/m5.snap.json` runs, but on this machine every capture currently shows no WPF chrome (also with main's own Folio.exe and an m4 shot), so no PNGs were saved (`folio-b21`).
+- Restoring each window's workspace with the session: the session schema is a shared contract (`folio-y2u.8`).
+- Open Recent Folders menu and jump list folders (`folio-y2u.9`).
+- Live updates inside always-skipped folders such as an expanded `node_modules` (`folio-y2u.10`).
+
+### Known issues
+- The "would be deleted permanently" refusal of the Recycle Bin (no bin on the drive, or an item too large) is not verified by a test (ADR 0522).
+- During development the New File prompt took the foreground in two FlaUI runs (keyboard focus in no-activate mode), before it was fixed. The fixed version passes the foreground guard.
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0520 to 0525, all Accepted (revisit). ADR 0181 is superseded by 0525.

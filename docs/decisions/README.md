@@ -163,6 +163,9 @@ Status meanings:
 | [0331](0331-maps-static-inline-data-properties-as-text.md) | Maps: static, inline data only, properties as plain text, checked input with limits | Accepted (revisit) | 2026-12-10 |
 | [0332](0332-map-scope-allowlist.md) | The map scope allowlist | Accepted (revisit) | 2026-12-10 |
 | [0333](0333-map-chunk-topojson-client-and-license-closure.md) | Map chunk: topojson-client, lazy loading and the license closure | Accepted (revisit) | 2026-12-10 |
+| [0340](0340-file-change-monitor-design.md) | File change monitor: watcher, coalescer, probe, events | Accepted (revisit) | 2026-12-10 |
+| [0341](0341-self-save-suppression.md) | Self-save suppression: registration before the write, no time window after it | Accepted (revisit) | 2026-12-10 |
+| [0342](0342-polling-and-network-paths.md) | Polling fallback and poll-only network and WSL paths | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

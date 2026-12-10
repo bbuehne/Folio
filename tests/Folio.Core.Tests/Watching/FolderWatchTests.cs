@@ -1,0 +1,181 @@
+using Folio.Core.Watching;
+using Xunit;
+
+namespace Folio.Core.Tests.Watching;
+
+/// <summary>Folder watching for the workspace tree (M5 uses it): tree events, coalescing, renames, rescans, polling.</summary>
+public sealed class FolderWatchTests
+{
+    private const string Root = @"C:\work\ws";
+
+    private static EngineHarness Watched(Func<string, bool>? exclude = null)
+    {
+        var h = new EngineHarness();
+        h.Fs.AddDirectory(Root);
+        h.Fs.Write(Path.Combine(Root, "readme.md"), "r");
+        h.Fs.Write(Path.Combine(Root, "docs", "a.md"), "a");
+        h.Engine.AddFolder(Root, exclude);
+        h.RunMs(10);
+        Assert.Empty(h.Events); // The first scan is the baseline.
+        return h;
+    }
+
+    private static string R(params string[] parts) => Path.Combine([Root, .. parts]);
+
+    private static List<FolderEntryChange> Changes(EngineHarness h) => h.Events.OfType<FolderEntryChange>().ToList();
+
+    [Fact]
+    public void CreateChangeDelete_OfFiles_AreReported()
+    {
+        using EngineHarness h = Watched();
+        h.Fs.Write(R("new.md"), "n");
+        h.Watchers.Created(R("new.md"));
+        h.Watchers.Changed(R("new.md"));
+        h.RunMs(200);
+        h.Fs.Write(R("readme.md"), "r2");
+        h.Watchers.Changed(R("readme.md"));
+        h.RunMs(200);
+        h.Fs.Delete(R("docs", "a.md"));
+        h.Watchers.Deleted(R("docs", "a.md"));
+        h.RunMs(200);
+
+        Assert.Equal(
+            [
+                (R("new.md"), FolderEntryChangeKind.Created),
+                (R("readme.md"), FolderEntryChangeKind.Changed),
+                (R("docs", "a.md"), FolderEntryChangeKind.Deleted),
+            ],
+            Changes(h).Select(c => (c.Path, c.Kind)).ToList());
+        Assert.All(Changes(h), c => Assert.Equal(Root, c.Root));
+    }
+
+    [Fact]
+    public void FileCreatedAndDeletedWithinTheQuietPeriod_ReportsNothing()
+    {
+        // Editors' temp files (vim's a.md~, agents' .tmp files) come and go between probes.
+        using EngineHarness h = Watched();
+        h.Fs.Write(R("a.md~"), "x");
+        h.Watchers.Created(R("a.md~"));
+        h.Fs.Delete(R("a.md~"));
+        h.Watchers.Deleted(R("a.md~"));
+        h.RunMs(200);
+        Assert.Empty(h.Events);
+    }
+
+    [Fact]
+    public void Rename_IsOneRenamedEvent_AndTheSnapshotFollows()
+    {
+        using EngineHarness h = Watched();
+        h.Fs.Rename(R("readme.md"), R("README2.md"));
+        h.Watchers.Renamed(R("readme.md"), R("README2.md"));
+        h.RunMs(200);
+
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal(FolderEntryChangeKind.Renamed, change.Kind);
+        Assert.Equal(R("README2.md"), change.Path);
+        Assert.Equal(R("readme.md"), change.OldPath);
+
+        h.Fs.Write(R("README2.md"), "changed");
+        h.Watchers.Changed(R("README2.md"));
+        h.RunMs(200);
+        Assert.Equal(FolderEntryChangeKind.Changed, Changes(h)[^1].Kind);
+    }
+
+    [Fact]
+    public void FolderCreatedWithFiles_IsOneCreatedEvent_ForTheFolder()
+    {
+        using EngineHarness h = Watched();
+        h.Fs.Write(R("sub", "x.md"), "x");
+        h.Fs.Write(R("sub", "y.md"), "y");
+        h.Watchers.Created(R("sub"));
+        h.Watchers.Created(R("sub", "x.md"));
+        h.Watchers.Created(R("sub", "y.md"));
+        h.RunMs(200);
+
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("sub"), FolderEntryChangeKind.Created, true), (change.Path, change.Kind, change.IsDirectory));
+    }
+
+    [Fact]
+    public void FolderRenamed_IsOneRenamedEvent()
+    {
+        using EngineHarness h = Watched();
+        h.Fs.Rename(R("docs"), R("documents"));
+        h.Watchers.Renamed(R("docs"), R("documents"));
+        h.RunMs(200);
+
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((FolderEntryChangeKind.Renamed, true, R("docs")), (change.Kind, change.IsDirectory, change.OldPath));
+
+        // Children moved with it in the snapshot: a change below the new name is a change, not a creation.
+        h.Fs.Write(R("documents", "a.md"), "a2");
+        h.Watchers.Changed(R("documents", "a.md"));
+        h.RunMs(200);
+        Assert.Equal((R("documents", "a.md"), FolderEntryChangeKind.Changed), (Changes(h)[^1].Path, Changes(h)[^1].Kind));
+    }
+
+    [Fact]
+    public void Overflow_RescansAndReportsTheDifference_TopLevelOnly()
+    {
+        using EngineHarness h = Watched();
+        h.Fs.Delete(R("docs"));
+        h.Fs.Write(R("new", "deep", "x.md"), "x");
+        h.Fs.Write(R("readme.md"), "longer readme");
+        h.Watchers.Error(Root, overflow: true);
+        h.RunMs(10);
+
+        Assert.Equal(
+            [
+                (R("docs"), FolderEntryChangeKind.Deleted),
+                (R("new"), FolderEntryChangeKind.Created),
+                (R("readme.md"), FolderEntryChangeKind.Changed),
+            ],
+            Changes(h).Select(c => (c.Path, c.Kind)).ToList());
+    }
+
+    [Fact]
+    public void ChangesWithoutNotifications_AreFoundByThePeriodicRescan()
+    {
+        var options = new FileChangeMonitorOptions();
+        using EngineHarness h = Watched();
+        h.Fs.Write(R("silent.md"), "s");
+        h.RunFor(options.LocalFolderPollInterval + TimeSpan.FromSeconds(1));
+        Assert.Equal((R("silent.md"), FolderEntryChangeKind.Created), (Changes(h).Single().Path, Changes(h).Single().Kind));
+    }
+
+    [Fact]
+    public void ExcludedPaths_AreNeitherScannedNorReported()
+    {
+        using EngineHarness h = Watched(path => Path.GetFileName(path) == "node_modules");
+        h.Fs.Write(R("node_modules", "pkg", "index.js"), "x");
+        h.Watchers.Created(R("node_modules"));
+        h.Watchers.Created(R("node_modules", "pkg", "index.js"));
+        h.RunMs(200);
+        h.Watchers.Error(Root, overflow: true);
+        h.RunMs(10);
+        Assert.Empty(h.Events);
+    }
+
+    [Fact]
+    public void FolderAndFileWatch_Together_ReportBothKinds()
+    {
+        using EngineHarness h = Watched();
+        h.Engine.AddFile(R("readme.md"), EngineHarness.Hash("r"));
+        h.RunMs(10);
+        h.Fs.Write(R("readme.md"), "r2");
+        h.Watchers.Changed(R("readme.md"));
+        h.RunMs(200);
+
+        Assert.Single(h.Events.OfType<FileChange>());
+        Assert.Single(Changes(h));
+    }
+
+    [Fact]
+    public void Unwatch_ReleasesTheRecursiveWatcher()
+    {
+        using EngineHarness h = Watched();
+        Assert.Contains(h.Watchers.Active, w => w.Recursive);
+        h.Engine.RemoveFolder(Root);
+        Assert.DoesNotContain(h.Watchers.Active, w => w.Recursive);
+    }
+}

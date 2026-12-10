@@ -1,5 +1,6 @@
 using Folio.Core.IO;
 using Folio.Core.Text;
+using Folio.Core.Watching;
 using Microsoft.Win32.SafeHandles;
 
 namespace Folio.Core.Documents;
@@ -71,12 +72,22 @@ public static class DocumentFile
     /// <exception cref="InvalidOperationException">The document has never been saved, or is read-only.</exception>
     /// <exception cref="DocumentEncodingException">The text cannot be represented in its encoding; nothing was written.</exception>
     /// <exception cref="DocumentSaveException">The write failed; see <see cref="DocumentSaveException.Reason"/>.</exception>
-    public static Task<SaveResult> SaveAsync(TextDocument document, CancellationToken cancellationToken = default)
+    public static Task<SaveResult> SaveAsync(TextDocument document, CancellationToken cancellationToken = default) =>
+        SaveAsync(document, selfSave: null, cancellationToken);
+
+    /// <summary>
+    /// Saves a document to the path it was loaded from or last saved to, announcing the write to
+    /// <paramref name="selfSave"/> (the change monitor) before the first byte is written (SPEC 5.4, ADR 0341).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document has never been saved, or is read-only.</exception>
+    /// <exception cref="DocumentEncodingException">The text cannot be represented in its encoding; nothing was written.</exception>
+    /// <exception cref="DocumentSaveException">The write failed; see <see cref="DocumentSaveException.Reason"/>.</exception>
+    public static Task<SaveResult> SaveAsync(TextDocument document, ISelfSaveRegistry? selfSave, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         DiskState disk = document.Disk
             ?? throw new InvalidOperationException("The document has no file yet; use SaveAsAsync.");
-        return SaveToAsync(document, disk.Path, overwrite: true, cancellationToken);
+        return SaveToAsync(document, disk.Path, overwrite: true, selfSave, cancellationToken);
     }
 
     /// <summary>
@@ -90,11 +101,26 @@ public static class DocumentFile
         TextDocument document,
         string path,
         bool overwrite,
+        CancellationToken cancellationToken = default) =>
+        SaveAsAsync(document, path, overwrite, selfSave: null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="SaveAsAsync(TextDocument, string, bool, CancellationToken)"/>, announcing the write to
+    /// <paramref name="selfSave"/> before the first byte is written.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document is read-only (use <see cref="TextDocument.ConvertEncoding"/> first).</exception>
+    /// <exception cref="DocumentEncodingException">The text cannot be represented in its encoding; nothing was written.</exception>
+    /// <exception cref="DocumentSaveException">The write failed.</exception>
+    public static Task<SaveResult> SaveAsAsync(
+        TextDocument document,
+        string path,
+        bool overwrite,
+        ISelfSaveRegistry? selfSave,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return SaveToAsync(document, Path.GetFullPath(path), overwrite, cancellationToken);
+        return SaveToAsync(document, Path.GetFullPath(path), overwrite, selfSave, cancellationToken);
     }
 
     /// <summary>
@@ -108,22 +134,52 @@ public static class DocumentFile
         string path,
         EncodedDocument encoded,
         bool overwrite = true,
+        CancellationToken cancellationToken = default) =>
+        WriteAsync(path, encoded, overwrite, selfSave: null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="WriteAsync(string, EncodedDocument, bool, CancellationToken)"/> with self-save suppression (ADR 0341):
+    /// <see cref="EncodedDocument.Sha256"/> is registered with <paramref name="selfSave"/> for the full path before the
+    /// first byte is written, marked written when the write succeeded, and released as failed when it threw. The bytes
+    /// written and the strategy are exactly those of the overload without a registry.
+    /// </summary>
+    /// <exception cref="DocumentSaveException">The write failed.</exception>
+    public static Task<WriteResult> WriteAsync(
+        string path,
+        EncodedDocument encoded,
+        bool overwrite,
+        ISelfSaveRegistry? selfSave,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(encoded);
         string fullPath = Path.GetFullPath(path);
-        return Task.Run(() => AtomicWriter.Write(fullPath, encoded, overwrite, cancellationToken), cancellationToken);
+        if (selfSave is null)
+        {
+            return Task.Run(() => AtomicWriter.Write(fullPath, encoded, overwrite, cancellationToken), cancellationToken);
+        }
+
+        return Task.Run(
+            () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                using SelfSaveRegistration registration = selfSave.Register(fullPath, encoded.Sha256);
+                WriteResult result = AtomicWriter.Write(fullPath, encoded, overwrite, cancellationToken);
+                registration.MarkWritten();
+                return result;
+            },
+            cancellationToken);
     }
 
     private static async Task<SaveResult> SaveToAsync(
         TextDocument document,
         string path,
         bool overwrite,
+        ISelfSaveRegistry? selfSave,
         CancellationToken cancellationToken)
     {
         EncodedDocument encoded = await Task.Run(() => DocumentCodec.Encode(document), cancellationToken).ConfigureAwait(false);
-        WriteResult written = await WriteAsync(path, encoded, overwrite, cancellationToken).ConfigureAwait(false);
+        WriteResult written = await WriteAsync(path, encoded, overwrite, selfSave, cancellationToken).ConfigureAwait(false);
         return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles);
     }
 

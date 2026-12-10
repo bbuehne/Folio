@@ -14,6 +14,7 @@
  *
  * DOM, no Mermaid import: unit-tested in jsdom on recorded Mermaid output.
  */
+import { dedupeGanttAxisTicks } from './mermaidGantt';
 import { isDiagramId, MERMAID_SVG_TAGS, mermaidAttributeValue, sanitizeMermaidCss, scopedId } from './mermaidPolicy';
 import { isSafeHref } from './urlPolicy';
 
@@ -48,6 +49,8 @@ export function sanitizeMermaidSvg(svg: string, diagramId: string, doc: Document
   if (source === null || source.namespaceURI !== SVG_NS || source.localName !== 'svg' || source.getAttribute('id') !== diagramId || parsed.body.childNodes.length !== 1) {
     throw new MermaidSvgError('Mermaid did not return a single SVG diagram.');
   }
+
+  dedupeGanttAxisTicks(source); // axes with several ticks per label (folio-124, ADR 0391)
 
   // Pass 1: every id in the diagram and the id it gets here.
   const ids = new Map<string, string>();

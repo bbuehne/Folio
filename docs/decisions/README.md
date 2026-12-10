@@ -212,6 +212,8 @@ Status meanings:
 | [0525](0525-opening-a-folder.md) | Opening a folder: the window's workspace, or a new window if it already has another | Accepted (revisit) | 2026-12-10 |
 | [0530](0530-outline-panel-scope-extraction-and-placement.md) | Outline panel: Markdown and HTML headings only, parsed on the page, closed by default with a floating toggle | Accepted (revisit) | 2026-12-10 |
 | [0531](0531-outline-navigation-targets.md) | Outline navigation: what a click moves (editor, Markdown preview) and why the HTML preview does not move yet | Accepted (revisit) | 2026-12-10 |
+| [0390](0390-readable-text-on-author-backgrounds.md) | Raw HTML with an author background and no colour gets a contrasting text colour | Accepted (revisit) | 2026-12-10 |
+| [0391](0391-gantt-axis-duplicate-ticks-and-sub-clipping.md) | Gantt axis: drop duplicate neighbouring ticks; the raw HTML `<sub>` is not clipped | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

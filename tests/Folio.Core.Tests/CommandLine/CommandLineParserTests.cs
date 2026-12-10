@@ -219,6 +219,38 @@ public sealed class CommandLineParserTests
         Assert.Contains("--automation cannot be combined with --wait", Fails("--automation", "--wait", "a.md"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void BackgroundPrimary_IsAHiddenFlag_AllowedOnlyAlone()
+    {
+        Assert.False(Ok("a.md").BackgroundPrimary);
+        LaunchOptions options = Ok("--background-primary", "--data-dir", @"D:\data");
+
+        Assert.True(options.BackgroundPrimary);
+        Assert.Equal(@"D:\data", options.DataDir);
+        Assert.Empty(options.Targets);
+        Assert.True(Ok("--background-primary", "--automation", "--data-dir", @"D:\data").Automation);
+        Assert.DoesNotContain("--background-primary", CommandLineParser.HelpText, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a.md")]
+    [InlineData("--wait", "a.md")]
+    [InlineData("--new-window")]
+    public void BackgroundPrimary_WithPathsWaitOrNewWindow_IsAnError(params string[] rest)
+    {
+        Assert.Contains(
+            "--background-primary cannot be combined with paths, --wait or --new-window",
+            Fails(["--background-primary", .. rest]),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Help_ListsTheWaitCancelledExitCode()
+    {
+        Assert.Contains("6  --wait: stopped waiting (Ctrl+C)", CommandLineParser.HelpText, StringComparison.Ordinal);
+        Assert.Equal(6, ExitCodes.WaitCancelled);
+    }
+
     [Theory]
     [InlineData("--bogus")]
     [InlineData("-x")]
@@ -233,6 +265,7 @@ public sealed class CommandLineParserTests
     [InlineData("--wait=yes")]
     [InlineData("--new-window=1")]
     [InlineData("--automation=1")]
+    [InlineData("--background-primary=1")]
     public void FlagWithValue_IsAnError(string option)
     {
         Assert.Contains("does not take a value", Fails(option, "a.md"), StringComparison.Ordinal);

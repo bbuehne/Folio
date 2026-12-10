@@ -86,6 +86,7 @@ Status meanings:
 | [0131](0131-bridge-session-keeps-core-and-the-page-in-step.md) | BridgeSession: one ApplyEdits per doc.changed, host echo, reopen from Core when out of step | Accepted (revisit) | 2026-12-09 |
 | [0132](0132-flush-and-hash-check-before-every-save.md) | Every save flushes the page and checks the LF hash; on mismatch the editor wins and nothing is saved | Accepted (revisit) | 2026-12-09 |
 | [0133](0133-one-build-id-for-host-and-page.md) | One build id (version + commit) stamped into Folio.exe and the editor bundle | Accepted (revisit) | 2026-12-09 |
+| [0150](0150-wait-launch-starts-a-background-primary.md) | A `--wait` launch never becomes the primary: it starts a background primary (no inherited handles) and waits as a client; exit 6 on Ctrl+C | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

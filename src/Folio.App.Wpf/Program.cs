@@ -83,8 +83,15 @@ internal static class Program
     private static int Run(LaunchOptions options, AppPaths paths, FolioLogging logging, ILogger log)
     {
         log.LogInformation(
-            "Folio {Version} starting (pid {Pid}, targets {Count}, newWindow {NewWindow}, wait {Wait}, dataDirOverride {Overridden})",
-            Version, Environment.ProcessId, options.Targets.Count, options.NewWindow, options.Wait, paths.IsOverridden);
+            "Folio {Version} starting (pid {Pid}, targets {Count}, newWindow {NewWindow}, wait {Wait}, background {Background}, dataDirOverride {Overridden})",
+            Version, Environment.ProcessId, options.Targets.Count, options.NewWindow, options.Wait, options.BackgroundPrimary, paths.IsOverridden);
+
+        if (options.Wait)
+        {
+            // A --wait launch is never the primary (ADR 0150): it starts one in the background when none runs, then
+            // forwards like any second launch, so the user's Folio keeps running after the waited-for tab closes.
+            return RunWaitingLaunch(options, paths, log);
+        }
 
         // The handler exists before the election so the server can be started by StartAsync; it waits until
         // the shell is ready before touching any UI. It is only ever called when this process is the primary.
@@ -121,16 +128,71 @@ internal static class Program
             return ExitCodes.RequestRejected;
         }
 
+        if (!launch.IsPrimary && options.BackgroundPrimary)
+        {
+            // Another launch became the primary first (ADR 0150); the waiting launch that started this one connects
+            // to that primary. Forwarding an empty request would only bring a window forward, so just leave.
+            log.LogInformation("Background primary not needed: pid {Pid} is the primary", launch.Client!.ServerProcessId);
+            launch.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            return ExitCodes.Success;
+        }
+
         if (!launch.IsPrimary)
         {
-            return Forward(launch, options, log);
+            return Forward(launch, options, log, CancellationToken.None);
         }
 
         log.LogInformation("Primary instance (previous primary crashed: {Crashed})", launch.PreviousPrimaryCrashed);
         return shell.Run(launch, options, automation);
     }
 
-    private static int Forward(InstanceLaunch launch, LaunchOptions options, ILogger log)
+    /// <summary>
+    /// A <c>--wait</c> launch (ADR 0150): connect to the running primary, or start a background primary and connect to
+    /// it, then forward with <c>--wait</c>. Ctrl+C or Ctrl+Break in the caller's console stops waiting (exit 6); the
+    /// documents stay open.
+    /// </summary>
+    private static int RunWaitingLaunch(LaunchOptions options, AppPaths paths, ILogger log)
+    {
+        using var cancel = new CancellationTokenSource();
+        ConsoleCancel.Listen(cancel);
+
+        InstanceLaunch launch;
+        try
+        {
+            launch = SingleInstance.ConnectOrStartPrimaryAsync(
+                InstanceIdentity.ForCurrentProcess(paths),
+                () =>
+                {
+                    BackgroundPrimaryProcess started = BackgroundPrimaryProcess.Start(options);
+                    log.LogInformation("No Folio running; started background primary pid {Pid}", started.ProcessId);
+                    return started;
+                },
+                new SingleInstanceOptions(),
+                cancel.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            log.LogInformation("--wait launch cancelled before it reached Folio");
+            ConsoleOutput.WriteError("folio: cancelled.");
+            return ExitCodes.WaitCancelled;
+        }
+        catch (Exception ex) when (ex is InstanceUnavailableException or System.ComponentModel.Win32Exception)
+        {
+            log.LogError(ex, "No Folio instance could be reached or started for --wait");
+            ConsoleOutput.WriteError($"folio: {ex.Message}");
+            return ExitCodes.InstanceUnavailable;
+        }
+        catch (IpcRemoteErrorException ex)
+        {
+            log.LogError(ex, "The running Folio refused the connection");
+            ConsoleOutput.WriteError($"folio: the running Folio refused the request: {ex.Message}");
+            return ExitCodes.RequestRejected;
+        }
+
+        return Forward(launch, options, log, cancel.Token);
+    }
+
+    private static int Forward(InstanceLaunch launch, LaunchOptions options, ILogger log, CancellationToken cancellationToken)
     {
         try
         {
@@ -143,7 +205,19 @@ internal static class Program
             }
 
             // With --wait this blocks until the primary reports the documents closed (or goes away: exit 5).
-            int code = launch.ForwardAsync(options, CancellationToken.None).GetAwaiter().GetResult();
+            int code;
+            try
+            {
+                code = launch.ForwardAsync(options, cancellationToken).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Closing the pipe tells the primary to stop tracking this request; its tabs stay open (ADR 0150).
+                log.LogInformation("--wait cancelled; the documents stay open in pid {Pid}", client.ServerProcessId);
+                ConsoleOutput.WriteError("folio: stopped waiting; the documents stay open in Folio.");
+                return ExitCodes.WaitCancelled;
+            }
+
             log.LogInformation("Forwarded to primary pid {Pid}; exit code {Code}", client.ServerProcessId, code);
             string? problem = code switch
             {

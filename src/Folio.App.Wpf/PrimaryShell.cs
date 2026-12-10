@@ -28,6 +28,11 @@ internal sealed class PrimaryShell
     private readonly ILogger _log;
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // Guards _shuttingDown against _requestsInFlight, so the background primary's idle exit (ADR 0150) never shuts down
+    // while an accepted request is on its way to the UI thread.
+    private readonly Lock _gate = new();
+    private int _requestsInFlight;
+
     private App? _application;
     private AppViewModel? _appViewModel;
     private WpfUiDispatcher? _dispatcher;
@@ -35,6 +40,14 @@ internal sealed class PrimaryShell
     private WaitTracker? _waits;
     private ShellSession? _session;
     private volatile bool _shuttingDown;
+    private DispatcherTimer? _idleExit;
+
+    /// <summary>
+    /// How long a background primary (<c>--background-primary</c>, ADR 0150) waits for its first window before it
+    /// exits. The <c>--wait</c> launch that started it normally forwards within a second; this only ends a primary
+    /// whose launcher went away (Ctrl+C, killed) before forwarding, so no invisible Folio is left running.
+    /// </summary>
+    internal static TimeSpan BackgroundIdleTimeout { get; } = TimeSpan.FromSeconds(60);
 
     public PrimaryShell(AppPaths paths, FolioLogging logging, ILogger log)
     {
@@ -51,7 +64,17 @@ internal sealed class PrimaryShell
     public async Task HandleOpenRequestAsync(OpenRequest request, CancellationToken cancellationToken)
     {
         await _ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (_shuttingDown)
+        bool refuse;
+        lock (_gate)
+        {
+            refuse = _shuttingDown;
+            if (!refuse)
+            {
+                _requestsInFlight++;
+            }
+        }
+
+        if (refuse)
         {
             // Accepting now would open nothing. Hold the request until the server's shutdown cancels it; the client
             // then gets "shutting down" (exit 3: nothing opened, launching again starts a new primary).
@@ -61,7 +84,16 @@ internal sealed class PrimaryShell
         _log.LogInformation(
             "Open request {RequestId} from pid {Pid}: {Count} targets, newWindow {NewWindow}, wait {Wait}",
             request.RequestId, request.ClientProcessId, request.Targets.Count, request.NewWindow, request.Wait);
-        await _dispatcher!.InvokeAsync(() => _ = ProcessRequestAsync(request)).WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _dispatcher!.InvokeAsync(() =>
+        {
+            // ProcessRequestAsync creates or picks its window before its first await, so once it returns here the
+            // request has a window and the idle exit will not fire.
+            _ = ProcessRequestAsync(request);
+            lock (_gate)
+            {
+                _requestsInFlight--;
+            }
+        }).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
@@ -157,6 +189,16 @@ internal sealed class PrimaryShell
             SessionRestoreReport restored = await _session!.RestoreAsync().ConfigureAwait(true);
             if (options.Targets.Count == 0)
             {
+                if (options.BackgroundPrimary)
+                {
+                    // Started for a --wait launch (ADR 0150): no window of its own; the launch forwards its files
+                    // next. Restored windows (if any) are shown as on any start.
+                    _ready.TrySetResult();
+                    StartIdleExitIfWindowless();
+                    await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
+                    return;
+                }
+
                 if (app.Windows.Count == 0 || options.NewWindow)
                 {
                     app.NewWindow();
@@ -173,20 +215,54 @@ internal sealed class PrimaryShell
             _ready.TrySetResult();
             await initial.ConfigureAwait(true);
             await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
-
-            // A first launch with --wait is the primary itself; its own wait is satisfied when this process exits
-            // (all windows closed). Exiting earlier would close documents opened by other launches. folio-72m.18
-            // decides the real behaviour (ADR 0070).
         }
         catch (Exception ex)
         {
             _log.LogError(ex, "Opening the command-line targets failed");
             _ready.TrySetResult();
-            if (app.Windows.Count == 0)
+            if (app.Windows.Count == 0 && !options.BackgroundPrimary)
             {
                 app.NewWindow();
             }
         }
+    }
+
+    /// <summary>
+    /// Background primary only (ADR 0150): if no window exists, exit after <see cref="BackgroundIdleTimeout"/> unless a
+    /// window has appeared or a request is being delivered by then. Once a window exists, the normal rule applies
+    /// (closing the last window exits).
+    /// </summary>
+    private void StartIdleExitIfWindowless()
+    {
+        if (_appViewModel!.Windows.Count > 0)
+        {
+            return;
+        }
+
+        _idleExit = new DispatcherTimer(DispatcherPriority.Background, _application!.Dispatcher) { Interval = BackgroundIdleTimeout };
+        _idleExit.Tick += (_, _) =>
+        {
+            if (_appViewModel.Windows.Count > 0)
+            {
+                _idleExit.Stop();
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (_requestsInFlight > 0)
+                {
+                    return; // tick again later
+                }
+
+                _shuttingDown = true;
+            }
+
+            _idleExit.Stop();
+            _log.LogInformation("Background primary had no window after {Timeout}; exiting", BackgroundIdleTimeout);
+            BeginShutdown();
+        };
+        _idleExit.Start();
     }
 
     private async Task ProcessRequestAsync(OpenRequest request)
@@ -272,7 +348,12 @@ internal sealed class PrimaryShell
 
     private void BeginShutdown()
     {
-        _shuttingDown = true;
+        lock (_gate)
+        {
+            _shuttingDown = true;
+        }
+
+        _idleExit?.Stop();
         // Every window is closed at this point, so every --wait request's documents are closed: report them now,
         // before the pipe server stops, so the waiting clients exit 0 rather than 5.
         _waits?.CheckNow();

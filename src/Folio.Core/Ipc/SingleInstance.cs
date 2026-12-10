@@ -22,6 +22,24 @@ public sealed class SingleInstanceOptions
 
     /// <summary>Options for the pipe server when this launch becomes the primary.</summary>
     public InstanceServerOptions Server { get; init; } = new();
+
+    /// <summary><see cref="SingleInstance.ConnectOrStartPrimaryAsync"/>: overall deadline for reaching a primary when one
+    /// had to be started first (a cold start of the app, ADR 0150). Past it the launch fails with
+    /// <see cref="InstanceUnavailableException"/> (exit code 3).</summary>
+    public TimeSpan StartedPrimaryTimeout { get; init; } = TimeSpan.FromSeconds(30);
+}
+
+/// <summary>A primary process started by <see cref="SingleInstance.ConnectOrStartPrimaryAsync"/> (ADR 0150).</summary>
+public interface IStartedPrimary : IDisposable
+{
+    /// <summary>The started process's id (diagnostics).</summary>
+    int ProcessId { get; }
+
+    /// <summary>True once the started process has ended.</summary>
+    bool HasExited { get; }
+
+    /// <summary>The exit code once <see cref="HasExited"/>; undefined before.</summary>
+    int ExitCode { get; }
 }
 
 /// <summary>
@@ -159,6 +177,83 @@ public static class SingleInstance
                 // No server yet (the primary is still starting) or it died mid-handshake: retry.
                 lastFailure = ex;
             }
+        }
+    }
+
+    /// <summary>
+    /// For a <c>--wait</c> launch (ADR 0150): always ends up a client, never the primary. If no primary runs (the
+    /// identity's mutex does not exist), <paramref name="startPrimary"/> starts one, at most once per call, and the
+    /// launch connects to whichever primary wins the election (the started one, or one a concurrent launch started).
+    /// The caller then forwards its request with <see cref="InstanceLaunch.ForwardAsync"/>, so a first launch with
+    /// <c>--wait</c> behaves exactly like one made while Folio was already running.
+    /// </summary>
+    /// <param name="startPrimary">Starts a primary process for the same identity; returns a handle to it, which this
+    /// method disposes before returning. Exceptions it throws propagate.</param>
+    /// <exception cref="InstanceUnavailableException">No primary could be reached before
+    /// <see cref="SingleInstanceOptions.StartedPrimaryTimeout"/>, or the started process ended while no primary ran.</exception>
+    /// <exception cref="IpcRemoteErrorException">The primary refused the connection (e.g. no common protocol version).</exception>
+    public static async Task<InstanceLaunch> ConnectOrStartPrimaryAsync(
+        InstanceIdentity identity,
+        Func<IStartedPrimary> startPrimary,
+        SingleInstanceOptions? options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        ArgumentNullException.ThrowIfNull(startPrimary);
+        options ??= new SingleInstanceOptions();
+
+        DateTime deadline = DateTime.UtcNow + options.StartedPrimaryTimeout;
+        Exception? lastFailure = null;
+        IStartedPrimary? started = null;
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                // Only looks at the mutex; never owns it, so this launch can never become the primary itself.
+                bool primaryPresent = PrimaryMutex.Exists(identity.MutexName);
+                if (!primaryPresent && started is null)
+                {
+                    started = startPrimary();
+                }
+                else if (!primaryPresent && started is { HasExited: true })
+                {
+                    // The started process ended (crash, or it lost the election to a primary that has gone since)
+                    // and nothing serves the identity now. Starting again could loop; report it instead.
+                    throw new InstanceUnavailableException(
+                        $"The Folio instance started for --wait (pid {started.ProcessId}) exited with code {started.ExitCode} before it could be reached.",
+                        lastFailure ?? new TimeoutException());
+                }
+
+                TimeSpan remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    throw new InstanceUnavailableException(
+                        $"No Folio instance for identity {identity.Id} could be reached within {options.StartedPrimaryTimeout}" +
+                        (started is null ? "." : $" after starting one (pid {started.ProcessId})."),
+                        lastFailure ?? new TimeoutException());
+                }
+
+                TimeSpan attempt = remaining < options.ConnectAttemptTimeout ? remaining : options.ConnectAttemptTimeout;
+                try
+                {
+                    InstanceClient client = await InstanceClient.ConnectAsync(
+                        identity.PipeName, attempt, options.ResponseTimeout, cancellationToken, options.Server.MaxMessageBytes)
+                        .ConfigureAwait(false);
+                    return InstanceLaunch.Secondary(client, options);
+                }
+                catch (Exception ex) when (ex is TimeoutException or IpcConnectionLostException or IOException)
+                {
+                    // The started primary is still coming up (its pipe server starts before its window), or a
+                    // primary died mid-handshake: look again.
+                    lastFailure = ex;
+                }
+            }
+        }
+        finally
+        {
+            started?.Dispose();
         }
     }
 }

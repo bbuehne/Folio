@@ -135,6 +135,26 @@ public sealed class InstanceServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Wait_ClientGoingAwayBeforeTheAck_CancelsClientDisconnected()
+    {
+        // Ctrl+C on a waiting launch right after it sent the request (ADR 0150): the shell has accepted and may track
+        // the wait, but the ack can no longer be delivered. The shell must still learn that the client is gone.
+        var clientClosed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _shell.OnOpen = _ => clientClosed.Task.WaitAsync(Guard, Ct);
+        System.IO.Pipes.NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(_identity);
+        await SendJsonAsync(pipe, """{"v":1,"type":"open","payload":{"workingDirectory":"C:\\w","targets":[{"path":"C:\\w\\a.md"}],"wait":true}}""");
+        OpenRequest request = await _shell.NextRequestAsync();
+        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration registration = request.ClientDisconnected.Register(() => disconnected.TrySetResult());
+
+        await pipe.DisposeAsync();
+        clientClosed.SetResult(); // the handler returns now; the server's ack write meets a closed pipe
+
+        await disconnected.Task.WaitAsync(Guard, Ct);
+        await AssertServerStillServesAsync();
+    }
+
+    [Fact]
     public async Task Wait_ClientGoingAway_CancelsClientDisconnected()
     {
         using var clientCts = CancellationTokenSource.CreateLinkedTokenSource(Ct);

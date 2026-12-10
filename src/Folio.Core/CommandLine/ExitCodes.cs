@@ -29,4 +29,8 @@ public static class ExitCodes
     /// shut down before reporting that the documents were closed. The client never hangs on a dead
     /// primary; it returns this code instead.</summary>
     public const int WaitAborted = 5;
+
+    /// <summary><c>--wait</c> only: the waiting launch was told to stop waiting (Ctrl+C or Ctrl+Break in its console,
+    /// ADR 0150). The documents stay open in Folio; only the wait ends, and the caller (git) sees a failure.</summary>
+    public const int WaitCancelled = 6;
 }

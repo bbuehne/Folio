@@ -5,6 +5,8 @@ using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Conditions;
 using FlaUI.Core.Tools;
 using FlaUI.UIA3;
+using Folio.Core.Ipc;
+using Folio.Core.Paths;
 
 namespace Folio.UiTests;
 
@@ -102,6 +104,37 @@ internal sealed class FolioApp : IDisposable
         }
 
         return new FolioApp(Application.Launch(info));
+    }
+
+    /// <summary>
+    /// Attaches UI Automation to a Folio started by something other than this helper (the background primary a
+    /// <c>--wait</c> launch starts, ADR 0150). Disposing it closes that Folio like <see cref="Launch"/>'s.
+    /// </summary>
+    public static FolioApp Attach(int processId) => new(Application.Attach(processId));
+
+    /// <summary>
+    /// Waits until a primary serves <paramref name="dataDir"/>'s identity and returns its process id, learned from the
+    /// pipe handshake (hello/welcome only; no request is sent, so nothing opens).
+    /// </summary>
+    public static int WaitForPrimaryProcessId(string dataDir)
+    {
+        InstanceIdentity identity = InstanceIdentity.ForCurrentProcess(AppPaths.FromEnvironment(dataDir));
+        DateTime deadline = DateTime.UtcNow + Timeout;
+        while (true)
+        {
+            try
+            {
+                InstanceClient client = InstanceClient.ConnectAsync(identity.PipeName, TimeSpan.FromSeconds(1), Timeout, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                int pid = client.ServerProcessId;
+                client.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                return pid;
+            }
+            catch (Exception ex) when (ex is TimeoutException or IOException or IpcException && DateTime.UtcNow < deadline)
+            {
+                // Not started yet: the waiting launch starts it, and its pipe server comes up before its window.
+            }
+        }
     }
 
     /// <summary>Starts Folio.exe as a plain process with redirected output (CLI behaviour, second launches).</summary>

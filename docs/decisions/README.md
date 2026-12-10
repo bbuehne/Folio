@@ -163,6 +163,8 @@ Status meanings:
 | [0331](0331-maps-static-inline-data-properties-as-text.md) | Maps: static, inline data only, properties as plain text, checked input with limits | Accepted (revisit) | 2026-12-10 |
 | [0332](0332-map-scope-allowlist.md) | The map scope allowlist | Accepted (revisit) | 2026-12-10 |
 | [0333](0333-map-chunk-topojson-client-and-license-closure.md) | Map chunk: topojson-client, lazy loading and the license closure | Accepted (revisit) | 2026-12-10 |
+| [0350](0350-diff-bridge-messages.md) | Diff view bridge: `diff.open` request, `diff.close` and `diff.state` events, host API not yet wired | Accepted (revisit) | 2026-12-10 |
+| [0351](0351-diff-view-in-the-page.md) | Diff view in the page: Monaco diff editor over the live model, Folio's own accept, replaces the panes | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

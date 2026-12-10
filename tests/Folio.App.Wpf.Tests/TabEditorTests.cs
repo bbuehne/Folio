@@ -203,7 +203,10 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         TabEditor editor = await RenderedAsync(shell, tab);
 
         await TypeAtStartAsync(editor, "Edited: ");
-        await UntilAsync(() => tab.IsDirty, "the page edit to reach Core");
+        // Typing is a sequence of doc.changed events; wait for the whole insertion, not just the first character
+        // (CI run after the merge saw "Ed" when IsDirty first turned true).
+        await UntilAsync(() => tab.Document.Text.StartsWith("Edited: ", StringComparison.Ordinal), "the whole page edit to reach Core");
+        Assert.True(tab.IsDirty);
         Assert.False(TestWindows.ForegroundIsOurs(), "Editing through DevTools input made a test window the foreground window.");
         Assert.StartsWith("Edited: ", tab.Document.Text, StringComparison.Ordinal);
 
@@ -303,7 +306,9 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.True(await shell.Model.CloseTabAsync(a, TestContext.Current.CancellationToken));
         await UntilAsync(() => shell.Service.Find(a) is null, "the editor to be released");
         Assert.Single(shell.Host.Editors);
-        Assert.Null(editor.View.CoreWebView2);
+        // Release is immediate; disposing the WebView2 completes asynchronously (seen on CI). A leak still fails here
+        // when the wait times out.
+        await UntilAsync(() => editor.View.CoreWebView2 is null, "the released editor's WebView2 to be disposed");
     });
 
     private static double Median(IEnumerable<double> values)

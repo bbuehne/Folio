@@ -67,7 +67,7 @@ Written for Gate M1 (folio-72m.16) on 2026-12-10 from the Beads closes, notes an
 
 **File I/O and exact preservation (SPEC 5.3)**
 - `folio-72m.1`: open and save with byte-exact preservation of encoding, BOM, per-line terminators and trailing-newline state; open-time round-trip check (a file that does not round-trip opens read-only); binary refusal and Windows-1252 fallback; atomic save (temp file plus `File.Replace` with backup, in-place for hard-linked files, read-only files refused). ADR 0016, 0031, 0034. At close: 50 MB loads in about 140 ms and retains about 97 MiB.
-- `folio-72m.17`: `AtomicFile` and `SharedFile` (read with `ReadWrite|Delete` sharing, no handle held across saves, so agents' atomic saves are never blocked) shared by documents, settings and recents.
+- `folio-72m.17`: `AtomicFile` and `SharedFile` (read with `ReadWrite|Delete` sharing, no handle held across saves) shared by documents, settings and recents. Correction (folio-53e, ADR 0375): this does not keep agents' atomic saves from ever being blocked; a rename over a file fails while any read of it is in progress, so reads are kept short and rare.
 - `folio-72m.3`: recent files (20) and folders (10), pins exempt, path identity, pruning after first paint. ADR 0058 to 0061, 0182. `folio-72m.19`: `RecentPath` identity, Save As onto an already open path refused, in-flight save tests (ADR 0063 amendment).
 - `folio-72m.21`: Alt+F4 per window, folder argument shows a "folders arrive later" notice (ADR 0181), prune recents at startup, the Windows read-only attribute shown as file state from first paint (ADR 0180).
 

@@ -145,10 +145,22 @@ internal sealed class FakeFileSystem : IFileSystemAccess
         }
     }
 
+    /// <summary>Stats of a path so far (a stat by path opens the file too, ADR 0375).</summary>
+    public int StatsOf(string path)
+    {
+        lock (_gate)
+        {
+            return _stats.TryGetValue(path, out int n) ? n : 0;
+        }
+    }
+
+    private readonly Dictionary<string, int> _stats = new(StringComparer.OrdinalIgnoreCase);
+
     public FileStat Stat(string path)
     {
         lock (_gate)
         {
+            _stats[path] = (_stats.TryGetValue(path, out int n) ? n : 0) + 1;
             if (_files.TryGetValue(path, out FakeFile? file))
             {
                 return new FileStat(true, false, file.Bytes.Length, file.LastWrite);
@@ -158,9 +170,10 @@ internal sealed class FakeFileSystem : IFileSystemAccess
         }
     }
 
-    public FileReadResult Read(string path, long maxContentBytes, CancellationToken cancellationToken)
+    public FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken)
     {
         FileReadResult result;
+        FakeFile taken;
         lock (_gate)
         {
             ReadCount++;
@@ -180,9 +193,21 @@ internal sealed class FakeFileSystem : IFileSystemAccess
                 ReadStatus.Ok,
                 new FileContentSnapshot(ContentHash.Compute(file.Bytes), file.Bytes.Length, file.LastWrite, file.Bytes.Length <= maxContentBytes ? (ReadOnlyMemory<byte>?)file.Bytes : null),
                 null);
+            taken = file;
         }
 
+        // Like the real read, which compares size and time through its own handle before closing it: a write that races the
+        // read (and leaves the file in place) marks the result as changing.
         AfterRead?.Invoke(path);
+        lock (_gate)
+        {
+            if (_files.TryGetValue(path, out FakeFile? now)
+                && (now.Bytes.Length != taken.Bytes.Length || now.LastWrite != taken.LastWrite))
+            {
+                result = result with { Changing = true };
+            }
+        }
+
         return result;
     }
 

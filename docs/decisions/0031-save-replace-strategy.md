@@ -77,3 +77,9 @@ ignore `.~*.folio-tmp` and `.~*.folio-bak`.
 - ReplaceFileW: https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew
 - File.Replace: https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace
 - GetFileInformationByHandle: https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getfileinformationbyhandle
+
+## Amendment 2026-12-10 (folio-53e)
+
+`FileShare.Delete` on Folio's reads lets other programs delete the file or rename it away, but not rename another file
+over it: on Windows that fails with "access denied" while Folio's read is in progress, whatever the sharing mode. Reads
+therefore hold the file only for the read itself and the change monitor reads rarely; measured and documented in ADR 0375.

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Folio.Core.IO;
 using Folio.Core.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace Folio.Core.Watching;
 
@@ -26,7 +27,14 @@ internal enum ReadStatus
 }
 
 /// <summary>Result of reading a whole file for a probe.</summary>
-internal sealed record FileReadResult(ReadStatus Status, FileContentSnapshot? Content, string? Error)
+/// <param name="Status">Whether the read worked.</param>
+/// <param name="Content">The content when <see cref="ReadStatus.Ok"/>.</param>
+/// <param name="Error">The error message otherwise.</param>
+/// <param name="Changing">
+/// The file's size or last write time moved while it was read (seen through the read's own handle, so no extra open is
+/// needed): the content may be a torn mix of two versions and the probe looks again once the file is quiet.
+/// </param>
+internal sealed record FileReadResult(ReadStatus Status, FileContentSnapshot? Content, string? Error, bool Changing = false)
 {
     public static FileReadResult NotFound { get; } = new(ReadStatus.NotFound, null, null);
 }
@@ -34,13 +42,18 @@ internal sealed record FileReadResult(ReadStatus Status, FileContentSnapshot? Co
 /// <summary>
 /// The file system as the monitor sees it. The real implementation reads with <see cref="SharedFile.Sharing"/> and never
 /// holds a handle past the call (ADR 0031, 0051); tests substitute an in-memory one so every ordering is reproducible.
+/// Every call that touches a file opens it (a stat by path for microseconds, a read for as long as the read takes), and while
+/// it is open another program's replace-rename of that file fails on Windows; the monitor keeps these calls rare (ADR 0375).
 /// </summary>
 internal interface IFileSystemAccess
 {
     FileStat Stat(string path);
 
-    /// <summary>Reads and hashes the whole file. Never throws for I/O conditions; reports them in the status.</summary>
-    FileReadResult Read(string path, long maxContentBytes, CancellationToken cancellationToken);
+    /// <summary>
+    /// Reads and hashes the whole file, holding it open only for the read itself and reporting whether it changed meanwhile
+    /// (<see cref="FileReadResult.Changing"/>). Never throws for I/O conditions; reports them in the status.
+    /// </summary>
+    FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken);
 
     /// <summary>Every file and folder below <paramref name="root"/>, skipping (and not descending into) excluded paths.</summary>
     IReadOnlyList<TreeEntry> EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken);
@@ -99,41 +112,48 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
         }
     }
 
-    public FileReadResult Read(string path, long maxContentBytes, CancellationToken cancellationToken)
+    public FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken)
     {
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing, bufferSize: 0, FileOptions.SequentialScan);
-            long expected = stream.Length;
-            if (expected > maxContentBytes)
+            // The handle is open only for the read itself: one open, length and time, the read (one call for the content and
+            // one that confirms the end on a local file), length and time again, close. Hashing happens after the close,
+            // because any open handle makes another program's replace-rename of this file fail (folio-53e, ADR 0375).
+            // The buffer is allocated and faulted in before the open when the size is likely the last known one (for 10 MB that
+            // is milliseconds that would otherwise be spent with the file open).
+            long limit = maxContentBytes < long.MaxValue ? maxContentBytes + 1 : long.MaxValue;
+            byte[]? prepared = sizeHint > 0 && sizeHint <= maxContentBytes ? SharedFile.Prepare(sizeHint, limit) : null;
+            byte[] buffer;
+            int count;
+            long length;
+            bool changing;
+            DateTime lastWrite;
+            using (SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing))
             {
-                using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                var buffer = new byte[ChunkBytes];
-                long total = 0;
-                int read;
-                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                length = RandomAccess.GetLength(handle);
+                if (length > maxContentBytes)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    sha.AppendData(buffer, 0, read);
-                    total += read;
+                    return ReadLarge(handle, length, cancellationToken);
                 }
 
-                DateTime time = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
-                return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(Convert.ToHexStringLower(sha.GetHashAndReset()), total, time, null), null);
+                DateTime before = File.GetLastWriteTimeUtc(handle);
+                buffer = SharedFile.ReadFromStart(handle, length, limit, prepared, out count);
+                lastWrite = File.GetLastWriteTimeUtc(handle);
+                changing = count != length || lastWrite != before || RandomAccess.GetLength(handle) != length;
             }
 
-            using var memory = new MemoryStream(expected > 0 ? (int)expected : 0);
-            var chunk = new byte[(int)Math.Clamp(expected, 4096, ChunkBytes)];
-            int n;
-            while ((n = stream.Read(chunk, 0, chunk.Length)) > 0)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (buffer.Length > count + (count / 4) + 8192)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                memory.Write(chunk, 0, n);
+                buffer = SharedFile.Exact(buffer, count); // The file shrank a lot: do not keep the larger buffer alive in the event.
             }
 
-            DateTime lastWrite = File.GetLastWriteTimeUtc(stream.SafeFileHandle);
-            byte[] bytes = memory.ToArray();
-            return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(ContentHash.Compute(bytes), bytes.LongLength, lastWrite, bytes), null);
+            ReadOnlyMemory<byte> bytes = buffer.AsMemory(0, count);
+            string sha256 = ContentHash.Compute(bytes.Span);
+
+            // A file that grew past the limit while it was read is reported without bytes; it is "changing", so the probe looks again.
+            ReadOnlyMemory<byte>? kept = count <= maxContentBytes ? bytes : null;
+            return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(sha256, count, lastWrite, kept), null, changing);
         }
         catch (FileNotFoundException)
         {
@@ -151,6 +171,29 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
         {
             return new FileReadResult(ReadStatus.Failed, null, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Files above the content limit are hashed while streaming, so the handle stays open for the whole hash (seconds for a
+    /// file of hundreds of megabytes). Such files are rare and are probed only on a confirmed change.
+    /// </summary>
+    private static FileReadResult ReadLarge(SafeFileHandle handle, long length, CancellationToken cancellationToken)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        DateTime before = File.GetLastWriteTimeUtc(handle);
+        var buffer = new byte[ChunkBytes];
+        long total = 0;
+        int read;
+        while ((read = RandomAccess.Read(handle, buffer, total)) > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            sha.AppendData(buffer, 0, read);
+            total += read;
+        }
+
+        DateTime time = File.GetLastWriteTimeUtc(handle);
+        bool changing = total != length || time != before;
+        return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(Convert.ToHexStringLower(sha.GetHashAndReset()), total, time, null), null, changing);
     }
 
     public IReadOnlyList<TreeEntry> EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken)

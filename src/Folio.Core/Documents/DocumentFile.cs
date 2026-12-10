@@ -11,14 +11,13 @@ namespace Folio.Core.Documents;
 /// </summary>
 /// <remarks>
 /// Reads open the file with <c>FileShare.ReadWrite | FileShare.Delete</c> (<c>SharedFile.Sharing</c>) and close it before
-/// returning, so another process can write, rename or delete the file at any time (the agent
-/// simulator showed that holding a handle without <c>FileShare.Delete</c> breaks atomic saves).
+/// returning, so another process can write, delete or rename the file away (the agent simulator showed that holding a handle
+/// without <c>FileShare.Delete</c> breaks atomic saves). While a read is in progress, another program's rename over the file
+/// (the usual atomic save) still fails on Windows, so reads hold the file only for the read itself (folio-53e, ADR 0375).
 /// Writes follow ADR 0031. All work runs on the thread pool; nothing here blocks the caller.
 /// </remarks>
 public static class DocumentFile
 {
-    private const int ReadChunkBytes = 1024 * 1024;
-
     /// <summary>
     /// Reads a file and decodes it. The returned document's <see cref="TextDocument.Disk"/> holds
     /// the hash of exactly the bytes read.
@@ -35,14 +34,17 @@ public static class DocumentFile
         options ??= new DocumentLoadOptions();
         string fullPath = Path.GetFullPath(path);
 
-        byte[] bytes;
+        // The file is open only while it is read: one call for the whole length plus one that confirms the end. Any open
+        // handle makes another program's replace-rename of the file fail on Windows (folio-53e, ADR 0375).
+        byte[] buffer;
+        int count;
         DateTime lastWrite;
         using (SafeFileHandle handle = File.OpenHandle(
             fullPath,
             FileMode.Open,
             FileAccess.Read,
             SharedFile.Sharing,
-            FileOptions.Asynchronous | FileOptions.SequentialScan))
+            FileOptions.Asynchronous))
         {
             long length = RandomAccess.GetLength(handle);
             if (length > options.MaxBytes)
@@ -50,15 +52,17 @@ public static class DocumentFile
                 return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
             }
 
-            bytes = await ReadAllAsync(handle, length, options.MaxBytes, cancellationToken).ConfigureAwait(false);
-            if (bytes.LongLength > options.MaxBytes)
-            {
-                return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
-            }
-
+            // The file may change size while it is read (an agent appending); read until EOF either way, up to one byte past the limit.
+            (buffer, count) = await SharedFile.ReadFromStartAsync(handle, length, options.MaxBytes < long.MaxValue ? options.MaxBytes + 1 : long.MaxValue, cancellationToken).ConfigureAwait(false);
             lastWrite = File.GetLastWriteTimeUtc(handle);
         }
 
+        if (count > options.MaxBytes)
+        {
+            return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
+        }
+
+        byte[] bytes = SharedFile.Exact(buffer, count);
         return await Task.Run(
             () =>
             {
@@ -183,55 +187,13 @@ public static class DocumentFile
         return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles);
     }
 
-    private static async Task<byte[]> ReadAllAsync(SafeFileHandle handle, long expectedLength, long maxBytes, CancellationToken cancellationToken)
-    {
-        // The file may change size while it is read (an agent appending); read until EOF either way.
-        var buffer = new byte[(int)Math.Min(expectedLength, Array.MaxLength)];
-        long offset = 0;
-        while (true)
-        {
-            if (offset == buffer.Length)
-            {
-                if (buffer.LongLength > maxBytes)
-                {
-                    return buffer;
-                }
-
-                var probe = new byte[1];
-                int extra = await RandomAccess.ReadAsync(handle, probe, offset, cancellationToken).ConfigureAwait(false);
-                if (extra == 0)
-                {
-                    return buffer;
-                }
-
-                Array.Resize(ref buffer, (int)Math.Min(Math.Max(buffer.LongLength * 2, buffer.LongLength + ReadChunkBytes), Math.Min(Array.MaxLength, maxBytes + 1)));
-                buffer[offset] = probe[0];
-                offset++;
-                continue;
-            }
-
-            int toRead = (int)Math.Min(buffer.Length - offset, ReadChunkBytes);
-            int read = await RandomAccess.ReadAsync(handle, buffer.AsMemory((int)offset, toRead), offset, cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                Array.Resize(ref buffer, (int)offset);
-                return buffer;
-            }
-
-            offset += read;
-        }
-    }
-
-    /// <summary>Hash of a file's current bytes, read with full sharing. Used by tests and the change monitor.</summary>
+    /// <summary>
+    /// Hash of a file's current bytes, read with full sharing. The file is read into memory and closed before it is hashed,
+    /// so it is open only for the read (ADR 0375). Used by tests.
+    /// </summary>
     public static async Task<string> ComputeDiskHashAsync(string path, CancellationToken cancellationToken = default)
     {
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            SharedFile.Sharing,
-            bufferSize: 0,
-            FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return await ContentHash.ComputeAsync(stream, cancellationToken).ConfigureAwait(false);
+        byte[] bytes = await SharedFile.ReadUpToAsync(path, Array.MaxLength, cancellationToken).ConfigureAwait(false);
+        return ContentHash.Compute(bytes);
     }
 }

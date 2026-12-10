@@ -830,8 +830,10 @@ public sealed class SessionStore : IDisposable
                 return DiskChange.Changed;
             }
 
-            using var stream = new FileStream(original.Path, FileMode.Open, FileAccess.Read, SharedFile.Sharing, bufferSize: 1 << 16, FileOptions.SequentialScan);
-            string hash = ContentHash.ComputeAsync(stream, cancellationToken).GetAwaiter().GetResult();
+            // Read whole and closed before hashing: the file is open only for the read (ADR 0375). Its size equals a document
+            // that was open, so holding it in memory for the hash is fine.
+            cancellationToken.ThrowIfCancellationRequested();
+            string hash = ContentHash.Compute(SharedFile.ReadAllBytes(original.Path));
             return string.Equals(hash, original.Sha256, StringComparison.Ordinal) ? DiskChange.Unchanged : DiskChange.Changed;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)

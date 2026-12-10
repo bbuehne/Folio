@@ -58,7 +58,9 @@ internal static class Program
         }
 
         // Automation and UI test runs never take the foreground (ADR 0114).
-        Services.ShellActivation.Configure(AutomationLaunchPolicy.NoActivate(options, paths, Environment.GetEnvironmentVariable));
+        Services.ShellActivation.Configure(
+            AutomationLaunchPolicy.NoActivate(options, paths, Environment.GetEnvironmentVariable),
+            Environment.GetEnvironmentVariable(TestMonitor.EnvironmentVariable));
 
         using FolioLogging logging = FolioLogging.Create(paths);
         ILogger log = logging.LoggerFactory.CreateLogger("Folio.App");

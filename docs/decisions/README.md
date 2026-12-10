@@ -187,6 +187,7 @@ Status meanings:
 | [0370](0370-csv-table-reload-highlight.md) | CSV/TSV table: rows changed by a reload are highlighted by source line (sort-safe, shown page only) | Accepted (revisit) | 2026-12-10 |
 | [0375](0375-reads-and-other-programs-replace-renames.md) | Folio's reads can make another program's atomic save fail; keep them short and rare (measured) | Accepted (revisit) | 2026-12-10 |
 | [0376](0376-snap-settings-afterload-steps-and-windows-tfm.md) | Folio.Snap: per-shot settings and afterLoad steps through UI Automation; Snap becomes net10.0-windows | Accepted (revisit) | 2026-12-10 |
+| [0377](0377-test-windows-open-on-a-chosen-monitor.md) | Test-launched Folio windows open on a chosen monitor (FOLIO_TEST_MONITOR, default right-most) | Accepted (revisit) | 2026-12-10 |
 | [0400](0400-html-view-own-environment-thread-and-lockdown.md) | The rendered HTML view runs in its own WebView2 environment, on its own thread, with no bridge | Accepted (revisit) | 2026-12-10 |
 | [0401](0401-html-view-folder-host-and-file-scope.md) | An HTML document is served from a per-folder host; only its folder and subfolders are reachable | Accepted (revisit) | 2026-12-10 |
 | [0402](0402-html-view-shows-the-buffer-and-reloads.md) | The HTML view shows Core's buffer, reloads after a typing pause or at once on a disk change, keeps the scroll position | Accepted (revisit) | 2026-12-10 |

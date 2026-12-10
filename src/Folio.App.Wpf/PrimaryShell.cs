@@ -154,6 +154,8 @@ internal sealed class PrimaryShell
             new Services.WorkspaceShellService(() => windowManager.MostRecentWindow), Folio.Core.Workspace.ShellRecycleBin.Instance);
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.CommandPalette")));
+        appViewModel.AttachQuickOpen(new QuickOpen.QuickOpenWindowPresenter(
+            () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.QuickOpen")));
 
         // Remote chart and map data (ADR 0310): used only for documents whose remote content is allowed, public addresses only.
         using var remoteData = new Folio.Core.Preview.RemoteDataFetcher();

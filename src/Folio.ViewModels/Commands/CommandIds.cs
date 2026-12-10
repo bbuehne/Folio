@@ -45,6 +45,9 @@ public static class CommandIds
     /// <summary>Open the command palette (Ctrl+Shift+P, SPEC 5.10).</summary>
     public const string AppCommandPalette = "app.commandPalette";
 
+    /// <summary>Open Quick Open, the fuzzy file finder over the window's workspace (Ctrl+P, SPEC 5.7).</summary>
+    public const string AppQuickOpen = "app.quickOpen";
+
     /// <summary>Switch the active tab to Raw view.</summary>
     public const string ViewRaw = "view.raw";
 

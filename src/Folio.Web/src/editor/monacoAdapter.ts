@@ -5,12 +5,12 @@
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
 import type { EolKind, Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
 import type { EditorScrollSurface } from '../render/preview';
+import { CHANGE_HIGHLIGHT_MS, changedLineRanges } from './changedRegions';
 import type { ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
 import { READ_ONLY_MESSAGE } from './session';
 import type { Monaco } from './monacoSetup';
 import { applyFolioThemes, themeNameOf } from './themes';
 
-const HIGHLIGHT_MS = 1500;
 
 class MonacoModelPort implements TextModelPort {
   constructor(
@@ -148,6 +148,9 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       applyFolioThemes(monaco, theme);
       monaco.editor.setTheme(themeNameOf(theme.mode));
       document.documentElement.dataset['folioTheme'] = theme.mode;
+      // The change highlight's fade is CSS; the host's reduced-motion flag turns it off like the OS preference does.
+      if (theme.reducedMotion) document.documentElement.dataset['folioReducedMotion'] = 'true';
+      else delete document.documentElement.dataset['folioReducedMotion'];
     },
 
     getViewSnapshot(): ViewSnapshot {
@@ -156,7 +159,9 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
         active: { line: s.positionLineNumber, column: s.positionColumn },
       }));
       const visible = editor.getVisibleRanges()[0];
-      return { selections, firstVisibleLine: visible?.startLineNumber ?? 1, scrollTop: editor.getScrollTop() };
+      const firstVisibleLine = visible?.startLineNumber ?? 1;
+      const scrollTop = editor.getScrollTop();
+      return { selections, firstVisibleLine, scrollTop, firstVisibleOffset: scrollTop - editor.getTopForLineNumber(firstVisibleLine) };
     },
 
     restoreView(selections: readonly WireSelection[], scrollTop: number | undefined): void {
@@ -171,6 +176,13 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       if (scrollTop !== undefined && Number.isFinite(scrollTop)) editor.setScrollTop(scrollTop);
     },
 
+    scrollToLine(line: number, offsetPx: number): void {
+      const model = editor.getModel();
+      if (model === null) return;
+      const n = Math.min(model.getLineCount(), Math.max(1, Math.floor(line)));
+      editor.setScrollTop(Math.max(0, editor.getTopForLineNumber(n) + (Number.isFinite(offsetPx) ? offsetPx : 0)));
+    },
+
     reveal(line: number, column: number): void {
       const model = editor.getModel();
       if (model === null) return;
@@ -182,15 +194,23 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
 
     highlight(ranges: readonly TextRange[]): void {
       if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+      const model = editor.getModel();
+      if (model === null) return;
+      // Whole lines, merged (ADR 0355). The fade is CSS (changed.css); the decorations go away when it has run.
       highlights.set(
-        ranges.map((r) => ({
-          range: new monaco.Range(r.startLine, r.startColumn, r.endLine, r.endColumn),
-          options: { className: 'folio-host-change', isWholeLine: r.startLine !== r.endLine || r.startColumn === r.endColumn, stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges },
+        changedLineRanges(ranges, model.getLineCount()).map((run) => ({
+          range: new monaco.Range(run.start, 1, run.end, 1),
+          options: {
+            isWholeLine: true,
+            className: 'folio-host-change',
+            linesDecorationsClassName: 'folio-host-change-margin',
+            stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+          },
         })),
       );
       highlightTimer = setTimeout(() => {
         highlights.clear();
-      }, HIGHLIGHT_MS);
+      }, CHANGE_HIGHLIGHT_MS);
     },
 
     whenRendered(): Promise<void> {

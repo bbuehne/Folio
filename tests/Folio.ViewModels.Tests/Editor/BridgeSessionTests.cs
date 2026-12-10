@@ -542,6 +542,52 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task An_automatic_reload_is_sent_as_one_reload_edit_with_highlight_and_keep_scroll_and_its_echo_is_not_applied_again()
+    {
+        await StartAsync("keep 1\r\nkeep 2\r\nold\r\nkeep 3\r\n");
+        await _ui.RunAsync(() =>
+        {
+            // What the change monitor's state machine does after it read the new bytes: swap the snapshot.
+            Tab.ReplaceForExternalReload(Tab.Document.ApplyEdits([new DocumentEdit(3, 1, 3, 4, "new from the agent")]));
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("doc.applyEdits");
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the host echo"));
+
+        DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
+        Assert.Equal(ApplyEditsReason.Reload, applied.Reason);
+        Assert.True(applied.Highlight);
+        Assert.True(applied.KeepScroll);
+        Folio.Core.Bridge.Protocol.TextEdit edit = Assert.Single(applied.Edits);
+        Assert.Equal(3, edit.Range.StartLine);
+        Assert.Equal(3, edit.Range.EndLine);
+        Assert.Equal("keep 1\nkeep 2\nnew from the agent\nkeep 3\n", _page.Text);
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal("keep 1\r\nkeep 2\r\nnew from the agent\r\nkeep 3\r\n", Tab.Document.Text); // the echo text was not applied
+            Assert.Equal(1, _page.Count("doc.open"));
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Other_host_edits_are_never_highlighted()
+    {
+        await StartAsync("one\ntwo\nthree\n");
+        await _ui.RunAsync(() =>
+        {
+            Tab.ApplyEdits([new DocumentEdit(1, 1, 1, 4, "ONE")]); // a plain Core-side edit
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("doc.applyEdits");
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the host echo"));
+        DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
+        Assert.Equal(ApplyEditsReason.Reload, applied.Reason);
+        Assert.False(applied.Highlight);
+        Assert.True(applied.KeepScroll);
+    }
+
+    [Fact]
     public async Task A_raw_tab_is_render_complete_without_any_render_completed()
     {
         await StartAsync("# T\n");

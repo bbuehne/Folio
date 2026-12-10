@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-25",
+  "kind": "event",
+  "type": "diff.state",
+  "payload": { "docId": "d-7f3a", "open": false, "hunkCount": 0, "closeReason": "user", "kind": "reload" }
+}

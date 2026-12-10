@@ -72,6 +72,8 @@ export interface ViewSnapshot {
   selections: Selection[];
   firstVisibleLine: number;
   scrollTop: number;
+  /** Pixels the view is scrolled past the top of `firstVisibleLine` (0 when that line starts at the top edge). Absent: 0. */
+  firstVisibleOffset?: number;
 }
 
 export interface EditorPort {
@@ -84,6 +86,8 @@ export interface EditorPort {
   getViewSnapshot(): ViewSnapshot;
   /** Restores selections (validated against the model) and the scroll position. */
   restoreView(selections: readonly Selection[], scrollTop: number | undefined): void;
+  /** Scrolls so that `line` starts `offsetPx` above the top edge of the view (ADR 0357: keeps the same text in view after a reload). */
+  scrollToLine(line: number, offsetPx: number): void;
   /** Moves the caret to the position and centers it. */
   reveal(line: number, column: number): void;
   /** Briefly marks ranges changed by the host (reload, revert). */

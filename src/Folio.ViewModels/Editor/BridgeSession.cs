@@ -1104,7 +1104,10 @@ public sealed class BridgeSession : IDisposable
         TextDocument pageHad = _pageDocument ?? e.Previous;
         if (!string.Equals(e.Previous.Text, e.Current.Text, StringComparison.Ordinal))
         {
-            _ = PushCoreChangeAsync(e.Cause is DocumentChangeCause.Reverted or DocumentChangeCause.Reopened ? ApplyEditsReason.Revert : ApplyEditsReason.Reload);
+            // An automatic reload of what another program wrote is the one change the page highlights and explains (SPEC 5.4,
+            // ADR 0352); a revert or reopen is the user's own action, and the other host edits are bookkeeping.
+            ApplyEditsReason reason = e.Cause is DocumentChangeCause.Reverted or DocumentChangeCause.Reopened ? ApplyEditsReason.Revert : ApplyEditsReason.Reload;
+            _ = PushCoreChangeAsync(reason, highlight: e.Cause == DocumentChangeCause.ExternalReload);
         }
         else
         {
@@ -1117,7 +1120,7 @@ public sealed class BridgeSession : IDisposable
     }
 
     /// <summary>Sends Core's change since <see cref="_pageDocument"/> as one <c>doc.applyEdits</c> (ADR 0122).</summary>
-    private async Task PushCoreChangeAsync(ApplyEditsReason reason)
+    private async Task PushCoreChangeAsync(ApplyEditsReason reason, bool highlight = false)
     {
         if (_disposed || _endpoint is not { IsReady: true } endpoint || _pageDocument is not { } sent)
         {
@@ -1148,7 +1151,7 @@ public sealed class BridgeSession : IDisposable
                 BaseVersion = _version,
                 Edits = BridgeTextEdits.ToWireEdits(batch),
                 Reason = reason,
-                Highlight = false,
+                Highlight = highlight,
                 KeepScroll = true,
             }).ConfigureAwait(true);
             if (_pendingHostBatches.Contains(batch))

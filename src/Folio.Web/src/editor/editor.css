@@ -18,17 +18,4 @@ html[data-folio-theme='highContrast'] {
   background: #1e1e1e;
 }
 
-/* Ranges changed by the host (reload, revert): a short highlight, ARCHITECTURE 4.4. */
-.folio-host-change {
-  background-color: rgba(255, 200, 0, 0.25);
-}
-
-html[data-folio-theme='dark'] .folio-host-change {
-  background-color: rgba(255, 200, 0, 0.18);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .folio-host-change {
-    transition: background-color 0.3s ease-out;
-  }
-}
+/* Ranges changed by the host (reload, revert): the highlight lives in changed.css (folio-e33.7). */

@@ -330,6 +330,40 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_raw_tab_gets_no_view_mode_after_open_and_a_mode_change_sends_view_setMode()
+    {
+        await StartAsync("# T\n");
+        Assert.Equal(0, _page.Count("view.setMode"));
+
+        await _ui.RunAsync(() =>
+        {
+            Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split;
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.setMode");
+        ViewSetModePayload split = _page.LastEvent(BridgeMessages.ViewSetMode)!;
+        Assert.Equal(Session.DocId, split.DocId);
+        Assert.Equal(ViewMode.Split, split.Mode);
+
+        await _ui.RunAsync(() =>
+        {
+            Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+            Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.setMode", 3);
+        Assert.Equal(ViewMode.Raw, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
+    }
+
+    [Fact]
+    public async Task A_restored_non_raw_tab_sends_its_mode_right_after_the_document_opens()
+    {
+        await StartAsync("# T\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered);
+        await _page.WaitForAsync("view.setMode");
+        Assert.Equal(ViewMode.Rendered, _page.LastEvent(BridgeMessages.ViewSetMode)!.Mode);
+    }
+
+    [Fact]
     public async Task Command_invoke_runs_the_registry_command()
     {
         await StartAsync("x");

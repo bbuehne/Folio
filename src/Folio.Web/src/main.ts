@@ -20,7 +20,7 @@ setRenderState(root, 'pending', BOOT_SEQ);
 const container = document.getElementById('app');
 if (container === null) throw new Error('editor.html has no #app element.');
 
-// Editor pane (Monaco) and the empty preview seam, laid out by the tab's view mode (ADR 0201).
+// Editor pane (Monaco) and the empty preview seam, laid out by the tab's view mode (ADR 0170).
 const layout = createViewLayout(container);
 
 const transport = createBridgeTransport(window);

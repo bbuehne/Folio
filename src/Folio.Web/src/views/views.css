@@ -1,4 +1,4 @@
-/* View-mode layout (ADR 0201): editor pane, splitter, preview pane in one row. */
+/* View-mode layout (ADR 0170): editor pane, splitter, preview pane in one row. */
 .folio-views {
   display: flex;
   flex-direction: row;

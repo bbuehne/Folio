@@ -68,7 +68,7 @@ export interface SessionOptions {
   setRenderState: (state: RenderState, seq: number) => void;
   /** Delay of the trailing `view.state` event after cursor or scroll changes. */
   viewStateDelayMs?: number;
-  /** Called when the host sets the tab's view mode (`view.setMode`); the page lays itself out (ADR 0201). */
+  /** Called when the host sets the tab's view mode (`view.setMode`); the page lays itself out (ADR 0170). */
   onViewMode?: (mode: ViewMode) => void;
   /** Optional timing marks (`performance.mark`), for the 50 MB measurement. */
   mark?: (name: string) => void;
@@ -297,7 +297,7 @@ export class EditorSession {
   /**
    * `view.setMode`: the tab's view mode changed. A stale docId (another document's page state) is
    * ignored, like `view.reveal`. The mode stays across `doc.open`: the host re-sends it after an
-   * open only when it is not `raw`, and a reloaded page starts at `raw` (ADR 0201).
+   * open only when it is not `raw`, and a reloaded page starts at `raw` (ADR 0170).
    */
   setViewMode(payload: ViewSetModePayload): void {
     if (this.#doc?.docId !== payload.docId) return;

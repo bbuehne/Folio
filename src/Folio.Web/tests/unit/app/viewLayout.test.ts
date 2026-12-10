@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ViewMode } from '../../../src/bridge/protocol';
 import { clampSplit, createViewLayout, SPLIT_DEFAULT, SPLIT_MAX, SPLIT_MIN, type ViewLayout } from '../../../src/views/viewLayout';
 
-describe('view layout (ADR 0201)', () => {
+describe('view layout (ADR 0170)', () => {
   let host: HTMLElement;
   let layout: ViewLayout;
 

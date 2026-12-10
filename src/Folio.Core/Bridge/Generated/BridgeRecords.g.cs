@@ -528,7 +528,7 @@ public sealed record ViewRevealPayload
 }
 
 /// <summary>
-/// <c>view.setMode</c> (H-&gt;W event, M2, ADR 0201): the tab's view mode changed; the page lays itself out to match.
+/// <c>view.setMode</c> (H-&gt;W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match.
 /// </summary>
 public sealed record ViewSetModePayload
 {

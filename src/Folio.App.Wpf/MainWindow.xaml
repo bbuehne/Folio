@@ -59,6 +59,27 @@
             </MenuItem>
         </Menu>
 
+        <!-- View-mode toolbar (SPEC 5.2, ADR 0170). The buttons are the same registry commands as the View menu
+             (Tag = command id, wired in code-behind); a mode the active format does not offer is disabled. -->
+        <controls:Region DockPanel.Dock="Top"
+                x:Name="ViewToolbar"
+                AutomationProperties.AutomationId="ViewToolbar"
+                AutomationProperties.Name="View mode"
+                Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="6,3"
+                Visibility="{Binding Window.ActiveTab, Converter={StaticResource VisibleWhen}}">
+            <StackPanel Orientation="Horizontal">
+                <controls:ModeToggleButton Content="Raw" Tag="view.raw" Margin="0,0,4,0" Padding="10,3"
+                          IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Raw}" />
+                <controls:ModeToggleButton Content="Rendered" Tag="view.rendered" Margin="0,0,4,0" Padding="10,3"
+                          IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Rendered}" />
+                <controls:ModeToggleButton Content="Split" Tag="view.split" Padding="10,3"
+                          IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
+            </StackPanel>
+        </controls:Region>
+
         <!-- Status bar (SPEC 5.10). Line/column, word count and render status need the editor and renderers
              (folio-7aq.3 and later); they are not shown until those exist rather than showing invented values. -->
         <controls:Region DockPanel.Dock="Bottom"

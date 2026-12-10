@@ -337,7 +337,7 @@ export interface ViewRevealPayload {
   column?: Int;
 }
 
-/** `view.setMode` (H->W event, M2, ADR 0201): the tab's view mode changed; the page lays itself out to match. */
+/** `view.setMode` (H->W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match. */
 export interface ViewSetModePayload {
   docId: string;
   mode: ViewMode;

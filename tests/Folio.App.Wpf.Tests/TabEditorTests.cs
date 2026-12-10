@@ -216,6 +216,49 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task A_view_mode_change_reaches_the_page_and_a_restored_mode_is_applied_after_open() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        string path = WriteFile("modes.md", "# Modes\n");
+        DocumentTabViewModel tab = await OpenAsync(shell, path);
+        TabEditor editor = await RenderedAsync(shell, tab);
+
+        async Task<string> PageModeAsync() =>
+            (await Cdp.EvaluateAsync(editor.View, "document.getElementById('app').dataset.folioViewMode")).GetString()!;
+
+        async Task<bool> PaneShownAsync(string id) =>
+            (await Cdp.EvaluateAsync(editor.View, $"!document.getElementById('{id}').hidden")).GetBoolean();
+
+        Assert.Equal("raw", await PageModeAsync());
+        Assert.False(await PaneShownAsync("folio-preview"));
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split;
+        await UntilAsync(async () => await PageModeAsync() == "split", "view.setMode split to reach the page");
+        Assert.True(await PaneShownAsync("folio-editor"));
+        Assert.True(await PaneShownAsync("folio-preview"));
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        await UntilAsync(async () => await PageModeAsync() == "rendered", "view.setMode rendered to reach the page");
+        Assert.False(await PaneShownAsync("folio-editor"));
+        Assert.True(await PaneShownAsync("folio-preview"));
+
+        // The page keeps its text and Core is untouched by a layout change.
+        Assert.Equal("# Modes\n", await PageTextAsync(editor));
+        Assert.False(tab.IsDirty);
+
+        // A renderer crash reloads the page in raw; the host re-sends the tab's mode right after doc.open.
+        int[] renderers = await _env.Environment.InvokeAsync(e => e.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId).ToArray());
+        foreach (int pid in renderers) Process.GetProcessById(pid).Kill();
+        await UntilAsync(() => !editor.Session.IsRenderComplete, "the crash to be noticed");
+        await RenderedAsync(shell, tab);
+        await UntilAsync(async () => await PageModeAsync() == "rendered", "the restored mode to be applied after the reload");
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        await UntilAsync(async () => await PageModeAsync() == "raw", "view.setMode raw to reach the page");
+        Assert.True(await PaneShownAsync("folio-editor"));
+    });
+
+    [Fact]
     public Task An_edit_in_the_page_saves_byte_exact_and_survives_a_renderer_crash() => ui.RunAsync(async () =>
     {
         await using Shell shell = await StartAsync();

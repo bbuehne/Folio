@@ -1,5 +1,5 @@
 /**
- * View modes Raw / Rendered / Split in the built editor page (folio-7aq.13, ADR 0201), against the
+ * View modes Raw / Rendered / Split in the built editor page (folio-7aq.13, ADR 0170), against the
  * fake host of harness.ts. The preview pane is the empty seam folio-7aq.14 fills.
  */
 import { expect, test, type Page } from '@playwright/test';

@@ -104,7 +104,7 @@ describe('installKeyboardRouter', () => {
     expect(reachedTarget).toBe(false);
   });
 
-  it('takes Ctrl+Shift+V from the editor, so it never pastes as plain text (view.cycle, ADR 0201)', () => {
+  it('takes Ctrl+Shift+V from the editor, so it never pastes as plain text (view.cycle, ADR 0170)', () => {
     const { commands, setShortcuts } = install();
     setShortcuts([{ chord: 'Ctrl+Shift+KeyV', commandId: 'view.cycle' }]);
     const { event, reachedTarget } = press('KeyV', { ctrlKey: true, shiftKey: true });

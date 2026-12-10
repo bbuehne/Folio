@@ -1,5 +1,5 @@
 /**
- * Page layout for the three view modes of a tab (SPEC 5.2, ADR 0201, folio-7aq.13).
+ * Page layout for the three view modes of a tab (SPEC 5.2, ADR 0170, folio-7aq.13).
  *
  * The page has two panes inside one host element: the editor pane (Monaco) and the preview pane.
  * `raw` shows the editor only, `rendered` the preview only, `split` both side by side with a

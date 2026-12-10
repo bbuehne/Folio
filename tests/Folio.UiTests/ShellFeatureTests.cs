@@ -221,6 +221,42 @@ public class ShellFeatureTests
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name != "View mode: Raw");
     }
 
+    [Fact]
+    public void The_view_toolbar_switches_the_mode_through_UI_Automation_and_disables_modes_the_format_lacks()
+    {
+        using var workspace = new TestWorkspace();
+        string markdown = workspace.CopyFixture("markdown", "alerts.md");
+        string text = Path.Combine(workspace.Root, "notes.txt");
+        File.WriteAllText(text, "plain text\n");
+        using FolioApp app = FolioApp.Launch(workspace.Args(markdown, text));
+        Window window = app.WaitForWindow();
+        AutomationElement[] tabs = FolioApp.WaitForTabs(window, "alerts.md", "notes.txt");
+        AutomationElement toolbar = FolioApp.WaitForRegion(window, "ViewToolbar");
+
+        // The text file is the active tab or becomes it: only Raw is offered.
+        tabs[1].AsTabItem().Select();
+        FolioApp.WaitForStatus(window, "StatusLanguage", e => e.Name == "Language: Plain Text");
+        Assert.True(FolioApp.FindChild(toolbar, "Toolbar_view.raw").IsEnabled);
+        Assert.False(FolioApp.FindChild(toolbar, "Toolbar_view.rendered").IsEnabled);
+        Assert.False(FolioApp.FindChild(toolbar, "Toolbar_view.split").IsEnabled);
+
+        tabs[0].AsTabItem().Select();
+        FolioApp.WaitForStatus(window, "StatusLanguage", e => e.Name == "Language: Markdown");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Raw");
+        Assert.True(FolioApp.FindChild(toolbar, "Toolbar_view.raw").AsToggleButton().IsToggled == true);
+
+        FolioApp.FindChild(toolbar, "Toolbar_view.split").AsToggleButton().Toggle();
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
+        Assert.True(Retry.WhileFalse(() => FolioApp.FindChild(toolbar, "Toolbar_view.split").AsToggleButton().IsToggled == true, FolioApp.Timeout).Result);
+        Assert.False(FolioApp.FindChild(toolbar, "Toolbar_view.raw").AsToggleButton().IsToggled == true);
+
+        FolioApp.FindChild(toolbar, "Toolbar_view.rendered").AsToggleButton().Toggle();
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        FolioApp.FindChild(toolbar, "Toolbar_view.raw").AsToggleButton().Toggle();
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Raw");
+    }
+
     // ---- helpers ----
 
     private static AppPaths PathsOf(TestWorkspace workspace) => AppPaths.Resolve(workspace.DataDir, _ => null, _ => workspace.DataDir);

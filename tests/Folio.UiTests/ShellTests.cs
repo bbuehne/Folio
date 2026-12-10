@@ -206,7 +206,7 @@ public class ShellTests
     /// Waits until the window reports the theme (ItemStatus "theme:X") and its status bar is actually painted light
     /// or dark (mean luminance of a screen capture), so both the state and the rendering are checked.
     /// </summary>
-    private static void WaitForTheme(Window window, string theme, bool light)
+    internal static void WaitForTheme(Window window, string theme, bool light)
     {
         Assert.True(
             Retry.WhileFalse(() => window.Properties.ItemStatus.ValueOrDefault == "theme:" + theme, FolioApp.Timeout).Result,
@@ -225,7 +225,7 @@ public class ShellTests
         Assert.True(painted, $"Status bar luminance {luminance:0.00} does not look {(light ? "light" : "dark")}.");
     }
 
-    private static double MeanLuminance(Bitmap bitmap)
+    internal static double MeanLuminance(Bitmap bitmap)
     {
         using (bitmap)
         {

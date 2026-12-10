@@ -1,6 +1,7 @@
 <Window x:Class="Folio.App.Wpf.Settings.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Folio.App.Wpf"
         Title="Settings"
         Width="620"
         Height="720"
@@ -15,6 +16,7 @@
     <!-- DataContext: SettingsViewModel (ADR 0161). Every change applies immediately; there is no OK or Cancel.
          All colours are Fluent theme brushes (DynamicResource) so light, dark and high contrast follow the app theme. -->
     <Window.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
         <Style x:Key="SectionHeader" TargetType="TextBlock">
             <Setter Property="FontSize" Value="16" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -33,14 +35,6 @@
             <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="Margin" Value="0,4,0,0" />
-        </Style>
-        <Style TargetType="CheckBox">
-            <Setter Property="Margin" Value="0,4,0,4" />
-        </Style>
-        <Style x:Key="FieldBox" TargetType="TextBox">
-            <Setter Property="Width" Value="110" />
-            <Setter Property="HorizontalAlignment" Value="Left" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style x:Key="FieldRow" TargetType="StackPanel">
             <Setter Property="Orientation" Value="Horizontal" />
@@ -133,7 +127,7 @@
                 </StackPanel>
                 <StackPanel Style="{StaticResource FieldRow}" IsEnabled="{Binding IsAutosaveDelayEnabled}">
                     <TextBlock Text="Delay (milliseconds)" Style="{StaticResource FieldLabel}" Width="160" />
-                    <TextBox Style="{StaticResource FieldBox}" Text="{Binding AutosaveDelayText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding AutosaveDelayText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="Setting_AutosaveDelay" AutomationProperties.Name="Autosave delay in milliseconds" />
                 </StackPanel>
                 <TextBlock Text="{Binding AutosaveDelayError}" Style="{StaticResource ErrorText}"
@@ -151,7 +145,7 @@
                           AutomationProperties.AutomationId="Setting_LineNumbers" AutomationProperties.Name="Line numbers" />
                 <StackPanel Style="{StaticResource FieldRow}">
                     <TextBlock Text="Font size (points)" Style="{StaticResource FieldLabel}" Width="160" />
-                    <TextBox Style="{StaticResource FieldBox}" Text="{Binding FontSizeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding FontSizeText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="Setting_FontSize" AutomationProperties.Name="Font size in points" />
                 </StackPanel>
                 <TextBlock Text="{Binding FontSizeError}" Style="{StaticResource ErrorText}"
@@ -159,7 +153,7 @@
                            AutomationProperties.AutomationId="Setting_FontSize_Error" />
                 <StackPanel Style="{StaticResource FieldRow}">
                     <TextBlock Text="Zoom (percent)" Style="{StaticResource FieldLabel}" Width="160" />
-                    <TextBox Style="{StaticResource FieldBox}" Text="{Binding ZoomPercentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding ZoomPercentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="Setting_Zoom" AutomationProperties.Name="Zoom in percent" />
                 </StackPanel>
                 <TextBlock Text="{Binding ZoomPercentError}" Style="{StaticResource ErrorText}"
@@ -179,7 +173,7 @@
                 <TextBlock Text="Large files" Style="{StaticResource SectionHeader}" />
                 <StackPanel Style="{StaticResource FieldRow}">
                     <TextBlock Text="Preview limit (MiB)" Style="{StaticResource FieldLabel}" Width="160" />
-                    <TextBox Style="{StaticResource FieldBox}" Text="{Binding PreviewThresholdMibText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding PreviewThresholdMibText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="Setting_LargeFileThreshold" AutomationProperties.Name="Large file preview limit in MiB" />
                 </StackPanel>
                 <TextBlock Text="{Binding PreviewThresholdError}" Style="{StaticResource ErrorText}"

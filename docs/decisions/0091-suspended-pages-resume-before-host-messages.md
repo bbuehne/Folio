@@ -10,7 +10,7 @@ messages (for example `doc.applyEdits` from a background auto-reload) while a pa
 Microsoft Learn: suspension pauses script timers and the renderer, needs `IsVisible == false`, is
 best effort, and "all WebView APIs can still be accessed"; some auto-resume.
 
-Measured with the real control (`SuspensionTests.Raw_post_to_a_suspended_page_is_held_until_resume`,
+Measured with the real control (`SuspensionTests.Raw_post_to_a_suspended_page_is_never_lost`,
 runtime 158.0.4370.61): a message posted with `PostWebMessageAsJson` to a suspended page is **not
 handled** while it stays suspended (no reply within 3 s, `IsSuspended` still true) and is **not
 lost**: it is handled right after `Resume()`. `PostWebMessageAsJson` does not auto-resume.
@@ -37,6 +37,11 @@ The endpoint's request timers keep running while the page sleeps (`doc.applyEdit
   suspending 19 tabs immediately: 783 MiB. Suspension did not reduce private bytes within the
   measurement window; it stops CPU and lets Windows reuse renderer memory under pressure. If M8
   finds memory unacceptable with Monaco loaded, hibernation (ADR 0018) is the lever, not suspension.
+
+**Amendment 2026-12-10:** the claim that WebView2 holds a message posted to a suspended page until it resumes is not
+reliable: on CI (run 48613034583) one was handled while the page was still suspended. It is never lost either way, and
+Folio never relies on either behaviour because the transport resumes first. `Raw_post_to_a_suspended_page_...` now
+asserts only that the reply arrives, and logs which behaviour it saw.
 
 ## Alternatives considered
 

@@ -33,11 +33,13 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
         .InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background).Task;
 
     /// <summary>
-    /// Documents what WebView2 itself does: a message posted to a suspended page is neither lost
-    /// nor handled; it is delivered when the page resumes. This is why the transport resumes first.
+    /// Documents what WebView2 itself does with a message posted to a suspended page: it is never lost. Usually it is held
+    /// until the page resumes (seen locally), but on CI (run 48613034583) WebView2 handled one while still suspended, so
+    /// which of the two happens is not something to rely on. Folio does not: the transport resumes first (ADR 0091), tested
+    /// by the next test.
     /// </summary>
     [Fact]
-    public Task Raw_post_to_a_suspended_page_is_held_until_resume() => ui.RunAsync(async () =>
+    public Task Raw_post_to_a_suspended_page_is_never_lost() => ui.RunAsync(async () =>
     {
         await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "held");
         await h.WaitForOpenAsync(1);
@@ -56,9 +58,6 @@ public sealed class SuspensionTests(WpfUiThread ui) : IDisposable
         bool repliedWhileSuspended = ReferenceEquals(first, reply);
         TestContext.Current.TestOutputHelper?.WriteLine(
             $"raw post while suspended: replied={repliedWhileSuspended} within {SuspendedWatch.TotalSeconds:0} s; still suspended={await h.Editor.IsSuspendedAsync()}");
-        Assert.False(repliedWhileSuspended, "WebView2 handled a message in a suspended page; revisit ADR 0091.");
-        Assert.True(await h.Editor.IsSuspendedAsync());
-
         h.Editor.Resume();
         string answered = await reply;
         TestContext.Current.TestOutputHelper?.WriteLine($"reply arrived {watch.ElapsedMilliseconds} ms after the post, after Resume()");

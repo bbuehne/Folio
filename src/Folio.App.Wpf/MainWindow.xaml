@@ -59,6 +59,7 @@
                 <MenuItem Header="Show Only S_upported Files" Tag="workspace.toggleSupportedOnly"
                           IsChecked="{Binding Window.Workspace.ShowSupportedOnly, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
+                <MenuItem Header="_Go to File..." Tag="app.quickOpen" />
                 <MenuItem Header="Command _Palette..." Tag="app.commandPalette" />
             </MenuItem>
             <MenuItem Header="_Window" AutomationProperties.AutomationId="Menu_Window">

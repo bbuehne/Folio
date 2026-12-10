@@ -48,6 +48,9 @@ public static class CommandIds
     /// <summary>"Find in Files": show the window's Find in Files panel and focus its query, seeded with the editor's selection (folio-y2u.6).</summary>
     public const string SearchFindInFiles = "search.findInFiles";
 
+    /// <summary>Open Quick Open, the fuzzy file finder over the window's workspace (Ctrl+P, SPEC 5.7).</summary>
+    public const string AppQuickOpen = "app.quickOpen";
+
     /// <summary>Switch the active tab to Raw view.</summary>
     public const string ViewRaw = "view.raw";
 

@@ -270,12 +270,14 @@ public sealed class CommandPaletteTests
         Assert.Equal("Ctrl+2", gestures[CommandIds.ViewRendered]);
         Assert.Equal("Ctrl+3", gestures[CommandIds.ViewSplit]);
         Assert.Equal("Ctrl+Shift+C", gestures[CommandIds.FileCopyPath]);
+        Assert.Equal("Ctrl+P", gestures[CommandIds.AppQuickOpen]); // Quick Open (folio-y2u.3) now owns Ctrl+P
+        Assert.Single(gestures.Values, g => g == "Ctrl+P");
 
         Assert.Equal("Ctrl+Shift+F", gestures[CommandIds.SearchFindInFiles]); // SPEC 5.7, folio-y2u.6: the key it was reserved for
         Assert.Single(gestures.Values, g => g == "Ctrl+Shift+F");
 
-        // Ctrl+P (Quick Open) and the zoom keys are claimed by SPEC for later commands and the page.
-        string[] reserved = ["Ctrl+P", "Ctrl+Equals", "Ctrl+Minus", "Ctrl+0", "Ctrl+B", "Ctrl+I", "Ctrl+K", "Ctrl+F", "Ctrl+H", "Ctrl+Z", "Ctrl+Y"];
+        // The zoom keys and the editor's own keys are claimed by SPEC for later commands and the page.
+        string[] reserved = ["Ctrl+Equals", "Ctrl+Minus", "Ctrl+0", "Ctrl+B", "Ctrl+I", "Ctrl+K", "Ctrl+F", "Ctrl+H", "Ctrl+Z", "Ctrl+Y"];
         foreach (string key in reserved)
         {
             Assert.DoesNotContain(key, gestures.Values);

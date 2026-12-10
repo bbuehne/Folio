@@ -112,6 +112,14 @@ internal static class WorkspaceCommands
             },
             () => app.CanShowCommandPalette));
 
+        registry.Register(new FolioCommand(CommandIds.AppQuickOpen, "Go to File...", "App", "Ctrl+P",
+            (_, _) =>
+            {
+                app.ShowQuickOpen();
+                return Task.CompletedTask;
+            },
+            () => app.CanShowQuickOpen));
+
         // No default gesture: Alt+F4 closes the current window through the system menu, not the whole app (ADR 0064 amendment).
         registry.Register(new FolioCommand(CommandIds.FileExit, "Exit", File, null,
             async (_, ct) => await app.ExitAsync(ct).ConfigureAwait(true)));

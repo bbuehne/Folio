@@ -10,6 +10,7 @@ using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.ExternalChanges;
+using Folio.ViewModels.QuickOpen;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
@@ -45,6 +46,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private SettingsStore? _settingsStore;
     private ISettingsPresenter? _settingsPresenter;
     private ICommandPalettePresenter? _palettePresenter;
+    private IQuickOpenPresenter? _quickOpenPresenter;
     private SettingsViewModel? _settingsViewModel;
     private AutosaveService? _autosave;
     private ExternalChangeService? _externalChanges;
@@ -270,6 +272,44 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _palettePresenter.Show(new CommandPaletteViewModel(
             _commands,
             (command, ex) => Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message)));
+    }
+
+    /// <summary>True when Quick Open can be shown: the shell attached its window and a document window exists.</summary>
+    public bool CanShowQuickOpen => _quickOpenPresenter is not null && MostRecentWindow is not null && !_disposed;
+
+    /// <summary>Connects the shell's Quick Open window (ADR 0540). Call once at startup.</summary>
+    public void AttachQuickOpen(IQuickOpenPresenter presenter)
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        if (_quickOpenPresenter is not null)
+        {
+            throw new InvalidOperationException("Quick Open is already attached.");
+        }
+
+        _quickOpenPresenter = presenter;
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>
+    /// Opens Quick Open over the most recent window: the files of its workspace folder, or the recently opened files when the
+    /// window has no folder. A fresh model per call; the workspace's file index is kept between calls (ADR 0541).
+    /// </summary>
+    public void ShowQuickOpen()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_quickOpenPresenter is null)
+        {
+            throw new InvalidOperationException("Quick Open is not attached.");
+        }
+
+        WindowViewModel window = MostRecentWindow ?? throw new InvalidOperationException("Quick Open needs a window.");
+        _quickOpenPresenter.Show(new QuickOpenViewModel(
+            window.Workspace?.FileIndex,
+            [.. RecentFiles.Select(r => r.Path)],
+            async path => await window.OpenDocumentAsync(path).ConfigureAwait(true),
+            _dispatcher,
+            () => _commands.ExecuteAsync(CommandIds.WorkspaceOpenFolder),
+            (path, ex) => Dialogs.ShowErrorAsync(path.Length > 0 ? $"Could not open {Path.GetFileName(path)}" : "Open Folder failed", ex.Message)));
     }
 
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>

@@ -268,7 +268,7 @@ flowchart TD
 - `doc.open` content above the chunk limit is sent in chunks (section 6.5). A 50 MB document opens through real WebView2 without a freeze (longest UI wait 9 to 32 ms, end to end about 2 to 3.4 s) **[implemented and measured: `LargeDocumentTests`, ADR 0092, 0124, 0134]**. Whether Monaco's own large-file mode engages for very large models was not checked: Folio sets no large-file option and the page was not profiled beyond the numbers in ADR 0124. **[intent: M8 measures it]**
 - Core reading, hashing and diffing of large files happen off the UI thread with cancellation.
 
-### 4.6 Workspace enumeration and Find in Files (SPEC 5.7, M5)
+### 4.6 Workspace enumeration, Find in Files and Quick Open (SPEC 5.7, M5)
 
 **Built in Core (folio-y2u.4, ADR 0500 to 0503); the panel, Ctrl+Shift+F and open-at-line in folio-y2u.6 (ADR 0504 to 0508,
 below).**
@@ -328,6 +328,23 @@ below).**
 - WPF: `WorkspaceShellService` (`OpenFolderDialog`, `ShellDialog.ShowTextPrompt`, `SHOpenFolderAndSelectItems`).
   `Controls.WorkspaceTreeView`, whose rows support UIA Invoke. The sidebar column in `MainWindow` with a splitter,
   menus and a context menu; F2 and Delete act only while the tree has the keyboard.
+
+**Quick Open (folio-y2u.3, ADR 0540 to 0543).** Ctrl+P (`app.quickOpen`, "Go to File...") opens a box over the window.
+
+- Core: `FuzzyMatcher` scores a query against a `/`-separated relative path (subsequence, best alignment by dynamic
+  programming, bonuses for contiguous, segment-start, word-start and camelCase matches and for the file name, smart case)
+  and returns highlight ranges; `Rank` returns the best N and the total. `WorkspaceFileIndex` lists the root with
+  `WorkspaceFileEnumerator` (so ignore rules and skipped folders are the tree's and Find in Files') on a thread-pool
+  thread, publishes immutable snapshots (partial ones every 5,000 files during the first build), and rebuilds after a
+  debounced `Invalidate`.
+- ViewModels: `WorkspaceViewModel.FileIndex` owns one index per workspace, started on first use and invalidated from
+  `OnFolderChange` (the folder events of ADR 0523) and from the workspace's own file operations. `QuickOpenViewModel`
+  ranks on the thread pool (newest query wins), applies results through `IUiDispatcher`, and opens the highlighted file
+  through `WindowViewModel.OpenDocumentAsync` (which activates an open tab). Without a workspace it offers the recent
+  files and Open Folder. Seam: `IQuickOpenPresenter`, attached by `AppViewModel.AttachQuickOpen`.
+- WPF: `QuickOpenWindow` and `QuickOpenWindowPresenter` follow the command palette's pattern; `HighlightedText`
+  draws matched characters bold. Measured on 20,000 files: build 48 ms off-thread, a rank per keystroke 9 to 106 ms
+  (ADR 0541).
 
 ---
 

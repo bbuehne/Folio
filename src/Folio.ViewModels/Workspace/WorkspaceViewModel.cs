@@ -53,6 +53,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private readonly HashSet<string> _pendingFolders = new(StringComparer.OrdinalIgnoreCase);
     private TaskCompletionSource _idle = CompletedIdle();
     private IDisposable? _watch;
+    private WorkspaceFileIndex? _fileIndex;
     private WorkspaceItemViewModel? _selected;
     private bool _showHidden;
     private bool _showSupportedOnly;
@@ -140,6 +141,32 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     public bool IsWatching => _watch is not null;
 
     internal WorkspaceTreeLister Lister { get; }
+
+    /// <summary>
+    /// The file list Quick Open searches (folio-y2u.3, ADR 0541): created and started on first use, then kept current by the
+    /// folder changes this workspace receives and by its own file operations, and disposed with the workspace.
+    /// </summary>
+    public WorkspaceFileIndex FileIndex
+    {
+        get
+        {
+            if (_fileIndex is null)
+            {
+                var index = new WorkspaceFileIndex(Root, refreshDelay: IndexRefreshDelay);
+                Changed += (_, _) => index.Invalidate();
+                _fileIndex = index;
+                if (_disposed)
+                {
+                    index.Dispose();
+                }
+            }
+
+            return _fileIndex;
+        }
+    }
+
+    /// <summary>Quiet period before the index rebuilds after a change; null for the default. Tests shorten it before first use of <see cref="FileIndex"/>.</summary>
+    internal TimeSpan? IndexRefreshDelay { get; set; }
 
     /// <summary>Completes when no listing or operation is running (automation waits on it before a capture).</summary>
     public Task WhenIdleAsync(CancellationToken cancellationToken = default) =>
@@ -399,6 +426,11 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         bool rules = IsIgnoreFile(change.Path) || (change.OldPath is { } old && IsIgnoreFile(old));
+        _fileIndex?.Invalidate(
+            change.Path,
+            affectsList: change.Kind != FolderEntryChangeKind.Changed || rules,
+            isDirectory: change.IsDirectory,
+            deleted: change.Kind == FolderEntryChangeKind.Deleted);
         if (rules)
         {
             _pendingFolders.Add(Root);
@@ -428,6 +460,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        _fileIndex?.Dispose();
         _watch?.Dispose();
         _watch = null;
         _idle.TrySetResult();

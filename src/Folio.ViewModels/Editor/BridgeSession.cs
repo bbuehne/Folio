@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using DocumentEdit = Folio.Core.Documents.TextEdit;
 using LogLevel = Microsoft.Extensions.Logging.LogLevel;
 using PageLogLevel = Folio.Core.Bridge.Protocol.LogLevel;
+using FormatKind = Folio.ViewModels.Documents.FormatKind;
 using TabViewMode = Folio.ViewModels.Documents.ViewMode;
 using WireViewMode = Folio.Core.Bridge.Protocol.ViewMode;
 
@@ -135,7 +136,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// <summary>True in Raw mode, otherwise when the page's last <c>render.completed</c> covers the newest
     /// <c>doc.open</c> and the current version (UI thread).</summary>
     private bool IsPreviewCurrent =>
-        _tab.ViewMode == TabViewMode.Raw || (_previewSeq == _opensSinceHello && _previewVersion == _version);
+        PageViewMode == TabViewMode.Raw || (_previewSeq == _opensSinceHello && _previewVersion == _version);
 
     /// <summary>Registers the bridge handlers on <paramref name="endpoint"/> and starts tracking the tab. Call once,
     /// before the page can receive <c>doc.open</c>: before the web view navigates, or, for a pre-warmed spare that has
@@ -622,7 +623,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private void UpdateRenderState()
     {
         bool editorReady = _readySeq == _opensSinceHello;
-        bool previewShown = _tab.ViewMode == TabViewMode.Raw || _previewSeq == _opensSinceHello;
+        bool previewShown = PageViewMode == TabViewMode.Raw || _previewSeq == _opensSinceHello;
         TabRenderState state = _disposed || _opensSinceHello == 0
             ? TabRenderState.None
             : editorReady && previewShown ? TabRenderState.Complete : TabRenderState.Rendering;
@@ -1149,6 +1150,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         if (e.Cause == DocumentChangeCause.SavedAs)
         {
             Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, LanguageId = _tab.Format.LanguageId });
+            SendViewMode(); // the new format may be HTML, whose rendered view is not the page's (ADR 0406)
+            SignalRender();
         }
     }
 
@@ -1188,8 +1191,15 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return;
         }
 
-        Send(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = DocId, Mode = ToWire(_tab.ViewMode) });
+        Send(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = DocId, Mode = ToWire(PageViewMode) });
     }
+
+    /// <summary>
+    /// The mode the editor page shows (ADR 0406): the tab's mode, except for HTML, whose rendered view is the isolated WebView2
+    /// beside the page (SPEC 5.6), never the page's own preview; the page then shows only Monaco and the shell lays the
+    /// isolated view out next to it (Split), alone (Rendered) or not at all (Raw).
+    /// </summary>
+    internal TabViewMode PageViewMode => _tab.Format.Kind == FormatKind.Html ? TabViewMode.Raw : _tab.ViewMode;
 
     private static WireViewMode ToWire(TabViewMode mode) => mode switch
     {

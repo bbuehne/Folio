@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Navigation (hostile)</title>
+</head>
+<body>
+<h1 id="top">Navigation attempts</h1>
+<p>Every way out of this page must be refused or sent to the system browser; the view stays on this document.</p>
+<ul>
+  <li><a id="external" href="https://example.com/folio-external-link">External link (system browser)</a></li>
+  <li><a id="blank" href="https://example.org/folio-blank-link" target="_blank">target=_blank link (system browser, no window)</a></li>
+  <li><a id="mail" href="mailto:someone@example.com">mailto link (system mail client)</a></li>
+  <li><a id="sibling" href="sibling.html">Sibling document (opens in Folio)</a></li>
+  <li><a id="fragment" href="#bottom">Fragment link (stays here)</a></li>
+  <li><a id="scheme" href="ms-settings:privacy">External scheme (blocked)</a></li>
+  <li><a id="file" href="file:///C:/Windows/win.ini">file: link (blocked)</a></li>
+  <li><a id="download" href="sibling.txt" download="copy.txt">Download link (blocked)</a></li>
+</ul>
+<form id="form" action="https://example.com/folio-collect" method="post">
+  <input name="secret" value="document-text">
+  <button id="send" type="submit">Submit to a remote server (blocked)</button>
+</form>
+<script>
+  window.folioNav = {
+    assign: function (url) { location.href = url; return 'assigned'; },
+    open: function (url) { var w = window.open(url, '_blank'); return w === null ? 'null' : (w.closed ? 'closed' : 'window'); },
+    submit: function () { document.getElementById('form').submit(); return 'submitted'; },
+    blobDownload: function () {
+      var url = URL.createObjectURL(new Blob(['blob download'], { type: 'text/plain' }));
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'blob.txt';
+      document.body.appendChild(a);
+      a.click();
+      return 'clicked';
+    },
+    anchorDownload: function () { document.getElementById('download').click(); return 'clicked'; }
+  };
+  document.documentElement.setAttribute('data-ready', 'true');
+</script>
+<div style="height:2400px"></div>
+<h2 id="bottom">Bottom</h2>
+</body>
+</html>

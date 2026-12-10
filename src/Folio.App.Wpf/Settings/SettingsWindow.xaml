@@ -170,6 +170,9 @@
                 <CheckBox Content="Run scripts in HTML documents by default"
                           IsChecked="{Binding ScriptsEnabledByDefault, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_HtmlScripts" AutomationProperties.Name="Run HTML scripts by default" />
+                <CheckBox Content="Load remote content in HTML documents (pages can then reach the network)"
+                          IsChecked="{Binding HtmlAllowRemoteContent, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_HtmlRemoteContent" AutomationProperties.Name="Allow remote content in HTML documents" />
                 <TextBlock Style="{StaticResource HintText}"
                            Text="Each document can still turn scripts off, or load remote content for itself." />
 

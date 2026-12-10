@@ -46,6 +46,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("markdown.allowRemoteContent", s => s.Markdown.AllowRemoteContent, (s, v) => s with { Markdown = s.Markdown with { AllowRemoteContent = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("markdown.customCss", s => s.Markdown.CustomCss, (s, v) => s with { Markdown = s.Markdown with { CustomCss = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("html.scriptsEnabledByDefault", s => s.Html.ScriptsEnabledByDefault, (s, v) => s with { Html = s.Html with { ScriptsEnabledByDefault = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("html.allowRemoteContent", s => s.Html.AllowRemoteContent, (s, v) => s with { Html = s.Html with { AllowRemoteContent = v } }, Parsers.Bool, Writers.Bool));
 
         list.Add(new SettingDescriptor<bool>("editor.wordWrap", s => s.Editor.WordWrap, (s, v) => s with { Editor = s.Editor with { WordWrap = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("editor.minimap", s => s.Editor.Minimap, (s, v) => s with { Editor = s.Editor with { Minimap = v } }, Parsers.Bool, Writers.Bool));

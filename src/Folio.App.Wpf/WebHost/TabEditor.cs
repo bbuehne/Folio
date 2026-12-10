@@ -5,6 +5,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Folio.App.Wpf.Automation;
 using Folio.ViewModels;
+using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
 using Microsoft.Extensions.Logging;
 using Microsoft.Web.WebView2.Core;
@@ -22,18 +23,90 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
 {
     private readonly ILogger _log;
     private readonly DispatcherTimer _suspendTimer;
+    private readonly Func<TabEditor, HtmlPreviewView?>? _createHtmlView;
     private IDisposable? _surfaceRegistration;
+    private IDisposable? _htmlSurfaceRegistration;
+    private Window? _surfaceWindow;
     private bool _disposed;
 
-    public TabEditor(DocumentTabViewModel tab, EditorWebView view, BridgeSession session, TimeSpan suspendDelay, ILogger log)
+    /// <param name="createHtmlView">Creates the isolated HTML view of an HTML tab (SPEC 5.6, ADR 0406); null when there is no
+    /// user-content environment (the HTML tab then has no rendered view).</param>
+    public TabEditor(
+        DocumentTabViewModel tab,
+        EditorWebView view,
+        BridgeSession session,
+        TimeSpan suspendDelay,
+        ILogger log,
+        Func<TabEditor, HtmlPreviewView?>? createHtmlView = null)
     {
         Tab = tab;
         View = view;
         Session = session;
         _log = log;
+        _createHtmlView = createHtmlView;
         CreatedAt = Stopwatch.GetTimestamp();
         _suspendTimer = new DispatcherTimer(DispatcherPriority.Background, view.Dispatcher) { Interval = suspendDelay };
         _suspendTimer.Tick += OnSuspendTimer;
+        Tab.PropertyChanged += OnTabPropertyChanged;
+    }
+
+    /// <summary>The isolated HTML view of an HTML tab, created the first time the tab shows a rendered view; null otherwise.</summary>
+    public HtmlPreviewView? HtmlView { get; private set; }
+
+    /// <summary>The tab's view mode or format changed: the window lays the editor and the HTML view out again (ADR 0406).</summary>
+    public event Action<TabEditor>? LayoutChanged;
+
+    /// <summary>True when the tab is an HTML document whose rendered view is the isolated WebView2.</summary>
+    public bool IsHtml => Tab.Format.Kind == FormatKind.Html;
+
+    /// <summary>
+    /// Which of the two panes the tab shows (ADR 0406): the editor page (Monaco; for non-HTML tabs also their preview, which
+    /// the page lays out itself) and the isolated HTML view. HTML: Raw editor only, Rendered HTML view only, Split both.
+    /// </summary>
+    public (bool Editor, bool Html) Panes => !IsHtml ? (true, false) : Tab.ViewMode switch
+    {
+        ViewMode.Rendered => (false, true),
+        ViewMode.Split => (true, true),
+        _ => (true, false),
+    };
+
+    /// <summary>
+    /// Creates the HTML view when the tab needs one and has none yet, or disposes it when the tab is no longer HTML (Save As
+    /// to another type). Returns the view when it was just created (the caller places it), else null.
+    /// </summary>
+    public HtmlPreviewView? EnsureHtmlView()
+    {
+        if (_disposed)
+        {
+            return null;
+        }
+
+        if (!IsHtml)
+        {
+            if (HtmlView is { } stale)
+            {
+                HtmlView = null;
+                _htmlSurfaceRegistration?.Dispose();
+                _htmlSurfaceRegistration = null;
+                if (stale.Parent is System.Windows.Controls.Panel panel) panel.Children.Remove(stale);
+                _ = DisposeHtmlViewAsync(stale);
+            }
+
+            return null;
+        }
+
+        if (HtmlView is not null || !Panes.Html || _createHtmlView is null)
+        {
+            return null;
+        }
+
+        HtmlView = _createHtmlView(this);
+        if (HtmlView is not null && _surfaceWindow is not null)
+        {
+            _htmlSurfaceRegistration = AutomationSurfaces.Register(_surfaceWindow, new HtmlSurface(HtmlView));
+        }
+
+        return HtmlView;
     }
 
     public DocumentTabViewModel Tab { get; }
@@ -101,6 +174,12 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
 
     public async Task<BitmapSource?> CaptureAsync(CancellationToken cancellationToken)
     {
+        // An HTML tab in Rendered mode keeps its editor page alive at zero width (ADR 0406): nothing to capture.
+        if (View.ActualWidth < 1 || View.ActualHeight < 1)
+        {
+            return null;
+        }
+
         // Captured on the WebView2 thread (ADR 0135), decoded here.
         if (await View.CapturePngAsync().ConfigureAwait(true) is not { } png)
         {
@@ -119,6 +198,9 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
     {
         _surfaceRegistration?.Dispose();
         _surfaceRegistration = AutomationSurfaces.Register(window, this);
+        _surfaceWindow = window;
+        _htmlSurfaceRegistration?.Dispose();
+        _htmlSurfaceRegistration = HtmlView is { } html ? AutomationSurfaces.Register(window, new HtmlSurface(html)) : null;
     }
 
     /// <summary>Shows the page and wakes it (ADR 0018, 0091).</summary>
@@ -127,6 +209,7 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         _suspendTimer.Stop();
         View.Visibility = Visibility.Visible;
         View.Resume();
+        if (HtmlView is { } html) html.Visibility = Panes.Html ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Hides the page; it is suspended after the delay unless shown again first.</summary>
@@ -138,6 +221,7 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         }
 
         View.Visibility = Visibility.Collapsed;
+        if (HtmlView is { } html) html.Visibility = Visibility.Collapsed;
         _suspendTimer.Stop();
         _suspendTimer.Start();
     }
@@ -150,12 +234,67 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         }
 
         _disposed = true;
+        Tab.PropertyChanged -= OnTabPropertyChanged;
         _suspendTimer.Stop();
         _suspendTimer.Tick -= OnSuspendTimer;
         _surfaceRegistration?.Dispose();
         _surfaceRegistration = null;
+        _htmlSurfaceRegistration?.Dispose();
+        _htmlSurfaceRegistration = null;
         Session.Dispose();
+        if (HtmlView is { } html)
+        {
+            HtmlView = null;
+            await DisposeHtmlViewAsync(html).ConfigureAwait(true);
+        }
+
         await View.DisposeAsync().ConfigureAwait(true);
+    }
+
+    private async Task DisposeHtmlViewAsync(HtmlPreviewView html)
+    {
+        try
+        {
+            await html.DisposeAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Disposing the HTML view of {Title} failed", Tab.Title);
+        }
+        finally
+        {
+            html.Session.Dispose();
+        }
+    }
+
+    private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (!_disposed && e.PropertyName is nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format))
+        {
+            LayoutChanged?.Invoke(this);
+        }
+    }
+
+    /// <summary>The HTML view as an automation surface (ADR 0112): render-complete is its document's load, the capture its pixels.</summary>
+    private sealed class HtmlSurface(HtmlPreviewView view) : IAutomationSurface
+    {
+        public FrameworkElement Element => view.PageElement;
+
+        public Task WaitForRenderCompleteAsync(CancellationToken cancellationToken) => view.WaitForLoadAsync(cancellationToken);
+
+        public async Task<BitmapSource?> CaptureAsync(CancellationToken cancellationToken)
+        {
+            if (await view.CapturePngAsync().ConfigureAwait(true) is not { } png)
+            {
+                return null;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            using var stream = new MemoryStream(png, writable: false);
+            BitmapFrame frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            frame.Freeze();
+            return frame;
+        }
     }
 
     private async void OnSuspendTimer(object? sender, EventArgs e)

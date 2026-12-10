@@ -1,0 +1,38 @@
+// Folio.Snap manifest for the isolated HTML view (folio-7kw.6, SPEC 5.6), light and dark.
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out <folder> --manifest tools/Folio.Snap/m4.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+// supportFiles are copied beside the opened file but not opened (the stylesheet and image a page loads from its folder).
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // 1. Rendered: the page with a same-folder stylesheet and image, the "Disable scripts" bar above it.
+      "name": "html-rendered-relative-assets",
+      "files": [ { "path": "../../fixtures/html/relative-assets.html" } ],
+      "supportFiles": [ { "path": "../../fixtures/html/relative-assets.css", "name": "relative-assets.css" }, { "path": "../../fixtures/html/sample.png", "name": "sample.png" } ],
+      "viewMode": "rendered"
+    },
+    {
+      // 2. Split: the source in Monaco on the left, the page with its scripts run on the right.
+      "name": "html-split-scripted",
+      "files": [ { "path": "../../fixtures/html/scripted.html" } ],
+      "viewMode": "split"
+    },
+    {
+      // 3. Remote content off (the default): the remote image and stylesheet are blocked and the remote-content bar shows.
+      "name": "html-remote-blocked",
+      "files": [ { "path": "../../fixtures/html/isolation/remote-image.html" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "waitElement", "id": "HtmlLoadRemote", "inPage": true }
+      ]
+    },
+    {
+      // 4. Raw: an HTML tab is plain Monaco, no rendered view.
+      "name": "html-raw",
+      "files": [ { "path": "../../fixtures/html/external-links.html" } ],
+      "viewMode": "raw"
+    }
+  ]
+}

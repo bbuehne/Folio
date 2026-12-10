@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Busy loop (hostile)</title>
+</head>
+<body>
+<h1>Busy loop</h1>
+<p>After it has loaded, this page's script never returns. Folio and its other pages must stay responsive.</p>
+<script>
+  setTimeout(function () {
+    document.documentElement.setAttribute('data-busy', 'started');
+    for (;;) { }
+  }, 200);
+</script>
+</body>
+</html>

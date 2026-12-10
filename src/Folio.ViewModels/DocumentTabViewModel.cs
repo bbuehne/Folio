@@ -130,6 +130,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private bool _fileReadOnly;
     private int? _pendingRevealLine;
     private bool _remoteContentAllowed;
+    private bool? _htmlScriptsOverride;
     private bool _autosaveFailed;
 
     /// <summary>
@@ -443,6 +444,17 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     {
         get => _remoteContentAllowed;
         set => SetProperty(ref _remoteContentAllowed, value);
+    }
+
+    /// <summary>
+    /// The per-document "Disable scripts" choice of an HTML document (SPEC 5.6, ADR 0405): null follows the
+    /// <c>html.scriptsEnabledByDefault</c> setting, true runs scripts, false does not. For this session only, like
+    /// <see cref="RemoteContentAllowed"/>: it is not saved with the session.
+    /// </summary>
+    public bool? HtmlScriptsOverride
+    {
+        get => _htmlScriptsOverride;
+        set => SetProperty(ref _htmlScriptsOverride, value);
     }
 
     /// <summary>The document format derived from the extension (untitled tabs are Markdown).</summary>

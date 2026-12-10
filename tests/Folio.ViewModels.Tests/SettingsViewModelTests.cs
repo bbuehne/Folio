@@ -36,6 +36,7 @@ public sealed class SettingsViewModelTests
         Assert.False(vm.AllowRemoteContent);
         Assert.True(vm.CustomCss);
         Assert.True(vm.ScriptsEnabledByDefault);
+        Assert.False(vm.HtmlAllowRemoteContent);
         Assert.Equal("5", vm.PreviewThresholdMibText);
         Assert.False(vm.AssociateMarkdown || vm.AssociateHtml);
         Assert.True(vm.IsEditable);
@@ -106,6 +107,7 @@ public sealed class SettingsViewModelTests
         vm.AllowRemoteContent = true;
         vm.CustomCss = false;
         vm.ScriptsEnabledByDefault = false;
+        vm.HtmlAllowRemoteContent = true;
         vm.PreviewThresholdMibText = "10";
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
@@ -124,6 +126,7 @@ public sealed class SettingsViewModelTests
         Assert.True(s.Markdown.AllowRemoteContent);
         Assert.False(s.Markdown.CustomCss);
         Assert.False(s.Html.ScriptsEnabledByDefault);
+        Assert.True(s.Html.AllowRemoteContent);
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
         Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html);
 

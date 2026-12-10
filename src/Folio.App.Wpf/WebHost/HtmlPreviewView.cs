@@ -1,0 +1,986 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Folio.Core.Preview;
+using Folio.ViewModels.Editor;
+using Microsoft.Web.WebView2.Core;
+
+namespace Folio.App.Wpf.WebHost;
+
+/// <summary>What the isolated HTML view did (for the log and the security tests).</summary>
+public enum HtmlViewActivityKind
+{
+    /// <summary>A navigation of the document started (Folio's own load or the page reloading itself).</summary>
+    Loading,
+
+    /// <summary>The document finished loading (<see cref="HtmlViewActivity.Detail"/>: success or the error).</summary>
+    Loaded,
+
+    /// <summary>A file of the folder (or the document) was served.</summary>
+    Served,
+
+    /// <summary>A request to the folder host was refused (<see cref="HtmlViewActivity.Detail"/>: why).</summary>
+    FileRefused,
+
+    /// <summary>A remote request was refused because remote content is off.</summary>
+    RemoteBlocked,
+
+    /// <summary>A remote request was passed to the network (remote content allowed).</summary>
+    RemoteAllowed,
+
+    /// <summary>Any other request was refused (file:, other hosts, Folio's hosts, service worker scripts, other methods).</summary>
+    RequestBlocked,
+
+    /// <summary>A top-level navigation away from the document was cancelled.</summary>
+    NavigationBlocked,
+
+    /// <summary>A frame navigation was cancelled.</summary>
+    FrameNavigationBlocked,
+
+    /// <summary>A popup (<c>window.open</c>, <c>target=_blank</c>) was cancelled.</summary>
+    NewWindowBlocked,
+
+    /// <summary>A download (or Save As) was cancelled.</summary>
+    DownloadBlocked,
+
+    /// <summary>A permission request was denied.</summary>
+    PermissionDenied,
+
+    /// <summary>A script dialog (alert, confirm, prompt, beforeunload) was suppressed.</summary>
+    ScriptDialogSuppressed,
+
+    /// <summary>An HTTP authentication or client-certificate request was cancelled.</summary>
+    AuthenticationCancelled,
+
+    /// <summary>A request with a bad server certificate was cancelled.</summary>
+    CertificateErrorCancelled,
+
+    /// <summary>A launch of an external URI scheme was cancelled.</summary>
+    ExternalSchemeBlocked,
+
+    /// <summary>A screen capture request was cancelled.</summary>
+    ScreenCaptureBlocked,
+
+    /// <summary>A link was handed to the session to follow (<see cref="HtmlViewActivity.Detail"/>: the outcome).</summary>
+    LinkFollowed,
+
+    /// <summary>A browser process failure and what was done about it.</summary>
+    ProcessFailed,
+}
+
+/// <summary>One report of <see cref="HtmlPreviewView.Activity"/>.</summary>
+public sealed record HtmlViewActivity(HtmlViewActivityKind Kind, string? Uri, string? Detail = null);
+
+/// <summary>
+/// The isolated rendered view of an HTML document (SPEC 5.6; folio-7kw.6, ADR 0400 to 0406): one WebView2 from the
+/// <see cref="UserContentWebEnvironment"/>, with no bridge, that loads the document from its folder host
+/// (<see cref="UserContentHost"/>) and nothing else unless the user allows remote content. A WPF bar above it holds the
+/// per-document "Disable scripts" toggle, Reload and the remote-content bar.
+/// </summary>
+/// <remarks>
+/// <para>Threads (ADR 0135): this element belongs to the UI thread; the controller, its <c>CoreWebView2</c> and every handler live
+/// on the user-content WebView2 thread. The request filter answers from files read on the thread pool (read whole and closed,
+/// ADR 0375) and from the buffer (<see cref="HtmlPreviewSession.GetDocumentContent"/>).</para>
+/// <para>Every rule is in <see cref="UserContentPolicy"/> (Core, unit tested); this class only applies it.</para>
+/// </remarks>
+public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
+{
+    private const string ForbiddenHeaders = "Content-Type: text/plain\r\nCache-Control: no-store";
+    private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ScrollReadTimeout = TimeSpan.FromMilliseconds(250);
+
+    private readonly UserContentWebEnvironment _environment;
+    private readonly WebViewThread _webThread;
+    private readonly HtmlPreviewSession _session;
+    private readonly WebViewHostWindow _host = new();
+    private readonly UiThreadMailbox _ui;
+    private readonly HtmlViewKeys _keys;
+    private readonly EditorKeyRouter _shellRouter = new(); // WebView2 thread only
+    private readonly Border _hostBorder;
+    private readonly TextBlock _failure;
+
+    // WebView2 thread only.
+    private CoreWebView2Controller? _controller;
+    private CoreWebView2? _core;
+    private CoreWebView2Environment? _coreEnvironment;
+    private nint _parent;
+    private HtmlViewState? _navigated;           // the state of the newest navigation Folio started
+    private ulong _pendingNavigationId;
+    private long _pendingRevision;
+    private (double X, double Y)? _restoreScroll;
+
+    // UI thread only.
+    private readonly List<(long Revision, TaskCompletionSource Done)> _loadWaiters = [];
+    private long _wantedRevision;
+    private long _loadedRevision;
+    private bool _initialized;
+
+    // Any thread.
+    private volatile bool _disposed;
+    private volatile bool _wantVisible;
+    private volatile int _pixelWidth;
+    private volatile int _pixelHeight;
+    private int _boundsPosted;
+    private int _movePosted;
+    private long _loadedRevisionShared;
+
+    internal HtmlPreviewView(UserContentWebEnvironment environment, HtmlPreviewSession session, HtmlViewKeys keys)
+    {
+        _environment = environment ?? throw new ArgumentNullException(nameof(environment));
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        _keys = keys ?? throw new ArgumentNullException(nameof(keys));
+        _webThread = environment.WebThread;
+        _ui = UiThreadMailbox.ForCurrentThread();
+        DataContext = session;
+        _host.PixelSizeChanged += OnHostPixelSizeChanged;
+        _host.RootMoved += OnRootMoved;
+        _host.FocusEntered += OnFocusEntered;
+        AutomationProperties.SetName(_host, "Rendered HTML document");
+        AutomationProperties.SetAutomationId(_host, "HtmlRenderedView");
+        _failure = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(24),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed,
+        };
+        _failure.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        AutomationProperties.SetAutomationId(_failure, "HtmlFailure");
+        var pageArea = new Grid();
+        pageArea.Children.Add(_host);
+        pageArea.Children.Add(_failure);
+        _hostBorder = new Border { Child = pageArea };
+        Child = BuildLayout(_hostBorder);
+        AutomationProperties.SetAutomationId(this, "HtmlPreview");
+        AutomationProperties.SetName(this, "Rendered HTML");
+        IsVisibleChanged += OnIsVisibleChanged;
+        _session.StateChanged += OnStateChanged;
+    }
+
+    /// <summary>The element the page is drawn in (below the toolbar): for automation captures.</summary>
+    public FrameworkElement PageElement => _hostBorder;
+
+    /// <summary>The session this view shows.</summary>
+    public HtmlPreviewSession Session => _session;
+
+    /// <summary>Lockdown reports. Raised on the user-content WebView2 thread (<see cref="HtmlViewActivityKind.LinkFollowed"/> on the UI thread).</summary>
+    public event EventHandler<HtmlViewActivity>? Activity;
+
+    /// <summary>The page (browser) got keyboard focus. Raised on the UI thread.</summary>
+    public event Action<HtmlPreviewView>? PageGotFocus;
+
+    /// <summary>A shell command's gesture was pressed in the page (ADR 0406). Raised on the UI thread with the command id.</summary>
+    public event Action<HtmlPreviewView, string>? CommandRequested;
+
+    /// <summary>An Alt access key, a lone Alt or F10 was pressed in the page (ADR 0136). Raised on the UI thread.</summary>
+    internal event Action<HtmlPreviewView, KeyDecision>? ShellKeyRequested;
+
+    /// <summary>The window's shell keys (menu access keys). Read on the WebView2 thread; set by the window host.</summary>
+    internal Func<ShellKeyMap> ShellKeysSource { get; set; } = static () => ShellKeyMap.Empty;
+
+    /// <summary>True while a controller exists. Any thread.</summary>
+    public bool HasWebView => Volatile.Read(ref _hasWebView) != 0;
+
+    private int _hasWebView;
+
+    /// <summary>The newest revision whose load completed (any thread).</summary>
+    public long LoadedRevision => Interlocked.Read(ref _loadedRevisionShared);
+
+    /// <summary>Creates the WebView2 on the user-content thread, locks it down and loads the document.</summary>
+    public async Task InitializeAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_initialized) throw new InvalidOperationException("InitializeAsync was already called.");
+        _initialized = true;
+        _wantVisible = IsVisible;
+        nint parent = await _host.Built.ConfigureAwait(true);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        await _webThread.InvokeAsync(() => CreateControlAsync(parent)).ConfigureAwait(true);
+        RequestLoad(_session.State);
+    }
+
+    /// <summary>
+    /// Completes when the current state's document has finished loading (navigation completed, success or not), or at once when
+    /// the state has nothing to show. UI thread. For render-complete waits (Folio.Snap, tests).
+    /// </summary>
+    public Task WaitForLoadAsync(CancellationToken cancellationToken)
+    {
+        HtmlViewState state = _session.State;
+        if (state.DocumentUri is null || _loadedRevision >= state.Revision) return Task.CompletedTask;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _loadWaiters.Add((state.Revision, done));
+        if (!_initialized || !IsVisible)
+        {
+            // Loads happen only while shown; the waiter completes when it is.
+        }
+
+        return done.Task.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Shows why the view could not start in place of the page (UI thread).</summary>
+    public void ShowFailure(string message)
+    {
+        _failure.Text = message + Environment.NewLine + "The document is still open; the Raw view and Save work. Details are in the log.";
+        _failure.Visibility = Visibility.Visible;
+        _host.Visibility = Visibility.Collapsed;
+        foreach ((_, TaskCompletionSource done) in _loadWaiters) done.TrySetResult();
+        _loadWaiters.Clear();
+    }
+
+    /// <summary>Gives the page the keyboard (WPF focus to the host window, Win32 focus to the browser).</summary>
+    public void FocusPage()
+    {
+        if (_disposed) return;
+        if (!_host.IsKeyboardFocused) _host.Focus();
+        OnFocusEntered();
+    }
+
+    /// <summary>True when WPF keyboard focus is in the host window (the page) of this view.</summary>
+    public bool IsPageFocused => _host.IsKeyboardFocusWithin;
+
+    /// <summary>Runs <paramref name="action"/> with the page's <c>CoreWebView2</c> on its WebView2 thread. Any thread.</summary>
+    /// <exception cref="InvalidOperationException">There is no page.</exception>
+    public Task<T> InvokeAsync<T>(Func<CoreWebView2, Task<T>> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return _webThread.InvokeAsync(() => action(_core ?? throw new InvalidOperationException("The HTML view has no page.")));
+    }
+
+    /// <summary>Runs <paramref name="action"/> with the page's <c>CoreWebView2</c> on its WebView2 thread. Any thread.</summary>
+    public Task<T> InvokeAsync<T>(Func<CoreWebView2, T> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return _webThread.InvokeAsync(() => action(_core ?? throw new InvalidOperationException("The HTML view has no page.")));
+    }
+
+    /// <summary>The page's pixels as PNG, or null when there is no page or it has no size. Any thread.</summary>
+    public Task<byte[]?> CapturePngAsync() => _webThread.InvokeAsync(async () =>
+    {
+        if (_core is not { } core || _pixelWidth < 1 || _pixelHeight < 1) return null;
+        using var stream = new MemoryStream();
+        await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
+        return (byte[]?)stream.ToArray();
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _session.StateChanged -= OnStateChanged;
+        IsVisibleChanged -= OnIsVisibleChanged;
+        _host.PixelSizeChanged -= OnHostPixelSizeChanged;
+        _host.RootMoved -= OnRootMoved;
+        _host.FocusEntered -= OnFocusEntered;
+        foreach ((_, TaskCompletionSource done) in _loadWaiters) done.TrySetCanceled();
+        _loadWaiters.Clear();
+        if (!_webThread.Dispatcher.HasShutdownStarted)
+        {
+            await _webThread.InvokeAsync(() =>
+            {
+                TearDownControl();
+                return true;
+            }).ConfigureAwait(true);
+        }
+
+        long t0 = Stopwatch.GetTimestamp();
+        while (_host.HasChildWindow && Stopwatch.GetElapsedTime(t0) < ChildWindowGoneTimeout)
+        {
+            await Task.Delay(20).ConfigureAwait(true);
+        }
+
+        ((Grid)_hostBorder.Child).Children.Remove(_host);
+        _host.Dispose();
+    }
+
+    // ---- Layout (UI thread) ---------------------------------------------------------------------------
+
+    private static UIElement BuildLayout(UIElement page)
+    {
+        var scripts = new CheckBox
+        {
+            Content = "Disable scripts",
+            Margin = new Thickness(8, 4, 12, 4),
+            VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = "Turn JavaScript off for this document and reload it",
+        };
+        scripts.SetBinding(ToggleButton.IsCheckedProperty, new Binding(nameof(HtmlPreviewSession.ScriptsDisabled)) { Mode = BindingMode.TwoWay });
+        AutomationProperties.SetAutomationId(scripts, "HtmlDisableScripts");
+        AutomationProperties.SetName(scripts, "Disable scripts in this document");
+
+        var reload = new Button { Content = "Reload", Margin = new Thickness(0, 4, 8, 4), Padding = new Thickness(10, 2, 10, 2) };
+        reload.SetBinding(Button.CommandProperty, new Binding(nameof(HtmlPreviewSession.ReloadCommand)));
+        AutomationProperties.SetAutomationId(reload, "HtmlReload");
+        AutomationProperties.SetName(reload, "Reload the rendered HTML");
+
+        var notice = new TextBlock { Margin = new Thickness(8, 4, 8, 4), VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        notice.SetBinding(TextBlock.TextProperty, new Binding(nameof(HtmlPreviewSession.Notice)));
+        notice.SetBinding(VisibilityProperty, new Binding(nameof(HtmlPreviewSession.Notice)) { Converter = NullToCollapsed.Instance });
+        notice.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        AutomationProperties.SetAutomationId(notice, "HtmlNotice");
+
+        var toolbar = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(scripts, Dock.Left);
+        DockPanel.SetDock(reload, Dock.Left);
+        toolbar.Children.Add(scripts);
+        toolbar.Children.Add(reload);
+        toolbar.Children.Add(notice);
+
+        var remoteText = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 4, 8, 4) };
+        remoteText.SetBinding(TextBlock.TextProperty, new Binding(nameof(HtmlPreviewSession.RemoteBarText)));
+        AutomationProperties.SetAutomationId(remoteText, "HtmlRemoteBarText");
+        var loadRemote = new Button { Content = "Load remote content for this document", Margin = new Thickness(0, 4, 8, 4), Padding = new Thickness(10, 2, 10, 2) };
+        loadRemote.SetBinding(Button.CommandProperty, new Binding(nameof(HtmlPreviewSession.LoadRemoteCommand)));
+        AutomationProperties.SetAutomationId(loadRemote, "HtmlLoadRemote");
+        var remoteBar = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(loadRemote, Dock.Right);
+        remoteBar.Children.Add(loadRemote);
+        remoteBar.Children.Add(remoteText);
+        var remoteBorder = new Border { Child = remoteBar, BorderThickness = new Thickness(0, 1, 0, 0) };
+        remoteBorder.SetResourceReference(Border.BackgroundProperty, "SystemFillColorCautionBackgroundBrush");
+        remoteBorder.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        remoteBorder.SetBinding(VisibilityProperty, new Binding(nameof(HtmlPreviewSession.IsRemoteBarVisible)) { Converter = new BooleanToVisibilityConverter() });
+        AutomationProperties.SetAutomationId(remoteBorder, "HtmlRemoteBar");
+
+        var top = new StackPanel();
+        var toolbarBorder = new Border { Child = toolbar, BorderThickness = new Thickness(0, 0, 0, 1) };
+        toolbarBorder.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        top.Children.Add(toolbarBorder);
+        top.Children.Add(remoteBorder);
+
+        var root = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(top, Dock.Top);
+        root.Children.Add(top);
+        root.Children.Add(page);
+        return root;
+    }
+
+    private sealed class NullToCollapsed : IValueConverter
+    {
+        public static readonly NullToCollapsed Instance = new();
+
+        public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+            value is null ? Visibility.Collapsed : Visibility.Visible;
+
+        public object ConvertBack(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
+    }
+
+    // ---- UI-thread notifications --------------------------------------------------------------------
+
+    private void OnStateChanged(object? sender, HtmlViewState state) => RequestLoad(state);
+
+    /// <summary>Loads <paramref name="state"/> if the view is shown; otherwise when it is shown next (no work for a hidden view).</summary>
+    private void RequestLoad(HtmlViewState state)
+    {
+        if (_disposed || !_initialized) return;
+        _wantedRevision = state.Revision;
+        if (!IsVisible) return;
+        _webThread.Post(() => Navigate(state));
+    }
+
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        bool visible = (bool)e.NewValue;
+        _wantVisible = visible;
+        if (_disposed) return;
+        _webThread.Post(() =>
+        {
+            if (_controller is { } controller && controller.IsVisible != _wantVisible) Try(() => controller.IsVisible = _wantVisible);
+        });
+        if (visible && _initialized && _loadedRevision < _session.State.Revision)
+        {
+            RequestLoad(_session.State);
+        }
+    }
+
+    private void OnHostPixelSizeChanged(int width, int height)
+    {
+        _pixelWidth = width;
+        _pixelHeight = height;
+        if (_disposed || Interlocked.Exchange(ref _boundsPosted, 1) == 1) return;
+        _webThread.Post(() =>
+        {
+            Volatile.Write(ref _boundsPosted, 0);
+            ApplyBounds();
+        });
+    }
+
+    private void OnRootMoved()
+    {
+        if (_disposed || Interlocked.Exchange(ref _movePosted, 1) == 1) return;
+        _webThread.Post(() =>
+        {
+            Volatile.Write(ref _movePosted, 0);
+            Try(() => _controller?.NotifyParentWindowPositionChanged());
+        });
+    }
+
+    private void OnFocusEntered()
+    {
+        if (_disposed) return;
+        _webThread.Post(() => Try(() => _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)));
+    }
+
+    private void OnLoaded(long revision)
+    {
+        if (revision > _loadedRevision) _loadedRevision = revision;
+        for (int i = _loadWaiters.Count - 1; i >= 0; i--)
+        {
+            if (_loadWaiters[i].Revision <= _loadedRevision)
+            {
+                _loadWaiters[i].Done.TrySetResult();
+                _loadWaiters.RemoveAt(i);
+            }
+        }
+    }
+
+    // ---- Creation and lockdown (WebView2 thread) ------------------------------------------------------
+
+    private async Task CreateControlAsync(nint parent)
+    {
+        _parent = parent;
+        CoreWebView2Environment environment = await _environment.GetAsync().ConfigureAwait(true);
+        CoreWebView2Controller controller;
+        try
+        {
+            controller = await environment.CreateCoreWebView2ControllerAsync(parent).ConfigureAwait(true);
+        }
+        catch (Exception) when (!_disposed)
+        {
+            _environment.Invalidate(environment);
+            environment = await _environment.GetAsync().ConfigureAwait(true);
+            controller = await environment.CreateCoreWebView2ControllerAsync(parent).ConfigureAwait(true);
+        }
+
+        if (_disposed)
+        {
+            Try(controller.Close);
+            return;
+        }
+
+        _controller = controller;
+        _coreEnvironment = environment;
+        ApplyBounds();
+        controller.IsVisible = _wantVisible;
+        controller.MoveFocusRequested += OnMoveFocusRequested;
+        controller.AcceleratorKeyPressed += OnAcceleratorKeyPressed;
+        controller.GotFocus += OnControllerGotFocus;
+        CoreWebView2 core = controller.CoreWebView2;
+
+        // Everything is in place before the first navigation (ARCHITECTURE 5.3, 5.5).
+        UserContentLockdown.ApplySettings(core.Settings, _session.State.ScriptsEnabled);
+        core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested += OnWebResourceRequested;
+        core.NavigationStarting += OnNavigationStarting;
+        core.FrameNavigationStarting += OnFrameNavigationStarting;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.NewWindowRequested += OnNewWindowRequested;
+        core.DownloadStarting += OnDownloadStarting;
+        core.SaveAsUIShowing += OnSaveAsUIShowing;
+        core.PermissionRequested += OnPermissionRequested;
+        core.ScriptDialogOpening += OnScriptDialogOpening;
+        core.BasicAuthenticationRequested += OnBasicAuthenticationRequested;
+        core.ClientCertificateRequested += OnClientCertificateRequested;
+        core.ServerCertificateErrorDetected += OnServerCertificateErrorDetected;
+        core.LaunchingExternalUriScheme += OnLaunchingExternalUriScheme;
+        core.ScreenCaptureStarting += OnScreenCaptureStarting;
+        core.ContextMenuRequested += OnContextMenuRequested;
+        core.ProcessFailed += OnProcessFailed;
+        _core = core;
+        Volatile.Write(ref _hasWebView, 1);
+    }
+
+    private void TearDownControl()
+    {
+        if (_core is { } core)
+        {
+            Try(() =>
+            {
+                core.WebResourceRequested -= OnWebResourceRequested;
+                core.NavigationStarting -= OnNavigationStarting;
+                core.FrameNavigationStarting -= OnFrameNavigationStarting;
+                core.NavigationCompleted -= OnNavigationCompleted;
+                core.NewWindowRequested -= OnNewWindowRequested;
+                core.DownloadStarting -= OnDownloadStarting;
+                core.SaveAsUIShowing -= OnSaveAsUIShowing;
+                core.PermissionRequested -= OnPermissionRequested;
+                core.ScriptDialogOpening -= OnScriptDialogOpening;
+                core.BasicAuthenticationRequested -= OnBasicAuthenticationRequested;
+                core.ClientCertificateRequested -= OnClientCertificateRequested;
+                core.ServerCertificateErrorDetected -= OnServerCertificateErrorDetected;
+                core.LaunchingExternalUriScheme -= OnLaunchingExternalUriScheme;
+                core.ScreenCaptureStarting -= OnScreenCaptureStarting;
+                core.ContextMenuRequested -= OnContextMenuRequested;
+                core.ProcessFailed -= OnProcessFailed;
+            });
+        }
+
+        _core = null;
+        _coreEnvironment = null;
+        Volatile.Write(ref _hasWebView, 0);
+        if (_controller is { } controller)
+        {
+            Try(() => controller.MoveFocusRequested -= OnMoveFocusRequested);
+            Try(() => controller.AcceleratorKeyPressed -= OnAcceleratorKeyPressed);
+            Try(() => controller.GotFocus -= OnControllerGotFocus);
+            Try(controller.Close);
+            _controller = null;
+        }
+    }
+
+    private void ApplyBounds()
+    {
+        if (_controller is { } controller)
+        {
+            Try(() => controller.Bounds = new System.Drawing.Rectangle(0, 0, _pixelWidth, _pixelHeight));
+        }
+    }
+
+    // ---- Loading (WebView2 thread) -----------------------------------------------------------------------
+
+    /// <param name="force">Load even if this revision was loaded or is loading (recovery after a process failure).</param>
+    private async void Navigate(HtmlViewState state, bool force = false)
+    {
+        if (_disposed || _core is not { } core) return;
+        if (_navigated is { } current && (current.Revision > state.Revision || (!force && current.Revision == state.Revision))) return;
+        HtmlViewState? previous = _navigated;
+        _navigated = state;
+
+        // Keep the reader's place across a reload of the same document (ADR 0402): read it before leaving the page. A hostile or
+        // hung page cannot hold this up: the read gives up after a short time.
+        _restoreScroll = null;
+        if (previous?.DocumentUri is { } before && before == state.DocumentUri)
+        {
+            _restoreScroll = await ReadScrollAsync(core).ConfigureAwait(true);
+            if (_disposed || !ReferenceEquals(_core, core) || !ReferenceEquals(_navigated, state)) return;
+        }
+
+        Try(() => core.Settings.IsScriptEnabled = state.ScriptsEnabled);
+        string target = state.DocumentUri?.AbsoluteUri ?? "about:blank";
+        _pendingRevision = state.Revision;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.Loading, target, $"revision {state.Revision}"));
+        Try(() => core.Navigate(target));
+    }
+
+    private static async Task<(double X, double Y)?> ReadScrollAsync(CoreWebView2 core)
+    {
+        try
+        {
+            Task<string> read = core.ExecuteScriptAsync("[window.scrollX, window.scrollY]");
+            if (await Task.WhenAny(read, Task.Delay(ScrollReadTimeout)).ConfigureAwait(true) != read) return null;
+            using JsonDocument json = JsonDocument.Parse(await read.ConfigureAwait(true));
+            if (json.RootElement.ValueKind != JsonValueKind.Array || json.RootElement.GetArrayLength() != 2) return null;
+            double x = json.RootElement[0].ValueKind == JsonValueKind.Number ? json.RootElement[0].GetDouble() : 0;
+            double y = json.RootElement[1].ValueKind == JsonValueKind.Number ? json.RootElement[1].GetDouble() : 0;
+            return (Math.Clamp(x, 0, 1e7), Math.Clamp(y, 0, 1e7));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        string uri = e.Uri;
+        HtmlViewState? state = _navigated;
+        if (uri == "about:blank" || (state?.DocumentUri is { } document && UserContentPolicy.ClassifyNavigation(uri, document) == UserNavigationAction.Allow))
+        {
+            // Folio's own load, or the page reloading itself (location.reload, a meta refresh to itself): it gets the newest content.
+            _pendingNavigationId = e.NavigationId;
+            if (_pendingRevision == 0 && state is not null) _pendingRevision = state.Revision;
+            return;
+        }
+
+        e.Cancel = true;
+        UserNavigationAction action = state?.DocumentUri is { } doc ? UserContentPolicy.ClassifyNavigation(uri, doc) : UserNavigationAction.Block;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.NavigationBlocked, uri, $"{action}, user initiated {e.IsUserInitiated}"));
+        FollowLink(uri, action, e.IsUserInitiated);
+    }
+
+    private void OnFrameNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        HtmlViewState state = _session.State;
+        string uri = e.Uri;
+        if (state.Host is { } host && (UserContentPolicy.IsAllowedFrameNavigation(uri, host, state.RemoteAllowed) || IsLocalFrameScheme(uri, host)))
+        {
+            return;
+        }
+
+        e.Cancel = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.FrameNavigationBlocked, uri));
+    }
+
+    /// <summary>Inline frames (<c>data:</c>) and blob URLs the document itself created (<c>blob:https://&lt;own host&gt;/...</c>).</summary>
+    private static bool IsLocalFrameScheme(string uri, string host) =>
+        uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)
+        || uri.StartsWith($"blob:https://{host}/", StringComparison.OrdinalIgnoreCase);
+
+    private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (e.NavigationId != _pendingNavigationId) return;
+        long revision = _pendingRevision;
+        _pendingRevision = 0;
+        bool ok = e.IsSuccess;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.Loaded, _core?.Source, ok ? $"revision {revision}" : $"revision {revision}: {e.WebErrorStatus}"));
+        if (ok && _restoreScroll is { } scroll && _core is { } core)
+        {
+            _restoreScroll = null;
+            string x = scroll.X.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string y = scroll.Y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Try(() => _ = core.ExecuteScriptAsync($"window.scrollTo({x}, {y})"));
+        }
+
+        if (revision > 0)
+        {
+            long current;
+            do
+            {
+                current = Interlocked.Read(ref _loadedRevisionShared);
+            }
+            while (revision > current && Interlocked.CompareExchange(ref _loadedRevisionShared, revision, current) != current);
+
+            _ui.Post(() => OnLoaded(revision));
+        }
+    }
+
+    // ---- Requests (WebView2 thread; files are read on the thread pool) -------------------------------------------------
+
+    private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        if (_coreEnvironment is not { } environment) return;
+        string uri = e.Request.Uri;
+        HtmlViewState state = _session.State;
+        UserRequestAction action = state.Host is { } host ? UserContentPolicy.ClassifyRequest(uri, host, state.RemoteAllowed) : UserRequestAction.Block;
+        switch (action)
+        {
+            case UserRequestAction.Network:
+                Report(new HtmlViewActivity(HtmlViewActivityKind.RemoteAllowed, uri, e.ResourceContext.ToString()));
+                return; // not answered here: WebView2 fetches it
+            case UserRequestAction.BlockedRemote:
+                e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
+                Report(new HtmlViewActivity(HtmlViewActivityKind.RemoteBlocked, uri, e.ResourceContext.ToString()));
+                _session.NoteBlockedRemote(uri);
+                return;
+            case UserRequestAction.ServeLocal:
+                ServeLocal(e, environment, state, uri);
+                return;
+            default:
+                e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
+                Report(new HtmlViewActivity(HtmlViewActivityKind.RequestBlocked, uri, e.ResourceContext.ToString()));
+                return;
+        }
+    }
+
+    private void ServeLocal(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment environment, HtmlViewState state, string uri)
+    {
+        string method = e.Request.Method;
+        if (method is not ("GET" or "HEAD"))
+        {
+            e.Response = environment.CreateWebResourceResponse(null, 405, "Method Not Allowed", ForbiddenHeaders);
+            Report(new HtmlViewActivity(HtmlViewActivityKind.FileRefused, uri, "method " + method));
+            return;
+        }
+
+        // A service worker would outlive the page and answer the folder's requests itself, bypassing this filter's answers
+        // (ADR 0401): its script is refused, so registration fails.
+        if (e.Request.Headers.Contains("Service-Worker"))
+        {
+            e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
+            Report(new HtmlViewActivity(HtmlViewActivityKind.RequestBlocked, uri, "service worker script"));
+            return;
+        }
+
+        bool isDocument = state.DocumentUri is { } document && Uri.TryCreate(uri, UriKind.Absolute, out Uri? target)
+            && string.Equals(target.AbsolutePath, document.AbsolutePath, StringComparison.Ordinal);
+        string? folder = state.Folder;
+        string host = state.Host!;
+        string headersCommon = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
+            + "Content-Security-Policy: " + UserContentPolicy.ContentSecurityPolicy(state.ScriptsEnabled) + "\r\n"
+            + "Permissions-Policy: " + UserContentPolicy.PermissionsPolicy;
+        CoreWebView2Deferral deferral = e.GetDeferral();
+        _ = Task.Run(() =>
+        {
+            // Off the WebView2 thread: the document's bytes from the buffer, any other file read whole and closed (ADR 0375).
+            if (isDocument)
+            {
+                return (Bytes: _session.GetDocumentContent(), Type: "text/html; charset=utf-8", Status: 200, Reason: (string?)null);
+            }
+
+            if (folder is null)
+            {
+                return (Bytes: (byte[]?)null, Type: (string?)null, Status: 404, Reason: "no folder");
+            }
+
+            DocumentFileResult file = UserContentFiles.Resolve(folder, host, uri);
+            if (!file.IsServed)
+            {
+                return (Bytes: null, Type: null, Status: file.Problem == DocumentFileProblem.NotFound ? 404 : 403, Reason: file.Reason);
+            }
+
+            try
+            {
+                byte[]? bytes = UserContentFiles.Read(file.Path!);
+                return bytes is null
+                    ? (Bytes: null, Type: null, Status: 403, Reason: "file too large")
+                    : (Bytes: bytes, Type: file.ContentType, Status: 200, Reason: null);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return (Bytes: null, Type: null, Status: 404, Reason: ex.Message);
+            }
+        }).ContinueWith(
+            read => _webThread.Post(() =>
+            {
+                try
+                {
+                    var (bytes, type, status, reason) = read.Result;
+                    if (bytes is null)
+                    {
+                        e.Response = environment.CreateWebResourceResponse(null, status, status == 404 ? "Not Found" : "Forbidden", ForbiddenHeaders);
+                        Report(new HtmlViewActivity(HtmlViewActivityKind.FileRefused, uri, reason));
+                    }
+                    else
+                    {
+                        Stream? body = method == "HEAD" ? null : new MemoryStream(bytes, writable: false);
+                        e.Response = environment.CreateWebResourceResponse(body, 200, "OK", $"Content-Type: {type}\r\n{headersCommon}");
+                        Report(new HtmlViewActivity(HtmlViewActivityKind.Served, uri, isDocument ? "document" : type));
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or AggregateException)
+                {
+                    // The view closed while the file was read: nothing to answer.
+                }
+                finally
+                {
+                    Try(deferral.Complete);
+                }
+            }),
+            TaskScheduler.Default);
+    }
+
+    // ---- Everything else a page can ask for (WebView2 thread) -------------------------------------------------------
+
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    {
+        // Handled with no NewWindow: no window opens; window.open gets a dummy that closes at once.
+        e.Handled = true;
+        string uri = e.Uri;
+        UserNavigationAction action = _navigated?.DocumentUri is { } document ? UserContentPolicy.ClassifyNavigation(uri, document) : UserNavigationAction.Block;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.NewWindowBlocked, uri, $"{action}, user initiated {e.IsUserInitiated}"));
+        if (action == UserNavigationAction.Allow) action = UserNavigationAction.Block; // the document in a new window: nothing to do
+        FollowLink(uri, action, e.IsUserInitiated);
+    }
+
+    private void FollowLink(string uri, UserNavigationAction action, bool isUserInitiated)
+    {
+        if (action is not (UserNavigationAction.OpenExternal or UserNavigationAction.OpenInFolio) || !Uri.TryCreate(uri, UriKind.Absolute, out Uri? target))
+        {
+            return;
+        }
+
+        // Never awaited here: the session (UI thread) decides, the browser goes on at once.
+        _ui.Post(async () =>
+        {
+            if (_disposed) return;
+            HtmlLinkOutcome outcome = await _session.FollowLinkAsync(target, action, isUserInitiated).ConfigureAwait(true);
+            Report(new HtmlViewActivity(HtmlViewActivityKind.LinkFollowed, uri, outcome.ToString()));
+        });
+    }
+
+    private void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
+    {
+        e.Cancel = true;
+        e.Handled = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.DownloadBlocked, e.DownloadOperation?.Uri));
+    }
+
+    private void OnSaveAsUIShowing(object? sender, CoreWebView2SaveAsUIShowingEventArgs e)
+    {
+        e.Cancel = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.DownloadBlocked, _core?.Source, "save as"));
+    }
+
+    private void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        e.State = CoreWebView2PermissionState.Deny;
+        e.Handled = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.PermissionDenied, e.Uri, e.PermissionKind.ToString()));
+    }
+
+    private void OnScriptDialogOpening(object? sender, CoreWebView2ScriptDialogOpeningEventArgs e)
+    {
+        // Not accepted: alert returns, confirm and beforeunload answer false, prompt answers null. Returns at once, so the page
+        // (and its browser) never waits for anyone.
+        Report(new HtmlViewActivity(HtmlViewActivityKind.ScriptDialogSuppressed, e.Uri, e.Kind.ToString()));
+    }
+
+    private void OnBasicAuthenticationRequested(object? sender, CoreWebView2BasicAuthenticationRequestedEventArgs e)
+    {
+        e.Cancel = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.AuthenticationCancelled, e.Uri, "http authentication"));
+    }
+
+    private void OnClientCertificateRequested(object? sender, CoreWebView2ClientCertificateRequestedEventArgs e)
+    {
+        e.Cancel = true;
+        e.Handled = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.AuthenticationCancelled, e.Host, "client certificate"));
+    }
+
+    private void OnServerCertificateErrorDetected(object? sender, CoreWebView2ServerCertificateErrorDetectedEventArgs e)
+    {
+        e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.CertificateErrorCancelled, e.RequestUri, e.ErrorStatus.ToString()));
+    }
+
+    private void OnLaunchingExternalUriScheme(object? sender, CoreWebView2LaunchingExternalUriSchemeEventArgs e)
+    {
+        e.Cancel = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.ExternalSchemeBlocked, e.Uri));
+    }
+
+    private void OnScreenCaptureStarting(object? sender, CoreWebView2ScreenCaptureStartingEventArgs e)
+    {
+        e.Cancel = true;
+        e.Handled = true;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.ScreenCaptureBlocked, _core?.Source));
+    }
+
+    private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e) =>
+        UserContentLockdown.ReduceContextMenu(e.MenuItems);
+
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
+    {
+        CoreWebView2ProcessFailedKind kind = e.ProcessFailedKind;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, _core?.Source, $"{kind}, reason {e.Reason}, exit code {e.ExitCode}"));
+        switch (kind)
+        {
+            case CoreWebView2ProcessFailedKind.RenderProcessExited:
+                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+                {
+                    if (_navigated is { } state) Navigate(state, force: true);
+                });
+                break;
+            case CoreWebView2ProcessFailedKind.BrowserProcessExited:
+                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecreateAsync());
+                break;
+        }
+    }
+
+    private async Task RecreateAsync()
+    {
+        if (_disposed) return;
+        try
+        {
+            CoreWebView2Environment? old = _coreEnvironment;
+            TearDownControl();
+            if (old is not null) _environment.Invalidate(old);
+            _navigated = null;
+            await CreateControlAsync(_parent).ConfigureAwait(true);
+            Navigate(_session.State, force: true);
+        }
+        catch (Exception ex) when (!_disposed)
+        {
+            Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, null, "recreating the HTML view failed: " + ex.Message));
+        }
+    }
+
+    // ---- Focus and keys (WebView2 thread) ---------------------------------------------------------------
+
+    private void OnMoveFocusRequested(object? sender, CoreWebView2MoveFocusRequestedEventArgs e)
+    {
+        // Tab past the page's last (or before its first) element: focus moves on in the shell, out of the page.
+        if (e.Reason is not (CoreWebView2MoveFocusReason.Next or CoreWebView2MoveFocusReason.Previous)) return;
+        e.Handled = true;
+        FocusNavigationDirection direction = e.Reason == CoreWebView2MoveFocusReason.Next ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous;
+        _ui.Post(() => _host.MoveFocus(new TraversalRequest(direction)));
+    }
+
+    private void OnControllerGotFocus(object? sender, object e) => _ui.Post(() =>
+    {
+        if (!_disposed) PageGotFocus?.Invoke(this);
+    });
+
+    /// <summary>
+    /// Shell keys in the page (ADR 0406). Synchronous and blocking the browser while it runs, so it decides from the event and
+    /// immutable tables only, and posts the action to the UI thread without waiting.
+    /// </summary>
+    private void OnAcceleratorKeyPressed(object? sender, CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        AcceleratorKey key;
+        try
+        {
+            CoreWebView2PhysicalKeyStatus status = e.PhysicalKeyStatus;
+            key = new AcceleratorKey(
+                e.KeyEventKind,
+                (int)e.VirtualKey,
+                IsRepeat: status.WasKeyDown != 0,
+                Alt: status.IsMenuKeyDown != 0,
+                Ctrl: KeyState.IsDown(KeyState.VkControl),
+                Shift: KeyState.IsDown(KeyState.VkShift),
+                Win: KeyState.IsDown(KeyState.VkLeftWin) || KeyState.IsDown(KeyState.VkRightWin),
+                PointerDowns: _host.PointerDowns);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return;
+        }
+
+        HtmlKeyDecision decision = _keys.Route(key);
+        if (decision.Handled)
+        {
+            e.Handled = true;
+            switch (decision.Action)
+            {
+                case HtmlKeyAction.Reload:
+                    _ui.Post(() => _session.Reload());
+                    break;
+                case HtmlKeyAction.ResetZoom:
+                    Try(() => _controller!.ZoomFactor = 1.0);
+                    break;
+                case HtmlKeyAction.Command when decision.CommandId is { } id:
+                    _ui.Post(() =>
+                    {
+                        if (!_disposed) CommandRequested?.Invoke(this, id);
+                    });
+                    break;
+            }
+
+            return;
+        }
+
+        KeyDecision shell = _shellRouter.Route(key, ShellKeysSource());
+        if (!shell.Handled) return;
+        e.Handled = true;
+        if (shell.Route is KeyRoute.ShellAccessKey or KeyRoute.ShellActivateMenu)
+        {
+            _ui.Post(() =>
+            {
+                if (!_disposed) ShellKeyRequested?.Invoke(this, shell);
+            });
+        }
+    }
+
+    private void Report(HtmlViewActivity activity) => Activity?.Invoke(this, activity);
+
+    private static void Try(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            // The CoreWebView2 is closed (browser process gone, controller closed) or refused the call.
+        }
+    }
+}

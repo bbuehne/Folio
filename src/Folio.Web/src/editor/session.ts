@@ -39,6 +39,7 @@ import type {
   EditorViewState,
   ErrorReportPayload,
   EolKind,
+  RenderCompletedPayload,
   Selection,
   TextEdit,
   ThemeInfo,
@@ -61,6 +62,8 @@ export interface SessionEvents {
   'view.ready': ViewReadyPayload;
   'error.report': ErrorReportPayload;
   'command.invoke': CommandInvokePayload;
+  /** Sent by the live preview (folio-7aq.14), through the same emitter. */
+  'render.completed': RenderCompletedPayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;
@@ -74,6 +77,29 @@ export interface SessionOptions {
   onViewMode?: (mode: ViewMode) => void;
   /** Optional timing marks (`performance.mark`), for the 50 MB measurement. */
   mark?: (name: string) => void;
+  /** Follows the open document (the live preview, folio-7aq.14). Called synchronously. */
+  observer?: DocumentObserver;
+}
+
+/** The open document as an observer sees it; `getText` reads the live model (model EOL). */
+export interface ObservedDocument {
+  readonly docId: string;
+  /** The `doc.open` number of this page (the seq of `view.ready`). */
+  readonly seq: number;
+  readonly version: number;
+  readonly languageId: string;
+  getText(): string;
+}
+
+export interface DocumentObserver {
+  /** After every `doc.open`, once the model is set. */
+  opened(doc: ObservedDocument): void;
+  /** After every forwarded content change (the page version went up by one). */
+  changed(doc: ObservedDocument): void;
+  /** `doc.setOptions` changed the language. */
+  languageChanged(doc: ObservedDocument): void;
+  /** The document was closed (replaced by another `doc.open` or the session disposed). */
+  closed(): void;
 }
 
 /** Defaults until `bridge.hello` delivers the host's settings (mirror Core's defaults, ADR 0050). */
@@ -102,6 +128,9 @@ interface OpenDocument {
   altToVersion: Map<number, number>;
   readOnly: boolean;
   overrides: DocSetOptionsPayload;
+  /** The host's language id (as sent, before `resolveLanguageId`). */
+  languageId: string;
+  seq: number;
 }
 
 export class EditorSession {
@@ -111,6 +140,7 @@ export class EditorSession {
   readonly #viewStateDelayMs: number;
   readonly #mark: (name: string) => void;
   readonly #onViewMode: (mode: ViewMode) => void;
+  readonly #observer: DocumentObserver | undefined;
   #viewMode: ViewMode = 'raw';
   #doc: OpenDocument | undefined;
   #settings: EditorSettings = DEFAULT_SETTINGS;
@@ -133,6 +163,7 @@ export class EditorSession {
     this.#viewStateDelayMs = options.viewStateDelayMs ?? 200;
     this.#mark = options.mark ?? ((): void => undefined);
     this.#onViewMode = options.onViewMode ?? ((): void => undefined);
+    this.#observer = options.observer;
     this.#viewSubscription = editor.onDidChangeView(() => {
       this.#scheduleViewState();
     });
@@ -179,6 +210,8 @@ export class EditorSession {
       altToVersion: new Map([[model.getAlternativeVersionId(), payload.version]]),
       readOnly: payload.readOnly,
       overrides: { docId: payload.docId },
+      languageId: payload.languageId,
+      seq,
     };
     doc.subscription = model.onDidChangeContent((e) => {
       this.#onContentChanged(doc, e);
@@ -192,6 +225,7 @@ export class EditorSession {
     this.#editor.setModel(model);
     if (viewState !== undefined) this.#editor.restoreView(viewState.selections, viewState.scrollTop);
 
+    this.#observer?.opened(observed(doc));
     void this.#completeRender(doc.docId, seq);
     return { version: doc.version };
   }
@@ -266,7 +300,14 @@ export class EditorSession {
     if (doc?.docId !== payload.docId) return;
     const { docId, languageId, readOnly, eol, ...rest } = payload;
     if (doc.docId !== docId) return;
-    if (languageId !== undefined) doc.model.setLanguage(resolveLanguageId(languageId));
+    if (languageId !== undefined) {
+      doc.model.setLanguage(resolveLanguageId(languageId));
+      if (languageId !== doc.languageId) {
+        doc.languageId = languageId;
+        this.#observer?.languageChanged(observed(doc));
+      }
+    }
+
     if (readOnly !== undefined) doc.readOnly = readOnly;
     if (eol !== undefined) this.#setEol(doc, eol);
     if (rest.tabSize !== undefined) doc.model.setIndentation(rest.tabSize, this.#settings.insertSpaces, false);
@@ -360,6 +401,7 @@ export class EditorSession {
     doc.subscription.dispose();
     this.#editor.setModel(undefined);
     doc.model.dispose();
+    this.#observer?.closed();
   }
 
   #onContentChanged(doc: OpenDocument, e: ContentChangeEvent): void {
@@ -392,6 +434,7 @@ export class EditorSession {
       changes: fromMonacoChanges(e.changes),
       origin,
     });
+    this.#observer?.changed(observed(doc));
   }
 
   async #completeRender(docId: string, seq: number): Promise<void> {
@@ -467,6 +510,18 @@ export class EditorSession {
   #report(message: string): void {
     this.#emit('error.report', { message, source: 'error' });
   }
+}
+
+/** A snapshot of the open document for the observer; the text is read from the model on demand. */
+function observed(doc: OpenDocument): ObservedDocument {
+  const model = doc.model;
+  return {
+    docId: doc.docId,
+    seq: doc.seq,
+    version: doc.version,
+    languageId: doc.languageId,
+    getText: () => model.getText(),
+  };
 }
 
 /**

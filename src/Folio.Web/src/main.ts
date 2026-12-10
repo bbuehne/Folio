@@ -1,26 +1,33 @@
 import './editor/editor.css';
 import './views/views.css';
+import './render/preview.css';
 import { BridgeClient } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
 import { installKeyboardRouter } from './editor/keyboard';
-import { createMonacoEditorPort } from './editor/monacoAdapter';
+import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
-import { setRenderState } from './renderState';
+import { LivePreview } from './render/preview';
+import { createWorkerBackend } from './render/workerBackend';
+import { PageRenderTracker, setRenderState } from './renderState';
 import { createViewLayout } from './views/viewLayout';
 
 /** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
 const BOOT_SEQ = 0;
 
 const root = document.documentElement;
-setRenderState(root, 'pending', BOOT_SEQ);
+// Editor and preview both feed the page's render state (ARCHITECTURE 10.1, ADR 0215).
+const renderState = new PageRenderTracker((state, seq) => {
+  setRenderState(root, state, seq);
+});
+renderState.editor('pending', BOOT_SEQ);
 
 const container = document.getElementById('app');
 if (container === null) throw new Error('editor.html has no #app element.');
 
-// Editor pane (Monaco) and the empty preview seam, laid out by the tab's view mode (ADR 0170).
+// Editor pane (Monaco) and the preview pane, laid out by the tab's view mode (ADR 0170).
 const layout = createViewLayout(container);
 
 const transport = createBridgeTransport(window);
@@ -29,15 +36,33 @@ const client = transport === undefined ? undefined : new BridgeClient(transport,
 // Outside WebView2 (no transport) the page shows an empty editor and sends nothing (ARCHITECTURE 6.4).
 const emit: EmitFn = client === undefined ? () => undefined : bridgeEmitter(client);
 const monaco = initMonaco();
-const session = new EditorSession(createMonacoEditorPort(monaco, layout.editorPane), {
+const editorPort = createMonacoEditorPort(monaco, layout.editorPane);
+
+// The live Markdown preview (folio-7aq.14): parse in a worker, patch the pane, sync scrolling.
+const preview = new LivePreview({
+  root: layout.previewPane,
+  backend: createWorkerBackend(),
+  emit: (payload) => {
+    emit('render.completed', payload);
+  },
+  setPending: (pending) => {
+    renderState.preview(pending);
+  },
+  editorScroll: createMonacoScrollSurface(editorPort.editor),
+  storage: sessionStorageOrUndefined(),
+});
+
+const session = new EditorSession(editorPort, {
   emit,
   onViewMode: (mode) => {
     layout.setMode(mode);
+    preview.setMode(mode);
   },
   setRenderState: (state, seq) => {
-    setRenderState(root, state, seq);
+    renderState.editor(state, seq);
   },
   mark: (name) => performance.mark(name),
+  observer: preview.observer,
 });
 
 const keyboard = installKeyboardRouter(window, {
@@ -49,10 +74,18 @@ const keyboard = installKeyboardRouter(window, {
   },
 });
 
+function sessionStorageOrUndefined(): Storage | undefined {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return undefined;
+  }
+}
+
 async function boot(): Promise<void> {
   await document.fonts.ready;
   // A doc.open that arrived meanwhile owns the render state now.
-  if (session.seq === BOOT_SEQ) setRenderState(root, 'complete', BOOT_SEQ);
+  if (session.seq === BOOT_SEQ) renderState.editor('complete', BOOT_SEQ);
 }
 
 async function connectHost(): Promise<void> {
@@ -61,6 +94,9 @@ async function connectHost(): Promise<void> {
     await startPageHost(client, session, {
       onShortcuts: (shortcuts) => {
         keyboard.setShortcuts(shortcuts);
+      },
+      onSettings: (settings) => {
+        preview.setThresholdBytes(settings.previewThresholdBytes);
       },
     });
   } catch (e) {

@@ -70,6 +70,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewSetModePayload> ViewSetMode { get; } = new(
         "view.setMode", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewSetModePayload);
 
+    /// <summary><c>render.completed</c>: event, pageToHost, M2.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.RenderCompletedPayload> RenderCompleted { get; } = new(
+        "render.completed", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.RenderCompletedPayload);
+
     /// <summary><c>theme.changed</c>: event, hostToPage, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ThemeInfo> ThemeChanged { get; } = new(
         "theme.changed", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ThemeInfo);
@@ -106,6 +110,7 @@ public static class BridgeMessages
         ViewReveal,
         ViewReady,
         ViewSetMode,
+        RenderCompleted,
         ThemeChanged,
         SettingsChanged,
         CommandInvoke,

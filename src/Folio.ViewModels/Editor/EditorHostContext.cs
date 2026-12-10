@@ -108,6 +108,7 @@ public sealed class EditorHostContext
             FontSize = settings.Editor.FontSize,
             TabSize = DefaultTabSize,
             InsertSpaces = true,
+            PreviewThresholdBytes = settings.LargeFile.PreviewThresholdBytes,
         };
     }
 

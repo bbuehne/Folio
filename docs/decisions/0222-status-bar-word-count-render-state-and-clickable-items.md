@@ -14,3 +14,11 @@
 - The encoding and line-ending items are buttons that run `encoding.change` and `lineEnding.change`, keeping AutomationIds
   `StatusEncoding` / `StatusLineEnding` and names "Encoding: ..." / "Line endings: ...". New items: `StatusWordCount`,
   `StatusRender`. Pickers use `IDialogService.PickChoiceAsync` (ShellDialog with stacked buttons `Choice_<id>`).
+
+## Amendment (folio-7aq.14 merge, 2026-12-10)
+
+With the live preview (ADR 0215) the render status also counts the preview: outside Raw mode it shows Rendering until the
+preview has reported `render.completed` for the newest `doc.open`. It does not wait for later versions, so typing in Split
+mode does not flash "Rendering…" on every keystroke. `BridgeSession.IsRenderComplete` (used by waiters, tests and
+Folio.Snap) keeps the strict rule: the preview must match the current version. Test:
+`BridgeSessionTests.In_rendered_mode_the_render_status_waits_for_the_first_preview_but_not_for_later_versions`.

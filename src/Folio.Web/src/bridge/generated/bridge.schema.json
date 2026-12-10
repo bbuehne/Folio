@@ -349,6 +349,10 @@
         },
         "insertSpaces": {
           "type": "boolean"
+        },
+        "previewThresholdBytes": {
+          "$ref": "#/definitions/Int",
+          "description": "`largeFile.previewThresholdBytes` (M2, ADR 0215): above this UTF-8 size of the text the live preview is off and the preview pane shows a notice (SPEC 5.10). Optional so the M1 shape stays valid; the page uses 5 MiB (Core's default) when it is absent."
         }
       },
       "required": [
@@ -798,6 +802,36 @@
         "seq"
       ],
       "description": "`view.ready` (W->H event, M1): render-complete signal for `seq` (ARCHITECTURE 10.1)."
+    },
+    "RenderCompletedPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "seq": {
+          "$ref": "#/definitions/Int"
+        },
+        "version": {
+          "$ref": "#/definitions/Int"
+        },
+        "durationMs": {
+          "type": "number",
+          "description": "Milliseconds from the first change the render covers (or the render request) to the patched DOM."
+        },
+        "blockErrors": {
+          "$ref": "#/definitions/Int",
+          "description": "Blocks that failed to render (an inline error is shown in their place)."
+        }
+      },
+      "required": [
+        "docId",
+        "seq",
+        "version",
+        "durationMs",
+        "blockErrors"
+      ],
+      "description": "`render.completed` (W->H event, M2, ADR 0215): the preview pane shows page document `version` of the load's `doc.open` number `seq` (the same seq as `view.ready`), fully patched into the DOM. Also sent when the pane shows a notice instead of a rendering (large file, a format without a preview yet). Never sent in raw mode."
     },
     "CommandInvokePayload": {
       "type": "object",
@@ -1276,6 +1310,32 @@
             "payload"
           ]
         },
+        "render.completed": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M2"
+            },
+            "payload": {
+              "$ref": "#/definitions/RenderCompletedPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "theme.changed": {
           "type": "object",
           "properties": {
@@ -1423,6 +1483,7 @@
         "view.reveal",
         "view.ready",
         "view.setMode",
+        "render.completed",
         "theme.changed",
         "settings.changed",
         "command.invoke",

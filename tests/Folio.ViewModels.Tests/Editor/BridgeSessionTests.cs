@@ -422,6 +422,83 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task In_rendered_mode_the_render_status_waits_for_the_first_preview_but_not_for_later_versions()
+    {
+        // Merge of folio-7aq.14 and folio-7aq.16: the status bar counts the preview, but typing does not flash "Rendering…".
+        await StartAsync("# T\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.IsDocumentOpen, "the open"));
+        long version = 0;
+        await _ui.RunAsync(() =>
+        {
+            version = Session.Version;
+            Assert.Equal(TabRenderState.Rendering, Tab.RenderState); // view.ready came, the preview did not
+            return Task.CompletedTask;
+        });
+
+        await _page.SendEventAsync(BridgeMessages.RenderCompleted, new RenderCompletedPayload { DocId = Session.DocId, Seq = 1, Version = version, DurationMs = 4, BlockErrors = 0 });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Tab.RenderState == TabRenderState.Complete, "render status complete"));
+
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 4, 1, 4, "x"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == version + 1, "the edit"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.False(Session.IsRenderComplete); // waiters keep the strict rule
+            Assert.Equal(TabRenderState.Complete, Tab.RenderState);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task In_rendered_mode_render_complete_also_needs_render_completed_for_the_newest_seq_and_version()
+    {
+        await StartAsync("# T\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.IsDocumentOpen, "the open"));
+        long version = 0;
+        await _ui.RunAsync(() =>
+        {
+            version = Session.Version;
+            Assert.False(Session.IsRenderComplete); // view.ready came, the preview did not
+            return Task.CompletedTask;
+        });
+
+        // A stale report (an older version) does not complete it, nor one for another document.
+        await _page.SendEventAsync(BridgeMessages.RenderCompleted, new RenderCompletedPayload { DocId = Session.DocId, Seq = 1, Version = version - 1, DurationMs = 5, BlockErrors = 0 });
+        await _page.SendEventAsync(BridgeMessages.RenderCompleted, new RenderCompletedPayload { DocId = "other", Seq = 1, Version = version, DurationMs = 5, BlockErrors = 0 });
+        await _ui.RunAsync(async () =>
+        {
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+            Assert.False(Session.IsRenderComplete);
+        });
+
+        Task wait = _ui.RunAsync(() => Session.WaitForRenderCompleteAsync(TestContext.Current.CancellationToken));
+        await _page.SendEventAsync(BridgeMessages.RenderCompleted, new RenderCompletedPayload { DocId = Session.DocId, Seq = 1, Version = version, DurationMs = 12.5, BlockErrors = 0 });
+        await wait.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // An edit makes the preview stale again until the page reports the new version.
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 4, 1, 4, "x"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == version + 1, "the edit"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.False(Session.IsRenderComplete);
+            return Task.CompletedTask;
+        });
+        wait = _ui.RunAsync(() => Session.WaitForRenderCompleteAsync(TestContext.Current.CancellationToken));
+        await _page.SendEventAsync(BridgeMessages.RenderCompleted, new RenderCompletedPayload { DocId = Session.DocId, Seq = 1, Version = version + 1, DurationMs = 3, BlockErrors = 0 });
+        await wait.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // Raw mode needs no preview: switching to it completes a stale state.
+        await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 5, 1, 5, "y"));
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == version + 2, "the second edit"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.False(Session.IsRenderComplete);
+            Tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+            Assert.True(Session.IsRenderComplete);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task Changing_line_endings_tells_the_page_the_model_eol_sends_no_text_and_still_saves_exactly()
     {
         await StartAsync("a\r\nb\r\nc");
@@ -462,6 +539,14 @@ public sealed class BridgeSessionTests : IAsyncDisposable
             Assert.True(await Tab.SaveAsync()); // nothing to save: a re-decode is not an edit
         });
         Assert.Equal("café\n", FileText());
+    }
+
+    [Fact]
+    public async Task A_raw_tab_is_render_complete_without_any_render_completed()
+    {
+        await StartAsync("# T\n");
+        await _ui.RunAsync(() => Session.WaitForRenderCompleteAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(0, _page.Count("render.completed"));
     }
 
     [Fact]

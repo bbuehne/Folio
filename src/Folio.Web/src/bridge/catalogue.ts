@@ -38,6 +38,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'view.reveal': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'view.ready': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'view.setMode': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
+  'render.completed': { kind: 'event', direction: 'pageToHost', milestone: 'M2' },
   'theme.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'settings.changed': { kind: 'event', direction: 'hostToPage', milestone: 'M1' },
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },

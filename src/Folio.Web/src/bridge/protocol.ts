@@ -178,6 +178,12 @@ export interface EditorSettings {
   fontSize: Int;
   tabSize: Int;
   insertSpaces: boolean;
+  /**
+   * `largeFile.previewThresholdBytes` (M2, ADR 0215): above this UTF-8 size of the text the live preview is off
+   * and the preview pane shows a notice (SPEC 5.10). Optional so the M1 shape stays valid; the page uses 5 MiB
+   * (Core's default) when it is absent.
+   */
+  previewThresholdBytes?: Int;
 }
 
 /**
@@ -354,6 +360,21 @@ export interface ViewReadyPayload {
   seq: Int;
 }
 
+/**
+ * `render.completed` (W->H event, M2, ADR 0215): the preview pane shows page document `version` of the load's
+ * `doc.open` number `seq` (the same seq as `view.ready`), fully patched into the DOM. Also sent when the pane
+ * shows a notice instead of a rendering (large file, a format without a preview yet). Never sent in raw mode.
+ */
+export interface RenderCompletedPayload {
+  docId: string;
+  seq: Int;
+  version: Int;
+  /** Milliseconds from the first change the render covers (or the render request) to the patched DOM. */
+  durationMs: number;
+  /** Blocks that failed to render (an inline error is shown in their place). */
+  blockErrors: Int;
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -479,6 +500,12 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M2';
     payload: ViewSetModePayload;
+  };
+  'render.completed': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M2';
+    payload: RenderCompletedPayload;
   };
   'theme.changed': {
     kind: 'event';

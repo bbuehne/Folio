@@ -234,6 +234,12 @@ public sealed record EditorSettings
 
     [JsonPropertyName("insertSpaces")]
     public required bool InsertSpaces { get; init; }
+
+    /// <summary>
+    /// <c>largeFile.previewThresholdBytes</c> (M2, ADR 0215): above this UTF-8 size of the text the live preview is off and the preview pane shows a notice (SPEC 5.10). Optional so the M1 shape stays valid; the page uses 5 MiB (Core's default) when it is absent.
+    /// </summary>
+    [JsonPropertyName("previewThresholdBytes")]
+    public long? PreviewThresholdBytes { get; init; }
 }
 
 /// <summary>
@@ -558,6 +564,33 @@ public sealed record ViewReadyPayload
 
     [JsonPropertyName("seq")]
     public required long Seq { get; init; }
+}
+
+/// <summary>
+/// <c>render.completed</c> (W-&gt;H event, M2, ADR 0215): the preview pane shows page document <c>version</c> of the load's <c>doc.open</c> number <c>seq</c> (the same seq as <c>view.ready</c>), fully patched into the DOM. Also sent when the pane shows a notice instead of a rendering (large file, a format without a preview yet). Never sent in raw mode.
+/// </summary>
+public sealed record RenderCompletedPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("seq")]
+    public required long Seq { get; init; }
+
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+
+    /// <summary>
+    /// Milliseconds from the first change the render covers (or the render request) to the patched DOM.
+    /// </summary>
+    [JsonPropertyName("durationMs")]
+    public required double DurationMs { get; init; }
+
+    /// <summary>
+    /// Blocks that failed to render (an inline error is shown in their place).
+    /// </summary>
+    [JsonPropertyName("blockErrors")]
+    public required long BlockErrors { get; init; }
 }
 
 /// <summary>

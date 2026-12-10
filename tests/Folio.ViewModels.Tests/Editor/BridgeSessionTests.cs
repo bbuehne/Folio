@@ -273,6 +273,38 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_first_view_state_after_open_gives_the_tab_a_caret_so_the_status_bar_shows_Ln_Col()
+    {
+        // The status bar's "Ln {CaretLine}, Col {CaretColumn}" is bound to Tab.ViewState and hidden while CaretLine is null
+        // (MainWindow.xaml, StatusPosition). The page sends one view.state when the document finishes opening (folio-72m.26).
+        await StartAsync("a\nb\n");
+        await _ui.RunAsync(() =>
+        {
+            Assert.Null(Tab.ViewState.CaretLine);
+            return Task.CompletedTask;
+        });
+
+        var caret = new Position { Line = 1, Column = 1 };
+        var state = new EditorViewState
+        {
+            Cursor = caret,
+            Selections = [new Selection { Anchor = caret, Active = caret }],
+            FirstVisibleLine = 1,
+            ScrollTop = 0,
+            Zoom = 1,
+            ViewMode = Folio.Core.Bridge.Protocol.ViewMode.Raw,
+        };
+        await _page.SendEventAsync(BridgeMessages.ViewState, new ViewStatePayload { DocId = Session.DocId, State = state });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Tab.ViewState.CaretLine == 1, "the first view state"));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(1, Tab.ViewState.CaretColumn);
+            Assert.Equal(1, Tab.ViewState.FirstVisibleLine);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task Restored_caret_without_a_blob_becomes_a_view_state()
     {
         await StartAsync("a\nb\n", tab => tab.ViewState = new TabViewState { CaretLine = 2, CaretColumn = 2, FirstVisibleLine = 1 });

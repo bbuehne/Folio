@@ -136,6 +136,12 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     {
         DecodeResult decoded = EnvelopeCodec.Decode(json);
         Envelope envelope = decoded.Envelope ?? throw new InvalidOperationException("The host sent an invalid envelope: " + decoded.Error?.Message);
+        // Recorded on receipt, before waiters are signalled: a test that waited for the Nth doc.open must see its payload.
+        if (envelope.Kind == Kind.Request && envelope.Type == "doc.open")
+        {
+            OpenPayloads.Enqueue(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocOpenPayload)!);
+        }
+
         lock (_gate)
         {
             _received.Add((envelope, envelope.Payload?.Clone()));
@@ -171,7 +177,6 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
             case "doc.open":
             {
                 DocOpenPayload open = payload.Deserialize(BridgeJsonContext.Default.DocOpenPayload)!;
-                OpenPayloads.Enqueue(open);
                 int seq;
                 lock (_gate)
                 {

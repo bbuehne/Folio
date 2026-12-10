@@ -50,4 +50,45 @@ public sealed class PreviewRenderTests(WpfUiThread ui) : IDisposable
         Assert.True(root.GetProperty("editor").GetBoolean());
         Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
     });
+
+    [Fact]
+    public Task A_CSV_page_in_Rendered_mode_shows_the_table_and_reaches_render_complete() => ui.RunAsync(async () =>
+    {
+        // Quoted field with a comma, doubled quotes, and a cell holding HTML (shown as text, never parsed).
+        const string text = "id,name,notes\r\n1,\"Smith, John\",\"Likes \"\"quotes\"\"\"\r\n2,<b>Ann</b>,plain\r\n";
+        var completed = new EventLog<RenderCompletedPayload>();
+        await using EditorHarness h = await EditorHarness.StartAsync(
+            _env.Environment,
+            text,
+            beforeInitialize: harness => harness.Editor.Endpoint.OnEvent(BridgeMessages.RenderCompleted, completed.Add),
+            languageId: "csv",
+            displayName: "test.csv");
+        await h.WaitForOpenAsync(1);
+        await h.Rendered.WaitForAsync(r => r.Value.Seq == 1, EditorHarness.Timeout, "view.ready for the open");
+
+        await h.Editor.Endpoint.SendEventAsync(BridgeMessages.ViewSetMode, new ViewSetModePayload { DocId = h.DocId, Mode = ViewMode.Rendered });
+        RenderCompletedPayload done = await completed.WaitForAsync(c => c.DocId == h.DocId, EditorHarness.Timeout, "render.completed");
+        Assert.Equal(1, done.Seq);
+        Assert.Equal(h.DocumentVersion, done.Version);
+        Assert.Equal(0, done.BlockErrors);
+
+        JsonElement state = await h.EvaluateAsync(
+            "JSON.stringify({ state: document.documentElement.dataset.folioRenderState, " +
+            "heads: [...document.querySelectorAll('#folio-preview .folio-csv thead th button')].map(b => b.textContent), " +
+            "rows: [...document.querySelectorAll('#folio-preview .folio-csv tbody tr')].map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent)), " +
+            "html: document.querySelectorAll('#folio-preview .folio-csv b').length, " +
+            "markdownHidden: document.querySelector('#folio-preview .folio-markdown').hidden })");
+        using JsonDocument page = JsonDocument.Parse(state.GetString()!);
+        JsonElement root = page.RootElement;
+        TestContext.Current.TestOutputHelper?.WriteLine($"page: {root}; render.completed after {done.DurationMs:0.0} ms");
+        Assert.Equal("complete", root.GetProperty("state").GetString());
+        Assert.Equal(["id", "name", "notes"], root.GetProperty("heads").EnumerateArray().Select(e => e.GetString()).ToArray());
+        JsonElement rows = root.GetProperty("rows");
+        Assert.Equal(2, rows.GetArrayLength());
+        Assert.Equal(["1", "Smith, John", "Likes \"quotes\""], rows[0].EnumerateArray().Select(e => e.GetString()).ToArray());
+        Assert.Equal("<b>Ann</b>", rows[1][1].GetString());
+        Assert.Equal(0, root.GetProperty("html").GetInt32());
+        Assert.True(root.GetProperty("markdownHidden").GetBoolean());
+        Assert.DoesNotContain(h.Activities.Items, a => a.Kind is WebHostActivityKind.WebMessageDropped or WebHostActivityKind.PageLoadFailed);
+    });
 }

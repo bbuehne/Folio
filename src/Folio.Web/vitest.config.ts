@@ -8,6 +8,7 @@ const nodeTests = [
   'src/markdown/**/*.test.ts',
   'tests/unit/tooling/**/*.test.ts',
   'tests/unit/render/**/*.node.test.ts',
+  'tests/unit/csv/**/*.node.test.ts', // the CSV parser, sorter and table builder run in the table worker (folio-7aq.17)
 ];
 
 export default defineConfig({

@@ -119,6 +119,10 @@ Status meanings:
 | [0243](0243-markdown-table-formatter-and-editor-action.md) | Markdown table formatter and the editor.action event | Accepted (revisit) | 2026-12-10 |
 | [0244](0244-paste-image-host-saves-asset.md) | Paste image: the host reads the clipboard and saves the asset | Accepted (revisit) | 2026-12-10 |
 | [0245](0245-page-to-host-request-helper.md) | Minimal page-to-host request helper | Accepted (revisit) | 2026-12-10 |
+| [0250](0250-csv-tsv-parsing-rules.md) | CSV/TSV parsing: RFC 4180 with leniency, TSV without quoting, `;` sniffing, own parser | Accepted (revisit) | 2026-12-10 |
+| [0251](0251-table-header-row-and-column-sorting.md) | Table view: first row is the header (toggle), sorting is a stable, numeric-aware view operation | Accepted (revisit) | 2026-12-10 |
+| [0252](0252-table-worker-row-cap-and-render-state.md) | Table view: parse in a worker, cap rows, reuse the preview's render state | Accepted (revisit) | 2026-12-10 |
+| [0253](0253-table-scroll-sync-by-source-line.md) | Table view: scroll sync by source line, off while sorted | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

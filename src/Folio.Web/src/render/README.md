@@ -16,7 +16,7 @@ position and syncs it with the editor.
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |
 | `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) in an inert document, runs DOMPurify on it and adopts it; patches keyed blocks. Its own attribute checks stay as defence in depth. |
 | `scrollMap.ts`, `scrollSync.ts` | Source line to preview position mapping and bidirectional scroll sync with loop suppression (ADR 0217). Pure. |
-| `preview.ts`, `preview.css` | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). |
+| `preview.ts`, `preview.css` | `LivePreview`, the controller wired in `main.ts`: scheduling, stale-result dropping, `render.completed`, notices, the size threshold, scroll preservation, link clicks (`link.open`), the content policy and the remote-content bar (`content.requestRemote`). For CSV/TSV documents it renders through the table backend of `../csv/` instead (ADR 0252). |
 
 Tests: `tests/unit/render/` (the XSS corpus in `xssCorpus.ts` runs in node and, with DOMPurify, under
 jsdom), Playwright `tests/e2e/sanitize.spec.ts` and `content.spec.ts`.

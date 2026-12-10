@@ -66,4 +66,28 @@ public class PreviewTests
             TimeSpan.FromMilliseconds(250)).Result;
         Assert.True(grown, $"The relative image did not load: {loaded.BoundingRectangle} vs the missing one {missing.BoundingRectangle}.");
     }
+
+    /// <summary>A CSV tab in Rendered shows the table view (folio-7aq.17): a header cell and a quoted cell with a comma.</summary>
+    [Fact]
+    public void Rendered_mode_shows_a_CSV_file_as_a_table_with_a_header_cell()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("data", "sample.csv");
+        byte[] before = File.ReadAllBytes(file);
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "sample.csv");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        AutomationElement header = FolioApp.WaitForPageElementText(host, "folio-preview", "city");
+        Assert.Equal("city", header.Name);
+        // A quoted cell with a comma is one cell.
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Smith, John");
+
+        // Sorting is a view operation: showing and using the table never writes the file.
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
 }

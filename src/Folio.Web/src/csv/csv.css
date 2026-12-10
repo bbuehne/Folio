@@ -1,0 +1,130 @@
+/* CSV/TSV table view (folio-7aq.17). Colours come from the preview pane's --folio-md-* variables (preview.css),
+   so light, dark and high contrast follow data-folio-theme. */
+.folio-csv {
+  box-sizing: border-box;
+  padding: 12px 16px 32px;
+  color: var(--folio-md-fg);
+  font: 13px/1.4 'Segoe UI', system-ui, sans-serif;
+}
+
+.folio-csv[hidden] {
+  display: none;
+}
+
+.folio-csv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+  color: var(--folio-md-muted);
+}
+
+.folio-csv-toggle {
+  color: var(--folio-md-fg);
+  cursor: pointer;
+  user-select: none;
+}
+
+.folio-csv-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.folio-csv-table[hidden] {
+  display: none;
+}
+
+.folio-csv-table :is(th, td) {
+  max-width: 480px;
+  padding: 4px 10px;
+  border-right: 1px solid var(--folio-md-border);
+  border-bottom: 1px solid var(--folio-md-border);
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.folio-csv-table :is(th, td):first-child {
+  border-left: 1px solid var(--folio-md-border);
+}
+
+.folio-csv-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-top: 1px solid var(--folio-md-border);
+  background: var(--folio-md-pre-bg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.folio-csv-table thead th button {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  cursor: pointer;
+}
+
+.folio-csv-table thead th button:focus-visible {
+  outline: 2px solid var(--folio-md-link);
+  outline-offset: 2px;
+}
+
+.folio-csv-table thead th button:hover {
+  color: var(--folio-md-link);
+}
+
+.folio-csv-table thead th[aria-sort='ascending'] button::after {
+  content: ' \25B2';
+  color: var(--folio-md-link);
+  font-size: 0.8em;
+}
+
+.folio-csv-table thead th[aria-sort='descending'] button::after {
+  content: ' \25BC';
+  color: var(--folio-md-link);
+  font-size: 0.8em;
+}
+
+.folio-csv-table .folio-csv-num {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.folio-csv-table thead th.folio-csv-num button {
+  text-align: right;
+}
+
+.folio-csv-table .folio-csv-rownum {
+  color: var(--folio-md-muted);
+  font-weight: 400;
+  text-align: right;
+  background: var(--folio-md-pre-bg);
+}
+
+.folio-csv-table tbody tr:hover :is(td, th) {
+  background: var(--folio-md-code-bg);
+}
+
+.folio-csv-table td.folio-csv-missing {
+  background: var(--folio-md-code-bg);
+}
+
+.folio-csv-more {
+  margin-top: 12px;
+  color: var(--folio-md-muted);
+}
+
+.folio-csv-more button {
+  font: inherit;
+  color: var(--folio-md-link);
+  background: transparent;
+  border: 1px solid var(--folio-md-border);
+  border-radius: 4px;
+  padding: 2px 10px;
+  cursor: pointer;
+}

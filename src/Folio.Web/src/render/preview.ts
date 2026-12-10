@@ -235,6 +235,8 @@ export class LivePreview {
   readonly #asyncBlocks: AsyncBlockHost | undefined;
   /** The request whose async blocks are still settling (the preview stays pending meanwhile). */
   #settling: number | undefined;
+  /** Themed re-renders of async blocks still running (ADR 0293). */
+  #refreshing = 0;
   /** `blockErrors` of the shown render (re-sent when the pane is shown again). */
   #shownErrors = 0;
 
@@ -477,6 +479,24 @@ export class LivePreview {
     this.#refresh(0);
   }
 
+  /**
+   * The app theme or the preview's colours changed (ADR 0293): async blocks that bake colours into their output
+   * (Mermaid) are drawn again. The preview stays pending until they are; `render.completed` is not sent again (the
+   * document's version did not change).
+   */
+  refreshThemedBlocks(): void {
+    if (this.#disposed || this.#kind !== 'markdown') return;
+    const result = this.#asyncBlocks?.rerenderThemed(this.#content);
+    if (!(result instanceof Promise)) return;
+    this.#refreshing++;
+    this.#update();
+    const done = (): void => {
+      this.#refreshing--;
+      this.#update();
+    };
+    result.then(done, done);
+  }
+
   /** The policy the preview uses for `docId`. */
   contentPolicy(docId: string): ContentPolicy {
     return this.#policies.get(docId) ?? NO_CONTENT;
@@ -521,7 +541,7 @@ export class LivePreview {
 
   /** Pending when the pane is shown and lags the document. */
   #update(): void {
-    const pending = this.#visible() && this.#doc !== undefined && (!this.#isCurrent() || this.#settling !== undefined);
+    const pending = this.#visible() && this.#doc !== undefined && (!this.#isCurrent() || this.#settling !== undefined || this.#refreshing > 0);
     if (pending !== this.#pending) {
       this.#pending = pending;
       this.#setPending(pending);

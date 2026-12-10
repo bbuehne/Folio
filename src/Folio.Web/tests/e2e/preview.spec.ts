@@ -128,8 +128,11 @@ test.describe('live preview', () => {
     await expect(pane.locator('iframe, script')).toHaveCount(0);
     expect(await pane.locator('img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')))).toEqual(expect.arrayContaining([null]));
     const done = await completed(page);
-    // kitchen-sink.md has one Vega-Lite chart with relative-file data: refused for now, so one inline error box (ADR 0305).
-    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 1 })]);
+    // kitchen-sink.md has two inline error boxes: its "Broken block" section is a deliberately invalid Mermaid diagram
+    // (folio-7aq.7), and its Vega-Lite chart reads relative-file data, which is refused until folio-7aq.20 (ADR 0305).
+    // When folio-7aq.20 lands, only the Mermaid box remains: expect 1.
+    await expect(pane.locator('.folio-block-error')).toHaveCount(2);
+    expect(done).toEqual([expect.objectContaining({ docId: 'd1', seq: 1, version: 1, blockErrors: 2 })]);
     expect(env.blocked).toEqual([]);
     expect(env.errors).toEqual([]);
   });

@@ -36,6 +36,7 @@ import { BLOCK_ATTRIBUTE, type BlockKind, sanitizeScopedTree } from './blockPoli
 import { markStable } from './blocks';
 import { CodeHighlighter, type CodeRendering, grammarFor } from './highlight';
 import { MathRenderer, type MathRendering } from './math';
+import { mermaidPlaceholder } from './mermaidPolicy';
 import { vegaScopeRoot } from './vegaBlock';
 import { isVegaLanguage } from './vegaPolicy';
 
@@ -114,6 +115,7 @@ function positionsOf(el: Element): Properties {
 type Found =
   | { readonly kind: 'math'; readonly tex: string; readonly display: boolean; readonly source: Element }
   | { readonly kind: 'code'; readonly code: string; readonly language: string | null; readonly source: Element }
+  | { readonly kind: 'mermaid'; readonly text: string; readonly source: Element }
   | { readonly kind: 'vega'; readonly spec: string; readonly language: 'vega' | 'vega-lite'; readonly source: Element };
 
 function onlyElementChild(el: Element): Element | null {
@@ -135,6 +137,7 @@ function classify(el: Element): Found | null {
     if (code?.tagName !== 'code') return null;
     const classes = classesOf(code);
     if (classes.includes('language-math')) return { kind: 'math', tex: textOf(code), display: true, source: el };
+    if (classes.includes('language-mermaid')) return { kind: 'mermaid', text: textOf(code).replace(/\r?\n$/, ''), source: el }; // rendered on the page (ADR 0290)
     const language = classes.find((c) => c.startsWith('language-'))?.slice('language-'.length) ?? null;
     // Chart fences are rendered by the page (folio-7aq.8, ADR 0300): the worker only keeps the spec text.
     const lower = language?.toLowerCase();
@@ -254,6 +257,8 @@ export class AsyncBlockStage {
             : { className: [...classes, 'folio-block-error'], dataFolioDisplay: display, dataFolioError: 'true', role: 'note' };
         if (found.display) Object.assign(properties, positionsOf(found.source));
         replacements.set(found.source, scopeRoot('math', found.display ? 'div' : 'span', properties, rendering.children));
+      } else if (found.kind === 'mermaid') {
+        replacements.set(found.source, sanitizeScopedTree('mermaid', mermaidPlaceholder(found.text, positionsOf(found.source))));
       } else if (found.kind === 'vega') {
         replacements.set(found.source, vegaScopeRoot(found.spec, found.language, positionsOf(found.source)));
       } else {

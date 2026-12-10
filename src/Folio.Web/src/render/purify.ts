@@ -11,7 +11,7 @@
 import createDOMPurify, { type Config, type DOMPurify } from 'dompurify';
 import type { ContentPolicy } from '../bridge/protocol';
 import { ALLOWED_ATTRIBUTES, ALLOWED_TAGS, checkedAttributeValue } from './allowlist';
-import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, scopedAttributeNames, scopedAttributeValue, scopedTagNames } from './blockPolicy';
+import { BLOCK_ATTRIBUTE, type BlockKind, blockKindOf, scopedAttributeNames, scopedAttributeValue, scopedStyleText, scopeTagNames } from './blockPolicy';
 import { sanitizeStyle } from './styleFilter';
 import { isLoadableImageSrc, isSafeHref, NO_CONTENT } from './urlPolicy';
 
@@ -71,10 +71,11 @@ function scopedConfig(kind: BlockKind): Config {
   return {
     IN_PLACE: true,
     // '#text': DOMPurify treats text nodes as a tag; without it every text node is removed.
-    ALLOWED_TAGS: ['#text', ...scopedTagNames(kind)],
+    ALLOWED_TAGS: ['#text', ...scopeTagNames(kind)],
     ALLOWED_ATTR: attributes,
     // None of these is a URL; their values are checked by the hook (scopedAttributeValue).
-    ADD_URI_SAFE_ATTR: attributes,
+    // `href` (mermaid's links, ADR 0291) is checked by the hook and still gets DOMPurify's own URI check.
+    ADD_URI_SAFE_ATTR: attributes.filter((a) => a !== 'href'),
     ALLOW_DATA_ATTR: false,
     ALLOW_ARIA_ATTR: false,
     ALLOW_UNKNOWN_PROTOCOLS: false,
@@ -94,8 +95,29 @@ function scopedInstance(kind: BlockKind): DOMPurify {
     if (clean === null) data.keepAttr = false;
     else data.attrValue = clean;
   });
+  // A `<style>` element (allowed in the mermaid scope only, ADR 0291): its rules are rebuilt by the scope's CSS
+  // filter; in any other scope DOMPurify removes the element (not in ALLOWED_TAGS) and its text is emptied first.
+  p.addHook('uponSanitizeElement', (node, data) => {
+    if (data.tagName !== 'style') return;
+    node.textContent = scopedStyleText(kind, node.textContent ?? '') ?? '';
+  });
   scopedPurifiers.set(kind, p);
   return p;
+}
+
+/**
+ * Sanitizes `el` and its subtree in place as content of a `kind` scope (no element of it is the scope root): the
+ * scoped DOMPurify pass for what a page renderer builds inside an already mounted block (Mermaid's diagram, ADR 0291).
+ */
+export function purifyScopeContent(el: Element, kind: BlockKind): void {
+  const doc = el.ownerDocument;
+  const parent = el.parentNode;
+  const next = el.nextSibling;
+  const wrapper = doc.createElement('div');
+  wrapper.appendChild(el);
+  scopeRoot = null;
+  scopedInstance(kind).sanitize(wrapper, scopedConfig(kind));
+  if (wrapper.firstChild === el && parent !== null) parent.insertBefore(el, next);
 }
 
 /** Sanitizes the async-block scope root `el` (with its subtree) in place under its scope's allowlist. */

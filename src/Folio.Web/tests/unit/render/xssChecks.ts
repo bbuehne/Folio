@@ -34,11 +34,17 @@ export function violations(elements: readonly CheckedElement[], policy: ContentP
       // aria-label of a formula is its TeX source as text (the accessible name), never a URL.
       const checked = name === 'aria-label' ? '' : value;
       // A chart's SVG (kind vega, ADR 0302) has ids on its clip paths and gradients (the page prefixes them per chart)
-      // and refers to them as `url(#id)`; nothing else may carry an id or a url.
+      // and refers to them as `url(#id)`. Mermaid diagrams (ADR 0291) carry ids prefixed into the diagram, same-diagram
+      // url(#...) references and links that passed the link policy. Nothing else in any scope may carry an id or a url.
       const vegaReference = kind === 'vega' && ((name === 'id' && /^fv\d+-[A-Za-z][\w-]*$/.test(value)) || /^url\(#fv\d+-[A-Za-z][\w-]*\)$/.test(value));
+      const mermaidOk =
+        kind === 'mermaid' &&
+        ((name === 'id' && value.startsWith('user-content-mermaid-')) ||
+          (name === 'href' && el.tag === 'a' && isSafeHref(value)) ||
+          (!/^(?:on|href|src|xlink|id$|name$)/i.test(name) && !/javascript:|expression\(/i.test(checked) && [...checked.matchAll(/url\(([^)]*)\)/gi)].every((m) => /^#user-content-mermaid-/.test(m[1] ?? ''))));
       if (vegaReference) {
         if (scopedAttributeValue(kind, el.tag, name, value, isRoot) !== value) out.push(`${kind} scope attribute ${where}`);
-      } else if (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked)) out.push(`${kind} scope attribute ${where}`);
+      } else if (!mermaidOk && (/^(?:on|href|src|xlink|id$|name$)/i.test(name) || /javascript:|url\(|expression\(/i.test(checked))) out.push(`${kind} scope attribute ${where}`);
       else if (scopedAttributeValue(kind, el.tag, name, value, isRoot) !== value) out.push(`${kind} scope attribute ${where}`);
     }
 

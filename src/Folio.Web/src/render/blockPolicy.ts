@@ -23,12 +23,13 @@
  */
 import type { Element, ElementContent, Properties } from 'hast';
 import { VEGA_SVG_TAGS, VEGA_TAGS_LOWER, vegaAttributeNames, vegaAttributeValue } from './vegaPolicy';
+import { MERMAID_SCOPE_TAGS, mermaidAttributeNames, mermaidAttributeValue, sanitizeMermaidCss } from './mermaidPolicy';
 
 export const BLOCK_ATTRIBUTE = 'data-folio-block';
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
-/** The kinds of async block this build renders. Mermaid, Vega and maps add theirs (folio-7aq.7 to .9). */
-export const BLOCK_KINDS = ['math', 'code', 'vega'] as const;
+/** The kinds of async block this build renders. Maps add theirs (folio-7aq.9). */
+export const BLOCK_KINDS = ['math', 'code', 'mermaid', 'vega'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export function blockKindOf(value: string | null | undefined): BlockKind | null {
@@ -44,6 +45,7 @@ export function isSvgTag(tag: string): boolean {
 const SCOPE_TAGS: Record<BlockKind, ReadonlySet<string>> = {
   math: new Set(['span', 'div', 'code', 'svg', 'path', 'line']),
   code: new Set(['pre', 'code', 'span', 'div']),
+  mermaid: MERMAID_SCOPE_TAGS, // mermaidPolicy.ts (folio-7aq.7, ADR 0291)
   vega: new Set(['div', 'pre', ...VEGA_SVG_TAGS]),
 };
 
@@ -53,9 +55,17 @@ export function isScopedTag(kind: BlockKind, tag: string): boolean {
   return SCOPE_TAGS[kind].has(tag);
 }
 
-/** The tag names (lower case, as DOMPurify compares them) of a scope. */
-export function scopedTagNames(kind: BlockKind): string[] {
+/** The element names of a scope, lower case as DOMPurify compares them (ALLOWED_TAGS; SVG's clipPath is clippath). */
+export function scopeTagNames(kind: BlockKind): string[] {
   return [...SCOPE_TAGS[kind]].map((t) => t.toLowerCase());
+}
+
+/**
+ * The text a `<style>` element inside a `kind` scope may keep, or null when the kind has none (only mermaid has:
+ * its rules are rebuilt by `sanitizeMermaidCss`, ADR 0291).
+ */
+export function scopedStyleText(kind: BlockKind, css: string): string | null {
+  return kind === 'mermaid' ? sanitizeMermaidCss(css, null) : null;
 }
 
 /**
@@ -176,6 +186,7 @@ const POSITION_ATTRIBUTES = new Set(['data-source-start', 'data-source-end', 'da
  * for the element that carries `data-folio-block` itself.
  */
 export function scopedAttributeValue(kind: BlockKind, tag: string, name: string, value: string, isRoot: boolean): string | null {
+  if (kind === 'mermaid') return mermaidAttributeValue(tag, name, value, isRoot, null); // mermaidPolicy.ts
   if (kind === 'vega') return vegaAttributeValue(tag, name, value, isRoot);
   const lower = name.toLowerCase();
   switch (lower) {
@@ -222,6 +233,7 @@ export function scopedAttributeValue(kind: BlockKind, tag: string, name: string,
 
 /** Attribute names (lower case, as DOMPurify compares them) a scope may carry; values are checked by {@link scopedAttributeValue}. */
 export function scopedAttributeNames(kind: BlockKind): string[] {
+  if (kind === 'mermaid') return mermaidAttributeNames();
   if (kind === 'vega') return vegaAttributeNames();
   const common = ['class', 'style', 'aria-hidden', 'aria-label', 'title', 'role', BLOCK_ATTRIBUTE, 'data-folio-error', ...POSITION_ATTRIBUTES];
   return kind === 'math'

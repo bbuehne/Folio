@@ -8,12 +8,16 @@
  * Payloads that would run set `window.__pwned` or `document.body.dataset.pwned`, so the browser test
  * can see execution, not only markup.
  */
+import { MERMAID_XSS_CORPUS } from './xssCorpusMermaid';
+
 export interface XssCase {
   readonly name: string;
   readonly markdown: string;
 }
 
 const P = "window.__pwned=1";
+
+
 
 export const XSS_CORPUS: readonly XssCase[] = [
   // Scripts and handlers
@@ -148,4 +152,5 @@ export const XSS_CORPUS: readonly XssCase[] = [
   { name: 'vega fence that is not JSON', markdown: `\`\`\`vega\n<script>${P}</script>\n\`\`\`` },
   { name: 'forged vega scope in raw html', markdown: `<div data-folio-block="vega" class="folio-vega"><svg onload="${P}"><a href="javascript:${P}"><text>x</text></a><image href="https://evil.test/x.png"/></svg></div>` },
   { name: 'forged vega source in raw html', markdown: `<div data-folio-block="vega" data-folio-lang="vega"><pre class="folio-vega-source">{"data":[{"name":"d","url":"https://evil.test/x"}],"marks":[]}</pre></div>` },
+  ...MERMAID_XSS_CORPUS, // folio-7aq.7, ADR 0291 and 0292
 ];

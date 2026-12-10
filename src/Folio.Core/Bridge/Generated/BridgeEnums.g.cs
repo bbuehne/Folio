@@ -696,6 +696,8 @@ public enum Milestone
 {
     /// <summary>Wire value <c>M1</c>.</summary>
     M1,
+    /// <summary>Wire value <c>M2</c>.</summary>
+    M2,
 }
 
 /// <summary>Wire names of <see cref="Milestone"/>.</summary>
@@ -704,6 +706,7 @@ public static class MilestoneWire
     public static string ToWire(this Milestone value) => value switch
     {
         Milestone.M1 => "M1",
+        Milestone.M2 => "M2",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -712,6 +715,7 @@ public static class MilestoneWire
         switch (wire)
         {
             case "M1": value = Milestone.M1; return true;
+            case "M2": value = Milestone.M2; return true;
             default: value = default; return false;
         }
     }

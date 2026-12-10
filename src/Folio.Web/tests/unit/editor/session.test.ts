@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BridgeRequestError } from '../../../src/bridge/client';
-import type { DocChangedPayload, DocOpenPayload, ErrorReportPayload, TextEdit } from '../../../src/bridge/protocol';
+import type { DocChangedPayload, DocOpenPayload, ErrorReportPayload, TextEdit, ViewMode } from '../../../src/bridge/protocol';
 import { lfSha256 } from '../../../src/bridge/text';
 import type { RenderState } from '../../../src/renderState';
 import { DEFAULT_SETTINGS, EditorSession, type SessionEvents } from '../../../src/editor/session';
@@ -22,16 +22,18 @@ function edit(startLine: number, startColumn: number, endLine: number, endColumn
   return { range: { startLine, startColumn, endLine, endColumn }, text };
 }
 
-function setup(): { editor: FakeEditor; session: EditorSession; sent: Sent[]; states: [RenderState, number][] } {
+function setup(): { editor: FakeEditor; session: EditorSession; sent: Sent[]; states: [RenderState, number][]; modes: ViewMode[] } {
   const editor = new FakeEditor();
   const sent: Sent[] = [];
   const states: [RenderState, number][] = [];
+  const modes: ViewMode[] = [];
   const session = new EditorSession(editor, {
     emit: (type, payload) => sent.push({ type, payload } as Sent),
     setRenderState: (state, seq) => states.push([state, seq]),
+    onViewMode: (mode) => modes.push(mode),
     viewStateDelayMs: 50,
   });
-  return { editor, session, sent, states };
+  return { editor, session, sent, states, modes };
 }
 
 const changed = (sent: Sent[]): DocChangedPayload[] => sent.flatMap((s) => (s.type === 'doc.changed' ? [s.payload] : []));
@@ -382,5 +384,27 @@ describe('EditorSession options, theme, zoom and view state', () => {
     session.reveal({ docId: 'd1', line: 3 });
     session.reveal({ docId: 'x', line: 1 });
     expect(editor.revealed).toEqual([{ line: 3, column: 1 }]);
+  });
+
+  it('view.setMode lays out the page for the open document only, and view.state reports the mode', () => {
+    vi.useFakeTimers();
+    try {
+      const { session, sent, modes } = setup();
+      session.setViewMode({ docId: 'd1', mode: 'split' }); // no document yet
+      expect(modes).toEqual([]);
+      session.open(openPayload);
+      session.setViewMode({ docId: 'other', mode: 'split' });
+      expect(modes).toEqual([]);
+      expect(session.viewMode).toBe('raw');
+      session.setViewMode({ docId: 'd1', mode: 'split' });
+      session.setViewMode({ docId: 'd1', mode: 'split' }); // unchanged: no second layout pass
+      expect(modes).toEqual(['split']);
+      expect(session.viewMode).toBe('split');
+      vi.advanceTimersByTime(60);
+      const last = sent.filter((e) => e.type === 'view.state').at(-1);
+      expect(last?.payload).toMatchObject({ docId: 'd1', state: { viewMode: 'split' } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

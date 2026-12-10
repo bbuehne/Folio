@@ -38,6 +38,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('view.reveal', (payload) => {
     session.reveal(payload);
   });
+  client.on('view.setMode', (payload) => {
+    session.setViewMode(payload);
+  });
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });

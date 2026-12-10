@@ -1,0 +1,245 @@
+using System.Text;
+using Folio.Core.Changes;
+using Folio.Core.Settings;
+using Folio.Core.Watching;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Folio.ViewModels.ExternalChanges;
+
+/// <summary>
+/// Connects open tabs to the app's one <see cref="IFileChangeSource"/> (the <see cref="FileChangeMonitor"/> owned by the
+/// composition root, ADR 0348). Each tracked tab with a file is watched with the hash it was loaded from; its saves announce
+/// themselves to the monitor; confirmed changes are decoded off the UI thread and handed to the tab's
+/// <see cref="ExternalChangeViewModel"/>, which runs its <see cref="DocumentChangeStateMachine"/>.
+/// </summary>
+/// <remarks>
+/// <see cref="AppViewModel"/> tracks a tab when it enters a window and untracks it when it leaves one (closed, moved, window
+/// closed); a tab moving between windows keeps its state. Track, Untrack and the per-tab work run on the UI thread; the
+/// event reader runs on the thread pool and posts through <see cref="IUiDispatcher"/>.
+/// </remarks>
+public sealed class ExternalChangeService : IDisposable
+{
+    private readonly Dictionary<string, ExternalChangeViewModel> _byPath = new(PathPolicy.Comparer);
+    private readonly HashSet<DocumentTabViewModel> _tracked = [];
+    private readonly Func<DocumentTabViewModel, Task<bool>> _closeTab;
+    private readonly SettingsStore? _settings;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Task _reader;
+    private bool _autoReload;
+    private bool _disposed;
+
+    /// <summary>Starts reading <paramref name="source"/>'s events.</summary>
+    /// <param name="source">The app's change monitor.</param>
+    /// <param name="dispatcher">The UI thread.</param>
+    /// <param name="dialogs">For "Reload" over unsaved edits and errors.</param>
+    /// <param name="closeTab">Closes a tab through its window (the notice's Close action); returns false when cancelled.</param>
+    /// <param name="settings">For "Auto-reload when clean"; null means on.</param>
+    /// <param name="log">Diagnostics; null for none.</param>
+    /// <param name="time">The clock for rate limits and grace periods; null for the system clock.</param>
+    /// <param name="options">Timing; null for the defaults.</param>
+    public ExternalChangeService(
+        IFileChangeSource source,
+        IUiDispatcher dispatcher,
+        IDialogService dialogs,
+        Func<DocumentTabViewModel, Task<bool>> closeTab,
+        SettingsStore? settings = null,
+        ILogger? log = null,
+        TimeProvider? time = null,
+        DocumentChangeOptions? options = null)
+        : this(source, dispatcher, dialogs, closeTab, settings, log, time, options, startReader: true)
+    {
+    }
+
+    /// <summary>Test constructor: without the reader, events are delivered with <see cref="DeliverAsync"/>.</summary>
+    internal ExternalChangeService(
+        IFileChangeSource source,
+        IUiDispatcher dispatcher,
+        IDialogService dialogs,
+        Func<DocumentTabViewModel, Task<bool>> closeTab,
+        SettingsStore? settings,
+        ILogger? log,
+        TimeProvider? time,
+        DocumentChangeOptions? options,
+        bool startReader)
+    {
+        Source = source ?? throw new ArgumentNullException(nameof(source));
+        Dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        Dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+        _closeTab = closeTab ?? throw new ArgumentNullException(nameof(closeTab));
+        _settings = settings;
+        Log = log ?? NullLogger.Instance;
+        Time = time ?? TimeProvider.System;
+        Options = options ?? new DocumentChangeOptions();
+        Options.Validate();
+        _autoReload = settings?.Current.AutoReloadWhenClean ?? true;
+        if (settings is not null)
+        {
+            settings.Changed += OnSettingsChanged;
+        }
+
+        _reader = startReader ? Task.Run(ReadAsync) : Task.CompletedTask;
+    }
+
+    /// <summary>The "Auto-reload when clean" setting as last read.</summary>
+    public bool AutoReload => _autoReload;
+
+    /// <summary>The event reader (completes after <see cref="Dispose"/>).</summary>
+    internal Task Reader => _reader;
+
+    internal IFileChangeSource Source { get; }
+
+    internal IUiDispatcher Dispatcher { get; }
+
+    internal IDialogService Dialogs { get; }
+
+    internal ILogger Log { get; }
+
+    internal TimeProvider Time { get; }
+
+    internal DocumentChangeOptions Options { get; }
+
+    /// <summary>Starts following <paramref name="tab"/>. Tracking a tab twice does nothing.</summary>
+    public void Track(DocumentTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (_disposed || !_tracked.Add(tab))
+        {
+            return;
+        }
+
+        tab.ExternalChange.Attach(this);
+    }
+
+    /// <summary>Stops following <paramref name="tab"/> and disposes its watch. Unknown tabs are ignored.</summary>
+    public void Untrack(DocumentTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        if (_tracked.Remove(tab))
+        {
+            tab.ExternalChange.Detach();
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_settings is not null)
+        {
+            _settings.Changed -= OnSettingsChanged;
+        }
+
+        foreach (DocumentTabViewModel tab in _tracked.ToArray())
+        {
+            tab.ExternalChange.Detach();
+        }
+
+        _tracked.Clear();
+        _byPath.Clear();
+        _stop.Cancel();
+        _stop.Dispose();
+    }
+
+    internal Task<bool> CloseTabAsync(DocumentTabViewModel tab) => _closeTab(tab);
+
+    internal void Register(string path, ExternalChangeViewModel model) => _byPath[path] = model;
+
+    internal void Unregister(string path, ExternalChangeViewModel model)
+    {
+        if (_byPath.TryGetValue(path, out ExternalChangeViewModel? current) && ReferenceEquals(current, model))
+        {
+            _byPath.Remove(path);
+        }
+    }
+
+    /// <summary>
+    /// Decodes <paramref name="change"/> on the calling thread and hands it to the tab watching its path on the UI thread;
+    /// completes when the tab has handled it. Used by the reader, and directly by tests.
+    /// </summary>
+    internal Task DeliverAsync(ChangeEvent change)
+    {
+        if (change is not FileChange file)
+        {
+            return Task.CompletedTask; // Folder events belong to the workspace tree (M5).
+        }
+
+        DiskContent? content = null;
+        if (file.Content is { } snapshot && file.Kind is FileChangeKind.Changed or FileChangeKind.Reappeared)
+        {
+            try
+            {
+                content = DiskContent.Decode(file.Path, snapshot);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or DecoderFallbackException)
+            {
+                Log.LogWarning("Could not decode the new content of {Path}: {Message}", file.Path, e.Message);
+                file = file with { Kind = FileChangeKind.Unreadable, Error = e.Message };
+            }
+        }
+
+        return Dispatcher.InvokeAsync(() =>
+        {
+            if (!_disposed && _byPath.TryGetValue(PathPolicy.Normalize(file.Path), out ExternalChangeViewModel? model))
+            {
+                model.OnFileChange(file, content);
+            }
+        });
+    }
+
+    private async Task ReadAsync()
+    {
+        CancellationToken stop = _stop.Token;
+        try
+        {
+            await foreach (ChangeEvent change in Source.Events.ReadAllAsync(stop).ConfigureAwait(false))
+            {
+                try
+                {
+                    await DeliverAsync(change).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is not OperationCanceledException)
+                {
+                    Log.LogError(e, "Handling a change of {Path} failed", (change as FileChange)?.Path);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (ObjectDisposedException)
+        {
+            // The token source was disposed while the reader was stopping.
+        }
+    }
+
+    private void OnSettingsChanged(object? sender, SettingsChangedEventArgs e)
+    {
+        if (e.OldSettings.AutoReloadWhenClean == e.NewSettings.AutoReloadWhenClean)
+        {
+            return;
+        }
+
+        bool value = e.NewSettings.AutoReloadWhenClean;
+        Dispatcher.Post(() =>
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _autoReload = value;
+            foreach (DocumentTabViewModel tab in _tracked.ToArray())
+            {
+                tab.ExternalChange.SetAutoReload(value);
+            }
+        });
+    }
+}

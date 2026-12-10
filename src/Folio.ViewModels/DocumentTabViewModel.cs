@@ -29,6 +29,12 @@ public enum DocumentChangeCause
 
     /// <summary>The encoding the next save uses was changed by the user ("Save with Encoding", ADR 0220). The text is unchanged.</summary>
     EncodingChanged,
+
+    /// <summary>
+    /// The file changed on disk and the change monitor took its content (SPEC 5.4, ADR 0347): an automatic or explicit reload, or
+    /// the disk state of a file whose content already equals the buffer. The buffer is clean afterwards.
+    /// </summary>
+    ReloadedFromDisk,
 }
 
 /// <summary>Why autosave leaves a tab alone (ADR 0160).</summary>
@@ -169,6 +175,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         _viewMode = viewMode;
         _title = ComputeTitle();
+        ExternalChange = new ExternalChanges.ExternalChangeViewModel(this);
         RefreshDerived();
         ScheduleWordCount();
     }
@@ -249,12 +256,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         SaveVerifier is not { } verify || await verify(cancellationToken).ConfigureAwait(true);
 
     private Task<SaveResult> SaveToFileAsync(TextDocument snapshot, CancellationToken cancellationToken) =>
-        SaveWriter is { } writer ? writer(snapshot, cancellationToken) : DocumentFile.SaveAsync(snapshot, cancellationToken);
+        SaveWriter is { } writer ? writer(snapshot, cancellationToken) : DocumentFile.SaveAsync(snapshot, SelfSaveRegistry, cancellationToken);
 
     private Task<SaveResult> SaveAsToFileAsync(TextDocument snapshot, string target, CancellationToken cancellationToken) =>
         SaveAsWriter is { } writer
             ? writer(snapshot, target, cancellationToken)
-            : DocumentFile.SaveAsAsync(snapshot, target, overwrite: true, cancellationToken);
+            : DocumentFile.SaveAsAsync(snapshot, target, overwrite: true, SelfSaveRegistry, cancellationToken);
 
     /// <summary>Raised after <see cref="Document"/> was replaced, with the cause. Used by the bridge session and hot exit.</summary>
     public event EventHandler<DocumentChangedEventArgs>? DocumentChanged;
@@ -828,9 +835,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     private void RefreshDerived()
     {
+        // Text (with its terminators), encoding and BOM, and whether the content is a lossy read-only view: a buffer that
+        // was converted from a lossy view writes different bytes than the file holds even when the text is the same
+        // (folio-75j: a restored converted buffer must not compare as clean).
         bool dirty = _baselineUnknown
             || !string.Equals(_document.Text, _baseline.Text, StringComparison.Ordinal)
-            || !_document.Encoding.Equals(_baseline.Encoding);
+            || !_document.Encoding.Equals(_baseline.Encoding)
+            || _document.IsReadOnly != _baseline.IsReadOnly;
         SetProperty(ref _isDirty, dirty, nameof(IsDirty));
 
         if (SetProperty(ref _readOnlyReason, _document.ReadOnlyReason, nameof(ReadOnlyReason)))

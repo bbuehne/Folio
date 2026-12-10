@@ -4,12 +4,15 @@ using Folio.Core.Bridge.Protocol;
 using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
+using Folio.Core.Watching;
 using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
+using Folio.ViewModels.ExternalChanges;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
 
 namespace Folio.ViewModels;
 
@@ -43,6 +46,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private ICommandPalettePresenter? _palettePresenter;
     private SettingsViewModel? _settingsViewModel;
     private AutosaveService? _autosave;
+    private ExternalChangeService? _externalChanges;
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -101,6 +105,40 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     /// <summary>The autosave service once settings are attached (ADR 0160), or null.</summary>
     public AutosaveService? Autosave => _autosave;
+
+    /// <summary>The external change service once a change monitor is attached (SPEC 5.4, ADR 0348), or null.</summary>
+    public ExternalChangeService? ExternalChanges => _externalChanges;
+
+    /// <summary>
+    /// Connects the app's one change monitor (owned by the composition root, ADR 0348): every tab with a file is watched
+    /// from now on, its saves are announced to the monitor, and its notices appear on
+    /// <see cref="DocumentTabViewModel.ExternalChange"/>. Call once at startup, after <see cref="AttachSettings"/> (the
+    /// "Auto-reload when clean" setting is read from there; without settings it is on) and before a session is restored.
+    /// </summary>
+    public void AttachChangeMonitor(IFileChangeSource source, ILogger? log = null, TimeProvider? time = null) =>
+        AttachChangeMonitor(new ExternalChangeService(source, _dispatcher, Dialogs, CloseTabFromNoticeAsync, _settingsStore, log, time));
+
+    /// <summary>Connects an external change service built by the caller (tests use a fake clock and deliver events directly).</summary>
+    internal void AttachChangeMonitor(ExternalChangeService service)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_externalChanges is not null)
+        {
+            service.Dispose();
+            throw new InvalidOperationException("A change monitor is already attached.");
+        }
+
+        _externalChanges = service;
+        foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
+        {
+            service.Track(tab);
+        }
+    }
+
+    /// <summary>The Close action of a deleted file's notice: closes the tab through its window (which asks about unsaved edits).</summary>
+    internal Task<bool> CloseTabFromNoticeAsync(DocumentTabViewModel tab) =>
+        FindWindowOf(tab) is { } window ? window.CloseTabAsync(tab) : Task.FromResult(false);
 
     /// <summary>True when the Settings command can run (settings and a window for them are attached).</summary>
     public bool CanShowSettings => _settingsStore is not null && _settingsPresenter is not null && !_disposed;
@@ -390,6 +428,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _themeService.Changed -= OnThemeChanged;
         _settingsViewModel?.Dispose();
         _autosave?.Dispose();
+        _externalChanges?.Dispose(); // the monitor itself belongs to the composition root
     }
 
     /// <summary>
@@ -506,6 +545,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         foreach (DocumentTabViewModel tab in window.Tabs)
         {
             _autosave?.Untrack(tab);
+            _externalChanges?.Untrack(tab); // a closed tab's watch is disposed
         }
 
         window.MarkClosed();
@@ -596,16 +636,13 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     private void OnTabsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
-        if (_autosave is not { } autosave)
-        {
-            return;
-        }
-
         if (e.OldItems is not null)
         {
             foreach (DocumentTabViewModel tab in e.OldItems)
             {
-                autosave.Untrack(tab); // A tab moved to another window is tracked again by that window's add.
+                // A tab moved to another window is tracked again by that window's add (its change state is kept).
+                _autosave?.Untrack(tab);
+                _externalChanges?.Untrack(tab);
             }
         }
 
@@ -613,7 +650,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             foreach (DocumentTabViewModel tab in e.NewItems)
             {
-                autosave.Track(tab);
+                _autosave?.Track(tab);
+                _externalChanges?.Track(tab);
             }
         }
     }

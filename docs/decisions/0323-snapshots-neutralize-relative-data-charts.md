@@ -1,6 +1,6 @@
 # 0323. Snapshots neutralize charts with relative data (temporary)
 
-- **Status:** Accepted (revisit)
+- **Status:** Superseded (folio-brw, 2026-12-10): folio-7aq.20 merged first; the snapshot spec now serves the fixture folder's data files through the fake host's `content.readData` and the charts render for real. The neutralization code is removed.
 - **Date:** 2026-12-10
 - **Task:** folio-7aq.18 (real fix: folio-7aq.20; Beads folio-brw)
 

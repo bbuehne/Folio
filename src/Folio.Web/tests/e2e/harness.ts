@@ -82,8 +82,12 @@ export const DEFAULT_HELLO: HelloResult = {
  * Runs inside the page before its scripts (serialized by `addInitScript`): must not close over
  * anything from this module.
  */
-function installFakeHost(config: { hello: HelloResult; answers: Record<string, PageRequestAnswer> }): void {
-  const { hello, answers } = config;
+function installFakeHost(config: {
+  hello: HelloResult;
+  answers: Record<string, PageRequestAnswer>;
+  dataFiles: Record<string, string> | null;
+}): void {
+  const { hello, answers, dataFiles } = config;
   const MAX_BYTES = 1048576;
   const CHUNK_CHARS = 131072;
   type Msg = HostMessage & { transfer?: { transferId: string; chunkCount: number; totalLength: number; sha256: string } };
@@ -147,6 +151,12 @@ function installFakeHost(config: { hello: HelloResult; answers: Record<string, P
         void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: 'bridge.hello', correlationId: msg.id, payload: hello });
       } else if (msg.kind === 'request' && responders.has(msg.type)) {
         const reply = responders.get(msg.type) as { payload: unknown } | { error: { code: string; message: string } };
+        void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: msg.type, correlationId: msg.id, ...reply });
+      } else if (msg.kind === 'request' && msg.type === 'content.readData' && dataFiles !== null) {
+        const url = (msg.payload as { url?: string } | undefined)?.url ?? '';
+        const reply = Object.hasOwn(dataFiles, url)
+          ? { payload: { text: dataFiles[url] } }
+          : { error: { code: 'not_found', message: `no data file ${url}` } };
         void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: msg.type, correlationId: msg.id, ...reply });
       } else if (msg.kind === 'request' && Object.hasOwn(answers, msg.type)) {
         const answer = answers[msg.type];
@@ -245,6 +255,11 @@ export interface EditorPageOptions {
   hello?: HelloResult;
   /** Page requests the fake host answers, by message type. */
   answers?: Record<string, PageRequestAnswer>;
+  /**
+   * Data files `content.readData` answers, by the URL the page asks for (folio-7aq.20); a URL not listed gets
+   * `not_found`. Undefined: `content.readData` is answered only through `answers`.
+   */
+  dataFiles?: Record<string, string>;
   /** Serves a non-app URL instead of blocking it (undefined: blocked). */
   serve?: (url: URL) => ServedResource | undefined;
 }
@@ -266,7 +281,7 @@ export async function openEditorPage(page: Page, options: EditorPageOptions = {}
     if (m.type() === 'error') result.errors.push(m.text());
   });
   page.on('pageerror', (e) => result.errors.push(e.message));
-  await page.addInitScript(installFakeHost, { hello: options.hello ?? DEFAULT_HELLO, answers: options.answers ?? {} });
+  await page.addInitScript(installFakeHost, { hello: options.hello ?? DEFAULT_HELLO, answers: options.answers ?? {}, dataFiles: options.dataFiles ?? null });
   await page.goto(`${APP_ORIGIN}/editor.html`);
   return result;
 }

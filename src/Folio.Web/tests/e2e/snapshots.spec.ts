@@ -7,9 +7,8 @@
  * shows the whole preview pane, not a scrolled slice. Baselines: `tests/e2e/__screenshots__/snapshots.spec.ts/`,
  * regenerated with `pnpm run test:e2e:update` (docs/PROGRESS.md and ADR 0321 say when to do that).
  *
- * Charts that load a data file next to the document are neutralized (ADR 0323): until relative data is
- * supported (folio-7aq.20) they render as an error box, afterwards as a chart, and either would move the
- * layout below them. Their block is replaced by an empty box of a fixed height.
+ * Charts that load a data file next to the document get it from the fake host's `content.readData`, read from
+ * the fixture folder (folio-7aq.20; ADR 0323 is superseded: charts are no longer neutralized).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
@@ -20,6 +19,12 @@ import { DEFAULT_HELLO, openEditorPage, waitRendered, type EditorPage, type Serv
 const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
 const MARKDOWN = resolve(FIXTURES, 'markdown');
 const FOLDER = 'https://doc-0123456789abcdef.folio.invalid/';
+/** The fixture folder's chart data files, by the relative URL a chart asks for (`data/cars.csv`). */
+const DATA_FILES: Record<string, string> = Object.fromEntries(
+  readdirSync(resolve(MARKDOWN, 'data'))
+    .filter((f) => /\.(csv|tsv|json|geojson|topojson)$/i.test(f))
+    .map((f) => [`data/${f}`, readFileSync(resolve(MARKDOWN, 'data', f), 'utf8')]),
+);
 const WIDTH = 900;
 const MIN_HEIGHT = 500;
 const MAX_HEIGHT = 12000;
@@ -50,22 +55,6 @@ function serveFolder(url: URL): ServedResource | undefined {
   }
 }
 
-/**
- * Indices (in document order among the chart blocks) of the Vega and Vega-Lite fences whose spec loads a
- * data file by relative path (not an absolute http/https URL).
- */
-function relativeDataCharts(markdown: string): number[] {
-  const result: number[] = [];
-  let index = 0;
-  for (const m of markdown.matchAll(/^```(vega-lite|vega)[^\n]*\r?\n([\s\S]*?)^```/gm)) {
-    const spec = m[2] ?? '';
-    if ([...spec.matchAll(/"url"\s*:\s*"([^"]*)"/g)].some((u) => !/^https?:/i.test(u[1] ?? ''))) result.push(index);
-    index++;
-  }
-
-  return result;
-}
-
 async function openDocument(page: Page, content: string, languageId: string, displayName: string): Promise<void> {
   const payload: DocOpenPayload = {
     docId: 'd1', displayName, languageId, newLineEol: 'lf', content, version: 1, readOnly: false,
@@ -74,22 +63,6 @@ async function openDocument(page: Page, content: string, languageId: string, dis
   await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
   await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
   await waitRendered(page, 1);
-}
-
-/** Replaces the given chart blocks by empty boxes of a fixed height (ADR 0323). */
-async function neutralizeCharts(page: Page, indices: number[]): Promise<void> {
-  if (indices.length === 0) return;
-  await page.evaluate((which) => {
-    const blocks = [...document.querySelectorAll<HTMLElement>('#folio-preview [data-folio-block="vega"]')];
-    for (const i of which) {
-      const block = blocks[i];
-      if (block === undefined) throw new Error(`no chart block ${String(i)}`);
-      block.replaceChildren();
-      block.removeAttribute('data-folio-error');
-      block.className = '';
-      block.style.cssText = 'height: 240px; border: 1px dashed currentColor; box-sizing: border-box;';
-    }
-  }, indices);
 }
 
 /** Grows the viewport until the whole preview fits, then waits for the layout to settle (two frames, not a sleep). */
@@ -127,15 +100,15 @@ async function renderFixture(page: Page, theme: ThemeMode, content: string, lang
   const env = await openEditorPage(page, {
     hello: { ...DEFAULT_HELLO, theme: { mode: theme, accent: '#0078d4', reducedMotion: true } },
     serve: serveFolder,
+    dataFiles: DATA_FILES,
   });
   await openDocument(page, content, languageId, displayName);
   await page.evaluate(() => document.fonts.ready);
   return env;
 }
 
-/** Makes the page ready for its shot: placeholders for the neutralized charts, the whole preview in view. */
-async function prepareShot(page: Page, env: EditorPage, charts: number[]): Promise<void> {
-  await neutralizeCharts(page, charts);
+/** Makes the page ready for its shot: the whole preview in view. */
+async function prepareShot(page: Page, env: EditorPage): Promise<void> {
   await fitViewportToPreview(page);
   // Blocked loads (remote images in the raw HTML fixtures) are the lockdown working, not page errors.
   expect(env.errors.filter((e) => !e.startsWith('Failed to load resource')), 'page errors').toEqual([]);
@@ -149,7 +122,7 @@ test.describe('Markdown fixtures, rendered', () => {
       test(`${name} (${theme})`, async ({ page }) => {
         const content = readFileSync(resolve(MARKDOWN, `${name}.md`), 'utf8');
         const env = await renderFixture(page, theme, content, 'markdown', `${name}.md`);
-        await prepareShot(page, env, relativeDataCharts(content));
+        await prepareShot(page, env);
         await expect(preview(page)).toHaveScreenshot(`${name}-${theme}.png`);
       });
     }
@@ -169,7 +142,7 @@ test.describe('CSV and TSV samples, rendered', () => {
       test(`${sample.name} (${theme})`, async ({ page }) => {
         const content = readFileSync(resolve(FIXTURES, ...sample.path), 'utf8');
         const env = await renderFixture(page, theme, content, sample.languageId, `${sample.name}.${sample.languageId}`);
-        await prepareShot(page, env, []);
+        await prepareShot(page, env);
         await expect(preview(page)).toHaveScreenshot(`${sample.name}-${theme}.png`);
       });
     }
@@ -184,10 +157,9 @@ test.describe('theme switch', () => {
     test(`${name}: light then dark equals a fresh dark render`, async ({ page }, testInfo) => {
       test.skip(testInfo.config.updateSnapshots === 'all', 'comparison only; the fresh dark render owns the baselines');
       const content = readFileSync(resolve(MARKDOWN, `${name}.md`), 'utf8');
-      const charts = relativeDataCharts(content);
       const env = await renderFixture(page, 'light', content, 'markdown', `${name}.md`);
       await setTheme(page, 'dark');
-      await prepareShot(page, env, charts);
+      await prepareShot(page, env);
       // The same baseline as the fresh dark render, with a tighter tolerance than the 1 % of the other shots (about 50000
       // pixels): two renders of one page differ by a few hundred to about 1600 antialiasing and 1 px layout-shift pixels
       // (measured, Mermaid sizes its boxes from measured text), a stale diagram theme by tens of thousands.

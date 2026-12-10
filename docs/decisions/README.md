@@ -156,7 +156,7 @@ Status meanings:
 | [0320](0320-render-complete-waits-for-images.md) | Render-complete waits for images | Accepted (revisit) | 2026-12-10 |
 | [0321](0321-playwright-snapshot-tests-over-fixtures.md) | Playwright snapshot tests over the fixtures | Accepted (revisit) | 2026-12-10 |
 | [0322](0322-snapshot-baselines-in-ci.md) | Snapshot baselines compared in CI with a tolerance | Accepted (revisit) | 2026-12-10 |
-| [0323](0323-snapshots-neutralize-relative-data-charts.md) | Snapshots neutralize charts with relative data (temporary) | Accepted (revisit) | 2026-12-10 |
+| [0323](0323-snapshots-neutralize-relative-data-charts.md) | Snapshots neutralize charts with relative data (temporary) | Superseded | 2026-12-10 |
 | [0324](0324-host-confirms-page-render-state.md) | Host confirms the page render state before capture | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR

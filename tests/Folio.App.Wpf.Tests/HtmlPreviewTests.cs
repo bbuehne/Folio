@@ -184,11 +184,20 @@ public sealed class HtmlPreviewTests : IDisposable
         JsonElement at = await EvalAsync(html,
             $"(() => {{ const e = document.getElementById('{id}'); e.scrollIntoView({{ block: 'center' }}); const b = e.getBoundingClientRect(); return [b.left + 3, b.top + b.height / 2]; }})()");
         double x = at[0].GetDouble(), y = at[1].GetDouble();
+        string? under = await EvalStringAsync(html,
+            $"(() => {{ const e = document.elementFromPoint({x.ToString(System.Globalization.CultureInfo.InvariantCulture)}, {y.ToString(System.Globalization.CultureInfo.InvariantCulture)}); window.__folioClicks = []; addEventListener('click', ev => window.__folioClicks.push((ev.target.id || ev.target.tagName) + ':' + ev.isTrusted + ':' + ev.defaultPrevented), {{ capture: true, once: true }}); return e ? (e.id || e.tagName) : 'none'; }})()");
+        // As TabEditorTests does: the window is never activated, so emulate focus for the page; move before pressing, as a
+        // real pointer does.
+        await html.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", "{\"enabled\":true}"));
+        string move = JsonSerializer.Serialize(new { type = "mouseMoved", x, y });
+        await html.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", move));
         foreach (string type in new[] { "mousePressed", "mouseReleased" })
         {
             string parameters = JsonSerializer.Serialize(new { type, x, y, button = "left", clickCount = 1 });
             await html.InvokeAsync(core => core.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", parameters));
         }
+
+        Output?.WriteLine($"click #{id} at ({x}, {y}) on {under}: {await EvalStringAsync(html, "JSON.stringify(window.__folioClicks)")}");
     }
 
     private Task<HtmlViewActivity> WaitActivityAsync(Func<HtmlViewActivity, bool> match, string what) => _activity.WaitForAsync(match, Timeout, what);

@@ -28,7 +28,7 @@ namespace Folio.Core.Watching;
 /// <see cref="Events"/> and discards events not yet read: nothing is delivered after it returns.
 /// </para>
 /// </remarks>
-public sealed class FileChangeMonitor : ISelfSaveRegistry, IDirectoryWatcherSink, IAsyncDisposable, IDisposable
+public sealed class FileChangeMonitor : IFileChangeSource, IDirectoryWatcherSink, IAsyncDisposable, IDisposable
 {
     private readonly Channel<Input> _inputs = Channel.CreateUnbounded<Input>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Channel<ChangeEvent> _events = Channel.CreateUnbounded<ChangeEvent>(new UnboundedChannelOptions { SingleWriter = true });

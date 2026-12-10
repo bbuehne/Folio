@@ -1,0 +1,56 @@
+// Folio.Snap manifest for the workspace folder tree (folio-y2u.1, SPEC 5.7), light and dark.
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out <folder> --manifest tools/Folio.Snap/m5.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+// "workspace": true opens the shot's copied folder as the window's workspace (the sidebar tree) before its files.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // 1. A folder with README.md open: the tree lists folders first, the gitignored build/ and server.log dimmed,
+      //    the hidden .env and .gitignore left out (Show Hidden Files is off); the open file is selected.
+      "name": "workspace-tree",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/workspace/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/workspace/.env", "name": ".env" },
+        { "path": "../../fixtures/workspace/index.html", "name": "index.html" },
+        { "path": "../../fixtures/workspace/server.log", "name": "server.log" },
+        { "path": "../../fixtures/workspace/build/output.txt", "name": "build/output.txt" },
+        { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" },
+        { "path": "../../fixtures/workspace/docs/paper.tex", "name": "docs/paper.tex" },
+        { "path": "../../fixtures/workspace/docs/guides/install.md", "name": "docs/guides/install.md" },
+        { "path": "../../fixtures/workspace/notes/todo.md", "name": "notes/todo.md" },
+        { "path": "../../fixtures/workspace/notes/data.csv", "name": "notes/data.csv" }
+      ],
+      "viewMode": "rendered"
+    },
+    {
+      // 2. The same folder with docs/ and notes/ expanded through the tree rows' Invoke pattern (as a screen reader or
+      //    FlaUI would): nested folders and files, indentation and icons.
+      "name": "workspace-tree-expanded",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/workspace/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/workspace/index.html", "name": "index.html" },
+        { "path": "../../fixtures/workspace/server.log", "name": "server.log" },
+        { "path": "../../fixtures/workspace/build/output.txt", "name": "build/output.txt" },
+        { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" },
+        { "path": "../../fixtures/workspace/docs/paper.tex", "name": "docs/paper.tex" },
+        { "path": "../../fixtures/workspace/docs/guides/install.md", "name": "docs/guides/install.md" },
+        { "path": "../../fixtures/workspace/notes/todo.md", "name": "notes/todo.md" },
+        { "path": "../../fixtures/workspace/notes/data.csv", "name": "notes/data.csv" }
+      ],
+      "viewMode": "raw",
+      "afterLoad": [
+        { "step": "invoke", "name": "docs" },
+        { "step": "invoke", "name": "guides", "timeoutSeconds": 20 },
+        { "step": "invoke", "name": "notes" },
+        { "step": "waitElement", "name": "install.md", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    }
+  ]
+}

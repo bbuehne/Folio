@@ -17,6 +17,7 @@ Tests and tools **must copy fixtures to a temp directory before opening, saving,
 | `html/` | `static.html` (no scripts), `scripted.html` (inline JS draws visible output), `external-links.html` (links, `target=_blank`, `window.open`, download; must be blocked or sent to the system browser), `relative-assets.html` (sibling CSS and PNG). |
 | `data/` | `sample.csv` (quoted commas, embedded quotes, a multi-line field, numeric and text columns), `sample.tsv`, JSON, YAML, TOML, XML, and `.cs`, `.ts`, `.py` for language detection. |
 | `binary/` | `sample.bin`: PNG signature followed by seeded random bytes with NULs, for "refuse politely" binary detection. |
+| `workspace/` | A small project folder for the workspace tree (folio-y2u.1): nested folders, Markdown, LaTeX, HTML, CSV, a `.gitignore` (`build/`, `*.log`) with ignored files, and a hidden `.env` (fake value). Snap copies it; tests build their own trees in temp dirs. |
 
 ## Regenerating generated files
 

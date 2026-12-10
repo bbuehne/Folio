@@ -7,6 +7,7 @@ using Folio.App.Wpf.Input;
 using Folio.Core.Recent;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Workspace;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
@@ -15,7 +16,8 @@ namespace Folio.App.Wpf;
 /// <param name="App">The application view model (commands, recent files, theme).</param>
 /// <param name="Window">The window's own view model (tabs, active tab, title).</param>
 /// <param name="CloseTab">Closes the tab passed as parameter (tab close button, middle click).</param>
-public sealed record MainWindowModel(AppViewModel App, WindowViewModel Window, ICommand CloseTab);
+/// <param name="OpenWorkspaceItem">Opens a workspace tree row: a file in a tab, a folder expanded or collapsed (folio-y2u.1).</param>
+public sealed record MainWindowModel(AppViewModel App, WindowViewModel Window, ICommand CloseTab, ICommand OpenWorkspaceItem);
 
 /// <summary>
 /// One top-level window (SPEC 5.1). A thin view over <see cref="WindowViewModel"/>: the view models decide what
@@ -29,9 +31,17 @@ public partial class MainWindow : Window
     internal MainWindow(AppViewModel app, WindowViewModel window, ILogger log)
     {
         _log = log;
-        Model = new MainWindowModel(app, window, new DelegateCommand<DocumentTabViewModel>(CloseTabAsync));
+        Model = new MainWindowModel(
+            app, window, new DelegateCommand<DocumentTabViewModel>(CloseTabAsync), new DelegateCommand<WorkspaceItemViewModel>(OpenWorkspaceItemAsync));
         DataContext = Model;
         InitializeComponent();
+
+        WorkspaceTree.OpenItemCommand = Model.OpenWorkspaceItem;
+        WireToolbarCommands(SidebarHeader);
+        WireMenuCommands(WorkspaceContextMenu);
+        AddTreeKeyBindings();
+        window.PropertyChanged += OnWindowPropertyChanged;
+        UpdateSidebarColumn();
 
         WireMenuCommands(this);
         WireToolbarCommands(ViewToolbar);
@@ -91,6 +101,7 @@ public partial class MainWindow : Window
     {
         _closeApproved = true;
         Model.App.PropertyChanged -= OnAppPropertyChanged;
+        Model.Window.PropertyChanged -= OnWindowPropertyChanged;
         Close();
     }
 
@@ -138,6 +149,51 @@ public partial class MainWindow : Window
                 throw;
             }
         });
+    }
+
+    private Task OpenWorkspaceItemAsync(WorkspaceItemViewModel item) =>
+        Model.Window.Workspace is { } workspace ? workspace.OpenAsync(item) : Task.CompletedTask;
+
+    /// <summary>F2 renames and Delete recycles the selected row, only while the tree has the keyboard (not in the editor).</summary>
+    private void AddTreeKeyBindings()
+    {
+        foreach ((Key key, string id) in new[] { (Key.F2, CommandIds.WorkspaceRename), (Key.Delete, CommandIds.WorkspaceDelete) })
+        {
+            if (Model.App.Commands.TryGet(id, out FolioCommand? command))
+            {
+                WorkspaceTree.InputBindings.Add(new KeyBinding(command, key, ModifierKeys.None));
+            }
+        }
+    }
+
+    private GridLength _sidebarWidth = new(260);
+
+    private void OnWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(WindowViewModel.IsSidebarVisible))
+        {
+            UpdateSidebarColumn();
+        }
+    }
+
+    /// <summary>The sidebar column keeps the width the user dragged it to while it is hidden.</summary>
+    private void UpdateSidebarColumn()
+    {
+        if (Model.Window.IsSidebarVisible)
+        {
+            SidebarColumn.MinWidth = 140;
+            SidebarColumn.Width = _sidebarWidth;
+        }
+        else
+        {
+            if (SidebarColumn.ActualWidth > 0)
+            {
+                _sidebarWidth = new GridLength(SidebarColumn.ActualWidth);
+            }
+
+            SidebarColumn.MinWidth = 0;
+            SidebarColumn.Width = new GridLength(0);
+        }
     }
 
     private Task CloseTabAsync(DocumentTabViewModel tab) =>

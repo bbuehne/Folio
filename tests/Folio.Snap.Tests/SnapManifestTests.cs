@@ -117,6 +117,40 @@ public sealed class SnapManifestTests : IDisposable
     }
 
     [Fact]
+    public void A_workspace_shot_opens_its_folder_first_then_its_files()
+    {
+        SnapShot shot = Assert.Single(Parse(
+            """{ "version": 1, "shots": [ { "name": "s", "workspace": true, "files": [ { "path": "a.md" } ], "supportFiles": [ { "path": "a.md", "name": "docs/b.md" } ] } ] }""").Shots);
+        string inputs = Path.Combine(_dir, "inputs");
+
+        IReadOnlyList<string> paths = SnapRunner.PrepareInputs(inputs, [shot])[shot];
+
+        Assert.True(shot.Workspace);
+        string folder = Path.Combine(inputs, "s");
+        Assert.Equal([folder, Path.Combine(folder, "a.md")], paths);
+        Assert.True(File.Exists(Path.Combine(folder, "docs", "b.md")));
+        Assert.False(Assert.Single(Parse("""{ "version": 1, "shots": [ { "name": "s", "files": [ { "path": "a.md" } ] } ] }""").Shots).Workspace);
+    }
+
+    [Fact]
+    public void A_restore_notice_shot_cannot_be_a_workspace_shot()
+    {
+        Assert.Contains(
+            "takes no files, workspace or viewMode",
+            Fails("""{ "version": 1, "shots": [ { "name": "s", "workspace": true, "restoreNotice": { "missingFiles": ["gone.md"] } } ] }"""),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheCommittedM5Manifest_IsValid_AndItsFixturesExist()
+    {
+        SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m5.snap.json"));
+
+        Assert.All(parsed.Shots, s => Assert.True(s.Workspace));
+        Assert.All(parsed.Shots.SelectMany(s => s.Inputs.Concat(s.SupportFiles)), i => Assert.True(File.Exists(i.SourcePath)));
+    }
+
+    [Fact]
     public void TheCommittedM2Manifest_IsValid_AndItsFixturesExist()
     {
         SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m2.snap.json"));

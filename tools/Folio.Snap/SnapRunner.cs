@@ -149,7 +149,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         return written;
     }
 
-    private Dictionary<SnapShot, IReadOnlyList<string>> PrepareInputs(string inputsDir, IEnumerable<SnapShot> shots)
+    internal static Dictionary<SnapShot, IReadOnlyList<string>> PrepareInputs(string inputsDir, IEnumerable<SnapShot> shots)
     {
         var result = new Dictionary<SnapShot, IReadOnlyList<string>>();
         foreach (SnapShot shot in shots)
@@ -182,6 +182,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 File.Copy(support.SourcePath!, target);
                 File.SetAttributes(target, FileAttributes.Normal);
+            }
+
+            if (shot.Workspace)
+            {
+                paths.Insert(0, folder); // opened first, so it becomes the new window's workspace
             }
 
             result[shot] = paths;

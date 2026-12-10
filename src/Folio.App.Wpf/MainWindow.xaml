@@ -22,6 +22,9 @@
                 <MenuItem Header="_Open File..." Tag="file.open" />
                 <MenuItem x:Name="OpenRecentMenu" Header="Open _Recent" AutomationProperties.AutomationId="Menu_File_OpenRecent" />
                 <Separator />
+                <MenuItem Header="Open _Folder..." Tag="workspace.openFolder" />
+                <MenuItem Header="Close F_older" Tag="workspace.closeFolder" />
+                <Separator />
                 <MenuItem Header="_Save" Tag="file.save" />
                 <MenuItem Header="Save _As..." Tag="file.saveAs" />
                 <MenuItem Header="Save A_ll" Tag="file.saveAll" />
@@ -45,6 +48,15 @@
                           IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
                 <Separator />
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
+                <Separator />
+                <MenuItem Header="Side_bar" Tag="workspace.toggleSidebar"
+                          IsChecked="{Binding Window.IsSidebarVisible, Mode=OneWay}" />
+                <MenuItem Header="Show _Hidden Files" Tag="workspace.toggleHidden"
+                          IsChecked="{Binding Window.Workspace.ShowHidden, Mode=OneWay, FallbackValue=False}" />
+                <MenuItem Header="Show _Ignored Files" Tag="workspace.toggleIgnored"
+                          IsChecked="{Binding Window.Workspace.ShowIgnored, Mode=OneWay, FallbackValue=False}" />
+                <MenuItem Header="Show Only S_upported Files" Tag="workspace.toggleSupportedOnly"
+                          IsChecked="{Binding Window.Workspace.ShowSupportedOnly, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
                 <MenuItem Header="Command _Palette..." Tag="app.commandPalette" />
             </MenuItem>
@@ -154,6 +166,97 @@
         </controls:Region>
 
         <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Workspace sidebar (SPEC 5.7, folio-y2u.1, ADR 0520): the open folder's tree. Shown while a folder is open. -->
+            <controls:Region Grid.Column="0"
+                             x:Name="Sidebar"
+                             AutomationProperties.AutomationId="WorkspaceSidebar"
+                             AutomationProperties.Name="{Binding Window.Workspace.Name, StringFormat='Folder {0}'}"
+                             Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+                             DataContext="{Binding Window.Workspace}"
+                             Visibility="{Binding DataContext.Window.IsSidebarVisible, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}">
+                <DockPanel>
+                    <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="10,6,4,4">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFile" Content="&#xE8A5;" />
+                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFolder" Content="&#xE8F4;" />
+                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.refresh" Content="&#xE72C;" />
+                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.collapseAll" Content="&#xE8C4;" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Root}" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.AutomationId="WorkspaceName" />
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" TextWrapping="Wrap" Margin="10,0,10,6"
+                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               AutomationProperties.AutomationId="WorkspaceError"
+                               Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
+                    <controls:WorkspaceTreeView x:Name="WorkspaceTree"
+                                                Style="{DynamicResource {x:Type TreeView}}"
+                                                AutomationProperties.AutomationId="WorkspaceTree"
+                                                AutomationProperties.Name="Files"
+                                                BorderThickness="0"
+                                                Background="Transparent"
+                                                ItemsSource="{Binding Items}"
+                                                VirtualizingPanel.IsVirtualizing="True"
+                                                VirtualizingPanel.VirtualizationMode="Recycling">
+                        <TreeView.ItemTemplate>
+                            <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                <StackPanel x:Name="Row" Orientation="Horizontal" ToolTip="{Binding FullPath}">
+                                    <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" FontSize="13"
+                                               VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <HierarchicalDataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Folder">
+                                        <Setter TargetName="Icon" Property="Text" Value="&#xE8B7;" />
+                                        <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Loading">
+                                        <Setter TargetName="Icon" Property="Text" Value="&#xE895;" />
+                                        <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                        <Setter TargetName="Icon" Property="Text" Value="&#xE783;" />
+                                        <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                                        <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsIgnored}" Value="True">
+                                        <Setter TargetName="Row" Property="Opacity" Value="0.5" />
+                                    </DataTrigger>
+                                </HierarchicalDataTemplate.Triggers>
+                            </HierarchicalDataTemplate>
+                        </TreeView.ItemTemplate>
+                        <TreeView.ContextMenu>
+                            <ContextMenu x:Name="WorkspaceContextMenu" AutomationProperties.AutomationId="WorkspaceContextMenu">
+                                <MenuItem Header="_New File..." Tag="workspace.newFile" />
+                                <MenuItem Header="New _Folder..." Tag="workspace.newFolder" />
+                                <Separator />
+                                <MenuItem Header="_Rename..." Tag="workspace.rename" />
+                                <MenuItem Header="_Delete" Tag="workspace.delete" />
+                                <Separator />
+                                <MenuItem Header="Reveal in File _Explorer" Tag="workspace.revealInExplorer" />
+                                <MenuItem Header="Copy _Path" Tag="workspace.copyPath" />
+                                <Separator />
+                                <MenuItem Header="Re_fresh" Tag="workspace.refresh" />
+                            </ContextMenu>
+                        </TreeView.ContextMenu>
+                    </controls:WorkspaceTreeView>
+                </DockPanel>
+            </controls:Region>
+            <GridSplitter Grid.Column="1" x:Name="SidebarSplitter" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
+                          Background="{DynamicResource DividerStrokeColorDefaultBrush}" Focusable="False"
+                          AutomationProperties.AutomationId="SidebarSplitter"
+                          Visibility="{Binding Window.IsSidebarVisible, Converter={StaticResource VisibleWhen}}" />
+
+            <Grid Grid.Column="2">
             <controls:DocumentTabControl x:Name="TabHost"
                                          Style="{DynamicResource {x:Type TabControl}}"
                                          ItemContainerStyle="{StaticResource DocumentTabItemStyle}"
@@ -237,11 +340,12 @@
                              Visibility="{Binding Window.Tabs.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}">
                 <StackPanel>
                     <TextBlock Text="No document is open" FontSize="20" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                    <TextBlock Text="New file: Ctrl+N     Open file: Ctrl+O"
+                    <TextBlock Text="New file: Ctrl+N     Open file: Ctrl+O     Open folder: File &gt; Open Folder"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" />
                 </StackPanel>
             </controls:Region>
+            </Grid>
         </Grid>
     </DockPanel>
 </Window>

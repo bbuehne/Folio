@@ -29,6 +29,13 @@ public enum DocumentChangeCause
 
     /// <summary>The encoding the next save uses was changed by the user ("Save with Encoding", ADR 0220). The text is unchanged.</summary>
     EncodingChanged,
+
+    /// <summary>
+    /// The text was replaced by what another program wrote to the file and Folio reloaded it on its own (SPEC 5.4, the
+    /// change monitor's reload of a clean document). The bridge sends it as <c>doc.applyEdits</c> with <c>reason: reload</c>
+    /// and <c>highlight: true</c>, so the page briefly marks the changed regions and offers "What changed" (ADR 0352).
+    /// </summary>
+    ExternalReload,
 }
 
 /// <summary>Why autosave leaves a tab alone (ADR 0160).</summary>
@@ -496,6 +503,18 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
         TextDocument previous = _document;
         Replace(previous.ApplyEdits(edits), DocumentChangeCause.Edited);
+    }
+
+    /// <summary>
+    /// Swaps the snapshot for <paramref name="next"/> (what the file on disk now holds) and raises <see cref="DocumentChanged"/>
+    /// with <see cref="DocumentChangeCause.ExternalReload"/>, which the bridge turns into a highlighted reload edit for the page
+    /// (folio-e33.7). Only the swap and the event: the decision to reload and the baseline, dirty and disk-state bookkeeping that
+    /// goes with it belong to the change-monitor state machine (folio-e33.3), which calls this.
+    /// </summary>
+    internal void ReplaceForExternalReload(TextDocument next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        Replace(next, DocumentChangeCause.ExternalReload);
     }
 
     /// <summary>

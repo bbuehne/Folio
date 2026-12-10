@@ -24,19 +24,20 @@
 import type { Element, ElementContent, Properties } from 'hast';
 import { VEGA_SVG_TAGS, VEGA_TAGS_LOWER, vegaAttributeNames, vegaAttributeValue } from './vegaPolicy';
 import { MERMAID_SCOPE_TAGS, mermaidAttributeNames, mermaidAttributeValue, sanitizeMermaidCss } from './mermaidPolicy';
+import { MAP_SVG_TAGS, MAP_TAGS, mapAttributeNames, mapAttributeValue } from './mapPolicy';
 
 export const BLOCK_ATTRIBUTE = 'data-folio-block';
 export const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 
-/** The kinds of async block this build renders. Maps add theirs (folio-7aq.9). */
-export const BLOCK_KINDS = ['math', 'code', 'mermaid', 'vega'] as const;
+/** The kinds of async block this build renders. */
+export const BLOCK_KINDS = ['math', 'code', 'mermaid', 'vega', 'map'] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export function blockKindOf(value: string | null | undefined): BlockKind | null {
   return BLOCK_KINDS.find((k) => k === value) ?? null;
 }
 
-const SVG_TAGS = new Set(['svg', 'path', 'line', ...VEGA_SVG_TAGS]);
+const SVG_TAGS = new Set(['svg', 'path', 'line', ...VEGA_SVG_TAGS, ...MAP_SVG_TAGS]);
 
 export function isSvgTag(tag: string): boolean {
   return SVG_TAGS.has(tag);
@@ -47,6 +48,7 @@ const SCOPE_TAGS: Record<BlockKind, ReadonlySet<string>> = {
   code: new Set(['pre', 'code', 'span', 'div']),
   mermaid: MERMAID_SCOPE_TAGS, // mermaidPolicy.ts (folio-7aq.7, ADR 0291)
   vega: new Set(['div', 'pre', ...VEGA_SVG_TAGS]),
+  map: MAP_TAGS, // mapPolicy.ts (folio-7aq.9, ADR 0332)
 };
 
 export function isScopedTag(kind: BlockKind, tag: string): boolean {
@@ -153,7 +155,7 @@ export const MAX_SCOPED_STYLE_LENGTH = 512;
  * attribute. Every declaration must pass (a style is all or nothing here: renderers write only these).
  */
 export function sanitizeScopedStyle(kind: BlockKind, style: string): string | null {
-  if (kind === 'vega') return null; // the vega scope has no style attribute (vegaPolicy.ts)
+  if (kind === 'vega' || kind === 'map') return null; // these scopes have no style attribute (vegaPolicy.ts, mapPolicy.ts)
   if (style.length > MAX_SCOPED_STYLE_LENGTH) return null;
   const kept: string[] = [];
   for (const part of style.split(';')) {
@@ -188,6 +190,7 @@ const POSITION_ATTRIBUTES = new Set(['data-source-start', 'data-source-end', 'da
 export function scopedAttributeValue(kind: BlockKind, tag: string, name: string, value: string, isRoot: boolean): string | null {
   if (kind === 'mermaid') return mermaidAttributeValue(tag, name, value, isRoot, null); // mermaidPolicy.ts
   if (kind === 'vega') return vegaAttributeValue(tag, name, value, isRoot);
+  if (kind === 'map') return mapAttributeValue(tag, name, value, isRoot);
   const lower = name.toLowerCase();
   switch (lower) {
     case 'class': {
@@ -235,6 +238,7 @@ export function scopedAttributeValue(kind: BlockKind, tag: string, name: string,
 export function scopedAttributeNames(kind: BlockKind): string[] {
   if (kind === 'mermaid') return mermaidAttributeNames();
   if (kind === 'vega') return vegaAttributeNames();
+  if (kind === 'map') return mapAttributeNames();
   const common = ['class', 'style', 'aria-hidden', 'aria-label', 'title', 'role', BLOCK_ATTRIBUTE, 'data-folio-error', ...POSITION_ATTRIBUTES];
   return kind === 'math'
     ? [...common, 'data-folio-display', 'width', 'height', 'viewbox', 'preserveaspectratio', 'd', 'x1', 'x2', 'y1', 'y2', 'stroke-width']

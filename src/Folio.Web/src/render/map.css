@@ -1,0 +1,96 @@
+/*
+ * GeoJSON and TopoJSON map blocks (folio-7aq.9, ADR 0330 to 0333). The map is an SVG that Folio builds inside
+ * div.folio-map; it has no colour attributes, so every colour comes from here, from the --folio-md-* variables
+ * (ADR 0274): a theme change restyles a map in place. The fence text is kept in pre.folio-map-source, never shown.
+ */
+.folio-markdown .folio-map {
+  display: block;
+  margin: 0 0 1em;
+  line-height: 0; /* the svg is a block; no baseline gap */
+}
+
+.folio-markdown .folio-map > .folio-map-source {
+  display: none;
+}
+
+.folio-markdown .folio-map > svg.folio-map-svg {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  border: 1px solid var(--folio-md-border);
+  border-radius: 6px;
+}
+
+.folio-markdown .folio-map .folio-map-bg {
+  fill: var(--folio-md-pre-bg);
+}
+
+.folio-markdown .folio-map .folio-map-graticule {
+  fill: none;
+  stroke: var(--folio-md-border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.folio-markdown .folio-map .folio-map-area {
+  fill: color-mix(in srgb, var(--folio-md-link) 22%, transparent);
+  stroke: var(--folio-md-link);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.folio-markdown .folio-map .folio-map-line {
+  fill: none;
+  stroke: var(--folio-md-link);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.folio-markdown .folio-map .folio-map-point {
+  fill: var(--folio-md-link);
+  stroke: var(--folio-md-bg);
+  stroke-width: 2;
+}
+
+.folio-markdown .folio-map[data-folio-block-state='pending']:not(:has(> svg)) {
+  min-height: 3em;
+  line-height: 1.4;
+  color: var(--folio-md-muted);
+}
+
+.folio-markdown .folio-map[data-folio-block-state='pending']:not(:has(> svg))::after {
+  content: 'Drawing map...';
+  font-size: 0.9em;
+}
+
+.folio-markdown .folio-map.folio-block-error {
+  line-height: 1.5;
+}
+
+@media (forced-colors: active) {
+  .folio-markdown .folio-map .folio-map-bg {
+    fill: Canvas;
+  }
+
+  .folio-markdown .folio-map .folio-map-graticule {
+    stroke: GrayText;
+  }
+
+  .folio-markdown .folio-map .folio-map-area {
+    fill: none;
+    stroke: CanvasText;
+  }
+
+  .folio-markdown .folio-map .folio-map-line {
+    stroke: CanvasText;
+  }
+
+  .folio-markdown .folio-map .folio-map-point {
+    fill: CanvasText;
+    stroke: Canvas;
+  }
+}

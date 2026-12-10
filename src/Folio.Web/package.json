@@ -66,6 +66,7 @@
     "remark-parse": "11.0.0",
     "remark-stringify": "11.0.0",
     "shiki": "4.6.1",
+    "topojson-client": "3.1.0",
     "unified": "11.0.5",
     "unist-util-visit": "5.2.0",
     "vega": "6.4.0",

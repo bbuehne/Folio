@@ -37,6 +37,8 @@ import { markStable } from './blocks';
 import { CodeHighlighter, type CodeRendering, grammarFor } from './highlight';
 import { MathRenderer, type MathRendering } from './math';
 import { mermaidPlaceholder } from './mermaidPolicy';
+import { mapScopeRoot } from './mapBlock';
+import { isMapLanguage, type MapLanguage } from './mapPolicy';
 import { vegaScopeRoot } from './vegaBlock';
 import { isVegaLanguage } from './vegaPolicy';
 
@@ -116,7 +118,8 @@ type Found =
   | { readonly kind: 'math'; readonly tex: string; readonly display: boolean; readonly source: Element }
   | { readonly kind: 'code'; readonly code: string; readonly language: string | null; readonly source: Element }
   | { readonly kind: 'mermaid'; readonly text: string; readonly source: Element }
-  | { readonly kind: 'vega'; readonly spec: string; readonly language: 'vega' | 'vega-lite'; readonly source: Element };
+  | { readonly kind: 'vega'; readonly spec: string; readonly language: 'vega' | 'vega-lite'; readonly source: Element }
+  | { readonly kind: 'map'; readonly text: string; readonly language: MapLanguage; readonly source: Element };
 
 function onlyElementChild(el: Element): Element | null {
   let found: Element | null = null;
@@ -142,6 +145,8 @@ function classify(el: Element): Found | null {
     // Chart fences are rendered by the page (folio-7aq.8, ADR 0300): the worker only keeps the spec text.
     const lower = language?.toLowerCase();
     if (isVegaLanguage(lower)) return { kind: 'vega', spec: textOf(code).replace(/\r?\n$/, ''), language: lower, source: el };
+    // Map fences are drawn by the page too (folio-7aq.9, ADR 0330).
+    if (isMapLanguage(lower)) return { kind: 'map', text: textOf(code).replace(/\r?\n$/, ''), language: lower, source: el };
     // mdast-util-to-hast ends a code block's text with one newline that is not part of the code.
     return { kind: 'code', code: textOf(code).replace(/\r?\n$/, ''), language, source: el };
   }
@@ -261,6 +266,8 @@ export class AsyncBlockStage {
         replacements.set(found.source, sanitizeScopedTree('mermaid', mermaidPlaceholder(found.text, positionsOf(found.source))));
       } else if (found.kind === 'vega') {
         replacements.set(found.source, vegaScopeRoot(found.spec, found.language, positionsOf(found.source)));
+      } else if (found.kind === 'map') {
+        replacements.set(found.source, mapScopeRoot(found.text, found.language, positionsOf(found.source)));
       } else {
         counts.code++;
         const grammar = found.language === null ? null : grammarFor(found.language);

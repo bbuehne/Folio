@@ -17,6 +17,7 @@ public partial class App : Application
         "SubtleFillColorSecondaryBrush",
         "SubtleFillColorTertiaryBrush",
         "SystemFillColorCautionBackgroundBrush",
+        "SystemFillColorCriticalBrush",
         "AccentFillColorDefaultBrush",
         "AccentButtonStyle",
     ];

@@ -2,7 +2,10 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Recent;
 using Folio.Core.Session;
+using Folio.Core.Settings;
+using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
+using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
 
@@ -33,6 +36,10 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     private SessionCoordinator? _session;
     private bool _shutdownRequested;
     private bool _disposed;
+    private SettingsStore? _settingsStore;
+    private ISettingsPresenter? _settingsPresenter;
+    private SettingsViewModel? _settingsViewModel;
+    private AutosaveService? _autosave;
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -89,6 +96,68 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     /// <summary>The session coordinator, once one is attached (session restore and hot exit, ADR 0100).</summary>
     public SessionCoordinator? Session => _session;
 
+    /// <summary>The autosave service once settings are attached (ADR 0160), or null.</summary>
+    public AutosaveService? Autosave => _autosave;
+
+    /// <summary>True when the Settings command can run (settings and a window for them are attached).</summary>
+    public bool CanShowSettings => _settingsStore is not null && _settingsPresenter is not null && !_disposed;
+
+    /// <summary>
+    /// Connects the settings store and the shell's settings window (ADR 0161) and starts autosave (ADR 0160). Call once at
+    /// startup, before windows are created from a session. <paramref name="time"/> is the autosave clock (tests pass a fake).
+    /// </summary>
+    public void AttachSettings(SettingsStore store, ISettingsPresenter presenter, TimeProvider? time = null)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(presenter);
+        if (_settingsStore is not null)
+        {
+            throw new InvalidOperationException("Settings are already attached.");
+        }
+
+        _settingsStore = store;
+        _settingsPresenter = presenter;
+        _autosave = new AutosaveService(store, _dispatcher, time);
+        foreach (WindowViewModel window in _windows)
+        {
+            foreach (DocumentTabViewModel tab in window.Tabs)
+            {
+                _autosave.Track(tab);
+            }
+        }
+
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>Opens the settings window, or brings it forward when it is open.</summary>
+    public void ShowSettings()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_settingsStore is null || _settingsPresenter is null)
+        {
+            throw new InvalidOperationException("Settings are not attached.");
+        }
+
+        if (_settingsViewModel is null)
+        {
+            var model = new SettingsViewModel(
+                _settingsStore,
+                _dispatcher,
+                Dialogs,
+                path => OpenPathsAsync([path], newWindow: false));
+            model.Disposed += (_, _) =>
+            {
+                if (ReferenceEquals(_settingsViewModel, model))
+                {
+                    _settingsViewModel = null;
+                }
+            };
+            _settingsViewModel = model;
+        }
+
+        _settingsPresenter.Show(_settingsViewModel);
+    }
+
     /// <summary>Creates, registers and shows a new empty window; it becomes the most recent window.</summary>
     public WindowViewModel NewWindow() => NewWindow(null);
 
@@ -101,6 +170,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var window = new WindowViewModel(this) { Placement = placement };
         window.StateChanged += OnWindowStateChanged;
+        ((System.Collections.Specialized.INotifyCollectionChanged)window.Tabs).CollectionChanged += OnTabsChanged;
         _windows.Add(window);
         _mostRecentFirst.Insert(0, window);
         OnPropertyChanged(nameof(MostRecentWindow));
@@ -244,6 +314,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     /// </summary>
     public async Task<bool> ExitAsync(CancellationToken cancellationToken = default)
     {
+        using IDisposable? autosavePause = _autosave?.Pause(); // The prompts decide the fate of dirty tabs; do not race them.
         if (_session is { } session)
         {
             if (!await session.ConfirmExitAsync(cancellationToken).ConfigureAwait(true))
@@ -280,6 +351,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
         _disposed = true;
         _recent.Changed -= OnRecentChanged;
         _themeService.Changed -= OnThemeChanged;
+        _settingsViewModel?.Dispose();
+        _autosave?.Dispose();
     }
 
     /// <summary>
@@ -393,8 +466,14 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
             return;
         }
 
+        foreach (DocumentTabViewModel tab in window.Tabs)
+        {
+            _autosave?.Untrack(tab);
+        }
+
         window.MarkClosed();
         window.StateChanged -= OnWindowStateChanged;
+        ((System.Collections.Specialized.INotifyCollectionChanged)window.Tabs).CollectionChanged -= OnTabsChanged;
         _windows.Remove(window);
         _mostRecentFirst.Remove(window);
         OnPropertyChanged(nameof(MostRecentWindow));
@@ -453,6 +532,30 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e) => _commands.NotifyAllEnabledChanged();
+
+    private void OnTabsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (_autosave is not { } autosave)
+        {
+            return;
+        }
+
+        if (e.OldItems is not null)
+        {
+            foreach (DocumentTabViewModel tab in e.OldItems)
+            {
+                autosave.Untrack(tab); // A tab moved to another window is tracked again by that window's add.
+            }
+        }
+
+        if (e.NewItems is not null)
+        {
+            foreach (DocumentTabViewModel tab in e.NewItems)
+            {
+                autosave.Track(tab);
+            }
+        }
+    }
 
     private void OnRecentChanged(object? sender, RecentChangedEventArgs e)
     {

@@ -22,6 +22,41 @@ public enum DocumentChangeCause
     Reverted,
 }
 
+/// <summary>Why autosave leaves a tab alone (ADR 0160).</summary>
+public enum AutosaveBlock
+{
+    /// <summary>Nothing blocks autosave.</summary>
+    None = 0,
+
+    /// <summary>The file changed on disk; autosave never overwrites it. Resolve it (reload, or save by hand and confirm).</summary>
+    ExternalChange,
+
+    /// <summary>The buffer was restored without a known disk baseline; save or revert it by hand first.</summary>
+    UnknownBaseline,
+
+    /// <summary>The last autosave failed (the error was shown once); save by hand to resume autosave.</summary>
+    SaveFailed,
+}
+
+/// <summary>Result of one save attempt on a file-backed tab.</summary>
+internal enum SaveOutcome
+{
+    /// <summary>The file was written.</summary>
+    Saved,
+
+    /// <summary>The tab was clean and not flagged; nothing needed writing.</summary>
+    NothingToSave,
+
+    /// <summary>The user declined the overwrite prompt.</summary>
+    Declined,
+
+    /// <summary>Not attempted (read-only, untitled, or blocked for autosave); nothing was written.</summary>
+    Skipped,
+
+    /// <summary>The attempt failed (an error was shown, or the editor and Core disagreed); the buffer is untouched.</summary>
+    Failed,
+}
+
 /// <summary>Raised whenever <see cref="DocumentTabViewModel.Document"/> is replaced.</summary>
 public sealed class DocumentChangedEventArgs(TextDocument previous, TextDocument current, DocumentChangeCause cause) : EventArgs
 {
@@ -77,6 +112,7 @@ public sealed class DocumentTabViewModel : ObservableObject
     private string _lineEndingDisplay = string.Empty;
     private ReadOnlyReason _readOnlyReason;
     private int? _pendingRevealLine;
+    private bool _autosaveFailed;
 
     /// <summary>
     /// Creates a tab for an existing snapshot. A snapshot with <see cref="TextDocument.Disk"/> becomes a
@@ -278,8 +314,21 @@ public sealed class DocumentTabViewModel : ObservableObject
     public bool IsExternallyChanged
     {
         get => _isExternallyChanged;
-        set => SetProperty(ref _isExternallyChanged, value);
+        set
+        {
+            if (SetProperty(ref _isExternallyChanged, value))
+            {
+                OnPropertyChanged(nameof(AutosaveBlock));
+            }
+        }
     }
+
+    /// <summary>Why autosave will not write this tab right now (ADR 0160), or <see cref="AutosaveBlock.None"/>.</summary>
+    public AutosaveBlock AutosaveBlock =>
+        _autosaveFailed ? AutosaveBlock.SaveFailed
+        : _isExternallyChanged ? AutosaveBlock.ExternalChange
+        : _baselineUnknown ? AutosaveBlock.UnknownBaseline
+        : AutosaveBlock.None;
 
     /// <summary>
     /// A 1-based line the editor should reveal when it next shows this tab (from <c>--line N</c>, SPEC 5.9), or null.
@@ -378,32 +427,81 @@ public sealed class DocumentTabViewModel : ObservableObject
             return await SaveAsAsync(cancellationToken).ConfigureAwait(true);
         }
 
+        SaveOutcome outcome = await SaveToPathAsync(autosave: false, cancellationToken).ConfigureAwait(true);
+        return outcome is SaveOutcome.Saved or SaveOutcome.NothingToSave;
+    }
+
+    /// <summary>
+    /// The save used by autosave (ADR 0160): the same path as <see cref="SaveAsync"/> (editor consistency check, then the
+    /// atomic write) but it never asks anything. An untitled, read-only, externally changed or unknown-baseline tab is
+    /// <see cref="SaveOutcome.Skipped"/> (nothing is written); a failed write is shown once and sets
+    /// <see cref="AutosaveBlock"/> to <see cref="AutosaveBlock.SaveFailed"/> so autosave does not try again until a manual
+    /// save or revert succeeds.
+    /// </summary>
+    internal async Task<SaveOutcome> AutosaveAsync(CancellationToken cancellationToken = default)
+    {
+        if (IsReadOnly || _filePath is null || _isExternallyChanged || _baselineUnknown || _autosaveFailed)
+        {
+            return SaveOutcome.Skipped;
+        }
+
+        SaveOutcome outcome;
+        try
+        {
+            outcome = await SaveToPathAsync(autosave: true, cancellationToken).ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Nobody awaits an autosave, so an unexpected failure (for example the editor bridge) is shown here once.
+            SetAutosaveFailed(true);
+            await _dialogs.ShowErrorAsync($"Could not autosave \"{_title}\"", ex.Message).ConfigureAwait(true);
+            return SaveOutcome.Failed;
+        }
+
+        if (outcome == SaveOutcome.Failed)
+        {
+            SetAutosaveFailed(true);
+        }
+
+        return outcome;
+    }
+
+    private async Task<SaveOutcome> SaveToPathAsync(bool autosave, CancellationToken cancellationToken)
+    {
         await _ioGate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
             if (IsReadOnly)
             {
-                return false;
+                return SaveOutcome.Skipped;
             }
 
             // Every save first checks that the editor and Core hold the same text (this also brings in edits the
             // page had not sent yet, which can make a clean tab dirty).
             if (!await VerifyEditorAsync(cancellationToken).ConfigureAwait(true))
             {
-                return false;
+                return SaveOutcome.Failed;
             }
 
             if (!_isDirty && !_isExternallyChanged)
             {
-                return true; // Nothing to write; do not touch the file's timestamp for agents watching it.
+                return SaveOutcome.NothingToSave; // Do not touch the file's timestamp for agents watching it.
             }
 
-            if (_isExternallyChanged && !await _dialogs.ConfirmAsync(new ConfirmRequest(
+            if (autosave)
+            {
+                // Re-checked after the editor round trip: the file may have been flagged as changed meanwhile.
+                if (_isExternallyChanged || _baselineUnknown || !_isDirty)
+                {
+                    return SaveOutcome.Skipped;
+                }
+            }
+            else if (_isExternallyChanged && !await _dialogs.ConfirmAsync(new ConfirmRequest(
                     "File changed on disk",
                     $"\"{_title}\" was changed on disk after it was loaded. Saving replaces those changes with the content in Folio.",
                     "Overwrite")).ConfigureAwait(true))
             {
-                return false;
+                return SaveOutcome.Declined;
             }
 
             SetBusy(true);
@@ -412,12 +510,12 @@ public sealed class DocumentTabViewModel : ObservableObject
             {
                 SaveResult result = await SaveToFileAsync(snapshot, cancellationToken).ConfigureAwait(true);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
-                return true;
+                return SaveOutcome.Saved;
             }
             catch (Exception ex) when (IsSaveFailure(ex))
             {
                 await ReportSaveFailureAsync(ex).ConfigureAwait(true);
-                return false;
+                return SaveOutcome.Failed;
             }
             finally
             {
@@ -600,8 +698,22 @@ public sealed class DocumentTabViewModel : ObservableObject
         IsExternallyChanged = false;
     }
 
+    private void SetAutosaveFailed(bool failed)
+    {
+        if (_autosaveFailed != failed)
+        {
+            _autosaveFailed = failed;
+            OnPropertyChanged(nameof(AutosaveBlock));
+        }
+    }
+
     private void Replace(TextDocument next, DocumentChangeCause cause)
     {
+        if (cause != DocumentChangeCause.Edited)
+        {
+            SetAutosaveFailed(false); // A save or revert that worked ends the pause after a failed autosave.
+        }
+
         TextDocument previous = _document;
         _document = next;
         RefreshDerived();
@@ -615,6 +727,7 @@ public sealed class DocumentTabViewModel : ObservableObject
         {
             _baselineUnknown = false;
             OnPropertyChanged(nameof(IsBaselineUnknown));
+            OnPropertyChanged(nameof(AutosaveBlock));
         }
     }
 

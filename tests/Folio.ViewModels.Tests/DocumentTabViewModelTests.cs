@@ -383,7 +383,8 @@ public sealed class DocumentTabViewModelTests
         tab.IsExternallyChanged = true;
 
         Assert.True(tab.IsExternallyChanged);
-        Assert.Equal([nameof(DocumentTabViewModel.IsExternallyChanged)], changed);
+        // Setting the flag twice notifies once. AutosaveBlock is derived from it (ADR 0160), so it is announced too.
+        Assert.Equal([nameof(DocumentTabViewModel.IsExternallyChanged), nameof(DocumentTabViewModel.AutosaveBlock)], changed);
     }
 
     [Fact]

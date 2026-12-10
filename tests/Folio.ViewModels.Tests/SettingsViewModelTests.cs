@@ -1,0 +1,459 @@
+using System.Text.Json.Nodes;
+using Folio.Core.Settings;
+using Folio.ViewModels.Settings;
+using Xunit;
+using static Folio.ViewModels.Tests.SettingsHarness;
+using static Folio.ViewModels.Tests.TestToken;
+
+namespace Folio.ViewModels.Tests;
+
+public sealed class SettingsViewModelTests
+{
+    private static SettingsViewModel Create(SettingsHarness h, FakeDispatcher? dispatcher = null, FakeDialogs? dialogs = null, Func<string, Task>? open = null) =>
+        new(h.Store, dispatcher ?? new FakeDispatcher(), dialogs ?? new FakeDialogs(), open);
+
+    private static JsonNode ReadJson(SettingsHarness h) => JsonNode.Parse(h.ReadFile()!)!;
+
+    // ---- store to controls ----
+
+    [Fact]
+    public void Controls_show_the_defaults_when_there_is_no_settings_file()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        Assert.Equal(ThemeMode.System, vm.Theme);
+        Assert.True(vm.AutoReloadWhenClean);
+        Assert.True(vm.HotExit);
+        Assert.Equal(AutosaveMode.Off, vm.AutosaveMode);
+        Assert.False(vm.IsAutosaveDelayEnabled);
+        Assert.Equal("1000", vm.AutosaveDelayText);
+        Assert.True(vm.WordWrap);
+        Assert.False(vm.Minimap);
+        Assert.True(vm.LineNumbers);
+        Assert.Equal("14", vm.FontSizeText);
+        Assert.Equal("100", vm.ZoomPercentText);
+        Assert.False(vm.AllowRemoteContent);
+        Assert.True(vm.ScriptsEnabledByDefault);
+        Assert.Equal("5", vm.PreviewThresholdMibText);
+        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml || vm.AssociateLatex);
+        Assert.True(vm.IsEditable);
+        Assert.False(vm.HasDiagnostics);
+        Assert.Null(h.ReadFile()); // Opening the window never creates the file.
+    }
+
+    [Fact]
+    public void Controls_show_the_values_in_the_file()
+    {
+        using var h = new SettingsHarness("""
+            {
+              "theme": "dark", "hotExit": false, "autosave": { "enabled": true, "delayMs": 2500 },
+              "editor": { "fontSize": 18, "zoom": 1.25, "minimap": true },
+              "largeFile": { "previewThresholdBytes": 1048576 },
+              "fileAssociations": { "latex": true }
+            }
+            """);
+        using SettingsViewModel vm = Create(h);
+
+        Assert.Equal(ThemeMode.Dark, vm.Theme);
+        Assert.False(vm.HotExit);
+        Assert.Equal(AutosaveMode.AfterDelay, vm.AutosaveMode);
+        Assert.True(vm.IsAutosaveDelayEnabled);
+        Assert.Equal("2500", vm.AutosaveDelayText);
+        Assert.Equal("18", vm.FontSizeText);
+        Assert.Equal("125", vm.ZoomPercentText);
+        Assert.True(vm.Minimap);
+        Assert.Equal("1", vm.PreviewThresholdMibText);
+        Assert.True(vm.AssociateLatex);
+    }
+
+    // ---- controls to file ----
+
+    [Fact]
+    public void Every_control_writes_its_own_key_and_nothing_else()
+    {
+        using var h = new SettingsHarness("""{ "futureKey": { "x": 1 } }""");
+        using SettingsViewModel vm = Create(h);
+
+        vm.Theme = ThemeMode.Dark;
+        vm.AutoReloadWhenClean = false;
+        vm.HotExit = false;
+        vm.AutosaveMode = AutosaveMode.AfterDelay;
+        vm.AutosaveDelayText = "3000";
+        vm.WordWrap = false;
+        vm.Minimap = true;
+        vm.LineNumbers = false;
+        vm.FontSizeText = "20";
+        vm.ZoomPercentText = "150";
+        vm.AllowRemoteContent = true;
+        vm.ScriptsEnabledByDefault = false;
+        vm.PreviewThresholdMibText = "10";
+        vm.AssociateMarkdown = true;
+        vm.AssociateHtml = true;
+        vm.AssociateLatex = true;
+
+        FolioSettings s = h.Store.Current;
+        Assert.Equal(ThemeMode.Dark, s.Theme);
+        Assert.False(s.AutoReloadWhenClean);
+        Assert.False(s.HotExit);
+        Assert.True(s.Autosave.Enabled);
+        Assert.Equal(3000, s.Autosave.DelayMs);
+        Assert.False(s.Editor.WordWrap);
+        Assert.True(s.Editor.Minimap);
+        Assert.False(s.Editor.LineNumbers);
+        Assert.Equal(20, s.Editor.FontSize);
+        Assert.Equal(1.5, s.Editor.Zoom);
+        Assert.True(s.Markdown.AllowRemoteContent);
+        Assert.False(s.Html.ScriptsEnabledByDefault);
+        Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
+        Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html && s.FileAssociations.Latex);
+
+        JsonNode json = ReadJson(h);
+        Assert.Equal("dark", (string?)json["theme"]);
+        Assert.Equal(1, (int?)json["futureKey"]!["x"]); // unknown keys survive
+        Assert.Equal(20, (int?)json["editor"]!["fontSize"]);
+        Assert.Equal(3000, (int?)json["autosave"]!["delayMs"]);
+    }
+
+    [Fact]
+    public void Turning_a_setting_back_to_its_default_is_written_as_the_default()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.Minimap = true;
+        vm.Minimap = false;
+
+        Assert.False(h.Store.Current.Editor.Minimap);
+        Assert.False(vm.Minimap);
+    }
+
+    [Fact]
+    public void Writing_a_value_the_window_already_shows_does_not_touch_the_file()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.WordWrap = true; // already true
+        vm.FontSizeText = "14"; // already 14
+
+        Assert.Null(h.ReadFile());
+    }
+
+    // ---- validation ----
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("73")]
+    [InlineData("abc")]
+    [InlineData("")]
+    [InlineData("12.5")]
+    public void An_invalid_font_size_shows_a_message_and_is_not_written(string typed)
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.FontSizeText = typed;
+
+        Assert.NotNull(vm.FontSizeError);
+        Assert.Contains("Font size", vm.FontSizeError);
+        Assert.Equal(14, h.Store.Current.Editor.FontSize);
+        Assert.Null(h.ReadFile());
+        Assert.Equal(typed, vm.FontSizeText); // what the user typed stays visible while it is wrong
+    }
+
+    [Fact]
+    public void A_valid_value_clears_the_message_and_is_written()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        vm.FontSizeText = "99";
+        Assert.NotNull(vm.FontSizeError);
+
+        vm.FontSizeText = "16";
+
+        Assert.Null(vm.FontSizeError);
+        Assert.Equal(16, h.Store.Current.Editor.FontSize);
+    }
+
+    [Theory]
+    [InlineData("ZoomPercentText", "24")]
+    [InlineData("ZoomPercentText", "501")]
+    [InlineData("AutosaveDelayText", "249")]
+    [InlineData("AutosaveDelayText", "600001")]
+    [InlineData("PreviewThresholdMibText", "0.01")]
+    [InlineData("PreviewThresholdMibText", "9999999")]
+    [InlineData("PreviewThresholdMibText", "nope")]
+    public void Out_of_range_numbers_are_rejected_for_every_numeric_field(string property, string typed)
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        typeof(SettingsViewModel).GetProperty(property)!.SetValue(vm, typed);
+
+        string? error = property switch
+        {
+            "ZoomPercentText" => vm.ZoomPercentError,
+            "AutosaveDelayText" => vm.AutosaveDelayError,
+            _ => vm.PreviewThresholdError,
+        };
+        Assert.NotNull(error);
+        Assert.Null(h.ReadFile());
+    }
+
+    [Fact]
+    public void Range_ends_are_accepted()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.FontSizeText = "6";
+        vm.ZoomPercentText = "500";
+        vm.AutosaveDelayText = "250";
+        vm.PreviewThresholdMibText = "0.0625";
+
+        Assert.Null(vm.FontSizeError);
+        Assert.Null(vm.ZoomPercentError);
+        Assert.Null(vm.AutosaveDelayError);
+        Assert.Null(vm.PreviewThresholdError);
+        Assert.Equal(6, h.Store.Current.Editor.FontSize);
+        Assert.Equal(5.0, h.Store.Current.Editor.Zoom);
+        Assert.Equal(250, h.Store.Current.Autosave.DelayMs);
+        Assert.Equal(LargeFileSettings.MinPreviewThresholdBytes, h.Store.Current.LargeFile.PreviewThresholdBytes);
+    }
+
+    [Fact]
+    public void Text_the_user_is_still_typing_survives_an_unrelated_change()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        vm.FontSizeText = "1"; // wrong, still being typed
+
+        vm.Minimap = true;
+
+        Assert.Equal("1", vm.FontSizeText);
+        Assert.NotNull(vm.FontSizeError);
+    }
+
+    [Fact]
+    public void The_way_the_user_wrote_a_valid_number_is_kept()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.ZoomPercentText = "125.0";
+        vm.Minimap = true;
+
+        Assert.Equal("125.0", vm.ZoomPercentText);
+        Assert.Equal(1.25, h.Store.Current.Editor.Zoom);
+    }
+
+    // ---- store changes made elsewhere ----
+
+    [Fact]
+    public async Task An_external_edit_of_the_file_refreshes_the_window()
+    {
+        using var h = new SettingsHarness(watch: true);
+        using SettingsViewModel vm = Create(h);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        h.WriteFile("""{ "theme": "light", "editor": { "fontSize": 22, "minimap": true } }""");
+
+        await WaitUntilAsync(() => vm.FontSizeText == "22", "the window to show the edited font size");
+        Assert.Equal(ThemeMode.Light, vm.Theme);
+        Assert.True(vm.Minimap);
+        Assert.Contains(nameof(SettingsViewModel.FontSizeText), changes);
+    }
+
+    [Fact]
+    public async Task An_external_edit_replaces_a_wrong_value_the_user_had_typed_for_that_key()
+    {
+        using var h = new SettingsHarness(watch: true);
+        using SettingsViewModel vm = Create(h);
+        vm.FontSizeText = "1";
+
+        h.WriteFile("""{ "editor": { "fontSize": 30 } }""");
+
+        await WaitUntilAsync(() => vm.FontSizeText == "30", "the edited font size");
+        Assert.Null(vm.FontSizeError);
+    }
+
+    [Fact]
+    public void Store_events_are_applied_on_the_dispatcher()
+    {
+        using var h = new SettingsHarness();
+        var dispatcher = new FakeDispatcher();
+        using SettingsViewModel vm = Create(h, dispatcher);
+        dispatcher.Deferred = true;
+
+        h.Store.Update(s => s with { Editor = s.Editor with { FontSize = 30 } }); // as if from the watcher thread
+
+        Assert.Equal("14", vm.FontSizeText);
+        Assert.True(dispatcher.Pending > 0);
+        dispatcher.Pump();
+        Assert.Equal("30", vm.FontSizeText);
+    }
+
+    [Fact]
+    public void Disposing_stops_following_the_store_and_raises_Disposed_once()
+    {
+        using var h = new SettingsHarness();
+        SettingsViewModel vm = Create(h);
+        int disposed = 0;
+        vm.Disposed += (_, _) => disposed++;
+
+        vm.Dispose();
+        vm.Dispose();
+        h.Store.Update(s => s with { Editor = s.Editor with { FontSize = 30 } });
+
+        Assert.Equal(1, disposed);
+        Assert.Equal("14", vm.FontSizeText);
+    }
+
+    // ---- an unusable file ----
+
+    [Fact]
+    public void An_invalid_file_shows_the_diagnostic_disables_editing_and_is_never_overwritten()
+    {
+        const string broken = "{ \"theme\": ";
+        using var h = new SettingsHarness(broken);
+        using SettingsViewModel vm = Create(h);
+
+        Assert.True(vm.HasBlockingProblem);
+        Assert.False(vm.IsEditable);
+        Assert.True(vm.HasDiagnostics);
+        Assert.Contains(vm.DiagnosticLines, l => l.StartsWith("Error", StringComparison.Ordinal));
+
+        vm.Theme = ThemeMode.Dark; // a control that is somehow still driven
+
+        Assert.Equal(broken, h.ReadFile());
+        Assert.NotNull(vm.SaveError);
+        Assert.Equal(ThemeMode.System, vm.Theme); // the control shows what is really in effect
+    }
+
+    [Fact]
+    public async Task Fixing_the_file_by_hand_makes_the_window_editable_again()
+    {
+        using var h = new SettingsHarness("{ nope", watch: true);
+        using SettingsViewModel vm = Create(h);
+        Assert.True(vm.HasBlockingProblem);
+
+        h.WriteFile("""{ "theme": "dark" }""");
+
+        await WaitUntilAsync(() => vm.IsEditable, "the window to become editable");
+        Assert.False(vm.HasDiagnostics);
+        Assert.Equal(ThemeMode.Dark, vm.Theme);
+    }
+
+    [Fact]
+    public void A_warning_for_one_key_is_shown_but_the_rest_stays_editable()
+    {
+        using var h = new SettingsHarness("""{ "editor": { "fontSize": "huge" } }""");
+        using SettingsViewModel vm = Create(h);
+
+        Assert.True(vm.HasDiagnostics);
+        Assert.False(vm.HasBlockingProblem);
+        Assert.True(vm.IsEditable);
+        Assert.Contains(vm.DiagnosticLines, l => l.Contains("editor.fontSize", StringComparison.Ordinal));
+        Assert.Equal("14", vm.FontSizeText); // the default is in effect for that key
+
+        vm.Minimap = true;
+        Assert.True(h.Store.Current.Editor.Minimap);
+    }
+
+    [Fact]
+    public async Task Reset_moves_the_broken_file_aside_after_confirmation_and_editing_resumes()
+    {
+        const string broken = "{ \"theme\": ";
+        using var h = new SettingsHarness(broken, watch: true);
+        var dialogs = new FakeDialogs();
+        dialogs.ConfirmAnswers.Enqueue(true);
+        using SettingsViewModel vm = Create(h, dialogs: dialogs);
+
+        await vm.ResetSettingsFileCommand.ExecuteAsync(null);
+
+        Assert.Single(dialogs.Confirms);
+        string[] backups = Directory.GetFiles(Path.GetDirectoryName(h.FilePath)!, "settings.json.invalid-*");
+        Assert.Single(backups);
+        Assert.Equal(broken, await File.ReadAllTextAsync(backups[0], Ct));
+        await WaitUntilAsync(() => vm.IsEditable, "the window to become editable");
+        Assert.False(vm.HasDiagnostics);
+
+        vm.Theme = ThemeMode.Light;
+        Assert.Equal("light", (string?)ReadJson(h)["theme"]);
+    }
+
+    [Fact]
+    public async Task Declining_the_reset_leaves_the_file_alone()
+    {
+        const string broken = "{ nope";
+        using var h = new SettingsHarness(broken);
+        var dialogs = new FakeDialogs();
+        dialogs.ConfirmAnswers.Enqueue(false);
+        using SettingsViewModel vm = Create(h, dialogs: dialogs);
+
+        await vm.ResetSettingsFileCommand.ExecuteAsync(null);
+
+        Assert.Equal(broken, h.ReadFile());
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(h.FilePath)!, "settings.json.invalid-*"));
+        Assert.True(vm.HasBlockingProblem);
+    }
+
+    [Fact]
+    public void Reset_is_only_available_when_the_file_is_unusable()
+    {
+        using var good = new SettingsHarness("""{ "theme": "dark" }""");
+        using SettingsViewModel okModel = Create(good);
+        Assert.False(okModel.ResetSettingsFileCommand.CanExecute(null));
+
+        using var bad = new SettingsHarness("{ nope");
+        using SettingsViewModel badModel = Create(bad);
+        Assert.True(badModel.ResetSettingsFileCommand.CanExecute(null));
+    }
+
+    // ---- open settings.json ----
+
+    [Fact]
+    public async Task Open_settings_file_creates_an_empty_object_when_there_is_no_file_and_opens_it()
+    {
+        using var h = new SettingsHarness();
+        string? opened = null;
+        using SettingsViewModel vm = Create(h, open: p =>
+        {
+            opened = p;
+            return Task.CompletedTask;
+        });
+
+        await vm.OpenSettingsFileCommand.ExecuteAsync(null);
+
+        Assert.Equal(h.FilePath, opened);
+        Assert.Equal(new JsonObject().ToJsonString(), JsonNode.Parse(h.ReadFile()!)!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Open_settings_file_never_changes_an_existing_file()
+    {
+        const string text = "{ // my notes\n \"theme\": \"dark\" }";
+        using var h = new SettingsHarness(text);
+        string? opened = null;
+        using SettingsViewModel vm = Create(h, open: p =>
+        {
+            opened = p;
+            return Task.CompletedTask;
+        });
+
+        await vm.OpenSettingsFileCommand.ExecuteAsync(null);
+
+        Assert.Equal(h.FilePath, opened);
+        Assert.Equal(text, h.ReadFile());
+    }
+
+    [Fact]
+    public void Open_settings_file_is_unavailable_without_an_opener()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        Assert.False(vm.OpenSettingsFileCommand.CanExecute(null));
+    }
+}

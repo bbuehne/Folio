@@ -151,6 +151,11 @@ Status meanings:
 | [0303](0303-charts-theme-config-cache-and-errors.md) | Charts: theme config, caching, errors | Accepted (revisit) | 2026-12-10 |
 | [0304](0304-charts-license-closure-and-delaunay-stub.md) | Charts: license closure and the d3-delaunay stub | Accepted (revisit) | 2026-12-10 |
 | [0305](0305-charts-relative-data-interaction-deferred.md) | Charts: relative-file data, interaction and links deferred | Accepted (revisit) | 2026-12-10 |
+| [0320](0320-render-complete-waits-for-images.md) | Render-complete waits for images | Accepted (revisit) | 2026-12-10 |
+| [0321](0321-playwright-snapshot-tests-over-fixtures.md) | Playwright snapshot tests over the fixtures | Accepted (revisit) | 2026-12-10 |
+| [0322](0322-snapshot-baselines-in-ci.md) | Snapshot baselines compared in CI with a tolerance | Accepted (revisit) | 2026-12-10 |
+| [0323](0323-snapshots-neutralize-relative-data-charts.md) | Snapshots neutralize charts with relative data (temporary) | Accepted (revisit) | 2026-12-10 |
+| [0324](0324-host-confirms-page-render-state.md) | Host confirms the page render state before capture | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

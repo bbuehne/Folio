@@ -62,7 +62,42 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
 
     public FrameworkElement Element => View;
 
-    public Task WaitForRenderCompleteAsync(CancellationToken cancellationToken) => Session.WaitForRenderCompleteAsync(cancellationToken);
+    public async Task WaitForRenderCompleteAsync(CancellationToken cancellationToken)
+    {
+        await Session.WaitForRenderCompleteAsync(cancellationToken).ConfigureAwait(true);
+
+        // The bridge events say the newest document version is rendered, but not that the page is redrawing themed
+        // blocks (Mermaid, Vega) after a theme change: that sends no event (ADR 0324). Ask the page itself, and
+        // require two reads in a row so a change that is still on its way to the page is seen.
+        for (int confirmed = 0; confirmed < 2;)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string? state;
+            try
+            {
+                state = await View.InvokeAsync(core => core.ExecuteScriptAsync("document.documentElement.dataset.folioRenderState"))
+                    .ConfigureAwait(true);
+            }
+            catch (InvalidOperationException)
+            {
+                return; // no page any more (closed or being recreated): nothing left to wait for
+            }
+
+            if (state == "\"complete\"")
+            {
+                confirmed++;
+            }
+            else
+            {
+                confirmed = 0;
+            }
+
+            if (confirmed < 2)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(25), cancellationToken).ConfigureAwait(true);
+            }
+        }
+    }
 
     public async Task<BitmapSource?> CaptureAsync(CancellationToken cancellationToken)
     {

@@ -38,7 +38,7 @@ flowchart LR
 
 | Project | Kind / TFM | Owns | May reference |
 |---|---|---|---|
-| `Folio.Core` | class library, `net10.0` | Document model and text buffer, encoding/EOL detection, exact-preservation I/O, file change monitor and per-document state machine, self-save suppression, settings schema and store, session and hot exit store, recent files, workspace and search, export orchestration, LaTeX compile service, single-instance IPC and CLI parsing, bridge envelope codec and generated bridge records, `AppPaths` | BCL only, plus vetted permissive NuGet packages. Never WPF, WinUI, WebView2 |
+| `Folio.Core` | class library, `net10.0` | Document model and text buffer, encoding/EOL detection, exact-preservation I/O, file change monitor and per-document state machine, self-save suppression, settings schema and store, session and hot exit store, recent files, workspace and search, export orchestration, LaTeX compile service (post-1.0, ADR 0200), single-instance IPC and CLI parsing, bridge envelope codec and generated bridge records, `AppPaths` | BCL only, plus vetted permissive NuGet packages. Never WPF, WinUI, WebView2 |
 | `Folio.ViewModels` | class library, `net10.0` | Window, tab, command, banner, status bar, settings view models; per-tab `BridgeSession` that routes bridge messages to Core and commands; the shell seam interfaces (section 2) | `Folio.Core` only |
 | `Folio.App.Wpf` | WPF exe, `net10.0-windows` | XAML views, `App` startup, WebView2 hosting (`WebViewHost`, environments, request blocking), implementations of the seam interfaces, jump lists, DPI and theme plumbing, tab drag/tear-off visuals | `Folio.ViewModels`, `Folio.Core`, WPF, `Microsoft.Web.WebView2` |
 | `Folio.Web` | TypeScript, Vite, pnpm | Editor page (Monaco raw editor, rendered preview, split view, diff view, outline), the isolated Markdown module, renderers, the TS bridge client and the protocol types (source of truth) | npm packages under the license rule |
@@ -243,7 +243,7 @@ flowchart TD
 
 | | App environment | User-content environment |
 |---|---|---|
-| Used by | every tab's editor page (Monaco, preview, diff), Explorer preview handler uses its own copy (M7) | rendered view of HTML documents (SPEC 5.6), LaTeX PDF view (M4) |
+| Used by | every tab's editor page (Monaco, preview, diff), Explorer preview handler uses its own copy (M7) | rendered view of HTML documents (SPEC 5.6), LaTeX PDF view (post-1.0, ADR 0200) |
 | User data folder | `%LOCALAPPDATA%\Folio\Cache\WebView2\App` | `%LOCALAPPDATA%\Folio\Cache\WebView2\UserContent` |
 | Bridge | yes (`IsWebMessageEnabled = true`), origin-checked | none (`IsWebMessageEnabled = false`, no host objects, no injected scripts) |
 | Virtual hosts | `app.folio.invalid` -> `<exe dir>\web` (access `Deny`); `doc-<hash>.folio.invalid` -> the document's folder (access `DenyCors`) | `<hash>.folio-user.invalid` -> the document's folder (access `Deny`) |
@@ -451,7 +451,7 @@ Core's `AppPaths` service is the only code that knows these paths. All roots can
 | Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\<sha256>.fhx`, one self-describing, content-addressed file per dirty tab (ADR 0080) | Unsaved work: must survive restarts, updates and crashes; can be large, so not roaming. Written with `AtomicFile`, never rewritten in place, debounced about 1 s after the last update and on shutdown **[implemented: `Folio.Core.Session`, folio-72m.4]** |
 | Logs and crash reports | `%LOCALAPPDATA%\Folio\Logs\`, `%LOCALAPPDATA%\Folio\Crash\` | Rolling files (SPEC 5.10) |
 | WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent` | Regenerable cache |
-| Tectonic binary (if downloaded) and its package cache | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
+| Tectonic binary (if downloaded) and its package cache (post-1.0, ADR 0200; not created in 1.0) | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
 | Installed app (Velopack) | `%LOCALAPPDATA%\<packId>\` with `current\` | Velopack replaces `current\` on update and deletes the whole `%LOCALAPPDATA%\{packId}` folder on uninstall **[verified: Velopack docs, "Uninstalling", "How updates work"]** |
 
 Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` only. **[intent: confirm in folio-4x5.1]** Dev builds use the same data paths as installed builds.

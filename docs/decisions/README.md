@@ -27,7 +27,7 @@ Status meanings:
 | [0010](0010-velopack-packid-not-folio.md) | Velopack packId must not be "Folio"; uninstall clears only the cache | Accepted (revisit) | 2026-12-09 |
 | [0011](0011-pnpm-for-web-layer.md) | pnpm as the package manager for Folio.Web | Accepted (revisit) | 2026-12-09 |
 | [0012](0012-test-stack.md) | Test stack: xUnit v3 on MTP, Vitest, Playwright, FlaUI | Accepted | 2026-12-09 |
-| [0013](0013-tectonic-acquisition.md) | Tectonic: download a pinned release on first use, verify SHA-256 | Accepted (revisit) | 2026-12-09 |
+| [0013](0013-tectonic-acquisition.md) | Tectonic: download a pinned release on first use, verify SHA-256 | Proposed (see 0200) | 2026-12-09 |
 | [0014](0014-core-owns-document-buffer.md) | Core owns the authoritative document; Monaco is the in-page linearization point | Accepted (revisit) | 2026-12-09 |
 | [0015](0015-line-column-edit-protocol.md) | Edit protocol in line/column ranges; per-line terminators in Core; hash check before save | Accepted (revisit) | 2026-12-09 |
 | [0016](0016-non-round-trip-files-read-only.md) | Files that do not round-trip open read-only | Accepted (revisit) | 2026-12-09 |
@@ -87,6 +87,7 @@ Status meanings:
 | [0132](0132-flush-and-hash-check-before-every-save.md) | Every save flushes the page and checks the LF hash; on mismatch the editor wins and nothing is saved | Accepted (revisit) | 2026-12-09 |
 | [0133](0133-one-build-id-for-host-and-page.md) | One build id (version + commit) stamped into Folio.exe and the editor bundle | Accepted (revisit) | 2026-12-09 |
 | [0150](0150-wait-launch-starts-a-background-primary.md) | A `--wait` launch never becomes the primary: it starts a background primary (no inherited handles) and waits as a client; exit 6 on Ctrl+C | Accepted (revisit) | 2026-12-10 |
+| [0200](0200-latex-out-of-the-initial-release.md) | LaTeX is out of the initial release | Accepted | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

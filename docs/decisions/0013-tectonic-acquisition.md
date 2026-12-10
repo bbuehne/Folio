@@ -1,6 +1,6 @@
 # 0013. Tectonic: download a pinned release on first use, verify SHA-256
 
-- **Status:** Accepted (revisit)
+- **Status:** Proposed (LaTeX moved out of 1.0 by ADR 0200; revisit when the post-1.0 LaTeX epic starts)
 - **Date:** 2026-12-09
 
 ## Context

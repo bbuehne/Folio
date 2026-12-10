@@ -27,7 +27,7 @@ The main session is the **orchestrator** (Opus 5.5): picks ready tasks, writes b
 
 | Model | Used for | Examples |
 |---|---|---|
-| **Opus 5.5** | Correctness-critical, security-sensitive, concurrency, cross-layer contracts, design | Exact-preservation I/O, change monitor + state machine (M3), named-pipe IPC, hot exit/session, tab tear-off, bridge v1, WebView2 hosting, Markdown pipeline core, sanitization, scroll sync, isolated HTML WebView2, LaTeX compile service, Find in Files, self-contained HTML export, Velopack, preview handler, crash handler, every Gate |
+| **Opus 5.5** | Correctness-critical, security-sensitive, concurrency, cross-layer contracts, design | Exact-preservation I/O, change monitor + state machine (M3), named-pipe IPC, hot exit/session, tab tear-off, bridge v1, WebView2 hosting, Markdown pipeline core, sanitization, scroll sync, isolated HTML WebView2, LaTeX compile service (post-1.0, ADR 0200), Find in Files, self-contained HTML export, Velopack, preview handler, crash handler, every Gate |
 | **Sonnet 5.5** | Well-specified feature work on top of an existing contract | Fixtures, CI, settings/recent stores, WPF shell chrome, Monaco wiring, KaTeX/Mermaid/Vega/Shiki/Leaflet plugins, themes, helpers, status bar, CSV view, banners, diff view, tree, outline, quick open, PDF export, FlaUI/Playwright tests, docs |
 
 Rule of thumb: if a bug in the task can lose a user's data, leak the host bridge, or deadlock, it is Opus.
@@ -52,7 +52,7 @@ Gate tasks run on the orchestrator: full build with warnings as errors, all four
 ## 7. Known risks to watch
 
 - **FlaUI on GitHub Actions**: hosted runners may not give an interactive desktop. If not, FlaUI runs locally at gates and CI documents the gap (ADR), rather than skipping tests silently.
-- **Tectonic first-run downloads** need network; offline CI needs a cached bundle.
+- **Tectonic first-run downloads** need network; offline CI needs a cached bundle. (Post-1.0: LaTeX is out of the initial release, ADR 0200.)
 - **Tab tear-off in WPF** is the shell feature most likely to need several approaches.
 - **Preview handler** (COM, out-of-process) is last in M7 on purpose; it may ship deferred with a written reason.
 - **Owner's machine**: file associations, PATH and context-menu registration are tested only against isolated HKCU test keys; installing for real is the owner's action (SPEC 9.4).

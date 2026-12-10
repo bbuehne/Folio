@@ -8,12 +8,16 @@
  * Payloads that would run set `window.__pwned` or `document.body.dataset.pwned`, so the browser test
  * can see execution, not only markup.
  */
+import { MERMAID_XSS_CORPUS } from './xssCorpusMermaid';
+
 export interface XssCase {
   readonly name: string;
   readonly markdown: string;
 }
 
 const P = "window.__pwned=1";
+
+
 
 export const XSS_CORPUS: readonly XssCase[] = [
   // Scripts and handlers
@@ -132,4 +136,5 @@ export const XSS_CORPUS: readonly XssCase[] = [
   { name: 'highlighted html with handlers', markdown: `\`\`\`html\n<img src=x onerror="${P}"><script>${P}</script>\n\`\`\`` },
   { name: 'raw pre code shaped like a code block', markdown: `<pre data-folio-block="code" style="--sl:url(x)"><code class="language-html" onclick="${P}"><b>bold</b></code></pre>` },
   { name: 'forged math scope in raw html', markdown: '<span data-folio-block="math" class="katex"><svg onload="window.__pwned=1"><path d="M0 0"/></svg></span>' },
+  ...MERMAID_XSS_CORPUS, // folio-7aq.7, ADR 0291 and 0292
 ];

@@ -39,7 +39,7 @@ div.folio-mermaid.folio-block-error {
   position: fixed;
   left: -100000px;
   top: 0;
-  width: 2000px;
+  width: 800px;
   visibility: hidden;
   pointer-events: none;
   contain: layout paint;

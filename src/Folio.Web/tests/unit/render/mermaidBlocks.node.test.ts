@@ -17,7 +17,7 @@ function elements(node: LightNode | undefined, out: El[] = []): El[] {
 
 const text = (node: LightNode | undefined): string => (node === undefined ? '' : node.t === 'x' ? node.text : node.children.map(text).join(''));
 const attr = (el: El, name: string): string | undefined => el.attrs.find(([n]) => n === name)?.[1];
-const POLICY = { resourceBase: null, remoteAllowed: false };
+const POLICY = { remoteAllowed: false };
 
 describe('mermaid fences in the worker', () => {
   it('become mermaid scope roots with the source as text and source positions', async () => {

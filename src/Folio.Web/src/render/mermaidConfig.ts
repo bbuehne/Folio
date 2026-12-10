@@ -118,14 +118,14 @@ export function mix(color: string, base: string, amount: number): string {
  * colours mixed into the page background), accent borders, muted lines. High contrast: black fills, white borders,
  * lines and text; series colours are the high-contrast accents, which reach at least 7:1 on black.
  */
-export function themeVariables(p: MermaidPalette): Record<string, string | boolean> {
+export function themeVariables(p: MermaidPalette): Record<string, unknown> {
   const hc = p.theme === 'highContrast';
   const dark = p.theme !== 'light';
   const tint = dark ? 0.22 : 0.12;
   const fill = (accent: string): string => (hc ? p.bg : mix(accent, p.bg, tint));
   const series = [p.note, p.tip, p.important, p.warning, p.caution, p.link, mix(p.note, p.tip, 0.5), mix(p.important, p.caution, 0.5), mix(p.warning, p.tip, 0.5), mix(p.note, p.important, 0.5), mix(p.caution, p.warning, 0.5), p.muted];
   const seriesFill = series.map((c) => (hc ? c : mix(c, p.bg, dark ? 0.45 : 0.35)));
-  const vars: Record<string, string | boolean> = {
+  const vars: Record<string, unknown> = {
     darkMode: dark,
     background: p.bg,
     fontFamily: p.font,
@@ -180,6 +180,8 @@ export function themeVariables(p: MermaidPalette): Record<string, string | boole
     vars[`git${String(i)}`] = c;
     vars[`gitBranchLabel${String(i)}`] = hc ? p.bg : p.bg;
   });
+  // XY charts: the accents themselves (Mermaid's base palette starts with near-white bars, invisible on light).
+  vars['xyChart'] = { plotColorPalette: series.slice(0, 10).join(','), backgroundColor: p.bg };
   if (hc) vars['quadrant1Fill'] = vars['quadrant2Fill'] = vars['quadrant3Fill'] = vars['quadrant4Fill'] = p.bg;
   return vars;
 }

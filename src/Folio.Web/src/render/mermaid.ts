@@ -65,6 +65,12 @@ export function paletteAt(el: Element): MermaidPalette {
   });
 }
 
+/** The width a diagram is laid out for: the block's, in 50 px steps (a default where nothing is laid out). */
+function widthOf(el: HTMLElement): number {
+  const w = el.clientWidth;
+  return w > 0 ? Math.max(200, Math.round(w / 50) * 50) : 800;
+}
+
 /** A small LRU over a Map. */
 class Lru<V> {
   readonly #map = new Map<string, V>();
@@ -140,11 +146,13 @@ export class MermaidBlocks {
     const generation = (this.#generation.get(el) ?? 0) + 1;
     this.#generation.set(el, generation);
     const palette = paletteAt(el);
-    const key = `${paletteKey(palette)}\u0000${source}`;
+    // Width-filling diagrams (gantt) are laid out for the block's width, in steps, so it is part of the key.
+    const width = widthOf(el);
+    const key = `${paletteKey(palette)}\u0000${String(width)}\u0000${source}`;
     let entry = this.#cache.get(key);
     if (entry === undefined) {
       // The promise is cached at once, so the same diagram twice on a page (or mounted again meanwhile) renders once.
-      const rendering = this.#enqueue(() => this.#render(source, palette));
+      const rendering = this.#enqueue(() => this.#render(source, palette, width));
       entry = rendering;
       this.#cache.set(key, rendering);
       rendering.catch(() => {
@@ -173,7 +181,7 @@ export class MermaidBlocks {
     return run;
   }
 
-  async #render(source: string, palette: MermaidPalette): Promise<Cached> {
+  async #render(source: string, palette: MermaidPalette, width: number): Promise<Cached> {
     let prepared;
     try {
       prepared = prepareMermaidSource(source);
@@ -193,6 +201,7 @@ export class MermaidBlocks {
 
     const id = `${MERMAID_ID_PREFIX}${(++this.#counter).toString(36)}`;
     const work = this.#workElement();
+    work.style.width = `${String(width)}px`;
     this.renders++;
     let svg: string;
     try {

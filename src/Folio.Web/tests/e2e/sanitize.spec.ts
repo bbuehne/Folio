@@ -36,9 +36,10 @@ test('no case of the XSS corpus runs, navigates, loads or survives in the shown 
       if (content === null) return [];
       // The code toolbar (`.folio-code-tools`, pageBlocks.ts) is app UI the page adds to a code block after
       // sanitizing it, not document content: not clicked (Copy would write the clipboard) and not checked.
-      // `data-folio-block-state` is the page's own bookkeeping on a block (asyncBlockHost.ts).
+      // `data-folio-block-state` and `data-folio-page-error` are the page's own bookkeeping on a block (asyncBlockHost.ts).
       for (const tools of content.querySelectorAll('.folio-code-tools')) tools.remove();
       for (const block of content.querySelectorAll('[data-folio-block-state]')) block.removeAttribute('data-folio-block-state');
+      for (const block of content.querySelectorAll('[data-folio-page-error]')) block.removeAttribute('data-folio-page-error'); // the host's own marker on an error box it built
       for (const el of content.querySelectorAll('*')) {
         for (const type of ['mouseover', 'mouseenter', 'focus', 'focusin', 'animationstart', 'toggle']) el.dispatchEvent(new Event(type, { bubbles: true }));
         if (el instanceof HTMLElement) {

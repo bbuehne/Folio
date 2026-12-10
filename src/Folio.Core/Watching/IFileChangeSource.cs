@@ -16,3 +16,15 @@ public interface IFileChangeSource : ISelfSaveRegistry
     /// <param name="knownSha256">The hash of the content the caller holds, so a change since it was read is reported.</param>
     IDisposable WatchFile(string path, string? knownSha256 = null);
 }
+
+/// <summary>
+/// The folder half of <see cref="FileChangeMonitor"/> (the workspace tree, folio-y2u.1, ADR 0523): watch a folder tree and get
+/// <see cref="FolderEntryChange"/> events on the same <see cref="IFileChangeSource.Events"/> channel as file changes.
+/// </summary>
+public interface IFolderChangeSource
+{
+    /// <summary>Watches a folder tree until the returned handle is disposed (see <see cref="FileChangeMonitor.WatchFolder"/>).</summary>
+    /// <param name="root">The folder.</param>
+    /// <param name="exclude">Optional filter on full paths; an excluded folder is not descended into. Runs on the monitor's loop.</param>
+    IDisposable WatchFolder(string root, Func<string, bool>? exclude = null);
+}

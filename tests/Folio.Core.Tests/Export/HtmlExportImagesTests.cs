@@ -1,0 +1,214 @@
+using System.Text;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Export;
+using Folio.Core.Net;
+using Folio.Core.Preview;
+using Xunit;
+
+namespace Folio.Core.Tests.Export;
+
+/// <summary>
+/// The host's half of the HTML export (folio-u6y.2, ADR 0601): tokens become data: URLs only for images the preview may
+/// load, under the same folder rules (a real temp tree) and the remote policy; everything else is left out and no token
+/// survives.
+/// </summary>
+public sealed class HtmlExportImagesTests : IDisposable
+{
+    private const string Nonce = "0123456789abcdef0123456789abcdef";
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "folio-export-images-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _folder;
+    private readonly string _host;
+
+    public HtmlExportImagesTests()
+    {
+        _folder = Path.Combine(_root, "doc");
+        Directory.CreateDirectory(Path.Combine(_folder, "images"));
+        File.WriteAllBytes(Path.Combine(_folder, "images", "a b.png"), Png);
+        File.WriteAllText(Path.Combine(_folder, "images", "logo.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        File.WriteAllText(Path.Combine(_folder, "notes.txt"), "secret");
+        File.WriteAllBytes(Path.Combine(_root, "outside.png"), Png);
+        _host = DocumentFolderHost.HostFor(_folder)!;
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static string Token(int n) => $"folio-export-image-{Nonce}-{n}";
+
+    private static string Page(int count) =>
+        "<!DOCTYPE html><html><body>" + string.Concat(Enumerable.Range(0, count).Select(n => $"<img alt=\"i{n}\" src=\"{Token(n)}\">")) + "</body></html>";
+
+    private string Local(string path) => $"https://{_host}/{path}";
+
+    private HtmlExportImageSources Sources(bool remote = false, Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>>? fetch = null) =>
+        new(_folder, _host, remote, fetch);
+
+    private static RemoteFetchResponse Answer(int status, string? type, byte[]? body, RemoteFetchOutcome outcome = RemoteFetchOutcome.Fetched) =>
+        new(outcome, status, "x", type is null ? [] : [new("Content-Type", type)], body, outcome == RemoteFetchOutcome.Fetched ? null : "refused: private address");
+
+    [Fact]
+    public async Task Folder_images_become_data_urls_with_the_preview_content_type()
+    {
+        ExportImage[] images = [new() { Token = Token(0), Url = Local("images/a%20b.png") }, new() { Token = Token(1), Url = Local("images/logo.svg") }];
+
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(Page(2), images, Sources(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, result.Embedded);
+        Assert.Equal(0, result.Missing);
+        Assert.Contains($"src=\"data:image/png;base64,{Convert.ToBase64String(Png)}\"", result.Html, StringComparison.Ordinal);
+        Assert.Contains("src=\"data:image/svg+xml;base64,", result.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("folio-export-image-", result.Html, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("notes.txt", "not an image file")]
+    [InlineData("missing.png", "file not found")]
+    [InlineData("..%2foutside.png", "encoded separator")]
+    [InlineData("images/../../outside.png", "")]
+    public async Task Folder_images_the_preview_would_refuse_are_left_out(string path, string reason)
+    {
+        ExportImage[] images = [new() { Token = Token(0), Url = Local(path) }];
+
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(Page(1), images, Sources(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.Embedded);
+        Assert.Equal(1, result.Missing);
+        Assert.Contains(reason, Assert.Single(result.Problems), StringComparison.Ordinal);
+        Assert.Contains("<img alt=\"i0\" src=\"\">", result.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToBase64String(Png), result.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Another_documents_folder_host_and_other_schemes_are_never_read()
+    {
+        string otherHost = DocumentFolderHost.HostFor(_root)!;
+        ExportImage[] images =
+        [
+            new() { Token = Token(0), Url = $"https://{otherHost}/outside.png" },
+            new() { Token = Token(1), Url = "file:///" + Path.Combine(_root, "outside.png").Replace('\\', '/') },
+            new() { Token = Token(2), Url = "images/a%20b.png" },
+        ];
+        int fetched = 0;
+
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(
+            Page(3), images, Sources(remote: false, (_, _) => { fetched++; return Task.FromResult(Answer(200, "image/png", Png)); }), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, result.Embedded);
+        Assert.Equal(3, result.Missing);
+        Assert.Equal(0, fetched);
+        Assert.DoesNotContain("data:", result.Html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Remote_images_are_fetched_only_when_allowed_and_only_as_images()
+    {
+        var requests = new List<RemoteFetchRequest>();
+        Task<RemoteFetchResponse> Fetch(RemoteFetchRequest request, CancellationToken _)
+        {
+            requests.Add(request);
+            return Task.FromResult(request.Url switch
+            {
+                "https://img.example.test/ok.png" => Answer(200, "image/PNG; charset=binary", Png),
+                "https://img.example.test/page" => Answer(200, "text/html", Encoding.UTF8.GetBytes("<script>")),
+                "https://img.example.test/gone.png" => Answer(404, "image/png", []),
+                _ => Answer(403, null, null, RemoteFetchOutcome.Refused),
+            });
+        }
+
+        ExportImage[] images =
+        [
+            new() { Token = Token(0), Url = "https://img.example.test/ok.png" },
+            new() { Token = Token(1), Url = "https://img.example.test/page" },
+            new() { Token = Token(2), Url = "https://img.example.test/gone.png" },
+            new() { Token = Token(3), Url = "http://10.0.0.1/private.png" },
+        ];
+
+        HtmlExportImagesResult blocked = await HtmlExportImages.EmbedAsync(Page(4), images, Sources(remote: false, Fetch), TestContext.Current.CancellationToken);
+        Assert.Empty(requests);
+        Assert.Equal(4, blocked.Missing);
+        Assert.All(blocked.Problems, p => Assert.Contains("remote content is blocked", p, StringComparison.Ordinal));
+
+        HtmlExportImagesResult allowed = await HtmlExportImages.EmbedAsync(Page(4), images, Sources(remote: true, Fetch), TestContext.Current.CancellationToken);
+        Assert.Equal(4, requests.Count);
+        Assert.All(requests, r => Assert.Equal("GET", r.Method));
+        Assert.Equal(1, allowed.Embedded);
+        Assert.Equal(3, allowed.Missing);
+        Assert.Contains($"src=\"data:image/png;base64,{Convert.ToBase64String(Png)}\"", allowed.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script>", allowed.Html, StringComparison.Ordinal);
+        Assert.Contains(allowed.Problems, p => p.Contains("not an image", StringComparison.Ordinal));
+        Assert.Contains(allowed.Problems, p => p.Contains("private address", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Without_a_fetcher_remote_images_are_left_out_even_when_allowed()
+    {
+        ExportImage[] images = [new() { Token = Token(0), Url = "https://img.example.test/ok.png" }];
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(Page(1), images, Sources(remote: true, fetch: null), TestContext.Current.CancellationToken);
+        Assert.Equal(1, result.Missing);
+    }
+
+    [Fact]
+    public async Task The_same_url_is_read_once_and_used_for_every_token()
+    {
+        int fetched = 0;
+        ExportImage[] images = [new() { Token = Token(0), Url = "https://img.example.test/ok.png" }, new() { Token = Token(1), Url = "https://img.example.test/ok.png" }];
+
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(
+            Page(2), images, Sources(remote: true, (_, _) => { fetched++; return Task.FromResult(Answer(200, "image/png", Png)); }), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, fetched);
+        Assert.Equal(2, result.Embedded);
+    }
+
+    [Fact]
+    public async Task Malformed_repeated_or_misplaced_tokens_are_not_embedded_and_no_token_survives()
+    {
+        string html = $"<p>{Token(0)}</p><img src=\"{Token(1)}\"><img src=\"{Token(1)}\"><img src=\"folio-export-image-XYZ-0\"><img src=\"{Token(3)}\"><img src=\"{Token(4)}\">";
+        ExportImage[] images =
+        [
+            new() { Token = Token(0), Url = Local("images/a%20b.png") }, // only as text, not as an src value
+            new() { Token = Token(1), Url = Local("images/a%20b.png") }, // twice in the file
+            new() { Token = "folio-export-image-XYZ-0", Url = Local("images/a%20b.png") }, // wrong shape
+            new() { Token = Token(3), Url = Local("images/a%20b.png") },
+            new() { Token = Token(3), Url = Local("images/logo.svg") }, // the same token listed again
+        ];
+
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(html, images, Sources(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.Embedded);
+        Assert.Equal(4, result.Missing);
+        Assert.Contains($"<p>{Token(0)}</p>", result.Html, StringComparison.Ordinal); // text is the document's own, left alone
+        Assert.DoesNotContain("src=\"folio-export-image-", result.Html, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(result.Html, "src=\"data:image/png;base64,"));
+        Assert.DoesNotContain("image/svg+xml", result.Html, StringComparison.Ordinal);
+        Assert.Equal(4, CountOf(result.Html, "src=\"\""));
+    }
+
+    [Fact]
+    public async Task An_untitled_document_embeds_no_folder_image()
+    {
+        ExportImage[] images = [new() { Token = Token(0), Url = Local("images/a%20b.png") }];
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(Page(1), images, new HtmlExportImageSources(null, null, false, null), TestContext.Current.CancellationToken);
+        Assert.Equal(1, result.Missing);
+    }
+
+    [Fact]
+    public async Task Cancellation_stops_the_export()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        ExportImage[] images = [new() { Token = Token(0), Url = Local("images/a%20b.png") }];
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => HtmlExportImages.EmbedAsync(Page(1), images, Sources(), cts.Token));
+    }
+
+    private static int CountOf(string text, string value) => (text.Length - text.Replace(value, string.Empty, StringComparison.Ordinal).Length) / value.Length;
+}

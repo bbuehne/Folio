@@ -819,6 +819,63 @@ public sealed record ContentReadDataResult
 }
 
 /// <summary>
+/// <c>export.html</c> (H-&gt;W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme, and returns one self-contained HTML file: styles inlined, KaTeX fonts as <c>data:</c> URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's <c>src</c> is a token (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>) that the host replaces with a <c>data:</c> URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large <c>html</c> is chunked like <c>doc.getText</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page), <c>forbidden</c> (not a Markdown document, or larger than the preview threshold), <c>internal</c> (the render failed).
+/// </summary>
+public sealed record ExportHtmlPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// One image of an <c>export.html</c> result whose bytes the host embeds.
+/// </summary>
+public sealed record ExportImage
+{
+    /// <summary>
+    /// The exact text that stands for the image in <c>html</c>: only as <c>src="&lt;token&gt;"</c> on an <c>img</c>.
+    /// </summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; init; }
+
+    /// <summary>
+    /// The URL the preview would load: under the policy's <c>resourceBase</c>, or (remote allowed) an https URL.
+    /// </summary>
+    [JsonPropertyName("url")]
+    public required string Url { get; init; }
+}
+
+/// <summary>
+/// <c>export.html</c> result.
+/// </summary>
+public sealed record ExportHtmlResult
+{
+    /// <summary>
+    /// The whole file, starting with <c>&lt;!DOCTYPE html&gt;</c>.
+    /// </summary>
+    [JsonPropertyName("html")]
+    public required string Html { get; init; }
+
+    /// <summary>
+    /// The images to embed, one entry per token.
+    /// </summary>
+    [JsonPropertyName("images")]
+    public required IReadOnlyList<ExportImage> Images { get; init; }
+
+    /// <summary>
+    /// The model version that was exported.
+    /// </summary>
+    [JsonPropertyName("version")]
+    public required long Version { get; init; }
+
+    /// <summary>
+    /// Diagrams, charts, maps or formulas that rendered as an inline error box (they are in the file as such).
+    /// </summary>
+    [JsonPropertyName("blockErrors")]
+    public required long BlockErrors { get; init; }
+}
+
+/// <summary>
 /// <c>command.invoke</c> (W-&gt;H event, M1, ADR 0025): an app shortcut pressed while the page had focus.
 /// </summary>
 public sealed record CommandInvokePayload

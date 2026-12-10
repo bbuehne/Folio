@@ -1116,6 +1116,67 @@
       ],
       "description": "`content.readData` result."
     },
+    "ExportHtmlPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`export.html` (H->W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme, and returns one self-contained HTML file: styles inlined, KaTeX fonts as `data:` URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's `src` is a token (`folio-export-image-<nonce>-<n>`) that the host replaces with a `data:` URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large `html` is chunked like `doc.getText` content (ADR 0045). Errors: `not_found` (the document is not open in this page), `forbidden` (not a Markdown document, or larger than the preview threshold), `internal` (the render failed)."
+    },
+    "ExportImage": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "The exact text that stands for the image in `html`: only as `src=\"<token>\"` on an `img`."
+        },
+        "url": {
+          "type": "string",
+          "description": "The URL the preview would load: under the policy's `resourceBase`, or (remote allowed) an https URL."
+        }
+      },
+      "required": [
+        "token",
+        "url"
+      ],
+      "description": "One image of an `export.html` result whose bytes the host embeds."
+    },
+    "ExportHtmlResult": {
+      "type": "object",
+      "properties": {
+        "html": {
+          "type": "string",
+          "description": "The whole file, starting with `<!DOCTYPE html>`."
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ExportImage"
+          },
+          "description": "The images to embed, one entry per token."
+        },
+        "version": {
+          "$ref": "#/definitions/Int",
+          "description": "The model version that was exported."
+        },
+        "blockErrors": {
+          "$ref": "#/definitions/Int",
+          "description": "Diagrams, charts, maps or formulas that rendered as an inline error box (they are in the file as such)."
+        }
+      },
+      "required": [
+        "html",
+        "images",
+        "version",
+        "blockErrors"
+      ],
+      "description": "`export.html` result."
+    },
     "CommandInvokePayload": {
       "type": "object",
       "properties": {
@@ -1205,7 +1266,8 @@
       "enum": [
         "M1",
         "M2",
-        "M3"
+        "M3",
+        "M6"
       ]
     },
     "ProtocolMap": {
@@ -2005,6 +2067,41 @@
             "payload"
           ]
         },
+        "export.html": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M6"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 120000
+            },
+            "payload": {
+              "$ref": "#/definitions/ExportHtmlPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/ExportHtmlResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
         "log.write": {
           "type": "object",
           "properties": {
@@ -2086,6 +2183,7 @@
         "diff.open",
         "diff.close",
         "diff.state",
+        "export.html",
         "log.write",
         "error.report"
       ],

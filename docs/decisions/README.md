@@ -223,6 +223,10 @@ Status meanings:
 | [0541](0541-quick-open-file-index.md) | Quick Open file index: one per workspace, built off the UI thread, debounced rebuild on folder events; 20,000-file measurement | Accepted (revisit) | 2026-12-10 |
 | [0542](0542-quick-open-without-a-folder.md) | Quick Open without a folder: recent files and Open Folder | Accepted (revisit) | 2026-12-10 |
 | [0543](0543-quick-open-command-gesture-and-window.md) | Quick Open command (Ctrl+P, "Go to File..."), presenter and window | Accepted (revisit) | 2026-12-10 |
+| [0600](0600-html-export-assembled-in-the-page.md) | HTML export: assembled in the page by a separate off-screen render, returned through a new `export.html` request | Accepted (revisit) | 2026-12-10 |
+| [0601](0601-html-export-images-embedded-by-the-host.md) | HTML export images: page tokens, embedded by the host under the preview's own rules | Accepted (revisit) | 2026-12-10 |
+| [0602](0602-html-export-styles-fonts-theme-and-csp.md) | HTML export: inlined styles, embedded KaTeX fonts (OFL), the app's theme at export time, no script, a closed CSP | Accepted (revisit) | 2026-12-10 |
+| [0603](0603-no-activate-save-dialog-prompt.md) | In no-activate mode the Save dialog is the shell's own path prompt | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

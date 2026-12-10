@@ -31,6 +31,35 @@ internal static partial class FileLinks
         }
     }
 
+    /// <summary>
+    /// The file's identity (volume serial number and file index): two paths with the same identity are the same file, whatever
+    /// names, hard links or 8.3 aliases lead to it. False when it cannot be determined (non-Windows, cannot be opened).
+    /// </summary>
+    public static bool TryGetIdentity(string path, out (uint Volume, ulong Index) identity)
+    {
+        identity = default;
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing);
+            if (!GetFileInformationByHandle(handle, out ByHandleFileInformation info))
+            {
+                return false;
+            }
+
+            identity = (info.VolumeSerialNumber, ((ulong)info.FileIndexHigh << 32) | info.FileIndexLow);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     [SupportedOSPlatform("windows")]
     private static int GetLinkCountWindows(SafeFileHandle handle) =>
         GetFileInformationByHandle(handle, out ByHandleFileInformation info) ? (int)Math.Min(info.NumberOfLinks, int.MaxValue) : 1;

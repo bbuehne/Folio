@@ -1,0 +1,15 @@
+{
+  "v": 1,
+  "id": "w-40",
+  "kind": "response",
+  "type": "export.html",
+  "correlationId": "h-31",
+  "payload": {
+    "html": "<!DOCTYPE html>\n<html lang=\"en\" data-folio-theme=\"light\"><head><meta charset=\"utf-8\"><title>notes.md</title></head><body><article class=\"folio-markdown\"><p>ünïcödé 😀 <img src=\"folio-export-image-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0\" alt=\"chart\"></p></article></body></html>\n",
+    "images": [
+      { "token": "folio-export-image-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0", "url": "https://doc-0123456789abcdef.folio.invalid/images/chart.png" }
+    ],
+    "version": 12,
+    "blockErrors": 0
+  }
+}

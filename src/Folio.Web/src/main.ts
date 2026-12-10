@@ -19,6 +19,8 @@ import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { AsyncBlockHost } from './render/asyncBlockHost';
+import { blobToDataUrl } from './export/css';
+import { HtmlExporter } from './export/exporter';
 import { createDataReader } from './render/chartData';
 import { MapBlocks } from './render/map';
 import { MermaidBlocks } from './render/mermaid';
@@ -205,6 +207,27 @@ const markdownHelpers = new MarkdownHelpers(monaco, editorPort.editor, layout.ed
 // The user's preview stylesheet (ADR 0271), applied after every built-in style.
 const userCss = new UserCssLayer(document);
 
+// Export to self-contained HTML (folio-u6y.2, ADR 0600 to 0602): a separate off-screen render with its own worker and
+// block host over the same page renderers; the stylesheets are a chunk loaded on the first export.
+const exporter = new HtmlExporter({
+  document,
+  createBackend: createWorkerBackend,
+  renderers: [mathFontsRenderer(), mermaidBlocks.renderer(), vegaBlocks.renderer(), mapBlocks.renderer()],
+  styles: async () => (await import('./export/styles')).EXPORT_STYLES,
+  loadFont: loadAppFont,
+  userCss: () => userCss.css,
+  thresholdBytes: () => preview.thresholdBytes,
+});
+
+/** A font of the app's own bundle as a `data:` URL (same origin only; the page CSP allows `connect-src 'self'`). */
+async function loadAppFont(url: string): Promise<string> {
+  const resolved = new URL(url, document.baseURI);
+  if (resolved.origin !== location.origin) throw new Error(`The font ${url} is not part of the app.`);
+  const response = await fetch(resolved);
+  if (!response.ok) throw new Error(`The font ${url} could not be read (${String(response.status)}).`);
+  return blobToDataUrl(new Blob([await response.arrayBuffer()], { type: 'font/woff2' }));
+}
+
 // Diagrams draw with the theme's colours (ADR 0293): a theme switch or a new user stylesheet draws them again.
 new MutationObserver(() => {
   preview.refreshThemedBlocks();
@@ -250,6 +273,10 @@ async function connectHost(): Promise<void> {
         close: (payload) => {
           if (session.current?.docId === payload.docId) diffView.close('host');
         },
+      },
+      exportHtml: ({ docId }) => {
+        const snapshot = session.exportSnapshot(docId);
+        return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId) });
       },
       onShortcuts: (shortcuts) => {
         keyboard.setShortcuts(shortcuts);

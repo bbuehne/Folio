@@ -168,6 +168,7 @@ internal sealed class PrimaryShell
             ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),
             LinkOpener = appViewModel,
             RemoteData = remoteData,
+            RemoteImages = WebHost.RemoteContentProxies.Images, // the HTML export embeds allowed remote images (ADR 0601)
         };
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);

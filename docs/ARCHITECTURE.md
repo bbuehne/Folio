@@ -519,6 +519,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `theme.customCss` | H->W | Ev | `{css}` from `styles\preview.css` in the settings folder; empty string removes it. `bridge.hello` also carries it as optional `customCss` (ADR 0271). **[implemented, folio-7aq.11]** | M2 |
 | `diff.open` | H->W | Req | `{docId, diskText, diskLabel?}` -> `{version}`: the page shows the diff view, the text on disk (read-only, left) against its live model (right); `not_found` when the document is not open in the page. A large `diskText` is a transfer (6.5; timeout 60 s) (ADR 0350, 0351) **[implemented in the page and in `BridgeSession.OpenDiffAsync`; nothing in the app calls it yet, folio-e33.5 and e33.7 do]** | M3 |
 | `diff.close` | H->W | Ev | `{docId}`: hide the diff view (ignored when none is open) (ADR 0350) **[implemented, `BridgeSession.CloseDiff`]** | M3 |
+| `export.html` | H->W | Req | `{docId}` -> `{html, images:[{token,url}], version, blockErrors}`: the page renders the open Markdown document again off screen and returns one self-contained HTML file (styles and KaTeX fonts inlined, Mermaid/Vega/maps as inline SVG, no script); each image the preview would load is a token the host replaces with a `data:` URL. `not_found`, `forbidden` (not Markdown, over the preview threshold), `internal`. Large `html` is a transfer (6.5; timeout 120 s) (ADR 0600 to 0602) **[implemented, `HtmlExporter` and `BridgeSession.ExportHtmlAsync`; see 6.9]** | M6 |
 | `diff.state` | W->H | Ev | `{docId, open, hunkCount, closeReason?:"user"|"host"|"documentReplaced", kind?:"disk"|"reload"}` (`kind` absent means `disk`; `reload` is the page's own "What changed" diff, ADR 0352): the view opened, its number of changes changed (accept, typing) or it closed (ADR 0350) **[implemented, `BridgeSession.IsDiffOpen`, `DiffHunkCount`, `DiffStateChanged`]** | M3 |
 
 Shortcut ownership: the command registry (Core-defined gestures, ADR 0025, 0064) owns keybindings; `bridge.hello` tells the page which key chords to forward as `command.invoke` instead of handling them in Monaco. A chord is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. Only gestures with Ctrl or Alt, or F-keys, are forwarded; Win chords never (ADR 0131, 0123). This keeps keybindings in one place and works the same in a WinUI shell. **[implemented; user overrides of keybindings are not built, ADR 0165]**
@@ -580,6 +581,26 @@ Guards:
 1. CI regenerates schema and C# (`pnpm --dir src/Folio.Web run gen:bridge`) and fails if anything under `src/Folio.Web/src/bridge/generated` or `src/Folio.Core/Bridge/Generated` differs from the commit or is untracked (`.github/workflows/ci.yml`).
 2. `tests/bridge-contract/` (`valid/`, `invalid.json`, `tolerant/`, `transfer/`, `text/`): golden envelopes per message type and the text cases (CRLF, lone CR, astral-plane characters, multi-cursor, undo, the LF hash), chunk carriers, errors, unknown fields and unknown error codes. Vitest validates each payload against `bridge.schema.json` (Ajv 8.20.0, MIT, dev only); xUnit deserializes each into the generated records, re-serializes, and compares JSON semantically, and applies the text cases to `TextDocument`; Playwright types the editor cases into the real Monaco page. **[implemented]**
 3. `graphify affected` on any protocol type before dispatching work that changes it (EXECUTION_PLAN section 2).
+
+### 6.9 Export path: self-contained HTML (SPEC 5.8, M6, folio-u6y.2, ADR 0600 to 0603)
+
+1. **Command.** `file.exportHtml` (File > Export > HTML..., palette "Export to HTML...") runs
+   `DocumentTabViewModel.ExportHtmlAsync` for a Markdown tab: the save-dialog seam asks for a path (title "Export to
+   HTML", `<name>.html`; in no-activate mode the shell's path prompt, ADR 0603); choosing the document itself is refused.
+2. **Page.** `BridgeSession.ExportHtmlAsync` sends `export.html`. The page's `HtmlExporter` (`src/Folio.Web/src/export/`)
+   renders the Monaco model's text again with its own worker and block host in a hidden stage, under the current content
+   policy and theme; `prepareContent` cleans an inert copy (app UI, page attributes, anything executable) and turns each
+   loadable image into a token; `buildStylesheet` inlines the preview styles, the user's stylesheet (neutralized) and,
+   with math, KaTeX's CSS and woff2 fonts as `data:` URLs; `buildExportDocument` writes the file with a closed CSP and no
+   script. The live preview is not touched; Raw mode works.
+3. **Host.** `Folio.Core.Export.HtmlExportImages` replaces the tokens with `data:` URLs, reading folder images only
+   through `DocumentFolderFiles.Resolve` and remote images only when allowed, through `RemoteContentProxies.Images`
+   (`EditorHostContext.RemoteImages`); anything else gets `src=""` and is reported. `HtmlExportFile.Write` writes UTF-8
+   without BOM atomically (`AtomicFile`) and refuses the source document (also via a hard link).
+4. **Tests.** Vitest `tests/unit/export/` (assembly, styles, the XSS corpus through the whole export); Playwright
+   `tests/e2e/export.spec.ts` (a Raw-mode export opened offline with every request aborted: images decode, KaTeX fonts
+   load from `data:`, diagram/chart/map SVG present); Core `HtmlExportImagesTests`, `HtmlExportFileTests`; ViewModels
+   `HtmlExportTests`; FlaUI `ExportHtmlTests`.
 
 ---
 

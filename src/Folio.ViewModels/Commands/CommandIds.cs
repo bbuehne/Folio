@@ -24,6 +24,9 @@ public static class CommandIds
     /// <summary>Reload the active tab from disk, discarding edits.</summary>
     public const string FileRevert = "file.revert";
 
+    /// <summary>Export the active Markdown tab as one self-contained HTML file (SPEC 5.8, ADR 0600).</summary>
+    public const string FileExportHtml = "file.exportHtml";
+
     /// <summary>Copy the active tab's full path to the clipboard.</summary>
     public const string FileCopyPath = "file.copyPath";
 

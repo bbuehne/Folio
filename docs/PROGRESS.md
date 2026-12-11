@@ -1021,3 +1021,47 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
   ViewModels tests of `ShowEditorForReveal`; no display/MCP end-to-end test was added.
 - A Markdown file within a few bytes per line of the preview limit can open Raw although the page would render it (the host counts
   CRLF as two bytes, the page counts LF text); noted in ADR 0733.
+
+### Zoom and interface size (folio-4x5.16)
+#### Built
+- Owner request 2026-12-11 ("a setting to scale the views for those of us with declining eyesight"). ADR 0734.
+- **Content zoom, one per tab, every view:** Raw (Monaco font), Rendered and Split (both panes; preview children get CSS `zoom`,
+  so scroll sync stays right), diff (both diff editors), CSV and the isolated HTML view (WebView2 `ZoomFactor`). `editor.zoom` is
+  kept (no migration) and is now the start zoom of every view; tabs not zoomed on their own follow it live; Ctrl+0 returns to it.
+  Steps are Chromium's presets (25..500%). Commands View > Zoom In / Zoom Out / Reset Zoom (`view.zoomIn` Ctrl+Plus,
+  `view.zoomOut` Ctrl+Minus, `view.zoomReset` Ctrl+0); the editor page forwards those chords; Ctrl+Shift+=, numpad keys and
+  Ctrl+wheel in the page and Ctrl+wheel in the HTML view become the tab's zoom. Saved with the session (`zoom` view-state blob;
+  older sessions adopt the page zoom). Status bar `StatusZoom` shows it when not 100%; clicking resets. New bridge event
+  `view.setZoom` (M7) and optional `EditorSettings.defaultZoom` / `interfaceScale` (schema + generated C# + goldens).
+  Print, PDF, HTML export and rich copy are unaffected (export carries no zoom: Playwright test).
+- **Interface size:** `display.interfaceScale` 1.0..2.0, a `ScaleTransform` layout transform at the content of every Folio window
+  (main, Settings, Welcome, Quick Open, command palette, dialogs); fixed-size dialogs grow within the work area. The page's own
+  bars (outline, What changed, diff bar, remote bar) follow it through `--folio-ui-scale`.
+- **Windows text size:** `display.followWindowsTextSize` (default true) multiplies the interface size (not the content) by
+  `UISettings.TextScaleFactor` (WinRT via `RoActivateInstance`, registry fallback), capped at 300%, re-read on WM_SETTINGCHANGE.
+- **Settings window:** new Accessibility section (`Setting_Zoom` moved there as "Content zoom", `Setting_InterfaceScale`,
+  `Setting_FollowWindowsTextSize`, summary `Setting_InterfaceScaleSummary`), live apply.
+- Snap (`docs/screenshots/m7/`, light and dark, looked at): `interface-size-100`, `interface-size-175`, `content-zoom-200-rendered`,
+  `settings-accessibility-150`. At 175% the chrome is crisp (no blur) and nothing is clipped; at 200% content the document is
+  twice the size and the chrome is not. Folio.Snap accepts `display.interfaceScale` and `display.followWindowsTextSize`.
+#### Tests
+- Core `DisplaySettingsTests`; ViewModels `ContentZoomTests` (18), `BridgeSessionZoomTests` (6), an `HtmlPreviewSessionTests`
+  case; Vitest keyboard/session zoom; Playwright `zoom.spec.ts` (6); App.Wpf `InterfaceScaleTests` (4), two HTML view zoom tests,
+  `SettingsWindowLoadTests` ids; FlaUI `ZoomUiTests` (2: View > Zoom In on the rendered view grows the heading 1.25x and the status
+  bar button resets it; interface size 150% chosen live in Settings scales the main and Settings windows and UIA still finds and
+  drives controls).
+- Tests changed on purpose (reasons in commit messages): Vitest 0.1-step test and Playwright `monaco.spec.ts` zoom values (new
+  steps); `CommandPaletteTests` reserved zoom keys (now the zoom commands); `HtmlPreviewTests` Ctrl+0 (now the Reset Zoom command);
+  `TabEditorTests` round trip seeds the `zoom` blob.
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug` 0 warnings. Core 2303, ViewModels 711, Architecture 6, Snap 113, Cli 16, Setup 75 passed.
+- `pnpm ci`: Vitest 1768 passed (69 files), typecheck, lint, build ok. Playwright 252 passed (twice in a row after the fixes).
+- UiTests full: 99/99 passed. App.Wpf full: 356/356 passed after the last fix (the run before it: 355/356, the `TabEditorTests` seed fixed above). The known local failure folio-9u6 (`HtmlPreviewTests.Clicked_links_...`) passed in both runs here.
+#### Not verified
+- A live change of the Windows text size: not exercised (changing it changes the owner's system). The reader is checked against
+  the real value on this machine (100%) and the multiplication/live path with a fake.
+- Ctrl+wheel in the isolated HTML view and the page's own Ctrl+wheel inside the real app (UI tests send no real input; the HTML
+  view's reporting path and the page's wheel handling are tested separately).
+- Popups (submenus, context menus, tool tips) at a large interface size were not captured in a screenshot; WPF scales popups with
+  their placement target, but that was not looked at.
+- `graphify affected "EditorHostContext"` was run first; the suites above cover what it listed. `graphify update` not run.

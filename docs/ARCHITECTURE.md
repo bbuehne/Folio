@@ -503,13 +503,14 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `view.reveal` | H->W | Ev | `{docId, line, column?, endLine?, endColumn?}`: caret to `line`/`column` and centre it (CLI `--line`); with `endLine` (added in M5) the range up to `endLine`/`endColumn` (exclusive; absent `endColumn` = end of the line) is selected and centred, caret at its end (Find in Files, ADR 0532). Older pages ignore the end **[implemented, `revealRangeIn` in `monacoAdapter.ts`]** | M1 (end: M5) |
 | `view.ready` | W->H | Ev | `{docId, surface:"editor"|"preview", seq}` | M1 |
 | `theme.changed` | H->W | Ev | `{mode:"light"|"dark"|"highContrast", accent, reducedMotion}` | M1 |
-| `settings.changed` | H->W | Ev | the editor settings subset (same shape as `hello.settings`; M2 adds the optional `previewThresholdBytes`, ADR 0215) | M1 |
+| `settings.changed` | H->W | Ev | the editor settings subset (same shape as `hello.settings`; M2 adds the optional `previewThresholdBytes`, ADR 0215; M7 adds the optional `defaultZoom` and `interfaceScale`, ADR 0734) | M1 |
 | `command.invoke` | W->H | Ev | `{commandId, args?: Record<string,string>}` (app shortcuts pressed while the page has focus) | M1 |
 | `log.write` | W->H | Ev | `{level, message, context?: Record<string,string>}` -> Folio log file | M1 |
 | `error.report` | W->H | Ev | `{message, stack?, source:"error"|"unhandledRejection"|"bridge"}` for unhandled page errors; the host logs it and re-checks the flush hash (ADR 0131) | M1 |
 | `view.revealPreview` | W->H | Ev | `{docId, headingIndex, line}`: an HTML outline entry was picked; `headingIndex` is its 0-based position among the document's `h1`-`h6` in document order. The host scrolls the isolated HTML view (no bridge there) with a fixed script that carries only that integer (`UserContentScripts.RevealHeading`), when Split or Rendered shows it (ADR 0533) **[implemented]** | M5 |
 | `view.toggleOutline` | H->W | Ev | `{docId, open?}`: View > Toggle Outline; without `open` the page toggles its outline panel, with it sets that state; ignored for another document or a format without an outline (ADR 0534) **[implemented]** | M5 |
 | `view.setMode` | H->W | Ev | `{docId, mode:"raw"|"rendered"|"split"}` (ADR 0170) | M2 |
+| `view.setZoom` | H->W | Ev | `{docId, zoom}`: the tab's content zoom for every pane of the page (zoom commands, the HTML view's own zoom, a new `editor.zoom` for a tab that follows it). The page's own zoom changes go back in `view.state` (ADR 0734) **[implemented]** | M7 |
 | `render.completed` | W->H | Ev | `{docId, seq, version, durationMs, blockErrors}`: the preview shows the newest seq and version; sent only while the preview is shown (ADR 0215) **[implemented]** | M2 |
 | `link.open` | W->H | Req | `{docId, href}` -> `{opened, outcome:"external"|"document"|"refused"|"notFound"}`; the host resolves and validates (`LinkResolver`, ADR 0232) **[implemented]** | M2 |
 | `content.requestRemote` | W->H | Req | `{docId}` -> `{allowed}`: the user clicked "Load for this document"; the new policy arrives as `content.policy` first (ADR 0234, 0235) **[implemented]** | M2 |
@@ -665,6 +666,19 @@ Guards:
    `RichClipboardPasteTests` (RichTextBox paste); FlaUI `CopyRichTextTests`.
 
 ---
+
+### 6.12 Content zoom and interface size (M7, folio-4x5.16, ADR 0734)
+
+- **Content zoom, one per tab:** `DocumentTabViewModel.ContentZoom` (null: follows `editor.zoom`, kept in `DefaultZoom` by
+  `AppViewModel`/`WindowViewModel`) and `EffectiveZoom`; saved as the `zoom` view-state blob. Commands `view.zoomIn`,
+  `view.zoomOut`, `view.zoomReset` (Ctrl+Plus, Ctrl+Minus, Ctrl+0). `BridgeSession` sends `view.setZoom` and opens documents
+  at the tab's zoom; it takes the page's own zoom from `view.state`. `HtmlPreviewSession.Zoom`/`ZoomChanged`/`ReportViewZoom`
+  connect the isolated HTML view, which applies it as `CoreWebView2Controller.ZoomFactor`. The page (`EditorSession`) applies one
+  zoom to Monaco, the diff editors and the preview pane's children (CSS `zoom`, `views.css`), never to exported HTML.
+- **Interface size:** `DisplayScale` (ViewModels) = `display.interfaceScale` × Windows text size (`IWindowsTextScale`, WPF
+  `WindowsTextScale` reads `UISettings.TextScaleFactor`) when `display.followWindowsTextSize`, capped at 3.0. WPF
+  `InterfaceScaling` puts a `ScaleTransform` at the content of every Folio window; `EditorHostContext.UpdateInterfaceScale`
+  passes it to pages for their own bars (`--folio-ui-scale`).
 
 ## 7. Threading and async
 

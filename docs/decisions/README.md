@@ -264,6 +264,7 @@ Status meanings:
 | [0731](0731-first-run-welcome-and-opt-in-integration.md) | A first-run Welcome says what was installed; PATH and associations are opt-in choices made there or in Settings | Accepted (revisit) | 2026-12-11 |
 | [0732](0732-pre-install-confirm-screen-bootstrapper.md) | Pre-install confirm screen: `Folio-Setup.exe`, a NativeAOT bootstrapper with Velopack's Setup inside | Accepted (revisit) | 2026-12-11 |
 | [0733](0733-files-open-in-the-rendered-view-by-default.md) | Files open in the rendered view by default (`view.defaultMode`); a line reveal shows the editor | Accepted (revisit) | 2026-12-11 |
+| [0734](0734-content-zoom-for-every-view-and-interface-size.md) | Content zoom for every view of a tab, interface size for the shell, Windows text size | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

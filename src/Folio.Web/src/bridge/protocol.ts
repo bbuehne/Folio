@@ -606,6 +606,48 @@ export interface ExportHtmlResult {
   blockErrors: Int;
 }
 
+/**
+ * `clipboard.richSelection` (H->W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the
+ * rendered Markdown preview of the document, cleaned like the export (`prepareContent`: no script, no app UI, no handlers)
+ * and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text.
+ * Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens
+ * (`folio-export-image-<nonce>-<n>`): in `html` as `src="<token>"`, in `rtf` as the group `{\*\folioimage <token>}`; the
+ * host resolves them (ADR 0622). An empty selection (or one outside the preview) is `empty: true` with empty strings.
+ * The Ctrl+C / context-menu path of the page reaches the host as `command.invoke` with `markdown.copyRichText`, so
+ * this is the only message the feature adds. Errors: `not_found` (the document is not open in this page).
+ */
+export interface ClipboardRichSelectionPayload {
+  docId: string;
+}
+
+/** One image of a `clipboard.richSelection` result. */
+export interface RichClipboardImage {
+  /** The token that stands for the image in `html` (`src="<token>"`) and in `rtf` (`{\*\folioimage <token>}`). */
+  token: string;
+  /** The URL the preview loads: under the policy's `resourceBase`, or (remote allowed) an http(s) URL. */
+  url: string;
+  /** The image's alternative text (what RTF shows when the picture cannot be embedded). */
+  alt: string;
+  /** The width the preview draws the image at, in CSS pixels; absent when it was not laid out. */
+  width?: Int;
+  /** The height the preview draws the image at, in CSS pixels; absent when it was not laid out. */
+  height?: Int;
+}
+
+/** `clipboard.richSelection` result. */
+export interface ClipboardRichSelectionResult {
+  /** True when nothing in the preview is selected (the strings are then empty and `images` too). */
+  empty: boolean;
+  /** One HTML fragment (a single `div`), without `<html>`/`<body>`: the host builds the CF_HTML context around it. */
+  html: string;
+  /** The selection as plain text (CRLF line ends are added by the host). */
+  text: string;
+  /** A complete RTF document (`{\rtf1 ...}`) with image groups as described above. */
+  rtf: string;
+  /** The images, one entry per token, in document order. */
+  images: RichClipboardImage[];
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -847,6 +889,14 @@ export interface ProtocolMap {
     timeoutMs: 120000;
     payload: ExportHtmlPayload;
     result: ExportHtmlResult;
+  };
+  'clipboard.richSelection': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M6';
+    timeoutMs: 30000;
+    payload: ClipboardRichSelectionPayload;
+    result: ClipboardRichSelectionResult;
   };
   'log.write': {
     kind: 'event';

@@ -1,0 +1,9 @@
+{
+  "v": 1,
+  "id": "h-52",
+  "kind": "request",
+  "type": "clipboard.richSelection",
+  "payload": {
+    "docId": "d-7f3a"
+  }
+}

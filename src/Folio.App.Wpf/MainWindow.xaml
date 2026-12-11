@@ -38,6 +38,7 @@
                 <MenuItem Header="_Print..." Tag="file.print" />
                 <Separator />
                 <MenuItem Header="Copy _Path" Tag="file.copyPath" />
+                <MenuItem Header="Copy as Ric_h Text" Tag="markdown.copyRichText" />
                 <Separator />
                 <MenuItem Header="_Close Tab" Tag="file.close" />
                 <MenuItem Header="Close Win_dow" Tag="file.closeWindow" />

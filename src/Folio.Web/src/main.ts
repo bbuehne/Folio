@@ -5,6 +5,7 @@ import './views/views.css';
 import './render/preview.css';
 import './csv/csv.css';
 import './outline/outline.css';
+import './clipboard/clipboard.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
@@ -21,6 +22,7 @@ import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { AsyncBlockHost } from './render/asyncBlockHost';
 import { blobToDataUrl } from './export/css';
 import { HtmlExporter } from './export/exporter';
+import { COPY_RICH_TEXT_COMMAND, RichCopy } from './clipboard/richCopy';
 import { createDataReader } from './render/chartData';
 import { MapBlocks } from './render/map';
 import { MermaidBlocks } from './render/mermaid';
@@ -237,6 +239,22 @@ async function loadAppFont(url: string): Promise<string> {
   return blobToDataUrl(new Blob([await response.arrayBuffer()], { type: 'font/woff2' }));
 }
 
+// Copy as rich text (folio-u6y.3, ADR 0620 to 0622): Ctrl+C and the context menu in the preview end in the host command,
+// which asks for the cleaned selection (`clipboard.richSelection`) and writes CF_HTML, RTF and text itself.
+const richCopy = new RichCopy({
+  window,
+  previewRoot: layout.previewPane,
+  currentDocId: () => session.current?.docId,
+  policy: (docId) => preview.contentPolicy(docId),
+  ...(client === undefined
+    ? {}
+    : {
+        invokeHostCopy: () => {
+          emit('command.invoke', { commandId: COPY_RICH_TEXT_COMMAND });
+        },
+      }),
+});
+
 // Diagrams draw with the theme's colours (ADR 0293): a theme switch or a new user stylesheet draws them again.
 new MutationObserver(() => {
   preview.refreshThemedBlocks();
@@ -287,6 +305,7 @@ async function connectHost(): Promise<void> {
         const snapshot = session.exportSnapshot(docId);
         return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId) });
       },
+      richSelection: ({ docId }) => richCopy.selection(docId),
       onShortcuts: (shortcuts) => {
         keyboard.setShortcuts(shortcuts);
       },

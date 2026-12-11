@@ -541,3 +541,29 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 
 #### Decisions
 - ADR 0630, Accepted (revisit); ADR 0600 marked as amended by it.
+
+### Copy rendered selection as rich text (folio-u6y.3)
+#### Built
+- **Copy as Rich Text** (`markdown.copyRichText`; File > Copy as Rich Text, palette, and in the rendered view Ctrl+C and the preview's own context menu with Copy and Select All; SPEC 5.8, ADRs 0620 to 0622; branch `worktree-agent-a2cdc024133108a34`, not merged) for Markdown tabs. The clipboard gets one data object with "HTML Format" (CF_HTML, exact UTF-8 byte offsets, `SourceURL` = the document), RTF and Unicode text (CRLF). Headings, emphasis, links (http/https/mailto), nested lists, tables with alignment, inline code and highlighted code blocks (Shiki colours inline), quotes, rules and images are kept; math, Mermaid, Vega and map blocks are copied as their source (ADR 0621); task boxes as ☑/☐.
+- Page: `src/Folio.Web/src/clipboard/` (`extract.ts`, `clean.ts` reusing the export's `prepareContent`, `rtf.ts`, `plainText.ts`, `richCopy.ts` with `RichCopy` and `PreviewContextMenu`, `clipboard.css`). New bridge request `clipboard.richSelection` (H->W, M6, 30 s): `protocol.ts`, `catalogue.ts`, regenerated schema and C# (`BridgeMessages.ClipboardRichSelection`, records `ClipboardRichSelectionPayload`, `ClipboardRichSelectionResult`, `RichClipboardImage`), golden files `tests/bridge-contract/valid/clipboard.richSelection.*.json`.
+- Host: Core `Folio.Core.Export.CfHtml` (build and parse) and `RichClipboard` (image tokens resolved again under the document's rules: folder images as `file:` URLs in the HTML and PNG/JPEG pictures in the RTF within 32 MB, remote images as URLs only when allowed, everything else as alt text; ADR 0622); ViewModels `BridgeSession.CopyRichSelectionAsync`, `IEditorPageLink.CopyRichSelectionAsync`, `DocumentTabViewModel.CopyRichTextAsync`/`CanCopyRichText`, `IClipboard.SetRichTextAsync` + `ClipboardRichText`, command registration; WPF `WpfClipboard.SetRichTextAsync` and the File menu item.
+- Tests: Vitest `tests/unit/clipboard/richCopy.test.ts` (25: extraction and clamping, cleaning, math/diagram source, images and sizes, RTF and text writers, the XSS corpus through all three forms under both remote policies with an RTF control-word allowlist, the gestures, and the committed paste sample `tests/bridge-contract/clipboard/rich-selection.json`, which must equal the writer's output); Playwright `tests/e2e/copyRichText.spec.ts` (3: Select All from the context menu, a real mouse drag over part of a list, Ctrl+C and context-menu Copy emitting the command with the plain text on the copy event); Core `CfHtmlTests` (13) and `RichClipboardTests` (14); ViewModels `CopyRichTextTests` (9); WPF `Folio.App.Wpf.Tests.RichClipboardPasteTests` and FlaUI `Folio.UiTests.CopyRichTextTests` (both compile; not run by the agent, see below).
+
+#### Results (folio-u6y.3 branch, 2026-12-10, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- xUnit: Core 1860, ViewModels 570, Architecture 4; all passed.
+- Web: `pnpm run ci` passed (typecheck, lint, Vitest 1719 in 66 files, build). The first of three `ci` runs had 3 Vitest failures in 3 files whose names were not captured; the two later `ci` runs and a separate `pnpm run test` passed 1719/1719. Not identified (a guess: timing-sensitive tests under load). Playwright 238 passed (the new spec also 12/12 with `--repeat-each=4`); `node --test tools/**/*.test.mjs` 44 passed.
+- Not run (forbidden for this task): Folio.App.Wpf.Tests and Folio.UiTests. Run at merge: `Folio.App.Wpf.Tests.RichClipboardPasteTests` (it writes the real clipboard; plain text on it is restored afterwards) and `Folio.UiTests.CopyRichTextTests`. A scratch WPF harness (outside the repo, no clipboard) loaded the sample's RTF, with a real PNG in place of the token, into a FlowDocument: bold 26.7 px heading, Disc list with a nested list, Decimal list, a 2x2 table with bold header cells, a Hyperlink to the right URI, Consolas code, the quote, and an 8x6 Image, which is what the WPF test asserts after `RichTextBox.Paste()`.
+
+#### Deferred (Beads follow-ups, discovered from folio-u6y.3)
+- Formulas, diagrams, charts and maps as pictures instead of source (folio-u6y.6).
+- Paste into Word and Outlook checked by hand, and a FlaUI copy of a real selection (needs UIA text selection without input) (folio-u6y.7).
+- Copy as Rich Text from HTML documents (the isolated view has no bridge) (folio-u6y.8).
+
+#### Known issues
+- Word and Outlook were not tried: the HTML form is checked only by its CF_HTML structure and by Playwright on the page's output.
+- The copy is asynchronous: right after Ctrl+C the clipboard holds the plain text only until the host writes the rich forms.
+- A pasted HTML image links to the user's file (`file:` URL); the RTF form embeds it. SVG, GIF and WebP images are linked in HTML and alt text in RTF.
+
+#### Decisions (ADR links, owner decisions)
+- ADRs 0620, 0621, 0622, all Accepted (revisit).

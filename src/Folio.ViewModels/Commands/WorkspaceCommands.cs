@@ -218,6 +218,11 @@ internal static class WorkspaceCommands
             },
             () => Active() is { CanFormatMarkdownTable: true }));
 
+        // No default gesture: Ctrl+C in the rendered view reaches it through the page (command.invoke, ADR 0620).
+        registry.Register(new FolioCommand(CommandIds.MarkdownCopyRichText, "Copy as Rich Text", MarkdownCategory, null,
+            async (_, ct) => await Active()!.CopyRichTextAsync(ct).ConfigureAwait(true),
+            () => Active() is { CanCopyRichText: true }));
+
         registry.Register(new FolioCommand(CommandIds.WindowMergeAll, "Merge All Windows", WindowCategory, null,
             (_, _) =>
             {

@@ -31,6 +31,9 @@ internal interface IEditorPageLink
 
     /// <summary>Makes the self-contained HTML export of the document (<see cref="BridgeSession.ExportHtmlAsync"/>, ADR 0600).</summary>
     Task<HtmlExportAttempt> ExportHtmlAsync(CancellationToken cancellationToken);
+
+    /// <summary>Copies the rendered selection as rich text (<see cref="BridgeSession.CopyRichSelectionAsync"/>, ADR 0620).</summary>
+    Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

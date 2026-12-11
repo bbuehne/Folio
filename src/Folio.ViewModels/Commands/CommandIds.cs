@@ -114,6 +114,10 @@ public static class CommandIds
     /// <summary>"Format Markdown Table": align the pipes of the GFM table at the caret in the active Markdown tab (ADR 0243).</summary>
     public const string MarkdownFormatTable = "markdown.formatTable";
 
+    /// <summary>"Copy as Rich Text": put the selection of the rendered Markdown view on the clipboard as HTML, RTF and text (SPEC 5.8, ADR 0620).
+    /// The page invokes it for Ctrl+C and its context menu in the preview.</summary>
+    public const string MarkdownCopyRichText = "markdown.copyRichText";
+
     /// <summary>"Open Folder...": pick a folder and show it in the window's sidebar (SPEC 5.7). With a path argument, opens it.</summary>
     public const string WorkspaceOpenFolder = "workspace.openFolder";
 

@@ -921,6 +921,87 @@ public sealed record ExportHtmlResult
 }
 
 /// <summary>
+/// <c>clipboard.richSelection</c> (H-&gt;W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (<c>prepareContent</c>: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>): in <c>html</c> as <c>src="&lt;token&gt;"</c>, in <c>rtf</c> as the group <c>{\*\folioimage &lt;token&gt;}</c>; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is <c>empty: true</c> with empty strings. The Ctrl+C / context-menu path of the page reaches the host as <c>command.invoke</c> with <c>markdown.copyRichText</c>, so this is the only message the feature adds. Errors: <c>not_found</c> (the document is not open in this page).
+/// </summary>
+public sealed record ClipboardRichSelectionPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// One image of a <c>clipboard.richSelection</c> result.
+/// </summary>
+public sealed record RichClipboardImage
+{
+    /// <summary>
+    /// The token that stands for the image in <c>html</c> (<c>src="&lt;token&gt;"</c>) and in <c>rtf</c> (<c>{\*\folioimage &lt;token&gt;}</c>).
+    /// </summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; init; }
+
+    /// <summary>
+    /// The URL the preview loads: under the policy's <c>resourceBase</c>, or (remote allowed) an http(s) URL.
+    /// </summary>
+    [JsonPropertyName("url")]
+    public required string Url { get; init; }
+
+    /// <summary>
+    /// The image's alternative text (what RTF shows when the picture cannot be embedded).
+    /// </summary>
+    [JsonPropertyName("alt")]
+    public required string Alt { get; init; }
+
+    /// <summary>
+    /// The width the preview draws the image at, in CSS pixels; absent when it was not laid out.
+    /// </summary>
+    [JsonPropertyName("width")]
+    public long? Width { get; init; }
+
+    /// <summary>
+    /// The height the preview draws the image at, in CSS pixels; absent when it was not laid out.
+    /// </summary>
+    [JsonPropertyName("height")]
+    public long? Height { get; init; }
+}
+
+/// <summary>
+/// <c>clipboard.richSelection</c> result.
+/// </summary>
+public sealed record ClipboardRichSelectionResult
+{
+    /// <summary>
+    /// True when nothing in the preview is selected (the strings are then empty and <c>images</c> too).
+    /// </summary>
+    [JsonPropertyName("empty")]
+    public required bool Empty { get; init; }
+
+    /// <summary>
+    /// One HTML fragment (a single <c>div</c>), without <c>&lt;html&gt;</c>/<c>&lt;body&gt;</c>: the host builds the CF_HTML context around it.
+    /// </summary>
+    [JsonPropertyName("html")]
+    public required string Html { get; init; }
+
+    /// <summary>
+    /// The selection as plain text (CRLF line ends are added by the host).
+    /// </summary>
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+
+    /// <summary>
+    /// A complete RTF document (<c>{\rtf1 ...}</c>) with image groups as described above.
+    /// </summary>
+    [JsonPropertyName("rtf")]
+    public required string Rtf { get; init; }
+
+    /// <summary>
+    /// The images, one entry per token, in document order.
+    /// </summary>
+    [JsonPropertyName("images")]
+    public required IReadOnlyList<RichClipboardImage> Images { get; init; }
+}
+
+/// <summary>
 /// <c>command.invoke</c> (W-&gt;H event, M1, ADR 0025): an app shortcut pressed while the page had focus.
 /// </summary>
 public sealed record CommandInvokePayload

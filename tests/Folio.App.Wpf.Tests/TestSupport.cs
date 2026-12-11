@@ -63,6 +63,8 @@ internal sealed class NullClipboard : IClipboard
 {
     public Task SetTextAsync(string text) => Task.CompletedTask;
 
+    public Task SetRichTextAsync(ClipboardRichText content) => Task.CompletedTask;
+
     public Task<string?> GetTextAsync() => Task.FromResult<string?>(null);
 
     public Task<ClipboardImage?> GetImageAsync() => Task.FromResult<ClipboardImage?>(null);

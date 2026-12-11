@@ -16,6 +16,8 @@ import type {
   EditorSettings,
   ExportHtmlPayload,
   ExportHtmlResult,
+  ClipboardRichSelectionPayload,
+  ClipboardRichSelectionResult,
   HelloResult,
   ViewToggleOutlinePayload,
 } from '../bridge/protocol';
@@ -76,6 +78,10 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   if (exportHtml !== undefined) {
     client.handle('export.html', (payload) => exportHtml(payload));
   }
+  const richSelection = options.richSelection;
+  if (richSelection !== undefined) {
+    client.handle('clipboard.richSelection', (payload) => richSelection(payload));
+  }
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });
@@ -99,6 +105,8 @@ export interface PageHostOptions {
   diff?: DiffHandlers;
   /** Handles `export.html` (folio-u6y.2, ADR 0600); without it the page does not register it (the host gets `unknown_type`). */
   exportHtml?: (payload: ExportHtmlPayload) => Promise<ExportHtmlResult>;
+  /** Handles `clipboard.richSelection` (folio-u6y.3, ADR 0620); without it the page does not register it. */
+  richSelection?: (payload: ClipboardRichSelectionPayload) => ClipboardRichSelectionResult;
   /** Receives the forwarded-shortcut table from `bridge.hello`. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
   /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */

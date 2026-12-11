@@ -23,6 +23,36 @@ internal sealed class WpfClipboard : IClipboard
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// One <see cref="DataObject"/> with "HTML Format" (the CF_HTML bytes as a stream, so they are placed exactly as built,
+    /// offsets intact), "Rich Text Format" (ASCII: the writers escape everything else) and Unicode text; kept after Folio exits.
+    /// Programs pick the richest format they read: Word and Outlook the HTML, a WPF RichTextBox or WordPad the RTF (WPF pastes
+    /// XAML, RTF and text only), Notepad the text.
+    /// </summary>
+    public Task SetRichTextAsync(ClipboardRichText content)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var data = new DataObject();
+        data.SetData(DataFormats.Html, new MemoryStream(content.CfHtml, writable: false), autoConvert: false);
+        if (content.Rtf is { } rtf)
+        {
+            data.SetData(DataFormats.Rtf, rtf, autoConvert: false);
+        }
+
+        data.SetData(DataFormats.UnicodeText, content.Text, autoConvert: true);
+        try
+        {
+            Clipboard.SetDataObject(data, copy: true);
+        }
+        catch (ExternalException e)
+        {
+            // CLIPBRD_E_CANT_OPEN after WPF's own retries: another program holds the clipboard.
+            throw new IOException("Another program is using the clipboard.", e);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task<string?> GetTextAsync()
     {
         try

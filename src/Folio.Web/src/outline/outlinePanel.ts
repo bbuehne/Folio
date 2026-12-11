@@ -8,9 +8,10 @@
  * - Only Markdown and HTML have an outline (`outlineKindFor`); for other documents the panel and its toggle are hidden.
  * - The panel is closed until the user opens it, and the choice is remembered in `localStorage`. While it is closed it takes
  *   no room: a small button floats at the top-right corner of the page, and Alt+Shift+O toggles it. Open, it takes the
- *   right 240 px and has its own close button. The page cannot add a menu item (that is the shell's), so both controls
- *   are page-local (ADR 0530).
- * - Nothing here touches Monaco or the preview: `navigate` is supplied by main.ts.
+ *   right 240 px and has its own close button. The shell's View > Outline command reaches the panel as `view.toggleOutline`
+ *   ({@link OutlinePanel.toggleFromHost}, folio-y2u.7, ADR 0534).
+ * - Nothing here touches Monaco or the preview: `navigate` is supplied by main.ts. It gets the entry's position in the list,
+ *   which for HTML is its position among the document's `h1`-`h6` elements (ADR 0533).
  */
 import type { DocumentObserver, ObservedDocument } from '../editor/session';
 import { extractOutline, outlineKindFor, type OutlineEntry, type OutlineKind, type OutlineResult } from './extract';
@@ -21,8 +22,8 @@ export const OUTLINE_DEBOUNCE_MS = 250;
 export interface OutlinePanelOptions {
   /** The page's view host (`.folio-views`, a flex row): the panel and the toggle are appended to it. */
   readonly host: HTMLElement;
-  /** Called when the user picks an entry. */
-  readonly navigate: (entry: OutlineEntry, kind: OutlineKind) => void;
+  /** Called when the user picks an entry; `index` is its 0-based position in {@link OutlinePanel.entries}. */
+  readonly navigate: (entry: OutlineEntry, index: number, kind: OutlineKind) => void;
   /** Remembers whether the panel is open; `undefined` keeps it for this page only. */
   readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | undefined;
   readonly debounceMs?: number;
@@ -32,7 +33,7 @@ export interface OutlinePanelOptions {
 
 export class OutlinePanel implements DocumentObserver {
   readonly #host: HTMLElement;
-  readonly #navigate: (entry: OutlineEntry, kind: OutlineKind) => void;
+  readonly #navigate: (entry: OutlineEntry, index: number, kind: OutlineKind) => void;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
   readonly #debounceMs: number;
   readonly #extract: (text: string, languageId: string) => Promise<OutlineResult>;
@@ -127,6 +128,17 @@ export class OutlinePanel implements DocumentObserver {
 
     this.#apply();
     if (open && this.#dirty) this.#schedule(0);
+  }
+
+  /**
+   * `view.toggleOutline` (folio-y2u.7, ADR 0534): the shell's View > Outline command. Toggles the panel, or sets it to `open`
+   * when given. Returns false (and changes nothing) for another document than the open one or a document without an outline.
+   * Keyboard focus is not moved: the shell gives it back to the page as after any menu command.
+   */
+  toggleFromHost(docId: string, open?: boolean): boolean {
+    if (this.#doc?.docId !== docId || this.#kind === undefined) return false;
+    this.setOpen(open ?? !this.#open);
+    return true;
   }
 
   // ---- DocumentObserver ---------------------------------------------------------------------------
@@ -276,14 +288,15 @@ export class OutlinePanel implements DocumentObserver {
     this.setOpen(!this.#open);
   };
 
-  readonly #onListClick =(e: Event): void => {
+  readonly #onListClick = (e: Event): void => {
     const button = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('button.folio-outline-item') : null;
     if (button === null || this.#kind === undefined) return;
-    const entry = this.#entries[Number(button.dataset['index'])];
+    const index = Number(button.dataset['index']);
+    const entry = this.#entries[index];
     if (entry === undefined) return;
     for (const other of this.#list.querySelectorAll('[aria-current]')) other.removeAttribute('aria-current');
     button.setAttribute('aria-current', 'location');
-    this.#navigate(entry, this.#kind);
+    this.#navigate(entry, index, this.#kind);
   };
 
   readonly #onListKey = (e: KeyboardEvent): void => {

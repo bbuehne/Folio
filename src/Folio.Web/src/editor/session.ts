@@ -48,6 +48,7 @@ import type {
   ViewReadyPayload,
   ViewMode,
   ViewRevealPayload,
+  ViewRevealPreviewPayload,
   ViewSetModePayload,
   ViewStatePayload,
 } from '../bridge/protocol';
@@ -71,6 +72,8 @@ export interface SessionEvents {
   'diff.state': DiffStatePayload;
   /** Page diagnostics for the Folio log (task clicks that did not become an edit, folio-6e8), through the same emitter. */
   'log.write': LogWritePayload;
+  /** Sent by the outline for an HTML document (folio-y2u.7, ADR 0533), through the same emitter. */
+  'view.revealPreview': ViewRevealPreviewPayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;

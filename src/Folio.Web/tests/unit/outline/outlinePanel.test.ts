@@ -33,7 +33,7 @@ const flush = async (): Promise<void> => {
 describe('outline panel', () => {
   let host: HTMLElement;
   let panel: OutlinePanel;
-  let navigated: { entry: OutlineEntry; kind: OutlineKind }[];
+  let navigated: { entry: OutlineEntry; index: number; kind: OutlineKind }[];
   let storage: ReturnType<typeof memoryStorage>;
   const live: Live = { text: '# One\n\n## Two\n', version: 1 };
 
@@ -44,7 +44,7 @@ describe('outline panel', () => {
 
   function make(options: { open?: boolean; extract?: (t: string, l: string) => Promise<OutlineResult> } = {}): void {
     storage = memoryStorage(options.open === true ? '1' : undefined);
-    panel = new OutlinePanel({ host, storage, debounceMs: 250, navigate: (entry, kind) => navigated.push({ entry, kind }), ...(options.extract === undefined ? {} : { extract: options.extract }) });
+    panel = new OutlinePanel({ host, storage, debounceMs: 250, navigate: (entry, index, kind) => navigated.push({ entry, index, kind }), ...(options.extract === undefined ? {} : { extract: options.extract }) });
   }
 
   // The parsers are dynamic imports: load them once with real timers so the fake-timer tests only wait on microtasks.
@@ -170,17 +170,67 @@ describe('outline panel', () => {
     expect(host.querySelector('.folio-outline-status')?.textContent).toBe('No headings');
   });
 
-  it('calls navigate with the entry and kind on click, and marks it current', async () => {
+  it('calls navigate with the entry, its position and kind on click, and marks it current', async () => {
     make({ open: true });
     panel.opened(observed(live));
     await flush();
     items()[1]?.click();
     expect(navigated).toHaveLength(1);
     expect(navigated[0]?.kind).toBe('markdown');
+    expect(navigated[0]?.index).toBe(1);
     expect(navigated[0]?.entry).toMatchObject({ depth: 2, text: 'Two', line: 3, column: 1 });
     expect(items()[1]?.getAttribute('aria-current')).toBe('location');
     items()[0]?.click();
+    expect(navigated[1]?.index).toBe(0);
     expect(host.querySelectorAll('[aria-current]')).toHaveLength(1);
+  });
+
+  it('an HTML entry passes its position among the h1-h6 elements, which is what the host scrolls to (folio-y2u.7)', async () => {
+    // Headings in comments, script, style, textarea and template content are not elements of the document, so they are not
+    // counted: the position equals the index in the browser's document.querySelectorAll('h1,h2,h3,h4,h5,h6').
+    live.text = [
+      '<!doctype html><title>t</title>',
+      '<!-- <h1>comment</h1> -->',
+      '<h1>First</h1>',
+      '<script>document.write("<h2>scripted</h2>")</script>',
+      '<template><h2>inert</h2></template>',
+      '<section><h3>Nested</h3></section>',
+      '<textarea><h4>text</h4></textarea>',
+      '<h2>Last</h2>',
+    ].join('\n');
+    make({ open: true });
+    panel.opened(observed(live, 'html'));
+    await flush();
+    expect(labels()).toEqual(['First', 'Nested', 'Last']);
+    items()[2]?.click();
+    expect(navigated.at(-1)).toMatchObject({ index: 2, kind: 'html', entry: { text: 'Last', line: 8 } });
+  });
+
+  it('view.toggleOutline: toggles or sets the panel for the open document only', async () => {
+    make();
+    expect(panel.toggleFromHost('d1')).toBe(false); // no document yet
+    expect(panel.isOpen).toBe(false);
+
+    panel.opened(observed(live));
+    await flush();
+    expect(panel.toggleFromHost('other')).toBe(false);
+    expect(panel.isOpen).toBe(false);
+    expect(panel.toggleFromHost('d1')).toBe(true);
+    expect(panel.isOpen).toBe(true);
+    expect(aside().hidden).toBe(false);
+    await flush();
+    expect(labels()).toEqual(['One', 'Two']); // opening builds the list
+    expect(storage.value).toBe('1');
+    expect(panel.toggleFromHost('d1', true)).toBe(true); // explicit open stays open
+    expect(panel.isOpen).toBe(true);
+    expect(panel.toggleFromHost('d1')).toBe(true);
+    expect(panel.isOpen).toBe(false);
+    expect(panel.toggleFromHost('d1', false)).toBe(true);
+    expect(panel.isOpen).toBe(false);
+
+    panel.languageChanged(observed(live, 'plaintext')); // no outline for this language
+    expect(panel.toggleFromHost('d1')).toBe(false);
+    expect(panel.isOpen).toBe(false);
   });
 
   it('moves focus with the arrow keys, Home and End', async () => {

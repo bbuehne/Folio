@@ -871,6 +871,8 @@ public enum Milestone
     M2,
     /// <summary>Wire value <c>M3</c>.</summary>
     M3,
+    /// <summary>Wire value <c>M5</c>.</summary>
+    M5,
     /// <summary>Wire value <c>M6</c>.</summary>
     M6,
 }
@@ -883,6 +885,7 @@ public static class MilestoneWire
         Milestone.M1 => "M1",
         Milestone.M2 => "M2",
         Milestone.M3 => "M3",
+        Milestone.M5 => "M5",
         Milestone.M6 => "M6",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
@@ -894,6 +897,7 @@ public static class MilestoneWire
             case "M1": value = Milestone.M1; return true;
             case "M2": value = Milestone.M2; return true;
             case "M3": value = Milestone.M3; return true;
+            case "M5": value = Milestone.M5; return true;
             case "M6": value = Milestone.M6; return true;
             default: value = default; return false;
         }

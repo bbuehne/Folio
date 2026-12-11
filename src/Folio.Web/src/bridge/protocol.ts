@@ -363,6 +363,29 @@ export interface ViewRevealPayload {
   endColumn?: Int;
 }
 
+/**
+ * `view.revealPreview` (W->H event, M5, folio-y2u.7, ADR 0533): an outline entry of an HTML document was picked, and the
+ * document's rendered view (the host's isolated WebView2, which has no bridge, ADR 0400) should scroll its `headingIndex`-th
+ * `h1`-`h6` element, counted from 0 in document order (the outline's order), to the top. Sent only for HTML documents; the host
+ * ignores it while the tab shows no rendered view.
+ */
+export interface ViewRevealPreviewPayload {
+  docId: string;
+  /** 0-based position of the heading among the document's `h1`-`h6` elements, in document order. */
+  headingIndex: Int;
+  /** 1-based source line of the heading (for the log; the user page has no source map). */
+  line: Int;
+}
+
+/**
+ * `view.toggleOutline` (H->W event, M5, folio-y2u.7, ADR 0534): the View > Outline command. Without `open` the page toggles its
+ * outline panel; with it the panel is opened or closed. Ignored for another document or a language without an outline.
+ */
+export interface ViewToggleOutlinePayload {
+  docId: string;
+  open?: boolean;
+}
+
 /** `view.setMode` (H->W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match. */
 export interface ViewSetModePayload {
   docId: string;
@@ -613,7 +636,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1' | 'M2' | 'M3' | 'M6';
+export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -702,6 +725,18 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M1';
     payload: ViewReadyPayload;
+  };
+  'view.revealPreview': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M5';
+    payload: ViewRevealPreviewPayload;
+  };
+  'view.toggleOutline': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M5';
+    payload: ViewToggleOutlinePayload;
   };
   'view.setMode': {
     kind: 'event';

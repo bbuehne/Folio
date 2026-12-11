@@ -129,12 +129,21 @@ const preview = new LivePreview({
 const changes: { whatChanged?: WhatChanged } = {};
 
 // The outline of headings (folio-y2u.2, ADR 0530, 0531): Markdown and HTML only. Picking an entry moves the editor and the
-// Markdown preview; the panel follows the session through the observer slot, next to the preview.
+// Markdown preview, or asks the host to scroll an HTML document's isolated rendered view (folio-y2u.7, ADR 0533); the panel
+// follows the session through the observer slot, next to the preview.
 const outline = new OutlinePanel({
   host: container,
   storage: localStorageOrUndefined(),
-  navigate: (entry, kind) => {
-    navigateToEntry(entry, kind, { mode: () => layout.mode, editor: editorPort, preview });
+  navigate: (entry, index, kind) => {
+    navigateToEntry(entry, index, kind, {
+      mode: () => layout.mode,
+      editor: editorPort,
+      preview,
+      revealHtmlPreview: (headingIndex, line) => {
+        const docId = deps.session?.current?.docId;
+        if (docId !== undefined) emit('view.revealPreview', { docId, headingIndex, line });
+      },
+    });
   },
 });
 
@@ -283,6 +292,9 @@ async function connectHost(): Promise<void> {
       },
       onEditorAction: ({ docId, action }) => {
         if (session.current?.docId === docId && action === 'formatTable') markdownHelpers.formatTable();
+      },
+      onToggleOutline: ({ docId, open }) => {
+        outline.toggleFromHost(docId, open);
       },
       onSettings: (settings) => {
         preview.setThresholdBytes(settings.previewThresholdBytes);

@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-60",
+  "kind": "event",
+  "type": "view.toggleOutline",
+  "payload": { "docId": "d-7f3a" }
+}

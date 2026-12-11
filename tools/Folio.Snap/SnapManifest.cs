@@ -203,6 +203,13 @@ internal sealed record SetValueStep(int Number, SnapElement Element, string Valu
     public override string Describe() => $"setValue {Element}";
 }
 
+/// <summary>Wait for the element as <see cref="WaitElementStep"/>, then scroll its nearest scrollable ancestor until the
+/// element is inside it (UIA Scroll pattern; for controls below the first screen of a window such as Settings).</summary>
+internal sealed record ScrollIntoViewStep(int Number, SnapElement Element, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"scrollIntoView {Element}";
+}
+
 /// <summary>Runs a command from Folio's command registry by id over the automation pipe (folio-wju): what a menu item or the
 /// command palette would run, for UI Snap cannot reach (a submenu item, a button inside the page).</summary>
 internal sealed record CommandStep(int Number, string CommandId) : SnapStep(Number)
@@ -691,6 +698,11 @@ internal sealed partial class SnapManifest
                     steps.Add(new SetValueStep(number, RequireElement(), spec.Text ?? throw new SnapException($"{at}: needs 'text' (the value to set)."), Timeout()));
                     break;
 
+                case "scrollIntoView":
+                    Allow("id", "name", "nameContains", "timeoutSeconds");
+                    steps.Add(new ScrollIntoViewStep(number, RequireElement(), Timeout()));
+                    break;
+
                 case "command":
                     Allow("id");
                     if (!AutomationProtocol.IsValidIdentifier(spec.Id))
@@ -713,7 +725,7 @@ internal sealed partial class SnapManifest
 
                 default:
                     throw new SnapException(
-                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, command, selectTab or waitRendered.");
+                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, scrollIntoView, command, selectTab or waitRendered.");
             }
         }
 

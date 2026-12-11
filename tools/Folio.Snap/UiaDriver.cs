@@ -105,6 +105,62 @@ internal sealed class UiaDriver : IDisposable
             },
             cancellationToken);
 
+    /// <summary>
+    /// Waits for the element as <see cref="WaitForElementAsync"/>, then scrolls its nearest ancestor that supports the UIA Scroll
+    /// pattern down a page at a time until the element's bottom is inside that ancestor (at most 50 pages). Fails if no ancestor
+    /// scrolls or the element never comes into view, so a shot never silently shows the wrong part of a window.
+    /// </summary>
+    public Task ScrollIntoViewAsync(SnapElement element, TimeSpan timeout, CancellationToken cancellationToken) =>
+        Task.Run(
+            () =>
+            {
+                AutomationElement found = FindWithin(element, timeout, cancellationToken);
+                try
+                {
+                    AutomationElement? scroller = found.Parent;
+                    while (scroller is not null && scroller.Patterns.Scroll.PatternOrDefault is null)
+                    {
+                        scroller = scroller.Parent;
+                    }
+
+                    if (scroller is null)
+                    {
+                        throw new SnapException($"No ancestor of the element ({element}) can scroll.");
+                    }
+
+                    var scroll = scroller.Patterns.Scroll.Pattern;
+                    for (int page = 0; page <= 50; page++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        System.Drawing.Rectangle view = scroller.BoundingRectangle;
+                        System.Drawing.Rectangle target = found.BoundingRectangle;
+                        if (!target.IsEmpty && target.Top >= view.Top && target.Bottom <= view.Bottom)
+                        {
+                            return;
+                        }
+
+                        if (!scroll.VerticallyScrollable.Value || scroll.VerticalScrollPercent.Value >= 100)
+                        {
+                            break;
+                        }
+
+                        scroll.Scroll(FlaUI.Core.Definitions.ScrollAmount.NoAmount, FlaUI.Core.Definitions.ScrollAmount.LargeIncrement);
+                        Thread.Sleep(50);
+                    }
+
+                    System.Drawing.Rectangle last = found.BoundingRectangle;
+                    if (!(last.Top >= scroller.BoundingRectangle.Top && last.Bottom <= scroller.BoundingRectangle.Bottom))
+                    {
+                        throw new SnapException($"The element ({element}) did not come into view: it is at {last}, the scrolled area at {scroller.BoundingRectangle}.");
+                    }
+                }
+                catch (Exception ex) when (ex is COMException or FlaUI.Core.Exceptions.FlaUIException)
+                {
+                    throw new SnapException($"Scrolling to the element ({element}) failed: {ex.Message}");
+                }
+            },
+            cancellationToken);
+
     /// <summary>Waits for the document tab with the title and selects it (UIA SelectionItem pattern).</summary>
     public Task SelectTabAsync(string title, TimeSpan timeout, CancellationToken cancellationToken) =>
         Task.Run(

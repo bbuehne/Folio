@@ -378,6 +378,10 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                         await StepAsync(label, ct => uia.InvokeAsync(invoke.Element, invoke.Timeout ?? _timeouts.Step, ct), Bound(invoke.Timeout), cancellationToken)
                             .ConfigureAwait(false);
                         break;
+                    case ScrollIntoViewStep scroll:
+                        await StepAsync(label, ct => uia.ScrollIntoViewAsync(scroll.Element, scroll.Timeout ?? _timeouts.Step, ct), Bound(scroll.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
                     case CommandStep command:
                         await StepAsync(label, ct => client.RunCommandAsync(window.WindowId, command.CommandId, ct), _timeouts.Step, cancellationToken)
                             .ConfigureAwait(false);

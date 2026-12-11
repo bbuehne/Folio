@@ -473,7 +473,30 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 
 ---
 
-## M6 Export and print  (status: in progress)
+## M6 Export and print  (status: gate passed, tag m6, 2026-12-10; sections below the gate entry are per task)
+
+### Gate M6 results
+Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 build 26200, UI tests with FOLIO_NO_ACTIVATE=1 and test windows on the owner's third monitor:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- Full run on `a6c4330`: Core 1952, ViewModels 619, Architecture 4, Snap 109, App.Wpf 321 all passed; UiTests 87 of 88: `LinkFragmentTests` (new in folio-dz3, never run in its worktree) found the list item instead of the link, fixed in the test (`WaitForPageControl` by type and name, assertions unchanged) and then passed. Vitest 1744 (typecheck and lint clean), Playwright 246, tools (node) 44 passed.
+- After the gate changes (Snap `scrollIntoView` step, Settings hint wording): Snap 112, App.Wpf and UiTests full runs: see the gate commit message.
+- Folio.Snap: `tools/Folio.Snap/m6.snap.json` (Settings window scrolled to "Print and PDF", light and dark, via the new `scrollIntoView` step). Printed output is not a window: the four PDFs written by one run of `ExportPdfTests` were rendered (pypdfium2, a dev-only tool run through uv, not shipped) and saved as `pdf-*.png`. All 6 images in `docs/screenshots/m6/` were looked at by eye: the dark document prints light by default and dark with "As shown on screen"; the HTML page prints scripts-off with its font, images and print stylesheet; the Markdown page with its images. Found: in the dark ("As shown on screen") PDF the margins are a darker shade than the page and the page colour stops short of the bottom (`folio-eat`, P3). Fixed at the gate: the Settings hint now quotes the two Colours choices.
+- No GPU driver events (Display, amdkmdag, LiveKernelEvent) in the 4 hours before the gate.
+- CI: checked on the gate commit before the tag.
+
+### Deferred (each item: what, why, Beads id)
+- Copy as Rich Text: formulas, diagrams, charts and maps as pictures (`folio-u6y.6`); a manual check of pasting into Word and Outlook and a FlaUI copy of a real selection (`folio-u6y.7`); Copy as Rich Text for HTML documents (`folio-u6y.8`). Follow-ups to the shipped rich copy (text, headings, lists, tables, links, code, images), detached from the M6 epic by the owner's call to run the gate.
+- Scripted HTML pages print without their scripts (ADR 0613); a way to print what the scripts drew: `folio-o6j`.
+
+### Known issues
+- Dark PDF margins and page colour (`folio-eat`), above.
+- Intermittent tests under load: ViewModels (`folio-hks`), Vitest (`folio-0rg`), FindInFiles stall (`folio-00c`).
+- Clipboard reads can return nothing while Windows clipboard history holds the clipboard (`folio-9om`; the paste test reads natively).
+- Printing to a physical printer, the system print dialog and Ctrl+Alt+P are not driven by any test.
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0284, 0600 to 0603, 0610 to 0614, 0620 to 0622, 0630; all Accepted (revisit).
+- Owner decisions: q12 OFL-1.1 fonts may be embedded in exports (ADR 0602); q13 window tests may overwrite the clipboard locally.
 
 ### Export to PDF and Print (folio-u6y.1)
 #### Built

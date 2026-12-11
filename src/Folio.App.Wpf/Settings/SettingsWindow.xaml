@@ -208,7 +208,7 @@
                 <CheckBox Content="Print a header (title, date) and footer (page number)" IsChecked="{Binding PrintHeaderAndFooter, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_PrintHeaderFooter" AutomationProperties.Name="Print header and footer" />
                 <TextBlock Style="{StaticResource HintText}"
-                           Text="Page size and orientation apply to Export to PDF; Print takes them from the print dialog. Always light prints Markdown in the light theme and asks HTML pages for their light colours; as shown on screen prints a dark document dark, with backgrounds." />
+                           Text="Page size and orientation apply to Export to PDF; Print takes them from the print dialog. &quot;Always light&quot; prints Markdown in the light theme and asks HTML pages for their light colours; &quot;As shown on screen&quot; prints a dark document dark, with backgrounds." />
 
                 <TextBlock Text="Large files" Style="{StaticResource SectionHeader}" />
                 <StackPanel Style="{StaticResource FieldRow}">

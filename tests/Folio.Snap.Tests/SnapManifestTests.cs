@@ -153,6 +153,17 @@ public sealed class SnapManifestTests : IDisposable
     }
 
     [Fact]
+    public void TheCommittedM6Manifest_ScrollsTheSettingsWindowToThePrintSection_AndItsFixturesExist()
+    {
+        SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m6.snap.json"));
+
+        SnapShot settings = Assert.Single(parsed.Shots, s => s.Name == "settings-print");
+        Assert.Equal("SettingsWindow", settings.CaptureWindow);
+        Assert.Equal("Setting_PrintHeaderFooter", Assert.IsType<ScrollIntoViewStep>(settings.AfterLoad[^1]).Element.Id);
+        Assert.All(parsed.Shots.SelectMany(s => s.Inputs.Concat(s.SupportFiles)), i => Assert.True(File.Exists(i.SourcePath)));
+    }
+
+    [Fact]
     public void TheCommittedM2Manifest_IsValid_AndItsFixturesExist()
     {
         SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m2.snap.json"));

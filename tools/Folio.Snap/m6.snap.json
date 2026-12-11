@@ -1,0 +1,24 @@
+// Folio.Snap manifest for M6 Export and print (SPEC 5.9), light and dark.
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out <folder> --manifest tools/Folio.Snap/m6.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+// Printed output (PDF pages) is not a window and is checked by DocumentPrintingTests and ExportPdfTests, not here.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // 1. The Settings window (a window of its own, captured by AutomationId) with the Print and PDF section (folio-fn1):
+      //    page size, orientation, colours (print.theme, folio-pq3), margin, backgrounds, header and footer.
+      "name": "settings-print",
+      "files": [ { "path": "../../fixtures/markdown/headings-outline.md" } ],
+      "viewMode": "raw",
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "waitElement", "id": "Setting_PrintTheme", "timeoutSeconds": 20 },
+        // The section is below the window's first screen: scroll until its last control is shown.
+        { "step": "scrollIntoView", "id": "Setting_PrintHeaderFooter", "timeoutSeconds": 20 }
+      ]
+    }
+  ]
+}

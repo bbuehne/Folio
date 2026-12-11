@@ -230,6 +230,9 @@ Status meanings:
 | [0601](0601-html-export-images-embedded-by-the-host.md) | HTML export images: page tokens, embedded by the host under the preview's own rules | Accepted (revisit) | 2026-12-10 |
 | [0602](0602-html-export-styles-fonts-theme-and-csp.md) | HTML export: inlined styles, embedded KaTeX fonts (OFL), the app's theme at export time, no script, a closed CSP | Accepted (revisit) | 2026-12-10 |
 | [0603](0603-no-activate-save-dialog-prompt.md) | In no-activate mode the Save dialog is the shell's own path prompt | Accepted (revisit) | 2026-12-10 |
+| [0610](0610-print-and-pdf-settings-stylesheet-and-scope.md) | Print and PDF: settings, defaults, print stylesheet, dark-theme limit, gestures | Accepted (revisit) | 2026-12-10 |
+| [0611](0611-print-the-export-document-in-a-hidden-locked-down-webview2.md) | Print the export document in a hidden, locked-down WebView2 | Accepted (revisit) | 2026-12-10 |
+| [0612](0612-print-and-pdf-scope-markdown-only.md) | Print and PDF scope: Markdown only (HTML follow-up, LaTeX out of scope) | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

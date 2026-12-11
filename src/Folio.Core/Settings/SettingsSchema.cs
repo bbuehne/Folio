@@ -59,6 +59,12 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("fileAssociations.markdown", s => s.FileAssociations.Markdown, (s, v) => s with { FileAssociations = s.FileAssociations with { Markdown = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.html", s => s.FileAssociations.Html, (s, v) => s with { FileAssociations = s.FileAssociations with { Html = v } }, Parsers.Bool, Writers.Bool));
 
+        list.Add(new SettingDescriptor<PrintPageSize>("print.pageSize", s => s.Print.PageSize, (s, v) => s with { Print = s.Print with { PageSize = v } }, Parsers.Enum<PrintPageSize>, Writers.Enum));
+        list.Add(new SettingDescriptor<PrintOrientation>("print.orientation", s => s.Print.Orientation, (s, v) => s with { Print = s.Print with { Orientation = v } }, Parsers.Enum<PrintOrientation>, Writers.Enum));
+        list.Add(new SettingDescriptor<int>("print.marginMm", s => s.Print.MarginMm, (s, v) => s with { Print = s.Print with { MarginMm = v } }, Parsers.Int(PrintSettings.MinMarginMm, PrintSettings.MaxMarginMm), Writers.Int));
+        list.Add(new SettingDescriptor<bool>("print.backgrounds", s => s.Print.Backgrounds, (s, v) => s with { Print = s.Print with { Backgrounds = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("print.headerAndFooter", s => s.Print.HeaderAndFooter, (s, v) => s with { Print = s.Print with { HeaderAndFooter = v } }, Parsers.Bool, Writers.Bool));
+
         return list;
     }
 

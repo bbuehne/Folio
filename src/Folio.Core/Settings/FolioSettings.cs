@@ -98,6 +98,52 @@ public sealed record FileAssociationSettings
     public bool Html { get; init; }
 }
 
+/// <summary>Paper size of an exported PDF. <see cref="Auto"/> picks Letter or A4 from the Windows region (ADR 0610).</summary>
+public enum PrintPageSize
+{
+    Auto,
+    Letter,
+    A4,
+    Legal,
+    A3,
+    A5,
+}
+
+/// <summary>Page orientation of an exported PDF.</summary>
+public enum PrintOrientation
+{
+    Portrait,
+    Landscape,
+}
+
+/// <summary>
+/// Page layout of Export to PDF and Print (SPEC 5.8, ADR 0610). The paper size and orientation apply to the PDF; Print takes
+/// them from the system print dialog. Margins, backgrounds and the header and footer apply to both.
+/// </summary>
+public sealed record PrintSettings
+{
+    public const int MinMarginMm = 0;
+    public const int MaxMarginMm = 50;
+
+    /// <summary>Default <see cref="PrintPageSize.Auto"/>: Letter in the Americas, A4 elsewhere.</summary>
+    public PrintPageSize PageSize { get; init; } = PrintPageSize.Auto;
+
+    /// <summary>Default <see cref="PrintOrientation.Portrait"/>.</summary>
+    public PrintOrientation Orientation { get; init; } = PrintOrientation.Portrait;
+
+    /// <summary>The margin on every side in millimetres. Default 20. Range 0 to 50.</summary>
+    public int MarginMm { get; init; } = 20;
+
+    /// <summary>
+    /// Default true: background colours (code blocks, table stripes, alerts, a dark theme's page) are printed as shown. A
+    /// document exported in a dark theme is always printed with backgrounds, or its light text would vanish on white.
+    /// </summary>
+    public bool Backgrounds { get; init; } = true;
+
+    /// <summary>Default false: no browser header (title, date) and footer (page number).</summary>
+    public bool HeaderAndFooter { get; init; }
+}
+
 /// <summary>
 /// The complete, validated settings snapshot. Immutable: reads are plain property reads on a
 /// snapshot, so they are cheap and thread-safe. Every property has a documented default; a settings
@@ -127,4 +173,7 @@ public sealed record FolioSettings
     public EditorSettings Editor { get; init; } = new();
     public LargeFileSettings LargeFile { get; init; } = new();
     public FileAssociationSettings FileAssociations { get; init; } = new();
+
+    /// <summary>Export to PDF and Print (SPEC 5.8, ADR 0610).</summary>
+    public PrintSettings Print { get; init; } = new();
 }

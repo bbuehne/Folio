@@ -1,0 +1,288 @@
+using System.Printing;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows.Controls;
+using Folio.App.Wpf.Tests.Infrastructure;
+using Folio.App.Wpf.WebHost;
+using Folio.Core.Export;
+using Folio.Core.Settings;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Web.WebView2.Core;
+
+namespace Folio.App.Wpf.Tests;
+
+/// <summary>
+/// The hidden print view and the printer behind Export to PDF and Print, with a real WebView2 (folio-u6y.1, ADR 0610, 0611):
+/// the PDF has the paper, orientation and pages the layout asks for; the document's data: images load; the view is locked
+/// down (no script runs, no request leaves, no navigation away, only the document is served); a failed job frees the printer
+/// for the next one. Printing to a real printer is not tested (no printer is assumed); the system dialog is not driven.
+/// </summary>
+public sealed class DocumentPrintingTests : IDisposable
+{
+    private static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(60);
+
+    // A 1x1 transparent PNG.
+    private const string TinyPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==";
+
+    private readonly WpfUiThread _ui;
+    private readonly TestEnvironment _env = new();
+    private readonly UserContentWebEnvironment _userContent;
+
+    public DocumentPrintingTests(WpfUiThread ui)
+    {
+        _ui = ui;
+        _userContent = new UserContentWebEnvironment(_env.Paths);
+    }
+
+    private UserContentWebEnvironment Content => _userContent;
+
+    public void Dispose()
+    {
+        _userContent.Dispose();
+        _env.Dispose();
+    }
+
+    private static string Document(int paragraphs, string head = "", string body = "") =>
+        "<!DOCTYPE html><html data-folio-theme=\"light\"><head><meta charset=\"utf-8\"><title>Test</title>"
+        + "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'\">"
+        + $"<style>body{{font:16px sans-serif}}</style>{head}</head><body><h1>Test</h1>{body}"
+        + string.Concat(Enumerable.Range(0, paragraphs).Select(i => $"<p>Paragraph {i} lorem ipsum dolor sit amet consectetur adipiscing elit.</p>"))
+        + "</body></html>";
+
+    private static int Pages(byte[] pdf) => Regex.Matches(Encoding.Latin1.GetString(pdf), @"/Type\s*/Page(?![s\w])").Count;
+
+    private static (double Width, double Height) MediaBox(byte[] pdf)
+    {
+        Match match = Regex.Match(Encoding.Latin1.GetString(pdf), @"/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]");
+        Assert.True(match.Success, "the PDF has no MediaBox");
+        return (double.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    private WebViewDocumentPrinter NewPrinter() => new(Content, NullLogger.Instance);
+
+    private static PrintDocumentRequest Request(string html, PrintSettings? settings = null, string title = "notes.md") =>
+        new(html, title, PdfPageLayout.From(settings ?? new PrintSettings(), regionName: "US"));
+
+    // ---- the printer: Export to PDF ----
+
+    [Fact]
+    public Task A_letter_document_becomes_a_multi_page_pdf_on_letter_paper() => _ui.RunAsync(async () =>
+    {
+        PdfRenderResult result = await NewPrinter().RenderPdfAsync(Request(Document(150), new PrintSettings { PageSize = PrintPageSize.Letter }), TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Error);
+        byte[] pdf = result.Pdf!;
+        Assert.True(PdfExportFile.LooksLikePdf(pdf));
+        Assert.True(Pages(pdf) >= 2, $"expected several pages, found {Pages(pdf)}");
+        (double width, double height) = MediaBox(pdf);
+        Assert.Equal(612, width, 1);
+        Assert.Equal(792, height, 1);
+    });
+
+    [Fact]
+    public Task Landscape_a4_with_a_wider_margin_is_a_landscape_a4_pdf_that_needs_more_pages_than_portrait() => _ui.RunAsync(async () =>
+    {
+        WebViewDocumentPrinter printer = NewPrinter();
+        string html = Document(100);
+
+        PdfRenderResult portrait = await printer.RenderPdfAsync(Request(html, new PrintSettings { PageSize = PrintPageSize.A4, MarginMm = 10 }), TestContext.Current.CancellationToken);
+        PdfRenderResult landscape = await printer.RenderPdfAsync(
+            Request(html, new PrintSettings { PageSize = PrintPageSize.A4, Orientation = PrintOrientation.Landscape, MarginMm = 40 }), TestContext.Current.CancellationToken);
+
+        (double pw, double ph) = MediaBox(portrait.Pdf!);
+        (double lw, double lh) = MediaBox(landscape.Pdf!);
+        Assert.Equal(595, pw, 1);
+        Assert.Equal(842, ph, 1);
+        Assert.Equal(842, lw, 1);
+        Assert.Equal(595, lh, 1);
+        Assert.True(Pages(landscape.Pdf!) > Pages(portrait.Pdf!), $"a wider margin on a shorter page needs more pages (portrait {Pages(portrait.Pdf!)}, landscape {Pages(landscape.Pdf!)})");
+    });
+
+    [Fact]
+    public Task The_printer_serves_one_job_at_a_time_and_a_failed_job_does_not_block_the_next() => _ui.RunAsync(async () =>
+    {
+        WebViewDocumentPrinter printer = NewPrinter();
+        var broken = new PrintDocumentRequest(Document(1), "x", new PdfPageLayout(0, 0, 0, false, false)); // the engine refuses a page of no size
+
+        PdfRenderResult failed = await printer.RenderPdfAsync(broken, TestContext.Current.CancellationToken);
+        PdfRenderResult first = await printer.RenderPdfAsync(Request(Document(1)), TestContext.Current.CancellationToken);
+        Task<PdfRenderResult> a = printer.RenderPdfAsync(Request(Document(1)), TestContext.Current.CancellationToken);
+        Task<PdfRenderResult> b = printer.RenderPdfAsync(Request(Document(1)), TestContext.Current.CancellationToken);
+        PdfRenderResult[] both = await Task.WhenAll(a, b);
+
+        Assert.Null(failed.Pdf);
+        Assert.False(string.IsNullOrWhiteSpace(failed.Error));
+        Assert.NotNull(first.Pdf);
+        Assert.All(both, r => Assert.True(PdfExportFile.LooksLikePdf(r.Pdf!)));
+    });
+
+    [Fact]
+    public async Task A_cancelled_job_throws_cancellation_and_leaves_the_printer_usable()
+    {
+        await _ui.RunAsync(async () =>
+        {
+            WebViewDocumentPrinter printer = NewPrinter();
+            using var cancelled = new CancellationTokenSource();
+            await cancelled.CancelAsync();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => printer.RenderPdfAsync(Request(Document(1)), cancelled.Token));
+
+            PdfRenderResult next = await printer.RenderPdfAsync(Request(Document(1)), TestContext.Current.CancellationToken);
+            Assert.NotNull(next.Pdf);
+        });
+    }
+
+    [Fact]
+    public Task ApplyPageLayout_puts_the_sheet_margins_backgrounds_and_header_on_the_engine_settings() => _ui.RunAsync(async () =>
+    {
+        var layout = new PdfPageLayout(11.5, 8.25, 0.4, Backgrounds: true, HeaderAndFooter: true);
+        var request = new PrintDocumentRequest(Document(1), "notes.md", layout);
+
+        await PrintDocumentView.RunAsync(Content, request.Html, LoadTimeout, view =>
+        {
+            CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
+            WebViewDocumentPrinter.ApplyPageLayout(settings, request);
+
+            Assert.Equal(CoreWebView2PrintOrientation.Portrait, settings.Orientation);
+            Assert.Equal(11.5, settings.PageWidth);
+            Assert.Equal(8.25, settings.PageHeight);
+            Assert.Equal([0.4, 0.4, 0.4, 0.4], [settings.MarginTop, settings.MarginBottom, settings.MarginLeft, settings.MarginRight]);
+            Assert.True(settings.ShouldPrintBackgrounds);
+            Assert.True(settings.ShouldPrintHeaderAndFooter);
+            Assert.Equal("notes.md", settings.HeaderTitle);
+            Assert.Equal(string.Empty, settings.FooterUri); // never the view's made-up address
+            return Task.FromResult(0);
+        }, TestContext.Current.CancellationToken);
+    });
+
+    // ---- the printer: Print (the dialog's choices on the engine's settings) ----
+
+    [Fact]
+    public Task PrintJobChoices_Apply_puts_the_dialogs_choices_and_the_documents_layout_on_the_engine_settings() => _ui.RunAsync(async () =>
+    {
+        var ticket = new PrintTicket
+        {
+            CopyCount = 2,
+            Collation = Collation.Collated,
+            Duplexing = Duplexing.TwoSidedShortEdge,
+            OutputColor = OutputColor.Color,
+            PageOrientation = PageOrientation.Landscape,
+            PageMediaSize = new PageMediaSize(PageMediaSizeName.ISOA4, 210 / 25.4 * 96, 297 / 25.4 * 96),
+        };
+        PrintJobChoices job = PrintJobChoices.FromDialog("Office Printer", ticket, PageRangeSelection.UserPages, new PageRange(2, 3));
+        var layout = new PdfPageLayout(8.5, 11, 0.5, Backgrounds: false, HeaderAndFooter: true);
+
+        await PrintDocumentView.RunAsync(Content, Document(1), LoadTimeout, view =>
+        {
+            CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
+            job.Apply(settings, layout, "notes.md");
+
+            Assert.Equal("Office Printer", settings.PrinterName);
+            Assert.Equal(2, settings.Copies);
+            Assert.Equal(CoreWebView2PrintCollation.Collated, settings.Collation);
+            Assert.Equal(CoreWebView2PrintDuplex.TwoSidedShortEdge, settings.Duplex);
+            Assert.Equal(CoreWebView2PrintColorMode.Color, settings.ColorMode);
+            Assert.Equal(CoreWebView2PrintOrientation.Landscape, settings.Orientation);
+            Assert.Equal(CoreWebView2PrintMediaSize.Custom, settings.MediaSize);
+            Assert.Equal(210 / 25.4, settings.PageWidth, 3);
+            Assert.Equal(297 / 25.4, settings.PageHeight, 3);
+            Assert.Equal("2-3", settings.PageRanges);
+            Assert.Equal([0.5, 0.5, 0.5, 0.5], [settings.MarginTop, settings.MarginBottom, settings.MarginLeft, settings.MarginRight]);
+            Assert.False(settings.ShouldPrintBackgrounds);
+            Assert.True(settings.ShouldPrintHeaderAndFooter);
+            Assert.Equal("notes.md", settings.HeaderTitle);
+            Assert.Equal(string.Empty, settings.FooterUri);
+            return Task.FromResult(0);
+        }, TestContext.Current.CancellationToken);
+    });
+
+    // ---- the hidden view ----
+
+    [Fact]
+    public Task The_documents_data_images_load_in_the_hidden_view() => _ui.RunAsync(async () =>
+    {
+        string html = Document(1, body: $"<img id=\"i\" src=\"data:image/png;base64,{TinyPng}\">");
+
+        string result = await PrintDocumentView.RunAsync(Content, html, LoadTimeout, async view =>
+        {
+            string answer = await view.Core.CallDevToolsProtocolMethodAsync(
+                "Runtime.evaluate", """{"expression":"document.getElementById('i').naturalWidth + ',' + document.title","returnByValue":true}""");
+            return JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal("1,Test", result);
+    });
+
+    [Fact]
+    public Task The_view_runs_no_script_of_the_documents_and_lets_no_request_leave() => _ui.RunAsync(async () =>
+    {
+        // No CSP here on purpose: the view's own refusals must hold even for a document that did not bring a policy.
+        const string html = "<!DOCTYPE html><html><body>"
+            + "<script>new Image().src='https://script-ran.example.test/x.png'</script>"
+            + "<img src='https://remote.example.test/i.png'><link rel='stylesheet' href='https://remote.example.test/a.css'>"
+            + "<p onclick=\"this.title='x'\">text</p></body></html>";
+
+        IReadOnlyList<string> refused = await PrintDocumentView.RunAsync(Content, html, LoadTimeout, async view =>
+        {
+            // Requests the page makes after load (the favicon is the engine's own) are in by the time the PDF is made.
+            using Stream pdf = await view.Core.PrintToPdfStreamAsync(view.Environment.CreatePrintSettings());
+            return view.RefusedRequests.ToList();
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Contains("https://remote.example.test/i.png", refused);
+        Assert.Contains("https://remote.example.test/a.css", refused);
+        Assert.DoesNotContain(refused, r => r.Contains("script-ran", StringComparison.Ordinal));
+    });
+
+    [Fact]
+    public Task The_view_cannot_be_navigated_away_from_the_document() => _ui.RunAsync(async () =>
+    {
+        const string html = "<!DOCTYPE html><html><head><meta http-equiv=\"refresh\" content=\"0;url=https://away.example.test/\"></head><body><p>stay</p></body></html>";
+
+        (string url, string text) = await PrintDocumentView.RunAsync(Content, html, LoadTimeout, async view =>
+        {
+            await Task.Delay(300, TestContext.Current.CancellationToken); // the refresh fires after load; give it its chance
+            string answer = await view.Core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", """{"expression":"document.body.innerText","returnByValue":true}""");
+            return (view.Core.Source, JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!);
+        }, TestContext.Current.CancellationToken);
+
+        // The view still shows the document. The engine may ask for the new address before the navigation is cancelled (it does,
+        // today: the probe saw it in the refused list); such a request is answered 403, so nothing of that site reaches the view.
+        Assert.Equal(PrintDocumentView.DocumentUri, url);
+        Assert.Equal("stay", text);
+    });
+
+    [Fact]
+    public Task A_view_is_gone_after_its_run_and_the_next_one_starts_clean() => _ui.RunAsync(async () =>
+    {
+        PrintDocumentView? kept = null;
+        await PrintDocumentView.RunAsync(Content, Document(1), LoadTimeout, view =>
+        {
+            kept = view;
+            return Task.FromResult(0);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Throws<InvalidOperationException>(() => kept!.Core);
+
+        string title = await PrintDocumentView.RunAsync(Content, Document(1), LoadTimeout, view => Task.FromResult(view.Core.DocumentTitle), TestContext.Current.CancellationToken);
+        Assert.Equal("Test", title);
+    });
+
+    [Fact]
+    public Task A_run_that_is_already_cancelled_never_calls_the_work() => _ui.RunAsync(async () =>
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        bool called = false;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => PrintDocumentView.RunAsync(Content, Document(1), LoadTimeout, _ =>
+        {
+            called = true;
+            return Task.FromResult(0);
+        }, cancelled.Token));
+
+        Assert.False(called);
+    });
+}

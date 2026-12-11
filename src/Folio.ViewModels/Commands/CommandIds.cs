@@ -27,6 +27,12 @@ public static class CommandIds
     /// <summary>Export the active Markdown tab as one self-contained HTML file (SPEC 5.8, ADR 0600).</summary>
     public const string FileExportHtml = "file.exportHtml";
 
+    /// <summary>Export the active Markdown tab as a PDF file (SPEC 5.8, ADR 0610).</summary>
+    public const string FileExportPdf = "file.exportPdf";
+
+    /// <summary>Print the active Markdown tab through the system print dialog (SPEC 5.8, ADR 0610).</summary>
+    public const string FilePrint = "file.print";
+
     /// <summary>Copy the active tab's full path to the clipboard.</summary>
     public const string FileCopyPath = "file.copyPath";
 

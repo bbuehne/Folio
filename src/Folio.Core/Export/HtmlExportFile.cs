@@ -1,5 +1,4 @@
 using System.Text;
-using Folio.Core.Documents;
 using Folio.Core.IO;
 
 namespace Folio.Core.Export;
@@ -25,41 +24,8 @@ public static class HtmlExportFile
     /// <exception cref="UnauthorizedAccessException">Access was denied; an existing file is unchanged.</exception>
     public static void Write(string path, string html, string? sourcePath)
     {
-        ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(html);
-        if (!Path.IsPathFullyQualified(path))
-        {
-            throw new ArgumentException("The export path must be a full path.", nameof(path));
-        }
-
-        string target = Path.GetFullPath(path);
-        if (sourcePath is not null && IsSameFile(target, Path.GetFullPath(sourcePath)))
-        {
-            throw new ArgumentException("The export would replace the document it was made from.", nameof(path));
-        }
-
-        string folder = Path.GetDirectoryName(target) ?? throw new ArgumentException("The export path has no folder.", nameof(path));
-        if (!Directory.Exists(folder))
-        {
-            throw new DirectoryNotFoundException($"The folder '{folder}' does not exist.");
-        }
-
+        string target = ExportTarget.Resolve(path, sourcePath);
         AtomicFile.WriteAllBytes(target, Utf8NoBom.GetBytes(html));
-    }
-
-    /// <summary>The same path, or (when both exist) the same file reached through another name, link or 8.3 alias.</summary>
-    private static bool IsSameFile(string a, string b)
-    {
-        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        if (!File.Exists(a) || !File.Exists(b))
-        {
-            return false;
-        }
-
-        return FileLinks.TryGetIdentity(a, out var first) && FileLinks.TryGetIdentity(b, out var second) && first == second;
     }
 }

@@ -516,6 +516,7 @@ public sealed class WindowViewModel : ObservableObject
     {
         ThrowIfClosed();
         tab.OtherTabLocator = _app.ActivateExisting;
+        tab.PrintServicesLocator = () => _app.PrintServices;
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.DocumentChanged += OnTabDocumentChanged;
         _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), tab);

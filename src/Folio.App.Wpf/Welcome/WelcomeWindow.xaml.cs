@@ -15,6 +15,7 @@ public partial class WelcomeWindow : Window
         Model = model;
         DataContext = model;
         InitializeComponent();
+        Folio.App.Wpf.Display.InterfaceScaling.Attach(this, scaleSize: true); // ADR 0734
         model.CloseRequested += OnCloseRequested;
     }
 

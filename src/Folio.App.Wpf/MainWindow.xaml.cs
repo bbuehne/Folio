@@ -35,6 +35,7 @@ public partial class MainWindow : Window
             app, window, new DelegateCommand<DocumentTabViewModel>(CloseTabAsync), new DelegateCommand<WorkspaceItemViewModel>(OpenWorkspaceItemAsync));
         DataContext = Model;
         InitializeComponent();
+        Display.InterfaceScaling.Attach(this, scaleSize: false); // ADR 0734
 
         WorkspaceTree.OpenItemCommand = Model.OpenWorkspaceItem;
         WireToolbarCommands(SidebarHeader);
@@ -48,6 +49,7 @@ public partial class MainWindow : Window
         WireToolbarCommands(ViewToolbar);
         WireStatusButton(StatusEncodingButton, CommandIds.EncodingChange);
         WireStatusButton(StatusLineEndingButton, CommandIds.LineEndingChange);
+        WireStatusButton(StatusZoomButton, CommandIds.ViewZoomReset);
         AddKeyBindings(app.Commands);
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;

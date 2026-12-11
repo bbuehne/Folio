@@ -29,6 +29,8 @@ host owns (ADR 0400, 0406): user HTML never gets the bridge, and the editor page
   generated for it, and `HtmlPreviewSession` (ViewModels) to run a scroll in the user-content WebView2 by locating the n-th heading element
   or the source line. The user page has no source map (ADR 0406), so the shell would match by heading ordinal among `h1`-`h6`
   (the same document order the outline uses). Tracked as folio-y2u.7 (discovered from folio-y2u.2).
+  **Done since (folio-y2u.7, ADR 0533):** the page sends `view.revealPreview { docId, headingIndex, line }` and the host scrolls
+  the isolated view to the n-th `h1`-`h6` with a fixed script that carries only that integer.
 - A Markdown preview that is stale (a render still in flight) is scrolled by the older layout; the next render keeps the
   scroll anchor (ADR 0214).
 

@@ -39,6 +39,8 @@ worker (ADR 0213), and 38 existing Playwright tests measure the layout of the pa
 
 - No bridge, shell or .NET change. The toggle is page-local because the page cannot add a menu item or a command-palette
   entry; making it discoverable in the View menu needs a host command and a `view.toggleOutline` host event (Beads folio-y2u.7).
+  **Done since (folio-y2u.7, ADR 0534):** View > Toggle Outline and the palette entry send `view.toggleOutline`; the floating
+  toggle and Alt+Shift+O stay as they are.
 - A closed outline leaves every existing pane measurement and screenshot unchanged except the faint toggle in the corner
   (inside the screenshot tolerance of the 36 fixture shots; all 220 Playwright tests pass without baseline changes).
 - The outline is parsed again on the page although the preview worker parses the same text. Accepted: the outline also

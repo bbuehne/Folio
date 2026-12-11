@@ -1,7 +1,14 @@
 /*
  * The page around an exported document (folio-u6y.2, ADR 0602). Only the exported file uses this: it is imported with
  * `?inline` by styles.ts and never applied to the editor page. The body carries `.folio-pane-preview`, so the preview's
- * themes (preview.css) give it the colours; the article keeps its preview layout (980 px column, centred).
+ * themes (preview.css) give it the colours; the article keeps its preview layout (980 px column, centred) on screen.
+ *
+ * The print rules (folio-u6y.1, ADR 0610) make the same file a good printed page: Export to PDF and Print lay this very
+ * document out (ADR 0611), and a browser printing the exported file gets the same rules. The page size and margins are not
+ * set here (no @page): the host sets them for a PDF and the print dialog for a printer. What these rules do: the column
+ * fills the page, scrolling boxes show everything (nothing is clipped on paper), code and table cells wrap, and nothing
+ * that reads as one unit (a code block, a table row, a figure, a diagram, a heading with its first line) is cut by a page
+ * break when it fits on a page. Colours stay exact so a code block, an alert or a dark page prints as it is shown.
  */
 html,
 body {
@@ -15,7 +22,84 @@ body.folio-export {
 }
 
 @media print {
+  html,
+  body.folio-export {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   body.folio-export {
     min-height: 0;
+  }
+
+  /*
+   * A document exported in a dark theme prints dark (the host cannot ask the page for a light copy yet, ADR 0610), so the
+   * whole sheet, margins included, takes the page colour: the browser would otherwise paint the margins with its own dark
+   * canvas. The values are the themes' --folio-md-bg (preview.css); the light theme is white already.
+   */
+  html[data-folio-theme='dark'] {
+    background: #1e1e1e;
+  }
+
+  html[data-folio-theme='highContrast'] {
+    background: #000000;
+  }
+
+  /* The column fills the sheet; the page margins replace the screen padding. */
+  body.folio-export .folio-markdown {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  /* Nothing scrolls on paper: a scrolling box would print only the part that is in view. */
+  body.folio-export .folio-markdown :is(pre, table, .folio-mermaid-diagram, .folio-vega, .folio-map) {
+    overflow: visible;
+  }
+
+  /* Long code lines wrap instead of running off the page. */
+  body.folio-export .folio-markdown pre,
+  body.folio-export .folio-markdown pre code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* A table is a table again (on screen it is a scrolling block) and uses the page's width; cells wrap. */
+  body.folio-export .folio-markdown table {
+    display: table;
+    width: auto;
+    max-width: 100%;
+  }
+
+  body.folio-export .folio-markdown :is(th, td) {
+    overflow-wrap: anywhere;
+  }
+
+  body.folio-export .folio-markdown thead {
+    display: table-header-group;
+  }
+
+  body.folio-export .folio-markdown tr {
+    break-inside: avoid;
+  }
+
+  /* Units that read badly when cut. A unit taller than a page still breaks (the browser has to). */
+  body.folio-export .folio-markdown :is(pre, blockquote, img, svg, figure, .markdown-alert, .folio-mermaid-diagram, .folio-vega, .folio-map, .katex-display) {
+    break-inside: avoid;
+  }
+
+  body.folio-export .folio-markdown img,
+  body.folio-export .folio-markdown svg {
+    max-width: 100%;
+  }
+
+  /* A heading stays with the text under it; a few lines of a paragraph are never left alone on a page. */
+  body.folio-export .folio-markdown :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+
+  body.folio-export .folio-markdown :is(p, li, dd, blockquote) {
+    orphans: 3;
+    widows: 3;
   }
 }

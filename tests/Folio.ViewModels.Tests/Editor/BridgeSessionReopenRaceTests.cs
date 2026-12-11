@@ -236,6 +236,7 @@ public sealed class BridgeSessionReopenRaceTests : IAsyncDisposable
 
     private async Task StartAsync(string text)
     {
+        _page.DeliverOn = _ui; // page messages reach the host on its UI thread, as from WebView2
         _path = Path.Combine(_dir.Path, "doc.md");
         await File.WriteAllBytesAsync(_path, Encoding.UTF8.GetBytes(text), TestContext.Current.CancellationToken);
         DocumentLoadResult load = await DocumentFile.LoadAsync(_path, cancellationToken: TestContext.Current.CancellationToken);

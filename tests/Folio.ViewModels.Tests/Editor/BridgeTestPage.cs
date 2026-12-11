@@ -31,6 +31,15 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
 
     public BridgeEndpoint Endpoint { get; }
 
+    /// <summary>
+    /// When set, every page-to-host message is handed to the endpoint on this (UI) thread, as the shell does: WebView2 raises
+    /// <c>WebMessageReceived</c> on the UI thread (<c>WebMessagePump</c>). Without it the page answers from the thread pool, so
+    /// an answer can reach the endpoint while the UI thread is between sending a request and awaiting it, which the real page
+    /// never can; the session then sees the answer before (or after) events the page sent around it, an order production
+    /// cannot produce (folio-hks). Race tests set it.
+    /// </summary>
+    public IUiDispatcher? DeliverOn { get; set; }
+
     /// <summary>The page model as Monaco's LF view.</summary>
     public string Text { get; private set; } = "";
 
@@ -153,7 +162,7 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
         string id = NextId();
         var response = new TaskCompletionSource<HelloResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingHello = (id, response);
-        await Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = BridgeMessages.BridgeHello.Name },
+        await DeliverAsync(Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = BridgeMessages.BridgeHello.Name },
             new HelloPayload { ProtocolVersion = 1, BuildId = "test", Page = PageKind.Editor }, BridgeJsonContext.Default.HelloPayload));
         return await response.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
@@ -168,7 +177,7 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
         string id = NextId();
         var response = new TaskCompletionSource<Envelope>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pageRequests[id] = response;
-        await Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = type.Name }, payload, type.Payload));
+        await DeliverAsync(Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = type.Name }, payload, type.Payload));
         return await response.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
@@ -216,7 +225,7 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
         string id = NextId();
         var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate) _waiters.Add((e => e.Kind == Kind.Response && e.CorrelationId == id, signal));
-        await Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = type.Name }, payload, type.Payload));
+        await DeliverAsync(Serialize(new Envelope { V = 1, Id = id, Kind = Kind.Request, Type = type.Name }, payload, type.Payload));
         await signal.Task.WaitAsync(TimeSpan.FromSeconds(10));
         (Envelope Envelope, JsonElement? Payload) response;
         lock (_gate) response = _received.Last(r => r.Envelope.Kind == Kind.Response && r.Envelope.CorrelationId == id);
@@ -235,7 +244,7 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     }
 
     public Task SendEventAsync<T>(BridgeEventType<T> type, T payload) =>
-        Endpoint.ReceiveAsync(Source, Serialize(new Envelope { V = 1, Id = NextId(), Kind = Kind.Event, Type = type.Name }, payload, type.Payload));
+        DeliverAsync(Serialize(new Envelope { V = 1, Id = NextId(), Kind = Kind.Event, Type = type.Name }, payload, type.Payload));
 
     public static TextEdit Edit(long startLine, long startColumn, long endLine, long endColumn, string text) => new()
     {
@@ -505,16 +514,30 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     }
 
     private Task ReplyAsync<T>(Envelope request, T result, JsonTypeInfo<T> info) =>
-        Endpoint.ReceiveAsync(Source, Serialize(new Envelope
+        DeliverAsync(Serialize(new Envelope
         {
             V = 1, Id = NextId(), Kind = Kind.Response, Type = request.Type, CorrelationId = request.Id,
         }, result, info));
 
     private Task ReplyErrorAsync(Envelope request, BridgeError error) =>
-        Endpoint.ReceiveAsync(Source, EnvelopeCodec.Serialize(new Envelope
+        DeliverAsync(EnvelopeCodec.Serialize(new Envelope
         {
             V = 1, Id = NextId(), Kind = Kind.Response, Type = request.Type, CorrelationId = request.Id, Error = error,
         }));
+
+    /// <summary>Hands one message to the endpoint (on <see cref="DeliverOn"/> when set); completes when the endpoint processed it.</summary>
+    private Task DeliverAsync(string json)
+    {
+        if (DeliverOn is not { } ui)
+        {
+            return Endpoint.ReceiveAsync(Source, json);
+        }
+
+        var processed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ui.Post(() => Endpoint.ReceiveAsync(Source, json).ContinueWith(_ => processed.TrySetResult(), CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default));
+        return processed.Task;
+    }
 
     private static string Serialize<T>(Envelope envelope, T payload, JsonTypeInfo<T> info) =>
         EnvelopeCodec.Serialize(envelope with { Payload = JsonSerializer.SerializeToElement(payload, info) });

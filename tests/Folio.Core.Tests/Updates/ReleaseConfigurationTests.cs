@@ -63,6 +63,20 @@ public sealed class ReleaseConfigurationTests
     }
 
     [Fact]
+    public void The_app_and_the_launcher_ship_a_dotnet_runtime_with_the_Brotli_fix()
+    {
+        // GHSA-p3jp-9v83-76w9 (fixed in .NET 10.0.14): the SDK's bundled 10.0.10 runtime must not be packed (folio-4x5.10).
+        string script = Read("tools", "packaging", "Pack-Folio.ps1");
+        Version pinned = Version.Parse(ScriptValue(script, "RuntimeVersion"));
+        Assert.True(pinned >= new Version(10, 0, 14), $"Pack-Folio.ps1 pins .NET {pinned}");
+
+        string[] publishes = script.Split('\n').Where(l => l.TrimStart().StartsWith("dotnet publish ", StringComparison.Ordinal)).ToArray(); // commands, not the help text
+        Assert.Equal(2, publishes.Length); // the app and the launcher
+        Assert.All(publishes, l => Assert.Contains("-p:RuntimeFrameworkVersion=$RuntimeVersion", l, StringComparison.Ordinal));
+        Assert.Contains("runtimepack.*", script, StringComparison.Ordinal); // the shipped runtime packs are checked after publishing
+    }
+
+    [Fact]
     public void The_Velopack_library_and_the_vpk_tool_are_pinned_to_the_same_exact_version()
     {
         XDocument props = XDocument.Parse(Read("Directory.Packages.props"));

@@ -43,7 +43,7 @@ pwsh tools/packaging/Pack-Folio.ps1 -Version 1.0.0     # a specific version
 ```
 
 The script restores `vpk` (`dotnet tool restore`), publishes to `artifacts/publish/win-x64/`, publishes the `folio`
-launcher NativeAOT to `bin\folio.exe` (with the patched .NET runtime version in `$LauncherRuntimeVersion`, ADR 0722),
+launcher NativeAOT to `bin\folio.exe`; both the app and the launcher ship the patched .NET runtime in `$RuntimeVersion` (10.0.16, GHSA-p3jp-9v83-76w9; the script refuses a runtime older than 10.0.14), ADR 0722, folio-4x5.10,
 checks that `Folio.exe`, `web\editor.html`, the runtime, `Velopack.dll` and `bin\folio.exe` (alone in `bin\`) are there,
 runs `tests/Folio.Cli.Tests` against that `folio.exe` (including a real `git commit` using it as the editor; skip with
 `-SkipLauncherTests`), runs `vpk pack`, and lists the files with their sizes. It

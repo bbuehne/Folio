@@ -66,9 +66,10 @@ $PackTitle = 'Folio'
 $PackAuthors = 'Folio contributors'
 $Framework = 'webview2'       # ADR 0701: WebView2 Evergreen bootstrapper; .NET is bundled (self-contained)
 $Shortcuts = 'StartMenuRoot'  # no desktop shortcut
-# The `folio` launcher is NativeAOT. Its runtime and compiler come from this patched .NET runtime version instead of the
-# SDK's bundled 10.0.10, which NuGet audit flags (GHSA-p3jp-9v83-76w9, fixed in 10.0.14). ADR 0722.
-$LauncherRuntimeVersion = '10.0.16'
+# The app (self-contained) and the NativeAOT `folio` launcher both ship this patched .NET runtime instead of the SDK's
+# bundled 10.0.10, which NuGet audit flags (GHSA-p3jp-9v83-76w9, Brotli decoder, fixed in 10.0.14). ADR 0701, 0722, folio-4x5.10.
+$RuntimeVersion = '10.0.16'
+$MinimumRuntime = [version]'10.0.14'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if ($OutputDir -eq '') { $OutputDir = Join-Path $RepoRoot 'artifacts\releases' }
@@ -103,7 +104,7 @@ try {
 
     # SatelliteResourceLanguages=en: Folio's UI is English only, so the framework's localized resource folders are left out.
     Invoke-Step 'Publish Folio (self-contained, includes the web build)' {
-        dotnet publish $Project -c Release -r $Runtime --self-contained true `
+        dotnet publish $Project -c Release -r $Runtime --self-contained true "-p:RuntimeFrameworkVersion=$RuntimeVersion" `
             "-p:Version=$Version" -p:PublishReadyToRun=false -p:DebugType=none -p:SatelliteResourceLanguages=en -o $PublishDir
     }
 
@@ -113,7 +114,7 @@ try {
         $env:PATH = "$vsInstaller;$env:PATH"
     }
     Invoke-Step 'Publish the folio launcher (NativeAOT) to bin\' {
-        dotnet publish $LauncherProject -c Release -r $Runtime -p:FolioPublishLauncher=true "-p:RuntimeFrameworkVersion=$LauncherRuntimeVersion" `
+        dotnet publish $LauncherProject -c Release -r $Runtime -p:FolioPublishLauncher=true "-p:RuntimeFrameworkVersion=$RuntimeVersion" `
             "-p:Version=$Version" -p:DebugType=none -o $LauncherDir
     }
 
@@ -122,6 +123,19 @@ try {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
         }
     }
+    # The bundled runtime must carry the security fix (folio-4x5.10): check the runtime packs the publish actually used, from
+    # the app's deps.json (native DLLs report build numbers, not the .NET version).
+    $depsFile = Join-Path $PublishDir ([System.IO.Path]::ChangeExtension($MainExe, '.deps.json'))
+    $packs = @((Get-Content -LiteralPath $depsFile -Raw | ConvertFrom-Json).libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.*' })
+    if ($packs.Count -eq 0) { throw "No runtime packs listed in $depsFile; cannot check the bundled .NET runtime." }
+    foreach ($pack in $packs) {
+        $packVersion = [version](($pack -split '/')[1] -split '-')[0]
+        if ($packVersion -lt $MinimumRuntime) {
+            throw "$pack is older than $MinimumRuntime; the package must ship a patched .NET runtime (GHSA-p3jp-9v83-76w9)."
+        }
+        Write-Host "Runtime check: $pack"
+    }
+
     # bin\ goes on the user's PATH: it must hold the launcher and nothing else (no DLLs other programs could pick up).
     $binFiles = @(Get-ChildItem -LiteralPath $LauncherDir -Force | ForEach-Object Name)
     if ($binFiles.Count -ne 1 -or $binFiles[0] -ne 'folio.exe') {

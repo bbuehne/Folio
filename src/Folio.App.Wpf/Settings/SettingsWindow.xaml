@@ -277,7 +277,7 @@
                     <TextBlock Style="{StaticResource HintText}" Text="{Binding DefaultApp.ButtonHint}"
                                AutomationProperties.AutomationId="Setting_MakeDefaultHint" />
                 </StackPanel>
-                <CheckBox Content="Offer to make Folio the default for Markdown files" IsChecked="{Binding AskToMakeDefault, Mode=TwoWay}"
+                <CheckBox Content="Offer to make Folio the default for Markdown files" Margin="0,6,0,0" IsChecked="{Binding AskToMakeDefault, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_AskToMakeDefault" AutomationProperties.Name="Offer to make Folio the default for Markdown files" />
                 <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_AskToMakeDefaultHint"
                            Text="When Markdown files are associated but open with another app, Folio asks once per start. &quot;Don't ask again&quot; turns this off." />

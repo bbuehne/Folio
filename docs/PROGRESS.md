@@ -984,3 +984,40 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - Velopack's first-run flag on a real install, whether the Welcome comes to the front after Setup, the hooks' migration on a
   real update from an older version, and PATH/associations in Explorer and terminals: RELEASING.md 8.1 (owner, Windows Sandbox).
 - If another Folio is already the primary when Setup starts the new copy, no Welcome is shown (logged; File > Welcome works).
+### Default view: rendered (folio-4x5.15)
+#### Built
+- Owner request 2026-12-11: files open in the rendered view. New setting `view.defaultMode` (`raw` | `rendered` | `split`, default
+  `rendered`; record `ViewSettings`, enum `DefaultViewMode`). Existing settings files without the key get `rendered` (intended,
+  ADR 0733). Settings window: General > "Open files in" (`Setting_DefaultViewMode`, hint `Setting_DefaultViewModeHint`).
+- Every open-from-disk route ends in `WindowViewModel.LoadIntoNewTabAsync`, which now picks the mode with
+  `OpenViewMode.ForOpenedFile`: the setting when the format offers it; Raw for text/code/LaTeX; Raw for Markdown and CSV/TSV above
+  `largeFile.previewThresholdBytes` (the preview would only show its "preview is off" notice); HTML has no size rule. Already-open
+  files, restored tabs, untitled tabs, reload and Reopen with Encoding keep their modes. Explicit modes (automation/Snap `viewMode`,
+  display/MCP `open` `view`) are applied after the open and win.
+- Line reveals: `DocumentTabViewModel.ShowEditorForReveal()` turns Rendered into Split for Find in Files (as before, ADR 0506),
+  `--line` (command line, second launch, pipe), display `open --line` without a view, and display `reveal`. A heading fragment
+  from a link stays Rendered (the page scrolls the preview, ADR 0284). MCP `open`/`reveal` tool descriptions say so.
+- Snap: m1 shots of the raw editor now say `"viewMode": "raw"`; m7 shot `default-view-rendered` (light and dark in
+  `docs/screenshots/m7/`, looked at: the Rendered toolbar button is selected, the status bar says Rendered, the alerts render in
+  both themes). The m7 `app-icon-title-bar` and `welcome` shots now also open rendered; their committed PNGs were not retaken.
+- Tests: Core `ViewSettingsTests` (12); ViewModels `DefaultViewModeTests` (28: per format and setting, preview limit, live change,
+  already open, untitled, Open dialog, recent, OpenPathsAsync, link, Quick Open, workspace tree, Find in Files, restore, explicit
+  mode, `ShowEditorForReveal`), `SettingsViewModelTests`, `FindInFilesViewModelTests`; App.Wpf `SettingsWindowLoadTests`; FlaUI
+  `DefaultViewModeTests` (3: Markdown rendered and text raw by default; the raw setting; `--line` opens Split). Tests about raw-view
+  behaviour set Raw explicitly (ViewModels `CommandTests` x2, `SessionCoordinatorTests` x1, App.Wpf `TabEditorTests` helper, FlaUI
+  `PreviewTests`, `ShellFeatureTests` x2, `LinkFragmentTests`); two FlaUI tests that only read the initial mode now expect
+  Rendered (`ShellTests` status bar, `CommandPaletteTests`). Reasons are in the commit messages.
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug` 0 warnings. Core 2259, ViewModels 685, Architecture 6, Snap 113, Cli 16, Setup 75 passed.
+- App.Wpf full run once: 350 total, 344 passed, 6 failed (all `TabEditorTests`, raw-editor tests); after the fix those 10
+  `TabEditorTests` and the 2 `SettingsWindowLoadTests` passed in a targeted run. The full App.Wpf suite was not re-run after the fix.
+- UiTests full run once: 97 total, 91 passed, 6 failed (listed above); after the fixes those 6 and the 3 new tests passed in a
+  targeted run (9/9). The full UiTests suite was not re-run after the fixes.
+- Web (TS) unchanged: `pnpm ci` and Playwright not run. `graphify affected "FolioSettings"` was run first; the suites above cover
+  what it listed. `graphify update` not run (the orchestrator refreshes the graph after merge).
+#### Not verified yet
+- The Settings window combo box was not looked at in a screenshot (the load test finds it; the FlaUI suite does not drive it).
+- MCP `open --line` / `reveal` switching a Rendered tab to Split is covered only by reading the code path (DisplayHost) and the
+  ViewModels tests of `ShowEditorForReveal`; no display/MCP end-to-end test was added.
+- A Markdown file within a few bytes per line of the preview limit can open Raw although the page would render it (the host counts
+  CRLF as two bytes, the page counts LF text); noted in ADR 0733.

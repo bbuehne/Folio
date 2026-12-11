@@ -25,6 +25,7 @@ import { type MermaidPalette, mermaidSiteConfig, normalizePalette, paletteKey, p
 import { MERMAID_ID_PREFIX } from './mermaidPolicy';
 import { sanitizeMermaidSvg } from './mermaidSvg';
 import { purifyScopeContent } from './purify';
+import { themeAt } from './themeAt';
 
 /** The part of Mermaid's API Folio uses. */
 export interface MermaidApi {
@@ -52,11 +53,13 @@ function messageOf(e: unknown): string {
   return text.length > MAX_ERROR ? `${text.slice(0, MAX_ERROR)}…` : text;
 }
 
-/** The palette of the preview at `el` (its `--folio-md-*` values, including a user stylesheet's overrides). */
+/**
+ * The palette of the preview at `el` (its `--folio-md-*` values, including a user stylesheet's overrides) and the theme in
+ * force there (`themeAt`: the page's, or an export stage's own, ADR 0614).
+ */
 export function paletteAt(el: Element): MermaidPalette {
   const doc = el.ownerDocument;
-  const mode = doc.documentElement.getAttribute('data-folio-theme');
-  const theme = mode === 'dark' || mode === 'highContrast' ? mode : 'light';
+  const theme = themeAt(el);
   const style = doc.defaultView?.getComputedStyle(el);
   const v = (name: string): string => style?.getPropertyValue(`--folio-md-${name}`) ?? '';
   return normalizePalette(theme, {

@@ -116,6 +116,19 @@ public enum PrintOrientation
     Landscape,
 }
 
+/// <summary>The colours Export to PDF and Print use (folio-pq3, ADR 0614).</summary>
+public enum PrintTheme
+{
+    /// <summary>
+    /// Always light: a Markdown document is drawn in the light theme (diagrams and charts included) whatever the app shows, and an
+    /// HTML page is laid out with <c>prefers-color-scheme: light</c>.
+    /// </summary>
+    Light,
+
+    /// <summary>As shown: a Markdown document in the app's theme now (a dark document prints dark), an HTML page as the system prefers.</summary>
+    Document,
+}
+
 /// <summary>
 /// Page layout of Export to PDF and Print (SPEC 5.8, ADR 0610). The paper size and orientation apply to the PDF; Print takes
 /// them from the system print dialog. Margins, backgrounds and the header and footer apply to both.
@@ -142,6 +155,12 @@ public sealed record PrintSettings
 
     /// <summary>Default false: no browser header (title, date) and footer (page number).</summary>
     public bool HeaderAndFooter { get; init; }
+
+    /// <summary>
+    /// Default <see cref="PrintTheme.Light"/> (ADR 0614): paper is light, so a document shown in the dark or high-contrast theme
+    /// prints light unless this is <see cref="PrintTheme.Document"/>.
+    /// </summary>
+    public PrintTheme Theme { get; init; } = PrintTheme.Light;
 }
 
 /// <summary>

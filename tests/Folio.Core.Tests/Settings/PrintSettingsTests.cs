@@ -18,7 +18,51 @@ public sealed class PrintSettingsTests
         Assert.Equal(20, print.MarginMm);
         Assert.True(print.Backgrounds);
         Assert.False(print.HeaderAndFooter);
+        Assert.Equal(PrintTheme.Light, print.Theme); // folio-pq3, ADR 0614: paper is light
         Assert.Empty(store.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("light", PrintTheme.Light)]
+    [InlineData("document", PrintTheme.Document)]
+    [InlineData("Document", PrintTheme.Document)]
+    public void Print_theme_is_read(string value, PrintTheme expected)
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings($$"""{ "print": { "theme": "{{value}}" } }""");
+        using var store = new SettingsStore(dir.Paths);
+
+        Assert.Equal(expected, store.Current.Print.Theme);
+        Assert.Empty(store.Diagnostics);
+    }
+
+    [Theory]
+    [InlineData("\"dark\"")]
+    [InlineData("\"highContrast\"")]
+    [InlineData("1")]
+    [InlineData("true")]
+    public void An_unknown_print_theme_falls_back_to_light_and_is_reported(string json)
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings($$"""{ "print": { "theme": {{json}} } }""");
+        using var store = new SettingsStore(dir.Paths);
+
+        Assert.Equal(PrintTheme.Light, store.Current.Print.Theme);
+        Assert.Contains(store.Diagnostics, d => d.Key == "print.theme");
+    }
+
+    [Fact]
+    public void Print_theme_is_written_in_camel_case_and_read_back()
+    {
+        using var dir = new TempSettingsDir();
+        using (var store = new SettingsStore(dir.Paths))
+        {
+            Assert.True(store.Update(s => s with { Print = s.Print with { Theme = PrintTheme.Document } }).Written);
+        }
+
+        using var again = new SettingsStore(dir.Paths);
+        Assert.Equal(PrintTheme.Document, again.Current.Print.Theme);
+        Assert.Contains("\"theme\": \"document\"", File.ReadAllText(dir.SettingsFile));
     }
 
     [Fact]

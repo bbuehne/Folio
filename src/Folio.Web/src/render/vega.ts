@@ -20,6 +20,7 @@
 import type { PageBlockRenderer } from './asyncBlockHost';
 import type { DataReader } from './chartData';
 import { purifyScope } from './purify';
+import { themeAt } from './themeAt';
 import { type ChartLanguage, type ChartScheme, type ChartTheme, MAX_CHART_DIMENSION } from './vegaRender';
 import { VEGA_SOURCE_CLASS } from './vegaPolicy';
 import './vega.css';
@@ -55,12 +56,15 @@ function schemeOf(doc: Document): ChartScheme {
   return value === 'dark' || value === 'highContrast' ? value : 'light';
 }
 
-/** The theme from the preview's CSS variables. Empty values (no stylesheet) fall back inside `checkedTheme`. */
+/**
+ * The theme from the preview's CSS variables and the theme in force at `el` (`themeAt`: the page's, or an export stage's
+ * own, ADR 0614). Empty values (no stylesheet) fall back inside `checkedTheme`.
+ */
 export function readCssTheme(el: Element): ChartTheme {
   const style = el.ownerDocument.defaultView?.getComputedStyle(el);
   const get = (name: string): string => style?.getPropertyValue(name).trim() ?? '';
   return {
-    scheme: schemeOf(el.ownerDocument),
+    scheme: themeAt(el),
     fg: get('--folio-md-fg'),
     muted: get('--folio-md-muted'),
     border: get('--folio-md-border'),

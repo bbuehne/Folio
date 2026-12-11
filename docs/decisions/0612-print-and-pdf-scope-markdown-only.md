@@ -3,6 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-u6y.1
+- **Amended by:** [ADR 0613](0613-print-and-pdf-of-html-documents.md) (HTML documents are printed since folio-hgo)
 
 ## Context
 

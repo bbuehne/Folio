@@ -567,3 +567,32 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 
 #### Decisions (ADR links, owner decisions)
 - ADRs 0620, 0621, 0622, all Accepted (revisit).
+
+### Print and PDF of HTML documents (folio-hgo)
+#### Built
+- **File > Export > PDF...** and **File > Print...** for HTML document tabs (ADR 0613; worktree branch, not merged). The tab confirms the editor's text, Core `HtmlDocumentExport` assembles the page from the buffer and its folder with **scripts off** (whatever the view does), and the existing hidden print view lays it out (no bridge, no part for the isolated view, no new WebView2). Same `print.*` page settings; backgrounds follow `print.backgrounds` and are never forced for an HTML page. After a PDF the user is told which files the page refers to are missing and, when the view runs the page's scripts, that they did not run in the PDF.
+- ViewModels: `CanExportPdf`/`CanPrint` true for HTML; `PreparedPrint` carries the request and an omissions function; shared `AssembleHtmlDocumentAsync` for Export to HTML and Print/PDF.
+- Tests: ViewModels `PrintExportTests` (HTML section, 8 new; the Markdown-only expectations changed to Markdown and HTML) and `HtmlDocumentExportTests` (one assertion flipped: PDF is now available); WPF `DocumentPrintingTests` (3 new: the fixture site's scripts-off export in the real print view with images, font, imported CSS, noscript and no request; a page's own print stylesheet giving exactly 3 A5 pages; the `@page` behaviour); FlaUI `ExportPdfTests` (1 new: an HTML tab exports a PDF and reports the scripts).
+
+#### Deferred
+- Printing scripted pages with their scripts run (folio-o6j): needs readiness and pagination design (ADR 0613).
+
+#### Known issues
+- A page's content drawn by script is not printed (reported after a PDF). The page's `@page` size is ignored while its landscape orientation is honoured (engine behaviour, pinned by a test). Printing to a real printer is not verified.
+
+#### Decisions
+- ADR 0613, Accepted (revisit); ADR 0612 marked as amended by it.
+
+### Light print theme (folio-pq3)
+#### Built
+- New setting **`print.theme`** (`light` default | `document`; `PrintSettings.Theme`, enum `PrintTheme`; schema key only, the Settings window controls are folio-fn1). With `light`, Export to PDF and Print of a document shown in the dark or high-contrast theme are light (ADR 0614; worktree branch, not merged).
+- Bridge (additive): `ExportHtmlPayload.theme?: ThemeMode` (protocol.ts, regenerated schema and `ExportHtmlPayload.Theme`), golden `export.html.request.theme.json`. `BridgeSession.ExportHtmlAsync(ThemeMode?, ...)`, `IEditorPageLink.ExportHtmlAsync(theme, ...)`.
+- Page: the export stage carries the requested theme; `preview.css` gives it that theme's variables; Mermaid and Vega read the theme at the block (`render/themeAt.ts`), so diagrams and charts are drawn for the print theme; the live preview is untouched.
+- HTML documents: "light" means the page's own light variant (`prefers-color-scheme: light` emulated in the print view only, DevTools `Emulation.setEmulatedMedia`); Folio does not restyle the page.
+- Tests: Core `PrintSettingsTests` (+8), ViewModels `PrintExportTests` (+6) and `HtmlExportTests` (+1), Vitest `themeAt.test.ts` (9) and `exporter.test.ts` (+3), Playwright `exportPrintTheme.spec.ts` (1), WPF `DocumentPrintingTests` (+4), FlaUI `ExportPdfTests` (+2 cases).
+
+#### Known issues
+- A user stylesheet rule scoped to the dark theme can leak a variable into a light print's diagram colours (ADR 0614). An older page without the field would ignore `theme` (host and page ship together).
+
+#### Decisions
+- ADR 0614, Accepted (revisit); ADR 0610 marked as amended by it. Default `light` (paper expectation).

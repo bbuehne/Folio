@@ -29,8 +29,11 @@ internal interface IEditorPageLink
     /// <summary>Opens the diff view (<see cref="BridgeSession.OpenDiffAsync"/>).</summary>
     Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken);
 
-    /// <summary>Makes the self-contained HTML export of the document (<see cref="BridgeSession.ExportHtmlAsync"/>, ADR 0600).</summary>
-    Task<HtmlExportAttempt> ExportHtmlAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Makes the self-contained HTML export of the document (<see cref="BridgeSession.ExportHtmlAsync(ThemeMode?, CancellationToken)"/>,
+    /// ADR 0600) in <paramref name="theme"/>, or the page's theme when null (ADR 0614).
+    /// </summary>
+    Task<HtmlExportAttempt> ExportHtmlAsync(ThemeMode? theme, CancellationToken cancellationToken);
 
     /// <summary>Copies the rendered selection as rich text (<see cref="BridgeSession.CopyRichSelectionAsync"/>, ADR 0620).</summary>
     Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken);

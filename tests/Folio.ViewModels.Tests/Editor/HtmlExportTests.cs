@@ -111,6 +111,20 @@ public sealed class HtmlExportTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_session_sends_the_theme_it_is_asked_for_and_leaves_it_out_otherwise()
+    {
+        await StartAsync();
+        PageExportsImage();
+
+        HtmlExportAttempt light = await OnUi(() => Session.ExportHtmlAsync(ThemeMode.Light, Ct));
+        HtmlExportAttempt dark = await OnUi(() => Session.ExportHtmlAsync(ThemeMode.Dark, Ct));
+        HtmlExportAttempt own = await OnUi(() => Session.ExportHtmlAsync(Ct));
+
+        Assert.All([light, dark, own], a => Assert.NotNull(a.Document));
+        Assert.Equal<ThemeMode?>([ThemeMode.Light, ThemeMode.Dark, null], _page.ExportRequests.Select(r => r.Theme));
+    }
+
+    [Fact]
     public async Task Exporting_asks_for_a_path_requests_the_page_export_embeds_the_folder_image_and_writes_the_file()
     {
         await StartAsync();
@@ -127,7 +141,9 @@ public sealed class HtmlExportTests : IAsyncDisposable
         Assert.Equal("notes.html", request.SuggestedFileName);
         Assert.Equal(_dir.Path, request.InitialDirectory);
         Assert.Equal(["html", "htm"], Assert.Single(request.Filters).Extensions);
-        Assert.Equal(Session.DocId, Assert.Single(_page.ExportRequests).DocId);
+        ExportHtmlPayload sent = Assert.Single(_page.ExportRequests);
+        Assert.Equal(Session.DocId, sent.DocId);
+        Assert.Null(sent.Theme); // an HTML file keeps the app's theme (ADR 0602); only print asks for one (ADR 0614)
 
         string written = await File.ReadAllTextAsync(target, Ct);
         Assert.StartsWith("<!DOCTYPE html>", written, StringComparison.Ordinal);

@@ -6,7 +6,11 @@ namespace Folio.ViewModels.Shell;
 /// <param name="Html">The whole file, as the HTML export makes it (images embedded, no script).</param>
 /// <param name="Title">The document's name (the header of a printed page).</param>
 /// <param name="Layout">Paper, margins and what is printed besides the text.</param>
-public sealed record PrintDocumentRequest(string Html, string Title, PdfPageLayout Layout);
+/// <param name="PreferLightColorScheme">
+/// Lay the document out with <c>prefers-color-scheme: light</c> whatever the system prefers (<c>print.theme</c> light, folio-pq3,
+/// ADR 0614): an HTML page that has a dark variant prints its light one. False: the system's preference, as the views use.
+/// </param>
+public sealed record PrintDocumentRequest(string Html, string Title, PdfPageLayout Layout, bool PreferLightColorScheme = false);
 
 /// <summary>The answer of <see cref="IDocumentPrinter.RenderPdfAsync"/>: the PDF, or why there is none.</summary>
 /// <param name="Pdf">The file's bytes; null when it failed.</param>

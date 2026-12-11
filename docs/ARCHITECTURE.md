@@ -521,7 +521,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `theme.customCss` | H->W | Ev | `{css}` from `styles\preview.css` in the settings folder; empty string removes it. `bridge.hello` also carries it as optional `customCss` (ADR 0271). **[implemented, folio-7aq.11]** | M2 |
 | `diff.open` | H->W | Req | `{docId, diskText, diskLabel?}` -> `{version}`: the page shows the diff view, the text on disk (read-only, left) against its live model (right); `not_found` when the document is not open in the page. A large `diskText` is a transfer (6.5; timeout 60 s) (ADR 0350, 0351) **[implemented in the page and in `BridgeSession.OpenDiffAsync`; nothing in the app calls it yet, folio-e33.5 and e33.7 do]** | M3 |
 | `diff.close` | H->W | Ev | `{docId}`: hide the diff view (ignored when none is open) (ADR 0350) **[implemented, `BridgeSession.CloseDiff`]** | M3 |
-| `export.html` | H->W | Req | `{docId}` -> `{html, images:[{token,url}], version, blockErrors}`: the page renders the open Markdown document again off screen and returns one self-contained HTML file (styles and KaTeX fonts inlined, Mermaid/Vega/maps as inline SVG, no script); each image the preview would load is a token the host replaces with a `data:` URL. `not_found`, `forbidden` (not Markdown, over the preview threshold), `internal`. Large `html` is a transfer (6.5; timeout 120 s) (ADR 0600 to 0602) **[implemented, `HtmlExporter` and `BridgeSession.ExportHtmlAsync`; see 6.9]** | M6 |
+| `export.html` | H->W | Req | `{docId, theme?}` -> `{html, images:[{token,url}], version, blockErrors}`: the page renders the open Markdown document again off screen (in `theme` when given, diagrams and charts included, else the page's theme; `theme` added by folio-pq3, ADR 0614, optional and backward compatible) and returns one self-contained HTML file (styles and KaTeX fonts inlined, Mermaid/Vega/maps as inline SVG, no script); each image the preview would load is a token the host replaces with a `data:` URL. `not_found`, `forbidden` (not Markdown, over the preview threshold), `internal`. Large `html` is a transfer (6.5; timeout 120 s) (ADR 0600 to 0602) **[implemented, `HtmlExporter` and `BridgeSession.ExportHtmlAsync`; see 6.9]** | M6 |
 | `clipboard.richSelection` | H->W | Req | `{docId}` -> `{empty, html, text, rtf, images:[{token,url,alt,width?,height?}]}`: the selection of the rendered Markdown view, cleaned like the export (no script, handlers, app UI or page attributes), math and diagram blocks as their source, each loadable image a token (HTML `src`, RTF `{\*\folioimage token}`) that the host resolves; `empty` when nothing in the preview is selected. `not_found` for another document. Timeout 30 s; large answers are transfers (6.5) (ADR 0620 to 0622) **[implemented, `RichCopy` and `BridgeSession.CopyRichSelectionAsync`; see 6.11]** | M6 |
 | `diff.state` | W->H | Ev | `{docId, open, hunkCount, closeReason?:"user"|"host"|"documentReplaced", kind?:"disk"|"reload"}` (`kind` absent means `disk`; `reload` is the page's own "What changed" diff, ADR 0352): the view opened, its number of changes changed (accept, typing) or it closed (ADR 0350) **[implemented, `BridgeSession.IsDiffOpen`, `DiffHunkCount`, `DiffStateChanged`]** | M3 |
 
@@ -618,13 +618,23 @@ Guards:
    `tests/e2e/htmlDocumentExport.spec.ts` (loads the files in `tests/e2e/html-export/`, which the Core test pins to the
    assembler's output for `fixtures/html/export-site`, with every request aborted); FlaUI `ExportHtmlDocumentTests`.
 
-### 6.10 Export to PDF and Print (SPEC 5.8, M6, folio-u6y.1, ADR 0610 to 0612)
+### 6.10 Export to PDF and Print (SPEC 5.8, M6, folio-u6y.1, ADR 0610 to 0612; HTML documents folio-hgo, ADR 0613)
 
 1. **Commands.** `file.exportPdf` (File > Export > PDF...) and `file.print` (File > Print..., Ctrl+Alt+P) run
-   `DocumentTabViewModel.ExportPdfAsync` / `PrintAsync` for Markdown tabs only. Both ask the page for the export document
-   exactly as 6.9 does (no bridge change), then hand it to the shell seam `IDocumentPrinter`
+   `DocumentTabViewModel.ExportPdfAsync` / `PrintAsync` for Markdown and HTML tabs. A Markdown tab asks the page for the
+   export document exactly as 6.9 does; an HTML tab uses Core's `HtmlDocumentExport` (6.9 item 5) with **scripts off**
+   whatever the view does (ADR 0613: the print view runs no script and the scripts frame would print as one clipped page;
+   the user is told after a PDF when the view runs the page's scripts). Both then hand the file to the shell seam `IDocumentPrinter`
    (`RenderPdfAsync`, `PrintAsync`) with a `PdfPageLayout` built by Core from the `print.*` settings
-   (`print.pageSize`, `print.orientation`, `print.marginMm`, `print.backgrounds`, `print.headerAndFooter`).
+   (`print.pageSize`, `print.orientation`, `print.marginMm`, `print.backgrounds`, `print.headerAndFooter`, `print.theme`). Backgrounds
+   are forced only for a dark Folio export (ADR 0610), never for an HTML page.
+   **Print theme (folio-pq3, ADR 0614):** `print.theme` (`light` default | `document`). Light: a Markdown tab sends
+   `export.html` with `theme: "light"`; the page's export stage carries `data-folio-theme="light"`, `preview.css` gives it the
+   light `--folio-md-*` values (`:root .folio-pane-preview[data-folio-theme=x]` outranks the page's theme rule), and Mermaid
+   and Vega read the theme at the block (`render/themeAt.ts`), so diagrams and charts are drawn light while the live preview
+   stays dark. Both kinds set `PrintDocumentRequest.PreferLightColorScheme`, and `PrintDocumentView` emulates
+   `prefers-color-scheme: light` for that view only (DevTools `Emulation.setEmulatedMedia`, before navigation): an HTML page
+   prints its own light variant if it has one; Folio does not restyle it. Export to HTML never asks for a theme.
 2. **Engine.** `WebViewDocumentPrinter` (WPF) loads the document in a hidden `PrintDocumentView` on the user-content
    WebView2 environment: no bridge, no host objects, scripts off, document served from memory, every other request
    refused. PDF: `PrintToPdfStreamAsync` then Core `PdfExportFile.Write` (atomic, never the source). Print: the WPF

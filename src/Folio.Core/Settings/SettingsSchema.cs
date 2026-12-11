@@ -64,6 +64,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<int>("print.marginMm", s => s.Print.MarginMm, (s, v) => s with { Print = s.Print with { MarginMm = v } }, Parsers.Int(PrintSettings.MinMarginMm, PrintSettings.MaxMarginMm), Writers.Int));
         list.Add(new SettingDescriptor<bool>("print.backgrounds", s => s.Print.Backgrounds, (s, v) => s with { Print = s.Print with { Backgrounds = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("print.headerAndFooter", s => s.Print.HeaderAndFooter, (s, v) => s with { Print = s.Print with { HeaderAndFooter = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<PrintTheme>("print.theme", s => s.Print.Theme, (s, v) => s with { Print = s.Print with { Theme = v } }, Parsers.Enum<PrintTheme>, Writers.Enum));
 
         return list;
     }

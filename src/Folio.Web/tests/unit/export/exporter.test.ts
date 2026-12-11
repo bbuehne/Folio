@@ -11,6 +11,7 @@ import { HtmlExporter, type ExportSource, type HtmlExporterOptions } from '../..
 import type { PageBlockRenderer } from '../../../src/render/asyncBlockHost';
 import type { RenderBackend } from '../../../src/render/preview';
 import { MarkdownRenderer } from '../../../src/render/renderer';
+import { themeAt } from '../../../src/render/themeAt';
 import { VegaBlocks } from '../../../src/render/vega';
 import { renderChartSvg } from '../../../src/render/vegaRender';
 import { fromDom, violations } from '../render/xssChecks';
@@ -136,6 +137,78 @@ describe('HtmlExporter', () => {
     expect(css).not.toContain(FONT_URL);
     expect(css).toContain('.folio-markdown { color: var(--folio-md-fg); }');
     expect(result.html).toContain(KATEX_FONT_NOTICE);
+  });
+
+  describe('a theme asked for by the host (folio-pq3, ADR 0614)', () => {
+    const CHART = ['```vega-lite', VEGA_LITE, '```', ''].join('\n');
+
+    /** A renderer that records what it sees at mount: the theme in force at the block and the stage's own attribute. */
+    function probe(seen: string[]): PageBlockRenderer {
+      return {
+        kind: 'mermaid',
+        mount: (el) => {
+          seen.push(`${themeAt(el)}|${el.closest('.folio-export-stage')?.getAttribute('data-folio-theme') ?? 'none'}`);
+          return Promise.resolve();
+        },
+      };
+    }
+
+    function chartSvg(result: ExportHtmlResult): string {
+      const chart = article(parse(result)).querySelector('.folio-vega');
+      return `${chart?.getAttribute('data-folio-vega-theme') ?? ''}\n${chart?.querySelector('svg')?.outerHTML ?? ''}`;
+    }
+
+    it('writes the file in that theme and draws its blocks in it while the page shows another', async () => {
+      document.documentElement.setAttribute('data-folio-theme', 'dark');
+      try {
+        const seen: string[] = [];
+        const result = await exporter({ renderers: [vegaRenderer(), probe(seen)] }).export({ ...source(`${CHART}\n\`\`\`mermaid\ngraph TD; A-->B\n\`\`\`\n`), theme: 'light' });
+
+        const doc = parse(result);
+        expect(doc.documentElement.getAttribute('data-folio-theme')).toBe('light');
+        expect(doc.querySelector('meta[name="color-scheme"]')?.getAttribute('content')).toBe('light');
+        expect(seen).toEqual(['light|light']);
+        expect(article(doc).querySelector('.folio-vega')?.getAttribute('data-folio-vega-theme')).toBe('light');
+        expect(document.documentElement.getAttribute('data-folio-theme')).toBe('dark'); // the page is untouched
+        expect(document.querySelector('.folio-export-stage')).toBeNull();
+      } finally {
+        document.documentElement.removeAttribute('data-folio-theme');
+      }
+    });
+
+    it('without one, keeps the page theme (as before the field existed)', async () => {
+      document.documentElement.setAttribute('data-folio-theme', 'highContrast');
+      try {
+        const seen: string[] = [];
+        const result = await exporter({ renderers: [probe(seen)] }).export(source('```mermaid\ngraph TD; A-->B\n```\n'));
+
+        expect(parse(result).documentElement.getAttribute('data-folio-theme')).toBe('highContrast');
+        expect(seen).toEqual(['highContrast|highContrast']);
+      } finally {
+        document.documentElement.removeAttribute('data-folio-theme');
+      }
+    });
+
+    it('draws the chart for the theme: a light export of a dark page equals an export of a light page, not the dark one', async () => {
+      const make = async (page: string | null, theme?: 'light'): Promise<string> => {
+        if (page === null) document.documentElement.removeAttribute('data-folio-theme');
+        else document.documentElement.setAttribute('data-folio-theme', page);
+        try {
+          return chartSvg(await exporter().export(theme === undefined ? source(CHART) : { ...source(CHART), theme }));
+        } finally {
+          document.documentElement.removeAttribute('data-folio-theme');
+        }
+      };
+
+      const lightFromDark = await make('dark', 'light');
+      const dark = await make('dark');
+      const light = await make(null);
+
+      expect(lightFromDark.startsWith('light\n<svg')).toBe(true);
+      expect(lightFromDark).toBe(light);
+      expect(dark.startsWith('dark\n<svg')).toBe(true);
+      expect(dark).not.toBe(lightFromDark);
+    });
   });
 
   it('keeps the rendered content: highlighted code without its toolbar, math, Vega as inline SVG, no page bookkeeping', async () => {

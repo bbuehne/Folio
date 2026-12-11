@@ -235,6 +235,8 @@ Status meanings:
 | [0610](0610-print-and-pdf-settings-stylesheet-and-scope.md) | Print and PDF: settings, defaults, print stylesheet, dark-theme limit, gestures | Accepted (revisit) | 2026-12-10 |
 | [0611](0611-print-the-export-document-in-a-hidden-locked-down-webview2.md) | Print the export document in a hidden, locked-down WebView2 | Accepted (revisit) | 2026-12-10 |
 | [0612](0612-print-and-pdf-scope-markdown-only.md) | Print and PDF scope: Markdown only (HTML follow-up, LaTeX out of scope) | Accepted (revisit) | 2026-12-10 |
+| [0613](0613-print-and-pdf-of-html-documents.md) | Print and PDF of HTML documents: the host's export with scripts off, in the existing print view | Accepted (revisit) | 2026-12-11 |
+| [0614](0614-light-print-theme.md) | Print theme: light by default; the page draws a light copy on request; HTML pages get their own light scheme | Accepted (revisit) | 2026-12-11 |
 | [0620](0620-copy-as-rich-text-flow-and-clipboard-formats.md) | Copy as Rich Text: the page extracts and cleans, the host resolves images and writes CF_HTML, RTF and text | Accepted (revisit) | 2026-12-10 |
 | [0621](0621-copy-as-rich-text-math-diagrams-charts-as-source.md) | Copy as Rich Text: formulas, diagrams, charts and maps are copied as their source | Accepted (revisit) | 2026-12-10 |
 | [0622](0622-copy-as-rich-text-images.md) | Copy as Rich Text: images as file URLs in the HTML and embedded pictures in the RTF, decided by the host | Accepted (revisit) | 2026-12-10 |

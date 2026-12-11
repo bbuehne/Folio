@@ -200,6 +200,194 @@ public sealed class DocumentPrintingTests : IDisposable
         }, TestContext.Current.CancellationToken);
     });
 
+    // ---- HTML documents (folio-hgo, ADR 0613): Core's export of the page with scripts off, in the same view ----
+
+    private static string RepoRoot()
+    {
+        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            if (File.Exists(Path.Combine(d.FullName, "Folio.slnx"))) return d.FullName;
+        }
+
+        throw new InvalidOperationException("Folio.slnx not found above the test assembly.");
+    }
+
+    /// <summary>A copy of fixtures/html/export-site in the test's own folder (the originals are never touched).</summary>
+    private string CopyExportSite()
+    {
+        string source = Path.Combine(RepoRoot(), "fixtures", "html", "export-site");
+        string target = Path.Combine(_env.Root, "site");
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+
+        return Path.Combine(target, "index.html");
+    }
+
+    private static async Task<string> EvaluateAsync(PrintDocumentView view, string expression)
+    {
+        string answer = await view.Core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression, returnByValue = true }));
+        return JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").ToString();
+    }
+
+    [Fact]
+    public Task An_html_documents_scripts_off_export_lays_out_in_the_view_with_its_files_and_without_a_request() => _ui.RunAsync(async () =>
+    {
+        string index = CopyExportSite();
+        HtmlDocumentExportResult export = await HtmlDocumentExport.AssembleAsync(
+            await File.ReadAllTextAsync(index, TestContext.Current.CancellationToken), index, new HtmlDocumentExportOptions { ScriptsEnabled = false }, TestContext.Current.CancellationToken);
+
+        (string state, IReadOnlyList<string> refused) = await PrintDocumentView.RunAsync(Content, export.Html, LoadTimeout, async view =>
+        {
+            string probe = await EvaluateAsync(view, "[document.getElementById('photo').naturalWidth, document.getElementById('vector').naturalWidth,"
+                + " document.fonts.check('16px FixtureFont'), getComputedStyle(document.getElementById('title')).color,"
+                + " document.getElementById('noscript-note') !== null, document.getElementById('script-output').textContent, document.scripts.length].join('|')");
+            using Stream pdf = await view.Core.PrintToPdfStreamAsync(view.Environment.CreatePrintSettings());
+            return (probe, (IReadOnlyList<string>)view.RefusedRequests.ToList());
+        }, TestContext.Current.CancellationToken);
+
+        // The images decode, the fixture font is in, base.css (imported by site.css) colours the title, noscript content shows,
+        // no script is in the page and none ran.
+        Assert.Equal("64|32|true|rgb(10, 120, 60)|true|Script did not run.|0", state);
+        // Everything is inline: nothing but (perhaps) the engine's own favicon probe is asked of the network. The remote image
+        // was left out by the document's policy (remote content blocked) before the view saw the page.
+        Assert.All(refused, r => Assert.EndsWith("/favicon.ico", r, StringComparison.Ordinal));
+        Assert.Equal(1, export.RemoteBlocked);
+    });
+
+    [Fact]
+    public Task An_html_document_becomes_a_pdf_with_its_own_page_breaks_on_the_paper_of_the_settings() => _ui.RunAsync(async () =>
+    {
+        string folder = Path.Combine(_env.Root, "breaks");
+        Directory.CreateDirectory(folder);
+        string index = Path.Combine(folder, "page.html");
+        await File.WriteAllTextAsync(Path.Combine(folder, "print.css"), "@media print { section { break-after: page; } }", TestContext.Current.CancellationToken);
+        string text = "<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"print.css\"></head><body>"
+            + "<section><h1>One</h1></section><section><h1>Two</h1></section><section><h1>Three</h1></section>"
+            + "<script>document.body.append(document.createElement('section'))</script></body></html>";
+        HtmlDocumentExportResult export = await HtmlDocumentExport.AssembleAsync(text, index, new HtmlDocumentExportOptions { ScriptsEnabled = false }, TestContext.Current.CancellationToken);
+
+        PdfRenderResult result = await NewPrinter().RenderPdfAsync(
+            Request(export.Html, new PrintSettings { PageSize = PrintPageSize.A5 }, "page.html"), TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Error);
+        Assert.Equal(3, Pages(result.Pdf!)); // the page's own print stylesheet (embedded from its folder) breaks after each section
+        (double width, double height) = MediaBox(result.Pdf!);
+        Assert.Equal(419.53, width, 0.5); // A5: 148 x 210 mm
+        Assert.Equal(595.28, height, 0.5);
+    });
+
+    [Fact]
+    public Task A_pages_own_at_page_size_keeps_the_paper_of_the_settings_but_its_orientation_turns_the_sheet() => _ui.RunAsync(async () =>
+    {
+        // Observed engine behaviour, pinned so a runtime update that changes it is noticed (ADR 0613): the paper size of the
+        // settings wins over the page's @page size, but a landscape @page turns the sheet.
+        var letter = new PrintSettings { PageSize = PrintPageSize.Letter };
+        PdfRenderResult a3 = await NewPrinter().RenderPdfAsync(Request(Document(1, head: "<style>@page { size: A3; margin: 0 }</style>"), letter), TestContext.Current.CancellationToken);
+        PdfRenderResult landscape = await NewPrinter().RenderPdfAsync(Request(Document(1, head: "<style>@page { size: A3 landscape }</style>"), letter), TestContext.Current.CancellationToken);
+
+        (double width, double height) = MediaBox(a3.Pdf!);
+        Assert.Equal(612, width, 1); // Letter portrait
+        Assert.Equal(792, height, 1);
+        (width, height) = MediaBox(landscape.Pdf!);
+        Assert.Equal(792, width, 1); // Letter, turned
+        Assert.Equal(612, height, 1);
+    });
+
+    // ---- print.theme (folio-pq3, ADR 0614) ----
+
+    /// <summary>The fill colours (0 to 255 per channel) that the PDF's page content paints with the <c>rg</c> operator.</summary>
+    internal static IReadOnlyList<(int R, int G, int B)> FillColours(byte[] pdf)
+    {
+        var colours = new List<(int, int, int)>();
+        string raw = Encoding.Latin1.GetString(pdf);
+        foreach (Match stream in Regex.Matches(raw, @"stream\r?\n"))
+        {
+            int start = stream.Index + stream.Length;
+            int end = raw.IndexOf("endstream", start, StringComparison.Ordinal);
+            if (end < 0) continue;
+            string content;
+            try
+            {
+                using var input = new MemoryStream(pdf, start, end - start);
+                using var inflate = new System.IO.Compression.ZLibStream(input, System.IO.Compression.CompressionMode.Decompress);
+                using var reader = new StreamReader(inflate, Encoding.Latin1);
+                content = reader.ReadToEnd();
+            }
+            catch (InvalidDataException)
+            {
+                continue; // not a Flate stream (an image, a font)
+            }
+
+            foreach (Match op in Regex.Matches(content, @"(?<![\w.])([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg\b"))
+            {
+                int Channel(int i) => (int)Math.Round(double.Parse(op.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture) * 255);
+                colours.Add((Channel(1), Channel(2), Channel(3)));
+            }
+        }
+
+        return colours;
+    }
+
+    private const string SchemePage = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>"
+        + "html{background:#ffffff;color:#000000}"
+        + "@media (prefers-color-scheme: dark){html{background:#1e1e1e;color:#d4d4d4}}"
+        + "</style></head><body><p>Text that reads in both schemes.</p></body></html>";
+
+    [Theory]
+    [InlineData(false, "rgb(255, 255, 255)")]
+    [InlineData(true, "rgb(30, 30, 30)")]
+    public Task The_view_lays_the_document_out_for_the_requested_color_scheme_on_screen_and_in_the_pdf(bool dark, string expected) => _ui.RunAsync(async () =>
+    {
+        // Light and dark are both asked for explicitly, so the result does not depend on this machine's own preference.
+        PrintColorScheme scheme = dark ? PrintColorScheme.Dark : PrintColorScheme.Light;
+        (string background, byte[] pdf) = await PrintDocumentView.RunAsync(Content, SchemePage, scheme, LoadTimeout, async view =>
+        {
+            string value = await EvaluateAsync(view, "getComputedStyle(document.documentElement).backgroundColor");
+            CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
+            settings.ShouldPrintBackgrounds = true;
+            using Stream stream = await view.Core.PrintToPdfStreamAsync(settings);
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy);
+            return (value, copy.ToArray());
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, background);
+        // The emulation also holds while the engine prints: the dark page's colour is painted only for the dark scheme.
+        bool darkFill = FillColours(pdf).Contains((30, 30, 30));
+        Assert.Equal(dark, darkFill);
+    });
+
+    [Fact]
+    public Task The_printer_asks_the_view_for_light_only_when_the_request_prefers_it() => _ui.RunAsync(async () =>
+    {
+        Assert.Equal(PrintColorScheme.Light, WebViewDocumentPrinter.ColorSchemeOf(Request(SchemePage) with { PreferLightColorScheme = true }));
+        Assert.Equal(PrintColorScheme.System, WebViewDocumentPrinter.ColorSchemeOf(Request(SchemePage)));
+
+        // Through the printer: a page whose dark variant the system may prefer prints its light one.
+        PdfRenderResult light = await NewPrinter().RenderPdfAsync(Request(SchemePage) with { PreferLightColorScheme = true }, TestContext.Current.CancellationToken);
+        Assert.DoesNotContain((30, 30, 30), FillColours(light.Pdf!));
+    });
+
+    [Fact]
+    public Task The_pdf_colour_reader_sees_a_dark_export_page_and_not_a_light_one() => _ui.RunAsync(async () =>
+    {
+        // The checker the FlaUI light-print test relies on: a dark Folio export (its sheet painted #1e1e1e, ADR 0610) has the
+        // dark fill; the same document light has none.
+        const string css = "<style>html[data-folio-theme='dark']{background:#1e1e1e;color:#d4d4d4}body{margin:0}</style>";
+        string dark = Document(3, head: css).Replace("data-folio-theme=\"light\"", "data-folio-theme=\"dark\"", StringComparison.Ordinal);
+        string light = Document(3, head: css);
+
+        PdfRenderResult darkPdf = await NewPrinter().RenderPdfAsync(Request(dark), TestContext.Current.CancellationToken);
+        PdfRenderResult lightPdf = await NewPrinter().RenderPdfAsync(Request(light), TestContext.Current.CancellationToken);
+
+        Assert.Contains((30, 30, 30), FillColours(darkPdf.Pdf!));
+        Assert.DoesNotContain((30, 30, 30), FillColours(lightPdf.Pdf!));
+    });
+
     // ---- the hidden view ----
 
     [Fact]

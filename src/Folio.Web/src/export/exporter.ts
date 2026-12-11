@@ -30,6 +30,11 @@ export interface ExportSource {
   readonly text: string;
   /** The policy the preview renders this document with (`doc.open`, `content.policy`). */
   readonly policy: ContentPolicy;
+  /**
+   * The theme to write the file in (`export.html` `theme`, folio-pq3, ADR 0614); absent: the theme the page shows now. The
+   * stage carries it, so diagrams and charts are drawn in it, and the file's root declares it; the live preview is untouched.
+   */
+  readonly theme?: ExportTheme | undefined;
 }
 
 export interface HtmlExporterOptions {
@@ -95,11 +100,14 @@ export class HtmlExporter {
     if (response.error !== undefined) throw refuse('internal', `The document could not be rendered: ${response.error}`);
 
     const doc = this.#options.document;
-    const theme = currentTheme(doc);
+    const theme = source.theme ?? currentTheme(doc);
     // The stage has the preview pane's class (theme variables) and the article its class (layout and block styles). It
     // is laid out (diagrams measure text) but not painted or reachable: hidden, off screen, outside the accessibility tree.
+    // It carries the export's theme, so its variables and the diagrams and charts drawn in it are that theme's even when
+    // the page shows another (a light print of a dark document, ADR 0614).
     const stage = doc.createElement('div');
     stage.className = 'folio-pane-preview folio-export-stage';
+    stage.setAttribute('data-folio-theme', theme);
     stage.setAttribute('aria-hidden', 'true');
     stage.setAttribute('inert', '');
     stage.style.cssText = 'position:fixed;left:-20000px;top:0;width:980px;visibility:hidden;overflow:visible;pointer-events:none;contain:layout style;';

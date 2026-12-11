@@ -864,12 +864,18 @@ public sealed record ContentReadDataResult
 }
 
 /// <summary>
-/// <c>export.html</c> (H-&gt;W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme, and returns one self-contained HTML file: styles inlined, KaTeX fonts as <c>data:</c> URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's <c>src</c> is a token (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>) that the host replaces with a <c>data:</c> URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large <c>html</c> is chunked like <c>doc.getText</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page), <c>forbidden</c> (not a Markdown document, or larger than the preview threshold), <c>internal</c> (the render failed).
+/// <c>export.html</c> (H-&gt;W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme (or the <c>theme</c> asked for), and returns one self-contained HTML file: styles inlined, KaTeX fonts as <c>data:</c> URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's <c>src</c> is a token (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>) that the host replaces with a <c>data:</c> URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large <c>html</c> is chunked like <c>doc.getText</c> content (ADR 0045). Errors: <c>not_found</c> (the document is not open in this page), <c>forbidden</c> (not a Markdown document, or larger than the preview threshold), <c>internal</c> (the render failed).
 /// </summary>
 public sealed record ExportHtmlPayload
 {
     [JsonPropertyName("docId")]
     public required string DocId { get; init; }
+
+    /// <summary>
+    /// The theme to write the file in (M6, folio-pq3, ADR 0614): the page renders off screen in it, diagrams and charts are drawn in it, and the file's root declares it; the live preview keeps the app's theme. Absent: the theme the page shows now (the behaviour before this field). The host sends <c>light</c> for a light print of a dark document (<c>print.theme</c>).
+    /// </summary>
+    [JsonPropertyName("theme")]
+    public ThemeMode? Theme { get; init; }
 }
 
 /// <summary>

@@ -367,4 +367,65 @@ public sealed class CommandLineParserTests
             Assert.Contains($"  {code}  ", CommandLineParser.HelpText, StringComparison.Ordinal);
         }
     }
+
+    // ---- folio mcp (folio-8mi, ADR 0710) ----------------------------------------------------------------------------
+
+    [Fact]
+    public void Mcp_AsTheFirstArgument_RunsTheMcpServer_WithNothingToOpen()
+    {
+        LaunchOptions options = Ok("mcp");
+
+        Assert.True(options.Mcp);
+        Assert.Empty(options.Targets);
+        Assert.False(options.Wait);
+        Assert.False(options.Automation);
+        Assert.False(options.BackgroundPrimary);
+        Assert.Null(options.DataDir);
+    }
+
+    [Theory]
+    [InlineData("--data-dir", @"D:\folio-data")]
+    [InlineData(@"--data-dir=D:\folio-data")]
+    public void Mcp_TakesADataDirectory(params string[] rest)
+    {
+        LaunchOptions options = Ok(["mcp", .. rest]);
+
+        Assert.True(options.Mcp);
+        Assert.Equal(@"D:\folio-data", options.DataDir);
+    }
+
+    [Theory]
+    [InlineData("mcp", "notes.md")]
+    [InlineData("mcp", "--wait")]
+    [InlineData("mcp", "--new-window")]
+    [InlineData("mcp", "--automation")]
+    [InlineData("mcp", "--background-primary")]
+    [InlineData("mcp", "--data-dir")]
+    [InlineData("mcp", "--data-dir", @"D:\a", "--data-dir", @"D:\b")]
+    [InlineData("mcp", "--", "notes.md")]
+    public void Mcp_RefusesAnythingElse(params string[] args)
+    {
+        Fails(args);
+    }
+
+    [Theory]
+    [InlineData(".\\mcp")]
+    [InlineData("--", "mcp")]
+    [InlineData("--new-window", "mcp")]
+    [InlineData("MCP")]
+    public void Mcp_ElsewhereOrSpelledDifferently_IsAFileToOpen(params string[] args)
+    {
+        LaunchOptions options = Ok(args);
+
+        Assert.False(options.Mcp);
+        Assert.Single(options.Targets);
+    }
+
+    [Fact]
+    public void Mcp_Help_ShowsTheHelp_WhichDocumentsMcp()
+    {
+        Assert.Equal(CommandLineAction.ShowHelp, Parse("mcp", "--help").Action);
+        Assert.Contains("folio mcp", CommandLineParser.HelpText, StringComparison.Ordinal);
+        Assert.Contains("claude mcp add folio -- folio mcp", CommandLineParser.HelpText, StringComparison.Ordinal);
+    }
 }

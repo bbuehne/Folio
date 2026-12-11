@@ -365,6 +365,22 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         return _updates;
     }
 
+    /// <summary>"Make Folio the default" (ADR 0735): the notice, and the Settings and Welcome buttons; null until attached (installed copies and the test hook only).</summary>
+    public Integration.DefaultAppViewModel? DefaultApp { get; private set; }
+
+    /// <summary>Connects "Make Folio the default" (ADR 0735). Call once at startup, before the first window; the app disposes it.</summary>
+    public void AttachDefaultApp(Integration.DefaultAppViewModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (DefaultApp is not null)
+        {
+            throw new InvalidOperationException("Make Folio the default is already attached.");
+        }
+
+        DefaultApp = model;
+        OnPropertyChanged(nameof(DefaultApp));
+    }
+
     /// <summary>True when "Welcome to Folio" can run: an installed copy (or the test hook's simulated install) with settings attached.</summary>
     public bool CanShowWelcome => _welcomePresenter is not null && _settingsStore is not null && !_disposed;
 
@@ -408,7 +424,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             return open;
         }
 
-        _welcomeModel = new WelcomeViewModel(_settingsStore!, _welcomeInstall!);
+        _welcomeModel = new WelcomeViewModel(_settingsStore!, _welcomeInstall!, DefaultApp);
         _welcomeShown = _welcomePresenter!.ShowAsync(_welcomeModel);
         return _welcomeShown;
     }
@@ -504,7 +520,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _dispatcher,
                 Dialogs,
                 path => OpenPathsAsync([path], newWindow: false),
-                DisplayScale);
+                DisplayScale,
+                DefaultApp);
             model.Disposed += (_, _) =>
             {
                 if (ReferenceEquals(_settingsViewModel, model))
@@ -717,6 +734,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _recent.Changed -= OnRecentChanged;
         _themeService.Changed -= OnThemeChanged;
         _settingsViewModel?.Dispose();
+        DefaultApp?.Dispose();
         _autosave?.Dispose();
         if (_externalChanges is { } changes)
         {

@@ -255,7 +255,32 @@
                 <CheckBox Content="HTML files (.html, .htm)" IsChecked="{Binding AssociateHtml, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_AssociateHtml" AutomationProperties.Name="Associate HTML files" />
                 <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_AssociationsHint"
-                           Text="Adds Folio to Explorer's Open with menu and an &quot;Open with Folio&quot; command for these files (installed Folio only). Folio never makes itself the default app: choose it in Open with &gt; Choose another app, or in Windows Settings &gt; Apps &gt; Default apps." />
+                           Text="Adds Folio to Explorer's Open with menu, an &quot;Open with Folio&quot; command and Windows' Default apps list for these files (installed Folio only). Folio never makes itself the default app: you choose it in Windows." />
+                <!-- "Make Folio the default" (ADR 0735): only where Folio is installed (DefaultApp is null in dev and test builds). -->
+                <StackPanel Visibility="{Binding DefaultApp, Converter={StaticResource VisibleWhen}}"
+                            AutomationProperties.AutomationId="Setting_DefaultAppSection">
+                    <TextBlock Text="{Binding DefaultApp.MarkdownStatus}" TextWrapping="Wrap" Margin="0,6,0,0"
+                               AutomationProperties.AutomationId="Setting_DefaultMarkdownStatus" />
+                    <TextBlock Text="{Binding DefaultApp.HtmlStatus}" TextWrapping="Wrap" Margin="0,2,0,0"
+                               AutomationProperties.AutomationId="Setting_DefaultHtmlStatus" />
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <Button Content="Make Folio the default app..." Padding="12,4" HorizontalAlignment="Left"
+                                Command="{Binding DefaultApp.OpenDefaultAppsCommand}"
+                                AutomationProperties.AutomationId="Setting_MakeDefault"
+                                AutomationProperties.Name="Make Folio the default app"
+                                AutomationProperties.HelpText="{Binding DefaultApp.ButtonHint}" />
+                        <Button Content="Check again" Padding="12,4" Margin="8,0,0,0"
+                                Command="{Binding DefaultApp.CheckAgainCommand}"
+                                AutomationProperties.AutomationId="Setting_DefaultCheckAgain"
+                                AutomationProperties.Name="Check again which app opens these files" />
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource HintText}" Text="{Binding DefaultApp.ButtonHint}"
+                               AutomationProperties.AutomationId="Setting_MakeDefaultHint" />
+                </StackPanel>
+                <CheckBox Content="Offer to make Folio the default for Markdown files" Margin="0,6,0,0" IsChecked="{Binding AskToMakeDefault, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_AskToMakeDefault" AutomationProperties.Name="Offer to make Folio the default for Markdown files" />
+                <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_AskToMakeDefaultHint"
+                           Text="When Markdown files are associated but open with another app, Folio asks once per start. &quot;Don't ask again&quot; turns this off." />
 
                 <TextBlock Text="Command line" Style="{StaticResource SectionHeader}" />
                 <CheckBox Content="Add the folio command to my PATH" IsChecked="{Binding FolioOnPath, Mode=TwoWay}"

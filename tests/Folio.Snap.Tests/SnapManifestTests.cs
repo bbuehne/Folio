@@ -278,4 +278,13 @@ public sealed class SnapManifestTests : IDisposable
             Parse("""{ "version": 1, "simulatedInstallRoot": "C:\\Users\\Ada\\AppData\\Local\\FolioApp", "shots": [ { "name": "one" } ] }""").SimulatedInstallRoot);
         Assert.Contains("absolute", Fails("""{ "version": 1, "simulatedInstallRoot": "FolioApp", "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SimulatedDefaultApps_IsOptionalAndIsOtherOrFolio()
+    {
+        Assert.Null(Parse("""{ "version": 1, "shots": [ { "name": "one" } ] }""").SimulatedDefaultApps);
+        Assert.Equal("other", Parse("""{ "version": 1, "simulatedDefaultApps": "other", "shots": [ { "name": "one" } ] }""").SimulatedDefaultApps);
+        Assert.Equal("folio", Parse("""{ "version": 1, "simulatedDefaultApps": "folio", "shots": [ { "name": "one" } ] }""").SimulatedDefaultApps);
+        Assert.Contains("simulatedDefaultApps", Fails("""{ "version": 1, "simulatedDefaultApps": "brave", "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
+    }
 }

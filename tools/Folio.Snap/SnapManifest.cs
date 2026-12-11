@@ -140,6 +140,13 @@ internal sealed class SnapManifestSpec
     /// </summary>
     public string? SimulatedInstallRoot { get; init; }
 
+    /// <summary>
+    /// Simulated default apps for this run (ADR 0735): <c>other</c> or <c>folio</c>. Folio is started with
+    /// <c>FOLIO_TEST_DEFAULT_APPS</c> set to it, so "Make Folio the default" exists with an in-process fake: Windows' defaults
+    /// are not read and Windows Settings is never opened.
+    /// </summary>
+    public string? SimulatedDefaultApps { get; init; }
+
     public required SnapShotSpec[] Shots { get; init; }
 }
 
@@ -274,16 +281,20 @@ internal sealed partial class SnapManifest
     public const int DefaultWidth = 1280;
     public const int DefaultHeight = 800;
 
-    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot)
+    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot, string? simulatedDefaultApps)
     {
         Shots = shots;
         SimulatedInstallRoot = simulatedInstallRoot;
+        SimulatedDefaultApps = simulatedDefaultApps;
     }
 
     public IReadOnlyList<SnapShot> Shots { get; }
 
     /// <summary>See <see cref="SnapManifestSpec.SimulatedInstallRoot"/>; null for none.</summary>
     public string? SimulatedInstallRoot { get; }
+
+    /// <summary>See <see cref="SnapManifestSpec.SimulatedDefaultApps"/>; null for none.</summary>
+    public string? SimulatedDefaultApps { get; }
 
     /// <exception cref="SnapException">The file is missing, not valid JSON, or invalid.</exception>
     public static SnapManifest Load(string manifestPath)
@@ -329,6 +340,11 @@ internal sealed partial class SnapManifest
         if (spec.SimulatedInstallRoot is { } simulated && !System.IO.Path.IsPathFullyQualified(simulated))
         {
             throw new SnapException($"simulatedInstallRoot '{simulated}' must be an absolute path.");
+        }
+
+        if (spec.SimulatedDefaultApps is { } defaults && defaults is not ("other" or "folio"))
+        {
+            throw new SnapException($"simulatedDefaultApps '{defaults}' must be \"other\" or \"folio\".");
         }
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -459,7 +475,7 @@ internal sealed partial class SnapManifest
             shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
-        return new SnapManifest(shots, spec.SimulatedInstallRoot);
+        return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps);
     }
 
     /// <summary>The output file of a shot in a theme: <c>&lt;name&gt;-light.png</c> / <c>&lt;name&gt;-dark.png</c>.</summary>
@@ -516,6 +532,10 @@ internal sealed partial class SnapManifest
         ["editor.zoom"] = "number",
         ["display.interfaceScale"] = "number",
         ["display.followWindowsTextSize"] = "bool",
+        // "Make Folio the default" shots (ADR 0735). Only stored: a Snap run never touches the registry (ADR 0724).
+        ["fileAssociations.markdown"] = "bool",
+        ["fileAssociations.html"] = "bool",
+        ["fileAssociations.askToMakeDefault"] = "bool",
     };
 
     private static KeyValuePair<string, JsonElement>[] ResolveSettings(Dictionary<string, JsonElement>? settings, string where)

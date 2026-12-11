@@ -1,0 +1,71 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.DefaultAppBanner"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Folio.App.Wpf"
+             IsTabStop="False"
+             Focusable="False"
+             AutomationProperties.AutomationId="DefaultAppBanner"
+             AutomationProperties.Name="{Binding NoticeMessage}"
+             AutomationProperties.HelpText="{Binding NoticeDetail}"
+             AutomationProperties.LiveSetting="Polite">
+    <!-- "Make Folio the default" (ADR 0735). DataContext: AppViewModel.DefaultApp (null in dev and test builds: the control's
+         Visibility, set in code, is then Collapsed). A non-modal info bar under the menu; it never takes focus when it
+         appears. Fluent theme brushes only, so light, dark and high contrast follow the app theme. -->
+    <UserControl.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
+    </UserControl.Resources>
+    <Border Padding="12,8" BorderThickness="0,0,0,1"
+            Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+            BorderBrush="{DynamicResource SystemFillColorAttentionBrush}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" FontFamily="{DynamicResource IconFont}" FontSize="16" Margin="0,1,12,0" VerticalAlignment="Top"
+                       Text="&#xE7AC;" Foreground="{DynamicResource SystemFillColorAttentionBrush}" />
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="{Binding NoticeMessage}" TextWrapping="Wrap" FontWeight="SemiBold"
+                           AutomationProperties.AutomationId="DefaultApp_Message" />
+                <TextBlock Text="{Binding NoticeDetail}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AutomationId="DefaultApp_Detail"
+                           Visibility="{Binding NoticeDetail, Converter={StaticResource VisibleWhen}}" />
+                <WrapPanel Margin="0,8,0,0" Orientation="Horizontal">
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding MakeDefaultCommand}"
+                            Content="_Open Default apps"
+                            AutomationProperties.AutomationId="DefaultApp_MakeDefault"
+                            AutomationProperties.Name="Open Default apps"
+                            ToolTip="Opens Windows Settings &gt; Default apps on Folio, where you choose it for .md files."
+                            Visibility="{Binding IsOffer, Converter={StaticResource VisibleWhen}}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding NotNowCommand}"
+                            Content="_Not now"
+                            AutomationProperties.AutomationId="DefaultApp_NotNow"
+                            AutomationProperties.Name="Not now"
+                            ToolTip="Hide this until Folio starts again."
+                            Visibility="{Binding IsOffer, Converter={StaticResource VisibleWhen}}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding DontAskAgainCommand}"
+                            Content="_Don't ask again"
+                            AutomationProperties.AutomationId="DefaultApp_DontAskAgain"
+                            AutomationProperties.Name="Don't ask again"
+                            ToolTip="Never offer this again. You can still do it from File &gt; Settings &gt; File associations."
+                            Visibility="{Binding IsOffer, Converter={StaticResource VisibleWhen}}" />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding CheckAgainCommand}"
+                            Content="_Check again"
+                            AutomationProperties.AutomationId="DefaultApp_CheckAgain"
+                            AutomationProperties.Name="Check again"
+                            ToolTip="Read which app Windows now uses for .md files."
+                            Visibility="{Binding IsWaiting, Converter={StaticResource VisibleWhen}}" />
+                </WrapPanel>
+            </StackPanel>
+            <Button Grid.Column="2" Margin="8,0,0,0" Padding="6" VerticalAlignment="Top"
+                    Command="{Binding DismissCommand}"
+                    AutomationProperties.AutomationId="DefaultApp_Dismiss"
+                    AutomationProperties.Name="Dismiss"
+                    ToolTip="Dismiss">
+                <TextBlock FontFamily="{DynamicResource IconFont}" FontSize="12" Text="&#xE711;" />
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>

@@ -32,6 +32,25 @@ public sealed class ShellSettingsTests
     }
 
     [Fact]
+    public void The_default_app_offer_is_on_by_default_and_kept_as_fileAssociations_askToMakeDefault()
+    {
+        Assert.True(FolioSettings.Defaults.FileAssociations.AskToMakeDefault);
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "fileAssociations": { "markdown": true, "askToMakeDefault": "no" } }""");
+        using (var store = new SettingsStore(dir.Paths))
+        {
+            Assert.True(store.Current.FileAssociations.AskToMakeDefault); // invalid: the default, with a diagnostic
+            Assert.Contains(store.Diagnostics, d => d.Key == "fileAssociations.askToMakeDefault" && d.Code == SettingsDiagnosticCode.InvalidValue);
+            Assert.True(store.Update(s => s with { FileAssociations = s.FileAssociations with { AskToMakeDefault = false } }).Success);
+        }
+
+        Assert.Contains("\"askToMakeDefault\": false", dir.ReadSettings(), StringComparison.Ordinal);
+        using var reread = new SettingsStore(dir.Paths);
+        Assert.False(reread.Current.FileAssociations.AskToMakeDefault);
+        Assert.True(reread.Current.FileAssociations.Markdown);
+    }
+
+    [Fact]
     public void An_invalid_value_uses_the_default_with_a_diagnostic()
     {
         using var dir = new TempSettingsDir();

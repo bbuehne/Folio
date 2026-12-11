@@ -124,7 +124,19 @@
             <CheckBox Content="Use Folio for HTML files (.html, .htm)" IsChecked="{Binding AssociateHtml, Mode=TwoWay}" Margin="0,6,0,0"
                       AutomationProperties.AutomationId="Welcome_AssociateHtml" AutomationProperties.Name="Use Folio for HTML files" />
             <TextBlock Style="{StaticResource HintText}"
-                       Text="Adds Folio to Explorer's Open with menu and an &quot;Open with Folio&quot; command. Folio never makes itself the default app: choose it in Open with &gt; Choose another app." />
+                       Text="Adds Folio to Explorer's Open with menu, an &quot;Open with Folio&quot; command and Windows' Default apps list. Folio never makes itself the default app: you choose it in Windows." />
+            <!-- "Make Folio the default" (ADR 0735): shown when the saved settings already associate a type (the registration
+                 exists); a box ticked here is only applied by Done. -->
+            <StackPanel Margin="28,2,0,0" Visibility="{Binding ShowsMakeDefault, Converter={StaticResource VisibleWhen}}"
+                        AutomationProperties.AutomationId="Welcome_DefaultAppSection">
+                <TextBlock Text="{Binding DefaultApp.MarkdownStatus}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="Welcome_DefaultMarkdownStatus" />
+                <Button Content="Make Folio the default _app..." Padding="12,4" Margin="0,6,0,0" HorizontalAlignment="Left"
+                        Command="{Binding DefaultApp.OpenDefaultAppsCommand}"
+                        AutomationProperties.AutomationId="Welcome_MakeDefault"
+                        AutomationProperties.Name="Make Folio the default app"
+                        AutomationProperties.HelpText="{Binding DefaultApp.ButtonHint}" />
+            </StackPanel>
 
             <TextBlock TextWrapping="Wrap" Margin="0,14,0,0" AutomationProperties.AutomationId="Welcome_ChangeLater"
                        Text="You can change all of these later in File &gt; Settings (Ctrl+,). Uninstalling Folio removes its PATH entry and file associations; your settings and files are kept." />

@@ -6,6 +6,9 @@
   "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
   // A simulated install (ADR 0731) so File > Welcome to Folio is available; nothing is installed, the registry is untouched.
   "simulatedInstallRoot": "C:\\Users\\you\\AppData\\Local\\FolioApp",
+  // Simulated default apps (ADR 0735): another app opens Markdown and HTML; Windows is not queried, Settings is never opened.
+  // It matters only to shots that associate a type: the others show no notice.
+  "simulatedDefaultApps": "other",
   "shots": [
     {
       // The app icon in the title bar (ADR 0730).
@@ -27,6 +30,39 @@
       "afterLoad": [
         { "step": "command", "id": "app.welcome" },
         { "step": "waitElement", "id": "Welcome_Done", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // "Make Folio the default for Markdown files?" (folio-4x5.14, ADR 0735): Markdown is associated but .md opens with another
+      // app, so the notice under the menu offers Windows' Default apps page, Not now and Don't ask again.
+      "name": "default-app-notice",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "fileAssociations.markdown": true },
+      "afterLoad": [
+        { "step": "waitElement", "id": "DefaultApp_MakeDefault", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > File associations with both types on: who opens each type, "Make Folio the default app..." and the
+      // offer's own setting.
+      "name": "settings-default-app",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "fileAssociations.markdown": true, "fileAssociations.html": true, "fileAssociations.askToMakeDefault": false },
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "scrollIntoView", "id": "Setting_AskToMakeDefaultHint", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // The Welcome with Markdown already associated (a reopened Welcome): who opens .md and "Make Folio the default app...".
+      "name": "welcome-default-app",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "fileAssociations.markdown": true, "fileAssociations.askToMakeDefault": false },
+      "captureWindow": "WelcomeWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.welcome" },
+        { "step": "waitElement", "id": "Welcome_MakeDefault", "timeoutSeconds": 20 }
       ]
     },
     {

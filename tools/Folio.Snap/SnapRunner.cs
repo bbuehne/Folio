@@ -223,6 +223,12 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             info.Environment[Folio.Core.Integration.FirstRunWelcome.TestInstallRootVariable] = simulatedRoot;
         }
 
+        // Simulated default apps (ADR 0735): a fake instead of AssocQueryString, and no Windows Settings launch.
+        if (options.Manifest.SimulatedDefaultApps is { } simulatedDefaults)
+        {
+            info.Environment[Folio.Core.Integration.DefaultApps.TestVariable] = simulatedDefaults;
+        }
+
         Process folio = Process.Start(info) ?? throw new SnapException("Folio.exe did not start.");
         folio.EnableRaisingEvents = true;
         _folio = folio;

@@ -22,10 +22,21 @@ public sealed record RegistryEntry(string Key, string? Name, RegistryData Data);
 /// Windows' default-apps choice. The extension's default value is never written: Folio never makes itself the default;
 /// the user picks it in Windows (Windows 11 protects that choice);</item>
 /// <item><c>SystemFileAssociations\.ext\shell\Folio.Open</c>: an "Open with Folio" context-menu verb that works whatever
-/// the default app is.</item>
+/// the default app is;</item>
+/// <item>Folio as a capable application (Default Programs, ADR 0735): <c>Software\RegisteredApplications\Folio</c> =
+/// <c>Software\Folio\Capabilities</c>, whose values name the app (<c>ApplicationName</c>, <c>ApplicationDescription</c>,
+/// <c>ApplicationIcon</c>) and whose <c>FileAssociations</c> subkey maps each enabled extension to its ProgID. That makes
+/// Folio a candidate on Windows Settings' Default apps page, which <c>ms-settings:defaultapps?registeredAppUser=Folio</c>
+/// opens; the user still makes the choice there.</item>
 /// </list>
 /// Unregistering deletes Folio's ProgID and verb keys and its <c>OpenWithProgids</c> value, then removes the keys on the
 /// way up only if they are now completely empty (no values, no subkeys). Values and keys of other apps are never touched.
+/// The capable-app entries go when the last type is unregistered.
+/// <para>
+/// Versioning: <see cref="IsRegistered"/> compares every value Folio owns, so a registration written by an older Folio
+/// (without the type icons of ADR 0730, or without the capabilities of ADR 0735) is not current, and the next
+/// <see cref="Apply"/> (after-update hook or settings follower) writes what is missing.
+/// </para>
 /// </summary>
 public static class FileAssociations
 {
@@ -44,6 +55,27 @@ public static class FileAssociations
 
     /// <summary>Every type Folio can register, in a fixed order.</summary>
     public static IReadOnlyList<FileTypeRegistration> All { get; } = [Markdown, Html];
+
+    /// <summary>Per-user registered applications (Default Programs), relative to the HKCU root.</summary>
+    public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
+
+    /// <summary>
+    /// Folio's name under <see cref="RegisteredApplicationsKey"/>, and its <c>ApplicationName</c>: what
+    /// <c>ms-settings:defaultapps?registeredAppUser=</c> takes (ADR 0735).
+    /// </summary>
+    public const string RegisteredAppName = "Folio";
+
+    /// <summary>Folio's own per-user key; holds only <see cref="CapabilitiesKey"/>.</summary>
+    public const string AppKey = @"Software\Folio";
+
+    /// <summary>The capabilities key the <see cref="RegisteredApplicationsKey"/> value points at (a path from the hive root).</summary>
+    public const string CapabilitiesKey = AppKey + @"\Capabilities";
+
+    /// <summary>Extension to ProgID map of the capabilities.</summary>
+    public const string CapabilityAssociationsKey = CapabilitiesKey + @"\FileAssociations";
+
+    /// <summary>The description Windows shows for Folio (required: without it Folio is not listed).</summary>
+    public const string ApplicationDescription = "View and edit Markdown and HTML files, live as they change.";
 
     /// <summary><c>"&lt;exe&gt;" "%1"</c>: the exe always quoted (install paths contain spaces), the file as one argument.</summary>
     public static string OpenCommand(string exePath) => Quote(exePath) + " \"%1\"";
@@ -91,10 +123,24 @@ public static class FileAssociations
             entries.Add(new RegistryEntry(verb, null, RegistryData.String(VerbText)));
             entries.Add(new RegistryEntry(verb, "Icon", RegistryData.String(IconReference(exePath))));
             entries.Add(new RegistryEntry(verb + @"\command", null, RegistryData.String(OpenCommand(exePath))));
+            entries.Add(new RegistryEntry(CapabilityAssociationsKey, extension, RegistryData.String(type.ProgId)));
         }
 
+        entries.AddRange(ApplicationEntries(exePath));
         return entries;
     }
+
+    /// <summary>
+    /// The capable-app values every registered type shares (ADR 0735): the <see cref="RegisteredApplicationsKey"/> value
+    /// and the capabilities' name, description and icon.
+    /// </summary>
+    public static IReadOnlyList<RegistryEntry> ApplicationEntries(string exePath) =>
+    [
+        new(RegisteredApplicationsKey, RegisteredAppName, RegistryData.String(CapabilitiesKey)),
+        new(CapabilitiesKey, "ApplicationName", RegistryData.String(RegisteredAppName)),
+        new(CapabilitiesKey, "ApplicationDescription", RegistryData.String(ApplicationDescription)),
+        new(CapabilitiesKey, "ApplicationIcon", RegistryData.String(IconReference(exePath))),
+    ];
 
     /// <summary>Writes every value of <paramref name="type"/> that is missing or different. True when anything was written.</summary>
     public static bool Register(IRegistryAccess registry, FileTypeRegistration type, string exePath)
@@ -128,6 +174,42 @@ public static class FileAssociations
             string verb = VerbKey(extension);
             changed |= registry.DeleteKeyTree(verb);
             changed |= PruneEmpty(registry, Parent(verb)); // ...\shell, then ...\.ext, then SystemFileAssociations
+
+            // Only Folio's own mapping: a value naming another ProgID is not Folio's to remove.
+            if (registry.GetValue(CapabilityAssociationsKey, extension) == RegistryData.String(type.ProgId))
+            {
+                changed |= registry.DeleteValue(CapabilityAssociationsKey, extension);
+            }
+        }
+
+        changed |= UnregisterApplicationIfUnused(registry);
+        return changed;
+    }
+
+    /// <summary>
+    /// Removes the capable-app registration (ADR 0735) once no type is left in its <c>FileAssociations</c>: the
+    /// capabilities key, Folio's <see cref="RegisteredApplicationsKey"/> value (only when it still points at Folio's
+    /// capabilities) and then <see cref="AppKey"/> and <see cref="RegisteredApplicationsKey"/> if they are now empty.
+    /// </summary>
+    private static bool UnregisterApplicationIfUnused(IRegistryAccess registry)
+    {
+        if (registry.KeyExists(CapabilityAssociationsKey) && !registry.IsKeyEmpty(CapabilityAssociationsKey))
+        {
+            return false;
+        }
+
+        bool changed = registry.DeleteKeyTree(CapabilitiesKey);
+        if (registry.GetValue(RegisteredApplicationsKey, RegisteredAppName) == RegistryData.String(CapabilitiesKey))
+        {
+            changed |= registry.DeleteValue(RegisteredApplicationsKey, RegisteredAppName);
+        }
+
+        foreach (string key in new[] { AppKey, RegisteredApplicationsKey })
+        {
+            if (registry.IsKeyEmpty(key))
+            {
+                changed |= registry.DeleteKeyTree(key);
+            }
         }
 
         return changed;
@@ -144,9 +226,19 @@ public static class FileAssociations
     public static bool Apply(IRegistryAccess registry, FileAssociationSettings settings, string exePath)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        // Enabled types first, so switching from one type to the other never removes and rewrites the shared capable-app
+        // entries (ADR 0735): they go only when no type is left.
         bool changed = false;
-        changed |= settings.Markdown ? Register(registry, Markdown, exePath) : Unregister(registry, Markdown);
-        changed |= settings.Html ? Register(registry, Html, exePath) : Unregister(registry, Html);
+        foreach (FileTypeRegistration type in All.Where(t => IsEnabled(settings, t)))
+        {
+            changed |= Register(registry, type, exePath);
+        }
+
+        foreach (FileTypeRegistration type in All.Where(t => !IsEnabled(settings, t)))
+        {
+            changed |= Unregister(registry, type);
+        }
+
         return changed;
     }
 
@@ -160,6 +252,16 @@ public static class FileAssociations
         }
 
         return changed;
+    }
+
+    /// <summary>True when <paramref name="settings"/> turn <paramref name="type"/> on.</summary>
+    public static bool IsEnabled(FileAssociationSettings settings, FileTypeRegistration type)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(type);
+        return ReferenceEquals(type, Markdown) ? settings.Markdown
+            : ReferenceEquals(type, Html) ? settings.Html
+            : throw new ArgumentException("Not one of FileAssociations.All.", nameof(type));
     }
 
     private static string ProgIdKey(FileTypeRegistration type) => ClassesKey + "\\" + type.ProgId;

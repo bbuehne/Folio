@@ -251,6 +251,39 @@ Agents never show the screen or run the install path on the owner's machine (it 
 5. Uninstall, then `start /wait Folio-Setup.exe --silent`: no window at all, Folio installed and not started, exit 0.
 6. `Folio-Setup.exe --silent --installto C:\FolioTest` installs there (see the note above about `--installto`).
 
+### 8.3 Manual checks for "Make Folio the default" (folio-4x5.14, ADR 0735)
+
+This is the only way to verify the real flow: agents never open Windows Settings, never write the default-app registry and
+never click in Windows' own UI on the owner's profile. It can be done on the owner's real profile (Folio changes nothing
+there that the user does not click), or in the sandbox. Note first which app opens `.md` and `.html` now (on the owner's
+machine `.md` already opened with Folio on 2026-12-11, so to see the offer pick another app first, see step 2).
+
+1. Update to (or install) this version with Settings > File associations > Markdown ticked. Expect within a second
+   `reg query HKCU\Software\RegisteredApplications /v Folio` to give `Software\Folio\Capabilities`, and
+   `reg query HKCU\Software\Folio\Capabilities /s` to show `ApplicationName` Folio, `ApplicationDescription`,
+   `ApplicationIcon` and `FileAssociations` with `.md` and `.markdown` = `Folio.Markdown` (the log, category
+   `Folio.Integration`, has "associations changed True" once, after the update). Nothing under
+   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.md\UserChoice` changed (compare
+   `reg query ...\FileExts\.md\UserChoice` before and after).
+2. Windows Settings > Apps > Default apps: Folio is listed (note whether it shows Folio's icon and the description). If `.md`
+   already opens with Folio, choose another app for `.md` there now (to see the offer).
+3. Restart Folio. Expect, under the menu, "Make Folio the default for Markdown files?" with Open Default apps, Not now and
+   Don't ask again, not focused (typing still goes to the document). The log has "Default app offer: True".
+4. Press **Open Default apps**. Expect Windows Settings to open on Folio's own page (Windows 11 21H2/22H2 with the 2023-04
+   update, 23H2 and later; note your build with `winver`). On an older build it may open the general Default apps page: note
+   which. The bar now says "Choose Folio in Windows Settings" with Check again.
+5. In Settings set `.md` (and `.markdown`) to Folio, then click back into Folio. Expect the bar to say "Folio now opens
+   Markdown files." and Settings > File associations to say "Windows opens .md and .markdown files with Folio." Double-click a
+   `.md` file in Explorer: Folio opens it.
+6. Close the bar (X). Restart Folio: no bar (`.md` opens with Folio). Set `.md` back to another app in Windows, restart: the bar
+   comes back once; press **Not now**: gone until the next start. Restart, press **Don't ask again**: settings.json gets
+   `"askToMakeDefault": false`, no bar on later starts; Settings > File associations still has Make Folio the default app...,
+   and the check box "Offer to make Folio the default for Markdown files" is unticked.
+7. Tick HTML and use Settings > **Make Folio the default app...** for `.html`/`.htm`; Check again updates the HTML line.
+8. Untick both types: `HKCU\Software\RegisteredApplications\Folio` and `HKCU\Software\Folio` are gone, other apps' values
+   under `RegisteredApplications` untouched, Folio no longer listed in Default apps. (A `UserChoice` that still names
+   `Folio.Markdown` makes Windows ask which app to use: expected, ADR 0720.) Uninstall removes the same entries.
+
 ## 9. Where to look when something goes wrong
 
 - Folio's log (`%LOCALAPPDATA%\Folio\Logs`), category `Folio.Updates`: availability at startup, the feed, every check,

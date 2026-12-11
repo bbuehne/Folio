@@ -1065,3 +1065,44 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - Popups (submenus, context menus, tool tips) at a large interface size were not captured in a screenshot; WPF scales popups with
   their placement target, but that was not looked at.
 - `graphify affected "EditorHostContext"` was run first; the suites above cover what it listed. `graphify update` not run.
+
+### Make Folio the default (folio-4x5.14)
+#### Built
+- Owner request 2026-12-11 ("Can Folio trigger an alert to become the default way that a file type opens .md?" "Yes, add it.").
+  ADR 0735. Folio still never writes `UserChoice` or an extension's default value: the user confirms in Windows' own UI.
+- **Capable-app registration** (Core `FileAssociations`, with the existing opt-in toggles, HKCU only):
+  `Software\RegisteredApplications\Folio` = `Software\Folio\Capabilities` (`ApplicationName`, `ApplicationDescription`,
+  `ApplicationIcon`, `FileAssociations\.ext` = ProgID for the enabled types). Removed with the last type and by uninstall; a
+  foreign `RegisteredApplications\Folio` value is left alone. Versioned like the icons: an older registration is not
+  `IsRegistered`, so the after-update hook or the follower adds the capabilities.
+- **Default check** (Core `DefaultApps.Check`, read only, `IAssociationQuery` seam; `WindowsAssociationQuery` =
+  `AssocQueryStringW` ProgID + `open` executable, `NOTRUNCATE | INIT_IGNOREUNKNOWN`).
+- **Prompt** (ViewModels `Integration/DefaultAppViewModel`, App.Wpf `Controls/DefaultAppBanner`): "Make Folio the default for
+  Markdown files?" with Open Default apps (`ms-settings:defaultapps?registeredAppUser=Folio`), Not now, Don't ask again. At most
+  once per run, after the session and the Welcome, never in a `--wait` background primary, only with Markdown associated and
+  `.md` not Folio's; after Open Default apps it waits, re-checks on the next activation of a Folio window (or Check again) and
+  says "Folio now opens Markdown files." Settings > File associations: status per type, Make Folio the default app..., Check
+  again, "Offer to make Folio the default for Markdown files". Welcome: status and button when a type is already associated.
+- **Setting** `fileAssociations.askToMakeDefault` (default true; the follower ignores it).
+- Only in installed copies; test hook `FOLIO_TEST_DEFAULT_APPS=other|folio` (overridden data folder only) with an in-process fake
+  and a launcher that records the URI in `<data>\local\default-apps-launches.txt`. Folio.Snap: manifest `simulatedDefaultApps`,
+  and `fileAssociations.*` allowed in shot settings.
+- Snap (`docs/screenshots/m7/`, light and dark, looked at): `default-app-notice`, `settings-default-app`, `welcome-default-app`;
+  `welcome` retaken (association hint text changed).
+#### Tests
+- Core: `FileAssociationsTests` (+5: layout incl. Capabilities, shared app entries kept while any type is on and pruned with the
+  last, switching types never removes them, an older registration is not current, a foreign value is kept; the other-apps
+  round trip now seeds `RegisteredApplications` data), `DefaultAppsTests` (5, incl. a read-only real `AssocQueryString` call),
+  `ShellSettingsTests` (+1), `ShellIntegrationFollowerTests` (+1).
+- ViewModels `DefaultAppViewModelTests` (14). App.Wpf `DefaultAppBannerTests` (1) and `SettingsWindowLoadTests` ids. FlaUI
+  `DefaultAppTests` (4: offer, Open Default apps recorded, Check again shows the result; Don't ask again saved; Settings button
+  and status for HTML without a notice; no notice or button without the hook). Snap manifest test (+1).
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug` 0 warnings. Core 2315, ViewModels 725, Architecture 6, Snap 114, Cli 16, Setup 75 passed.
+- App.Wpf full 357/357, UiTests full 103/103 (one run each after the last code change). Web unchanged (no pnpm run).
+#### Not verified
+- The real Windows flow on an installed copy: that Default apps lists Folio (icon, description; `ApplicationIcon` is not in
+  Microsoft's documented table), that `registeredAppUser=Folio` opens Folio's page on the owner's build, the return re-check
+  through `Application.Activated`, and Windows 10 behaviour. Owner steps: RELEASING.md 8.3.
+- `graphify affected` could not run: this worktree has no `graphify-out/graph.json`; callers were found with grep
+  (`ShellIntegration`, the Velopack hooks, the follower). `graphify update` not run.

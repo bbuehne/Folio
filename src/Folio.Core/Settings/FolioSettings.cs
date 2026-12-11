@@ -102,6 +102,13 @@ public sealed record FileAssociationSettings
 {
     public bool Markdown { get; init; }
     public bool Html { get; init; }
+
+    /// <summary>
+    /// Default true (<c>fileAssociations.askToMakeDefault</c>, ADR 0735): while Markdown files are associated but Windows
+    /// does not open them with Folio, an installed Folio offers once per run to open Windows' Default apps page for Folio.
+    /// "Don't ask again" turns it off. Never written to the registry; the user makes the choice in Windows.
+    /// </summary>
+    public bool AskToMakeDefault { get; init; } = true;
 }
 
 /// <summary>The <c>folio</c> command of an installed Folio (ADR 0722, 0724, 0731).</summary>

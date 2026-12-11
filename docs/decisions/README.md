@@ -242,6 +242,13 @@ Status meanings:
 | [0621](0621-copy-as-rich-text-math-diagrams-charts-as-source.md) | Copy as Rich Text: formulas, diagrams, charts and maps are copied as their source | Accepted (revisit) | 2026-12-10 |
 | [0622](0622-copy-as-rich-text-images.md) | Copy as Rich Text: images as file URLs in the HTML and embedded pictures in the RTF, decided by the host | Accepted (revisit) | 2026-12-10 |
 | [0630](0630-export-an-html-document-assembled-by-the-host.md) | Export an HTML document: assembled by the host from the buffer and its folder; scripts follow the view, kept only in a sandboxed frame | Accepted (revisit) | 2026-12-11 |
+| [0700](0700-velopack-in-the-shell-startup-and-hooks.md) | Velopack lives in the shell; Run() first in Main, only for installs and hooks | Accepted (revisit) | 2026-12-11 |
+| [0701](0701-self-contained-win-x64-and-webview2-bootstrapper.md) | Package self-contained win-x64; WebView2 through Velopack's bootstrapper | Accepted (revisit) | 2026-12-11 |
+| [0702](0702-update-checks-user-initiated-opt-in-at-startup.md) | Update checks: on request, opt-in at startup, never in test or automation runs | Accepted (revisit) | 2026-12-11 |
+| [0703](0703-updates-applied-only-after-the-exit-flow.md) | Updates are applied only after the exit flow; never at startup, never a forced restart | Accepted (revisit) | 2026-12-11 |
+| [0704](0704-unsigned-releases-and-how-signing-plugs-in.md) | Releases are unsigned for now; how code signing plugs in | Accepted (revisit) | 2026-12-11 |
+| [0705](0705-release-workflow-manual-draft-and-versioning.md) | Releases: manual workflow, draft first, SemVer from the workflow input | Accepted (revisit) | 2026-12-11 |
+| [0706](0706-updater-and-the-preview-handler.md) | The updater and the future preview handler | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 
@@ -262,7 +269,7 @@ Status meanings:
 | 11 | Message size cap and chunking | 0024, 0045 |
 | 12 | Keyboard shortcuts | 0025 |
 | 13 | Persistence split | 0026 |
-| 14 | Velopack packId not `Folio` | 0010 |
+| 14 | Velopack packId not `Folio` | 0010; built in 0700 (uninstall hook), packaging 0701, updates 0702, 0703 |
 | 15 | Single-instance identity | 0027, refined by 0041, 0042 |
 | 16 | Folio.Snap automation channel | 0028 |
 | 17 | Architecture enforcement | 0029 |

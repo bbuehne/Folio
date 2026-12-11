@@ -66,6 +66,8 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("print.headerAndFooter", s => s.Print.HeaderAndFooter, (s, v) => s with { Print = s.Print with { HeaderAndFooter = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<PrintTheme>("print.theme", s => s.Print.Theme, (s, v) => s with { Print = s.Print with { Theme = v } }, Parsers.Enum<PrintTheme>, Writers.Enum));
 
+        list.Add(new SettingDescriptor<bool>("updates.checkOnStartup", s => s.Updates.CheckOnStartup, (s, v) => s with { Updates = s.Updates with { CheckOnStartup = v } }, Parsers.Bool, Writers.Bool));
+
         return list;
     }
 

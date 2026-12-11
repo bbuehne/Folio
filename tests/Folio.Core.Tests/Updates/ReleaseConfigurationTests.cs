@@ -1,0 +1,84 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using Folio.Core.Tests.Documents;
+using Folio.Core.Updates;
+using Xunit;
+
+namespace Folio.Core.Tests.Updates;
+
+/// <summary>
+/// ADR 0700, 0705: the packaging script, the release workflow and the app agree on pack id, channel and feed, the Velopack
+/// library and the vpk tool have the same pinned version, and publishing can only start by hand.
+/// </summary>
+public sealed class ReleaseConfigurationTests
+{
+    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([TestFiles.RepoRoot, .. parts]));
+
+    [Fact]
+    public void The_packaging_script_packs_the_id_and_channel_the_app_updates_from()
+    {
+        string script = Read("tools", "packaging", "Pack-Folio.ps1");
+
+        Assert.Equal(UpdateFeed.PackId, ScriptValue(script, "PackId"));
+        Assert.Equal(UpdateFeed.StableChannel, ScriptValue(script, "Channel"));
+        Assert.Equal("Folio.exe", ScriptValue(script, "MainExe"));
+        Assert.Contains("--self-contained true", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_release_workflow_uploads_to_the_feed_the_app_reads()
+    {
+        string workflow = Read(".github", "workflows", "release.yml");
+
+        Assert.Contains("FOLIO_REPO_URL: " + UpdateFeed.DefaultRepositoryUrl + "\n", workflow.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("FOLIO_CHANNEL: " + UpdateFeed.StableChannel + "\n", workflow.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_release_workflow_runs_only_on_a_manual_trigger_and_uploads_a_draft()
+    {
+        string workflow = Read(".github", "workflows", "release.yml").ReplaceLineEndings("\n");
+        string on = Regex.Match(workflow, @"^on:\n((?:  .*\n|\n)+)", RegexOptions.Multiline).Groups[1].Value;
+
+        // The trigger names are the keys indented by exactly two spaces under "on:"; the only one allowed is a manual run.
+        string[] triggers = [.. Regex.Matches(on, @"^  ([A-Za-z_]+):", RegexOptions.Multiline).Select(m => m.Groups[1].Value)];
+        Assert.Equal(["workflow_dispatch"], triggers);
+        Assert.DoesNotContain("tags:", on, StringComparison.Ordinal);
+
+        // vpk upload without --publish creates a draft (comment lines may mention the flag; commands may not).
+        string commands = string.Join('\n', workflow.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
+        Assert.Contains("'upload', 'github'", commands, StringComparison.Ordinal);
+        Assert.DoesNotContain("--publish", commands, StringComparison.Ordinal);
+        Assert.DoesNotContain("VPK_PUBLISH", commands, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Continuous_integration_never_uploads_a_release()
+    {
+        string ci = Read(".github", "workflows", "ci.yml");
+
+        Assert.DoesNotContain("upload github", ci, StringComparison.Ordinal);
+        Assert.DoesNotContain("contents: write", ci, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Velopack_library_and_the_vpk_tool_are_pinned_to_the_same_exact_version()
+    {
+        XDocument props = XDocument.Parse(Read("Directory.Packages.props"));
+        string library = props.Descendants("PackageVersion").Single(e => (string?)e.Attribute("Include") == "Velopack").Attribute("Version")!.Value;
+
+        using JsonDocument tools = JsonDocument.Parse(Read("dotnet-tools.json"));
+        string tool = tools.RootElement.GetProperty("tools").GetProperty("vpk").GetProperty("version").GetString()!;
+
+        Assert.Matches(@"^\d+\.\d+\.\d+$", library); // exact, no range or prerelease
+        Assert.Equal(library, tool);
+    }
+
+    private static string ScriptValue(string script, string name)
+    {
+        Match match = Regex.Match(script, @"^\$" + name + @"\s*=\s*'([^']*)'", RegexOptions.Multiline);
+        Assert.True(match.Success, $"${name} = '...' not found in Pack-Folio.ps1");
+        return match.Groups[1].Value;
+    }
+}

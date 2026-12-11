@@ -1,0 +1,147 @@
+# Folio release (folio-4x5.1, ADR 0705, docs/RELEASING.md).
+#
+# Manual trigger ONLY (workflow_dispatch): publishing a release is a public action the owner takes. This workflow builds
+# the Velopack release with tools/packaging/Pack-Folio.ps1 and uploads it to GitHub Releases as a DRAFT. Nothing reaches
+# installed copies until the owner reviews the draft and presses "Publish release" on GitHub (installed Folio only sees
+# published releases). It never pushes commits or tags itself; GitHub creates the tag v<version> when the draft is published.
+#
+# The token is the workflow's own GITHUB_TOKEN (contents: write, this repository only). No other secret is used; signing is
+# not configured (ADR 0704).
+#
+# Pin policy: every action is pinned to a full commit SHA, the same pins as ci.yml.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer 2 version without a leading v, e.g. 1.0.0 or 1.1.0-beta.1"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark the GitHub release as a pre-release (installed copies on the stable feed ignore it)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "true"
+  FOLIO_REPO_URL: https://github.com/bbuehne/Folio
+  FOLIO_CHANNEL: win
+
+jobs:
+  release:
+    name: Build and upload a draft release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    # Optional extra gate: create an environment named "release" with required reviewers in the repository settings.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          lfs: false
+          persist-credentials: false
+
+      - name: Validate the version and that it is not released yet
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:VERSION -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$') {
+            throw "Version '$env:VERSION' is not SemVer 2 (MAJOR.MINOR.PATCH[-prerelease])."
+          }
+          if (git tag --list "v$env:VERSION") { throw "Tag v$env:VERSION already exists." }
+          gh release view "v$env:VERSION" --repo $env:FOLIO_REPO_URL 2>$null
+          if ($LASTEXITCODE -eq 0) { throw "A release v$env:VERSION (draft or published) already exists." }
+          $global:LASTEXITCODE = 0
+
+      - name: Set up .NET SDK (from global.json)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Set up pnpm (packageManager field)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/Folio.Web/package.json
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          cache: pnpm
+          cache-dependency-path: src/Folio.Web/pnpm-lock.yaml
+
+      - name: Web - install (frozen lockfile)
+        working-directory: src/Folio.Web
+        run: pnpm install --frozen-lockfile
+
+      # A release is built from a commit whose CI passed; these are the fast checks again, so a broken tree never ships.
+      - name: .NET - build (Release, warnings as errors) and unit tests
+        shell: pwsh
+        run: |
+          dotnet build Folio.slnx -c Release
+          if ($LASTEXITCODE -ne 0) { throw "build failed" }
+          foreach ($p in @('Folio.Core.Tests', 'Folio.ViewModels.Tests', 'Folio.Architecture.Tests')) {
+            dotnet test --project "tests/$p/$p.csproj" -c Release --no-build
+            if ($LASTEXITCODE -ne 0) { throw "$p failed" }
+          }
+
+      - name: Restore vpk
+        run: dotnet tool restore
+
+      # The previous release lets vpk build a delta package. None exists before the first release; that is fine.
+      - name: Download the previous release (for deltas)
+        shell: pwsh
+        env:
+          VPK_TOKEN: ${{ github.token }}
+        run: |
+          dotnet vpk --skip-updates download github --repoUrl $env:FOLIO_REPO_URL --channel $env:FOLIO_CHANNEL --outputDir artifacts/releases
+          if ($LASTEXITCODE -ne 0) { Write-Host 'No previous release downloaded (first release?); packing without a delta.' }
+          $global:LASTEXITCODE = 0
+
+      - name: Pack
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $notes = "docs/release-notes/$env:VERSION.md"
+          $extra = @{}
+          if (Test-Path $notes) { $extra.ReleaseNotes = $notes }
+          ./tools/packaging/Pack-Folio.ps1 -Version $env:VERSION -KeepPrevious @extra
+
+      - name: Upload the release files as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: folio-release-${{ inputs.version }}
+          path: artifacts/releases/
+          retention-days: 30
+
+      # Draft only (no --publish): the owner publishes it by hand after checking it.
+      - name: Upload to GitHub Releases as a draft
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          VPK_TOKEN: ${{ github.token }}
+        run: |
+          $vpk = @('vpk', '--skip-updates', 'upload', 'github',
+            '--repoUrl', $env:FOLIO_REPO_URL, '--channel', $env:FOLIO_CHANNEL, '--outputDir', 'artifacts/releases',
+            '--releaseName', "Folio $env:VERSION", '--tag', "v$env:VERSION", '--targetCommitish', $env:GITHUB_SHA)
+          if ($env:PRERELEASE -eq 'true') { $vpk += '--pre' }
+          dotnet @vpk
+          if ($LASTEXITCODE -ne 0) { throw "vpk upload failed (exit $LASTEXITCODE)" }

@@ -32,3 +32,6 @@ graphify-out/*
 
 # Agent worktrees (Claude Code)
 /.claude/worktrees/
+
+# Packaging output (tools/packaging/Pack-Folio.ps1, ADR 0700)
+/artifacts/

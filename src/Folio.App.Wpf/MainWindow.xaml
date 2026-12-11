@@ -44,6 +44,7 @@
                 <MenuItem Header="Close Win_dow" Tag="file.closeWindow" />
                 <Separator />
                 <MenuItem Header="Se_ttings..." Tag="app.settings" />
+                <MenuItem Header="Check for _Updates..." Tag="app.checkForUpdates" />
                 <Separator />
                 <MenuItem Header="E_xit" Tag="file.exit" />
             </MenuItem>

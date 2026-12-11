@@ -646,3 +646,65 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 
 #### Known issues
 - The window has no per-setting "reset to default" control for any section (only "Reset settings file" for an unusable file); none was added for Print, to follow the existing pattern.
+
+---
+
+## M7 Windows integration and installer  (status: in progress)
+
+### Velopack packaging (folio-4x5.1)
+#### Built
+- Velopack 1.2.161 (MIT) in `Folio.App.Wpf` only, with `vpk` 1.2.161 as a local dotnet tool (`dotnet-tools.json`). `Program.Main`
+  runs `VelopackApp.Run()` first, but only from an install layout or with a `--veloapp-*` hook argument. Auto-apply on startup is
+  off. The before-uninstall hook deletes only `%LOCALAPPDATA%\Folio\Cache` (ADR 0700). packId `FolioApp` (ADR 0010).
+- Core `Folio.Core.Updates`: `UpdateFeed` (bbuehne/Folio GitHub Releases, channel `win`), `UpdatePolicy`, `InstallLayout` and
+  `UninstallCleanup`. New setting `updates.checkOnStartup`, default false, with a checkbox in Settings (ADR 0702).
+- ViewModels: the `IUpdateService` seam and `UpdateCoordinator`. File > Check for Updates... (`app.checkForUpdates`). Restart and
+  Update runs the normal exit flow first and sets the restart flag only if that flow completes; Install When Folio Closes; Not Now
+  (ADR 0703).
+- Shell: `VelopackUpdateService` (`GithubSource`, no token). `Main` hands a scheduled update to the updater as its last step.
+- `tools/packaging/Pack-Folio.ps1`: a self-contained win-x64 publish plus `vpk pack --framework webview2`. Output goes to
+  `artifacts/` (git-ignored) (ADR 0701).
+- CI `package` job (artifact only). `.github/workflows/release.yml` runs only on manual dispatch and creates draft releases only
+  (ADR 0705). Releases are unsigned (ADR 0704). The preview handler's constraints are in ADR 0706. The release process is in
+  `docs/RELEASING.md`.
+- Tests:
+  - Core `Updates/` (UpdatePolicyTests, UpdateFeedTests, InstallLayoutTests, UninstallCleanupTests, ReleaseConfigurationTests).
+  - ViewModels `UpdateCoordinatorTests`.
+  - The architecture deny list now includes `Velopack*`.
+
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- Tests passed: Core 2016, ViewModels 635, Architecture 4, Vitest 1744 (68 files), Playwright 246, tools 44.
+- Package (version `0.0.1-local.20261211051143`):
+
+  | File | Size (bytes) |
+  |---|---|
+  | `FolioApp-win-Setup.exe` | 77,454,894 |
+  | `FolioApp-...-full.nupkg` | 69,940,782 |
+  | `FolioApp-win-Portable.zip` | 69,939,748 |
+  | `releases.win.json` | 292 |
+  | `assets.win.json` | 217 |
+  | `RELEASES` | 99 |
+
+  The publish folder is 157,363,744 bytes in 519 files. vpk printed "Verified VelopackApp.Run() in ... Program::Main".
+- Not run (window tests belong to another agent this round): Folio.App.Wpf.Tests, Folio.UiTests, Folio.Snap. Folio.exe was not
+  launched, so the new menu item, the settings checkbox and the update dialogs have not been seen on screen.
+
+#### Deferred (each item: what, why, Beads id)
+- Install, update and uninstall on a real machine (hooks, the WebView2 bootstrap, restart with hot exit). Installing touches
+  `%LOCALAPPDATA%\FolioApp`, HKCU and the Start menu, so it needs the owner. Steps are in RELEASING.md section 8. folio-4x5.8.
+- Download progress UI. folio-4x5.7.
+- A real check against GitHub, the release workflow, and the CI package job. Running the workflow would create a public draft;
+  the CI job runs on the next push.
+
+#### Known issues
+- An early probe of an ungated `VelopackApp.Run()` created `%LOCALAPPDATA%\velopack\velopack.log` on this machine. The agent
+  deleted it; it did not exist before. The shipped code gates `Run()` so that dev and test runs do not create it.
+- There is no FlaUI test yet for the Check for Updates menu item or the settings checkbox (window tests were out of scope this
+  round).
+
+#### Decisions
+- ADR 0700 to 0706, all Accepted (revisit). For the owner to revisit:
+  - Startup check default off (0702).
+  - Unsigned releases (0704).
+  - Self-contained package of about 70 to 80 MB (0701).

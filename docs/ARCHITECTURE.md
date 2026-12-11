@@ -88,7 +88,7 @@ Web build output: `src/Folio.Web/dist/` is copied into the app output as `web/` 
 
 1. **Compile time:** Core and ViewModels target `net10.0`, so WPF types do not resolve there.
 2. **Architecture test** (`tests/Folio.Architecture.Tests`, plain reflection, no third-party library): loads each Folio assembly and checks `GetReferencedAssemblies()`:
-   - `Folio.Core` references no `Folio.*` assembly and none of `PresentationFramework`, `PresentationCore`, `WindowsBase`, `System.Xaml`, `Microsoft.Web.WebView2.*`, `Microsoft.WindowsAppSDK*`.
+   - `Folio.Core` references no `Folio.*` assembly and none of `PresentationFramework`, `PresentationCore`, `WindowsBase`, `System.Xaml`, `Microsoft.Web.WebView2.*`, `Microsoft.WindowsAppSDK*`, `Velopack*` (the updater lives in the shell only, ADR 0700).
    - `Folio.ViewModels` references `Folio.Core` and nothing from the same deny list.
    - `Folio.PreviewHandler` does not reference `Folio.App.Wpf` or `Folio.ViewModels`. **Not built (M7):** the rule is added with the project (`folio-4x5.4`). The compiler omits references to assemblies whose types are never used, so the test can assert the allowed set only, not "references `Folio.Core`" (`ReferenceRulesTests`).
 3. **Graphify** (EXECUTION_PLAN section 2): a `graphify path` query was evaluated in M0 and is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
@@ -697,7 +697,18 @@ Core's `AppPaths` service is the only code that knows these paths. All roots can
 | Tectonic binary (if downloaded) and its package cache (post-1.0, ADR 0200; not created in 1.0) | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
 | Installed app (Velopack) | `%LOCALAPPDATA%\<packId>\` with `current\` | Velopack replaces `current\` on update and deletes the whole `%LOCALAPPDATA%\{packId}` folder on uninstall **[verified: Velopack docs, "Uninstalling", "How updates work"]** |
 
-Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` only. **[intent: confirm in folio-4x5.1]** Dev builds use the same data paths as installed builds.
+Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` only. **[implemented, folio-4x5.1, ADR 0700]** packId `FolioApp`; `Folio.Core.Updates.UninstallCleanup` deletes only `Cache` (refuses when the data root would be inside the install root) and `InstallLayout.DataPathsInside` is tested against the default install root. Dev builds use the same data paths as installed builds.
+
+### 8.2 Installer and updates (Velopack, SPEC 5.9, folio-4x5.1, ADR 0700 to 0706)
+
+**[implemented; install, update and uninstall not yet run on a machine: folio-4x5.8]** Release process: `docs/RELEASING.md`.
+
+- **Layers.** `Folio.Core.Updates`: `UpdateFeed` (GitHub Releases of `bbuehne/Folio`, channel `win`, packId `FolioApp`), `UpdatePolicy` (when checks are allowed), `InstallLayout` (is this exe in `<root>\current\` next to `Update.exe`), `UninstallCleanup`. `Folio.ViewModels.Updates`: the `IUpdateService` seam and `UpdateCoordinator` (dialogs, command `app.checkForUpdates`, restart through `AppViewModel.ExitAsync`). `Folio.App.Wpf.Updates`: `VelopackStartup` (hooks) and `VelopackUpdateService` (`UpdateManager` + `GithubSource`, no token).
+- **Startup.** `Program.Main` runs `VelopackApp.Build()...Run()` first, but only for install layouts and `--veloapp-*` hook arguments, so dev and test runs never initialize Velopack. Auto-apply on startup is off (a second launch must never kill the primary).
+- **Checks.** Only from File > Check for Updates..., or once after startup when `updates.checkOnStartup` is on (default off). Never with `--data-dir`/`FOLIO_DATA_DIR`, `--automation`, `FOLIO_DISABLE_UPDATES`, or outside an install: then no `UpdateManager` is created.
+- **Apply.** Nothing is downloaded before the user chooses. Restart and Update runs the normal exit flow (session and hot exit written, unprotected dirty tabs prompted) and sets the restart flag only if it completes; `Program.Main` hands the update to the updater (`WaitExitThenApplyUpdates`) as its last step after every store is disposed. Install When Folio Closes does the same without restart.
+- **Packaging.** `tools/packaging/Pack-Folio.ps1`: self-contained win-x64 publish (web layer included), `vpk pack --framework webview2`, output in `artifacts/` (ignored). CI `package` job: artifact only. `.github/workflows/release.yml`: manual dispatch, draft release only. Unsigned (ADR 0704).
+- **Preview handler.** The updater kills processes under `current\`; the preview handler (folio-4x5.4) must be out of process and tolerate that (ADR 0706).
 
 ### 8.1 Session restore and hot exit (`Folio.Core.Session`, ADR 0080 to 0082)
 
@@ -774,7 +785,7 @@ Each item below is a judgment call made in this file. `folio-53h.5` records them
 11. **Message size cap 1 MiB with chunked transfers** (envelope-level carrier, 128 Ki-unit chunks, ADR 0045); shared buffers only if measurement requires (not needed at 50 MB).
 12. **Keyboard shortcuts:** Core owns keybindings; the page forwards app chords via `command.invoke`.
 13. **Persistence split:** settings and styles roaming; session, recent, hot exit, logs, caches local; `--data-dir`/`FOLIO_DATA_DIR` override.
-14. **Velopack packId not `Folio`** (proposed `FolioApp`) so uninstall cannot delete `%LOCALAPPDATA%\Folio`; uninstall hook clears only `Cache`.
+14. **Velopack packId not `Folio`** (`FolioApp`, built in folio-4x5.1) so uninstall cannot delete `%LOCALAPPDATA%\Folio`; uninstall hook clears only `Cache`. Packaging, update checks and apply: ADR 0700 to 0706, section 8.2.
 15. **Single-instance identity includes data dir and elevation.**
 16. **Folio.Snap automation channel** on the instance pipe behind `--automation`, plus a UIA render-status property.
 17. **Architecture enforcement** by `net10.0` targets plus a reflection test (no third-party architecture library). The graphify path check was dropped as a gate in M0 (it cannot prove absence; see 1.2).

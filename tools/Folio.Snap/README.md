@@ -85,7 +85,7 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 - `settings`: flat dotted keys written to the shot's own `settings.json` before Folio starts. Allowed keys (anything else is
   an error, because a key Folio ignores would silently give the wrong screenshot): `autoReloadWhenClean`, `hotExit`,
   `autosave.enabled`, `editor.wordWrap`, `editor.minimap`, `editor.lineNumbers` (true/false), `editor.fontSize` (whole
-  number), `editor.zoom` (number). The file is re-read with Core's `SettingsStore` and the run fails if that reports anything.
+  number), `editor.zoom` (number), `display.interfaceScale` (number), `display.followWindowsTextSize` (true/false). The file is re-read with Core's `SettingsStore` and the run fails if that reports anything.
   Not available for `restoreNotice` shots; the theme is the shot's `themes`, not a setting.
 - `afterLoad`: up to 64 steps, run in order, each with a timeout; the shot needs `files`. A failure names the shot, theme,
   step number and kind. Files are always inside the shot's temporary input folder; `fixtures/` is only read.

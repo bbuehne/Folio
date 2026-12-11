@@ -132,6 +132,9 @@ const preview = new LivePreview({
   },
 });
 
+// The diff view follows the content zoom (ADR 0734); it is created after the session, which reports the zoom from the start.
+const zoomed: { diff?: DiffView } = {};
+
 // The "What changed" bar (folio-e33.7, ADR 0356) hears about reloads and user edits from the session; it is created below,
 // after the diff view it opens.
 const changes: { whatChanged?: WhatChanged } = {};
@@ -178,6 +181,12 @@ const session = new EditorSession(editorPort, {
   },
   mark: (name) => performance.mark(name),
   observer: combineObservers(preview.observer, outline),
+  // Content zoom (ADR 0734): the preview and the CSV table are drawn at the view's zoom through a CSS variable (views.css),
+  // the diff view gets the zoomed font size like the editor. The editor applies it itself.
+  onZoom: (zoom) => {
+    applyContentZoom(container, zoom);
+    zoomed.diff?.setFontSize(editorPort.editor.getRawOptions().fontSize);
+  },
 });
 
 // The diff view (folio-e33.6, ADR 0350, 0351): disk text against the live model, replacing the panes while open.
@@ -190,6 +199,7 @@ const diffView = new DiffView({
   },
   currentDocument: () => session.current,
 });
+zoomed.diff = diffView;
 
 changes.whatChanged = new WhatChanged({
   host: container,
@@ -274,6 +284,19 @@ const keyboard = installKeyboardRouter(window, {
     session.zoomBy(key);
   },
 });
+
+/** The view's content zoom for the preview pane (views.css, ADR 0734). The pane itself is not zoomed: only what it shows. */
+function applyContentZoom(host: HTMLElement, zoom: number): void {
+  host.style.setProperty('--folio-content-zoom', String(zoom));
+  host.dataset['folioZoom'] = String(zoom);
+}
+
+/** The interface scale for the page's own bars (ADR 0734); 1 when the host sends none. */
+function applyInterfaceScale(target: HTMLElement, scale: number | undefined): void {
+  const value = scale !== undefined && Number.isFinite(scale) && scale > 0 ? scale : 1;
+  target.style.setProperty('--folio-ui-scale', String(value));
+  target.dataset['folioUiScale'] = String(value);
+}
 
 function localStorageOrUndefined(): Storage | undefined {
   try {
@@ -366,6 +389,7 @@ async function connectHost(): Promise<void> {
       },
       onSettings: (settings) => {
         preview.setThresholdBytes(settings.previewThresholdBytes);
+        applyInterfaceScale(root, settings.interfaceScale);
       },
       onContentPolicy: (docId, policy) => {
         preview.setContentPolicy(docId, policy);

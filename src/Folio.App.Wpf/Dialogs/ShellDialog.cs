@@ -119,6 +119,7 @@ internal sealed class ShellDialog : Window
 
         root.Children.Add(buttonRow);
         Content = root;
+        Display.InterfaceScaling.Attach(this, scaleSize: true); // ADR 0734
 
         if (_input is not null && error is not null && input!.Validate is { } validate)
         {

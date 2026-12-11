@@ -534,6 +534,7 @@ public sealed class WindowViewModel : ObservableObject
         tab.OtherTabLocator = _app.ActivateExisting;
         tab.PrintServicesLocator = () => _app.PrintServices;
         tab.HtmlDocumentExportLocator = () => _app.HtmlDocumentExportServices;
+        tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom; // ADR 0734; the app keeps it current
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.DocumentChanged += OnTabDocumentChanged;
         _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), tab);

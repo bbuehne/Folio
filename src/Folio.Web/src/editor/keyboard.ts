@@ -82,18 +82,41 @@ export function zoomKeyOf(chord: string): ZoomKey | undefined {
 
 export const ZOOM_MIN = 0.25;
 export const ZOOM_MAX = 5;
-export const ZOOM_STEP = 0.1;
 
-/** The next zoom factor, clamped to the settings range (ADR 0050: 0.25..5) and rounded to two decimals so repeated steps do not drift. */
-export function stepZoom(zoom: number, key: ZoomKey): number {
-  if (key === 'reset') return 1;
-  const next = zoom + (key === 'in' ? ZOOM_STEP : -ZOOM_STEP);
-  return clampZoom(next);
+/**
+ * The content zoom steps (ADR 0734): Chromium's preset zoom factors, the steps the isolated HTML view's own Ctrl+wheel zoom
+ * takes, rounded to two decimals. Core has the same list (`ZoomLevels.Steps`); both are tested against it.
+ */
+export const ZOOM_STEPS: readonly number[] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+
+/** Zoom factors closer than this are the same zoom. */
+const ZOOM_TOLERANCE = 0.005;
+
+/**
+ * The next zoom factor (ADR 0734): the next step of `ZOOM_STEPS` up or down (a factor between steps goes to the nearer step
+ * in that direction), clamped to the settings range (0.25..5). `reset` returns `defaultZoom`, the `editor.zoom` setting.
+ */
+export function stepZoom(zoom: number, key: ZoomKey, defaultZoom = 1): number {
+  if (key === 'reset') return clampZoom(defaultZoom);
+  const z = clampZoom(zoom);
+  if (key === 'in') return ZOOM_STEPS.find((step) => step > z + ZOOM_TOLERANCE) ?? ZOOM_MAX;
+  for (let i = ZOOM_STEPS.length - 1; i >= 0; i--) {
+    const step = ZOOM_STEPS[i];
+    if (step !== undefined && step < z - ZOOM_TOLERANCE) return step;
+  }
+
+  return ZOOM_MIN;
 }
 
+/** Clamps to 0.25..5 and rounds to two decimals; anything not finite is 1. */
 export function clampZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return 1;
   return Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom)) * 100) / 100;
+}
+
+/** True when both are the same zoom (two decimals). */
+export function sameZoom(a: number, b: number): boolean {
+  return Math.abs(a - b) < ZOOM_TOLERANCE;
 }
 
 export interface KeyboardRouterOptions {

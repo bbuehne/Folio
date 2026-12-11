@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
 using Folio.Core.Preview;
+using Folio.Core.Settings;
 
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
@@ -89,6 +90,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
     private long _servedRevision;
     private ITimer? _editTimer;
     private int _blockedRemote;
+    private double _zoom;
     private bool _disposed;
 
     public HtmlPreviewSession(
@@ -105,6 +107,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _options = options ?? new HtmlPreviewSessionOptions();
         _links = new ExternalLinkGate(_options.TimeProvider);
         _served = tab.Document;
+        _zoom = tab.EffectiveZoom;
         ToggleScriptsCommand = new RelayCommand(() => ScriptsDisabled = !ScriptsDisabled);
         LoadRemoteCommand = new RelayCommand(AllowRemoteForDocument);
         ReloadCommand = new RelayCommand(Reload);
@@ -117,6 +120,34 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
 
     /// <summary>The tab this view shows.</summary>
     public DocumentTabViewModel Tab => _tab;
+
+    /// <summary>
+    /// The tab's content zoom (ADR 0734): the view's WebView2 zoom factor. The editor page of the same tab shows the same zoom, so
+    /// both panes of Split match. Any thread.
+    /// </summary>
+    public double Zoom => Volatile.Read(ref _zoom);
+
+    /// <summary>The tab's zoom changed (UI thread); the view applies it as its zoom factor.</summary>
+    public event EventHandler<double>? ZoomChanged;
+
+    /// <summary>
+    /// The view's own zoom changed (Ctrl+wheel in the page, which WebView2 handles itself). It becomes the tab's zoom, so the
+    /// editor page, the status bar and the session follow. UI thread.
+    /// </summary>
+    public void ReportViewZoom(double factor)
+    {
+        if (_disposed || !double.IsFinite(factor) || factor <= 0)
+        {
+            return;
+        }
+
+        double zoom = ZoomLevels.Normalize(factor);
+        if (!ZoomLevels.Same(zoom, _tab.EffectiveZoom))
+        {
+            _log.LogDebug("HTML view zoomed to {Zoom}", zoom);
+            _tab.SetContentZoom(zoom);
+        }
+    }
 
     /// <summary>The current state. Any thread.</summary>
     public HtmlViewState State => Volatile.Read(ref _state);
@@ -310,6 +341,10 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
             case nameof(DocumentTabViewModel.HtmlScriptsOverride):
             case nameof(DocumentTabViewModel.RemoteContentAllowed):
                 Recompute(reload: false, why: e.PropertyName);
+                break;
+            case nameof(DocumentTabViewModel.EffectiveZoom):
+                Volatile.Write(ref _zoom, _tab.EffectiveZoom);
+                ZoomChanged?.Invoke(this, _tab.EffectiveZoom);
                 break;
         }
     }

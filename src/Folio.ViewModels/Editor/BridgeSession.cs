@@ -73,6 +73,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private long _altVersionId;
     private long? _openingVersion;
     private bool _documentOpen;
+    /// <summary>The content zoom the page shows as far as the host knows: from <c>doc.open</c>, <c>view.state</c> and
+    /// <c>view.setZoom</c> (ADR 0734). UI thread.</summary>
+    private double _pageZoom = 1.0;
     private int _opensSinceHello;
     private long _readySeq;
     private long _previewSeq;
@@ -197,6 +200,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             _readySeq = 0;
             _previewSeq = 0;
             _previewVersion = -1;
+            _pageZoom = 1.0; // a new page load starts at 100% until its doc.open carries the tab's zoom
             _corePush = null; // the new page never saw it; its doc.open carries Core's text
             _pageEdit = null; // the new page never saw it; the caller sees Busy and retries or reports (ADR 0347, 0511)
             _echoTakenFromReply = null;
@@ -419,9 +423,26 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             Content = document.Text,
             Version = version,
             ReadOnly = _tab.IsReadOnly,
-            ViewState = EditorViewStates.ToEditorViewState(_tab.ViewState, _context.DefaultZoom),
+            ViewState = OpenViewState(),
             ContentPolicy = (_openPolicy = _policy ?? CurrentContentPolicy()).ToWire(),
         };
+    }
+
+    /// <summary>
+    /// The view state <c>doc.open</c> restores, at the tab's zoom (ADR 0734): the saved page state carries the zoom the page last
+    /// showed, but a tab that follows <c>editor.zoom</c> must open at the setting as it is now.
+    /// </summary>
+    private EditorViewState? OpenViewState()
+    {
+        double zoom = _tab.EffectiveZoom;
+        EditorViewState? state = EditorViewStates.ToEditorViewState(_tab.ViewState, zoom);
+        if (state is not null)
+        {
+            state = state with { Zoom = zoom };
+            _pageZoom = zoom;
+        }
+
+        return state;
     }
 
     // ---- Content policy and links (folio-7aq.5, ADR 0232-0234) -----------------------------------
@@ -663,6 +684,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         SendPendingReveal();
         SendPendingFragment();
         SendViewMode();
+        SendZoom(); // the tab's zoom changed while the page was loading
 
         // The policy changed while the page was loading the doc.open that carried the old one.
         if (_policy is { } policy && policy != _openPolicy)
@@ -752,7 +774,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return;
         }
 
-        var next = EditorViewStates.ToTabViewState(payload.State, _tab.ViewState);
+        // The page's zoom (Ctrl+wheel and the zoom keys in the page, ADR 0734) is the tab's zoom: its own, or none when it is the
+        // setting. A report still in flight from before a view.setZoom briefly sets the old zoom; the page's next report corrects it.
+        _pageZoom = Folio.Core.Settings.ZoomLevels.Normalize(payload.State.Zoom);
+        bool follows = Folio.Core.Settings.ZoomLevels.Same(_pageZoom, _tab.DefaultZoom);
+        var next = EditorViewStates.WithContentZoom(EditorViewStates.ToTabViewState(payload.State, _tab.ViewState), follows ? null : _pageZoom);
         if (!EditorViewStates.SameEditorState(next, _tab.ViewState))
         {
             _tab.ViewState = next;
@@ -1149,6 +1175,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             SendPendingFragment();
         }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.EffectiveZoom))
+        {
+            SendZoom();
+        }
         else if (e.PropertyName == nameof(DocumentTabViewModel.ViewMode))
         {
             SendViewMode();
@@ -1164,6 +1194,22 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             // The file's read-only attribute changed while the tab is open (ADR 0180): lock or unlock the editor.
             Send(BridgeMessages.DocSetOptions, new DocSetOptionsPayload { DocId = DocId, ReadOnly = _tab.IsReadOnly });
         }
+    }
+
+    /// <summary>
+    /// Tells the page the tab's zoom (<c>view.setZoom</c>, ADR 0734) when it is not the zoom the page shows: a zoom command, the
+    /// HTML view's own zoom, a new <c>editor.zoom</c> for a tab that follows it. A zoom the page reported itself is not sent back.
+    /// </summary>
+    private void SendZoom()
+    {
+        double zoom = _tab.EffectiveZoom;
+        if (!_documentOpen || Folio.Core.Settings.ZoomLevels.Same(zoom, _pageZoom))
+        {
+            return;
+        }
+
+        _pageZoom = zoom;
+        Send(BridgeMessages.ViewSetZoom, new ViewSetZoomPayload { DocId = DocId, Zoom = zoom });
     }
 
     /// <summary>

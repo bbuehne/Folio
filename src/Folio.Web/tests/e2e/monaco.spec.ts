@@ -274,10 +274,11 @@ test.describe('editor page with a host', () => {
     await expect.poll(fontSize).toBe('15.4px');
     await focusEditor(page);
     await page.keyboard.press('Control+Equal');
-    await expect.poll(fontSize).toBe('16.8px');
+    // Preset zoom steps (ADR 0734, replacing ADR 0123's 0.1 steps): 100% -> 110% -> 125%.
+    await expect.poll(fontSize).toBe('17.5px');
     await expect
       .poll(async () => ((await page.evaluate(() => window.__folioHost.events('view.state'))) as ViewStatePayload[]).at(-1)?.state.zoom)
-      .toBe(1.2);
+      .toBe(1.25);
     await page.keyboard.press('Control+0');
     await expect.poll(fontSize).toBe('14px');
     // The page zoom itself did not change.

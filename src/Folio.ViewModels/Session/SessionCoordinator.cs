@@ -487,6 +487,8 @@ public sealed class SessionCoordinator : IDisposable
             ? DocumentTabViewModel.CreateRestoredClean(document, _app.Dialogs, id, plan.ViewMode)
             : DocumentTabViewModel.CreateRestored(document, plan.Baseline, _app.Dialogs, id, untitled, plan.ViewMode);
         tab.ViewState = plan.ViewState;
+        tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom;
+        tab.AdoptPageZoomFromOlderSession(); // ADR 0734
         tab.IsExternallyChanged = plan.ExternallyChanged;
         return tab;
     }

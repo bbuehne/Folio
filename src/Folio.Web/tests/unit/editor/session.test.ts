@@ -470,3 +470,83 @@ describe('EditorSession options, theme, zoom and view state', () => {
     }
   });
 });
+
+describe('EditorSession content zoom (folio-4x5.16, ADR 0734)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setupZoom(): { editor: FakeEditor; session: EditorSession; sent: Sent[]; zooms: number[] } {
+    const editor = new FakeEditor();
+    const sent: Sent[] = [];
+    const zooms: number[] = [];
+    const session = new EditorSession(editor, {
+      emit: (type, payload) => sent.push({ type, payload } as Sent),
+      setRenderState: () => undefined,
+      viewStateDelayMs: 50,
+      onZoom: (zoom) => zooms.push(zoom),
+    });
+    return { editor, session, sent, zooms };
+  }
+
+  const zoomsSent = (sent: Sent[]): number[] => sent.flatMap((s) => (s.type === 'view.state' ? [s.payload.state.zoom] : []));
+
+  it('reports the start zoom once, then every change, and the restored zoom of doc.open', () => {
+    const { session, zooms } = setupZoom();
+    expect(zooms).toEqual([1]);
+    session.open({ ...openPayload, viewState: { cursor: { line: 1, column: 1 }, selections: [], firstVisibleLine: 1, scrollTop: 0, zoom: 2, viewMode: 'rendered' } });
+    session.zoomBy('in');
+    session.zoomBy('out');
+    session.zoomBy('out');
+    expect(zooms).toEqual([1, 2, 2.5, 2, 1.75]);
+  });
+
+  it('steps through the preset steps and scales the editor font', () => {
+    const { editor, session } = setupZoom();
+    session.open(openPayload);
+    session.zoomBy('in');
+    session.zoomBy('in');
+    expect(session.zoom).toBe(1.25);
+    expect(editor.options?.fontSize).toBe(17.5);
+  });
+
+  it('resets to editor.zoom from the settings', () => {
+    const { session, zooms } = setupZoom();
+    session.open(openPayload);
+    session.setSettings({ ...DEFAULT_SETTINGS, defaultZoom: 1.5 });
+    expect(session.defaultZoom).toBe(1.5);
+    // The setting alone does not move this view: the host decides which tabs follow it (view.setZoom).
+    expect(session.zoom).toBe(1);
+    session.zoomBy('in');
+    session.zoomBy('reset');
+    expect(session.zoom).toBe(1.5);
+    expect(zooms).toEqual([1, 1.1, 1.5]);
+  });
+
+  it('takes view.setZoom for the open document only, clamped, and reports it in view.state', () => {
+    const { editor, session, sent, zooms } = setupZoom();
+    session.open(openPayload);
+    session.setZoom({ docId: 'other', zoom: 2 });
+    expect(session.zoom).toBe(1);
+    session.setZoom({ docId: 'd1', zoom: 2 });
+    expect(session.zoom).toBe(2);
+    expect(editor.options?.fontSize).toBe(28);
+    session.setZoom({ docId: 'd1', zoom: 40 });
+    expect(session.zoom).toBe(5);
+    session.setZoom({ docId: 'd1', zoom: 5 });
+    expect(zooms).toEqual([1, 2, 5]);
+    vi.advanceTimersByTime(50);
+    expect(zoomsSent(sent).at(-1)).toBe(5);
+  });
+
+  it('ignores view.setZoom before any document is open', () => {
+    const { session, zooms } = setupZoom();
+    session.setZoom({ docId: 'd1', zoom: 2 });
+    expect(session.zoom).toBe(1);
+    expect(zooms).toEqual([1]);
+  });
+});

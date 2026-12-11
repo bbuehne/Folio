@@ -63,6 +63,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('view.setMode', (payload) => {
     session.setViewMode(payload);
   });
+  client.on('view.setZoom', (payload) => {
+    session.setZoom(payload);
+  });
   client.on('editor.action', (payload) => {
     options.onEditorAction?.(payload);
   });

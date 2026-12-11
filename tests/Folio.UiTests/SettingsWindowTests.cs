@@ -12,7 +12,7 @@ namespace Folio.UiTests;
 /// </summary>
 public class SettingsWindowTests
 {
-    private static Window OpenSettings(FolioApp app, Window main)
+    internal static Window OpenSettings(FolioApp app, Window main)
     {
         FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
         return FindSettingsWindow(app, main, FolioApp.Timeout) ?? throw new TimeoutException("The settings window did not appear.");
@@ -103,7 +103,7 @@ public class SettingsWindowTests
         string[] ids =
         [
             "Setting_Theme", "Setting_AutoReload", "Setting_HotExit", "Setting_AutosaveMode", "Setting_AutosaveDelay",
-            "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom",
+            "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom", "Setting_InterfaceScale", "Setting_FollowWindowsTextSize",
             "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
             "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociationsHint",
             "Setting_FolioOnPath", "Setting_FolioOnPathHint",

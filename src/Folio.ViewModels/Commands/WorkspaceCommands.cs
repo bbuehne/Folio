@@ -172,6 +172,32 @@ internal static class WorkspaceCommands
             },
             () => Active() is { HasOutline: true }));
 
+        // Content zoom of the active tab (folio-4x5.16, ADR 0734). The editor page forwards these chords (ADR 0123 allows the host
+        // to take the zoom keys); Ctrl+Shift+=, the numpad keys and Ctrl+wheel stay the page's own and end in the same zoom.
+        registry.Register(new FolioCommand(CommandIds.ViewZoomIn, "Zoom In", View, "Ctrl+Plus",
+            (_, _) =>
+            {
+                Active()!.ZoomIn();
+                return Task.CompletedTask;
+            },
+            () => Active() is not null));
+
+        registry.Register(new FolioCommand(CommandIds.ViewZoomOut, "Zoom Out", View, "Ctrl+Minus",
+            (_, _) =>
+            {
+                Active()!.ZoomOut();
+                return Task.CompletedTask;
+            },
+            () => Active() is not null));
+
+        registry.Register(new FolioCommand(CommandIds.ViewZoomReset, "Reset Zoom", View, "Ctrl+0",
+            (_, _) =>
+            {
+                Active()!.ResetZoom();
+                return Task.CompletedTask;
+            },
+            () => Active() is not null));
+
         registry.Register(new FolioCommand(CommandIds.TabNext, "Next Tab", Tab, "Ctrl+Tab",
             (_, _) =>
             {

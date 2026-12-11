@@ -362,6 +362,59 @@ public sealed class HtmlPreviewTests : IDisposable
         }
     });
 
+    // ---- Content zoom (folio-4x5.16, ADR 0734) -------------------------------------------------------------------
+
+    [Fact]
+    public Task The_view_shows_the_tab_zoom_and_keeps_it_across_a_reload() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        (DocumentTabViewModel tab, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, CopyHtmlFixture("static.html"));
+        Assert.Equal(1.0, await html.ReadZoomFactorAsync());
+        double width = double.Parse((await EvalStringAsync(html, "window.innerWidth"))!, System.Globalization.CultureInfo.InvariantCulture);
+
+        tab.SetContentZoom(2);
+        await UntilZoomAsync(html, 2);
+        // The page is laid out at twice the size: its CSS viewport is half as wide.
+        await UntilPageAsync(html, $"Math.abs(window.innerWidth * 2 - {width.ToString(System.Globalization.CultureInfo.InvariantCulture)}) <= 2", "the page to lay out at 200%");
+
+        long before = html.Session.State.Revision;
+        html.Session.Reload();
+        Assert.True(html.Session.State.Revision > before);
+        await WaitLoadedAsync(html);
+        Assert.Equal(2, await html.ReadZoomFactorAsync()); // the host's zoom is the view's default across navigations
+
+        tab.ResetZoom();
+        await UntilZoomAsync(html, 1);
+        Assert.DoesNotContain(_activity.Items, a => a.Kind == HtmlViewActivityKind.Zoomed); // only the user's own zoom reports
+    });
+
+    [Fact]
+    public Task A_tab_zoomed_before_its_view_exists_opens_at_that_zoom() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        string path = CopyHtmlFixture("static.html");
+        await shell.Model.OpenDocumentAsync(path, TestContext.Current.CancellationToken);
+        DocumentTabViewModel tab = shell.Model.ActiveTab!;
+        tab.SetContentZoom(1.5); // raw first: no HTML view yet
+        tab.ViewMode = ViewMode.Rendered;
+        TabEditor editor = shell.Service.Find(tab) ?? throw new InvalidOperationException("The tab has no editor.");
+        HtmlPreviewView html = editor.HtmlView ?? throw new InvalidOperationException("The HTML tab has no HTML view.");
+        await WaitLoadedAsync(html);
+        Assert.Equal(1.5, await html.ReadZoomFactorAsync());
+    });
+
+    private static async Task UntilZoomAsync(HtmlPreviewView html, double zoom)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(t0) < Timeout)
+        {
+            if (Math.Abs(await html.ReadZoomFactorAsync() - zoom) < 0.001) return;
+            await Task.Delay(20);
+        }
+
+        throw new TimeoutException($"Timed out waiting for the view's zoom factor {zoom}");
+    }
+
     // ---- Navigation, popups, downloads ------------------------------------------------------------------------
 
     [Fact]
@@ -658,8 +711,22 @@ public sealed class HtmlPreviewTests : IDisposable
         Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x56)).Action);
         Assert.Equal(HtmlKeyAction.Reload, keys.Route(Down(0x74)).Action);
         Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x74)).Action);
-        Assert.Equal(HtmlKeyAction.ResetZoom, keys.Route(Down(0x30, ctrl: true)).Action);
+        // Zoom keys run the tab's zoom commands (ADR 0734; Ctrl+0 reset only this view's zoom before): Ctrl+=, Ctrl+-, Ctrl+0
+        // are the commands' own gestures, the numpad keys and Ctrl+Shift+= are routed to the same commands.
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomReset), keys.Route(Down(0x30, ctrl: true)));
         Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x30)).Action);
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomIn), keys.Route(Down(0xBB, ctrl: true)));
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0xBB)).Action);
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomIn), keys.Route(Down(0xBB, ctrl: true, shift: true)));
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0xBB)).Action);
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomIn), keys.Route(Down(0x6B, ctrl: true)));
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x6B)).Action);
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomOut), keys.Route(Down(0xBD, ctrl: true)));
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0xBD)).Action);
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomOut), keys.Route(Down(0x6D, ctrl: true)));
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x6D)).Action);
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomReset), keys.Route(Down(0x60, ctrl: true)));
+        Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x60)).Action);
         Assert.False(keys.Route(Down(0x41)).Handled);           // A: typing in a page form
         Assert.False(keys.Route(Down(0x43, ctrl: true)).Handled); // Ctrl+C: copy in the page
         Assert.False(keys.Route(Up(0x41)).Handled);

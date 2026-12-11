@@ -28,6 +28,39 @@
         { "step": "command", "id": "app.welcome" },
         { "step": "waitElement", "id": "Welcome_Done", "timeoutSeconds": 20 }
       ]
+    },
+    {
+      // Interface size at 100% (folio-4x5.16, ADR 0734), the baseline for the shot below. The Windows text size is not followed,
+      // so the shots do not depend on the machine they are taken on.
+      "name": "interface-size-100",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "settings": { "display.interfaceScale": 1, "display.followWindowsTextSize": false }
+    },
+    {
+      // Interface size 175%: menus, tabs, toolbar, status bar and the page's own bars drawn larger; the document keeps its zoom.
+      "name": "interface-size-175",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "settings": { "display.interfaceScale": 1.75, "display.followWindowsTextSize": false }
+    },
+    {
+      // Content zoom 200% in the rendered view (editor.zoom 2): the document is drawn twice as large, the interface is not.
+      "name": "content-zoom-200-rendered",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "settings": { "editor.zoom": 2, "display.followWindowsTextSize": false }
+    },
+    {
+      // The Accessibility section of the Settings window at interface size 150%.
+      "name": "settings-accessibility-150",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "display.interfaceScale": 1.5, "display.followWindowsTextSize": false },
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "waitElement", "id": "Setting_InterfaceScale", "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

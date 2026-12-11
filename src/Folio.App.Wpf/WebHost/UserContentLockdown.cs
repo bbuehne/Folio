@@ -74,9 +74,6 @@ internal enum HtmlKeyAction
     /// <summary>F5 or Ctrl+R: load the document again.</summary>
     Reload,
 
-    /// <summary>Ctrl+0: reset this view's zoom.</summary>
-    ResetZoom,
-
     /// <summary>A shell command's gesture (<see cref="HtmlKeyDecision.CommandId"/>): run it in the shell.</summary>
     Command,
 
@@ -95,7 +92,8 @@ internal readonly record struct HtmlKeyDecision(HtmlKeyAction Action, string? Co
 /// <summary>
 /// Keys of the isolated HTML view (ADR 0406). The page has no bridge to forward shell chords as the editor page does (ADR 0123),
 /// so the view's <c>AcceleratorKeyPressed</c> handler takes them: the gestures of the command registry (Ctrl+Shift+V cycles the
-/// view mode, Ctrl+S saves, Ctrl+W closes...), F5/Ctrl+R (reload the view) and Ctrl+0 (reset its zoom). Everything else
+/// view mode, Ctrl+S saves, Ctrl+W closes, Ctrl+= / Ctrl+- / Ctrl+0 zoom the tab...), F5/Ctrl+R (reload the view) and the other
+/// zoom keys (numpad plus, minus and 0, Ctrl+Shift+=), which run the same zoom commands (ADR 0734). Everything else
 /// goes to the page; with browser accelerator keys off the browser itself acts on none of them. Immutable after construction;
 /// <see cref="Route"/> runs on the user-content WebView2 thread.
 /// </summary>
@@ -103,11 +101,14 @@ internal sealed class HtmlViewKeys
 {
     private const int VkF5 = 0x74;
     private const int VkR = 0x52;
-    private const int Vk0 = 0x30;
     private const int VkNumpad0 = 0x60;
+    private const int VkAdd = 0x6B;
+    private const int VkSubtract = 0x6D;
+    private const int VkOemPlus = 0xBB;
 
     private readonly FrozenDictionary<(Key Key, ModifierKeys Modifiers), string> _commands;
     private readonly HashSet<int> _taken = [];
+    private readonly FrozenSet<string> _commandIds;
 
     public HtmlViewKeys(IEnumerable<FolioCommand> commands)
     {
@@ -124,6 +125,7 @@ internal sealed class HtmlViewKeys
         }
 
         _commands = table.ToFrozenDictionary();
+        _commandIds = [.. _commands.Values];
     }
 
     /// <summary>The command bound to the chord, if any (for tests).</summary>
@@ -172,9 +174,18 @@ internal sealed class HtmlViewKeys
             return new HtmlKeyDecision(HtmlKeyAction.Reload);
         }
 
-        if (virtualKey is Vk0 or VkNumpad0 && modifiers == ModifierKeys.Control)
+        // The zoom keys a browser also takes: they run the zoom commands, so the whole tab zooms (the commands own Ctrl+=,
+        // Ctrl+- and Ctrl+0 and were matched above).
+        string? zoom = (virtualKey, modifiers) switch
         {
-            return new HtmlKeyDecision(HtmlKeyAction.ResetZoom);
+            (VkAdd, ModifierKeys.Control) or (VkOemPlus, ModifierKeys.Control | ModifierKeys.Shift) => Folio.ViewModels.Commands.CommandIds.ViewZoomIn,
+            (VkSubtract, ModifierKeys.Control) => Folio.ViewModels.Commands.CommandIds.ViewZoomOut,
+            (VkNumpad0, ModifierKeys.Control) => Folio.ViewModels.Commands.CommandIds.ViewZoomReset,
+            _ => null,
+        };
+        if (zoom is not null && _commandIds.Contains(zoom))
+        {
+            return new HtmlKeyDecision(HtmlKeyAction.Command, zoom);
         }
 
         return HtmlKeyDecision.Page;

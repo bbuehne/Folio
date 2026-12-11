@@ -50,6 +50,7 @@ import type {
   ViewRevealPayload,
   ViewRevealPreviewPayload,
   ViewSetModePayload,
+  ViewSetZoomPayload,
   ViewStatePayload,
 } from '../bridge/protocol';
 import { lfSha256 } from '../bridge/text';
@@ -91,6 +92,11 @@ export interface SessionOptions {
   observer?: DocumentObserver;
   /** Hears about reloads the host applied and about the user's own edits ("What changed", folio-e33.7). Called synchronously. */
   hostChanges?: HostChangeListener;
+  /**
+   * Called with the view's content zoom whenever it changes (Ctrl+wheel and the zoom keys, `view.setZoom`, a restored zoom in
+   * `doc.open`), and once at construction. The preview, the CSV table and the diff view follow it (ADR 0734).
+   */
+  onZoom?: (zoom: number) => void;
 }
 
 /** A reload the host applied with `highlight: true` (ADR 0352): what "What changed" needs to open its diff. */
@@ -185,6 +191,9 @@ export class EditorSession {
   #settings: EditorSettings = DEFAULT_SETTINGS;
   #theme: ThemeInfo = DEFAULT_THEME;
   #zoom = 1;
+  /** `editor.zoom` from the settings: what Ctrl+0 returns to (ADR 0734). */
+  #defaultZoom = 1;
+  readonly #onZoom: (zoom: number) => void;
   #seq = 0;
   /** Set while the page applies `doc.applyEdits`, so the resulting event is tagged `host`. */
   #applyingHostEdits = false;
@@ -204,11 +213,13 @@ export class EditorSession {
     this.#onViewMode = options.onViewMode ?? ((): void => undefined);
     this.#observer = options.observer;
     this.#hostChanges = options.hostChanges;
+    this.#onZoom = options.onZoom ?? ((): void => undefined);
     this.#viewSubscription = editor.onDidChangeView(() => {
       this.#scheduleViewState();
     });
     this.#applyView();
     editor.setTheme(this.#theme);
+    this.#onZoom(this.#zoom);
   }
 
   /** The open document's id and page version, for tests and diagnostics. */
@@ -260,8 +271,10 @@ export class EditorSession {
     this.#mark('folio:doc.open:model');
 
     const viewState = payload.viewState;
+    const zoomBefore = this.#zoom;
     if (viewState !== undefined) this.#zoom = clampZoom(viewState.zoom);
     this.#applyView();
+    if (this.#zoom !== zoomBefore) this.#onZoom(this.#zoom);
     this.#editor.setModel(model);
     if (viewState !== undefined) this.#editor.restoreView(viewState.selections, viewState.scrollTop);
 
@@ -400,6 +413,7 @@ export class EditorSession {
   setSettings(settings: EditorSettings): void {
     const previous = this.#settings;
     this.#settings = settings;
+    this.#defaultZoom = clampZoom(settings.defaultZoom ?? 1);
     const doc = this.#doc;
     if (doc !== undefined && doc.overrides.tabSize === undefined && (previous.tabSize !== settings.tabSize || previous.insertSpaces !== settings.insertSpaces)) {
       doc.model.setIndentation(settings.tabSize, settings.insertSpaces, false);
@@ -448,13 +462,23 @@ export class EditorSession {
     this.#scheduleViewState();
   }
 
-  /** Ctrl+wheel, Ctrl+=, Ctrl+-, Ctrl+0 (SPEC 5.2: zoom per view). */
+  /**
+   * Ctrl+wheel, Ctrl+=, Ctrl+-, Ctrl+0 (SPEC 5.2: zoom per view; ADR 0734): the next step up or down, or back to
+   * `editor.zoom`. The host hears it in `view.state`.
+   */
   zoomBy(key: ZoomKey): void {
-    const next = stepZoom(this.#zoom, key);
-    if (next === this.#zoom) return;
-    this.#zoom = next;
-    this.#applyView();
-    this.#scheduleViewState();
+    this.#setZoom(stepZoom(this.#zoom, key, this.#defaultZoom));
+  }
+
+  /** `view.setZoom` (ADR 0734): the shell set the tab's zoom. Ignored for another document. */
+  setZoom(payload: ViewSetZoomPayload): void {
+    if (this.#doc?.docId !== payload.docId) return;
+    this.#setZoom(clampZoom(payload.zoom));
+  }
+
+  /** The `editor.zoom` setting as last received (what Ctrl+0 returns to). */
+  get defaultZoom(): number {
+    return this.#defaultZoom;
   }
 
   dispose(): void {
@@ -557,6 +581,14 @@ export class EditorSession {
 
   #applyView(): void {
     this.#editor.updateOptions(this.#viewOptions());
+  }
+
+  #setZoom(next: number): void {
+    if (next === this.#zoom) return;
+    this.#zoom = next;
+    this.#applyView();
+    this.#onZoom(next);
+    this.#scheduleViewState();
   }
 
   #scheduleViewState(): void {

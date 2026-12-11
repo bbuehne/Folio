@@ -60,6 +60,11 @@
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
                 <MenuItem Header="Toggle _Outline" Tag="view.toggleOutline" />
                 <Separator />
+                <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->
+                <MenuItem Header="Zoom _In" Tag="view.zoomIn" />
+                <MenuItem Header="Zoom O_ut" Tag="view.zoomOut" />
+                <MenuItem Header="Reset _Zoom" Tag="view.zoomReset" />
+                <Separator />
                 <MenuItem Header="Side_bar" Tag="workspace.toggleSidebar"
                           IsChecked="{Binding Window.IsSidebarVisible, Mode=OneWay}" />
                 <MenuItem Header="Show _Hidden Files" Tag="workspace.toggleHidden"
@@ -144,6 +149,13 @@
                         </MultiBinding>
                     </TextBlock.Text>
                 </TextBlock>
+                <!-- Content zoom (ADR 0734): shown while the tab is not at 100%; a click resets it to the setting. -->
+                <Button x:Name="StatusZoomButton" Style="{StaticResource StatusButtonStyle}"
+                        AutomationProperties.AutomationId="StatusZoom"
+                        AutomationProperties.Name="{Binding ZoomDisplay, StringFormat='Zoom: {0}'}"
+                        ToolTip="Reset zoom (Ctrl+0)"
+                        Content="{Binding ZoomDisplay}"
+                        Visibility="{Binding IsZoomed, Converter={StaticResource VisibleWhen}}" />
                 <TextBlock Style="{StaticResource StatusTextStyle}"
                            AutomationProperties.AutomationId="StatusViewMode"
                            AutomationProperties.Name="{Binding ViewMode, StringFormat='View mode: {0}'}"

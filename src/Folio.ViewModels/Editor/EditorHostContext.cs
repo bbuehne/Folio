@@ -27,6 +27,8 @@ public sealed class EditorHostContext
     private ThemeInfo _theme;
     private WireEditorSettings _settings;
     private double _zoom;
+    private double _interfaceScale = 1.0;
+    private CoreSettings _coreSettings;
     private bool _allowRemoteContent;
     private HtmlViewSettings _html;
     private readonly object _styleGate = new();
@@ -45,6 +47,7 @@ public sealed class EditorHostContext
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(commands);
         _theme = theme;
+        _coreSettings = settings;
         _settings = MapSettings(settings);
         _zoom = settings.Editor.Zoom;
         _allowRemoteContent = settings.Markdown.AllowRemoteContent;
@@ -204,7 +207,31 @@ public sealed class EditorHostContext
         }
 
         Volatile.Write(ref _zoom, settings.Editor.Zoom);
-        WireEditorSettings next = MapSettings(settings);
+        Volatile.Write(ref _coreSettings, settings);
+        PublishSettings();
+    }
+
+    /// <summary>The effective interface scale (ADR 0734) the pages draw their own bars at. Any thread.</summary>
+    public double InterfaceScale => Volatile.Read(ref _interfaceScale);
+
+    /// <summary>
+    /// The shell reports the effective interface scale (<c>display.interfaceScale</c> times the Windows text size, ADR 0734):
+    /// at start and whenever it changes. Pages get it in <c>settings.changed</c>. Any thread.
+    /// </summary>
+    public void UpdateInterfaceScale(double scale)
+    {
+        if (!double.IsFinite(scale) || scale <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale), scale, "The interface scale must be a positive number.");
+        }
+
+        Volatile.Write(ref _interfaceScale, scale);
+        PublishSettings();
+    }
+
+    private void PublishSettings()
+    {
+        WireEditorSettings next = MapSettings(Volatile.Read(ref _coreSettings), Volatile.Read(ref _interfaceScale));
         WireEditorSettings previous = Interlocked.Exchange(ref _settings, next);
         if (previous != next)
         {
@@ -213,8 +240,8 @@ public sealed class EditorHostContext
     }
 
     /// <summary>The page's settings from Core's (ADR 0050). Font family, tab size and insert-spaces are not in the
-    /// settings schema yet and use the defaults above.</summary>
-    public static WireEditorSettings MapSettings(CoreSettings settings)
+    /// settings schema yet and use the defaults above. <paramref name="interfaceScale"/> is the effective interface scale (ADR 0734).</summary>
+    public static WireEditorSettings MapSettings(CoreSettings settings, double interfaceScale = 1.0)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new WireEditorSettings
@@ -227,6 +254,8 @@ public sealed class EditorHostContext
             TabSize = DefaultTabSize,
             InsertSpaces = true,
             PreviewThresholdBytes = settings.LargeFile.PreviewThresholdBytes,
+            DefaultZoom = settings.Editor.Zoom,
+            InterfaceScale = interfaceScale,
         };
     }
 

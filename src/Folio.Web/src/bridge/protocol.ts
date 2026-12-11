@@ -184,6 +184,16 @@ export interface EditorSettings {
    * (Core's default) when it is absent.
    */
   previewThresholdBytes?: Int;
+  /**
+   * `editor.zoom` (M7, folio-4x5.16, ADR 0734): the content zoom a view starts at and Ctrl+0 returns to. Optional so older
+   * hosts stay valid; the page uses 1 when it is absent.
+   */
+  defaultZoom?: number;
+  /**
+   * The effective interface scale (M7, ADR 0734): `display.interfaceScale`, times the Windows text size when followed. The
+   * page's own bars (outline, "What changed", the diff toolbar) are drawn at this scale; documents are not. Absent: 1.
+   */
+  interfaceScale?: number;
 }
 
 /**
@@ -390,6 +400,16 @@ export interface ViewToggleOutlinePayload {
 export interface ViewSetModePayload {
   docId: string;
   mode: ViewMode;
+}
+
+/**
+ * `view.setZoom` (H->W event, M7, folio-4x5.16, ADR 0734): the shell changed the tab's content zoom (View > Zoom In, Zoom Out,
+ * Reset Zoom, the status bar, a zoom of the isolated HTML view, a new `editor.zoom` for a tab not zoomed on its own). The page
+ * applies it to the editor, the preview and the diff view and reports it in `view.state`. Ignored for another document.
+ */
+export interface ViewSetZoomPayload {
+  docId: string;
+  zoom: number;
 }
 
 export type Surface = 'editor' | 'preview';
@@ -838,6 +858,12 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M2';
     payload: ViewSetModePayload;
+  };
+  'view.setZoom': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M7';
+    payload: ViewSetZoomPayload;
   };
   'render.completed': {
     kind: 'event';

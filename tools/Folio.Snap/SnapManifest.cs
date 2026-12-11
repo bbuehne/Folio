@@ -514,6 +514,8 @@ internal sealed partial class SnapManifest
         ["editor.lineNumbers"] = "bool",
         ["editor.fontSize"] = "int",
         ["editor.zoom"] = "number",
+        ["display.interfaceScale"] = "number",
+        ["display.followWindowsTextSize"] = "bool",
     };
 
     private static KeyValuePair<string, JsonElement>[] ResolveSettings(Dictionary<string, JsonElement>? settings, string where)

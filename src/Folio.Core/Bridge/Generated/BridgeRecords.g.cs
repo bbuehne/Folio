@@ -240,6 +240,18 @@ public sealed record EditorSettings
     /// </summary>
     [JsonPropertyName("previewThresholdBytes")]
     public long? PreviewThresholdBytes { get; init; }
+
+    /// <summary>
+    /// <c>editor.zoom</c> (M7, folio-4x5.16, ADR 0734): the content zoom a view starts at and Ctrl+0 returns to. Optional so older hosts stay valid; the page uses 1 when it is absent.
+    /// </summary>
+    [JsonPropertyName("defaultZoom")]
+    public double? DefaultZoom { get; init; }
+
+    /// <summary>
+    /// The effective interface scale (M7, ADR 0734): <c>display.interfaceScale</c>, times the Windows text size when followed. The page's own bars (outline, "What changed", the diff toolbar) are drawn at this scale; documents are not. Absent: 1.
+    /// </summary>
+    [JsonPropertyName("interfaceScale")]
+    public double? InterfaceScale { get; init; }
 }
 
 /// <summary>
@@ -633,6 +645,18 @@ public sealed record ViewSetModePayload
 
     [JsonPropertyName("mode")]
     public required ViewMode Mode { get; init; }
+}
+
+/// <summary>
+/// <c>view.setZoom</c> (H-&gt;W event, M7, folio-4x5.16, ADR 0734): the shell changed the tab's content zoom (View &gt; Zoom In, Zoom Out, Reset Zoom, the status bar, a zoom of the isolated HTML view, a new <c>editor.zoom</c> for a tab not zoomed on its own). The page applies it to the editor, the preview and the diff view and reports it in <c>view.state</c>. Ignored for another document.
+/// </summary>
+public sealed record ViewSetZoomPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("zoom")]
+    public required double Zoom { get; init; }
 }
 
 /// <summary>

@@ -21,6 +21,25 @@
   overflow: auto;
 }
 
+/*
+ * Content zoom (folio-4x5.16, ADR 0734): what the preview pane shows (the rendered Markdown, a notice, the CSV table) is drawn
+ * at the view's zoom. The pane, which is the scroll container, is not zoomed: its scrollTop and the getBoundingClientRect of
+ * what it holds stay in the same CSS pixels, so scroll sync and heading reveals need no change. Only this page's stylesheet
+ * has the rule: exported and printed documents never carry the screen zoom.
+ */
+.folio-pane-preview > :not(.folio-remote-bar) {
+  zoom: var(--folio-content-zoom, 1);
+}
+
+/* The page's own bars are interface, drawn at the interface size (display.interfaceScale and the Windows text size, ADR 0734). */
+.folio-pane-preview > .folio-remote-bar,
+.folio-outline,
+.folio-outline-toggle,
+.folio-whatchanged,
+.folio-diff-bar {
+  zoom: var(--folio-ui-scale, 1);
+}
+
 .folio-splitter {
   flex: 0 0 5px;
   cursor: col-resize;

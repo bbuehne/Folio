@@ -40,6 +40,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'view.revealPreview': { kind: 'event', direction: 'pageToHost', milestone: 'M5' },
   'view.toggleOutline': { kind: 'event', direction: 'hostToPage', milestone: 'M5' },
   'view.setMode': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
+  'view.setZoom': { kind: 'event', direction: 'hostToPage', milestone: 'M7' },
   'render.completed': { kind: 'event', direction: 'pageToHost', milestone: 'M2' },
   'content.policy': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'content.requestRemote': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 10000 },

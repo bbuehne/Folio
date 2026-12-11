@@ -73,6 +73,9 @@ public enum HtmlViewActivityKind
     /// <summary>A screen capture request was cancelled.</summary>
     ScreenCaptureBlocked,
 
+    /// <summary>The page was zoomed in the view (Ctrl+wheel, pinch); <see cref="HtmlViewActivity.Detail"/>: the factor (ADR 0734).</summary>
+    Zoomed,
+
     /// <summary>A link was handed to the session to follow (<see cref="HtmlViewActivity.Detail"/>: the outcome).</summary>
     LinkFollowed,
 
@@ -126,6 +129,8 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
     private long _pendingRevision;
     private (double X, double Y)? _restoreScroll;
     private int? _pendingHeading;               // an outline reveal waiting for the load in flight (ADR 0533)
+    private double _hostZoom = 1.0;             // the tab's zoom as last set on the controller (ADR 0734)
+    private bool _navigating;                   // between Folio's NavigationStarting and NavigationCompleted
 
     // UI thread only.
     private readonly List<(long Revision, TaskCompletionSource Done)> _loadWaiters = [];
@@ -175,6 +180,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         IsVisibleChanged += OnIsVisibleChanged;
         _session.StateChanged += OnStateChanged;
         _session.HeadingRevealRequested += OnHeadingRevealRequested;
+        _session.ZoomChanged += OnSessionZoomChanged;
     }
 
     /// <summary>The element the page is drawn in (below the toolbar): for automation captures.</summary>
@@ -288,6 +294,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         _disposed = true;
         _session.StateChanged -= OnStateChanged;
         _session.HeadingRevealRequested -= OnHeadingRevealRequested;
+        _session.ZoomChanged -= OnSessionZoomChanged;
         IsVisibleChanged -= OnIsVisibleChanged;
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
@@ -481,6 +488,10 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
 
         _controller = controller;
         _coreEnvironment = environment;
+        // The tab's content zoom (ADR 0734). Set by the host, it is the view's default across navigations and Ctrl+0.
+        _hostZoom = _session.Zoom;
+        controller.ZoomFactor = _hostZoom;
+        controller.ZoomFactorChanged += OnZoomFactorChanged;
         ApplyBounds();
         controller.IsVisible = _wantVisible;
         controller.MoveFocusRequested += OnMoveFocusRequested;
@@ -542,6 +553,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         if (_controller is { } controller)
         {
             Try(() => controller.MoveFocusRequested -= OnMoveFocusRequested);
+            Try(() => controller.ZoomFactorChanged -= OnZoomFactorChanged);
             Try(() => controller.AcceleratorKeyPressed -= OnAcceleratorKeyPressed);
             Try(() => controller.GotFocus -= OnControllerGotFocus);
             Try(controller.Close);
@@ -664,6 +676,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         {
             // Folio's own load, or the page reloading itself (location.reload, a meta refresh to itself): it gets the newest content.
             _pendingNavigationId = e.NavigationId;
+            _navigating = true;
             if (_pendingRevision == 0 && state is not null) _pendingRevision = state.Revision;
             return;
         }
@@ -695,6 +708,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (e.NavigationId != _pendingNavigationId) return;
+        _navigating = false;
         long revision = _pendingRevision;
         _pendingRevision = 0;
         bool ok = e.IsSuccess;
@@ -1085,9 +1099,6 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
                 case HtmlKeyAction.Reload:
                     _ui.Post(() => _session.Reload());
                     break;
-                case HtmlKeyAction.ResetZoom:
-                    Try(() => _controller!.ZoomFactor = 1.0);
-                    break;
                 case HtmlKeyAction.Command when decision.CommandId is { } id:
                     _ui.Post(() =>
                     {
@@ -1110,6 +1121,59 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
             });
         }
     }
+
+    // ---- Content zoom (ADR 0734) ------------------------------------------------------------------------
+
+    /// <summary>The tab's zoom changed (a zoom command, the editor page, the setting): the view shows it. UI thread.</summary>
+    private void OnSessionZoomChanged(object? sender, double zoom)
+    {
+        if (_disposed || _webThread.Dispatcher.HasShutdownStarted) return;
+        _webThread.Post(() =>
+        {
+            _hostZoom = zoom;
+            if (_controller is { } controller && controller.ZoomFactor != zoom)
+            {
+                Try(() => controller.ZoomFactor = zoom);
+            }
+        });
+    }
+
+    /// <summary>
+    /// The view's zoom changed without the host setting it. Ctrl+wheel or a pinch in the page (IsZoomControlEnabled) becomes the
+    /// tab's zoom, and is set back as the host zoom so a reload keeps it (user zoom alone lasts only for the current page). A change
+    /// WebView2 makes while loading (it remembers a zoom per site) is undone: the tab's zoom wins. WebView2 thread.
+    /// </summary>
+    private void OnZoomFactorChanged(object? sender, object e)
+    {
+        if (_controller is not { } controller) return;
+        double factor;
+        try
+        {
+            factor = controller.ZoomFactor;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return;
+        }
+
+        if (Math.Abs(factor - _hostZoom) < 0.005) return;
+        if (_navigating)
+        {
+            Try(() => controller.ZoomFactor = _hostZoom);
+            return;
+        }
+
+        _hostZoom = factor;
+        Try(() => controller.ZoomFactor = factor);
+        Report(new HtmlViewActivity(HtmlViewActivityKind.Zoomed, null, factor.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        _ui.Post(() =>
+        {
+            if (!_disposed) _session.ReportViewZoom(factor);
+        });
+    }
+
+    /// <summary>The zoom factor of the view now (tests). Any thread.</summary>
+    internal Task<double> ReadZoomFactorAsync() => _webThread.InvokeAsync(() => _controller?.ZoomFactor ?? double.NaN);
 
     private void Report(HtmlViewActivity activity) => Activity?.Invoke(this, activity);
 

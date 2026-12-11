@@ -24,6 +24,7 @@ public partial class CommandPaletteWindow : Window
         _log = log;
         DataContext = model;
         InitializeComponent();
+        Folio.App.Wpf.Display.InterfaceScaling.Attach(this, scaleSize: true); // ADR 0734
         model.CloseRequested += OnCloseRequested;
         model.PropertyChanged += OnModelPropertyChanged;
         Loaded += (_, _) =>

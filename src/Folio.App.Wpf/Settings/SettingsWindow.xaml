@@ -129,6 +129,30 @@
                           IsChecked="{Binding CheckForUpdatesOnStartup, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_CheckForUpdatesOnStartup" AutomationProperties.Name="Check for updates when Folio starts" />
 
+                <!-- Accessibility (folio-4x5.16, ADR 0734): content zoom and interface size. -->
+                <TextBlock Text="Accessibility" Style="{StaticResource SectionHeader}" AutomationProperties.AutomationId="Settings_Accessibility" />
+                <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Content zoom (percent)" Style="{StaticResource FieldLabel}" Width="160" />
+                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding ZoomPercentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.AutomationId="Setting_Zoom" AutomationProperties.Name="Content zoom in percent" />
+                </StackPanel>
+                <TextBlock Text="{Binding ZoomPercentError}" Style="{StaticResource ErrorText}"
+                           Visibility="{Binding ZoomPercentError, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Setting_Zoom_Error" />
+                <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_ZoomHint"
+                           Text="How large documents are shown in every view: editor, rendered, split, diff, CSV and HTML. Ctrl+= and Ctrl+- (or Ctrl+mouse wheel) zoom one tab; Ctrl+0 returns it to this size. Printing and export are not affected." />
+                <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Interface size" Style="{StaticResource FieldLabel}" Width="160" />
+                    <ComboBox ItemsSource="{Binding InterfaceScaleChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding InterfaceScale, Mode=TwoWay}" MinWidth="200"
+                              AutomationProperties.AutomationId="Setting_InterfaceScale" AutomationProperties.Name="Interface size" />
+                </StackPanel>
+                <CheckBox Content="Also follow the Windows text size (Settings, Accessibility, Text size)"
+                          IsChecked="{Binding FollowWindowsTextSize, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_FollowWindowsTextSize" AutomationProperties.Name="Follow the Windows text size" />
+                <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_InterfaceScaleSummary"
+                           Text="{Binding InterfaceScaleSummary}" />
+
                 <TextBlock Text="Autosave" Style="{StaticResource SectionHeader}" />
                 <StackPanel Style="{StaticResource FieldRow}">
                     <TextBlock Text="Autosave" Style="{StaticResource FieldLabel}" Width="160" />
@@ -162,14 +186,6 @@
                 <TextBlock Text="{Binding FontSizeError}" Style="{StaticResource ErrorText}"
                            Visibility="{Binding FontSizeError, Converter={StaticResource VisibleWhen}}"
                            AutomationProperties.AutomationId="Setting_FontSize_Error" />
-                <StackPanel Style="{StaticResource FieldRow}">
-                    <TextBlock Text="Zoom (percent)" Style="{StaticResource FieldLabel}" Width="160" />
-                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding ZoomPercentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             AutomationProperties.AutomationId="Setting_Zoom" AutomationProperties.Name="Zoom in percent" />
-                </StackPanel>
-                <TextBlock Text="{Binding ZoomPercentError}" Style="{StaticResource ErrorText}"
-                           Visibility="{Binding ZoomPercentError, Converter={StaticResource VisibleWhen}}"
-                           AutomationProperties.AutomationId="Setting_Zoom_Error" />
 
                 <TextBlock Text="Previews" Style="{StaticResource SectionHeader}" />
                 <CheckBox Content="Load remote images and other remote content in Markdown previews"

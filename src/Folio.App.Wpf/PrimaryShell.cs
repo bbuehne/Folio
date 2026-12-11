@@ -190,6 +190,15 @@ internal sealed class PrimaryShell
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
+
+        // Interface size (folio-4x5.16, ADR 0734): display.interfaceScale times the Windows text size, applied to every Folio
+        // window before the first one opens and followed live.
+        using var textScale = new WindowsTextScale(_dispatcher, _logging.LoggerFactory.CreateLogger("Folio.Display"));
+        using var displayScale = new Folio.ViewModels.Display.DisplayScale(settings, textScale);
+        appViewModel.AttachDisplayScale(displayScale);
+        Display.InterfaceScaling.SetScale(displayScale.InterfaceScale);
+        _log.LogInformation("Interface scale {Scale} (Windows text size {TextScale})", displayScale.InterfaceScale, displayScale.WindowsTextScale);
+        displayScale.Changed += (_, _) => _dispatcher.Post(() => Display.InterfaceScaling.SetScale(displayScale.InterfaceScale));
         if (welcome is not null)
         {
             // What was installed, and the integration choices (ADR 0731): File > Welcome to Folio, and the first run.
@@ -218,6 +227,8 @@ internal sealed class PrimaryShell
         };
         theme.Changed += (_, variant) => editorContext.UpdateTheme(EditorHostService.CurrentTheme(variant));
         settings.Changed += (_, e) => editorContext.UpdateSettings(e.NewSettings);
+        editorContext.UpdateInterfaceScale(displayScale.InterfaceScale); // the pages draw their own bars at it (ADR 0734)
+        displayScale.Changed += (_, _) => editorContext.UpdateInterfaceScale(displayScale.InterfaceScale);
 
         // The user's preview stylesheet (ADR 0271): read now so the first page's hello carries it, then followed live.
         using var userStyle = new UserStyleStore(_paths, new UserStyleStoreOptions

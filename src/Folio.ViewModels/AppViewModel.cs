@@ -286,6 +286,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _settingsStore = store;
         _settingsPresenter = presenter;
         _autosave = new AutosaveService(store, _dispatcher, time);
+        store.Changed += OnSettingsChangedForZoom;
+        ApplyDefaultZoom(store.Current.Editor.Zoom);
         foreach (WindowViewModel window in _windows)
         {
             window.AutosaveStatus.AttachService();
@@ -296,6 +298,47 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary><c>editor.zoom</c> changed (any thread): every tab gets the new default; tabs without their own zoom follow it (ADR 0734).</summary>
+    private void OnSettingsChangedForZoom(object? sender, SettingsChangedEventArgs e)
+    {
+        if (e.OldSettings.Editor.Zoom != e.NewSettings.Editor.Zoom)
+        {
+            double zoom = e.NewSettings.Editor.Zoom;
+            _dispatcher.Post(() => ApplyDefaultZoom(zoom));
+        }
+    }
+
+    private void ApplyDefaultZoom(double zoom)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        foreach (WindowViewModel window in _windows)
+        {
+            foreach (DocumentTabViewModel tab in window.Tabs)
+            {
+                tab.DefaultZoom = zoom;
+            }
+        }
+    }
+
+    /// <summary>The interface scale and Windows text size (ADR 0734), or null until the shell attaches it.</summary>
+    public Display.DisplayScale? DisplayScale { get; private set; }
+
+    /// <summary>Connects the interface scale (ADR 0734) so the Settings window can show it. Call once at startup.</summary>
+    public void AttachDisplayScale(Display.DisplayScale display)
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        if (DisplayScale is not null)
+        {
+            throw new InvalidOperationException("The display scale is already attached.");
+        }
+
+        DisplayScale = display;
     }
 
     /// <summary>The update checker (ADR 0702), or null until the shell attaches one.</summary>
@@ -460,7 +503,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _settingsStore,
                 _dispatcher,
                 Dialogs,
-                path => OpenPathsAsync([path], newWindow: false));
+                path => OpenPathsAsync([path], newWindow: false),
+                DisplayScale);
             model.Disposed += (_, _) =>
             {
                 if (ReferenceEquals(_settingsViewModel, model))
@@ -665,6 +709,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _disposed = true;
+        if (_settingsStore is { } settings)
+        {
+            settings.Changed -= OnSettingsChangedForZoom;
+        }
+
         _recent.Changed -= OnRecentChanged;
         _themeService.Changed -= OnThemeChanged;
         _settingsViewModel?.Dispose();

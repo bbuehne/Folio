@@ -22,6 +22,7 @@ public partial class QuickOpenWindow : Window
         _log = log;
         DataContext = model;
         InitializeComponent();
+        Folio.App.Wpf.Display.InterfaceScaling.Attach(this, scaleSize: true); // ADR 0734
         OpenFolderButton.Visibility = model.CanOpenFolder ? Visibility.Visible : Visibility.Collapsed;
         model.CloseRequested += OnCloseRequested;
         model.PropertyChanged += OnModelPropertyChanged;

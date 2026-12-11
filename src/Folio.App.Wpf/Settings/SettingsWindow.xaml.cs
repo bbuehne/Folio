@@ -14,6 +14,7 @@ public partial class SettingsWindow : Window
         Model = model;
         DataContext = model;
         InitializeComponent();
+        Folio.App.Wpf.Display.InterfaceScaling.Attach(this, scaleSize: true); // ADR 0734
     }
 
     internal SettingsViewModel Model { get; }

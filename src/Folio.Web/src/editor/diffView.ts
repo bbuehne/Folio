@@ -176,6 +176,12 @@ export class DiffView {
     return this.#diffEditor !== undefined;
   }
 
+  /** The editor's font size changed with the content zoom (ADR 0734): an open diff takes it too; a new one reads it at open. */
+  setFontSize(fontSize: number | undefined): void {
+    if (fontSize === undefined) return;
+    this.#diffEditor?.updateOptions({ fontSize });
+  }
+
   /** Number of changes the diff editor computed (0 when none is open). */
   get hunkCount(): number {
     return this.#changes.length;

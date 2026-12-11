@@ -408,6 +408,28 @@ public sealed class CommandTests
         Assert.Null(tab.PendingRevealLine);
     }
 
+    [Fact]
+    public void A_range_reveal_needs_an_end_at_or_after_its_start_and_setting_the_line_clears_the_end()
+    {
+        using var t = new TestApp();
+        DocumentTabViewModel tab = t.App.NewWindow().NewDocument();
+
+        tab.RequestReveal(3, 7, 3, 13);
+        Assert.Equal((3, 7, (3, 13)), (tab.PendingRevealLine, tab.PendingRevealColumn, tab.PendingRevealEnd));
+        tab.RequestReveal(3, 7, 3, 7); // an empty range (a zero-length match) is allowed
+        Assert.Equal((3, 7), tab.PendingRevealEnd);
+        Assert.Throws<ArgumentOutOfRangeException>(() => tab.RequestReveal(3, 7, 2, 20)); // end line before the start
+        Assert.Throws<ArgumentOutOfRangeException>(() => tab.RequestReveal(3, 7, 3, 6)); // end column before the start
+        Assert.Throws<ArgumentOutOfRangeException>(() => tab.RequestReveal(3, 7, 4, 0));
+        Assert.Equal((3, 7), tab.PendingRevealEnd); // a refused request changes nothing
+
+        tab.PendingRevealLine = 9; // --line: caret only
+        Assert.Null(tab.PendingRevealEnd);
+        tab.RequestReveal(5, 2, 6, 1);
+        tab.RequestReveal(5, 2); // a caret-only request replaces the pending range
+        Assert.Null(tab.PendingRevealEnd);
+    }
+
     // ---- execution ----
 
     [Fact]

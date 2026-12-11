@@ -246,6 +246,12 @@ export class FakeEditor implements EditorPort {
     this.revealed.push({ line, column });
   }
 
+  revealedRanges: TextRange[] = [];
+
+  revealRange(range: TextRange): void {
+    this.revealedRanges.push(range);
+  }
+
   highlight(ranges: readonly TextRange[]): void {
     this.highlighted.push(ranges);
   }

@@ -347,11 +347,20 @@ export interface ViewStatePayload {
   state: EditorViewState;
 }
 
-/** `view.reveal` (H->W event, M1): CLI `--line`, outline, error list. */
+/**
+ * `view.reveal` (H->W event, M1): CLI `--line`, Find in Files. Without an end the caret goes to `line`/`column` and the line is
+ * centred. With `endLine` (M5, folio-y2u.11, ADR 0532) the range from `line`/`column` to `endLine`/`endColumn` (exclusive,
+ * 1-based UTF-16 columns, the Monaco convention) is selected and centred; the caret ends at the range's end. An `endColumn`
+ * without `endLine` is ignored. Positions outside the document are clamped by the page.
+ */
 export interface ViewRevealPayload {
   docId: string;
   line: Int;
   column?: Int;
+  /** M5: the line of the range's end (the position just after its last character). Older pages ignore it and only move the caret. */
+  endLine?: Int;
+  /** M5: the column just after the last character (exclusive); absent means the end of `endLine`. */
+  endColumn?: Int;
 }
 
 /** `view.setMode` (H->W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match. */

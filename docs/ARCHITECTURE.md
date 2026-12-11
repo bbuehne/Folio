@@ -304,9 +304,9 @@ below).**
 - Command `search.findInFiles` (Ctrl+Shift+F, `Commands/SearchCommands`) opens the panel seeded with the active tab's last
   reported one-line editor selection (`EditorViewStates.SingleLineSelectionText`, ADR 0504).
 - Opening a match: the window's open path (`OpenDocumentAsync`, which activates an open tab in any window), then
-  `DocumentTabViewModel.RequestReveal(line, column)`, sent by `BridgeSession` as the existing `view.reveal` with its optional
-  column; a rendered-only tab switches to Split. No bridge schema change; selecting the whole match range needs one
-  (folio-y2u.11, ADR 0506).
+  `DocumentTabViewModel.RequestReveal(line, column, endLine, endColumn)`, sent by `BridgeSession` as `view.reveal` with its
+  optional column and (M5) its optional end, so the whole match is selected (folio-y2u.11, ADR 0506, 0532); a rendered-only
+  tab switches to Split.
 - WPF: `Controls/FindInFilesPanel` in the window's left column, in place of the folder tree while open
   (`ShowsWorkspaceTree`, `ShowsLeftPane`); results in a virtualized `WorkspaceTreeView` (double click, Enter or UIA Invoke
   opens a match); Escape cancels, then closes (ADR 0507). Entry points: File > Find in Files..., the palette, the sidebar's
@@ -500,7 +500,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `doc.saved` | H->W | Ev | `{docId, version, altVersionId}` | M1 |
 | `doc.setOptions` | H->W | Ev | `{docId, languageId?, wordWrap?, minimap?, lineNumbers?, fontSize?, tabSize?, readOnly?, eol?}` | M1 (`eol` "lf"|"crlf" added in M2, ADR 0221) |
 | `view.state` | W->H | Ev | `{docId, state:{cursor, selections, firstVisibleLine, scrollTop, zoom, viewMode}}` (throttled, plus one when a document has opened; feeds status bar and session) | M1 |
-| `view.reveal` | H->W | Ev | `{docId, line, column?}` (CLI `--line` now; outline and error list later) | M1 |
+| `view.reveal` | H->W | Ev | `{docId, line, column?, endLine?, endColumn?}`: caret to `line`/`column` and centre it (CLI `--line`); with `endLine` (added in M5) the range up to `endLine`/`endColumn` (exclusive; absent `endColumn` = end of the line) is selected and centred, caret at its end (Find in Files, ADR 0532). Older pages ignore the end **[implemented, `revealRangeIn` in `monacoAdapter.ts`]** | M1 (end: M5) |
 | `view.ready` | W->H | Ev | `{docId, surface:"editor"|"preview", seq}` | M1 |
 | `theme.changed` | H->W | Ev | `{mode:"light"|"dark"|"highContrast", accent, reducedMotion}` | M1 |
 | `settings.changed` | H->W | Ev | the editor settings subset (same shape as `hello.settings`; M2 adds the optional `previewThresholdBytes`, ADR 0215) | M1 |

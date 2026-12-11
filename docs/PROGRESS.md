@@ -416,7 +416,7 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 - xUnit: Core 1710, ViewModels 498, Architecture 4, Snap 80, App.Wpf 264, UiTests (FlaUI) 74; all passed, each window-test project run once at the end.
 
 #### Deferred (each item: what, why, Beads id)
-- Selecting the whole match range on open: needs `endLine`/`endColumn` on `view.reveal`, a bridge schema change not allowed in this task (`folio-y2u.11`, ADR 0506).
+- Selecting the whole match range on open: needs `endLine`/`endColumn` on `view.reveal`, a bridge schema change not allowed in this task (`folio-y2u.11`, ADR 0506). **Done since:** see "Find in Files selects the whole match" below (ADR 0532).
 - A settings key for the skipped folders (`node_modules`, `.git`, `bin`, `obj`): settings have no list type yet (`folio-y2u.12`, ADR 0508).
 
 #### Known issues / unverified
@@ -428,6 +428,11 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 
 #### Decisions (ADR links, owner decisions)
 - ADRs 0504 to 0508, all Accepted (revisit).
+
+### Find in Files selects the whole match (folio-y2u.11)
+- **Built:** `view.reveal` has optional `endLine`/`endColumn` (M5, additive; older pages ignore them). With an end the page selects the range and centres it (`revealRangeIn` in `monacoAdapter.ts`: `setSelection` + `revealRangeInCenter`, both ends clamped, caret at the end). `DocumentTabViewModel.RequestReveal(line, column, endLine, endColumn)` and `PendingRevealEnd`; `BridgeSession` sends the end; `FindInFilesViewModel` opens a match with its range. Regenerated `bridge.schema.json` and `BridgeRecords.g.cs`; golden `view.reveal.event.range.json` plus an invalid case. ADR 0532 (ADR 0506 amended).
+- **Tests:** Vitest `monacoAdapterReveal.test.ts` (5: range, multi-line, clamping, end before start, no model) and `session.test.ts` (range vs caret, stale docId); Playwright `monaco.spec.ts` (real Monaco: the selection reported by `view.state` is 200:7 to 200:13 and the line is centred; without an end only the caret moves); ViewModels `BridgeSessionTests` (end sent, cleared, absent for caret reveals), `CommandTests` (range validation), `FindInFilesViewModelTests` (match end stored); FlaUI `FindInFilesTests` (status "Ln 4, Col 13", and reopening the panel seeds the query with the selected "needle"); contract goldens in Core and Vitest.
+- **Known issues / unverified:** none specific beyond Find in Files' own (real keyboard input not tested).
 
 ---
 

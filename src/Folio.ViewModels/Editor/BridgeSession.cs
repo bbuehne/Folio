@@ -1196,8 +1196,16 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
 
         int? column = _tab.PendingRevealColumn;
+        (int Line, int Column)? end = _tab.PendingRevealEnd;
         _tab.PendingRevealLine = null;
-        Send(BridgeMessages.ViewReveal, new ViewRevealPayload { DocId = DocId, Line = line, Column = column });
+        Send(BridgeMessages.ViewReveal, new ViewRevealPayload
+        {
+            DocId = DocId,
+            Line = line,
+            Column = column,
+            EndLine = end?.Line, // M5 (ADR 0532): an older page ignores the end and only moves the caret
+            EndColumn = end?.Column,
+        });
     }
 
     private void OnThemeChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeChanged, _context.Theme);

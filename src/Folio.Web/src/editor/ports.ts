@@ -90,6 +90,11 @@ export interface EditorPort {
   scrollToLine(line: number, offsetPx: number): void;
   /** Moves the caret to the position and centers it. */
   reveal(line: number, column: number): void;
+  /**
+   * Selects `range` (clamped to the model; the caret ends at the range's end) and centers it: `view.reveal` with an end
+   * (folio-y2u.11, ADR 0532).
+   */
+  revealRange(range: TextRange): void;
   /** Briefly marks ranges changed by the host (reload, revert). */
   highlight(ranges: readonly TextRange[]): void;
   /** Resolves once the current model's first lines are laid out and painted. */

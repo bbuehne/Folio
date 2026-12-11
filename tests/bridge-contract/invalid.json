@@ -80,6 +80,11 @@
       "name": "payload and transfer together",
       "error": "bad_request",
       "message": { "v": 1, "id": "h-1", "kind": "request", "type": "doc.flush", "payload": { "docId": "d" }, "transfer": { "transferId": "ht-1", "totalLength": 10, "chunkCount": 1, "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" } }
+    },
+    {
+      "name": "reveal end line as string",
+      "error": "bad_request",
+      "message": { "v": 1, "id": "h-1", "kind": "event", "type": "view.reveal", "payload": { "docId": "d", "line": 4, "endLine": "4" } }
     }
   ]
 }

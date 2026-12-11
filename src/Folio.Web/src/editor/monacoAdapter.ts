@@ -11,6 +11,27 @@ import { READ_ONLY_MESSAGE } from './session';
 import type { Monaco } from './monacoSetup';
 import { applyFolioThemes, themeNameOf } from './themes';
 
+/** The part of a Monaco editor {@link revealRangeIn} uses (a fake in the unit tests). */
+export type RangeRevealEditor = Pick<MonacoEditor.ICodeEditor, 'setSelection' | 'revealRangeInCenter' | 'focus'> & {
+  getModel(): Pick<MonacoEditor.ITextModel, 'validatePosition'> | null;
+};
+
+/**
+ * `view.reveal` with an end (folio-y2u.11, ADR 0532): selects the range and centers it. Both ends are clamped to the model (a
+ * file changed since a search may be shorter now), an end before the start selects nothing and leaves the caret at the start,
+ * and the caret ends at the range's end (Monaco's direction for a plain range), as after a Ctrl+F match.
+ */
+export function revealRangeIn(editor: RangeRevealEditor, range: TextRange): void {
+  const model = editor.getModel();
+  if (model === null) return;
+  const start = model.validatePosition({ lineNumber: range.startLine, column: range.startColumn });
+  let end = model.validatePosition({ lineNumber: range.endLine, column: range.endColumn });
+  if (end.lineNumber < start.lineNumber || (end.lineNumber === start.lineNumber && end.column < start.column)) end = start;
+  const selection = { startLineNumber: start.lineNumber, startColumn: start.column, endLineNumber: end.lineNumber, endColumn: end.column };
+  editor.setSelection(selection);
+  editor.revealRangeInCenter(selection);
+  editor.focus();
+}
 
 class MonacoModelPort implements TextModelPort {
   constructor(
@@ -190,6 +211,10 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       editor.setPosition(p);
       editor.revealPositionInCenter(p);
       editor.focus();
+    },
+
+    revealRange(range: TextRange): void {
+      revealRangeIn(editor, range);
     },
 
     highlight(ranges: readonly TextRange[]): void {

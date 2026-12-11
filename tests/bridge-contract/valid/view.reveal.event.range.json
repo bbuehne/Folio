@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-11",
+  "kind": "event",
+  "type": "view.reveal",
+  "payload": { "docId": "d-7f3a", "line": 4, "column": 7, "endLine": 4, "endColumn": 13 }
+}

@@ -27,6 +27,8 @@ change the bridge schema.
 ## Consequences
 
 - The FlaUI smoke test checks the caret through the status bar ("Ln 4, Col 7") after invoking a match.
+- **Amended by ADR 0532 (folio-y2u.11):** `view.reveal` now has optional `endLine`/`endColumn` and a match is opened with its
+  whole range selected (caret at the match end, so the test now expects "Ln 4, Col 13").
 
 ## Alternatives considered
 

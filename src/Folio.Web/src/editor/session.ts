@@ -412,10 +412,24 @@ export class EditorSession {
     this.#applyView();
   }
 
-  /** `view.reveal`. */
+  /**
+   * `view.reveal`: the caret to `line`/`column`, or, with `endLine` (M5, ADR 0532), the range up to `endLine`/`endColumn`
+   * selected. An absent `endColumn` means the end of `endLine` (the port clamps the huge column).
+   */
   reveal(payload: ViewRevealPayload): void {
     if (this.#doc?.docId !== payload.docId) return;
-    this.#editor.reveal(payload.line, payload.column ?? 1);
+    const column = payload.column ?? 1;
+    if (payload.endLine === undefined) {
+      this.#editor.reveal(payload.line, column);
+      return;
+    }
+
+    this.#editor.revealRange({
+      startLine: payload.line,
+      startColumn: column,
+      endLine: payload.endLine,
+      endColumn: payload.endColumn ?? Number.MAX_SAFE_INTEGER,
+    });
   }
 
   /**

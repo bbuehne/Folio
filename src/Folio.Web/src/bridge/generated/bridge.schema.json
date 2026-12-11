@@ -789,13 +789,21 @@
         },
         "column": {
           "$ref": "#/definitions/Int"
+        },
+        "endLine": {
+          "$ref": "#/definitions/Int",
+          "description": "M5: the line just after the last character of a range to select. Older pages ignore it and only move the caret."
+        },
+        "endColumn": {
+          "$ref": "#/definitions/Int",
+          "description": "M5: the column just after the last character (exclusive); absent means the end of `endLine`."
         }
       },
       "required": [
         "docId",
         "line"
       ],
-      "description": "`view.reveal` (H->W event, M1): CLI `--line`, outline, error list."
+      "description": "`view.reveal` (H->W event, M1): CLI `--line`, Find in Files. Without an end the caret goes to `line`/`column` and the line is centred. With `endLine` (M5, folio-y2u.11, ADR 0532) the range from `line`/`column` to `endLine`/`endColumn` (exclusive, 1-based UTF-16 columns, the Monaco convention) is selected and centred; the caret ends at the range's end. An `endColumn` without `endLine` is ignored. Positions outside the document are clamped by the page."
     },
     "ViewSetModePayload": {
       "type": "object",

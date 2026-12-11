@@ -564,7 +564,7 @@ public sealed record ViewStatePayload
 }
 
 /// <summary>
-/// <c>view.reveal</c> (H-&gt;W event, M1): CLI <c>--line</c>, outline, error list.
+/// <c>view.reveal</c> (H-&gt;W event, M1): CLI <c>--line</c>, Find in Files. Without an end the caret goes to <c>line</c>/<c>column</c> and the line is centred. With <c>endLine</c> (M5, folio-y2u.11, ADR 0532) the range from <c>line</c>/<c>column</c> to <c>endLine</c>/<c>endColumn</c> (exclusive, 1-based UTF-16 columns, the Monaco convention) is selected and centred; the caret ends at the range's end. An <c>endColumn</c> without <c>endLine</c> is ignored. Positions outside the document are clamped by the page.
 /// </summary>
 public sealed record ViewRevealPayload
 {
@@ -576,6 +576,18 @@ public sealed record ViewRevealPayload
 
     [JsonPropertyName("column")]
     public long? Column { get; init; }
+
+    /// <summary>
+    /// M5: the line just after the last character of a range to select. Older pages ignore it and only move the caret.
+    /// </summary>
+    [JsonPropertyName("endLine")]
+    public long? EndLine { get; init; }
+
+    /// <summary>
+    /// M5: the column just after the last character (exclusive); absent means the end of <c>endLine</c>.
+    /// </summary>
+    [JsonPropertyName("endColumn")]
+    public long? EndColumn { get; init; }
 }
 
 /// <summary>

@@ -219,6 +219,7 @@ Status meanings:
 | [0525](0525-opening-a-folder.md) | Opening a folder: the window's workspace, or a new window if it already has another | Accepted (revisit) | 2026-12-10 |
 | [0530](0530-outline-panel-scope-extraction-and-placement.md) | Outline panel: Markdown and HTML headings only, parsed on the page, closed by default with a floating toggle | Accepted (revisit) | 2026-12-10 |
 | [0531](0531-outline-navigation-targets.md) | Outline navigation: what a click moves (editor, Markdown preview) and why the HTML preview does not move yet | Accepted (revisit) | 2026-12-10 |
+| [0532](0532-view-reveal-selects-a-range.md) | view.reveal selects a range: optional endLine and endColumn (Find in Files selects the whole match) | Accepted (revisit) | 2026-12-10 |
 | [0540](0540-quick-open-fuzzy-scoring.md) | Quick Open scoring: subsequence match, best alignment, filename over folder, smart case, stable ties | Accepted (revisit) | 2026-12-10 |
 | [0541](0541-quick-open-file-index.md) | Quick Open file index: one per workspace, built off the UI thread, debounced rebuild on folder events; 20,000-file measurement | Accepted (revisit) | 2026-12-10 |
 | [0542](0542-quick-open-without-a-folder.md) | Quick Open without a folder: recent files and Open Folder | Accepted (revisit) | 2026-12-10 |

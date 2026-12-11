@@ -240,6 +240,28 @@ test.describe('editor page with a host', () => {
     expect(restored?.state.firstVisibleLine).toBeGreaterThan(70);
   });
 
+  test('view.reveal with an end selects the range in the middle of the view (folio-y2u.11, ADR 0532)', async ({ page }) => {
+    await openEditorPage(page);
+    const states = (): Promise<ViewStatePayload[]> => page.evaluate(() => window.__folioHost.events('view.state')) as Promise<ViewStatePayload[]>;
+    const content = Array.from({ length: 300 }, (_, i) => (i === 199 ? '  the needle is here' : `line ${String(i + 1)}`)).join('\n');
+    await open(page, docOpen({ content }), 1);
+    await page.evaluate(() => window.__folioHost.emit('view.reveal', { docId: 'd1', line: 200, column: 7, endLine: 200, endColumn: 13 }));
+    // The selection runs from the match start (anchor) to its end (caret), and the line is far from the top: centred.
+    await expect
+      .poll(async () => (await states()).at(-1)?.state.selections[0])
+      .toEqual({ anchor: { line: 200, column: 7 }, active: { line: 200, column: 13 } });
+    const last = (await states()).at(-1);
+    expect(last?.state.cursor).toEqual({ line: 200, column: 13 });
+    expect(last?.state.firstVisibleLine).toBeGreaterThan(150);
+    expect(last?.state.firstVisibleLine).toBeLessThan(200);
+
+    // Without an end only the caret moves (the older form, still sent for --line).
+    await page.evaluate(() => window.__folioHost.emit('view.reveal', { docId: 'd1', line: 10, column: 3 }));
+    await expect
+      .poll(async () => (await states()).at(-1)?.state.selections[0])
+      .toEqual({ anchor: { line: 10, column: 3 }, active: { line: 10, column: 3 } });
+  });
+
   test('zoom: Ctrl+wheel and Ctrl+= grow the font, Ctrl+0 resets, view.state reports it', async ({ page }) => {
     await openEditorPage(page);
     await open(page, docOpen(), 1);

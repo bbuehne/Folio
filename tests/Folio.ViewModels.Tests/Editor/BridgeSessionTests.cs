@@ -356,6 +356,36 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_requested_range_reveal_sends_the_end_and_a_later_caret_reveal_does_not()
+    {
+        // folio-y2u.11, ADR 0532: a Find in Files match selects its whole range through view.reveal's optional end.
+        await StartAsync("1\n2\nab needle\n4\n", tab => tab.RequestReveal(3, 4, 3, 10));
+        await _page.WaitForAsync("view.reveal");
+        ViewRevealPayload first = _page.LastEvent(BridgeMessages.ViewReveal)!;
+        Assert.Equal((3L, 4L, 3L, 10L), (first.Line, first.Column, first.EndLine, first.EndColumn));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Null(Tab.PendingRevealLine);
+            Assert.Null(Tab.PendingRevealEnd); // cleared with the line
+            Tab.RequestReveal(2, 1); // a caret-only reveal carries no end
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.reveal", 2);
+        ViewRevealPayload second = _page.LastEvent(BridgeMessages.ViewReveal)!;
+        Assert.Equal((2L, 1L), (second.Line, second.Column));
+        Assert.Null(second.EndLine);
+        Assert.Null(second.EndColumn);
+        await _ui.RunAsync(() =>
+        {
+            Tab.RequestReveal(1, 1, 3, 3); // a multi-line range
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.reveal", 3);
+        ViewRevealPayload third = _page.LastEvent(BridgeMessages.ViewReveal)!;
+        Assert.Equal((1L, 1L, 3L, 3L), (third.Line, third.Column, third.EndLine, third.EndColumn));
+    }
+
+    [Fact]
     public async Task A_raw_tab_gets_raw_after_open_and_a_mode_change_sends_view_setMode()
     {
         // Raw is sent too: the page keeps its mode across a doc.open of the same page, so a tab switched back to raw

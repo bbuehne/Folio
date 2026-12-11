@@ -431,6 +431,21 @@ describe('EditorSession options, theme, zoom and view state', () => {
     session.reveal({ docId: 'd1', line: 3 });
     session.reveal({ docId: 'x', line: 1 });
     expect(editor.revealed).toEqual([{ line: 3, column: 1 }]);
+    expect(editor.revealedRanges).toEqual([]);
+  });
+
+  it('view.reveal with an end selects the range (folio-y2u.11); an end column alone is ignored', () => {
+    const { editor, session } = setup();
+    session.open(openPayload);
+    session.reveal({ docId: 'd1', line: 4, column: 7, endLine: 4, endColumn: 13 });
+    session.reveal({ docId: 'd1', line: 2, endLine: 3 });
+    session.reveal({ docId: 'd1', line: 5, column: 2, endColumn: 9 });
+    session.reveal({ docId: 'x', line: 1, column: 1, endLine: 1, endColumn: 2 });
+    expect(editor.revealedRanges).toEqual([
+      { startLine: 4, startColumn: 7, endLine: 4, endColumn: 13 },
+      { startLine: 2, startColumn: 1, endLine: 3, endColumn: Number.MAX_SAFE_INTEGER },
+    ]);
+    expect(editor.revealed).toEqual([{ line: 5, column: 2 }]);
   });
 
   it('view.setMode lays out the page for the open document only, and view.state reports the mode', () => {

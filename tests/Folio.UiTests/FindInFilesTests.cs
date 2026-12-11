@@ -8,7 +8,7 @@ namespace Folio.UiTests;
 /// <summary>
 /// FlaUI smoke test of Find in Files (SPEC 5.7, folio-y2u.6): the command (whose window key binding is Ctrl+Shift+F) opens the
 /// panel in place of the folder tree, typing a query searches the workspace, results are grouped by file with counts, and
-/// invoking a match opens the file with the editor's caret at the match. Driven only through UI Automation patterns in
+/// invoking a match opens the file with the whole match selected in the editor (folio-y2u.11). Driven only through UI Automation patterns in
 /// no-activate mode (ADR 0072, 0114): the real Ctrl+Shift+F key is not sent (it would need the foreground); the menu item's
 /// accelerator is the same registry gesture the window binds.
 /// </summary>
@@ -61,7 +61,21 @@ public class FindInFilesTests
         match.Patterns.Invoke.Pattern.Invoke();
 
         FolioApp.WaitForTabs(window, "a.md");
-        FolioApp.WaitForStatus(window, "StatusPosition", e => e.Name == "Ln 4, Col 7");
+        // The whole match is selected (folio-y2u.11, ADR 0532): the selection runs from column 7 to 13 with the caret at its end.
+        FolioApp.WaitForStatus(window, "StatusPosition", e => e.Name == "Ln 4, Col 13");
+
+        // The selection is exactly the match: Find in Files seeds its query with the editor's one-line selection (ADR 0504), so
+        // with another query typed, opening the panel again from the menu puts "needle" back.
+        AutomationElement query = FolioApp.Find(panel, "FindQuery");
+        query.Patterns.Value.Pattern.SetValue("something else");
+        WaitUntil(() => query.Patterns.Value.Pattern.Value.Value == "something else", () => "the query should change");
+        file = FolioApp.TopMenu(window, "Menu_File");
+        file.Expand();
+        Retry.WhileNull(() => file.FindFirstDescendant(cf => cf.ByAutomationId("search.findInFiles")), FolioApp.Timeout, Poll).Result!
+            .AsMenuItem().Invoke();
+        WaitUntil(
+            () => query.Patterns.Value.Pattern.Value.Value == "needle",
+            () => $"the query should be seeded with the selected match, not '{query.Patterns.Value.Pattern.Value.Value}'");
 
         // The panel's close button gives the left pane back to the tree.
         FolioApp.Find(panel, "FindClose").AsButton().Invoke();

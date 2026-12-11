@@ -71,7 +71,12 @@ public sealed record EditorSettings
     /// <summary>Editor font size in points. Default 14. Range 6 to 72.</summary>
     public int FontSize { get; init; } = 14;
 
-    /// <summary>Content zoom factor, 1.0 is 100 percent. Default 1.0. Range 0.25 to 5.0.</summary>
+    /// <summary>
+    /// Content zoom factor, 1.0 is 100 percent. Default 1.0. Range 0.25 to 5.0. Despite the key name (<c>editor.zoom</c>, kept
+    /// so existing files need no migration) this is the start zoom of every view of a document: the editor, the rendered
+    /// Markdown and CSV view, the diff view and the isolated HTML view (folio-4x5.16, ADR 0734). A tab can be zoomed on its own
+    /// (Ctrl+wheel, Ctrl+=, Ctrl+-); Ctrl+0 goes back to this value, and tabs not zoomed on their own follow it live.
+    /// </summary>
     public double Zoom { get; init; } = 1.0;
 }
 
@@ -137,6 +142,25 @@ public sealed record ViewSettings
     /// document starts raw, and a caller that asks for a view (automation, <c>folio mcp open</c>) gets that view.
     /// </summary>
     public DefaultViewMode DefaultMode { get; init; } = DefaultViewMode.Rendered;
+}
+
+/// <summary>
+/// The size of Folio's own interface (folio-4x5.16, ADR 0734): menus, tabs, the sidebar, the status bar, banners, the bars of
+/// the editor page and Folio's windows and dialogs. Documents have their own zoom (<see cref="EditorSettings.Zoom"/>).
+/// </summary>
+public sealed record DisplaySettings
+{
+    public const double MinInterfaceScale = 1.0;
+    public const double MaxInterfaceScale = 2.0;
+
+    /// <summary>Interface size, 1.0 is 100 percent. Default 1.0. Range 1.0 to 2.0.</summary>
+    public double InterfaceScale { get; init; } = 1.0;
+
+    /// <summary>
+    /// Default true: the Windows text size (Settings &gt; Accessibility &gt; Text size) multiplies <see cref="InterfaceScale"/>, and
+    /// a change of it applies while Folio runs. False ignores it. It never changes the zoom of documents.
+    /// </summary>
+    public bool FollowWindowsTextSize { get; init; } = true;
 }
 
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>
@@ -240,6 +264,9 @@ public sealed record FolioSettings
 
     /// <summary>The view files open in (ADR 0733).</summary>
     public ViewSettings View { get; init; } = new();
+
+    /// <summary>Interface size and the Windows text size (ADR 0734).</summary>
+    public DisplaySettings Display { get; init; } = new();
 
     public AutosaveSettings Autosave { get; init; } = new();
     public MarkdownSettings Markdown { get; init; } = new();

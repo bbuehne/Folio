@@ -1,0 +1,73 @@
+/* The preview's context menu (folio-u6y.3, ADR 0620): Copy and Select All. */
+.folio-context-menu {
+  --folio-menu-bg: #ffffff;
+  --folio-menu-fg: #1f2328;
+  --folio-menu-muted: #59636e;
+  --folio-menu-border: #d1d9e0;
+  --folio-menu-hover: rgba(129, 139, 152, 0.18);
+  --folio-menu-focus: #0969da;
+  position: fixed;
+  z-index: 1000;
+  min-width: 180px;
+  padding: 4px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--folio-menu-bg);
+  color: var(--folio-menu-fg);
+  border: 1px solid var(--folio-menu-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  font: 13px/1.4 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  user-select: none;
+}
+
+html[data-folio-theme='dark'] .folio-context-menu {
+  --folio-menu-bg: #2b2b2b;
+  --folio-menu-fg: #d4d4d4;
+  --folio-menu-muted: #9198a1;
+  --folio-menu-border: #3d444d;
+  --folio-menu-hover: rgba(101, 108, 118, 0.3);
+  --folio-menu-focus: #4493f8;
+}
+
+html[data-folio-theme='highContrast'] .folio-context-menu {
+  --folio-menu-bg: #000000;
+  --folio-menu-fg: #ffffff;
+  --folio-menu-muted: #ffffff;
+  --folio-menu-border: #6fc3df;
+  --folio-menu-hover: #1a1a1a;
+  --folio-menu-focus: #ffff00;
+}
+
+.folio-context-menu-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.folio-context-menu-item:hover:not(:disabled) {
+  background: var(--folio-menu-hover);
+}
+
+.folio-context-menu-item:focus-visible {
+  outline: 2px solid var(--folio-menu-focus);
+  outline-offset: -2px;
+}
+
+.folio-context-menu-item:disabled {
+  color: var(--folio-menu-muted);
+  opacity: 0.6;
+}
+
+.folio-context-menu-shortcut {
+  color: var(--folio-menu-muted);
+}

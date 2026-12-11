@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Explorer preview handler (folio-4x5.4, ADR 0736):
+       - unit tests of its pure parts (content limits and decoding, theme, messages, command line);
+       - integration tests that start the real Folio.PreviewHandler.exe as a COM local server under a test CLSID (never
+         registered: nothing is written to the registry) and drive it from this process through the system's own COM
+         proxies, like Explorer, with an off-screen, non-activating WPF window as the preview pane's parent. They need the
+         WebView2 Runtime, a desktop session and a built src/Folio.Web/dist. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <UseWPF>true</UseWPF>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The handler's apphost, dll, runtimeconfig and deps are copied next to the tests and started from there. -->
+    <ProjectReference Include="..\..\src\Folio.PreviewHandler\Folio.PreviewHandler.csproj" />
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+  </ItemGroup>
+
+</Project>

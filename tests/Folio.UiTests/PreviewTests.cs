@@ -14,6 +14,7 @@ public class PreviewTests
     public void Rendered_mode_shows_the_rendered_Markdown_in_the_preview_pane()
     {
         using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "view": { "defaultMode": "raw" } }"""); // the test switches from Raw (the default is rendered, ADR 0733)
         string file = workspace.CopyFixture("markdown", "kitchen-sink.md");
         byte[] before = File.ReadAllBytes(file);
         using FolioApp app = FolioApp.Launch(workspace.Args(file));

@@ -13,6 +13,12 @@
       "files": [ { "path": "../../fixtures/markdown/alerts.md" } ]
     },
     {
+      // A Markdown file opened with no viewMode and no settings (folio-4x5.15, ADR 0733): view.defaultMode is rendered, so the
+      // tab shows the rendered document only. The app-icon shot above opens the same way since ADR 0733.
+      "name": "default-view-rendered",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ]
+    },
+    {
       // The first-run Welcome (folio-4x5.12, ADR 0731): what was installed and where, the opt-in PATH and file associations
       // (all unchecked), the startup update check, and where to change them later. Opened with File > Welcome to Folio.
       "name": "welcome",

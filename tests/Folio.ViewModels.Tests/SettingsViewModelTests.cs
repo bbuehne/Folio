@@ -23,6 +23,8 @@ public sealed class SettingsViewModelTests
         using SettingsViewModel vm = Create(h);
 
         Assert.Equal(ThemeMode.System, vm.Theme);
+        Assert.Equal(DefaultViewMode.Rendered, vm.DefaultViewMode); // ADR 0733
+        Assert.Equal([DefaultViewMode.Rendered, DefaultViewMode.Split, DefaultViewMode.Raw], vm.DefaultViewModeChoices.Select(c => c.Value));
         Assert.True(vm.AutoReloadWhenClean);
         Assert.True(vm.HotExit);
         Assert.Equal(AutosaveMode.Off, vm.AutosaveMode);
@@ -96,6 +98,7 @@ public sealed class SettingsViewModelTests
         using SettingsViewModel vm = Create(h);
 
         vm.Theme = ThemeMode.Dark;
+        vm.DefaultViewMode = DefaultViewMode.Split;
         vm.AutoReloadWhenClean = false;
         vm.HotExit = false;
         vm.AutosaveMode = AutosaveMode.AfterDelay;
@@ -116,6 +119,7 @@ public sealed class SettingsViewModelTests
 
         FolioSettings s = h.Store.Current;
         Assert.Equal(ThemeMode.Dark, s.Theme);
+        Assert.Equal(DefaultViewMode.Split, s.View.DefaultMode);
         Assert.False(s.AutoReloadWhenClean);
         Assert.False(s.HotExit);
         Assert.True(s.Autosave.Enabled);
@@ -136,6 +140,7 @@ public sealed class SettingsViewModelTests
         JsonNode json = ReadJson(h);
         Assert.True((bool?)json["shell"]!["folioOnPath"]);
         Assert.Equal("dark", (string?)json["theme"]);
+        Assert.Equal("split", (string?)json["view"]!["defaultMode"]);
         Assert.Equal(1, (int?)json["futureKey"]!["x"]); // unknown keys survive
         Assert.Equal(20, (int?)json["editor"]!["fontSize"]);
         Assert.Equal(3000, (int?)json["autosave"]!["delayMs"]);

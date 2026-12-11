@@ -219,6 +219,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>The print service with the page settings as they are now (settings change live), or null when none is attached.</summary>
     internal PrintServices? PrintServices => _printer is null ? null : new PrintServices(_printer, _settingsStore?.Current.Print ?? new PrintSettings());
 
+    /// <summary>The settings as they are now (they change live), or the documented defaults when none are attached.</summary>
+    internal FolioSettings CurrentSettings => _settingsStore?.Current ?? FolioSettings.Defaults;
+
     internal IWorkspaceShell? WorkspaceShell => _workspaceShell;
 
     internal IRecycleBin? RecycleBin => _recycleBin;

@@ -37,7 +37,8 @@ public class CommandPaletteTests
         using FolioApp app = FolioApp.Launch(workspace.Args(file));
         Window main = app.WaitForWindow();
         FolioApp.WaitForTabs(main, "alerts.md");
-        FolioApp.WaitForStatus(main, "StatusViewMode", e => e.Name == "View mode: Raw");
+        // Any mode but Split, so running "split view" below shows; the default view.defaultMode is rendered (ADR 0733).
+        FolioApp.WaitForStatus(main, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         AutomationElement palette = OpenPalette(main);
 

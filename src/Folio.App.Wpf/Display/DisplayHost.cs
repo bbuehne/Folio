@@ -101,6 +101,13 @@ internal sealed class DisplayHost : IDisplayHandler
 
                 if (command.Line is { } line)
                 {
+                    if (mode is null)
+                    {
+                        // No view asked for: a line reveal needs the editor, so Rendered becomes Split (ADR 0733). An asked-for
+                        // view wins, even when it hides the editor.
+                        tab.ShowEditorForReveal();
+                    }
+
                     tab.RequestReveal(line);
                 }
 
@@ -182,6 +189,7 @@ internal sealed class DisplayHost : IDisplayHandler
                 MainWindow? view = shell.Windows.FindView(window);
                 using IDisposable quiet = view is null ? NoScope.Instance : ShellActivation.Quiet(view);
                 window.ActiveTab = tab;
+                tab.ShowEditorForReveal(); // reveal takes no view mode; the line must be visible (ADR 0733)
                 tab.RequestReveal(line);
                 if (view is not null)
                 {

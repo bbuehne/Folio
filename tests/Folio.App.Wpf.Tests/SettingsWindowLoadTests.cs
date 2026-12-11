@@ -16,7 +16,7 @@ public sealed class SettingsWindowLoadTests
 {
     private static readonly string[] ControlIds =
     [
-        "Setting_Theme", "Setting_AutoReload", "Setting_HotExit", "Setting_AutosaveMode", "Setting_AutosaveDelay",
+        "Setting_Theme", "Setting_DefaultViewMode", "Setting_AutoReload", "Setting_HotExit", "Setting_AutosaveMode", "Setting_AutosaveDelay",
         "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom",
         "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
         "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_FolioOnPath",

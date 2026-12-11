@@ -4,8 +4,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Recent;
 using Folio.Core.Session;
+using Folio.Core.Settings;
 using Folio.Core.Workspace;
 using Folio.ViewModels.Autosave;
+using Folio.ViewModels.Documents;
 using Folio.ViewModels.Search;
 using Folio.ViewModels.Shell;
 using Folio.ViewModels.Workspace;
@@ -365,7 +367,12 @@ public sealed class WindowViewModel : ObservableObject
             return new OpenDocumentResult(OpenStatus.Activated, raced);
         }
 
-        var tab = new DocumentTabViewModel(load.Document!, _app.Dialogs);
+        // The view.defaultMode setting, narrowed to what the format offers (folio-4x5.15, ADR 0733). Every route that opens a file
+        // from disk comes through here; restored tabs (SessionCoordinator) and untitled tabs (NewDocument) do not.
+        FolioSettings settings = _app.CurrentSettings;
+        ViewMode viewMode = OpenViewMode.ForOpenedFile(
+            FormatInfo.FromPath(fullPath), settings.View.DefaultMode, load.Document!.Text, settings.LargeFile.PreviewThresholdBytes);
+        var tab = new DocumentTabViewModel(load.Document!, _app.Dialogs, viewMode: viewMode);
         // Read before the tab is shown, so a read-only file never appears editable first (ADR 0180).
         if (await Task.Run(() => DocumentTabViewModel.ReadsAsReadOnly(fullPath)).ConfigureAwait(true) is true)
         {

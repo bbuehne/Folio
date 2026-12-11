@@ -202,6 +202,7 @@ public class ShellFeatureTests
     public void The_View_menu_switches_the_tab_between_raw_rendered_and_split_and_cycle_advances_it()
     {
         using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "view": { "defaultMode": "raw" } }"""); // the test switches from Raw (the default is rendered, ADR 0733)
         string file = workspace.CopyFixture("markdown", "alerts.md");
         using FolioApp app = FolioApp.Launch(workspace.Args(file));
         Window window = app.WaitForWindow();
@@ -242,6 +243,7 @@ public class ShellFeatureTests
     public void The_view_toolbar_switches_the_mode_through_UI_Automation_and_disables_modes_the_format_lacks()
     {
         using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "view": { "defaultMode": "raw" } }"""); // the test switches from Raw (the default is rendered, ADR 0733)
         string markdown = workspace.CopyFixture("markdown", "alerts.md");
         string text = Path.Combine(workspace.Root, "notes.txt");
         File.WriteAllText(text, "plain text\n");

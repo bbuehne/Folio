@@ -499,6 +499,19 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         SetPendingReveal(line, column, (endLine, endColumn));
     }
 
+    /// <summary>
+    /// Makes the editor visible for a line reveal: a tab that shows only the rendered view switches to Split, so the revealed line
+    /// is seen next to the rendered document (ADR 0506 for Find in Files, ADR 0733 for every line reveal). Raw and Split are kept.
+    /// Callers that were asked for a specific view mode skip this: an explicit mode wins.
+    /// </summary>
+    public void ShowEditorForReveal()
+    {
+        if (_viewMode == ViewMode.Rendered && _format.AvailableViewModes.Contains(ViewMode.Split))
+        {
+            ViewMode = ViewMode.Split;
+        }
+    }
+
     private void SetPendingReveal(int line, int column, (int Line, int Column)? end)
     {
         _pendingRevealColumn = column;

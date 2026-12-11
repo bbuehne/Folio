@@ -111,6 +111,14 @@
                               SelectedValue="{Binding Theme, Mode=TwoWay}" MinWidth="200"
                               AutomationProperties.AutomationId="Setting_Theme" AutomationProperties.Name="Theme" />
                 </StackPanel>
+                <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Open files in" Style="{StaticResource FieldLabel}" Width="160" />
+                    <ComboBox ItemsSource="{Binding DefaultViewModeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding DefaultViewMode, Mode=TwoWay}" MinWidth="200"
+                              AutomationProperties.AutomationId="Setting_DefaultViewMode" AutomationProperties.Name="Open files in" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_DefaultViewModeHint"
+                           Text="The view a file starts in when you open it. Text and code files, and files over the large file preview limit, open raw. Restored tabs keep their view." />
                 <CheckBox Content="Reload files automatically when they change on disk and have no unsaved edits"
                           IsChecked="{Binding AutoReloadWhenClean, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_AutoReload" AutomationProperties.Name="Reload automatically when clean" />

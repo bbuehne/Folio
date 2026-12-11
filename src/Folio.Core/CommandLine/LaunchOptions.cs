@@ -12,7 +12,8 @@ public sealed class LaunchOptions
         bool wait,
         string? dataDir,
         bool automation = false,
-        bool backgroundPrimary = false)
+        bool backgroundPrimary = false,
+        bool mcp = false)
     {
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(targets);
@@ -23,7 +24,13 @@ public sealed class LaunchOptions
         DataDir = dataDir;
         Automation = automation;
         BackgroundPrimary = backgroundPrimary;
+        Mcp = mcp;
     }
+
+    /// <summary><c>folio mcp</c> (ADR 0710): run the stdio MCP server instead of the app. Only <c>--data-dir</c> may follow;
+    /// there are no targets. The process forwards tool calls to the primary (starting one in the background for <c>open</c>)
+    /// and is never the primary itself.</summary>
+    public bool Mcp { get; }
 
     /// <summary><c>--background-primary</c> (hidden, ADR 0150): started by a <c>--wait</c> launch that found no running
     /// Folio. Becomes the primary without opening a window of its own (the waiting launch forwards its files next), or

@@ -18,6 +18,8 @@ import type {
   ExportHtmlResult,
   ClipboardRichSelectionPayload,
   ClipboardRichSelectionResult,
+  RenderReportPayload,
+  RenderReportResult,
   HelloResult,
   ViewToggleOutlinePayload,
 } from '../bridge/protocol';
@@ -82,6 +84,10 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   if (richSelection !== undefined) {
     client.handle('clipboard.richSelection', (payload) => richSelection(payload));
   }
+  const renderReport = options.renderReport;
+  if (renderReport !== undefined) {
+    client.handle('render.report', (payload) => renderReport(payload));
+  }
   client.on('theme.changed', (payload) => {
     session.setTheme(payload);
   });
@@ -107,6 +113,8 @@ export interface PageHostOptions {
   exportHtml?: (payload: ExportHtmlPayload) => Promise<ExportHtmlResult>;
   /** Handles `clipboard.richSelection` (folio-u6y.3, ADR 0620); without it the page does not register it. */
   richSelection?: (payload: ClipboardRichSelectionPayload) => ClipboardRichSelectionResult;
+  /** Handles `render.report` (folio-8mi, ADR 0713); without it the page does not register it. Throws `not_found` for another document. */
+  renderReport?: (payload: RenderReportPayload) => RenderReportResult;
   /** Receives the forwarded-shortcut table from `bridge.hello`. */
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
   /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */

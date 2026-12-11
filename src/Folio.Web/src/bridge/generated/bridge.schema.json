@@ -1305,6 +1305,97 @@
       ],
       "description": "`clipboard.richSelection` result."
     },
+    "RenderReportPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`render.report` (H->W request, M7, folio-8mi, ADR 0713): what the preview of the open document shows now and what went wrong in it, for `folio mcp`'s `render_report` tool. Read from the preview's DOM; nothing is rendered again or changed. Errors: `not_found` (the document is not open in this page)."
+    },
+    "RenderReportState": {
+      "type": "string",
+      "enum": [
+        "complete",
+        "pending",
+        "notice",
+        "hidden"
+      ],
+      "description": "`complete`: the preview shows the document's newest version, fully rendered. `pending`: a render is still running (or the shown render is of an older version). `notice`: a notice is shown instead of a rendering (large file, a render failure). `hidden`: the tab is in raw mode, so nothing is rendered."
+    },
+    "RenderReportProblem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "`math`, `mermaid`, `vega`, `map`, `code`, `block`, `render`, `image` or `link`."
+        },
+        "line": {
+          "$ref": "#/definitions/Int",
+          "description": "1-based source line of the element (or its nearest positioned ancestor), when known."
+        },
+        "message": {
+          "type": "string",
+          "description": "What the preview shows for it (whitespace collapsed, at most 2000 characters)."
+        },
+        "source": {
+          "type": "string",
+          "description": "The failing formula, or the URL left out, when known (at most 2000 characters)."
+        }
+      },
+      "required": [
+        "kind",
+        "message"
+      ],
+      "description": "One problem of a `render.report` result."
+    },
+    "RenderReportResult": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "#/definitions/RenderReportState"
+        },
+        "version": {
+          "$ref": "#/definitions/Int",
+          "description": "The document version the preview shows; absent when nothing was shown yet."
+        },
+        "blockErrors": {
+          "$ref": "#/definitions/Int",
+          "description": "Blocks shown as an inline error box (as in the last `render.completed`)."
+        },
+        "remoteBlocked": {
+          "$ref": "#/definitions/Int",
+          "description": "Remote images left out because remote content is not allowed."
+        },
+        "notice": {
+          "type": "string",
+          "description": "The notice text when `state` is `notice`."
+        },
+        "problems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RenderReportProblem"
+          },
+          "description": "At most 200, sorted by line (problems without a line last)."
+        },
+        "problemsOmitted": {
+          "$ref": "#/definitions/Int",
+          "description": "Problems beyond the 200 listed."
+        }
+      },
+      "required": [
+        "state",
+        "blockErrors",
+        "remoteBlocked",
+        "problems",
+        "problemsOmitted"
+      ],
+      "description": "`render.report` result."
+    },
     "CommandInvokePayload": {
       "type": "object",
       "properties": {
@@ -1396,7 +1487,8 @@
         "M2",
         "M3",
         "M5",
-        "M6"
+        "M6",
+        "M7"
       ]
     },
     "ProtocolMap": {
@@ -2318,6 +2410,41 @@
             "result"
           ]
         },
+        "render.report": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M7"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 10000
+            },
+            "payload": {
+              "$ref": "#/definitions/RenderReportPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/RenderReportResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
         "log.write": {
           "type": "object",
           "properties": {
@@ -2403,6 +2530,7 @@
         "diff.state",
         "export.html",
         "clipboard.richSelection",
+        "render.report",
         "log.write",
         "error.report"
       ],

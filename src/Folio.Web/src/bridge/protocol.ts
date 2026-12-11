@@ -654,6 +654,53 @@ export interface ClipboardRichSelectionResult {
   images: RichClipboardImage[];
 }
 
+// ---- M7: MCP render report (folio-8mi) --------------------------------------------------------
+
+/**
+ * `render.report` (H->W request, M7, folio-8mi, ADR 0713): what the preview of the open document shows now and what went
+ * wrong in it, for `folio mcp`'s `render_report` tool. Read from the preview's DOM; nothing is rendered again or changed.
+ * Errors: `not_found` (the document is not open in this page).
+ */
+export interface RenderReportPayload {
+  docId: string;
+}
+
+/**
+ * `complete`: the preview shows the document's newest version, fully rendered. `pending`: a render is still running (or the
+ * shown render is of an older version). `notice`: a notice is shown instead of a rendering (large file, a render failure).
+ * `hidden`: the tab is in raw mode, so nothing is rendered.
+ */
+export type RenderReportState = 'complete' | 'pending' | 'notice' | 'hidden';
+
+/** One problem of a `render.report` result. */
+export interface RenderReportProblem {
+  /** `math`, `mermaid`, `vega`, `map`, `code`, `block`, `render`, `image` or `link`. */
+  kind: string;
+  /** 1-based source line of the element (or its nearest positioned ancestor), when known. */
+  line?: Int;
+  /** What the preview shows for it (whitespace collapsed, at most 2000 characters). */
+  message: string;
+  /** The failing formula, or the URL left out, when known (at most 2000 characters). */
+  source?: string;
+}
+
+/** `render.report` result. */
+export interface RenderReportResult {
+  state: RenderReportState;
+  /** The document version the preview shows; absent when nothing was shown yet. */
+  version?: Int;
+  /** Blocks shown as an inline error box (as in the last `render.completed`). */
+  blockErrors: Int;
+  /** Remote images left out because remote content is not allowed. */
+  remoteBlocked: Int;
+  /** The notice text when `state` is `notice`. */
+  notice?: string;
+  /** At most 200, sorted by line (problems without a line last). */
+  problems: RenderReportProblem[];
+  /** Problems beyond the 200 listed. */
+  problemsOmitted: Int;
+}
+
 // ---- M1: app state, commands, diagnostics ----------------------------------------------------
 
 /** `command.invoke` (W->H event, M1, ADR 0025): an app shortcut pressed while the page had focus. */
@@ -684,7 +731,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6';
+export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -903,6 +950,14 @@ export interface ProtocolMap {
     timeoutMs: 30000;
     payload: ClipboardRichSelectionPayload;
     result: ClipboardRichSelectionResult;
+  };
+  'render.report': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M7';
+    timeoutMs: 10000;
+    payload: RenderReportPayload;
+    result: RenderReportResult;
   };
   'log.write': {
     kind: 'event';

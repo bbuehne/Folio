@@ -88,6 +88,12 @@ internal static class Program
             "Folio {Version} starting (pid {Pid}, targets {Count}, newWindow {NewWindow}, wait {Wait}, background {Background}, dataDirOverride {Overridden})",
             Version, Environment.ProcessId, options.Targets.Count, options.NewWindow, options.Wait, options.BackgroundPrimary, paths.IsOverridden);
 
+        if (options.Mcp)
+        {
+            // folio mcp (ADR 0710): a stdio MCP server that forwards to the primary; never the primary itself.
+            return Mcp.McpLaunch.Run(options, paths, logging, log, Version);
+        }
+
         if (options.Wait)
         {
             // A --wait launch is never the primary (ADR 0150): it starts one in the background when none runs, then
@@ -100,6 +106,8 @@ internal static class Program
         var shell = new PrimaryShell(paths, logging, log);
         // Folio.Snap's channel (ADR 0110); null unless --automation with an overridden data directory (checked in Main).
         AutomationHost? automation = options.Automation ? new AutomationHost(paths, logging.LoggerFactory.CreateLogger("Folio.Automation")) : null;
+        // The display commands of folio mcp (ADR 0711); always offered by a primary.
+        var display = new Display.DisplayHost(logging.LoggerFactory.CreateLogger("Folio.Display"));
 
         InstanceLaunch launch;
         try
@@ -113,6 +121,7 @@ internal static class Program
                     {
                         ConnectionError = ex => log.LogWarning(ex, "IPC connection failed"),
                         Automation = automation?.Endpoint,
+                        Display = display.Endpoint,
                     },
                 },
                 CancellationToken.None).GetAwaiter().GetResult();
@@ -145,7 +154,7 @@ internal static class Program
         }
 
         log.LogInformation("Primary instance (previous primary crashed: {Crashed})", launch.PreviousPrimaryCrashed);
-        return shell.Run(launch, options, automation);
+        return shell.Run(launch, options, automation, display);
     }
 
     /// <summary>

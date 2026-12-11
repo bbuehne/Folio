@@ -24,7 +24,7 @@
  *   "Load for this document" (`content.requestRemote`); the host answers with a new policy. A CSV/TSV
  *   table loads nothing, so it always hides the bar.
  */
-import type { ContentPolicy, RenderCompletedPayload, ViewMode } from '../bridge/protocol';
+import type { ContentPolicy, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
 import { CHANGE_HIGHLIGHT_MS, intersectsLines, type LineRange } from '../editor/changedRegions';
 import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
@@ -37,6 +37,7 @@ import type { TableBackend, TableResponse } from '../csv/table';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
 import { NO_CONTENT } from './urlPolicy';
+import { type ImageFailed, MAX_PROBLEM_TEXT, MAX_PROBLEMS, scanRenderProblems } from './renderReport';
 
 /** Core's default for `largeFile.previewThresholdBytes` (5 MiB), used until the host sends one. */
 export const DEFAULT_PREVIEW_THRESHOLD_BYTES = 5 * 1024 * 1024;
@@ -264,6 +265,8 @@ export class LivePreview {
   #refreshing = 0;
   /** `blockErrors` of the shown render (re-sent when the pane is shown again). */
   #shownErrors = 0;
+  /** The worker's error when the shown render failed as a whole (a notice is shown instead), for `render.report`. */
+  #renderFailure: string | undefined;
 
   constructor(options: PreviewOptions) {
     this.#root = options.root;
@@ -567,6 +570,34 @@ export class LivePreview {
     result.then(done, done);
   }
 
+  /**
+   * `render.report` (folio-8mi, ADR 0713): what the pane shows for `docId` now and the problems in it, read from the DOM.
+   * The caller checks that `docId` is the open document. `imageFailed` is a test seam for images that did not load.
+   */
+  report(docId: string, imageFailed?: ImageFailed): RenderReportResult {
+    const shown = this.#shown?.docId === docId ? this.#shown : undefined;
+    const base = { blockErrors: shown === undefined ? 0 : this.#shownErrors, remoteBlocked: shown === undefined ? 0 : this.#remoteBlocked };
+    const version = shown === undefined ? {} : { version: shown.version };
+    if (!this.#visible()) return { state: 'hidden', ...version, ...base, problems: [], problemsOmitted: 0 };
+    const pending = this.#doc?.docId !== docId || !this.#isCurrent() || this.#settling !== undefined || this.#refreshing > 0;
+    if (!this.#notice.hidden) {
+      const notice = this.#notice.textContent.slice(0, MAX_PROBLEM_TEXT);
+      const failure = this.#renderFailure;
+      const problems: RenderReportProblem[] = failure === undefined ? [] : [{ kind: 'render', message: notice }];
+      return { state: pending ? 'pending' : 'notice', ...version, ...base, notice, problems, problemsOmitted: 0 };
+    }
+
+    // A table (CSV/TSV) has no error boxes, images or links: scanning it is harmless and finds nothing.
+    const scanned = scanRenderProblems(this.#content, imageFailed);
+    return {
+      state: pending ? 'pending' : 'complete',
+      ...version,
+      ...base,
+      problems: scanned.problems.slice(0, MAX_PROBLEMS),
+      problemsOmitted: scanned.omitted,
+    };
+  }
+
   /** The policy the preview uses for `docId`. */
   contentPolicy(docId: string): ContentPolicy {
     return this.#policies.get(docId) ?? NO_CONTENT;
@@ -689,9 +720,11 @@ export class LivePreview {
     if (response.error !== undefined) {
       blockErrors = 1;
       this.#clearContent();
+      this.#renderFailure = response.error;
       this.#setNotice(`The preview could not be rendered: ${response.error}`);
       this.#setRemoteBlocked(0, request.policy);
     } else {
+      this.#renderFailure = undefined;
       if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
       const anchor = this.#captureAnchor();
       const focusedTask = this.#focusedTaskMarker();
@@ -761,9 +794,11 @@ export class LivePreview {
     if (response.error !== undefined) {
       blockErrors = 1;
       this.#clearContent();
+      this.#renderFailure = response.error;
       this.#setNotice(`The preview could not be rendered: ${response.error}`);
       this.#setRemoteBlocked(0, request.policy);
     } else {
+      this.#renderFailure = undefined;
       if (this.#kind === 'markdown') this.#clearContent(); // Markdown -> CSV (a language change)
       this.#setRemoteBlocked(0, request.policy); // a table loads nothing remote: never leave a Markdown bar over it
       view.apply(request.docId, response);
@@ -854,6 +889,7 @@ export class LivePreview {
   }
 
   #showNotice(doc: PreviewDocument, message: string): void {
+    this.#renderFailure = undefined;
     this.#clearContent();
     this.#setNotice(message);
     this.#shown = { docId: doc.docId, seq: doc.seq, version: doc.version };

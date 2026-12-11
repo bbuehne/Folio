@@ -21,6 +21,10 @@ public sealed class InstanceServerOptions
     /// <summary>When set, the server also accepts the automation commands (<see cref="AutomationProtocol"/>) and
     /// announces <see cref="AutomationProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
     public AutomationEndpoint? Automation { get; init; }
+
+    /// <summary>When set, the server also accepts the display commands (<see cref="DisplayProtocol"/>, used by <c>folio mcp</c>,
+    /// ADR 0711) and announces <see cref="DisplayProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
+    public DisplayEndpoint? Display { get; init; }
 }
 
 /// <summary>
@@ -189,6 +193,11 @@ public sealed class InstanceServer : IAsyncDisposable
                 {
                     await HandleOpenAsync(clientPid, IpcChannel.ParsePayload(request, IpcJsonContext.Default.OpenPayload)).ConfigureAwait(false);
                 }
+                else if (DisplayProtocol.MessageTypes.IsRequest(request.Type))
+                {
+                    // ReceiveRequestAsync only lets display requests through when the display endpoint is set.
+                    await _server._options.Display!.HandleAsync(_channel, request, _shutdown).ConfigureAwait(false);
+                }
                 else
                 {
                     // ReceiveRequestAsync only lets automation requests through when automation is enabled.
@@ -277,9 +286,7 @@ public sealed class InstanceServer : IAsyncDisposable
                 {
                     Version = version,
                     ServerProcessId = Environment.ProcessId,
-                    Capabilities = _server._options.Automation is null
-                        ? [IpcProtocol.OpenCapability]
-                        : [IpcProtocol.OpenCapability, AutomationProtocol.Capability],
+                    Capabilities = Capabilities(_server._options),
                 },
                 IpcJsonContext.Default.WelcomePayload,
                 cancellationToken).ConfigureAwait(false);
@@ -310,8 +317,15 @@ public sealed class InstanceServer : IAsyncDisposable
                 return (hello.ClientProcessId, message);
             }
 
+            bool displayEnabled = _server._options.Display is not null;
+            if (displayEnabled && DisplayProtocol.MessageTypes.IsRequest(message.Type))
+            {
+                return (hello.ClientProcessId, message);
+            }
+
             throw new IpcProtocolException(
                 IsKnownType(message.Type) || (automationEnabled && AutomationProtocol.MessageTypes.IsKnown(message.Type))
+                    || (displayEnabled && DisplayProtocol.MessageTypes.IsKnown(message.Type))
                     ? IpcProtocol.ErrorCodes.ProtocolViolation
                     : IpcProtocol.ErrorCodes.UnknownType,
                 $"Unexpected message type '{message.Type}'.");
@@ -443,6 +457,23 @@ public sealed class InstanceServer : IAsyncDisposable
             {
                 // Best effort: the client may already be gone.
             }
+        }
+
+        // "open" first, then the extensions in a fixed order (tests compare the list).
+        private static string[] Capabilities(InstanceServerOptions options)
+        {
+            var capabilities = new List<string> { IpcProtocol.OpenCapability };
+            if (options.Automation is not null)
+            {
+                capabilities.Add(AutomationProtocol.Capability);
+            }
+
+            if (options.Display is not null)
+            {
+                capabilities.Add(DisplayProtocol.Capability);
+            }
+
+            return [.. capabilities];
         }
 
         private static bool IsKnownType(string type) =>

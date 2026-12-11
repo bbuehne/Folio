@@ -107,7 +107,8 @@ internal sealed class PrimaryShell
 
     /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
     /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
-    public int Run(InstanceLaunch launch, LaunchOptions options, Automation.AutomationHost? automation = null)
+    /// <param name="display">The display commands of <c>folio mcp</c> (ADR 0711), or null.</param>
+    public int Run(InstanceLaunch launch, LaunchOptions options, Automation.AutomationHost? automation = null, Display.DisplayHost? display = null)
     {
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
@@ -206,6 +207,7 @@ internal sealed class PrimaryShell
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
         automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
+        display?.Attach(appViewModel, windowManager, application.Dispatcher);
 
         try
         {

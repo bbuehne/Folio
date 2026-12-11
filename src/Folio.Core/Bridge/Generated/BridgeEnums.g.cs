@@ -696,6 +696,67 @@ public sealed class LinkOpenOutcomeJsonConverter : JsonConverter<LinkOpenOutcome
     }
 }
 
+/// <summary>
+/// <c>complete</c>: the preview shows the document's newest version, fully rendered. <c>pending</c>: a render is still running (or the shown render is of an older version). <c>notice</c>: a notice is shown instead of a rendering (large file, a render failure). <c>hidden</c>: the tab is in raw mode, so nothing is rendered.
+/// </summary>
+[JsonConverter(typeof(RenderReportStateJsonConverter))]
+public enum RenderReportState
+{
+    /// <summary>Wire value <c>complete</c>.</summary>
+    Complete,
+    /// <summary>Wire value <c>pending</c>.</summary>
+    Pending,
+    /// <summary>Wire value <c>notice</c>.</summary>
+    Notice,
+    /// <summary>Wire value <c>hidden</c>.</summary>
+    Hidden,
+}
+
+/// <summary>Wire names of <see cref="RenderReportState"/>.</summary>
+public static class RenderReportStateWire
+{
+    public static string ToWire(this RenderReportState value) => value switch
+    {
+        RenderReportState.Complete => "complete",
+        RenderReportState.Pending => "pending",
+        RenderReportState.Notice => "notice",
+        RenderReportState.Hidden => "hidden",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out RenderReportState value)
+    {
+        switch (wire)
+        {
+            case "complete": value = RenderReportState.Complete; return true;
+            case "pending": value = RenderReportState.Pending; return true;
+            case "notice": value = RenderReportState.Notice; return true;
+            case "hidden": value = RenderReportState.Hidden; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="RenderReportState"/> as its wire string. Unknown values fail.</summary>
+public sealed class RenderReportStateJsonConverter : JsonConverter<RenderReportState>
+{
+    public override RenderReportState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("RenderReportState must be a JSON string.");
+        }
+
+        return RenderReportStateWire.TryParse(reader.GetString(), out RenderReportState value) ? value : throw new JsonException("Unknown RenderReportState value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, RenderReportState value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
 [JsonConverter(typeof(LogLevelJsonConverter))]
 public enum LogLevel
 {
@@ -875,6 +936,8 @@ public enum Milestone
     M5,
     /// <summary>Wire value <c>M6</c>.</summary>
     M6,
+    /// <summary>Wire value <c>M7</c>.</summary>
+    M7,
 }
 
 /// <summary>Wire names of <see cref="Milestone"/>.</summary>
@@ -887,6 +950,7 @@ public static class MilestoneWire
         Milestone.M3 => "M3",
         Milestone.M5 => "M5",
         Milestone.M6 => "M6",
+        Milestone.M7 => "M7",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -899,6 +963,7 @@ public static class MilestoneWire
             case "M3": value = Milestone.M3; return true;
             case "M5": value = Milestone.M5; return true;
             case "M6": value = Milestone.M6; return true;
+            case "M7": value = Milestone.M7; return true;
             default: value = default; return false;
         }
     }

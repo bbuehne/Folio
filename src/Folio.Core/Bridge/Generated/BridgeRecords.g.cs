@@ -1008,6 +1008,90 @@ public sealed record ClipboardRichSelectionResult
 }
 
 /// <summary>
+/// <c>render.report</c> (H-&gt;W request, M7, folio-8mi, ADR 0713): what the preview of the open document shows now and what went wrong in it, for <c>folio mcp</c>'s <c>render_report</c> tool. Read from the preview's DOM; nothing is rendered again or changed. Errors: <c>not_found</c> (the document is not open in this page).
+/// </summary>
+public sealed record RenderReportPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// One problem of a <c>render.report</c> result.
+/// </summary>
+public sealed record RenderReportProblem
+{
+    /// <summary>
+    /// <c>math</c>, <c>mermaid</c>, <c>vega</c>, <c>map</c>, <c>code</c>, <c>block</c>, <c>render</c>, <c>image</c> or <c>link</c>.
+    /// </summary>
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+
+    /// <summary>
+    /// 1-based source line of the element (or its nearest positioned ancestor), when known.
+    /// </summary>
+    [JsonPropertyName("line")]
+    public long? Line { get; init; }
+
+    /// <summary>
+    /// What the preview shows for it (whitespace collapsed, at most 2000 characters).
+    /// </summary>
+    [JsonPropertyName("message")]
+    public required string Message { get; init; }
+
+    /// <summary>
+    /// The failing formula, or the URL left out, when known (at most 2000 characters).
+    /// </summary>
+    [JsonPropertyName("source")]
+    public string? Source { get; init; }
+}
+
+/// <summary>
+/// <c>render.report</c> result.
+/// </summary>
+public sealed record RenderReportResult
+{
+    [JsonPropertyName("state")]
+    public required RenderReportState State { get; init; }
+
+    /// <summary>
+    /// The document version the preview shows; absent when nothing was shown yet.
+    /// </summary>
+    [JsonPropertyName("version")]
+    public long? Version { get; init; }
+
+    /// <summary>
+    /// Blocks shown as an inline error box (as in the last <c>render.completed</c>).
+    /// </summary>
+    [JsonPropertyName("blockErrors")]
+    public required long BlockErrors { get; init; }
+
+    /// <summary>
+    /// Remote images left out because remote content is not allowed.
+    /// </summary>
+    [JsonPropertyName("remoteBlocked")]
+    public required long RemoteBlocked { get; init; }
+
+    /// <summary>
+    /// The notice text when <c>state</c> is <c>notice</c>.
+    /// </summary>
+    [JsonPropertyName("notice")]
+    public string? Notice { get; init; }
+
+    /// <summary>
+    /// At most 200, sorted by line (problems without a line last).
+    /// </summary>
+    [JsonPropertyName("problems")]
+    public required IReadOnlyList<RenderReportProblem> Problems { get; init; }
+
+    /// <summary>
+    /// Problems beyond the 200 listed.
+    /// </summary>
+    [JsonPropertyName("problemsOmitted")]
+    public required long ProblemsOmitted { get; init; }
+}
+
+/// <summary>
 /// <c>command.invoke</c> (W-&gt;H event, M1, ADR 0025): an app shortcut pressed while the page had focus.
 /// </summary>
 public sealed record CommandInvokePayload

@@ -37,6 +37,9 @@ internal interface IEditorPageLink
 
     /// <summary>Copies the rendered selection as rich text (<see cref="BridgeSession.CopyRichSelectionAsync"/>, ADR 0620).</summary>
     Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken);
+
+    /// <summary>What the preview shows and its problems (<see cref="BridgeSession.RenderReportAsync"/>, ADR 0713).</summary>
+    Task<Folio.Core.Ipc.RenderReport> RenderReportAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

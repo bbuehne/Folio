@@ -53,7 +53,7 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
         _dir.Dispose();
     }
 
-    private async Task StartAsync(FolioSettings? settings = null, bool untitled = false, RemoteDataFetcher? remoteData = null)
+    private async Task StartAsync(FolioSettings? settings = null, bool untitled = false, RemoteDataFetcher? remoteData = null, string? pendingFragment = null)
     {
         string path = Path.Combine(_dir.Path, "notes", "doc.md");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -62,6 +62,11 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
         await _ui.RunAsync(() =>
         {
             _tab = untitled ? new DocumentTabViewModel(TextDocument.Create("![a](images/a.png)\n", DocumentEncoding.Utf8, LineEnding.Lf), _dialogs, untitledNumber: 1) : new DocumentTabViewModel(load.Document!, _dialogs);
+            if (pendingFragment is not null)
+            {
+                _tab.RequestRevealFragment(pendingFragment); // before any page exists, like a link that just opened this tab
+            }
+
             var commands = new CommandRegistry();
             _context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, settings ?? FolioSettings.Defaults, commands, "en-US")
@@ -190,6 +195,46 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_relative_link_hands_its_decoded_fragment_to_the_opener()
+    {
+        await StartAsync();
+        await OpenLink("../shared/intro.md#caf%C3%A9-au-lait");
+        await OpenLink("../shared/intro.md");
+        await OpenLink("../shared/intro.md#");
+        Assert.Equal(new string?[] { "café-au-lait", null, null }, _opener.Fragments);
+    }
+
+    [Fact]
+    public async Task A_requested_fragment_reaches_the_open_page_as_an_editor_action_and_is_consumed()
+    {
+        await StartAsync();
+
+        await _ui.RunAsync(() =>
+        {
+            Tab.RequestRevealFragment("setup-1");
+            return Task.CompletedTask;
+        });
+
+        await _page.WaitForAsync("editor.action");
+        EditorActionPayload sent = _page.LastEvent(BridgeMessages.EditorAction)!;
+        Assert.Equal(Session.DocId, sent.DocId);
+        Assert.Equal("revealFragment:setup-1", sent.Action);
+        Assert.Null(Tab.PendingRevealFragment);
+    }
+
+    [Fact]
+    public async Task A_fragment_requested_before_the_page_has_the_document_is_sent_once_it_does()
+    {
+        await StartAsync(pendingFragment: "setup");
+
+        await _page.WaitForAsync("editor.action");
+        Assert.Equal("revealFragment:setup", _page.LastEvent(BridgeMessages.EditorAction)!.Action);
+        Assert.True(_page.Types().ToList().IndexOf("editor.action") > _page.Types().ToList().IndexOf("doc.open"), string.Join(", ", _page.Types()));
+        Assert.Equal(1, _page.Count("editor.action"));
+        Assert.Null(Tab.PendingRevealFragment);
+    }
+
+    [Fact]
     public async Task Relative_links_open_in_Folio_resolved_against_the_document_folder()
     {
         await StartAsync();
@@ -299,6 +344,14 @@ public sealed class BridgeSessionContentTests : IAsyncDisposable
         public LinkOpenOutcome Outcome { get; set; } = LinkOpenOutcome.Document;
 
         public List<(DocumentTabViewModel From, string Path)> Opened { get; } = [];
+
+        public List<string?> Fragments { get; } = [];
+
+        public Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path, string? fragment)
+        {
+            Fragments.Add(fragment);
+            return OpenLinkedDocumentAsync(from, path);
+        }
 
         public Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path)
         {

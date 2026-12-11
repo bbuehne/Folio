@@ -66,6 +66,71 @@ public sealed class AppViewModelTests
         Assert.Single(w1.Tabs, tab => tab.FilePath == b);
     }
 
+    // ---- link fragments (folio-dz3, ADR 0284) ----
+
+    [Fact]
+    public async Task A_link_with_a_fragment_asks_the_opened_markdown_tab_to_reveal_that_heading()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "# Setup\n");
+        DocumentTabViewModel from = (await w1.OpenDocumentAsync(a, Ct)).Tab!;
+
+        Assert.Equal(Folio.Core.Bridge.Protocol.LinkOpenOutcome.Document, await t.App.OpenLinkedDocumentAsync(from, b, "setup"));
+
+        DocumentTabViewModel opened = Assert.Single(w1.Tabs, tab => tab.FilePath == b);
+        Assert.Equal("setup", opened.PendingRevealFragment);
+        Assert.Null(from.PendingRevealFragment);
+    }
+
+    [Fact]
+    public async Task A_link_with_a_fragment_to_an_already_open_tab_activates_it_and_reveals_again()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        string a = t.Temp.Write("a.md", "a\n");
+        string b = t.Temp.Write("b.md", "# Setup\n\n# Other\n");
+        DocumentTabViewModel from = (await w1.OpenDocumentAsync(a, Ct)).Tab!;
+        DocumentTabViewModel target = (await w1.OpenDocumentAsync(b, Ct)).Tab!;
+        w1.ActiveTab = from;
+        var changes = new List<string?>();
+        target.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DocumentTabViewModel.PendingRevealFragment))
+            {
+                changes.Add(target.PendingRevealFragment);
+            }
+        };
+
+        await t.App.OpenLinkedDocumentAsync(from, b, "other");
+        target.PendingRevealFragment = null; // the page consumed it
+        await t.App.OpenLinkedDocumentAsync(from, b, "other");
+
+        Assert.Single(w1.Tabs, tab => tab.FilePath == b);
+        Assert.Same(target, w1.ActiveTab);
+        Assert.Equal("other", target.PendingRevealFragment);
+        Assert.Equal(["other", null, "other"], changes);
+    }
+
+    [Fact]
+    public async Task A_link_without_a_fragment_or_to_a_non_markdown_document_requests_no_reveal()
+    {
+        using var t = new TestApp();
+        WindowViewModel w1 = t.App.NewWindow();
+        string a = t.Temp.Write("a.md", "a\n");
+        string md = t.Temp.Write("b.md", "# Setup\n");
+        string html = t.Temp.Write("c.html", "<h1 id=\"setup\">Setup</h1>\n");
+        DocumentTabViewModel from = (await w1.OpenDocumentAsync(a, Ct)).Tab!;
+
+        await t.App.OpenLinkedDocumentAsync(from, md, fragment: null);
+        await t.App.OpenLinkedDocumentAsync(from, md, fragment: "");
+        await t.App.OpenLinkedDocumentAsync(from, html, "setup"); // the isolated HTML view handles its own fragments
+
+        Assert.All(w1.Tabs, tab => Assert.Null(tab.PendingRevealFragment));
+        Assert.Equal(3, w1.Tabs.Count);
+    }
+
     [Fact]
     public async Task A_missing_linked_document_shows_a_message_and_reports_not_found()
     {

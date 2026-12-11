@@ -1,0 +1,44 @@
+using FlaUI.Core.AutomationElements;
+using Xunit;
+
+namespace Folio.UiTests;
+
+/// <summary>
+/// A preview link to another Markdown file with a fragment (<c>headings-outline.md#deep-heading-level-4</c>, from the fixture
+/// <c>relative-links-images.md</c>) opens that file at the named heading, not at the top (folio-dz3, ADR 0284). The link is
+/// invoked through UI Automation's Invoke pattern (no real mouse, ADR 0072). The new tab starts in Raw, so the editor shows the
+/// reveal: its caret moves to line 9, the "Deep heading level 4" heading of the fixture, which the status bar reports.
+/// Neither file is written. (Already-open tabs and duplicate-heading slugs are covered by the ViewModels and Playwright tests.)
+/// </summary>
+public class LinkFragmentTests
+{
+    private const string LinkName = "Heading in another file";
+
+    [Fact]
+    public void A_preview_link_with_a_fragment_opens_the_other_file_at_that_heading()
+    {
+        using var workspace = new TestWorkspace();
+        string source = workspace.CopyFixture("markdown", "relative-links-images.md");
+        string target = workspace.CopyFixture("markdown", "headings-outline.md");
+        byte[] sourceBefore = File.ReadAllBytes(source);
+        byte[] targetBefore = File.ReadAllBytes(target);
+        using FolioApp app = FolioApp.Launch(workspace.Args(source));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "relative-links-images.md");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        AutomationElement link = FolioApp.WaitForPageElementText(host, "folio-preview", LinkName);
+        Assert.NotNull(link.Patterns.Invoke.PatternOrDefault);
+        link.Patterns.Invoke.Pattern.Invoke();
+
+        FolioApp.WaitForTabs(window, "relative-links-images.md", "headings-outline.md");
+        // Line 9 of headings-outline.md is "#### Deep heading level 4"; without the fix the caret stays at Ln 1, Col 1.
+        AutomationElement position = FolioApp.WaitForStatus(window, "StatusPosition", e => e.Name == "Ln 9, Col 1");
+        Assert.Equal("Ln 9, Col 1", position.Name);
+
+        Assert.Equal(sourceBefore, File.ReadAllBytes(source));
+        Assert.Equal(targetBefore, File.ReadAllBytes(target));
+    }
+}

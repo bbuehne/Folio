@@ -33,6 +33,8 @@ import { VegaBlocks } from './render/vega';
 import { createChartWorkerBackend } from './render/vegaBackend';
 import { createWorkerBackend } from './render/workerBackend';
 import { PageRenderTracker, setRenderState } from './renderState';
+import { outlineKindFor } from './outline/extract';
+import { revealFragment } from './outline/fragment';
 import { navigateToEntry } from './outline/navigate';
 import { OutlinePanel, combineObservers } from './outline/outlinePanel';
 import { createViewLayout } from './views/viewLayout';
@@ -89,12 +91,16 @@ const asyncBlocks = new AsyncBlockHost({ renderers: [mathFontsRenderer(), codeTo
 const tasks: { toggler?: TaskToggler } = {};
 
 // The live preview (folio-7aq.14, .17): Markdown and the CSV/TSV table parse in workers, patch the pane, sync scrolling.
+// Work that waits for the preview's next completed render (a link fragment revealed before the first render, folio-dz3).
+const renderWaiters: (() => void)[] = [];
+
 const preview = new LivePreview({
   root: layout.previewPane,
   backend: createWorkerBackend(),
   tableBackend: createTableWorkerBackend(),
   emit: (payload) => {
     emit('render.completed', payload);
+    for (const waiter of renderWaiters.splice(0)) waiter();
   },
   setPending: (pending) => {
     renderState.preview(pending);
@@ -285,6 +291,43 @@ function sessionStorageOrUndefined(): Storage | undefined {
   }
 }
 
+/** `editor.action` prefix of a link fragment to reveal as a heading (folio-dz3, ADR 0284); `EditorActions.RevealFragmentPrefix` on the host. */
+const REVEAL_FRAGMENT_PREFIX = 'revealFragment:';
+
+/** Reveals the heading a link fragment names, in the editor and the preview, like picking it in the outline. No match: nothing moves. */
+async function revealLinkFragment(docId: string, fragment: string): Promise<void> {
+  try {
+    await revealFragment(docId, fragment, {
+      textOf: (id) => {
+        if (session.current?.docId !== id) return undefined;
+        const snapshot = session.exportSnapshot(id);
+        return outlineKindFor(snapshot.languageId) === 'markdown' ? snapshot.text : undefined;
+      },
+      isOpen: (id) => session.current?.docId === id,
+      goTo: ({ line, column }) => {
+        let shown = true; // false only when the preview is visible but has no rendering to scroll yet
+        navigateToEntry({ depth: 1, level: 0, text: '', line, column }, 0, 'markdown', {
+          mode: () => layout.mode,
+          editor: editorPort,
+          preview: {
+            revealLine: (l) => {
+              shown = preview.revealLine(l);
+              return shown;
+            },
+          },
+          revealHtmlPreview: () => undefined,
+        });
+        return shown;
+      },
+      afterNextRender: (fn) => {
+        renderWaiters.push(fn);
+      },
+    });
+  } catch (e) {
+    console.error('[link] revealing a fragment failed', e);
+  }
+}
+
 async function boot(): Promise<void> {
   await document.fonts.ready;
   // A doc.open that arrived meanwhile owns the render state now.
@@ -310,7 +353,9 @@ async function connectHost(): Promise<void> {
         keyboard.setShortcuts(shortcuts);
       },
       onEditorAction: ({ docId, action }) => {
-        if (session.current?.docId === docId && action === 'formatTable') markdownHelpers.formatTable();
+        if (session.current?.docId !== docId) return;
+        if (action === 'formatTable') markdownHelpers.formatTable();
+        else if (action.startsWith(REVEAL_FRAGMENT_PREFIX)) void revealLinkFragment(docId, action.slice(REVEAL_FRAGMENT_PREFIX.length));
       },
       onToggleOutline: ({ docId, open }) => {
         outline.toggleFromHost(docId, open);

@@ -139,6 +139,7 @@ Status meanings:
 | [0281](0281-task-toggle-is-one-monaco-edit.md) | A task toggle is one Monaco edit, verified against the buffer | Accepted (revisit) | 2026-12-10 |
 | [0282](0282-task-checkbox-enabling-focus-and-read-only.md) | When a task checkbox is clickable, and how it behaves | Accepted (revisit) | 2026-12-10 |
 | [0283](0283-task-toggle-test-coverage-and-uia.md) | Task toggle tests: what is covered where | Accepted (revisit) | 2026-12-10 |
+| [0284](0284-link-fragments-reveal-the-heading.md) | A relative link's `#fragment` reveals the heading, through `editor.action` | Accepted (revisit) | 2026-12-10 |
 | [0290](0290-mermaid-runs-on-the-page-lazily-one-at-a-time.md) | Mermaid runs on the page, loaded lazily, one diagram at a time | Accepted (revisit) | 2026-12-10 |
 | [0291](0291-mermaid-scope-allowlist-and-style-element.md) | The mermaid scope: Folio rebuilds Mermaid's SVG, with a constrained `<style>` | Accepted (revisit) | 2026-12-10 |
 | [0292](0292-mermaid-document-configuration-allowlist.md) | What a document may configure in Mermaid | Accepted (revisit) | 2026-12-10 |

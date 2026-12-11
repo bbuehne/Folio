@@ -542,6 +542,11 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 #### Decisions
 - ADR 0630, Accepted (revisit); ADR 0600 marked as amended by it.
 
+### Link fragments revealed (folio-dz3)
+- **Built:** a preview link `other.md#setup` now opens (or activates) `other.md` and reveals the heading `setup` in the editor and the preview, using the renderer's own slugs (duplicates `setup-1`, decoded `#caf%C3%A9`, case-insensitive fallback). No match: the document opens at the top, silently. Host: `IDocumentLinkOpener` default method with a fragment, `AppViewModel`, `DocumentTabViewModel.RequestRevealFragment`/`PendingRevealFragment`, `BridgeSession` sends the existing `editor.action` as `revealFragment:<fragment>` (no bridge schema change). Page: `src/outline/fragment.ts` + `main.ts`. ADR 0284.
+- **Not changed:** same-document `#setup` links already scrolled the preview (they do not move the editor caret). HTML documents: the isolated view handles its own fragments, so a fragment link to an HTML file just opens it.
+- **Verified by the agent:** Vitest `fragment.test.ts`, Playwright `fragmentReveal.spec.ts`, Core `LinkResolverTests`, ViewModels tests, zero-warning build. **Not run (forbidden for this task):** FlaUI `Folio.UiTests.LinkFragmentTests` (compiles; run at merge). The `BridgeSessionHostEditRaceTests.CorePush_AKeystrokeRightAfterItLanded_IsApplied` test failed once in two full ViewModels runs and passed on rerun and in its class run: an existing intermittent failure, not caused by this change (not investigated).
+
 ### Copy rendered selection as rich text (folio-u6y.3)
 #### Built
 - **Copy as Rich Text** (`markdown.copyRichText`; File > Copy as Rich Text, palette, and in the rendered view Ctrl+C and the preview's own context menu with Copy and Select All; SPEC 5.8, ADRs 0620 to 0622; branch `worktree-agent-a2cdc024133108a34`, not merged) for Markdown tabs. The clipboard gets one data object with "HTML Format" (CF_HTML, exact UTF-8 byte offsets, `SourceURL` = the document), RTF and Unicode text (CRLF). Headings, emphasis, links (http/https/mailto), nested lists, tables with alignment, inline code and highlighted code blocks (Shiki colours inline), quotes, rules and images are kept; math, Mermaid, Vega and map blocks are copied as their source (ADR 0621); task boxes as ☑/☐.

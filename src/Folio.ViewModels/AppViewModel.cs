@@ -733,7 +733,14 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// A local link clicked in a preview (folio-7aq.5, ADR 0232): opens <paramref name="path"/> in the window of
     /// <paramref name="from"/> (or the most recent window), like File > Open. A missing file shows a message.
     /// </summary>
-    public async Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path)
+    public Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path) =>
+        OpenLinkedDocumentAsync(from, path, fragment: null);
+
+    /// <summary>
+    /// As above; for a Markdown document that opens or is activated, the heading <paramref name="fragment"/> names is revealed
+    /// (folio-dz3, ADR 0284). No match, or another format, leaves the document at the top.
+    /// </summary>
+    public async Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path, string? fragment)
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -750,7 +757,17 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         WindowViewModel target = FindWindowOf(from) ?? MostRecentWindow ?? NewWindow();
         OpenDocumentResult result = await target.OpenDocumentAsync(path).ConfigureAwait(true);
-        return result.Status is OpenStatus.Opened or OpenStatus.Activated ? LinkOpenOutcome.Document : LinkOpenOutcome.Refused;
+        if (result.Status is not (OpenStatus.Opened or OpenStatus.Activated))
+        {
+            return LinkOpenOutcome.Refused;
+        }
+
+        if (!string.IsNullOrEmpty(fragment) && result.Tab is { } tab)
+        {
+            tab.RequestRevealFragment(fragment);
+        }
+
+        return LinkOpenOutcome.Document;
     }
 
     private void MoveTab(DocumentTabViewModel tab, WindowViewModel target, int index, bool activate)

@@ -88,6 +88,36 @@ public sealed class DocumentTabViewModelTests
     }
 
     [Fact]
+    public async Task An_older_attribute_read_that_finishes_last_does_not_undo_a_newer_one()
+    {
+        // folio-hks: the tab became active (a read starts), then the file was made read-only and read again; the first read,
+        // which saw the file writable, finishes last. Its stale answer must not clear the read-only state.
+        using var dir = new TempDir();
+        string path = dir.Write("a.md", "x\n");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        var olderStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseOlder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tab.AttributeReader = _ =>
+        {
+            olderStarted.SetResult();
+            releaseOlder.Task.Wait(TestContext.Current.CancellationToken);
+            return false; // what the file was when this read looked
+        };
+        Task older = tab.RefreshFileAttributesAsync();
+        await olderStarted.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        tab.AttributeReader = _ => true; // the attribute is set now
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnly);
+
+        releaseOlder.SetResult();
+        await older.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        Assert.True(tab.IsReadOnly);
+        Assert.True(tab.IsReadOnlyFile);
+    }
+
+    [Fact]
     public async Task Content_read_only_still_blocks_Save_As_and_the_attribute_does_not_hide_it()
     {
         using var dir = new TempDir();

@@ -6,7 +6,6 @@ using Folio.Core.Documents;
 using Folio.Core.Settings;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using ThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
 
@@ -27,6 +26,7 @@ public sealed class BridgeSessionReopenRaceTests : IAsyncDisposable
     private readonly FakeDialogs _dialogs = new();
     private readonly BridgeTestPage _page = new();
     private readonly CommandRegistry _commands = new();
+    private readonly TestOutputLogger _log = new();
     private BridgeSession? _session;
     private DocumentTabViewModel? _tab;
     private string _path = "";
@@ -236,6 +236,7 @@ public sealed class BridgeSessionReopenRaceTests : IAsyncDisposable
 
     private async Task StartAsync(string text)
     {
+        _page.DeliverOn = _ui; // page messages reach the host on its UI thread, as from WebView2
         _path = Path.Combine(_dir.Path, "doc.md");
         await File.WriteAllBytesAsync(_path, Encoding.UTF8.GetBytes(text), TestContext.Current.CancellationToken);
         DocumentLoadResult load = await DocumentFile.LoadAsync(_path, cancellationToken: TestContext.Current.CancellationToken);
@@ -244,7 +245,7 @@ public sealed class BridgeSessionReopenRaceTests : IAsyncDisposable
             _tab = new DocumentTabViewModel(load.Document!, _dialogs);
             var context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US");
-            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
+            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, _log, new BridgeSessionOptions());
             _session.Attach(_page.Endpoint);
             _page.Endpoint.SetHelloHandler(_session.HelloAsync);
             _page.Endpoint.HandshakeCompleted += (_, _) => _ = OpenAsync();

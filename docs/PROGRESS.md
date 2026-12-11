@@ -908,3 +908,19 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 
 #### Not verified yet
 - Explorer showing the file-type icons and Setup.exe's icon and splash on a real install (Windows Sandbox, folio-4x5.8).
+
+### Intermittent ViewModels tests (folio-hks)
+#### Built
+- Each flaky test was reproduced under CPU load (node burners, 48 spinning threads each, on 24 logical CPUs) with the session log in the test output (`TestOutputLogger`), and fixed by its cause:
+  - `CorePush_AKeystrokeRightAfterItLanded_IsApplied`, `CorePush_WithALateEcho_AndAKeystrokeBeforeIt_KeepsTheKeystroke`: test timing. `InStepAsync` passed in the moment Core and the page agreed before the hook typed. It now waits for the keystroke first.
+  - The same tests (Opens 2) and `BridgeSessionReopenRaceTests` (10 s timeout, a spurious "Some typing may be missing"): the scripted page answered from the thread pool, so a reply could reach the endpoint while the UI thread was between `RequestAsync` and its await. The shell cannot do this: WebView2 raises `WebMessageReceived` on the UI thread. `BridgeTestPage.DeliverOn` now delivers page messages on the test UI thread. `BridgeSession` is unchanged; no lost keystroke in the product was found.
+  - Quick Open refresh test: a real race in `QuickOpenViewModel.WhenIdleAsync` (the search's version and task were published in two steps). Fixed.
+  - `Save_all_*`, `Partial_save_failure_*`, `A_read_only_file_shows_the_reason`: the read-only attribute read started by tab activation (ADR 0180) raced the tests. Product fix: only the newest read may set the state (an older read finishing last undid a newer one), with a deterministic test through the `AttributeReader` seam. The save-failure tests now hold the file open instead of setting the attribute.
+  - The test UI thread threw on a post after it was disposed, which crashed the test host (3 of 30 runs). It now drops such a post, as WPF's dispatcher does.
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- Full ViewModels suite before: 5 of 30 runs failed without added load, 5 of 30 under load (test failures plus host crashes). After: 100 of 100 runs passed under load (647 tests each).
+- `dotnet build Folio.slnx -c Debug` 0 warnings; Core 2171, ViewModels 647, Architecture 4, Vitest 1758 with typecheck, lint and build, tools 44 passed. App.Wpf, UiTests, Snap and Playwright were not run (other agents own window tests).
+#### Known issues
+- Save All and close-with-Save stop at a dirty tab whose file is read-only without saying why (folio-6ef).
+- `AfterAPageError_..._WhileOpening` (10 s timeout in the bead) was not reproduced here; the log pattern matches the delivery cause, but that is not proven.
+- Vitest under load (folio-0rg, open): Shiki's 500 ms per-line tokenize limit makes highlighting load-dependent (`richCopy` golden); `exporter.test.ts` hits the 5 s test timeout and its next test fails on the leftover export stage. Not changed; see the bead.

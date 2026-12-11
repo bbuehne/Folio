@@ -280,6 +280,11 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
         string? indexError = _index?.Error;
         CancellationToken token;
         int version;
+
+        // The search's task is published with its version, in one step (folio-hks): WhenIdleAsync must never see the new version
+        // with the previous search's task, or it waits for that one, finds the version unchanged and returns before this search
+        // has applied (the previous search's result is dropped as outdated, so the list stays stale).
+        var searched = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             if (_disposed)
@@ -291,28 +296,32 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
             _searchCts = new CancellationTokenSource();
             token = _searchCts.Token;
             version = ++_version;
+            _searchTask = searched.Task;
         }
 
-        Task task = Task.Run(() => Compute(query, files, token), token)
+        _ = Task.Run(() => Compute(query, files, token), token)
             .ContinueWith(
                 t =>
                 {
-                    if (t.Status == TaskStatus.RanToCompletion)
+                    try
                     {
-                        (IReadOnlyList<QuickOpenItem> items, int total) = t.Result;
-                        _dispatcher.Post(() => Apply(version, items, total, files.Count, query, building, indexError));
+                        if (t.Status == TaskStatus.RanToCompletion)
+                        {
+                            (IReadOnlyList<QuickOpenItem> items, int total) = t.Result;
+                            _dispatcher.Post(() => Apply(version, items, total, files.Count, query, building, indexError));
+                        }
                     }
+                    catch (Exception e)
+                    {
+                        searched.TrySetException(e); // WhenIdleAsync reports it, as it did when it awaited this continuation itself
+                        return;
+                    }
+
+                    searched.TrySetResult();
                 },
                 CancellationToken.None,
                 TaskContinuationOptions.None,
                 TaskScheduler.Default);
-        lock (_gate)
-        {
-            if (version == _version)
-            {
-                _searchTask = task;
-            }
-        }
     }
 
     private (IReadOnlyList<QuickOpenItem> Items, int Total) Compute(string query, IReadOnlyList<IndexedFile> files, CancellationToken token)

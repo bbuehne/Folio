@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-11
+- **Amended:** 2026-12-11, folio-4x5.18 (Low integrity: writable state in LocalLow; see Amendment 1)
 
 ## Context
 
@@ -87,7 +88,8 @@ prevhost.
   This matters because the preview window is a child of Explorer's window, which ties the two threads' input together.
 - **Rendering.**
   - A plain Win32 child window (`FolioPreviewHandlerHost`) holds a WebView2 Core controller.
-  - The user data folder is `<Local>\Cache\WebView2\ExplorerPreview` (Folio's own, not the app's).
+  - The user data folder is the handler's own, not the app's. It was `<Local>\Cache\WebView2\ExplorerPreview`; since the
+    amendment below it is `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler\WebView2`.
   - It shows the new web page `explorer-preview.html`, which reuses the editor's `LivePreview` (render worker, sanitizer,
     themes, math, Mermaid, Vega, maps and code highlighting) in rendered mode only.
   - Page lockdown is the same as for app pages:
@@ -148,6 +150,109 @@ prevhost.
   mid-preview and checks that the pane's thread survives and that a new server previews again.
 - Keyboard accelerators are not forwarded to the frame (`TranslateAccelerator` returns `S_FALSE`). Keys reach Explorer
   only when focus is in Explorer.
+
+## Amendment 1 (2026-12-11, folio-4x5.18): the handler runs at Low integrity
+
+### What the owner measured with 0.0.8
+
+- Explorer does activate the `LocalServer32` handler: svchost (DcomLaunch) started `Folio.PreviewHandler.exe -Embedding`.
+  Explorer stayed stable.
+- The pane showed the fallback text "Folio's preview needs the Microsoft Edge WebView2 Runtime, which could not be
+  started", although the runtime was installed.
+- The handler's token had integrity RID 0x1000 (Low), not an AppContainer. prevhost.exe was Low too. COM started the
+  local server with the token of its Low activator.
+- No `preview-handler-*.log` existed. A Low process cannot write `%LOCALAPPDATA%\Folio`, which holds the log folder and the
+  WebView2 user data folder `Cache\WebView2\ExplorerPreview`.
+
+### Sources
+
+- **Low processes and LocalLow.** A Low process may write only objects labelled Low. The folder for that is
+  `%USERPROFILE%\AppData\LocalLow` (FOLDERID_LocalAppDataLow,
+  `{A520A1A4-1780-4FF6-BD18-167343C5AF16}`). Sources:
+  - "Designing Applications to Run at a Low Integrity Level":
+    <https://learn.microsoft.com/en-us/previous-versions/dotnet/articles/bb625960(v=msdn.10)>
+  - KNOWNFOLDERID: <https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid>
+  - Checked on this machine with icacls: LocalLow carries `Mandatory Label\Low Mandatory Level:(OI)(CI)(NW)`;
+    `%LOCALAPPDATA%` has no label, so it counts as Medium.
+- **Reading is allowed.** The default mandatory policy is no-write-up only, and an object with no label counts as Medium.
+  So a Low process can read `%APPDATA%\Folio\settings.json` if the DACL allows it. Source:
+  <https://learn.microsoft.com/en-us/windows/win32/secauthz/mandatory-integrity-control>
+- **WebView2 at Low.**
+  - The docs require only that the user data folder be readable and writable:
+    <https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder>
+  - In WebView2Feedback #198 a Microsoft engineer says the user data folder "also needs to be LowIL". The SmartScreen
+    crash discussed there has since been fixed, so no browser argument is needed:
+    <https://github.com/MicrosoftEdge/WebView2Feedback/issues/198>
+  - In #1675 a shell preview handler got `E_UNEXPECTED` until its user data folder moved under LocalLow:
+    <https://github.com/MicrosoftEdge/WebView2Feedback/issues/1675>
+  - Known risks: #1969 (iframe navigations fail at Low; Folio's preview refuses frames anyway) and #3134 (a runtime
+    regression, 109.0.1518.55, briefly broke Low hosts, PowerToys included).
+- **PowerToys (MIT, architecture only).**
+  - Its Markdown, Monaco and SVG preview handlers run their .NET exe at Low.
+  - They put the WebView2 user data folder at `%USERPROFILE%\AppData\LocalLow\Microsoft\PowerToys\<Name>Preview-Temp` and
+    their logs under `AppData\LocalLow\Microsoft\PowerToys`.
+  - They pass no sandbox or feature flags, only `--block-new-web-contents`.
+  - See `src/modules/previewpane/MarkdownPreviewHandler/MarkdownPreviewHandlerControl.cs` and
+    `src/common/ManagedCommon/Logger.cs`.
+- **Low token for tests.** The documented recipe is `OpenProcessToken`, `DuplicateTokenEx`,
+  `SetTokenInformation(TokenIntegrityLevel)`, then `CreateProcessAsUser` (bb625960 above). The Low SID is `S-1-16-4096`;
+  the article's sample string is wrong. A lowered copy of the caller's own token needs no extra privilege:
+  <https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessasuserw>
+- **COM across integrity levels:**
+  <https://learn.microsoft.com/en-us/windows/win32/com/the-com-elevation-moniker> (section "CoCreateInstance and Integrity
+  Levels").
+
+### Decision
+
+- **Writable state goes to LocalLow, always.** Core `AppPaths.LowIntegrityRoot` is `SHGetKnownFolderPath(
+  FOLDERID_LocalAppDataLow)\Folio`. If that call fails, it falls back to the `LocalLow` sibling of `%LOCALAPPDATA%`. Below it:
+  - `PreviewHandler\Logs`: `preview-handler-*.log`;
+  - `PreviewHandler\WebView2`: the user data folder.
+- **The same path at every integrity level.** The handler uses these paths whatever its integrity level. The level is
+  read from its token and written to the first log line only.
+  - One place to look, whichever way Explorer, a test or a future shim started it.
+  - A Medium process can write LocalLow too, so nothing is lost.
+  - The alternative (LocalLow only when Low) gave two log places and two WebView2 profiles for no gain.
+- **Tests redirect it.** With `--data-dir`/`FOLIO_DATA_DIR`, the root is `<dir>\locallow`. Tests never write the real
+  LocalLow.
+- **Settings are only read, from the normal root.** `SettingsStore`'s constructor only reads. If the read fails, defaults
+  apply (unchanged). Verified at Low by a test: the dark theme in a Medium-labelled settings file is applied.
+- **Integrity is never raised.** No AppID `RunAs`, no elevation, no browser flags. `--block-new-web-contents` is not
+  added, because new windows are already refused in `NewWindowRequested`.
+- **The fallback message says what failed.** Only `WebView2RuntimeNotFoundException` says the runtime is not installed.
+  Access denied, a COM error (with its HRESULT) and a timeout each say so. Every message ends with "Details are in the log
+  in `<LocalLow>\Folio\PreviewHandler\Logs`". The message is also logged.
+- **Cleanup.**
+  - The Velopack before-uninstall hook deletes `PreviewHandler` (5 s budget after the cache's 10 s), then the `Folio`
+    folder in LocalLow if that left it empty (`UninstallCleanup.DeletePreviewHandlerData`). The handler's own log goes
+    too: it concerns only the handler being removed. The app's logs stay, as before.
+  - When `shell.explorerPreview` is applied as off, the running app's follower deletes the folder in one attempt, but
+    only when no `Folio.PreviewHandler.exe` is running; a live WebView2 profile is never deleted half-way. Otherwise it
+    waits for the next application (next start, next settings change) or the uninstall.
+  - The old `Cache\WebView2\ExplorerPreview`, if 0.0.8 ever created it, goes with `Cache` on uninstall.
+
+### What the Low tests found (the original tests ran only at Medium)
+
+- **The test's Medium COM client cannot reach the Low server.** COM does not give a Medium client the class object a Low
+  process registered: `CoCreateInstance` returns `REGDB_E_CLASSNOTREG` (0x80040154), measured. In Explorer the activator
+  is prevhost, which is Low, so the tests reproduce that instead:
+  - the test process calls `CoInitializeSecurity` with `EOAC_DYNAMIC_CLOAKING`;
+  - its COM thread impersonates a Low copy of its token;
+  - activation and calls then carry the Low token, and the Low server answers.
+- **A Low process cannot create a child of a Medium window.** `CreateWindowEx` for `FolioPreviewHandlerHost` with the
+  test's Medium WPF pane as parent fails with `ERROR_ACCESS_DENIED`, measured.
+  - In Explorer the owner saw Folio's own fallback text, which only that child window paints. So prevhost evidently gives
+    the handler a window a Low process may parent to. That is inferred, not documented.
+  - The Low tests therefore use a Low pane: `tests/Folio.PreviewHandler.TestPane`, a tiny Win32 window started at Low.
+- **Measured at Low.** The handler renders with WebView2 158.0.4370.61 and the default environment options. The user data
+  folder, logs and nothing else are written, all under `<dir>\locallow`.
+- **The 0.0.8 failure, reproduced.** A WebView2 folder labelled Medium makes controller creation fail with
+  `0x800700AA` (resource in use). The new message names that error and the log folder.
+
+### Still unverified
+
+- Real Explorer with the fixed handler (RELEASING.md 8.4).
+- Whether prevhost's parent window behaves like the test's Low pane for DPI, focus and resizing.
 
 ## Alternatives considered
 

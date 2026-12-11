@@ -4,7 +4,8 @@ namespace Folio.Core.Paths;
 /// The single place that knows where Folio keeps its data (ARCHITECTURE section 8, ADR 0026).
 /// Settings live in the roaming root; state, hot-exit buffers, logs and caches in the local root.
 /// <c>--data-dir</c> (highest precedence) or <c>FOLIO_DATA_DIR</c> redirects both roots to
-/// <c>&lt;dir&gt;\roaming</c> and <c>&lt;dir&gt;\local</c> so tests never touch real user data.
+/// <c>&lt;dir&gt;\roaming</c> and <c>&lt;dir&gt;\local</c> so tests never touch real user data. The Low-integrity root
+/// (<see cref="LowIntegrityRoot"/>, the Explorer preview handler's writable state) moves to <c>&lt;dir&gt;\locallow</c>.
 /// This type only computes paths; it never creates directories or files.
 /// </summary>
 public sealed class AppPaths
@@ -14,10 +15,11 @@ public sealed class AppPaths
 
     private const string AppFolderName = "Folio";
 
-    private AppPaths(string roamingRoot, string localRoot, string? overrideRoot)
+    private AppPaths(string roamingRoot, string localRoot, string lowIntegrityRoot, string? overrideRoot)
     {
         RoamingRoot = roamingRoot;
         LocalRoot = localRoot;
+        LowIntegrityRoot = lowIntegrityRoot;
         OverrideRoot = overrideRoot;
     }
 
@@ -26,6 +28,23 @@ public sealed class AppPaths
 
     /// <summary>Root for machine-local data: <c>%LOCALAPPDATA%\Folio</c> unless overridden.</summary>
     public string LocalRoot { get; }
+
+    /// <summary>
+    /// Root for state written by Folio processes that run at Low integrity: <c>%USERPROFILE%\AppData\LocalLow\Folio</c>
+    /// (FOLDERID_LocalAppDataLow) unless overridden (<c>&lt;dir&gt;\locallow</c>). Only the Explorer preview handler writes
+    /// here: COM starts it with the token of Explorer's Low-integrity preview host, and a Low process cannot write
+    /// <see cref="LocalRoot"/> (folio-4x5.18, ADR 0736). It reads <see cref="SettingsFile"/> from the normal root.
+    /// </summary>
+    public string LowIntegrityRoot { get; }
+
+    /// <summary>The Explorer preview handler's own folder (logs and WebView2 user data); removed on uninstall and when the handler is turned off.</summary>
+    public string PreviewHandlerDirectory => Path.Combine(LowIntegrityRoot, "PreviewHandler");
+
+    /// <summary>Where the Explorer preview handler writes <c>preview-handler-*.log</c>.</summary>
+    public string PreviewHandlerLogsDirectory => Path.Combine(PreviewHandlerDirectory, "Logs");
+
+    /// <summary>The Explorer preview handler's WebView2 user data folder (its own, never the app's).</summary>
+    public string PreviewHandlerWebView2Directory => Path.Combine(PreviewHandlerDirectory, "WebView2");
 
     /// <summary>The override directory in effect, or null when the real user folders are used.</summary>
     public string? OverrideRoot { get; }
@@ -53,15 +72,23 @@ public sealed class AppPaths
     /// <summary>Resolves paths from the real process environment.</summary>
     /// <param name="cliDataDir">Value of <c>--data-dir</c>, or null when not given.</param>
     public static AppPaths FromEnvironment(string? cliDataDir) =>
-        Resolve(cliDataDir, Environment.GetEnvironmentVariable, folder => Environment.GetFolderPath(folder));
+        Resolve(cliDataDir, Environment.GetEnvironmentVariable, folder => Environment.GetFolderPath(folder), KnownFolders.LocalAppDataLow);
 
     /// <summary>Resolves paths from explicit inputs (used directly by tests).</summary>
+    /// <param name="cliDataDir">Value of <c>--data-dir</c>, or null.</param>
+    /// <param name="getEnvironmentVariable">Reads an environment variable.</param>
+    /// <param name="getFolderPath">Resolves a .NET special folder.</param>
+    /// <param name="getLocalAppDataLow">
+    /// Resolves FOLDERID_LocalAppDataLow (no <see cref="Environment.SpecialFolder"/> exists for it). Null, or a null or
+    /// empty result, falls back to the <c>LocalLow</c> sibling of the local application data folder (its default place).
+    /// </param>
     /// <exception cref="ArgumentException">An override is not an absolute path.</exception>
     /// <exception cref="InvalidOperationException">A required Windows known folder is unavailable.</exception>
     public static AppPaths Resolve(
         string? cliDataDir,
         Func<string, string?> getEnvironmentVariable,
-        Func<Environment.SpecialFolder, string> getFolderPath)
+        Func<Environment.SpecialFolder, string> getFolderPath,
+        Func<string?>? getLocalAppDataLow = null)
     {
         ArgumentNullException.ThrowIfNull(getEnvironmentVariable);
         ArgumentNullException.ThrowIfNull(getFolderPath);
@@ -77,12 +104,19 @@ public sealed class AppPaths
             }
 
             string root = Path.GetFullPath(overrideRoot);
-            return new AppPaths(Path.Combine(root, "roaming"), Path.Combine(root, "local"), root);
+            return new AppPaths(Path.Combine(root, "roaming"), Path.Combine(root, "local"), Path.Combine(root, "locallow"), root);
         }
 
         string roaming = RequireFolder(getFolderPath, Environment.SpecialFolder.ApplicationData);
         string local = RequireFolder(getFolderPath, Environment.SpecialFolder.LocalApplicationData);
-        return new AppPaths(Path.Combine(roaming, AppFolderName), Path.Combine(local, AppFolderName), null);
+        string? low = getLocalAppDataLow?.Invoke();
+        if (string.IsNullOrEmpty(low))
+        {
+            string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(local));
+            low = parent is null ? local + "Low" : Path.Combine(parent, "LocalLow");
+        }
+
+        return new AppPaths(Path.Combine(roaming, AppFolderName), Path.Combine(local, AppFolderName), Path.Combine(low, AppFolderName), null);
     }
 
     private static string? FirstNonBlank(params string?[] values)

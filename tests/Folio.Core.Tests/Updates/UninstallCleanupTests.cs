@@ -124,4 +124,87 @@ public sealed class UninstallCleanupTests
         Assert.Equal(0, result.Attempts);
         Assert.True(Directory.Exists(paths.CacheDirectory));
     }
+
+    private static void SeedPreviewHandler(AppPaths paths)
+    {
+        Directory.CreateDirectory(Path.Combine(paths.PreviewHandlerWebView2Directory, "EBWebView", "Default"));
+        File.WriteAllText(Path.Combine(paths.PreviewHandlerWebView2Directory, "EBWebView", "Default", "Preferences"), "{}");
+        Directory.CreateDirectory(paths.PreviewHandlerLogsDirectory);
+        File.WriteAllText(Path.Combine(paths.PreviewHandlerLogsDirectory, "preview-handler-20261211.log"), "log\n");
+    }
+
+    [Fact]
+    public void Deletes_the_preview_handler_folder_in_LocalLow_and_keeps_user_data_and_the_cache()
+    {
+        // folio-4x5.18: the handler's logs and WebView2 user data live in the Low-integrity root.
+        using var temp = new TempDirectory();
+        AppPaths paths = PathsIn(temp);
+        Dictionary<string, byte[]> userData = SeedUserData(paths);
+        SeedCache(paths);
+        SeedPreviewHandler(paths);
+
+        UninstallCleanupResult result = UninstallCleanup.DeletePreviewHandlerData(paths, installRoot: Path.Combine(temp.Path, "FolioApp"), TimeSpan.FromSeconds(5));
+
+        Assert.True(result.Deleted, result.Error);
+        Assert.False(Directory.Exists(paths.PreviewHandlerDirectory));
+        Assert.False(Directory.Exists(paths.LowIntegrityRoot), "The emptied Folio folder in LocalLow goes too.");
+        Assert.True(Directory.Exists(paths.CacheDirectory));
+        foreach ((string path, byte[] bytes) in userData)
+        {
+            Assert.Equal(bytes, File.ReadAllBytes(path));
+        }
+    }
+
+    [Fact]
+    public void Keeps_other_content_of_the_Low_integrity_root()
+    {
+        using var temp = new TempDirectory();
+        AppPaths paths = PathsIn(temp);
+        SeedPreviewHandler(paths);
+        string other = Path.Combine(paths.LowIntegrityRoot, "Other", "keep.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(other)!);
+        File.WriteAllText(other, "keep");
+
+        UninstallCleanupResult result = UninstallCleanup.DeletePreviewHandlerData(paths, null, TimeSpan.Zero);
+
+        Assert.True(result.Deleted, result.Error);
+        Assert.Equal(1, result.Attempts);
+        Assert.False(Directory.Exists(paths.PreviewHandlerDirectory));
+        Assert.Equal("keep", File.ReadAllText(other));
+    }
+
+    [Fact]
+    public void A_locked_preview_handler_file_with_no_budget_is_one_attempt_reported_without_throwing()
+    {
+        using var temp = new TempDirectory();
+        AppPaths paths = PathsIn(temp);
+        SeedPreviewHandler(paths);
+        var sleeps = new List<TimeSpan>();
+
+        UninstallCleanupResult result;
+        using (new FileStream(Path.Combine(paths.PreviewHandlerLogsDirectory, "held.log"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            result = UninstallCleanup.DeletePreviewHandlerData(paths, null, TimeSpan.Zero, sleeps.Add);
+        }
+
+        Assert.False(result.Deleted);
+        Assert.Equal(1, result.Attempts);
+        Assert.Empty(sleeps);
+        Assert.NotNull(result.Error);
+        Assert.True(Directory.Exists(paths.LowIntegrityRoot));
+    }
+
+    [Fact]
+    public void Preview_handler_cleanup_refuses_when_the_Low_root_lies_inside_the_install_folder()
+    {
+        using var temp = new TempDirectory();
+        AppPaths paths = PathsIn(temp);
+        SeedPreviewHandler(paths);
+
+        UninstallCleanupResult result = UninstallCleanup.DeletePreviewHandlerData(paths, installRoot: temp.Path, TimeSpan.FromSeconds(1));
+
+        Assert.False(result.Deleted);
+        Assert.Equal(0, result.Attempts);
+        Assert.True(Directory.Exists(paths.PreviewHandlerDirectory));
+    }
 }

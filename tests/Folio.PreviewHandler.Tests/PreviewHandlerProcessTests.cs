@@ -240,6 +240,66 @@ public sealed class PreviewHandlerProcessTests
         Assert.Equal(HResult.S_OK, client.Unload());
     }
 
+    [Fact]
+    public void At_Low_integrity_renders_reads_the_settings_and_writes_only_to_the_Low_folder()
+    {
+        // What Explorer does (folio-4x5.18): the server runs with a Low token. Only <data dir>\locallow is labelled Low.
+        using HandlerServer server = HandlerServer.Start("""{ "theme": "dark" }""", lowIntegrity: true);
+        Assert.Equal(0x1000u, LowIntegrity.RidOf(server.Process));
+        using PaneWindow pane = PaneWindow.OpenLowIntegrity(); // a Low window, like prevhost's: a Low process cannot parent a window to a Medium one
+        using HandlerClient client = server.Create();
+        AssertOk(server, client.InitializeWithStream(TestPaths.CopyFixture(@"markdown\kitchen-sink.md")));
+        AssertOk(server, client.SetWindow(pane.Hwnd, PaneRect));
+        AssertOk(server, client.DoPreview());
+
+        nint window = pane.HandlerWindow();
+        Assert.NotEqual(0, window);
+        _ = GetWindowThreadProcessId(window, out uint owner);
+        Assert.Equal((uint)server.Process.Id, owner); // the Low process serves the object, not some other instance
+        Assert.True(PaneWindow.WaitUntil(() => PaneWindow.Property(window, "Folio.PreviewHandler.Rendered") != 0, RenderTimeout), server.ReadLog());
+        Assert.Equal(0, PaneWindow.Property(window, "Folio.PreviewHandler.Fallback"));
+        var image = WaitForDrawn(pane, Color.FromRgb(30, 30, 30)); // dark: the settings file (Medium, read-only to it) was read
+        Assert.True(PaneWindow.DistinctColours(image) > 20, "The pane should show a rendered document, not a blank page.");
+
+        Assert.True(server.WaitForLog("integrity Low", TimeSpan.FromSeconds(10)), server.ReadLog());
+        Assert.NotEmpty(Directory.GetFiles(Path.Combine(server.HandlerDataDir, "Logs"), "preview-handler-*.log"));
+        Assert.True(Directory.Exists(Path.Combine(server.HandlerDataDir, "WebView2", "EBWebView")), "WebView2's user data belongs in the Low folder.");
+        Assert.False(Directory.Exists(Path.Combine(server.DataDir, "local")), "Nothing is written to the (Medium) local data folder.");
+        Assert.Equal(["settings.json"], Directory.GetFileSystemEntries(Path.Combine(server.DataDir, "roaming")).Select(Path.GetFileName));
+        AssertOk(server, client.Unload());
+        Assert.False(server.Process.HasExited);
+    }
+
+    [Fact]
+    public void At_Low_integrity_a_WebView2_start_failure_says_what_failed_and_where_the_log_is()
+    {
+        // The 0.0.8 failure, reproduced: WebView2's user data folder is one a Low process may not write (Medium label). The
+        // pane must not claim the runtime is missing, and must name the log folder.
+        using HandlerServer server = HandlerServer.Start(lowIntegrity: true, prepare: dataDir =>
+        {
+            string userData = Path.Combine(dataDir, "locallow", "PreviewHandler", "WebView2");
+            Directory.CreateDirectory(userData);
+            LowIntegrity.Label(userData, "medium");
+        });
+        using PaneWindow pane = PaneWindow.OpenLowIntegrity(); // a Low window, like prevhost's: a Low process cannot parent a window to a Medium one
+        using HandlerClient client = server.Create();
+        AssertOk(server, client.InitializeWithStream(TestPaths.CopyFixture(@"markdown\alerts.md")));
+        AssertOk(server, client.SetWindow(pane.Hwnd, PaneRect));
+        AssertOk(server, client.DoPreview());
+        nint window = pane.HandlerWindow();
+        Assert.True(PaneWindow.WaitUntil(() => PaneWindow.Property(window, "Folio.PreviewHandler.Fallback") == 1, RenderTimeout), server.ReadLog());
+        Assert.True(server.WaitForLog("Fallback message shown", TimeSpan.FromSeconds(10)), server.ReadLog());
+        string log = server.ReadLog();
+        Assert.Contains("Fallback message shown: Folio's preview could not start WebView2", log, StringComparison.Ordinal);
+        Assert.Contains($"Details are in the log in {Path.Combine(server.HandlerDataDir, "Logs")}", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("not installed", log, StringComparison.Ordinal);
+        AssertOk(server, client.Unload());
+        Assert.False(server.Process.HasExited);
+    }
+
+    private static void AssertOk(HandlerServer server, int hr) =>
+        Assert.True(hr == HResult.S_OK, $"0x{hr:X8}; log: {server.ReadLog()}");
+
     private static int CountOf(string text, string part)
     {
         int count = 0;

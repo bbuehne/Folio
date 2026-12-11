@@ -139,4 +139,36 @@ public sealed class PreviewHandlerUnitTests
         Assert.Throws<ArgumentException>(() => Program.Options.Parse(["--nope"]));
         Assert.Throws<ArgumentException>(() => Program.Options.Parse(["--data-dir"]));
     }
+
+    [Fact]
+    public void A_WebView2_failure_message_says_what_failed_and_names_the_log_folder()
+    {
+        // folio-4x5.18: an installed runtime that fails (for example on a folder a Low process may not write) used to be
+        // reported as a missing runtime.
+        const string logs = @"C:\Users\u\AppData\LocalLow\Folio\PreviewHandler\Logs";
+        string denied = PreviewSession.WebViewFailureMessage(new UnauthorizedAccessException(), logs);
+        Assert.Equal($"Folio's preview could not start WebView2: access to its data folder was denied. Details are in the log in {logs}.", denied);
+
+        string com = PreviewSession.WebViewFailureMessage(new System.Runtime.InteropServices.COMException("x", unchecked((int)0x80070005)), logs);
+        Assert.Equal($"Folio's preview could not start WebView2 (error 0x80070005). Details are in the log in {logs}.", com);
+
+        string missing = PreviewSession.WebViewFailureMessage(new Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException(), logs);
+        Assert.StartsWith("Folio's preview needs the Microsoft Edge WebView2 Runtime, which is not installed.", missing, StringComparison.Ordinal);
+
+        Assert.StartsWith("The preview took too long to start.", PreviewSession.WebViewFailureMessage(new TimeoutException(), logs), StringComparison.Ordinal);
+        Assert.DoesNotContain("log", PreviewSession.WebViewFailureMessage(new IOException(), string.Empty), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_process_integrity_level_is_read_and_named()
+    {
+        // The test process is not Low (it runs at Medium, or High when elevated); the handler logs this at start.
+        uint? rid = Folio.PreviewHandler.Interop.ProcessIntegrity.CurrentRid();
+        Assert.NotNull(rid);
+        Assert.True(rid >= 0x2000, $"0x{rid:X4}");
+        Assert.Equal("Low", Folio.PreviewHandler.Interop.ProcessIntegrity.Describe(0x1000));
+        Assert.Equal("Medium", Folio.PreviewHandler.Interop.ProcessIntegrity.Describe(0x2000));
+        Assert.Equal("unknown", Folio.PreviewHandler.Interop.ProcessIntegrity.Describe(null));
+        Assert.Equal("0x1100", Folio.PreviewHandler.Interop.ProcessIntegrity.Describe(0x1100));
+    }
 }

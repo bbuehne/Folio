@@ -280,12 +280,28 @@ internal sealed class PreviewSession : IWindowMessages
         }
         catch (Exception e) when (e is TimeoutException or COMException or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException or InvalidOperationException or UnauthorizedAccessException or IOException)
         {
-            _log.LogWarning(e, "WebView2 is not available for the preview");
-            ShowFallback(e is TimeoutException
-                ? "The preview took too long to start. Select the file again to retry."
-                : "Folio's preview needs the Microsoft Edge WebView2 Runtime, which could not be started.");
+            _log.LogWarning(e, "WebView2 is not available for the preview (user data {Folder})", _services.UserDataFolder);
+            ShowFallback(WebViewFailureMessage(e, _services.LogsDirectory));
             return null;
         }
+    }
+
+    /// <summary>
+    /// The plain message shown when WebView2 cannot be started: what failed and where the log is. Only a missing runtime
+    /// says the runtime is missing (folio-4x5.18: a runtime that is installed but fails, for example on a folder it may not
+    /// write, used to be reported as missing).
+    /// </summary>
+    internal static string WebViewFailureMessage(Exception e, string logsDirectory)
+    {
+        string log = string.IsNullOrEmpty(logsDirectory) ? string.Empty : $" Details are in the log in {logsDirectory}.";
+        return e switch
+        {
+            TimeoutException => "The preview took too long to start. Select the file again to retry." + log,
+            Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException =>
+                "Folio's preview needs the Microsoft Edge WebView2 Runtime, which is not installed." + log,
+            UnauthorizedAccessException => "Folio's preview could not start WebView2: access to its data folder was denied." + log,
+            _ => $"Folio's preview could not start WebView2 (error 0x{e.HResult:X8})." + log,
+        };
     }
 
     private Task<PreviewContent> LoadAsync(long limit, CancellationToken cancellation)
@@ -407,6 +423,7 @@ internal sealed class PreviewSession : IWindowMessages
 
     private void ShowFallback(string text)
     {
+        _log.LogInformation("Fallback message shown: {Text}", text);
         _fallbackText = text;
         _webView?.Dispose();
         _webView = null;

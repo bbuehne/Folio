@@ -17,11 +17,12 @@ internal sealed unsafe class HandlerServer : IDisposable
     private static readonly Guid IID_IUnknown = new("00000000-0000-0000-C000-000000000046");
     private static readonly StrategyBasedComWrappers Wrappers = new();
 
-    private HandlerServer(Process process, Guid clsid, string dataDir)
+    private HandlerServer(Process process, Guid clsid, string dataDir, bool lowIntegrity)
     {
         Process = process;
         Clsid = clsid;
         DataDir = dataDir;
+        IsLowIntegrity = lowIntegrity;
     }
 
     public Process Process { get; }
@@ -30,9 +31,26 @@ internal sealed unsafe class HandlerServer : IDisposable
 
     public string DataDir { get; }
 
-    /// <summary>Starts the server; <paramref name="settingsJson"/> becomes its settings.json.</summary>
-    public static HandlerServer Start(string? settingsJson = null, int idleSeconds = 60, string? webRoot = null)
+    /// <summary>True when the server runs at Low integrity; its clients then call from a Low thread too (Explorer's preview host is Low).</summary>
+    public bool IsLowIntegrity { get; }
+
+    /// <summary>The handler's writable folder in the data dir (<c>&lt;data dir&gt;\locallow\PreviewHandler</c>, AppPaths.PreviewHandlerDirectory).</summary>
+    public string HandlerDataDir => Path.Combine(DataDir, "locallow", "PreviewHandler");
+
+    /// <summary>
+    /// Starts the server; <paramref name="settingsJson"/> becomes its settings.json. With <paramref name="lowIntegrity"/> the
+    /// process runs at Low integrity, as Explorer's preview host starts it (folio-4x5.18): the data dir is then created at
+    /// Medium (so the handler can only read its settings, like the real <c>%APPDATA%\Folio</c>) and only its <c>locallow</c>
+    /// folder is labelled Low, like the real LocalLow. <paramref name="prepare"/> runs on the data dir before the start.
+    /// </summary>
+    public static HandlerServer Start(string? settingsJson = null, int idleSeconds = 60, string? webRoot = null, bool lowIntegrity = false, Action<string>? prepare = null)
     {
+        int security = ComSecurity.Ensure();
+        if (lowIntegrity && security != 0)
+        {
+            throw new InvalidOperationException($"CoInitializeSecurity (dynamic cloaking) failed: 0x{security:X8}; a Low client thread cannot be set up.");
+        }
+
         string dataDir = Path.Combine(Path.GetTempPath(), "folio-preview-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dataDir, "roaming"));
         if (settingsJson is not null)
@@ -40,26 +58,45 @@ internal sealed unsafe class HandlerServer : IDisposable
             File.WriteAllText(Path.Combine(dataDir, "roaming", "settings.json"), settingsJson);
         }
 
-        Guid clsid = Guid.NewGuid();
-        var start = new ProcessStartInfo(TestPaths.HandlerExe)
+        if (lowIntegrity)
         {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (string arg in new[] { "-Embedding", "--clsid", clsid.ToString("B"), "--data-dir", dataDir, "--idle-seconds", idleSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) })
-        {
-            start.ArgumentList.Add(arg);
+            string lowRoot = Path.Combine(dataDir, "locallow");
+            Directory.CreateDirectory(lowRoot);
+            LowIntegrity.Label(lowRoot);
         }
+
+        prepare?.Invoke(dataDir);
+        Guid clsid = Guid.NewGuid();
+        List<string> arguments = ["-Embedding", "--clsid", clsid.ToString("B"), "--data-dir", dataDir, "--idle-seconds", idleSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)];
 
         // A published handler uses its own web\ folder (what an install runs), unless a test asks for another.
         if (webRoot is not null || !TestPaths.IsPublished)
         {
-            start.ArgumentList.Add("--web-root");
-            start.ArgumentList.Add(webRoot ?? TestPaths.WebDist);
+            arguments.Add("--web-root");
+            arguments.Add(webRoot ?? TestPaths.WebDist);
         }
 
-        Process process = Process.Start(start) ?? throw new InvalidOperationException("The preview handler did not start.");
-        return new HandlerServer(process, clsid, dataDir);
+        Process process;
+        if (lowIntegrity)
+        {
+            process = LowIntegrity.Start(TestPaths.HandlerExe, arguments);
+        }
+        else
+        {
+            var start = new ProcessStartInfo(TestPaths.HandlerExe)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (string arg in arguments)
+            {
+                start.ArgumentList.Add(arg);
+            }
+
+            process = Process.Start(start) ?? throw new InvalidOperationException("The preview handler did not start.");
+        }
+
+        return new HandlerServer(process, clsid, dataDir, lowIntegrity);
     }
 
     /// <summary>
@@ -71,7 +108,15 @@ internal sealed unsafe class HandlerServer : IDisposable
         var thread = new ComThread();
         try
         {
-            object instance = thread.Invoke(() => CreateOnThisThread(timeout ?? TimeSpan.FromSeconds(30)));
+            object instance = thread.Invoke(() =>
+            {
+                if (IsLowIntegrity)
+                {
+                    LowIntegrity.ImpersonateLowOnThisThread();
+                }
+
+                return CreateOnThisThread(timeout ?? TimeSpan.FromSeconds(30));
+            });
             return new HandlerClient(thread, instance);
         }
         catch
@@ -114,7 +159,7 @@ internal sealed unsafe class HandlerServer : IDisposable
     /// <summary>The handler's log so far (preview-handler-*.log in its data folder).</summary>
     public string ReadLog()
     {
-        string logs = Path.Combine(DataDir, "local", "Logs");
+        string logs = Path.Combine(HandlerDataDir, "Logs");
         if (!Directory.Exists(logs))
         {
             return "(no log)";

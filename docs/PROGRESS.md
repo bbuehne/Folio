@@ -1000,7 +1000,7 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - Snap: m1 shots of the raw editor now say `"viewMode": "raw"`; m7 shot `default-view-rendered` (light and dark in
   `docs/screenshots/m7/`, looked at: the Rendered toolbar button is selected, the status bar says Rendered, the alerts render in
   both themes). The m7 `app-icon-title-bar` and `welcome` shots now also open rendered; their committed PNGs were not retaken.
-- Tests: Core `ViewSettingsTests` (12); ViewModels `DefaultViewModeTests` (28: per format and setting, preview limit, live change,
+- Tests: Core `ViewSettingsTests` (14); ViewModels `DefaultViewModeTests` (28: per format and setting, preview limit, live change,
   already open, untitled, Open dialog, recent, OpenPathsAsync, link, Quick Open, workspace tree, Find in Files, restore, explicit
   mode, `ShowEditorForReveal`), `SettingsViewModelTests`, `FindInFilesViewModelTests`; App.Wpf `SettingsWindowLoadTests`; FlaUI
   `DefaultViewModeTests` (3: Markdown rendered and text raw by default; the raw setting; `--line` opens Split). Tests about raw-view

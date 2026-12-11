@@ -91,7 +91,7 @@ public sealed class WindowsRegistryAccessTests : IDisposable
     }
 
     [Fact]
-    public void Install_toggle_update_and_uninstall_against_the_isolated_root_leave_it_exactly_as_before()
+    public void Defaults_toggles_update_and_uninstall_against_the_isolated_root_leave_it_exactly_as_before()
     {
         const string root = @"C:\Users\Ada Lovelace\AppData\Local\FolioApp";
         _registry.SetValue("Environment", "Path", RegistryData.ExpandString(@"%USERPROFILE%\.dotnet\tools;C:\Program Files\Git\cmd;"));
@@ -101,8 +101,9 @@ public sealed class WindowsRegistryAccessTests : IDisposable
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(_registry, notifier, root);
 
-        integration.Install(new FileAssociationSettings());
-        integration.ApplyAssociations(new FileAssociationSettings { Markdown = true, Html = true });
+        integration.Apply(new FileAssociationSettings(), folioOnPath: false);
+        Assert.Equal(before, Dump()); // the defaults change nothing (owner decision q15)
+        integration.Apply(new FileAssociationSettings { Markdown = true, Html = true }, folioOnPath: true);
         Assert.True(FileAssociations.IsRegistered(_registry, FileAssociations.Markdown, integration.ExePath));
         Assert.True(FileAssociations.IsRegistered(_registry, FileAssociations.Html, integration.ExePath));
         Assert.Equal(
@@ -111,7 +112,7 @@ public sealed class WindowsRegistryAccessTests : IDisposable
         Assert.Equal(RegistryData.String("VSCode.md"), _registry.GetValue(@"Software\Classes\.md", null));
         IReadOnlyList<string> installed = Dump();
 
-        ShellIntegrationResult updated = integration.Updated(new FileAssociationSettings { Markdown = true, Html = true });
+        ShellIntegrationResult updated = integration.Apply(new FileAssociationSettings { Markdown = true, Html = true }, folioOnPath: true);
         Assert.False(updated.AssociationsChanged);
         Assert.Equal(installed, Dump());
 

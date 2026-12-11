@@ -1,19 +1,26 @@
 using Folio.Core.Integration;
 using Folio.Core.Settings;
+using Folio.Core.Tests.Settings;
 using Folio.Core.Updates;
 using Xunit;
 
 namespace Folio.Core.Tests.Integration;
 
+/// <summary>
+/// The install, after-update and uninstall hooks' integration logic (ADR 0724, 0731) against an in-memory registry: the
+/// hooks call <see cref="ShellIntegration.ApplySettings"/> (install, update) and <see cref="ShellIntegration.Uninstall"/>.
+/// </summary>
 public sealed class ShellIntegrationTests
 {
     private const string Root = @"C:\Users\Ada Lovelace\AppData\Local\FolioApp";
+    private const string UserPathBefore = @"%USERPROFILE%\bin;C:\Tools";
+    private const string CommandFolder = Root + @"\current\bin";
 
-    private static InMemoryRegistry Hive()
+    private static InMemoryRegistry Hive(string path = UserPathBefore)
     {
         var registry = new InMemoryRegistry();
         registry.SeedKey(FileAssociations.ClassesKey);
-        registry.Seed(UserPath.EnvironmentKey, UserPath.ValueName, RegistryData.ExpandString(@"%USERPROFILE%\bin;C:\Tools"));
+        registry.Seed(UserPath.EnvironmentKey, UserPath.ValueName, RegistryData.ExpandString(path));
         return registry;
     }
 
@@ -22,22 +29,46 @@ public sealed class ShellIntegrationTests
     {
         var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
         Assert.Equal(Root + @"\current\Folio.exe", integration.ExePath);
-        Assert.Equal(Root + @"\current\bin", integration.CommandFolder);
+        Assert.Equal(CommandFolder, integration.CommandFolder);
         Assert.Equal(InstallLayout.CurrentExePath(Root), integration.ExePath);
     }
 
     [Fact]
-    public void Install_with_default_settings_adds_only_the_PATH_entry_and_notifies_only_the_environment()
+    public void A_fresh_install_with_default_settings_changes_nothing_and_writes_no_settings_file()
     {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        InMemoryRegistry registry = Hive();
+        IReadOnlyList<string> before = registry.Snapshot();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+
+        ShellIntegrationRun run = integration.ApplySettings(store);
+
+        Assert.Equal(PathSettingMigrationOutcome.EntryAbsent, run.Migration.Outcome);
+        Assert.False(run.FolioOnPath);
+        Assert.False(run.Result.AssociationsChanged);
+        Assert.Equal(UserPathChange.NotPresent, run.Result.Path);
+        Assert.Equal(before, registry.Snapshot());
+        Assert.Equal((0, 0), (notifier.Associations, notifier.Environment));
+        Assert.False(File.Exists(dir.SettingsFile));
+    }
+
+    [Fact]
+    public void Install_adds_PATH_only_when_the_setting_is_on()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "folioOnPath": true } }""");
+        using var store = new SettingsStore(dir.Paths);
         InMemoryRegistry registry = Hive();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
 
-        ShellIntegrationResult result = integration.Install(new FileAssociationSettings());
+        ShellIntegrationRun run = integration.ApplySettings(store);
 
-        Assert.False(result.AssociationsChanged);
-        Assert.Equal(UserPathChange.Added, result.Path);
-        Assert.Equal(RegistryData.ExpandString(@"%USERPROFILE%\bin;C:\Tools;" + Root + @"\current\bin"), registry.GetValue("Environment", "Path"));
+        Assert.Equal(PathSettingMigrationOutcome.KeySet, run.Migration.Outcome);
+        Assert.Equal(UserPathChange.Added, run.Result.Path);
+        Assert.Equal(RegistryData.ExpandString(UserPathBefore + ";" + CommandFolder), registry.GetValue("Environment", "Path"));
         Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
         Assert.Equal((0, 1), (notifier.Associations, notifier.Environment));
     }
@@ -45,36 +76,129 @@ public sealed class ShellIntegrationTests
     [Fact]
     public void Install_registers_the_types_the_user_enabled_before_a_reinstall()
     {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "fileAssociations": { "markdown": true } }""");
+        using var store = new SettingsStore(dir.Paths);
         InMemoryRegistry registry = Hive();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
 
-        ShellIntegrationResult result = integration.Install(new FileAssociationSettings { Markdown = true });
+        ShellIntegrationRun run = integration.ApplySettings(store);
 
-        Assert.True(result.AssociationsChanged);
+        Assert.True(run.Result.AssociationsChanged);
         Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, integration.ExePath));
         Assert.False(registry.KeyExists(@"Software\Classes\Folio.Html"));
-        Assert.Equal((1, 1), (notifier.Associations, notifier.Environment));
+        Assert.Equal(RegistryData.ExpandString(UserPathBefore), registry.GetValue("Environment", "Path"));
+        Assert.Equal((1, 0), (notifier.Associations, notifier.Environment));
     }
 
     [Fact]
-    public void An_update_keeps_everything_and_re_running_writes_and_notifies_nothing()
+    public void An_update_of_an_older_install_keeps_its_PATH_entry_and_records_the_choice()
     {
+        // An install from before shell.folioOnPath existed: PATH holds the entry, settings.json does not hold the key.
+        using var dir = new TempSettingsDir();
+        const string original = """
+            {
+              // the user's own comment
+              "schemaVersion": 1,
+              "theme": "dark"
+            }
+            """;
+        dir.WriteSettings(original);
+        using var store = new SettingsStore(dir.Paths);
+        InMemoryRegistry registry = Hive(UserPathBefore + ";" + CommandFolder);
+        IReadOnlyList<string> before = registry.Snapshot();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+
+        ShellIntegrationRun run = integration.ApplySettings(store);
+
+        Assert.Equal(PathSettingMigrationOutcome.Migrated, run.Migration.Outcome);
+        Assert.True(run.FolioOnPath);
+        Assert.Equal(UserPathChange.AlreadyPresent, run.Result.Path);
+        Assert.Equal(before, registry.Snapshot());
+        Assert.Equal((0, 0), (notifier.Associations, notifier.Environment));
+        Assert.True(store.Current.Shell.FolioOnPath);
+        Assert.True(store.IsSetInFile(ShellIntegration.FolioOnPathKey));
+        Assert.Equal(ThemeMode.Dark, store.Current.Theme); // the rest of the file is kept
+
+        // The next update finds the key and leaves the file alone.
+        string migrated = dir.ReadSettings();
+        ShellIntegrationRun again = integration.ApplySettings(store);
+        Assert.Equal(PathSettingMigrationOutcome.KeySet, again.Migration.Outcome);
+        Assert.Equal(migrated, dir.ReadSettings());
+    }
+
+    [Fact]
+    public void An_update_of_an_older_install_without_a_settings_file_creates_it_with_the_choice()
+    {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        InMemoryRegistry registry = Hive(UserPathBefore + ";" + CommandFolder);
+        var integration = new ShellIntegration(registry, new RecordingNotifier(), Root);
+
+        ShellIntegrationRun run = integration.ApplySettings(store);
+
+        Assert.Equal(PathSettingMigrationOutcome.Migrated, run.Migration.Outcome);
+        Assert.Equal(UserPathChange.AlreadyPresent, run.Result.Path);
+        Assert.Contains("\"folioOnPath\": true", dir.ReadSettings(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_explicit_off_is_the_user_s_choice_and_removes_the_entry()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "folioOnPath": false } }""");
+        using var store = new SettingsStore(dir.Paths);
+        InMemoryRegistry registry = Hive(UserPathBefore + ";" + CommandFolder);
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+
+        ShellIntegrationRun run = integration.ApplySettings(store);
+
+        Assert.Equal(PathSettingMigrationOutcome.KeySet, run.Migration.Outcome);
+        Assert.Equal(UserPathChange.Removed, run.Result.Path);
+        Assert.Equal(RegistryData.ExpandString(UserPathBefore), registry.GetValue("Environment", "Path"));
+        Assert.Equal((0, 1), (notifier.Associations, notifier.Environment));
+    }
+
+    [Fact]
+    public void An_unusable_settings_file_never_removes_an_existing_entry_and_is_left_untouched()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("{ not json");
+        using var store = new SettingsStore(dir.Paths);
+        InMemoryRegistry registry = Hive(UserPathBefore + ";" + CommandFolder);
+        IReadOnlyList<string> before = registry.Snapshot();
+        var integration = new ShellIntegration(registry, new RecordingNotifier(), Root);
+
+        ShellIntegrationRun run = integration.ApplySettings(store);
+
+        Assert.Equal(PathSettingMigrationOutcome.NotWritten, run.Migration.Outcome);
+        Assert.True(run.FolioOnPath);
+        Assert.NotNull(run.Migration.Error);
+        Assert.Equal(before, registry.Snapshot());
+        Assert.Equal("{ not json", dir.ReadSettings());
+    }
+
+    [Fact]
+    public void Re_applying_writes_and_notifies_nothing()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "folioOnPath": true }, "fileAssociations": { "markdown": true, "html": true } }""");
+        using var store = new SettingsStore(dir.Paths);
         InMemoryRegistry registry = Hive();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
-        var settings = new FileAssociationSettings { Markdown = true, Html = true };
-        integration.Install(settings);
+        integration.ApplySettings(store);
         IReadOnlyList<string> installed = registry.Snapshot();
 
-        ShellIntegrationResult updated = integration.Updated(settings);
-        ShellIntegrationResult again = integration.Install(settings);
+        ShellIntegrationRun updated = integration.ApplySettings(store);
 
-        Assert.False(updated.AssociationsChanged);
-        Assert.Equal(UserPathChange.AlreadyPresent, updated.Path);
-        Assert.False(again.AssociationsChanged);
+        Assert.False(updated.Result.AssociationsChanged);
+        Assert.Equal(UserPathChange.AlreadyPresent, updated.Result.Path);
         Assert.Equal(installed, registry.Snapshot());
-        Assert.Equal((1, 1), (notifier.Associations, notifier.Environment)); // only the first install notified
+        Assert.Equal((1, 1), (notifier.Associations, notifier.Environment)); // only the first run notified
     }
 
     [Fact]
@@ -83,24 +207,23 @@ public sealed class ShellIntegrationTests
         InMemoryRegistry registry = Hive();
         var integration = new ShellIntegration(registry, new RecordingNotifier(), Root);
         var settings = new FileAssociationSettings { Html = true };
-        integration.Install(settings);
+        integration.Apply(settings, folioOnPath: true);
         IReadOnlyList<string> installed = registry.Snapshot();
         registry.DeleteKeyTree(@"Software\Classes\Folio.Html\shell");
 
-        Assert.True(integration.Updated(settings).AssociationsChanged);
+        Assert.True(integration.Apply(settings, folioOnPath: true).AssociationsChanged);
         Assert.Equal(installed, registry.Snapshot());
     }
 
     [Fact]
-    public void Uninstall_removes_exactly_what_install_and_the_toggles_added()
+    public void Uninstall_removes_everything_whatever_the_settings_say()
     {
         InMemoryRegistry registry = Hive();
         registry.Seed(@"Software\Classes\.md\OpenWithProgids", "VSCode.md", RegistryData.Empty);
         IReadOnlyList<string> before = registry.Snapshot();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
-        integration.Install(new FileAssociationSettings());
-        integration.ApplyAssociations(new FileAssociationSettings { Markdown = true, Html = true });
+        integration.Apply(new FileAssociationSettings { Markdown = true, Html = true }, folioOnPath: true);
 
         // The settings file still says "on": uninstall removes everything regardless (it is not a toggle).
         ShellIntegrationResult result = integration.Uninstall();
@@ -112,19 +235,35 @@ public sealed class ShellIntegrationTests
     }
 
     [Fact]
-    public void Toggles_never_touch_PATH()
+    public void Uninstall_of_an_install_without_PATH_leaves_PATH_alone()
     {
         InMemoryRegistry registry = Hive();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
 
-        ShellIntegrationResult on = integration.ApplyAssociations(new FileAssociationSettings { Html = true });
-        ShellIntegrationResult off = integration.ApplyAssociations(new FileAssociationSettings());
+        ShellIntegrationResult result = integration.Uninstall();
 
-        Assert.Null(on.Path);
-        Assert.True(on.AssociationsChanged && off.AssociationsChanged);
-        Assert.Equal(RegistryData.ExpandString(@"%USERPROFILE%\bin;C:\Tools"), registry.GetValue("Environment", "Path"));
-        Assert.Equal((2, 0), (notifier.Associations, notifier.Environment));
+        Assert.Equal(UserPathChange.NotPresent, result.Path);
+        Assert.Equal(RegistryData.ExpandString(UserPathBefore), registry.GetValue("Environment", "Path"));
+        Assert.Equal(0, notifier.Environment);
+    }
+
+    [Fact]
+    public void Turning_PATH_on_and_off_adds_and_removes_only_Folio_s_entry()
+    {
+        InMemoryRegistry registry = Hive();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+
+        ShellIntegrationResult on = integration.Apply(new FileAssociationSettings(), folioOnPath: true);
+        Assert.True(integration.IsCommandFolderOnPath());
+        ShellIntegrationResult off = integration.Apply(new FileAssociationSettings(), folioOnPath: false);
+
+        Assert.Equal((UserPathChange.Added, UserPathChange.Removed), (on.Path, off.Path));
+        Assert.False(on.AssociationsChanged || off.AssociationsChanged);
+        Assert.False(integration.IsCommandFolderOnPath());
+        Assert.Equal(RegistryData.ExpandString(UserPathBefore), registry.GetValue("Environment", "Path"));
+        Assert.Equal((0, 2), (notifier.Associations, notifier.Environment));
     }
 
     [Theory]
@@ -132,7 +271,7 @@ public sealed class ShellIntegrationTests
     [InlineData(false, false, false, false)]
     [InlineData(true, true, false, false)]
     [InlineData(true, false, true, false)]
-    public void Only_a_normally_started_installed_copy_follows_the_toggles(bool installed, bool overridden, bool automation, bool expected)
+    public void Only_a_normally_started_installed_copy_follows_the_settings(bool installed, bool overridden, bool automation, bool expected)
     {
         Assert.Equal(expected, ShellIntegrationPolicy.FollowsSettings(installed ? Root : null, overridden, automation));
     }

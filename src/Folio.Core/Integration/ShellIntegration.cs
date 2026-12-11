@@ -3,18 +3,47 @@ using Folio.Core.Updates;
 
 namespace Folio.Core.Integration;
 
-/// <summary>What one integration step did (for the log).</summary>
+/// <summary>What one integration step did (for the log). <see cref="Path"/> is null when PATH was not looked at.</summary>
 public sealed record ShellIntegrationResult(bool AssociationsChanged, UserPathChange? Path);
 
+/// <summary>What <see cref="ShellIntegration.MigratePathSetting"/> found and did (ADR 0731).</summary>
+public enum PathSettingMigrationOutcome
+{
+    /// <summary><c>shell.folioOnPath</c> is in the settings file: the user's choice stands; nothing was written.</summary>
+    KeySet,
+
+    /// <summary>The key is not in the file and the PATH entry is not there: the default (off) applies; nothing was written.</summary>
+    EntryAbsent,
+
+    /// <summary>The key was not in the file but the PATH entry was (an install from before the setting): true was written.</summary>
+    Migrated,
+
+    /// <summary>
+    /// As <see cref="Migrated"/>, but the settings file could not be written (unusable, locked). The entry is kept for this
+    /// run (<see cref="PathSettingMigration.FolioOnPath"/> is true) and the migration is tried again next time.
+    /// </summary>
+    NotWritten,
+}
+
+/// <summary>The migration's outcome and the PATH choice to apply now.</summary>
+public sealed record PathSettingMigration(PathSettingMigrationOutcome Outcome, bool FolioOnPath, string? Error = null);
+
+/// <summary>One application of the settings to the registry: the migration, the settings applied, and what changed.</summary>
+public sealed record ShellIntegrationRun(PathSettingMigration Migration, FileAssociationSettings Associations, bool FolioOnPath, ShellIntegrationResult Result);
+
 /// <summary>
-/// Folio's per-user Windows integration for one install root (ADR 0720 to 0724): file associations and "Open with Folio"
-/// (<see cref="FileAssociations"/>, pointing at <c>&lt;root&gt;\current\Folio.exe</c>), and the <c>folio</c> command
-/// (<c>&lt;root&gt;\current\bin</c> on the user's PATH, <see cref="UserPath"/>). Called by Velopack's install, after-update
-/// and before-uninstall hooks and, for the association toggles, by <see cref="FileAssociationFollower"/>. Windows is told
-/// about a change only when something was actually written.
+/// Folio's per-user Windows integration for one install root (ADR 0720 to 0724, 0731): file associations and "Open with
+/// Folio" (<see cref="FileAssociations"/>, pointing at <c>&lt;root&gt;\current\Folio.exe</c>), and the <c>folio</c> command
+/// (<c>&lt;root&gt;\current\bin</c> on the user's PATH, <see cref="UserPath"/>). Both follow the settings
+/// (<c>fileAssociations.*</c>, <c>shell.folioOnPath</c>; all off by default): Velopack's install and after-update hooks and,
+/// in a running installed Folio, <see cref="ShellIntegrationFollower"/> apply them; the before-uninstall hook removes
+/// everything whatever they say. Windows is told about a change only when something was actually written.
 /// </summary>
 public sealed class ShellIntegration
 {
+    /// <summary>The settings key of the PATH choice.</summary>
+    public const string FolioOnPathKey = "shell.folioOnPath";
+
     private readonly IRegistryAccess _registry;
     private readonly IShellChangeNotifier _notifier;
 
@@ -30,17 +59,38 @@ public sealed class ShellIntegration
     /// <summary>What the associations start.</summary>
     public string ExePath { get; }
 
-    /// <summary>The folder put on the user's PATH.</summary>
+    /// <summary>The folder put on the user's PATH when <c>shell.folioOnPath</c> is on.</summary>
     public string CommandFolder { get; }
 
-    /// <summary>The install hook: associations as the settings say (all off by default), and <c>folio</c> on PATH.</summary>
-    public ShellIntegrationResult Install(FileAssociationSettings settings) => Ensure(settings);
+    /// <summary>True when <see cref="CommandFolder"/> is on the user's PATH now.</summary>
+    public bool IsCommandFolderOnPath() => UserPath.Contains(_registry, CommandFolder);
 
     /// <summary>
-    /// The after-update hook (runs in the new version): the same as <see cref="Install"/>, so an update repairs anything
-    /// missing and brings values written by an older version up to date. Idempotent: nothing is written when all is in place.
+    /// The install and after-update hooks, and every step of the follower: the PATH migration, then the settings applied
+    /// (<see cref="Apply"/>). The settings file is written only by the migration, and only when it adds
+    /// <c>"shell": { "folioOnPath": true }</c> for an install that had the PATH entry before the setting existed.
     /// </summary>
-    public ShellIntegrationResult Updated(FileAssociationSettings settings) => Ensure(settings);
+    public ShellIntegrationRun ApplySettings(SettingsStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        PathSettingMigration migration = MigratePathSetting(store);
+        FileAssociationSettings associations = store.Current.FileAssociations;
+        ShellIntegrationResult result = Apply(associations, migration.FolioOnPath);
+        return new ShellIntegrationRun(migration, associations, migration.FolioOnPath, result);
+    }
+
+    /// <summary>
+    /// Registers the enabled types and unregisters the others; adds <see cref="CommandFolder"/> to PATH when
+    /// <paramref name="folioOnPath"/>, removes it otherwise. Idempotent: nothing is written when all is in place.
+    /// </summary>
+    public ShellIntegrationResult Apply(FileAssociationSettings associations, bool folioOnPath)
+    {
+        ArgumentNullException.ThrowIfNull(associations);
+        bool changed = FileAssociations.Apply(_registry, associations, ExePath);
+        UserPathChange path = folioOnPath ? UserPath.Add(_registry, CommandFolder) : UserPath.Remove(_registry, CommandFolder);
+        Notify(changed, path is UserPathChange.Added or UserPathChange.Removed);
+        return new ShellIntegrationResult(changed, path);
+    }
 
     /// <summary>The before-uninstall hook: removes every association Folio can write and its PATH entry, whatever the settings say.</summary>
     public ShellIntegrationResult Uninstall()
@@ -51,20 +101,36 @@ public sealed class ShellIntegration
         return new ShellIntegrationResult(associations, path);
     }
 
-    /// <summary>The settings toggles: registers the enabled types, unregisters the others. PATH is not touched.</summary>
-    public ShellIntegrationResult ApplyAssociations(FileAssociationSettings settings)
+    /// <summary>
+    /// Keeps the <c>folio</c> command of an install made before <c>shell.folioOnPath</c> existed (ADR 0731): such an
+    /// install put <see cref="CommandFolder"/> on PATH unconditionally, and its settings file has no such key. When the key
+    /// is not in the file and the entry is on PATH, writes true (so the Settings window shows the truth, and turning it off
+    /// later removes the entry). A key in the file, with any value, is the user's choice and is never overridden. An
+    /// absent key never removes an existing entry: if the file cannot be written the entry is kept for this run.
+    /// </summary>
+    public PathSettingMigration MigratePathSetting(SettingsStore store)
     {
-        bool associations = FileAssociations.Apply(_registry, settings, ExePath);
-        Notify(associations, environment: false);
-        return new ShellIntegrationResult(associations, null);
-    }
+        ArgumentNullException.ThrowIfNull(store);
+        bool? inFile = store.IsSetInFile(FolioOnPathKey);
+        if (inFile == true)
+        {
+            return new PathSettingMigration(PathSettingMigrationOutcome.KeySet, store.Current.Shell.FolioOnPath);
+        }
 
-    private ShellIntegrationResult Ensure(FileAssociationSettings settings)
-    {
-        bool associations = FileAssociations.Apply(_registry, settings, ExePath);
-        UserPathChange path = UserPath.Add(_registry, CommandFolder);
-        Notify(associations, path == UserPathChange.Added);
-        return new ShellIntegrationResult(associations, path);
+        if (!IsCommandFolderOnPath())
+        {
+            return new PathSettingMigration(PathSettingMigrationOutcome.EntryAbsent, store.Current.Shell.FolioOnPath);
+        }
+
+        if (inFile is null)
+        {
+            return new PathSettingMigration(PathSettingMigrationOutcome.NotWritten, FolioOnPath: true, "The settings file cannot be read or used.");
+        }
+
+        SettingsUpdateResult written = store.Update(s => s with { Shell = s.Shell with { FolioOnPath = true } });
+        return written.Success
+            ? new PathSettingMigration(PathSettingMigrationOutcome.Migrated, FolioOnPath: true)
+            : new PathSettingMigration(PathSettingMigrationOutcome.NotWritten, FolioOnPath: true, written.Error);
     }
 
     private void Notify(bool associations, bool environment)

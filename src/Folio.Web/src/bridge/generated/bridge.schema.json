@@ -789,13 +789,58 @@
         },
         "column": {
           "$ref": "#/definitions/Int"
+        },
+        "endLine": {
+          "$ref": "#/definitions/Int",
+          "description": "M5: the line of the range's end (the position just after its last character). Older pages ignore it and only move the caret."
+        },
+        "endColumn": {
+          "$ref": "#/definitions/Int",
+          "description": "M5: the column just after the last character (exclusive); absent means the end of `endLine`."
         }
       },
       "required": [
         "docId",
         "line"
       ],
-      "description": "`view.reveal` (H->W event, M1): CLI `--line`, outline, error list."
+      "description": "`view.reveal` (H->W event, M1): CLI `--line`, Find in Files. Without an end the caret goes to `line`/`column` and the line is centred. With `endLine` (M5, folio-y2u.11, ADR 0532) the range from `line`/`column` to `endLine`/`endColumn` (exclusive, 1-based UTF-16 columns, the Monaco convention) is selected and centred; the caret ends at the range's end. An `endColumn` without `endLine` is ignored. Positions outside the document are clamped by the page."
+    },
+    "ViewRevealPreviewPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "headingIndex": {
+          "$ref": "#/definitions/Int",
+          "description": "0-based position of the heading among the document's `h1`-`h6` elements, in document order."
+        },
+        "line": {
+          "$ref": "#/definitions/Int",
+          "description": "1-based source line of the heading (for the log; the user page has no source map)."
+        }
+      },
+      "required": [
+        "docId",
+        "headingIndex",
+        "line"
+      ],
+      "description": "`view.revealPreview` (W->H event, M5, folio-y2u.7, ADR 0533): an outline entry of an HTML document was picked, and the document's rendered view (the host's isolated WebView2, which has no bridge, ADR 0400) should scroll its `headingIndex`-th `h1`-`h6` element, counted from 0 in document order (the outline's order), to the top. Sent only for HTML documents; the host ignores it while the tab shows no rendered view."
+    },
+    "ViewToggleOutlinePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`view.toggleOutline` (H->W event, M5, folio-y2u.7, ADR 0534): the View > Outline command. Without `open` the page toggles its outline panel; with it the panel is opened or closed. Ignored for another document or a language without an outline."
     },
     "ViewSetModePayload": {
       "type": "object",
@@ -1267,6 +1312,7 @@
         "M1",
         "M2",
         "M3",
+        "M5",
         "M6"
       ]
     },
@@ -1621,6 +1667,58 @@
             },
             "payload": {
               "$ref": "#/definitions/ViewReadyPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "view.revealPreview": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M5"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewRevealPreviewPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "view.toggleOutline": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M5"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewToggleOutlinePayload"
             }
           },
           "required": [
@@ -2168,6 +2266,8 @@
         "view.state",
         "view.reveal",
         "view.ready",
+        "view.revealPreview",
+        "view.toggleOutline",
         "view.setMode",
         "render.completed",
         "content.policy",

@@ -66,6 +66,14 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewReadyPayload> ViewReady { get; } = new(
         "view.ready", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewReadyPayload);
 
+    /// <summary><c>view.revealPreview</c>: event, pageToHost, M5.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewRevealPreviewPayload> ViewRevealPreview { get; } = new(
+        "view.revealPreview", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M5, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewRevealPreviewPayload);
+
+    /// <summary><c>view.toggleOutline</c>: event, hostToPage, M5.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewToggleOutlinePayload> ViewToggleOutline { get; } = new(
+        "view.toggleOutline", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M5, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewToggleOutlinePayload);
+
     /// <summary><c>view.setMode</c>: event, hostToPage, M2.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewSetModePayload> ViewSetMode { get; } = new(
         "view.setMode", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewSetModePayload);
@@ -159,6 +167,8 @@ public static class BridgeMessages
         ViewState,
         ViewReveal,
         ViewReady,
+        ViewRevealPreview,
+        ViewToggleOutline,
         ViewSetMode,
         RenderCompleted,
         ContentPolicy,

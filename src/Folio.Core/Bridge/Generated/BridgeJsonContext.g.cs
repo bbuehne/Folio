@@ -42,6 +42,8 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(DocSetOptionsPayload))]
 [JsonSerializable(typeof(ViewStatePayload))]
 [JsonSerializable(typeof(ViewRevealPayload))]
+[JsonSerializable(typeof(ViewRevealPreviewPayload))]
+[JsonSerializable(typeof(ViewToggleOutlinePayload))]
 [JsonSerializable(typeof(ViewSetModePayload))]
 [JsonSerializable(typeof(ViewReadyPayload))]
 [JsonSerializable(typeof(RenderCompletedPayload))]

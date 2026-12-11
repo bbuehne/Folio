@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-52",
+  "kind": "event",
+  "type": "view.revealPreview",
+  "payload": { "docId": "d-7f3a", "headingIndex": 5, "line": 42 }
+}

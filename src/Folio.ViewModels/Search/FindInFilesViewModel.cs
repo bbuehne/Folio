@@ -382,7 +382,7 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
             tab.ViewMode = ViewMode.Split;
         }
 
-        tab.RequestReveal(match.Line, match.Column);
+        tab.RequestReveal(match.Line, match.Column, match.EndLine, match.EndColumn); // the whole match is selected (ADR 0532)
         return tab;
     }
 

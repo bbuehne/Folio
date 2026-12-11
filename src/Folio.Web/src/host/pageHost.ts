@@ -17,6 +17,7 @@ import type {
   ExportHtmlPayload,
   ExportHtmlResult,
   HelloResult,
+  ViewToggleOutlinePayload,
 } from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
 
@@ -61,6 +62,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('editor.action', (payload) => {
     options.onEditorAction?.(payload);
   });
+  client.on('view.toggleOutline', (payload) => {
+    options.onToggleOutline?.(payload);
+  });
   const diff = options.diff;
   if (diff !== undefined) {
     client.handle('diff.open', (payload) => diff.open(payload));
@@ -99,6 +103,8 @@ export interface PageHostOptions {
   onShortcuts?: (shortcuts: HelloResult['forwardedShortcuts']) => void;
   /** Receives `editor.action` events (the Markdown table formatter, ADR 0243). */
   onEditorAction?: (payload: EditorActionPayload) => void;
+  /** Receives `view.toggleOutline` (the shell's View > Outline command, folio-y2u.7, ADR 0534). */
+  onToggleOutline?: (payload: ViewToggleOutlinePayload) => void;
   /** Receives the settings from `bridge.hello` and every `settings.changed` (the live preview's threshold). */
   onSettings?: (settings: EditorSettings) => void;
   /** Receives a document's content policy from `doc.open` (before the session opens it) and `content.policy` (ADR 0233, 0234). */

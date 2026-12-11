@@ -304,9 +304,9 @@ below).**
 - Command `search.findInFiles` (Ctrl+Shift+F, `Commands/SearchCommands`) opens the panel seeded with the active tab's last
   reported one-line editor selection (`EditorViewStates.SingleLineSelectionText`, ADR 0504).
 - Opening a match: the window's open path (`OpenDocumentAsync`, which activates an open tab in any window), then
-  `DocumentTabViewModel.RequestReveal(line, column)`, sent by `BridgeSession` as the existing `view.reveal` with its optional
-  column; a rendered-only tab switches to Split. No bridge schema change; selecting the whole match range needs one
-  (folio-y2u.11, ADR 0506).
+  `DocumentTabViewModel.RequestReveal(line, column, endLine, endColumn)`, sent by `BridgeSession` as `view.reveal` with its
+  optional column and (M5) its optional end, so the whole match is selected (folio-y2u.11, ADR 0506, 0532); a rendered-only
+  tab switches to Split.
 - WPF: `Controls/FindInFilesPanel` in the window's left column, in place of the folder tree while open
   (`ShowsWorkspaceTree`, `ShowsLeftPane`); results in a virtualized `WorkspaceTreeView` (double click, Enter or UIA Invoke
   opens a match); Escape cancels, then closes (ADR 0507). Entry points: File > Find in Files..., the palette, the sidebar's
@@ -500,13 +500,15 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `doc.saved` | H->W | Ev | `{docId, version, altVersionId}` | M1 |
 | `doc.setOptions` | H->W | Ev | `{docId, languageId?, wordWrap?, minimap?, lineNumbers?, fontSize?, tabSize?, readOnly?, eol?}` | M1 (`eol` "lf"|"crlf" added in M2, ADR 0221) |
 | `view.state` | W->H | Ev | `{docId, state:{cursor, selections, firstVisibleLine, scrollTop, zoom, viewMode}}` (throttled, plus one when a document has opened; feeds status bar and session) | M1 |
-| `view.reveal` | H->W | Ev | `{docId, line, column?}` (CLI `--line` now; outline and error list later) | M1 |
+| `view.reveal` | H->W | Ev | `{docId, line, column?, endLine?, endColumn?}`: caret to `line`/`column` and centre it (CLI `--line`); with `endLine` (added in M5) the range up to `endLine`/`endColumn` (exclusive; absent `endColumn` = end of the line) is selected and centred, caret at its end (Find in Files, ADR 0532). Older pages ignore the end **[implemented, `revealRangeIn` in `monacoAdapter.ts`]** | M1 (end: M5) |
 | `view.ready` | W->H | Ev | `{docId, surface:"editor"|"preview", seq}` | M1 |
 | `theme.changed` | H->W | Ev | `{mode:"light"|"dark"|"highContrast", accent, reducedMotion}` | M1 |
 | `settings.changed` | H->W | Ev | the editor settings subset (same shape as `hello.settings`; M2 adds the optional `previewThresholdBytes`, ADR 0215) | M1 |
 | `command.invoke` | W->H | Ev | `{commandId, args?: Record<string,string>}` (app shortcuts pressed while the page has focus) | M1 |
 | `log.write` | W->H | Ev | `{level, message, context?: Record<string,string>}` -> Folio log file | M1 |
 | `error.report` | W->H | Ev | `{message, stack?, source:"error"|"unhandledRejection"|"bridge"}` for unhandled page errors; the host logs it and re-checks the flush hash (ADR 0131) | M1 |
+| `view.revealPreview` | W->H | Ev | `{docId, headingIndex, line}`: an HTML outline entry was picked; `headingIndex` is its 0-based position among the document's `h1`-`h6` in document order. The host scrolls the isolated HTML view (no bridge there) with a fixed script that carries only that integer (`UserContentScripts.RevealHeading`), when Split or Rendered shows it (ADR 0533) **[implemented]** | M5 |
+| `view.toggleOutline` | H->W | Ev | `{docId, open?}`: View > Toggle Outline; without `open` the page toggles its outline panel, with it sets that state; ignored for another document or a format without an outline (ADR 0534) **[implemented]** | M5 |
 | `view.setMode` | H->W | Ev | `{docId, mode:"raw"|"rendered"|"split"}` (ADR 0170) | M2 |
 | `render.completed` | W->H | Ev | `{docId, seq, version, durationMs, blockErrors}`: the preview shows the newest seq and version; sent only while the preview is shown (ADR 0215) **[implemented]** | M2 |
 | `link.open` | W->H | Req | `{docId, href}` -> `{opened, outcome:"external"|"document"|"refused"|"notFound"}`; the host resolves and validates (`LinkResolver`, ADR 0232) **[implemented]** | M2 |
@@ -550,7 +552,7 @@ are checked by the owner only (ADR 0136 "Not verified")]**
 
 `src/Folio.Web/src/bridge/` (README.md there is the module guide): `protocol.ts` (the types, source of truth), `catalogue.ts` (`PROTOCOL` constants and the run-time `MESSAGES` table, checked by the compiler against `ProtocolMap`), `envelope.ts` (envelope validation mirroring Core's `EnvelopeCodec`), `transfer.ts` (chunking and reassembly), `text.ts` (`lfSha256`, `toWellFormed`), `monaco.ts` (`fromMonacoChanges`, no Monaco import), `transport.ts` (`WebView2Transport`, `TestTransport`), `guards.ts` (`createBridgeTransport`: origin and top-window checks), `client.ts` (`BridgeClient`: handshake, id counter, pending-request map with timeouts, chunk reassembly, ordered dispatch, `emit`, `on`, `handle`). The page registers its handlers before `connect()`, because the host may send requests right behind its hello reply (`src/host/pageHost.ts`). The typed page-to-host `request()` helper is built (folio-7aq.5, ADR 0235): `link.open`, `content.requestRemote`, `content.readData` (ADR 0310) and `clipboard.pasteImage` (ADR 0245) use it. **[implemented: Vitest `tests/unit/bridge`, Playwright `editor.spec.ts`, `monaco.spec.ts`]**
 
-**Outline panel [implemented, `folio-y2u.2`, ADR 0530, 0531; Vitest `tests/unit/outline`, Playwright `outline.spec.ts`]:** `src/Folio.Web/src/outline/` holds `extract.ts` (headings of a Markdown document through the isolated module's `parse(...).headings`, and of an HTML document through hast-util-from-html; both parsers are lazy chunks; no outline for any other language, LaTeX included until after 1.0), `outlinePanel.ts` (`OutlinePanel`, a `DocumentObserver` fanned out with the preview by `combineObservers`: debounced rebuild from the live model, closed by default, floating toggle plus Alt+Shift+O, keyboard list) and `navigate.ts` (what a click moves: the Monaco caret and top line, and `LivePreview.revealLine` for Markdown; for HTML only the editor, because the rendered HTML view is the host's isolated WebView2 and needs a host-side scroll, `folio-y2u.7`). No bridge message was added or changed.
+**Outline panel [implemented, `folio-y2u.2`, ADR 0530, 0531; Vitest `tests/unit/outline`, Playwright `outline.spec.ts`]:** `src/Folio.Web/src/outline/` holds `extract.ts` (headings of a Markdown document through the isolated module's `parse(...).headings`, and of an HTML document through hast-util-from-html; both parsers are lazy chunks; no outline for any other language, LaTeX included until after 1.0), `outlinePanel.ts` (`OutlinePanel`, a `DocumentObserver` fanned out with the preview by `combineObservers`: debounced rebuild from the live model, closed by default, floating toggle plus Alt+Shift+O, keyboard list) and `navigate.ts` (what a click moves: the Monaco caret and top line, and `LivePreview.revealLine` for Markdown; for HTML the editor, then `view.revealPreview` to the host, which scrolls its isolated WebView2 to the n-th `h1`-`h6` with a fixed script, ADR 0533). The host's View > Toggle Outline command (`view.toggleOutline`, no default gesture; an HTML tab in Rendered switches to Split, ADR 0534) reaches the panel through `OutlinePanel.toggleFromHost`. folio-y2u.2 added no bridge message; folio-y2u.7 added these two (M5).
 
 ### 6.8 Source of truth and C# generation
 

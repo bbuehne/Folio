@@ -48,6 +48,7 @@ import type {
   ViewReadyPayload,
   ViewMode,
   ViewRevealPayload,
+  ViewRevealPreviewPayload,
   ViewSetModePayload,
   ViewStatePayload,
 } from '../bridge/protocol';
@@ -71,6 +72,8 @@ export interface SessionEvents {
   'diff.state': DiffStatePayload;
   /** Page diagnostics for the Folio log (task clicks that did not become an edit, folio-6e8), through the same emitter. */
   'log.write': LogWritePayload;
+  /** Sent by the outline for an HTML document (folio-y2u.7, ADR 0533), through the same emitter. */
+  'view.revealPreview': ViewRevealPreviewPayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;
@@ -412,10 +415,24 @@ export class EditorSession {
     this.#applyView();
   }
 
-  /** `view.reveal`. */
+  /**
+   * `view.reveal`: the caret to `line`/`column`, or, with `endLine` (M5, ADR 0532), the range up to `endLine`/`endColumn`
+   * selected. An absent `endColumn` means the end of `endLine` (the port clamps the huge column).
+   */
   reveal(payload: ViewRevealPayload): void {
     if (this.#doc?.docId !== payload.docId) return;
-    this.#editor.reveal(payload.line, payload.column ?? 1);
+    const column = payload.column ?? 1;
+    if (payload.endLine === undefined) {
+      this.#editor.reveal(payload.line, column);
+      return;
+    }
+
+    this.#editor.revealRange({
+      startLine: payload.line,
+      startColumn: column,
+      endLine: payload.endLine,
+      endColumn: payload.endColumn ?? Number.MAX_SAFE_INTEGER,
+    });
   }
 
   /**

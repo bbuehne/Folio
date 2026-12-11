@@ -136,6 +136,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private bool _fileReadOnly;
     private int? _pendingRevealLine;
     private int? _pendingRevealColumn;
+    private (int Line, int Column)? _pendingRevealEnd;
     private bool _remoteContentAllowed;
     private bool? _htmlScriptsOverride;
     private bool _autosaveFailed;
@@ -439,6 +440,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             }
 
             _pendingRevealColumn = null;
+            _pendingRevealEnd = null;
             SetProperty(ref _pendingRevealLine, value);
         }
     }
@@ -450,15 +452,43 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     public int? PendingRevealColumn => _pendingRevealColumn;
 
     /// <summary>
+    /// The end (exclusive, 1-based line and UTF-16 column) of the range to select from <see cref="PendingRevealLine"/>,
+    /// <see cref="PendingRevealColumn"/>, or null to move only the caret (folio-y2u.11, ADR 0532). Set by
+    /// <see cref="RequestReveal(int, int, int, int)"/>; setting <see cref="PendingRevealLine"/> directly clears it.
+    /// </summary>
+    public (int Line, int Column)? PendingRevealEnd => _pendingRevealEnd;
+
+    /// <summary>
     /// Asks the editor to put the caret at <paramref name="line"/>, <paramref name="column"/> and scroll it into view when it
-    /// next shows this tab (Find in Files, folio-y2u.6, ADR 0506). Replaces a reveal that is still pending.
+    /// next shows this tab (folio-y2u.6, ADR 0506). Replaces a reveal that is still pending.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The line or column is less than 1.</exception>
     public void RequestReveal(int line, int column = 1)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(line, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(column, 1);
+        SetPendingReveal(line, column, end: null);
+    }
+
+    /// <summary>
+    /// Asks the editor to select the range from <paramref name="line"/>, <paramref name="column"/> to <paramref name="endLine"/>,
+    /// <paramref name="endColumn"/> (exclusive) and centre it when it next shows this tab: a Find in Files match (folio-y2u.11,
+    /// ADR 0532). The caret ends at the range's end. Replaces a reveal that is still pending.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">A line or column is less than 1, or the end lies before the start.</exception>
+    public void RequestReveal(int line, int column, int endLine, int endColumn)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(line, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(column, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(endLine, line);
+        ArgumentOutOfRangeException.ThrowIfLessThan(endColumn, endLine == line ? column : 1);
+        SetPendingReveal(line, column, (endLine, endColumn));
+    }
+
+    private void SetPendingReveal(int line, int column, (int Line, int Column)? end)
+    {
         _pendingRevealColumn = column;
+        _pendingRevealEnd = end;
         _pendingRevealLine = line;
         OnPropertyChanged(nameof(PendingRevealLine)); // always, so a repeat of the same position is revealed again
     }

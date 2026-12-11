@@ -83,6 +83,29 @@ public sealed class HtmlPreviewSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task An_outline_heading_reveal_asks_the_view_to_scroll_only_while_the_rendered_view_is_shown()
+    {
+        // folio-y2u.7, ADR 0533: the view gets only the heading's position, never text from the page.
+        DocumentTabViewModel tab = await StartAsync("<h1>A</h1><h2>B</h2><h2>C</h2>");
+        var asked = new List<int>();
+        Session.HeadingRevealRequested += (_, index) => asked.Add(index);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw; // only the editor is shown: the hidden view is not moved
+        tab.RequestPreviewHeadingReveal(2, 1);
+        Assert.Empty(asked);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split;
+        tab.RequestPreviewHeadingReveal(2, 1);
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        tab.RequestPreviewHeadingReveal(0, 1);
+        Assert.Equal([2, 0], asked);
+
+        Session.Dispose();
+        tab.RequestPreviewHeadingReveal(1, 1);
+        Assert.Equal([2, 0], asked);
+    }
+
+    [Fact]
     public async Task Untitled_document_shows_a_notice_and_no_uri()
     {
         await StartAsync(untitled: true);

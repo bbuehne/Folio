@@ -4,7 +4,7 @@ import type { DocOpenPayload, HelloResult } from '../../../src/bridge/protocol';
 import { lfSha256 } from '../../../src/bridge/text';
 import { TestTransport } from '../../../src/bridge/transport';
 import { EditorSession } from '../../../src/editor/session';
-import { bridgeEmitter, startPageHost, type DiffHandlers } from '../../../src/host/pageHost';
+import { bridgeEmitter, startPageHost, type DiffHandlers, type PageHostOptions } from '../../../src/host/pageHost';
 import { readJson } from '../bridge/fixtures';
 import { FakeEditor } from '../editor/fakeEditor';
 
@@ -23,7 +23,7 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(diff?: DiffHandlers): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
+async function connected(diff?: DiffHandlers, extra: Pick<PageHostOptions, 'onToggleOutline'> = {}): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
   const editor = new FakeEditor();
@@ -36,6 +36,7 @@ async function connected(diff?: DiffHandlers): Promise<{ transport: TestTranspor
     onShortcuts: (s) => shortcuts.push(...s),
     onEditorAction: (a) => actions.push(a),
     onCustomCss: (text) => css.push(text),
+    ...extra,
   });
   const hello = await transport.next((m) => m['type'] === 'bridge.hello');
   transport.deliver({ v: 1, id: 'h-1', kind: 'response', type: 'bridge.hello', correlationId: hello['id'], payload: helloResult });
@@ -107,6 +108,14 @@ describe('page host', () => {
     const { transport, session } = await connected();
     transport.deliver({ v: 1, id: 'h-7', kind: 'event', type: 'view.setMode', payload: { docId: 'd1', mode: 'rendered' } });
     expect(session.viewMode).toBe('rendered');
+  });
+
+  it('hands view.toggleOutline events to the page (folio-y2u.7)', async () => {
+    const toggles: unknown[] = [];
+    const { transport } = await connected(undefined, { onToggleOutline: (p) => toggles.push(p) });
+    transport.deliver({ v: 1, id: 'h-9', kind: 'event', type: 'view.toggleOutline', payload: { docId: 'd1' } });
+    transport.deliver({ v: 1, id: 'h-10', kind: 'event', type: 'view.toggleOutline', payload: { docId: 'd1', open: true } });
+    expect(toggles).toEqual([{ docId: 'd1' }, { docId: 'd1', open: true }]);
   });
 
   it('hands editor.action events to the page', async () => {

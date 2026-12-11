@@ -5,9 +5,9 @@ import { navigateToEntry } from '../../../src/outline/navigate';
 
 const entry: OutlineEntry = { depth: 2, level: 1, text: 'Two', line: 12, column: 3 };
 
-function run(mode: ViewMode, kind: 'markdown' | 'html'): string[] {
+function run(mode: ViewMode, kind: 'markdown' | 'html', index = 4): string[] {
   const calls: string[] = [];
-  navigateToEntry(entry, kind, {
+  navigateToEntry(entry, index, kind, {
     mode: () => mode,
     editor: {
       reveal: (l, c) => calls.push(`editor.reveal(${String(l)},${String(c)})`),
@@ -19,6 +19,7 @@ function run(mode: ViewMode, kind: 'markdown' | 'html'): string[] {
         return true;
       },
     },
+    revealHtmlPreview: (i, l) => calls.push(`host.revealPreview(${String(i)},${String(l)})`),
   });
   return calls;
 }
@@ -36,9 +37,18 @@ describe('outline navigation', () => {
     expect(run('split', 'markdown')).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)', 'preview.revealLine(12)']);
   });
 
-  it('HTML: the editor moves in every mode and this page never scrolls a preview', () => {
+  it('HTML: the editor moves and the host is asked to scroll the isolated view to the heading by its position (folio-y2u.7)', () => {
+    // The page of an HTML tab is always in Raw (ADR 0406); the host decides whether its rendered view is shown.
     for (const mode of ['raw', 'rendered', 'split'] as const) {
-      expect(run(mode, 'html')).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)']);
+      expect(run(mode, 'html')).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)', 'host.revealPreview(4,12)']);
     }
+    expect(run('raw', 'html', 0)).toContain('host.revealPreview(0,12)');
+  });
+
+  it('Markdown never asks the host, and a bad index is not sent', () => {
+    for (const mode of ['raw', 'rendered', 'split'] as const) expect(run(mode, 'markdown').some((c) => c.startsWith('host.'))).toBe(false);
+    expect(run('split', 'html', -1)).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)']);
+    expect(run('split', 'html', Number.NaN)).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)']);
+    expect(run('split', 'html', 1.5)).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)']);
   });
 });

@@ -273,7 +273,7 @@ test.describe('outline panel: click to navigate', () => {
     expect(Math.abs((await previewOffset(page, line)) ?? 1e6)).toBeLessThanOrEqual(40);
   });
 
-  test('HTML: the editor goes to the heading line (this page has no HTML preview)', async ({ page }) => {
+  test('HTML: the editor goes to the heading line and the host is asked to scroll its rendered view (folio-y2u.7)', async ({ page }) => {
     await openEditorPage(page);
     await open(page, payload(HTML, 'html', 'a.html'), 'raw');
     await openOutline(page);
@@ -283,5 +283,35 @@ test.describe('outline panel: click to navigate', () => {
     await expect.poll(async () => (await lastView(page))?.firstVisibleLine).toBe(lateLine);
     await items(page).nth(0).click();
     await expect.poll(async () => (await lastView(page))?.selections[0]?.active.line).toBe(5);
+    // The page has no HTML preview: the isolated view is the host's, so the page names the heading by its position.
+    expect(await page.evaluate(() => window.__folioHost.events('view.revealPreview'))).toEqual([
+      { docId: 'd1', headingIndex: 2, line: lateLine },
+      { docId: 'd1', headingIndex: 0, line: 5 },
+    ]);
+  });
+
+  test('Markdown entries never ask the host to scroll', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, payload('# A\n\n## B\n', 'markdown', 'a.md'), 'split');
+    await openOutline(page);
+    await items(page).nth(1).click();
+    await expect.poll(async () => (await lastView(page))?.selections[0]?.active.line).toBe(3);
+    expect(await page.evaluate(() => window.__folioHost.events('view.revealPreview'))).toEqual([]);
+  });
+
+  test('view.toggleOutline from the host opens and closes the panel (View > Outline, folio-y2u.7)', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, payload(HTML, 'html', 'a.html'), 'raw');
+    await expect(page.locator('#folio-outline')).toBeHidden();
+    await page.evaluate(() => window.__folioHost.emit('view.toggleOutline', { docId: 'd1' }));
+    await expect(page.locator('#folio-outline')).toBeVisible();
+    await expect(items(page)).toHaveCount(4);
+    await page.evaluate(() => window.__folioHost.emit('view.toggleOutline', { docId: 'd1', open: true }));
+    await expect(page.locator('#folio-outline')).toBeVisible();
+    await page.evaluate(() => window.__folioHost.emit('view.toggleOutline', { docId: 'other' }));
+    await expect(page.locator('#folio-outline')).toBeVisible();
+    await page.evaluate(() => window.__folioHost.emit('view.toggleOutline', { docId: 'd1' }));
+    await expect(page.locator('#folio-outline')).toBeHidden();
+    await expect(page.locator('#folio-outline-toggle')).toBeVisible();
   });
 });

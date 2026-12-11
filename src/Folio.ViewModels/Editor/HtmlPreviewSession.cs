@@ -8,6 +8,7 @@ using Folio.Core.Preview;
 
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
+using TabViewMode = Folio.ViewModels.Documents.ViewMode;
 
 namespace Folio.ViewModels.Editor;
 
@@ -109,6 +110,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         ReloadCommand = new RelayCommand(Reload);
         _tab.PropertyChanged += OnTabPropertyChanged;
         _tab.DocumentChanged += OnDocumentChanged;
+        _tab.PreviewHeadingRevealRequested += OnPreviewHeadingRevealRequested;
         _context.HtmlSettingsChanged += OnHtmlSettingsChanged;
         Recompute(reload: true, why: "opened");
     }
@@ -121,6 +123,13 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
 
     /// <summary>The state changed (UI thread). A higher <see cref="HtmlViewState.Revision"/> means reload.</summary>
     public event EventHandler<HtmlViewState>? StateChanged;
+    /// <summary>
+    /// The outline asked to scroll the view to a heading (folio-y2u.7, ADR 0533): the 0-based position of the heading among the
+    /// page's <c>h1</c>-<c>h6</c> elements in document order. Raised on the UI thread, only while the tab shows the rendered view
+    /// (Split or Rendered) and the view has a document to show. The view runs the scroll in the page; nothing else is passed.
+    /// </summary>
+    public event EventHandler<int>? HeadingRevealRequested;
+
 
     /// <summary>
     /// The "Disable scripts" toggle of this document (SPEC 5.6, ADR 0405): true when scripts do not run. Setting it stores a
@@ -262,7 +271,27 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _editTimer = null;
         _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab.DocumentChanged -= OnDocumentChanged;
+        _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;
         _context.HtmlSettingsChanged -= OnHtmlSettingsChanged;
+    }
+
+    private void OnPreviewHeadingRevealRequested(object? sender, PreviewHeadingRevealEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        // Raw shows only the editor (ADR 0406): the hidden view is not moved, as the Markdown preview is not in Raw (ADR 0531).
+        if (_tab.ViewMode == TabViewMode.Raw || State.DocumentUri is null)
+        {
+            _log.LogDebug("HTML view of {Title}: heading {Index} (line {Line}) not revealed ({Why})", _tab.Title, e.HeadingIndex, e.Line,
+                _tab.ViewMode == TabViewMode.Raw ? "raw view" : "nothing shown");
+            return;
+        }
+
+        _log.LogDebug("HTML view of {Title}: reveal heading {Index} (line {Line})", _tab.Title, e.HeadingIndex, e.Line);
+        HeadingRevealRequested?.Invoke(this, e.HeadingIndex);
     }
 
     private void AllowRemoteForDocument()

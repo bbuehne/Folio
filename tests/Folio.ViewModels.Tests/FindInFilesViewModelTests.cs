@@ -429,6 +429,7 @@ public sealed class FindInFilesViewModelTests : IDisposable
         Assert.Same(tab, window.ActiveTab);
         Assert.Equal(Path.Combine(root, "notes.md"), tab.FilePath);
         Assert.Equal((3, 7), (tab.PendingRevealLine, tab.PendingRevealColumn));
+        Assert.Equal((3, 13), tab.PendingRevealEnd); // the whole match is selected (folio-y2u.11, ADR 0532)
         Assert.Same(file.Matches[0], vm.SelectedItem);
 
         // The second match: the same tab, now showing the rendered view only, switches to Split and reveals line 4.
@@ -439,6 +440,7 @@ public sealed class FindInFilesViewModelTests : IDisposable
         Assert.Same(tab, window.ActiveTab);
         Assert.Equal(DocViewMode.Split, tab.ViewMode);
         Assert.Equal((4, 5), (tab.PendingRevealLine, tab.PendingRevealColumn));
+        Assert.Equal((4, 11), tab.PendingRevealEnd);
 
         // Activating a file row opens nothing (the tree folds it itself).
         await vm.ActivateAsync(file);

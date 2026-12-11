@@ -587,6 +587,60 @@ public sealed class HtmlPreviewTests : IDisposable
     });
 
     [Fact]
+    public Task Picking_an_outline_entry_in_the_editor_page_scrolls_the_isolated_view_to_that_heading() => _ui.RunAsync(async () =>
+    {
+        // folio-y2u.7, ADR 0533: end to end. The outline lives in the app's editor page; a click there goes to the host as
+        // view.revealPreview, and the host scrolls the bridge-less view with a script that carries only the heading's position.
+        // Headings in a comment, a script and a template are not headings (neither for the outline nor for the DOM), and the page's
+        // own smooth scrolling must not leave the view half way.
+        string path = Path.Combine(_docs, "outline.html");
+        const string Gap = "<div style=\"height:1600px\"></div>";
+        File.WriteAllText(path,
+            "<!DOCTYPE html><html><head><style>html { scroll-behavior: smooth }</style></head><body>\n"
+            + "<!-- <h2>commented out</h2> -->\n<h1 id=\"h0\">Top</h1>" + Gap + "\n"
+            + "<script>const fake = '<h2>in a script</h2>';</script>\n<template><h2>in a template</h2></template>\n"
+            + "<h2 id=\"h1\">One</h2>" + Gap + "\n<h2 id=\"h2\">Two</h2>" + Gap + "\n<h3 id=\"h3\">Three</h3><div style=\"height:4000px\"></div>\n"
+            + "</body></html>\n", new UTF8Encoding(false));
+        await using Shell shell = await StartAsync();
+        (DocumentTabViewModel tab, TabEditor editor, HtmlPreviewView html) = await OpenRenderedAsync(shell, path, ViewMode.Split);
+        using (var ready = new CancellationTokenSource(Timeout)) await editor.WaitForRenderCompleteAsync(ready.Token);
+
+        // View > Outline (the host command) opens the page's panel through view.toggleOutline.
+        tab.ToggleOutline();
+        await UntilEditorAsync(editor, "document.querySelectorAll('.folio-outline-item').length === 4 && document.querySelector('[data-folio-outline]')?.dataset.folioOutline === 'open'", "the outline to open with four headings");
+        Assert.Equal("Top|One|Two|Three", (await Cdp.EvaluateAsync(editor.View, "[...document.querySelectorAll('.folio-outline-item')].map(b => b.textContent.trim()).join('|')")).GetString());
+
+        async Task PickAsync(int index, string id)
+        {
+            await Cdp.EvaluateAsync(editor.View, $"document.querySelectorAll('.folio-outline-item')[{index}].click()");
+            HtmlViewActivity done = await WaitActivityAsync(a => a.Kind == HtmlViewActivityKind.HeadingRevealed && a.Detail!.StartsWith($"heading {index}:", StringComparison.Ordinal), $"the reveal of heading {index}");
+            Assert.Equal($"heading {index}: shown", done.Detail);
+            await UntilPageAsync(html, $"window.scrollY > 0 && Math.abs(document.getElementById('{id}').getBoundingClientRect().top) < 2", $"heading #{id} at the top of the view");
+        }
+
+        await PickAsync(3, "h3");
+        await PickAsync(1, "h1");
+
+        // With the page's scripts off the host's script still runs (ExecuteScriptAsync is not page script).
+        html.Session.ScriptsDisabled = true;
+        await WaitLoadedAsync(html);
+        await PickAsync(2, "h2");
+        Assert.True(html.Session.ScriptsDisabled);
+    });
+
+    private static async Task UntilEditorAsync(TabEditor editor, string condition, string what)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetElapsedTime(t0) < Timeout)
+        {
+            if ((await Cdp.EvaluateAsync(editor.View, $"Boolean({condition})")).ValueKind == JsonValueKind.True) return;
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("Timed out waiting for " + what);
+    }
+
+    [Fact]
     public void Html_view_keys_take_shell_gestures_reload_and_zoom_reset_and_leave_typing_to_the_page()
     {
         var keys = new HtmlViewKeys(_app.App.Commands.Commands);

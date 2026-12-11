@@ -564,7 +564,7 @@ public sealed record ViewStatePayload
 }
 
 /// <summary>
-/// <c>view.reveal</c> (H-&gt;W event, M1): CLI <c>--line</c>, outline, error list.
+/// <c>view.reveal</c> (H-&gt;W event, M1): CLI <c>--line</c>, Find in Files. Without an end the caret goes to <c>line</c>/<c>column</c> and the line is centred. With <c>endLine</c> (M5, folio-y2u.11, ADR 0532) the range from <c>line</c>/<c>column</c> to <c>endLine</c>/<c>endColumn</c> (exclusive, 1-based UTF-16 columns, the Monaco convention) is selected and centred; the caret ends at the range's end. An <c>endColumn</c> without <c>endLine</c> is ignored. Positions outside the document are clamped by the page.
 /// </summary>
 public sealed record ViewRevealPayload
 {
@@ -576,6 +576,51 @@ public sealed record ViewRevealPayload
 
     [JsonPropertyName("column")]
     public long? Column { get; init; }
+
+    /// <summary>
+    /// M5: the line of the range's end (the position just after its last character). Older pages ignore it and only move the caret.
+    /// </summary>
+    [JsonPropertyName("endLine")]
+    public long? EndLine { get; init; }
+
+    /// <summary>
+    /// M5: the column just after the last character (exclusive); absent means the end of <c>endLine</c>.
+    /// </summary>
+    [JsonPropertyName("endColumn")]
+    public long? EndColumn { get; init; }
+}
+
+/// <summary>
+/// <c>view.revealPreview</c> (W-&gt;H event, M5, folio-y2u.7, ADR 0533): an outline entry of an HTML document was picked, and the document's rendered view (the host's isolated WebView2, which has no bridge, ADR 0400) should scroll its <c>headingIndex</c>-th <c>h1</c>-<c>h6</c> element, counted from 0 in document order (the outline's order), to the top. Sent only for HTML documents; the host ignores it while the tab shows no rendered view.
+/// </summary>
+public sealed record ViewRevealPreviewPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// 0-based position of the heading among the document's <c>h1</c>-<c>h6</c> elements, in document order.
+    /// </summary>
+    [JsonPropertyName("headingIndex")]
+    public required long HeadingIndex { get; init; }
+
+    /// <summary>
+    /// 1-based source line of the heading (for the log; the user page has no source map).
+    /// </summary>
+    [JsonPropertyName("line")]
+    public required long Line { get; init; }
+}
+
+/// <summary>
+/// <c>view.toggleOutline</c> (H-&gt;W event, M5, folio-y2u.7, ADR 0534): the View &gt; Outline command. Without <c>open</c> the page toggles its outline panel; with it the panel is opened or closed. Ignored for another document or a language without an outline.
+/// </summary>
+public sealed record ViewToggleOutlinePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("open")]
+    public bool? Open { get; init; }
 }
 
 /// <summary>

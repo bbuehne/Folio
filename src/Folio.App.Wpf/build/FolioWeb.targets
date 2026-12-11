@@ -80,7 +80,7 @@
   </Target>
 
   <ItemGroup>
-    <_FolioWebBuildInput Include="$(FolioWebDir)src\**;$(FolioWebDir)editor.html;$(FolioWebDir)vite.config.ts;$(FolioWebDir)tsconfig.json;$(FolioWebDir)package.json;$(FolioWebDir)pnpm-lock.yaml" />
+    <_FolioWebBuildInput Include="$(FolioWebDir)src\**;$(FolioWebDir)editor.html;$(FolioWebDir)explorer-preview.html;$(FolioWebDir)vite.config.ts;$(FolioWebDir)tsconfig.json;$(FolioWebDir)package.json;$(FolioWebDir)pnpm-lock.yaml" />
   </ItemGroup>
 
   <Target Name="_FolioWebBuildCore"

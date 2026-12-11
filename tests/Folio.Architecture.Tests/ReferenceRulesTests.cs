@@ -18,6 +18,8 @@ public class ReferenceRulesTests
         "System.Xaml",
         "Microsoft.Web.WebView2.*",
         "Microsoft.WindowsAppSDK*",
+        // Installer and updater: shell only (ADR 0700). Core holds the policy as plain code, ViewModels the IUpdateService seam.
+        "Velopack*",
     ];
 
     [Fact]

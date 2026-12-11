@@ -344,7 +344,32 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 
 ---
 
-## M5 Workspace  (status: in progress; sections below are per task, the milestone entry is written at its gate)
+## M5 Workspace  (status: gate passed, tag m5, 2026-12-10; sections below the gate entry are per task)
+
+### Gate M5 results
+Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`, pushed as `17c47b4`), Windows 11 build 26200, UI tests with FOLIO_NO_ACTIVATE=1 and test windows on the owner's third monitor:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- xUnit: Core 1830, ViewModels 561 (then 5 more clean runs), Architecture 4, Snap 80, UiTests (FlaUI) 79; all passed, no "Application failed to exit".
+- App.Wpf: the first run had 7 failures: 6 print tests (M6, `folio-u6y.1`) that had never run were wrong (A4 is 841.89 pt; System.Printing refuses the impossible tickets they built) and were fixed in `6150df7` with the reason in the commit; the seventh was a one-off 1.2 s render stall in `FindInFilesPanelTests` (filed as `folio-00c`, limit unchanged). The next full App.Wpf run passed 313 of 313.
+- Web: Vitest 1691 passed (typecheck and lint clean), Playwright 235 passed. Tools (node): 44 passed.
+- Folio.Snap: `tools/Folio.Snap/m5.snap.json`, 6 screenshots in `docs/screenshots/m5/` (workspace tree, tree expanded, Find in Files; light and dark), looked at by eye: WPF chrome present in every shot, ignored files dimmed, results grouped with highlighted matches. Not fixed, noted: long result lines are cut at the panel edge without an ellipsis, and in the dark tree shot the selected Raw button is grey where the Find in Files shot shows it blue.
+- Not captured: the outline panel and Quick Open. Snap cannot press the page's outline button (no UIA Invoke from WebView2; the MSAA default action returned but did not open it), cannot reach a submenu item, and captures only the main window, not Quick Open's own window. Filed as `folio-wju`; both features are covered by tests (Playwright outline specs, App.Wpf HtmlPreviewTests, FlaUI QuickOpenTests).
+- No GPU driver events (Display, amdkmdag, LiveKernelEvent) in the 3 hours of the gate run.
+- CI: see the gate commit (checked before the tag).
+- M6 work merged during M5 (HTML export, PDF and Print) was in the same runs; it is recorded in the M6 section.
+
+### Deferred (each item: what, why, Beads id)
+- Restore each window's workspace folder with the session (`folio-y2u.8`), Open Recent Folders and jump list folders (`folio-y2u.9`), live tree updates inside always-skipped folders (`folio-y2u.10`), a settings key for the skipped folders (`folio-y2u.12`): P2/P3 follow-ups found while building M5, not in the gate's scope.
+- Outline and Quick Open screenshots (`folio-wju`), as above.
+
+### Known issues
+- `FindInFilesPanelTests` 10k-match stream: one 1.2 s UI stall in two full runs (`folio-00c`).
+- Snap captures can miss the WPF chrome on a sleeping monitor (`folio-b21`, not reproduced in this gate).
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0500 to 0513, 0520 to 0525, 0530 to 0534, 0540 to 0543, 0390, 0391, 0407; all Accepted (revisit).
+- No owner decisions were needed for M5 itself; q12 (OFL fonts) belongs to M6.
+
 
 ### Rendering fixes (folio-cdg, folio-124)
 - **folio-cdg (cause):** an author `style="background:#eef"` without a colour inherited the theme's light text in the dark theme (about 1.2:1). **Fix:** the style filter appends a contrasting `color` (`#1f2328` or `#ffffff`, by WCAG contrast) when a readable background is set and no `color` is (`styleContrast.ts`, `styleFilter.ts`, ADR 0390). An author `color` is never changed; translucent or unreadable colour spaces are left alone. Sanitization is not weakened.

@@ -32,6 +32,12 @@ async function lastViewState(page: Page): Promise<ViewStatePayload['state'] | un
   return ((await page.evaluate(() => window.__folioHost.events('view.state'))) as ViewStatePayload[]).at(-1)?.state;
 }
 
+/** The height of the first match, or 0 while it is not laid out (Monaco re-renders its lines after a font change); for polls. */
+async function heightOrZero(page: Page, selector: string): Promise<number> {
+  const box = await page.locator(selector).first().boundingBox();
+  return box?.height ?? 0;
+}
+
 async function height(page: Page, selector: string): Promise<number> {
   const box = await page.locator(selector).first().boundingBox();
   if (box === null) throw new Error(`${selector} is not laid out`);
@@ -111,17 +117,20 @@ test.describe('content zoom', () => {
   test('the editor font and the diff view follow the zoom', async ({ page }) => {
     await openEditorPage(page);
     await open(page, DOC, 'raw');
+    await expect.poll(() => heightOrZero(page, '#folio-editor .view-line')).toBeGreaterThan(0); // Monaco lays out its lines after open
     const base = await height(page, '#folio-editor .view-line');
     await setZoom(page, 2);
-    await expect.poll(async () => (await height(page, '#folio-editor .view-line')) / base).toBeGreaterThan(1.8);
+    await expect.poll(async () => (await heightOrZero(page, '#folio-editor .view-line')) / base).toBeGreaterThan(1.8);
 
     const reply: HostMessage = await page.evaluate(() => window.__folioHost.request('diff.open', { docId: 'd1', diskText: '# Zoom\n' }));
     expect(reply.error).toBeUndefined();
     await expect(page.locator('#folio-diff')).toHaveAttribute('data-folio-diff-hunks', /\d+/);
+    // Lines are compared with the editor's line at 100% (same font), polled: the diff editor lays its lines out after it opened.
     const diffLine = '#folio-diff .editor.modified .view-line';
-    const zoomed = await height(page, diffLine);
+    await expect.poll(async () => (await heightOrZero(page, diffLine)) / base).toBeGreaterThan(1.8);
     await setZoom(page, 1);
-    await expect.poll(async () => zoomed / (await height(page, diffLine))).toBeGreaterThan(1.8);
+    await expect.poll(async () => (await heightOrZero(page, diffLine)) / base).toBeGreaterThan(0.8);
+    await expect.poll(async () => (await heightOrZero(page, diffLine)) / base).toBeLessThan(1.2);
   });
 
   test('split scroll sync stays right at 200%', async ({ page }) => {

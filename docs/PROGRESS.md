@@ -511,3 +511,26 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 #### Decisions (ADR links, owner decisions)
 - ADRs 0600, 0601, 0602, 0603, all Accepted (revisit).
 - Owner decision (2026-12-10, q12): SIL OFL-1.1 is acceptable for fonts; exports embed KaTeX's fonts with their license notice (ADR 0602).
+
+### Export an HTML document (folio-u6y.5)
+#### Built
+- **File > Export > HTML...** now works for HTML document tabs (ADR 0630; worktree branch, not merged). Decision: supported, assembled by the host with no part for the isolated view and no bridge change. Core `HtmlDocumentExport` parses Core's buffer (what the view shows, unsaved edits included) with **AngleSharp 1.11.1 (MIT, new dependency, THIRD_PARTY_NOTICES updated)** and embeds stylesheets (`<link>` to `<style>`, `@import` as `data:text/css`), fonts, images (`src`, `srcset`, CSS, `style` attributes, SVG), media, icons and (scripts on) scripts as `data:` URLs. Folder files only through the view's resolver `UserContentFiles` (dot names, traversal, links/junctions refused); remote files only when the document's remote content is allowed, public addresses only, through the host fetcher (`RemoteContentProxies.Images`).
+- Scripts follow the view: off, every script and `on*` handler removed, `noscript` shown, `script-src 'none'`; on, the page sits in an `<iframe sandbox="allow-scripts allow-top-navigation-by-user-activation" srcdoc>` (opaque origin, no popups, modals, storage or forms). Frames, objects, embeds, `<base>`, meta refresh, the page's CSP and `javascript:` URLs are left out; closed CSP with no network; UTF-8 without BOM; source never written. Suggested name `<name>-export.html`.
+- ViewModels: `CanExportHtml` covers HTML tabs; `HtmlDocumentExportLocator`, `AppViewModel.AttachHtmlDocumentRemoteFetcher` (wired in `PrimaryShell`), one shared scripts/remote rule (`HtmlScriptsEnabled`, `HtmlRemoteAllowed`) now also used by `HtmlPreviewSession`. Omissions listed after the file is written.
+- New fixture `fixtures/html/export-site/` (font is an unmodified copy of KaTeX_Main-Regular.woff2, OFL-1.1). Expected exports `src/Folio.Web/tests/e2e/html-export/*.html` (`-text` in `.gitattributes`), pinned to the assembler's output by a Core test.
+- Tests: Core `HtmlDocumentExportTests` (35) and `ExportCssTests` (26); ViewModels `HtmlDocumentExportTests` (13); Playwright `htmlDocumentExport.spec.ts` (2: both exports loaded with every request aborted, CSS and import applied, images and CSS backgrounds decoded, font loaded from `data:`, zero requests, no console error; scripts run only inside the opaque-origin frame); FlaUI `Folio.UiTests.ExportHtmlDocumentTests` (compiles, not run).
+
+#### Results (2026-12-11, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors. Core 1891, ViewModels 574, Architecture 4: all passed.
+- Web: `pnpm run ci` passed (Vitest 1691 in 65 files, build); Playwright 237 passed (full suite, before a lint-only fix to the new spec; the new spec re-run after it: 2 passed); `node --test tools` 44 passed.
+- Negative check (by hand, not committed): pointing the exported font at a relative URL makes the offline test fail on the font check.
+- Not run (owned by another agent): Folio.App.Wpf.Tests, Folio.UiTests (incl. `ExportHtmlDocumentTests`), Folio.Snap. Folio.exe was not launched.
+
+#### Deferred
+- Print/PDF of HTML documents stays folio-hgo: the scripts-off output of this assembler could be printed by the existing hidden print view (ADR 0611), but the printer seam and commands need changes beyond one line.
+
+#### Known issues
+- Not verified in the running app (FlaUI test must run at merge). Scripts in an export cannot fetch, import modules, use storage or build URLs at run time; frames are not inlined; bare-string URLs in CSS `image-set()` are not embedded; the file is a re-serialization of the parsed page, not the source bytes; a doctype-less scripted page is in no-quirks mode inside `srcdoc`.
+
+#### Decisions
+- ADR 0630, Accepted (revisit); ADR 0600 marked as amended by it.

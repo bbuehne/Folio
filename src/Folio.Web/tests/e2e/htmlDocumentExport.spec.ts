@@ -66,7 +66,8 @@ async function expectSelfContainedPage(doc: Page | Frame): Promise<void> {
 
   const backgrounds = await doc.evaluate(async () => {
     const urls = ['#banner', '#styled-attr', '#styled-block'].map((s) => {
-      const match = /^url\("(.*)"\)$/.exec(getComputedStyle(document.querySelector(s)!).backgroundImage);
+      const element = document.querySelector(s);
+      const match = element === null ? null : /^url\("(.*)"\)$/.exec(getComputedStyle(element).backgroundImage);
       return match?.[1] ?? '';
     });
     return Promise.all(urls.map(async (url) => {
@@ -135,8 +136,8 @@ test.describe('export of an HTML document to self-contained HTML', () => {
       expect(await holder.getAttribute('sandbox')).toBe('allow-scripts allow-top-navigation-by-user-activation');
       expect((await holder.boundingBox())?.height ?? 0).toBeGreaterThan(300);
       const frame = view.frames().find((f) => f !== view.mainFrame());
-      expect(frame).toBeDefined();
-      const page = frame!;
+      if (frame === undefined) throw new Error('the export has no frame');
+      const page = frame;
       await page.waitForLoadState('load');
 
       await expectSelfContainedPage(page);
@@ -154,9 +155,9 @@ test.describe('export of an HTML document to self-contained HTML', () => {
           storage = 'blocked';
         }
 
-        let parentDocument = 'reachable';
+        let parentDocument: string;
         try {
-          void window.parent.document.title;
+          parentDocument = `reachable: ${window.parent.document.title}`;
         } catch {
           parentDocument = 'blocked';
         }

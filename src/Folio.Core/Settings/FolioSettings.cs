@@ -98,6 +98,16 @@ public sealed record FileAssociationSettings
     public bool Html { get; init; }
 }
 
+/// <summary>Updates of an installed Folio (ADR 0702).</summary>
+public sealed record UpdateSettings
+{
+    /// <summary>
+    /// Default false: Folio contacts the update feed (GitHub Releases) only when the user runs "Check for Updates". True also
+    /// checks once after each start, and asks before downloading anything. Never applies in test or automation runs.
+    /// </summary>
+    public bool CheckOnStartup { get; init; }
+}
+
 /// <summary>Paper size of an exported PDF. <see cref="Auto"/> picks Letter or A4 from the Windows region (ADR 0610).</summary>
 public enum PrintPageSize
 {
@@ -195,4 +205,7 @@ public sealed record FolioSettings
 
     /// <summary>Export to PDF and Print (SPEC 5.8, ADR 0610).</summary>
     public PrintSettings Print { get; init; } = new();
+
+    /// <summary>Update checks of an installed Folio (ADR 0702).</summary>
+    public UpdateSettings Updates { get; init; } = new();
 }

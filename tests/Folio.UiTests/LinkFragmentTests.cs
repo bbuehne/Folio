@@ -29,10 +29,21 @@ public class LinkFragmentTests
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
-        // By type and name: the list item holding the link is named after the same text and comes first in the tree.
-        AutomationElement link = FolioApp.WaitForPageControl(host, "folio-preview", FlaUI.Core.Definitions.ControlType.Hyperlink, LinkName);
-        Assert.NotNull(link.Patterns.Invoke.PatternOrDefault);
-        link.Patterns.Invoke.Pattern.Invoke();
+        // By type and name: the list item holding the link is named after the same text and comes first in the tree. The preview
+        // can still replace its content after the link first appears (the switch to Rendered renders it), and invoking the
+        // replaced node does nothing, so the link is found again and invoked again (at most 3 times) until the tab opens; a
+        // second invoke only activates the tab the first one opened. Seen once in a full UI run, 2026-12-11.
+        bool opened = false;
+        for (int attempt = 0; attempt < 3 && !opened; attempt++)
+        {
+            AutomationElement link = FolioApp.WaitForPageControl(host, "folio-preview", FlaUI.Core.Definitions.ControlType.Hyperlink, LinkName);
+            Assert.NotNull(link.Patterns.Invoke.PatternOrDefault);
+            link.Patterns.Invoke.Pattern.Invoke();
+            opened = FlaUI.Core.Tools.Retry.WhileFalse(
+                () => FolioApp.Tabs(window).Any(t => t.Name == "headings-outline.md"),
+                TimeSpan.FromSeconds(5),
+                TimeSpan.FromMilliseconds(100)).Result;
+        }
 
         FolioApp.WaitForTabs(window, "relative-links-images.md", "headings-outline.md");
         // Line 9 of headings-outline.md is "#### Deep heading level 4"; without the fix the caret stays at Ln 1, Col 1.

@@ -50,6 +50,34 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ShowWindow(nint hwnd, int command);
 
+    /// <summary>ShowWindow command: minimize without activating any window.</summary>
+    public const int SwShowMinNoActive = 7;
+
+    /// <summary>WINDOWPLACEMENT flag: a minimized window is restored maximized.</summary>
+    public const uint WpfRestoreToMaximized = 0x0002;
+
+    /// <summary>WINDOWPLACEMENT (winuser.h): restore bounds in workspace coordinates.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WindowPlacementInfo
+    {
+        public uint Length;
+        public uint Flags;
+        public uint ShowCmd;
+        public int MinX;
+        public int MinY;
+        public int MaxX;
+        public int MaxY;
+        public WindowRect NormalPosition;
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetWindowPlacement(nint hwnd, ref WindowPlacementInfo placement);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool SetWindowPlacement(nint hwnd, in WindowPlacementInfo placement);
+
     /// <summary>SetWindowPos flags: keep the size and z-order, do not activate.</summary>
     public const uint SwpNoSize = 0x0001;
     public const uint SwpNoZOrder = 0x0004;

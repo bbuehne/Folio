@@ -73,7 +73,7 @@ internal sealed class ShellDialog : Window
             {
                 // Keyboard focus calls SetFocus, which activates the dialog and takes the foreground, so no focus is moved in
                 // no-activate mode (ADR 0114; UI tests set the text through the Value pattern).
-                if (!Services.ShellActivation.NoActivate)
+                if (!Services.ShellActivation.IsQuiet)
                 {
                     _input.Focus();
                 }

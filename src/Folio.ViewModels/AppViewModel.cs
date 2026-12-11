@@ -630,7 +630,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// Runs <paramref name="open"/> unless the same path is already being opened; then waits for that open and
     /// activates its tab, so two overlapping requests never produce two tabs.
     /// </summary>
-    internal async Task<OpenDocumentResult> OpenOnceAsync(string fullPath, Func<Task<OpenDocumentResult>> open)
+    internal async Task<OpenDocumentResult> OpenOnceAsync(string fullPath, Func<Task<OpenDocumentResult>> open, bool bringForward = true)
     {
         TaskCompletionSource<OpenDocumentResult>? mine = null;
         Task<OpenDocumentResult>? running;
@@ -646,7 +646,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         if (mine is null)
         {
             OpenDocumentResult first = await running!.ConfigureAwait(true);
-            return ActivateExisting(fullPath) is { } tab ? new OpenDocumentResult(OpenStatus.Activated, tab) : first;
+            return ActivateExisting(fullPath, null, bringForward) is { } tab ? new OpenDocumentResult(OpenStatus.Activated, tab) : first;
         }
 
         OpenDocumentResult result = new(OpenStatus.Failed, null);
@@ -714,15 +714,27 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// Finds an open tab for <paramref name="fullPath"/> in any window, makes it active, brings its window
     /// forward and returns it; null when the path is not open.
     /// </summary>
-    internal DocumentTabViewModel? ActivateExisting(string fullPath, DocumentTabViewModel? except = null)
+    internal DocumentTabViewModel? ActivateExisting(string fullPath, DocumentTabViewModel? except = null) =>
+        ActivateExisting(fullPath, except, bringForward: true);
+
+    /// <summary>
+    /// <see cref="ActivateExisting(string, DocumentTabViewModel?)"/>; with <paramref name="bringForward"/> false the tab is only
+    /// selected in its window: the window is not activated and does not become the most recent one (display commands,
+    /// ADR 0714: they never take the foreground, folio-cat).
+    /// </summary>
+    internal DocumentTabViewModel? ActivateExisting(string fullPath, DocumentTabViewModel? except, bool bringForward)
     {
         foreach (WindowViewModel window in _windows)
         {
             if (window.FindTab(fullPath, except) is { } tab)
             {
                 window.ActiveTab = tab;
-                _windowManager.ActivateWindow(window);
-                NotifyWindowActivated(window);
+                if (bringForward)
+                {
+                    _windowManager.ActivateWindow(window);
+                    NotifyWindowActivated(window);
+                }
+
                 return tab;
             }
         }

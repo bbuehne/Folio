@@ -25,10 +25,43 @@ internal static class ShellActivation
         TestMonitorValue = noActivate ? testMonitor : null;
     }
 
+    /// <summary>The quiet start of a primary started by <c>folio mcp</c> (<see cref="Services.QuietStart"/>), or null.</summary>
+    public static QuietStart? CurrentQuietStart { get; private set; }
+
+    /// <summary>
+    /// True while nothing may take the foreground: always in no-activate mode (ADR 0114), and during a quiet start
+    /// (folio-cat). Then windows are shown without activation, <see cref="MainWindow"/> is never activated, minimized windows
+    /// are restored with SW_SHOWNOACTIVATE and errors use the shell's own dialog (a MessageBox always activates).
+    /// </summary>
+    public static bool IsQuiet => NoActivate || CurrentQuietStart is { IsActive: true };
+
+    /// <summary>
+    /// Starts the quiet start (PrimaryShell, before any window exists). Not used in no-activate mode, which is stricter.
+    /// <paramref name="testMonitor"/>: the <see cref="TestMonitor.EnvironmentVariable"/> value, passed only with an
+    /// overridden data directory, so the focus test's windows open on the test monitor (ADR 0377) although that test
+    /// does not use no-activate mode; a real profile never passes it.
+    /// </summary>
+    public static void BeginQuietStart(QuietStart quietStart, string? testMonitor)
+    {
+        ArgumentNullException.ThrowIfNull(quietStart);
+        CurrentQuietStart = quietStart;
+        TestMonitorValue ??= testMonitor;
+    }
+
+    /// <summary>Ends the quiet start, if any (the person launched Folio). UI thread.</summary>
+    public static void EndQuietStart(string reason) => CurrentQuietStart?.End(reason);
+
     /// <summary>Prepares a window before its first Show/ShowDialog.</summary>
     public static void PrepareToShow(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
+        if (!NoActivate && CurrentQuietStart is { IsActive: true } quietStart)
+        {
+            quietStart.Track(window);
+            PlaceOnTestMonitor(window);
+            return;
+        }
+
         if (NoActivate)
         {
             window.ShowActivated = false;
@@ -104,10 +137,12 @@ internal static class ShellActivation
     /// Maximized"). Maximizing afterwards activates the window within Folio but does not take the foreground from
     /// another process (Windows' foreground lock), so the person at the desktop keeps focus.
     /// </summary>
+    /// <remarks>The same applies to any window shown with <c>ShowActivated = false</c> (quiet start, a display command's new
+    /// window): the maximize runs inside a <see cref="Quiet"/> period, so it cannot activate the window either.</remarks>
     public static void Show(Window window)
     {
         PrepareToShow(window);
-        bool maximizeAfterShow = NoActivate && window.WindowState == WindowState.Maximized;
+        bool maximizeAfterShow = PlanShow(window.ShowActivated, window.WindowState == WindowState.Maximized).MaximizeAfterShow;
         if (maximizeAfterShow)
         {
             window.WindowState = WindowState.Normal;
@@ -116,13 +151,52 @@ internal static class ShellActivation
         window.Show();
         if (maximizeAfterShow)
         {
-            window.WindowState = WindowState.Maximized;
+            MaximizeWithoutActivation(window);
         }
     }
 
     /// <summary>
-    /// Restores a minimized window. Normally through WindowState (which activates it); in no-activate mode with
-    /// SW_SHOWNOACTIVATE, which restores it without taking the foreground.
+    /// Maximizes a shown window without activating it. Setting <see cref="Window.WindowState"/> (SW_SHOWMAXIMIZED) always
+    /// activates the window within Folio, even with WS_EX_NOACTIVATE (seen 2026-12-11, QuietStartTests); a process allowed to
+    /// set the foreground then takes it. There is no maximize-without-activation ShowWindow command, so the window is
+    /// minimized without activation with "restore to maximized" set, then restored with SW_SHOWNOACTIVATE, which brings it
+    /// back maximized and leaves activation alone (folio-cat).
+    /// </summary>
+    internal static void MaximizeWithoutActivation(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == 0 || window.WindowState == WindowState.Maximized)
+        {
+            return;
+        }
+
+        var placement = new NativeMethods.WindowPlacementInfo { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.WindowPlacementInfo>() };
+        if (!NativeMethods.GetWindowPlacement(hwnd, ref placement))
+        {
+            return;
+        }
+
+        placement.Flags |= NativeMethods.WpfRestoreToMaximized;
+        placement.ShowCmd = NativeMethods.SwShowMinNoActive;
+        if (NativeMethods.SetWindowPlacement(hwnd, placement))
+        {
+            NativeMethods.ShowWindow(hwnd, NativeMethods.SwShowNoActivate);
+        }
+    }
+
+    /// <summary>How <see cref="Show"/> shows a window (pure; folio-cat).</summary>
+    internal readonly record struct ShowPlan(bool MaximizeAfterShow);
+
+    /// <summary>
+    /// WPF refuses Show() for a maximized window with <c>ShowActivated = false</c>, so such a window is shown normal and
+    /// maximized right after; a window that may activate is shown as it is.
+    /// </summary>
+    internal static ShowPlan PlanShow(bool showActivated, bool maximized) => new(!showActivated && maximized);
+
+    /// <summary>
+    /// Restores a minimized window. Normally through WindowState (which activates it); in no-activate mode and during a
+    /// quiet start with SW_SHOWNOACTIVATE, which restores it without taking the foreground.
     /// </summary>
     public static void Restore(Window window)
     {
@@ -132,7 +206,7 @@ internal static class ShellActivation
             return;
         }
 
-        if (NoActivate)
+        if (IsQuiet)
         {
             nint hwnd = new WindowInteropHelper(window).Handle;
             if (hwnd != 0)

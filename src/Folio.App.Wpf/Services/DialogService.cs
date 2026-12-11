@@ -173,9 +173,10 @@ internal sealed class DialogService(Func<Window?> owner) : IDialogService
 
     public Task ShowErrorAsync(string title, string message)
     {
-        if (ShellActivation.NoActivate)
+        if (ShellActivation.IsQuiet)
         {
-            // MessageBox always activates; the shell's own dialog can be shown without taking the foreground (ADR 0114).
+            // MessageBox always activates; the shell's own dialog can be shown without taking the foreground (ADR 0114, and
+            // the quiet start of a primary folio mcp started, folio-cat).
             ShellDialog.Show(owner(), title, message, null, [new DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
             return Task.CompletedTask;
         }

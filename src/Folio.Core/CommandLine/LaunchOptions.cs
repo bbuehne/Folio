@@ -38,6 +38,13 @@ public sealed class LaunchOptions
     /// <c>--new-window</c>.</summary>
     public bool BackgroundPrimary { get; }
 
+    /// <summary><c>--quiet-start</c> (hidden, only with <see cref="BackgroundPrimary"/>; ADR 0714 amendment, folio-cat): the
+    /// background primary was started by <c>folio mcp</c> for a display command, not by a person. Every window it shows,
+    /// the restored session's included, is shown without activation and nothing activates a window until the person
+    /// activates Folio (clicks a window, or launches Folio). A <c>--wait</c> launch's background primary does not set it:
+    /// that launch is the person's own action and brings its window forward as before.</summary>
+    public bool QuietStart { get; init; }
+
     /// <summary><c>--automation</c> (hidden): the primary accepts the Folio.Snap automation commands on its pipe
     /// (ADR 0110). Only allowed with an overridden data directory; see <see cref="AutomationLaunchPolicy"/>.</summary>
     public bool Automation { get; }

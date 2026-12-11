@@ -74,6 +74,11 @@ public static class CommandLineParser
     /// <c>--wait</c> launch that found no running Folio (ADR 0150). See <see cref="LaunchOptions.BackgroundPrimary"/>.</summary>
     public const string BackgroundPrimaryOption = "--background-primary";
 
+    /// <summary>Hidden option (not in <see cref="HelpText"/>), only with <see cref="BackgroundPrimaryOption"/>: the background
+    /// primary was started for a display request (<c>folio mcp</c>), so nothing it shows may take the foreground until the
+    /// person activates Folio (ADR 0714 amendment, folio-cat). See <see cref="LaunchOptions.QuietStart"/>.</summary>
+    public const string QuietStartOption = "--quiet-start";
+
     /// <summary>The <c>folio mcp</c> subcommand (ADR 0710): only as the first argument, exactly this word.</summary>
     public const string McpCommand = "mcp";
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
@@ -112,6 +117,7 @@ public static class CommandLineParser
         bool wait = false;
         bool automation = false;
         bool backgroundPrimary = false;
+        bool quietStart = false;
         string? dataDir = null;
         int? pendingLine = null;
         bool pathsOnly = false;
@@ -140,6 +146,7 @@ public static class CommandLineParser
                     case "--wait":
                     case AutomationOption:
                     case BackgroundPrimaryOption:
+                    case QuietStartOption:
                         if (inlineValue is not null)
                         {
                             return CommandLineParseResult.Fail($"The option {name} does not take a value.");
@@ -156,6 +163,10 @@ public static class CommandLineParser
                         else if (name == BackgroundPrimaryOption)
                         {
                             backgroundPrimary = true;
+                        }
+                        else if (name == QuietStartOption)
+                        {
+                            quietStart = true;
                         }
                         else
                         {
@@ -255,7 +266,15 @@ public static class CommandLineParser
             return CommandLineParseResult.Fail($"{BackgroundPrimaryOption} cannot be combined with paths, --wait or --new-window.");
         }
 
-        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir, automation, backgroundPrimary));
+        if (quietStart && !backgroundPrimary)
+        {
+            return CommandLineParseResult.Fail($"{QuietStartOption} is only valid with {BackgroundPrimaryOption}.");
+        }
+
+        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir, automation, backgroundPrimary)
+        {
+            QuietStart = quietStart,
+        });
     }
 
     // folio mcp [--data-dir PATH]: nothing else, so a typo never turns into "open a file called --wait" or similar.

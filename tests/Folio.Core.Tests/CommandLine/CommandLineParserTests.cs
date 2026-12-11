@@ -245,6 +245,21 @@ public sealed class CommandLineParserTests
     }
 
     [Fact]
+    public void QuietStart_IsAHiddenFlag_OnlyForABackgroundPrimary()
+    {
+        Assert.False(Ok("--background-primary", "--data-dir", @"D:\data").QuietStart);
+        LaunchOptions options = Ok("--background-primary", "--quiet-start", "--data-dir", @"D:\data");
+
+        Assert.True(options.BackgroundPrimary);
+        Assert.True(options.QuietStart);
+        Assert.Equal(@"D:\data", options.DataDir);
+        Assert.DoesNotContain("--quiet-start", CommandLineParser.HelpText, StringComparison.Ordinal);
+        Assert.Contains("--quiet-start is only valid with --background-primary", Fails("--quiet-start"), StringComparison.Ordinal);
+        Assert.Contains("--quiet-start is only valid with --background-primary", Fails("--quiet-start", "--data-dir", @"D:\data"), StringComparison.Ordinal);
+        Assert.Contains("does not take a value", Fails("--background-primary", "--quiet-start=1"), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Help_ListsTheWaitCancelledExitCode()
     {
         Assert.Contains("6  --wait: stopped waiting (Ctrl+C)", CommandLineParser.HelpText, StringComparison.Ordinal);

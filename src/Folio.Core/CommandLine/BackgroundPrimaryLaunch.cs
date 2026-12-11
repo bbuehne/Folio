@@ -28,14 +28,26 @@ public static class BackgroundPrimaryLaunch
     /// <summary>
     /// <see cref="CommandLineParser.BackgroundPrimaryOption"/> plus the launch's <c>--data-dir</c>, so the new primary
     /// serves the same identity. Nothing else: the waiting launch forwards its own paths and flags afterwards.
-    /// (<c>FOLIO_DATA_DIR</c> and <c>FOLIO_NO_ACTIVATE</c> reach it through the environment.)
+    /// (<c>FOLIO_DATA_DIR</c> and <c>FOLIO_NO_ACTIVATE</c> reach it through the environment.) A <c>folio mcp</c> launch
+    /// (<see cref="LaunchOptions.Mcp"/>) adds <see cref="CommandLineParser.QuietStartOption"/>: a primary started for a
+    /// display command never takes the foreground (ADR 0714 amendment, folio-cat).
     /// </summary>
     public static IReadOnlyList<string> Arguments(LaunchOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return options.DataDir is { } dataDir
-            ? [CommandLineParser.BackgroundPrimaryOption, CommandLineParser.DataDirOption, dataDir]
-            : [CommandLineParser.BackgroundPrimaryOption];
+        var arguments = new List<string>(4) { CommandLineParser.BackgroundPrimaryOption };
+        if (options.Mcp)
+        {
+            arguments.Add(CommandLineParser.QuietStartOption);
+        }
+
+        if (options.DataDir is { } dataDir)
+        {
+            arguments.Add(CommandLineParser.DataDirOption);
+            arguments.Add(dataDir);
+        }
+
+        return arguments;
     }
 
     /// <summary>

@@ -18,6 +18,25 @@ public sealed class BackgroundPrimaryLaunchTests
     }
 
     [Fact]
+    public void A_wait_launch_starts_an_ordinary_background_primary_but_folio_mcp_starts_a_quiet_one()
+    {
+        // folio-cat: the primary folio mcp starts for a display command must never take the foreground; the one a --wait
+        // launch starts serves the person's own launch and brings its window forward as before.
+        var mcp = new LaunchOptions(@"C:\work", [], newWindow: false, wait: false, @"D:\data", mcp: true);
+        var mcpDefault = new LaunchOptions(@"C:\work", [], newWindow: false, wait: false, null, mcp: true);
+
+        Assert.Equal(["--background-primary", "--quiet-start", "--data-dir", @"D:\data"], BackgroundPrimaryLaunch.Arguments(mcp));
+        Assert.Equal(["--background-primary", "--quiet-start"], BackgroundPrimaryLaunch.Arguments(mcpDefault));
+        Assert.DoesNotContain("--quiet-start", BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")));
+
+        LaunchOptions quiet = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(mcp), @"C:\elsewhere").Options!;
+        Assert.True(quiet.BackgroundPrimary);
+        Assert.True(quiet.QuietStart);
+        Assert.Equal(@"D:\data", quiet.DataDir);
+        Assert.False(CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")), @"C:\elsewhere").Options!.QuietStart);
+    }
+
+    [Fact]
     public void Arguments_ParseBackAsABackgroundPrimaryLaunch()
     {
         CommandLineParseResult parsed = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")), @"C:\elsewhere");

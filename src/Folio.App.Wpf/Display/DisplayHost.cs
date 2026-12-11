@@ -35,9 +35,13 @@ internal sealed class DisplayHost : IDisplayHandler
     /// <summary>Pass as <see cref="InstanceServerOptions.Display"/>.</summary>
     public DisplayEndpoint Endpoint { get; }
 
-    /// <summary>Called once by the shell on the UI thread when its objects exist.</summary>
-    public void Attach(AppViewModel app, WindowManager windows, Dispatcher dispatcher) =>
-        _shell.TrySetResult(new Shell(app, windows, dispatcher));
+    /// <summary>
+    /// Called once by the shell on the UI thread when its objects exist. Commands wait for <paramref name="ready"/> (the
+    /// previous session restored, PrimaryShell): a command that ran during restore could open its file in a window of its
+    /// own and then meet the restored tab of the same file, whose window the open path would activate (folio-cat).
+    /// </summary>
+    public void Attach(AppViewModel app, WindowManager windows, Dispatcher dispatcher, Task? ready = null) =>
+        _shell.TrySetResult(new Shell(app, windows, dispatcher, ready ?? Task.CompletedTask));
 
     public async Task<DisplayOpened> OpenAsync(DisplayOpenCommand command, CancellationToken cancellationToken)
     {
@@ -71,7 +75,9 @@ internal sealed class DisplayHost : IDisplayHandler
                 else
                 {
                     alreadyOpen = false;
-                    OpenDocumentResult result = await target.OpenDocumentAsync(path, cancellationToken).ConfigureAwait(true);
+                    // bringForward: false. If another request opens the same file while this one loads (a second launch, the
+                    // person's Open dialog), the tab is selected where it is and no window is activated (folio-cat).
+                    OpenDocumentResult result = await target.OpenDocumentAsync(path, bringForward: false, cancellationToken).ConfigureAwait(true);
                     if (result.Tab is null)
                     {
                         // The file changed between the probe and the load; the shell has already said why in its own way.
@@ -326,6 +332,7 @@ internal sealed class DisplayHost : IDisplayHandler
     private async Task<T> OnUiThreadAsync<T>(Func<Shell, Task<T>> action, CancellationToken cancellationToken)
     {
         Shell shell = await _shell.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await shell.Ready.WaitAsync(cancellationToken).ConfigureAwait(false);
         return await shell.Dispatcher.InvokeAsync(() => action(shell), DispatcherPriority.Normal, cancellationToken)
             .Task.Unwrap().WaitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -339,5 +346,5 @@ internal sealed class DisplayHost : IDisplayHandler
         }
     }
 
-    private sealed record Shell(AppViewModel App, WindowManager Windows, Dispatcher Dispatcher);
+    private sealed record Shell(AppViewModel App, WindowManager Windows, Dispatcher Dispatcher, Task Ready);
 }

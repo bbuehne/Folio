@@ -85,6 +85,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
                 s => s.Autosave.DelayMs.ToString(Culture),
                 text => ParseInt(text, AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs, "Autosave delay", "milliseconds",
                     v => s => s with { Autosave = s.Autosave with { DelayMs = v } })),
+            [nameof(PrintMarginMmText)] = new(
+                s => s.Print.MarginMm.ToString(Culture),
+                text => ParseInt(text, PrintSettings.MinMarginMm, PrintSettings.MaxMarginMm, "Print margin", "millimetres",
+                    v => s => s with { Print = s.Print with { MarginMm = v } })),
             [nameof(PreviewThresholdMibText)] = new(
                 s => FormatNumber(s.LargeFile.PreviewThresholdBytes / BytesPerMib),
                 ParseThreshold),
@@ -119,6 +123,24 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     [
         new(AutosaveMode.Off, "Off (save only when I save)"),
         new(AutosaveMode.AfterDelay, "After a delay"),
+    ];
+
+    /// <summary>The choices for <see cref="PrintPageSize"/> (ADR 0610).</summary>
+    public IReadOnlyList<SettingsChoice<PrintPageSize>> PrintPageSizeChoices { get; } =
+    [
+        new(PrintPageSize.Auto, "Automatic (Letter or A4 from the Windows region)"),
+        new(PrintPageSize.Letter, "Letter"),
+        new(PrintPageSize.A4, "A4"),
+        new(PrintPageSize.Legal, "Legal"),
+        new(PrintPageSize.A3, "A3"),
+        new(PrintPageSize.A5, "A5"),
+    ];
+
+    /// <summary>The choices for <see cref="PrintOrientation"/>.</summary>
+    public IReadOnlyList<SettingsChoice<PrintOrientation>> PrintOrientationChoices { get; } =
+    [
+        new(PrintOrientation.Portrait, "Portrait"),
+        new(PrintOrientation.Landscape, "Landscape"),
     ];
 
     /// <summary>Full path of the settings file.</summary>
@@ -276,6 +298,46 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Html.AllowRemoteContent == value, s => s with { Html = s.Html with { AllowRemoteContent = value } }, nameof(HtmlAllowRemoteContent));
     }
 
+    // ---- printing and PDF export (ADR 0610) ----
+
+    /// <summary>Paper size of an exported PDF.</summary>
+    public PrintPageSize PrintPageSize
+    {
+        get => _shown.Print.PageSize;
+        set => Commit(_shown.Print.PageSize == value, s => s with { Print = s.Print with { PageSize = value } }, nameof(PrintPageSize));
+    }
+
+    /// <summary>Page orientation of an exported PDF.</summary>
+    public PrintOrientation PrintOrientation
+    {
+        get => _shown.Print.Orientation;
+        set => Commit(_shown.Print.Orientation == value, s => s with { Print = s.Print with { Orientation = value } }, nameof(PrintOrientation));
+    }
+
+    /// <summary>Print and PDF margin in millimetres, as typed.</summary>
+    public string PrintMarginMmText
+    {
+        get => _numeric[nameof(PrintMarginMmText)].Text;
+        set => SetNumeric(nameof(PrintMarginMmText), value);
+    }
+
+    /// <summary>Why <see cref="PrintMarginMmText"/> cannot be used, or null.</summary>
+    public string? PrintMarginMmError => _numeric[nameof(PrintMarginMmText)].Error;
+
+    /// <summary>Print background colours as shown.</summary>
+    public bool PrintBackgrounds
+    {
+        get => _shown.Print.Backgrounds;
+        set => Commit(_shown.Print.Backgrounds == value, s => s with { Print = s.Print with { Backgrounds = value } }, nameof(PrintBackgrounds));
+    }
+
+    /// <summary>Print a header (title, date) and footer (page number).</summary>
+    public bool PrintHeaderAndFooter
+    {
+        get => _shown.Print.HeaderAndFooter;
+        set => Commit(_shown.Print.HeaderAndFooter == value, s => s with { Print = s.Print with { HeaderAndFooter = value } }, nameof(PrintHeaderAndFooter));
+    }
+
     // ---- large files ----
 
     /// <summary>Files larger than this many MiB open without live preview, as typed.</summary>
@@ -426,6 +488,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
             nameof(FontSizeText) => nameof(FontSizeError),
             nameof(ZoomPercentText) => nameof(ZoomPercentError),
             nameof(AutosaveDelayText) => nameof(AutosaveDelayError),
+            nameof(PrintMarginMmText) => nameof(PrintMarginMmError),
             _ => nameof(PreviewThresholdError),
         });
     }

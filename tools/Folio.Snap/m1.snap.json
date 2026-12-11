@@ -11,8 +11,10 @@
       "viewMode": "raw"
     },
     {
+      // M1 shots show the raw editor; since ADR 0733 files open rendered by default, so they ask for raw.
       "name": "utf8-bom-crlf",
-      "files": [ { "path": "../../fixtures/encoding/utf8-bom-crlf.md" } ]
+      "files": [ { "path": "../../fixtures/encoding/utf8-bom-crlf.md" } ],
+      "viewMode": "raw"
     },
     {
       // Not a fixture: invalid UTF-8 next to valid UTF-8, which Folio opens read-only (ADR 0016).
@@ -22,7 +24,8 @@
           "name": "damaged.md",
           "base64": "IyBEYW1hZ2VkIGZpbGUKClZhbGlkIFVURi04IGZpcnN0OiBjYWbDqSwgbmHDr3ZlLgpUaGVuIGEgYnl0ZSB0aGF0IGlzIG5vdCBVVEYtODogYeliLgo="
         }
-      ]
+      ],
+      "viewMode": "raw"
     },
     {
       "name": "three-tabs",
@@ -30,7 +33,8 @@
         { "path": "../../fixtures/markdown/alerts.md" },
         { "path": "../../fixtures/encoding/utf16le-bom-lf.md" },
         { "path": "../../fixtures/data/sample.csv" }
-      ]
+      ],
+      "viewMode": "raw"
     },
     {
       // The notice Folio shows after a restart when part of the last session could not come back (ADR 0100): a file that

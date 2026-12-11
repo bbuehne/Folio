@@ -93,7 +93,8 @@ public class ShellTests
 
         FolioApp.WaitForStatus(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
         FolioApp.WaitForStatus(window, "StatusLineEnding", e => e.Name == "Line endings: CRLF");
-        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Raw");
+        // A Markdown file opens in the default view, rendered (view.defaultMode, ADR 0733); the status bar shows the tab's mode.
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
     }
 
     [Fact]

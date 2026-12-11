@@ -45,6 +45,7 @@
                 <Separator />
                 <MenuItem Header="Se_ttings..." Tag="app.settings" />
                 <MenuItem Header="Check for _Updates..." Tag="app.checkForUpdates" />
+                <MenuItem Header="Welco_me to Folio..." Tag="app.welcome" />
                 <Separator />
                 <MenuItem Header="E_xit" Tag="file.exit" />
             </MenuItem>

@@ -118,6 +118,14 @@ public static class UserPath
     public const string EnvironmentKey = "Environment";
     public const string ValueName = "Path";
 
+    /// <summary>True when the user's PATH (REG_SZ or REG_EXPAND_SZ) holds <paramref name="entry"/>. Reads only.</summary>
+    public static bool Contains(IRegistryAccess registry, string entry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        return registry.GetValue(EnvironmentKey, ValueName) is { Type: RegistryValueType.String or RegistryValueType.ExpandString } current
+            && PathList.Contains(current.Text, entry);
+    }
+
     /// <summary>Appends <paramref name="entry"/> unless it is already there.</summary>
     public static UserPathChange Add(IRegistryAccess registry, string entry)
     {

@@ -159,6 +159,12 @@ internal static class Program
 
         if (!launch.IsPrimary)
         {
+            if (VelopackStartup.IsFirstRun)
+            {
+                // Setup started this copy while another Folio was already the primary: no Welcome (ADR 0731).
+                log.LogWarning("First run after install, but another Folio is the primary; the Welcome is not shown");
+            }
+
             return Forward(launch, options, log, CancellationToken.None);
         }
 
@@ -170,7 +176,21 @@ internal static class Program
             AutomationMode: options.Automation,
             DisableVariable: Environment.GetEnvironmentVariable(UpdatePolicy.DisableEnvironmentVariable)));
         var updates = new VelopackUpdateService(availability, UpdateFeed.Default, Version, logging.LoggerFactory.CreateLogger("Folio.Updates"));
-        int exitCode = shell.Run(launch, options, updates, automation, display);
+        // The Welcome (ADR 0731): what an installed copy describes (or the test hook's simulated install), and whether this is
+        // the first run after Setup, when it opens by itself.
+        Folio.Core.Integration.WelcomeInstallInfo? welcome = Folio.Core.Integration.FirstRunWelcome.Describe(
+            VelopackStartup.InstallRoot,
+            paths.IsOverridden,
+            options.Automation,
+            Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestInstallRootVariable),
+            UpdateFeed.Default);
+        bool showWelcome = Folio.Core.Integration.FirstRunWelcome.ShowAtStart(
+            welcome,
+            VelopackStartup.IsFirstRun,
+            Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestFirstRunVariable),
+            options.BackgroundPrimary);
+        log.LogInformation("Velopack first run {FirstRun}; Welcome available {Available}, shown at start {Shown}", VelopackStartup.IsFirstRun, welcome is not null, showWelcome);
+        int exitCode = shell.Run(launch, options, updates, automation, display, welcome, showWelcome);
         // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
         updates.ApplyScheduledUpdate();
         return exitCode;

@@ -99,6 +99,18 @@ public sealed record FileAssociationSettings
     public bool Html { get; init; }
 }
 
+/// <summary>The <c>folio</c> command of an installed Folio (ADR 0722, 0724, 0731).</summary>
+public sealed record ShellSettings
+{
+    /// <summary>
+    /// Default false (owner decision q15): an installed Folio puts <c>&lt;install root&gt;\current\bin</c> (the <c>folio</c>
+    /// command) on the user's PATH only when this is on. The first-run Welcome and the Settings window offer it. An install
+    /// that had the entry before this setting existed keeps it: the key is then written as true (ADR 0731). Uninstall
+    /// removes the entry whatever this says.
+    /// </summary>
+    public bool FolioOnPath { get; init; }
+}
+
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>
 public sealed record UpdateSettings
 {
@@ -210,4 +222,7 @@ public sealed record FolioSettings
 
     /// <summary>Update checks of an installed Folio (ADR 0702).</summary>
     public UpdateSettings Updates { get; init; } = new();
+
+    /// <summary>The <c>folio</c> command on PATH (ADR 0731).</summary>
+    public ShellSettings Shell { get; init; } = new();
 }

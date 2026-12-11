@@ -23,6 +23,12 @@ internal static class VelopackStartup
     /// <summary>The install root when this exe runs from a Velopack layout, else null. Set by <see cref="ShouldRun"/>.</summary>
     public static string? InstallRoot { get; private set; }
 
+    /// <summary>
+    /// True when Velopack's <c>OnFirstRun</c> hook fired in this process: the start Setup makes right after installing
+    /// (Velopack sets and clears <c>VELOPACK_FIRSTRUN</c> inside <c>Run()</c>). The primary shows the Welcome then (ADR 0731).
+    /// </summary>
+    public static bool IsFirstRun { get; private set; }
+
     /// <summary>Detects the install layout (sets <see cref="InstallRoot"/>) and says whether Velopack must run.</summary>
     public static bool ShouldRun(string[] args)
     {
@@ -32,8 +38,10 @@ internal static class VelopackStartup
 
     /// <summary>
     /// Configures the builder: Folio's hooks and "never apply at startup". Hooks (no UI, Velopack's 30 s / 15 s limits):
-    /// after install and after update (in the new version), the per-user integration as the settings say (ADR 0724:
-    /// associations, "Open with Folio", <c>folio</c> on PATH); before uninstall, the integration removed and the cache deleted.
+    /// after install and after update (in the new version), the per-user integration as the settings say (ADR 0724, 0731:
+    /// associations, "Open with Folio", and <c>folio</c> on PATH only when <c>shell.folioOnPath</c> is on, with the migration
+    /// that keeps the PATH entry of an older install); before uninstall, the integration removed and the cache deleted.
+    /// <c>OnFirstRun</c> (a normal start, not a hook: the app keeps running) only records the first run for the Welcome.
     /// </summary>
     public static VelopackApp Configure(VelopackApp app, string[] args)
     {
@@ -46,9 +54,10 @@ internal static class VelopackStartup
             // current\, including the primary that holds the user's unsaved work. Updates are applied only after the
             // primary went through the exit flow.
             .SetAutoApplyOnStartup(false)
-            .OnAfterInstallFastCallback(_ => RunIntegrationHook(root, "Install", (integration, settings) => integration.Install(settings)))
-            .OnAfterUpdateFastCallback(_ => RunIntegrationHook(root, "Update", (integration, settings) => integration.Updated(settings)))
-            .OnBeforeUninstallFastCallback(_ => OnBeforeUninstall(root));
+            .OnAfterInstallFastCallback(_ => RunIntegrationHook(root, "Install", ApplySettings))
+            .OnAfterUpdateFastCallback(_ => RunIntegrationHook(root, "Update", ApplySettings))
+            .OnBeforeUninstallFastCallback(_ => OnBeforeUninstall(root))
+            .OnFirstRun(_ => IsFirstRun = true);
     }
 
     /// <summary>
@@ -58,7 +67,11 @@ internal static class VelopackStartup
     private static void OnBeforeUninstall(string? installRoot)
     {
         // First the registry (fast), then the cache (may retry for seconds while WebView2 processes exit).
-        RunIntegrationHook(installRoot, "Uninstall", (integration, _) => integration.Uninstall());
+        RunIntegrationHook(installRoot, "Uninstall", (integration, _, log, _) =>
+        {
+            ShellIntegrationResult result = integration.Uninstall();
+            log.LogInformation("Uninstall hook: associations changed {Changed}; PATH {Path} ({Folder})", result.AssociationsChanged, result.Path, integration.CommandFolder);
+        });
         try
         {
             AppPaths paths = AppPaths.FromEnvironment(null);
@@ -83,11 +96,26 @@ internal static class VelopackStartup
     }
 
     /// <summary>
-    /// Runs one integration step against the real HKCU (installed copies only: Velopack calls hooks only there) and logs
-    /// what it did. The settings file is read, never written; a missing or invalid file means the defaults (no
-    /// associations). Never throws: nothing can be reported from a hook, and the install or uninstall continues regardless.
+    /// The install and after-update step (ADR 0724, 0731): the PATH migration of an older install (the only write to
+    /// settings.json a hook makes), then associations and PATH as the settings say. A missing or unusable settings file means
+    /// the defaults (nothing registered, no PATH entry), except that an existing PATH entry is never removed for want of a key.
     /// </summary>
-    private static void RunIntegrationHook(string? installRoot, string hook, Func<ShellIntegration, FileAssociationSettings, ShellIntegrationResult> step)
+    private static void ApplySettings(ShellIntegration integration, AppPaths paths, ILogger log, string hook)
+    {
+        using var store = new SettingsStore(paths);
+        ShellIntegrationRun run = integration.ApplySettings(store);
+        log.LogInformation(
+            "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder})",
+            hook, run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html,
+            integration.ExePath, run.Result.Path, integration.CommandFolder);
+    }
+
+    /// <summary>
+    /// Runs one integration step against the real HKCU (installed copies only: Velopack calls hooks only there), logging
+    /// under <c>Folio.Integration</c> with the hook's name. Never throws: nothing can be reported from a hook, and the install
+    /// or uninstall continues regardless.
+    /// </summary>
+    private static void RunIntegrationHook(string? installRoot, string hook, Action<ShellIntegration, AppPaths, ILogger, string> step)
     {
         try
         {
@@ -102,17 +130,8 @@ internal static class VelopackStartup
             {
                 try
                 {
-                    FileAssociationSettings settings;
-                    using (var store = new SettingsStore(paths))
-                    {
-                        settings = store.Current.FileAssociations;
-                    }
-
                     var integration = new ShellIntegration(WindowsRegistryAccess.CurrentUser(), new WindowsShellChangeNotifier(), installRoot);
-                    ShellIntegrationResult result = step(integration, settings);
-                    log.LogInformation(
-                        "{Hook} hook: associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder})",
-                        hook, result.AssociationsChanged, settings.Markdown, settings.Html, integration.ExePath, result.Path, integration.CommandFolder);
+                    step(integration, paths, log, hook);
                 }
                 catch (Exception ex)
                 {

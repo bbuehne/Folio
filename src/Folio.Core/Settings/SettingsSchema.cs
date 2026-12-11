@@ -68,6 +68,8 @@ internal static class SettingsSchema
 
         list.Add(new SettingDescriptor<bool>("updates.checkOnStartup", s => s.Updates.CheckOnStartup, (s, v) => s with { Updates = s.Updates with { CheckOnStartup = v } }, Parsers.Bool, Writers.Bool));
 
+        list.Add(new SettingDescriptor<bool>("shell.folioOnPath", s => s.Shell.FolioOnPath, (s, v) => s with { Shell = s.Shell with { FolioOnPath = v } }, Parsers.Bool, Writers.Bool));
+
         return list;
     }
 

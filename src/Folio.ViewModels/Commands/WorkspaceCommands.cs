@@ -120,6 +120,14 @@ internal static class WorkspaceCommands
             (_, ct) => app.CheckForUpdatesAsync(ct),
             () => app.CanCheckForUpdates));
 
+        registry.Register(new FolioCommand(CommandIds.AppWelcome, "Welcome to Folio...", "App", null,
+            (_, _) =>
+            {
+                _ = app.ShowWelcomeAsync(); // the command is done once the window is up; it stays open on its own
+                return Task.CompletedTask;
+            },
+            () => app.CanShowWelcome));
+
         registry.Register(new FolioCommand(CommandIds.AppCommandPalette, "Show Command Palette", "App", "Ctrl+Shift+P",
             (_, _) =>
             {

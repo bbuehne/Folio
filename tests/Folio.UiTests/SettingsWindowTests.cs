@@ -106,6 +106,7 @@ public class SettingsWindowTests
             "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom",
             "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
             "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociationsHint",
+            "Setting_FolioOnPath", "Setting_FolioOnPathHint",
             "Settings_OpenFile", "Settings_Close", "Settings_FilePath",
         ];
         foreach (string id in ids)

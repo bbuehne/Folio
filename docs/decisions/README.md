@@ -259,8 +259,9 @@ Status meanings:
 | [0721](0721-associations-point-at-current-folio-exe.md) | Associations and the PATH entry point into `current\`, Velopack's stable location | Accepted (revisit) | 2026-12-11 |
 | [0722](0722-folio-command-native-launcher-on-the-user-path.md) | `folio` on PATH: a NativeAOT launcher alone in `current\bin`, added to the user's PATH | Accepted (revisit) | 2026-12-11 |
 | [0723](0723-registry-seam-and-test-isolation.md) | Registry writes go through a seam; tests never reach the real hive | Accepted (revisit) | 2026-12-11 |
-| [0724](0724-integration-in-the-velopack-hooks-and-the-settings-follower.md) | Integration runs in the Velopack hooks and, for the toggles, in an installed primary | Accepted (revisit) | 2026-12-11 |
+| [0724](0724-integration-in-the-velopack-hooks-and-the-settings-follower.md) | Integration runs in the Velopack hooks and, for the toggles, in an installed primary (amended: PATH is the opt-in setting `shell.folioOnPath`, folio-4x5.12) | Accepted (revisit) | 2026-12-11 |
 | [0730](0730-icons-and-product-art.md) | Icons are hand-drawn SVGs rendered to multi-size .ico; generated art only for background plates | Accepted (revisit) | 2026-12-11 |
+| [0731](0731-first-run-welcome-and-opt-in-integration.md) | A first-run Welcome says what was installed; PATH and associations are opt-in choices made there or in Settings | Accepted (revisit) | 2026-12-11 |
 | [0732](0732-pre-install-confirm-screen-bootstrapper.md) | Pre-install confirm screen: `Folio-Setup.exe`, a NativeAOT bootstrapper with Velopack's Setup inside | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR

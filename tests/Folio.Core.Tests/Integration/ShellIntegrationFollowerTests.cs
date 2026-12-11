@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Folio.Core.Tests.Integration;
 
-public sealed class FileAssociationFollowerTests
+public sealed class ShellIntegrationFollowerTests
 {
     private const string Root = @"C:\Users\Ada Lovelace\AppData\Local\FolioApp";
 
@@ -19,7 +19,7 @@ public sealed class FileAssociationFollowerTests
         var registry = new InMemoryRegistry();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
-        using var follower = new FileAssociationFollower(store, integration, NullLogger.Instance, work => work());
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
 
         follower.Start();
 
@@ -36,7 +36,7 @@ public sealed class FileAssociationFollowerTests
         var registry = new InMemoryRegistry();
         var notifier = new RecordingNotifier();
         var integration = new ShellIntegration(registry, notifier, Root);
-        using var follower = new FileAssociationFollower(store, integration, NullLogger.Instance, work => work());
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
         follower.Start();
         Assert.Equal(0, notifier.Associations); // all off by default: nothing written, nothing announced
         IReadOnlyList<string> empty = registry.Snapshot();
@@ -57,7 +57,7 @@ public sealed class FileAssociationFollowerTests
         using var store = new SettingsStore(dir.Paths);
         int runs = 0;
         var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
-        using var follower = new FileAssociationFollower(store, integration, NullLogger.Instance, work => { runs++; work(); });
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => { runs++; work(); });
 
         store.Update(s => s with { HotExit = !s.HotExit });
 
@@ -70,12 +70,51 @@ public sealed class FileAssociationFollowerTests
         using var dir = new TempSettingsDir();
         using var store = new SettingsStore(dir.Paths);
         var registry = new InMemoryRegistry();
-        var follower = new FileAssociationFollower(store, new ShellIntegration(registry, new RecordingNotifier(), Root), NullLogger.Instance, work => work());
+        var follower = new ShellIntegrationFollower(store, new ShellIntegration(registry, new RecordingNotifier(), Root), NullLogger.Instance, work => work());
         follower.Dispose();
 
         store.Update(s => s with { FileAssociations = s.FileAssociations with { Markdown = true } });
         follower.Start();
 
         Assert.Empty(registry.Keys);
+    }
+
+    [Fact]
+    public void Turning_PATH_on_and_off_in_the_settings_adds_and_removes_the_entry()
+    {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        var registry = new InMemoryRegistry();
+        registry.Seed(UserPath.EnvironmentKey, UserPath.ValueName, RegistryData.ExpandString(@"C:\Tools"));
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
+        follower.Start();
+        Assert.False(integration.IsCommandFolderOnPath()); // off by default (owner decision q15)
+
+        store.Update(s => s with { Shell = s.Shell with { FolioOnPath = true } });
+        Assert.Equal(RegistryData.ExpandString(@"C:\Tools;" + integration.CommandFolder), registry.GetValue("Environment", "Path"));
+
+        store.Update(s => s with { Shell = s.Shell with { FolioOnPath = false } });
+        Assert.Equal(RegistryData.ExpandString(@"C:\Tools"), registry.GetValue("Environment", "Path"));
+        Assert.Equal((0, 2), (notifier.Associations, notifier.Environment));
+    }
+
+    [Fact]
+    public void Start_migrates_an_older_install_s_PATH_entry_instead_of_removing_it()
+    {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        var registry = new InMemoryRegistry();
+        var integration = new ShellIntegration(registry, new RecordingNotifier(), Root);
+        registry.Seed(UserPath.EnvironmentKey, UserPath.ValueName, RegistryData.ExpandString(@"C:\Tools;" + integration.CommandFolder));
+        IReadOnlyList<string> before = registry.Snapshot();
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
+
+        follower.Start();
+
+        Assert.Equal(before, registry.Snapshot());
+        Assert.True(store.Current.Shell.FolioOnPath);
+        Assert.True(store.IsSetInFile(ShellIntegration.FolioOnPathKey));
     }
 }

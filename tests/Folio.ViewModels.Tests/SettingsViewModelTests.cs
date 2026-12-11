@@ -39,6 +39,7 @@ public sealed class SettingsViewModelTests
         Assert.False(vm.HtmlAllowRemoteContent);
         Assert.Equal("5", vm.PreviewThresholdMibText);
         Assert.False(vm.AssociateMarkdown || vm.AssociateHtml);
+        Assert.False(vm.FolioOnPath); // opt-in (owner decision q15)
         Assert.True(vm.IsEditable);
         Assert.False(vm.HasDiagnostics);
         Assert.Null(h.ReadFile()); // Opening the window never creates the file.
@@ -111,6 +112,7 @@ public sealed class SettingsViewModelTests
         vm.PreviewThresholdMibText = "10";
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
+        vm.FolioOnPath = true;
 
         FolioSettings s = h.Store.Current;
         Assert.Equal(ThemeMode.Dark, s.Theme);
@@ -129,8 +131,10 @@ public sealed class SettingsViewModelTests
         Assert.True(s.Html.AllowRemoteContent);
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
         Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html);
+        Assert.True(s.Shell.FolioOnPath);
 
         JsonNode json = ReadJson(h);
+        Assert.True((bool?)json["shell"]!["folioOnPath"]);
         Assert.Equal("dark", (string?)json["theme"]);
         Assert.Equal(1, (int?)json["futureKey"]!["x"]); // unknown keys survive
         Assert.Equal(20, (int?)json["editor"]!["fontSize"]);

@@ -4,11 +4,24 @@
 {
   "version": 1,
   "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  // A simulated install (ADR 0731) so File > Welcome to Folio is available; nothing is installed, the registry is untouched.
+  "simulatedInstallRoot": "C:\\Users\\you\\AppData\\Local\\FolioApp",
   "shots": [
     {
       // The app icon in the title bar (ADR 0730).
       "name": "app-icon-title-bar",
       "files": [ { "path": "../../fixtures/markdown/alerts.md" } ]
+    },
+    {
+      // The first-run Welcome (folio-4x5.12, ADR 0731): what was installed and where, the opt-in PATH and file associations
+      // (all unchecked), the startup update check, and where to change them later. Opened with File > Welcome to Folio.
+      "name": "welcome",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "WelcomeWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.welcome" },
+        { "step": "waitElement", "id": "Welcome_Done", "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

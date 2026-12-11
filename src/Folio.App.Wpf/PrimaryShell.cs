@@ -44,6 +44,8 @@ internal sealed class PrimaryShell
     private volatile bool _shuttingDown;
     private DispatcherTimer? _idleExit;
     private UpdateCoordinator? _startupUpdateCheck;
+    private SettingsStore? _settings;
+    private bool _showWelcomeAtStart;
 
     /// <summary>
     /// How long a background primary (<c>--background-primary</c>, ADR 0150) waits for its first window before it
@@ -115,19 +117,30 @@ internal sealed class PrimaryShell
     /// <param name="updates">The updater (ADR 0700); "Check for Updates" explains why it is unavailable in dev and test runs.</param>
     /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
     /// <param name="display">The display commands of <c>folio mcp</c> (ADR 0711), or null.</param>
-    public int Run(InstanceLaunch launch, LaunchOptions options, IUpdateService updates, Automation.AutomationHost? automation = null, Display.DisplayHost? display = null)
+    /// <param name="welcome">What the Welcome describes (ADR 0731): the install, or null when there is none (dev and test builds).</param>
+    /// <param name="showWelcomeAtStart">Open the Welcome once the windows are up (the first run after Setup).</param>
+    public int Run(
+        InstanceLaunch launch,
+        LaunchOptions options,
+        IUpdateService updates,
+        Automation.AutomationHost? automation = null,
+        Display.DisplayHost? display = null,
+        Folio.Core.Integration.WelcomeInstallInfo? welcome = null,
+        bool showWelcomeAtStart = false)
     {
+        _showWelcomeAtStart = showWelcomeAtStart && welcome is not null;
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
             SubscriberFailed = ex => _log.LogError(ex, "A settings subscriber failed"),
         });
+        _settings = settings;
         foreach (SettingsDiagnostic diagnostic in settings.Diagnostics)
         {
             _log.LogWarning("Settings: {Diagnostic}", diagnostic);
         }
 
-        // The association toggles reach the registry only in an installed copy run normally (ADR 0724).
-        using Folio.Core.Integration.FileAssociationFollower? associations = Integration.ShellIntegrationStartup.StartFollower(
+        // The association toggles and the PATH choice reach the registry only in an installed copy run normally (ADR 0724, 0731).
+        using Folio.Core.Integration.ShellIntegrationFollower? associations = Integration.ShellIntegrationStartup.StartFollower(
             settings, _paths, options.Automation, _logging.LoggerFactory.CreateLogger("Folio.Integration"));
 
         using var recent = new RecentStore(_paths, new RecentStoreOptions
@@ -177,6 +190,11 @@ internal sealed class PrimaryShell
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
+        if (welcome is not null)
+        {
+            // What was installed, and the integration choices (ADR 0731): File > Welcome to Folio, and the first run.
+            appViewModel.AttachWelcome(welcome, new Welcome.WelcomeWindowPresenter(() => windowManager.MostRecentWindow));
+        }
         appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
         appViewModel.AttachWorkspaceServices(
             new Services.WorkspaceShellService(() => windowManager.MostRecentWindow), Folio.Core.Workspace.ShellRecycleBin.Instance);
@@ -306,7 +324,21 @@ internal sealed class PrimaryShell
     private async Task StartAsync(LaunchOptions options)
     {
         await StartWindowsAsync(options).ConfigureAwait(true);
-        if (_startupUpdateCheck is { } updates)
+        if (_showWelcomeAtStart)
+        {
+            // First run after Setup (ADR 0731): the Welcome comes before the startup update check, which then follows the
+            // choice made in it.
+            try
+            {
+                await ShowWelcomeAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "The first-run Welcome failed");
+            }
+        }
+
+        if (_startupUpdateCheck is { } updates && _settings!.Current.Updates.CheckOnStartup)
         {
             // After the session, the command-line files and the restore notices: the user sees Folio first. Silent unless an
             // update is found; then the user chooses (nothing is downloaded or applied without that choice).
@@ -318,6 +350,23 @@ internal sealed class PrimaryShell
             {
                 _log.LogError(ex, "The startup update check failed");
             }
+        }
+    }
+
+    /// <summary>
+    /// Opens the Welcome on the first run (ADR 0731) and completes when it closes. Nothing is written unless the user
+    /// presses Done; the follower then applies the choices like any settings change.
+    /// </summary>
+    private async Task ShowWelcomeAsync()
+    {
+        AppViewModel app = _appViewModel!;
+        _log.LogInformation("First-run Welcome shown");
+        await app.ShowWelcomeAsync().ConfigureAwait(true);
+        if (app.WelcomeModel is { } model)
+        {
+            _log.LogInformation(
+                "First-run Welcome closed: applied {Applied} (folio on PATH {Path}, markdown {Markdown}, html {Html}, check for updates {Updates})",
+                model.Applied, model.AddToPath, model.AssociateMarkdown, model.AssociateHtml, model.CheckForUpdatesOnStartup);
         }
     }
 

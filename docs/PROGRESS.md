@@ -950,3 +950,37 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - The dialog as shown, Install running the real Setup, Cancel/Esc, `--silent`, `--installto`, cleanup after a real install and the exit codes there: never run on the owner's machine. Manual checks in RELEASING.md 8.2 (Windows Sandbox, folio-4x5.8).
 - Both signing paths for `Folio-Setup.exe` (no certificate exists, ADR 0704).
 - `vpk upload github` with the changed asset list (only possible in the release workflow); the code path was read in Velopack's source at tag 1.2.161.
+### First-run Welcome and opt-in PATH (folio-4x5.12)
+#### Built
+- Owner decision q15: Setup no longer changes anything without the user (ADR 0731, ADR 0724 amendment, ADR 0722 amendment).
+- New setting `shell.folioOnPath` (record `ShellSettings`, default false). The install and after-update hooks and the running
+  follower (renamed `ShellIntegrationFollower`) apply associations and PATH as the settings say; uninstall still removes
+  everything. Settings window: section "Command line", `Setting_FolioOnPath`.
+- Migration for installs made before the setting: when `shell.folioOnPath` is not in settings.json and `current\bin` is on
+  PATH, the hooks and the follower write true (`ShellIntegration.MigratePathSetting`, `SettingsStore.IsSetInFile`). An explicit
+  value is never overridden; an absent key never removes an entry (an unusable settings file keeps the entry and is not written).
+- Velopack `OnFirstRun` (1.2.161, checked with Context7 and the package XML docs) sets `VelopackStartup.IsFirstRun`. On that
+  start the primary opens the Welcome window (non-modal, owned by the main window, before the startup update check): install
+  folder, Start menu shortcut, update source and the startup-check box, and three unchecked boxes (PATH, Markdown, HTML).
+  Nothing is written before Done; Not now/Escape/close write nothing. File > Welcome to Folio (`app.welcome`) opens it later,
+  only where there is an install to describe.
+- Layering: `FirstRunWelcome` and `ShellIntegration` in Core; `WelcomeViewModel`, `IWelcomePresenter`, `AppViewModel.AttachWelcome`
+  in ViewModels; `Welcome/WelcomeWindow` and its presenter in App.Wpf. Registry only through `IRegistryAccess`.
+- Test hooks (only with an overridden data folder): `FOLIO_TEST_INSTALL_ROOT` (simulated install) and `FOLIO_TEST_FIRST_RUN=1`.
+  Folio.Snap manifest field `simulatedInstallRoot`; `m7.snap.json` shot `welcome` (light and dark in `docs/screenshots/m7/`,
+  looked at: the simulated-install note is visible in the shots, by design).
+- Tests: Core `ShellIntegrationTests` (rewritten: fresh install changes nothing, PATH only when on, migration with and without a
+  settings file, explicit off removes, unusable file keeps the entry, uninstall removes all), `ShellIntegrationFollowerTests`
+  (PATH on/off, migration at start), `ShellSettingsTests`, `FirstRunWelcomeTests`, the real-registry test under
+  `HKCU\Software\Folio.Tests`; ViewModels `WelcomeViewModelTests` (defaults, nothing written before Done, Done writes only
+  changed keys, unusable file keeps the window open, the command), `SettingsViewModelTests`; App.Wpf `WelcomeWindowLoadTests`,
+  `SettingsWindowLoadTests`; FlaUI `WelcomeWindowTests` (first run shows unchecked boxes, Done saves and Settings shows the
+  toggle; Not now writes nothing; File > Welcome opens it) and `SettingsWindowTests`; Snap `SnapManifestTests`.
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug` 0 warnings. Core 2244, ViewModels 657, Architecture 5, Cli 16, Snap 113, App.Wpf 350,
+  UiTests 94 passed (each suite once). Web unchanged, pnpm ci not run.
+- `graphify affected` was run for `FolioSettings` and `ShellIntegration` before the change; the suites above cover what it listed.
+#### Not verified yet
+- Velopack's first-run flag on a real install, whether the Welcome comes to the front after Setup, the hooks' migration on a
+  real update from an older version, and PATH/associations in Explorer and terminals: RELEASING.md 8.1 (owner, Windows Sandbox).
+- If another Folio is already the primary when Setup starts the new copy, no Welcome is shown (logged; File > Welcome works).

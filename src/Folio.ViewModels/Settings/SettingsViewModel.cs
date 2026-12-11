@@ -371,20 +371,29 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>Why <see cref="PreviewThresholdMibText"/> cannot be used, or null.</summary>
     public string? PreviewThresholdError => _numeric[nameof(PreviewThresholdMibText)].Error;
 
-    // ---- file associations (an installed Folio applies them to the registry: Core FileAssociationFollower, ADR 0724) ----
+    // ---- file associations (an installed Folio applies them to the registry: Core ShellIntegrationFollower, ADR 0724) ----
 
-    /// <summary>Make Folio the default app for Markdown files (stored; registration comes with the installer).</summary>
+    /// <summary>Offer Folio for Markdown files ("Open with", "Open with Folio"; never the default app, ADR 0720).</summary>
     public bool AssociateMarkdown
     {
         get => _shown.FileAssociations.Markdown;
         set => Commit(_shown.FileAssociations.Markdown == value, s => s with { FileAssociations = s.FileAssociations with { Markdown = value } }, nameof(AssociateMarkdown));
     }
 
-    /// <summary>Make Folio the default app for HTML files (stored; registration comes with the installer).</summary>
+    /// <summary>Offer Folio for HTML files ("Open with", "Open with Folio"; never the default app, ADR 0720).</summary>
     public bool AssociateHtml
     {
         get => _shown.FileAssociations.Html;
         set => Commit(_shown.FileAssociations.Html == value, s => s with { FileAssociations = s.FileAssociations with { Html = value } }, nameof(AssociateHtml));
+    }
+
+    // ---- the folio command (an installed Folio follows it: Core ShellIntegrationFollower, ADR 0731) ----
+
+    /// <summary>Put the <c>folio</c> command on the user's PATH (<c>shell.folioOnPath</c>; opt-in, default off).</summary>
+    public bool FolioOnPath
+    {
+        get => _shown.Shell.FolioOnPath;
+        set => Commit(_shown.Shell.FolioOnPath == value, s => s with { Shell = s.Shell with { FolioOnPath = value } }, nameof(FolioOnPath));
     }
 
     /// <summary>Stops following the store. Raised <see cref="Disposed"/> once.</summary>

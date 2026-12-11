@@ -140,6 +140,50 @@ public sealed class SettingsStore : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Whether the settings file on disk holds <paramref name="key"/> (a schema key such as <c>shell.folioOnPath</c>), with
+    /// any value: true means the user (or Folio on their behalf) wrote it; false means the file is missing or does not
+    /// contain it, so the default applies. Null when the file exists but cannot be read or used (ADR 0052). Reads the file
+    /// each time; used by one-time migrations (ADR 0731), not on hot paths.
+    /// </summary>
+    public bool? IsSetInFile(string key)
+    {
+        SettingDescriptor descriptor = SettingsSchema.All.FirstOrDefault(d => d.Path == key)
+            ?? throw new ArgumentException($"'{key}' is not a settings key.", nameof(key));
+        FileRead read;
+        try
+        {
+            read = ReadFile();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (!read.Exists)
+        {
+            return false;
+        }
+
+        SettingsSchema.TreeResult tree = SettingsSchema.LoadTree(read.Bytes, _migrations);
+        if (tree.Root is null)
+        {
+            return null;
+        }
+
+        JsonNode? node = tree.Root;
+        foreach (string segment in descriptor.Segments)
+        {
+            node = node is JsonObject obj ? obj[segment] : null;
+            if (node is null)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     public void Dispose()
     {
         lock (_gate)

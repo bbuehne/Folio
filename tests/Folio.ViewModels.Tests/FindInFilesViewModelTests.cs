@@ -250,6 +250,40 @@ public sealed class FindInFilesViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_delivery_stops_adding_files_once_its_time_budget_is_spent_and_the_rest_follow_in_order()
+    {
+        // Slow inserts (folio-00c): every file added to the list costs 10 ms of (fake) time, so a 15 ms budget allows two files
+        // per UI-thread delivery instead of up to 200. Nothing may be lost, duplicated or reordered by putting the rest back.
+        string line = string.Concat(Enumerable.Repeat("hit ", 30)) + "\n";
+        for (int i = 0; i < 60; i++)
+        {
+            Write($"f{i:D3}.txt", line);
+        }
+
+        var time = new FakeTimeProvider();
+        using FindInFilesViewModel vm = Opened(Create(time));
+        var insertsPerRun = new Dictionary<int, int>();
+        ((System.Collections.Specialized.INotifyCollectionChanged)vm.Files).CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Add)
+            {
+                insertsPerRun[_dispatcher.Runs] = insertsPerRun.GetValueOrDefault(_dispatcher.Runs) + 1;
+                time.Advance(TimeSpan.FromMilliseconds(10));
+            }
+        };
+
+        vm.Query = "hit";
+        vm.SearchNow();
+        await PumpUntilIdleAsync(vm);
+
+        Assert.Equal(60, vm.Files.Count);
+        Assert.Equal(60 * 30, vm.MatchCount);
+        Assert.Equal(Enumerable.Range(0, 60).Select(i => $"f{i:D3}.txt"), vm.Files.Select(f => f.RelativePath));
+        Assert.True(insertsPerRun.Values.Max() <= 2, $"a delivery added {insertsPerRun.Values.Max()} files past its 15 ms budget");
+        Assert.True(_dispatcher.MaxQueued <= 2, $"up to {_dispatcher.MaxQueued} posts were queued at once");
+    }
+
+    [Fact]
     public async Task Status_texts_cover_no_folder_empty_query_no_matches_invalid_regex_skipped_files_and_cancel()
     {
         Write("a.md", "alpha\n");
@@ -516,6 +550,9 @@ public sealed class FindInFilesViewModelTests : IDisposable
 
         public int MaxQueued { get; private set; }
 
+        /// <summary>How many posted actions have started running (the current one included).</summary>
+        public int Runs { get; private set; }
+
         public bool CheckAccess() => Inner.CheckAccess();
 
         public void Post(Action action)
@@ -523,7 +560,11 @@ public sealed class FindInFilesViewModelTests : IDisposable
             lock (Inner)
             {
                 Posts++;
-                Inner.Post(action);
+                Inner.Post(() =>
+                {
+                    Runs++;
+                    action();
+                });
                 MaxQueued = Math.Max(MaxQueued, Inner.Pending);
             }
         }

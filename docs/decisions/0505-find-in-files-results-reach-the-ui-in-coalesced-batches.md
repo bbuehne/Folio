@@ -44,3 +44,6 @@ the end would show nothing until the search ends and then stall. SPEC 5.7: the p
 ## References
 
 - SPEC 5.7; ADR 0092, 0134, 0501, 0503; Beads folio-y2u.6
+
+## Amendment (2026-12-11, folio-00c)
+A delivery also stops once it has run for `DeliveryBudget` (15 ms), after the file that crossed it, and puts the rest back at the front of the queue in order. With the 200-file cap alone, one delivery took about 450 ms on the CI runner (UI-thread CPU 422 ms: tree inserts and match rows) and failed the 250 ms responsiveness check in 2 of 4 runs. Tested in `FindInFilesViewModelTests.A_delivery_stops_adding_files_once_its_time_budget_is_spent_and_the_rest_follow_in_order` (fails without the budget).

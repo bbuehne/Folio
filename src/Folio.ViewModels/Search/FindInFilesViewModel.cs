@@ -39,6 +39,13 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
     /// <summary>Most files one UI-thread delivery adds; the rest go in the next delivery (ADR 0505).</summary>
     internal const int MaxFilesPerDelivery = 200;
 
+    /// <summary>
+    /// Longest one UI-thread delivery keeps adding files before it queues the rest (folio-00c, ADR 0505). Each insert updates the
+    /// results tree, and a file builds its match rows, so on a slow machine 200 files took about 450 ms and held up input and
+    /// rendering; with this budget a delivery stops after the file that crossed it.
+    /// </summary>
+    internal static readonly TimeSpan DeliveryBudget = TimeSpan.FromMilliseconds(15);
+
     private readonly IFindInFilesHost _host;
     private readonly IUiDispatcher _dispatcher;
     private readonly TimeProvider _time;
@@ -526,11 +533,35 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
         }
 
         int added = 0;
+        int used = 0;
+        long started = _time.GetTimestamp();
         foreach (FileSearchResult result in batch)
         {
             var file = new FindInFilesFileViewModel(result);
             _files.Insert(InsertionIndex(file.RelativePath), file);
             added += file.MatchCount;
+            used++;
+            if (_time.GetElapsedTime(started) >= DeliveryBudget)
+            {
+                break;
+            }
+        }
+
+        if (used < batch.Length)
+        {
+            // Out of time: the rest goes back to the front of the queue, in order, for the next delivery.
+            bool post;
+            lock (_pendingLock)
+            {
+                _pending.InsertRange(0, batch[used..]);
+                post = !_deliveryPosted;
+                _deliveryPosted = true;
+            }
+
+            if (post)
+            {
+                _dispatcher.Post(Deliver);
+            }
         }
 
         MatchCount += added;

@@ -174,6 +174,8 @@ jobs:
   # Velopack package as a build artifact (folio-4x5.1, ADR 0705). Pushes to main and manual runs only, after the tests
   # passed; never on pull requests. It does NOT publish anything: the release workflow (release.yml, manual trigger only)
   # is the one way to a GitHub release, and only as a draft the owner publishes by hand.
+  # The artifact holds what a release offers: Folio-Setup.exe (the confirm screen with Velopack's Setup inside, ADR 0732;
+  # Pack-Folio.ps1 checks it with --dry-run), the portable zip and the update packages. Velopack's bare Setup is not in it.
   package:
     name: Package (Velopack, artifact only)
     needs: build-test
@@ -208,6 +210,12 @@ jobs:
       - name: Pack (tools/packaging/Pack-Folio.ps1)
         shell: pwsh
         run: ./tools/packaging/Pack-Folio.ps1 -Version "0.0.1-ci.${{ github.run_number }}"
+
+      - name: Check the package offers Folio-Setup.exe
+        shell: pwsh
+        run: |
+          if (-not (Test-Path artifacts/releases/Folio-Setup.exe)) { throw 'Folio-Setup.exe is missing.' }
+          if (Test-Path artifacts/releases/FolioApp-win-Setup.exe) { throw "Velopack's Setup must not be offered on its own." }
 
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -5,7 +5,8 @@
 .DESCRIPTION
     ADR 0700, 0701, docs/RELEASING.md. Runs locally with no secrets and no network access beyond NuGet and pnpm restores.
     It never installs anything, never touches %LOCALAPPDATA%\FolioApp, HKCU or the Start menu, and never publishes:
-    the output is a folder of release files (Setup.exe, portable zip, full/delta nupkg, releases.<channel>.json).
+    the output is a folder of release files (Folio-Setup.exe, portable zip, full/delta nupkg, releases.<channel>.json).
+    It never runs Folio-Setup.exe or Velopack's Setup except Folio-Setup.exe --dry-run, which shows and installs nothing.
 
     Steps:
       1. dotnet tool restore (vpk, pinned in dotnet-tools.json to the same version as the Velopack NuGet package)
@@ -15,7 +16,13 @@
       4. checks the publish folder (Folio.exe, web\editor.html, the .NET runtime, Velopack.dll, bin\folio.exe alone in bin\)
       5. runs tests\Folio.Cli.Tests against that bin\folio.exe (arguments, exit codes, handles, git using it as its editor)
       6. vpk pack (packId FolioApp, channel win, WebView2 bootstrapper, Start menu shortcut only)
-      7. prints the produced files and their sizes
+      7. publishes src\Folio.Setup NativeAOT as Folio-Setup.exe with Velopack's FolioApp-win-Setup.exe embedded (ADR 0732):
+         the installer users download, which asks Install / Cancel before running Velopack's Setup. Velopack's own Setup
+         moves out of the release folder to artifacts\velopack-setup\, and assets.<channel>.json lists Folio-Setup.exe as
+         the installer, so `vpk upload` offers only Folio-Setup.exe (the update feed files are unchanged)
+      8. signs Folio-Setup.exe the same way vpk signs everything else (-SignParams / -AzureTrustedSignFile), if configured
+      9. runs Folio-Setup.exe --dry-run: the confirm text, the dialog's manifest and icon, and the embedded installer's SHA-256
+     10. prints the produced files and their sizes
 
 .PARAMETER Version
     SemVer 2 version of the release. Default: 0.0.1-local.<UTC timestamp> (Velopack needs at least 0.0.1), so local runs never collide with a release.
@@ -32,6 +39,7 @@
 .PARAMETER SignParams
     Optional signtool.exe parameters (without "sign"), passed to vpk --signParams. Folio has no certificate; releases are
     unsigned (ADR 0704). Never put a password here on a shared machine; use the certificate store (/sha1 or /n).
+    Folio-Setup.exe is signed with the same parameters and vpk's own signtool.exe (ADR 0732).
 
 .PARAMETER SkipLauncherTests
     Do not run tests\Folio.Cli.Tests against the published launcher (step 5). For quick local packs only.
@@ -78,11 +86,40 @@ $PublishDir = Join-Path $RepoRoot "artifacts\publish\$Runtime"
 $Project = Join-Path $RepoRoot 'src\Folio.App.Wpf\Folio.App.Wpf.csproj'
 $LauncherProject = Join-Path $RepoRoot 'src\Folio.Cli\Folio.Cli.csproj'
 $LauncherDir = Join-Path $PublishDir 'bin'
+# Folio-Setup.exe (ADR 0732): the file users download; Velopack's one-click Setup is embedded in it.
+$SetupProject = Join-Path $RepoRoot 'src\Folio.Setup\Folio.Setup.csproj'
+$SetupPublishDir = Join-Path $RepoRoot 'artifacts\publish\setup'
+$VelopackSetupDir = Join-Path $RepoRoot 'artifacts\velopack-setup'
+$VelopackSetupName = "$PackId-$Channel-Setup.exe"
+$BootstrapperName = 'Folio-Setup.exe'
 
 function Invoke-Step([string] $Name, [scriptblock] $Body) {
     Write-Host "==> $Name" -ForegroundColor Cyan
     & $Body
     if ($LASTEXITCODE -ne 0) { throw "$Name failed (exit $LASTEXITCODE)" }
+}
+
+# Signs one file the way vpk 1.2.161 signs the package (src/vpk/Velopack.Packaging.Windows: CodeSign.cs and
+# WindowsPackCommandRunner.cs): vpk's bundled signtool.exe, "sign <SignParams> <file>" through cmd.exe, or for Azure
+# Trusted Signing the same fixed parameters vpk uses with the Azure dlib that ships next to that signtool. ADR 0704, 0732.
+function Invoke-SignFile([string] $File) {
+    $vpkVersion = (Get-Content -LiteralPath (Join-Path $RepoRoot 'dotnet-tools.json') -Raw | ConvertFrom-Json).tools.vpk.version
+    $packagesRoot = ((dotnet nuget locals global-packages --list) -replace '^global-packages:\s*', '').Trim()
+    $signingDir = Join-Path $packagesRoot "vpk\$vpkVersion\vendor\signing"
+    $signtool = Join-Path $signingDir 'signtool.exe'
+    if (-not (Test-Path -LiteralPath $signtool)) { throw "vpk's signtool.exe was not found at $signtool." }
+    if ($AzureTrustedSignFile -eq '') {
+        $parameters = $SignParams
+    }
+    else { # vpk too prefers Azure Trusted Signing when both are given
+        $dlib = Join-Path $signingDir 'Azure.CodeSigning.Dlib.dll'
+        if (-not (Test-Path -LiteralPath $dlib)) { throw "Azure Trusted Signing dlib not found at $dlib." }
+        $metadata = (Resolve-Path -LiteralPath $AzureTrustedSignFile).Path
+        $parameters = "/d `"$PackTitle`" /fd SHA256 /tr http://timestamp.acs.microsoft.com /v /td SHA256 /dlib `"$dlib`" /dmdf `"$metadata`""
+    }
+    $command = "`"$signtool`" sign $parameters `"$File`""
+    $process = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList "/S /C `"$command`"" -NoNewWindow -Wait -PassThru
+    if ($process.ExitCode -ne 0) { throw "Signing $File failed (signtool exit $($process.ExitCode))." }
 }
 
 # SemVer 2 (what Velopack accepts): MAJOR.MINOR.PATCH[-prerelease][+build]
@@ -178,6 +215,62 @@ try {
     }
 
     Invoke-Step 'vpk pack' { dotnet @vpkArgs }
+
+    # ---- Folio-Setup.exe: the confirm screen in front of Velopack's Setup (folio-4x5.13, ADR 0732) ----
+    $velopackSetup = Join-Path $OutputDir $VelopackSetupName
+    if (-not (Test-Path -LiteralPath $velopackSetup)) { throw "vpk pack did not produce $VelopackSetupName." }
+    if (Test-Path -LiteralPath $VelopackSetupDir) { Remove-Item -LiteralPath $VelopackSetupDir -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $VelopackSetupDir | Out-Null
+    $embeddedSetup = Join-Path $VelopackSetupDir $VelopackSetupName
+    Move-Item -LiteralPath $velopackSetup -Destination $embeddedSetup   # not released on its own: it installs without asking
+
+    if (Test-Path -LiteralPath $SetupPublishDir) { Remove-Item -LiteralPath $SetupPublishDir -Recurse -Force }
+    Invoke-Step "Publish $BootstrapperName (NativeAOT, Velopack's Setup embedded)" {
+        dotnet publish $SetupProject -c Release -r $Runtime "-p:RuntimeFrameworkVersion=$RuntimeVersion" -p:FolioPublishSetup=true `
+            "-p:FolioSetupPayload=$embeddedSetup" "-p:Version=$Version" -p:DebugType=none -o $SetupPublishDir
+    }
+    $setupFiles = @(Get-ChildItem -LiteralPath $SetupPublishDir -Force | ForEach-Object Name)
+    if ($setupFiles.Count -ne 1 -or $setupFiles[0] -ne $BootstrapperName) {
+        throw "The bootstrapper publish must produce only $BootstrapperName, found: $($setupFiles -join ', ')"
+    }
+    $bootstrapper = Join-Path $OutputDir $BootstrapperName
+    Copy-Item -LiteralPath (Join-Path $SetupPublishDir $BootstrapperName) -Destination $bootstrapper -Force
+    if ($SignParams -ne '' -or $AzureTrustedSignFile -ne '') {
+        Write-Host "==> Sign $BootstrapperName" -ForegroundColor Cyan
+        Invoke-SignFile $bootstrapper
+    }
+
+    # The release offers Folio-Setup.exe instead of Velopack's Setup: vpk upload sends exactly the files listed in
+    # assets.<channel>.json (vpk 1.2.161, GitReleaseUploadCommandRunner); releases.<channel>.json (the update feed) lists
+    # only the nupkg packages and is not touched.
+    $assetsFile = Join-Path $OutputDir "assets.$Channel.json"
+    $assets = @(Get-Content -LiteralPath $assetsFile -Raw | ConvertFrom-Json)
+    $installers = @($assets | Where-Object { $_.Type -eq 'Installer' })
+    if ($installers.Count -ne 1 -or $installers[0].RelativeFileName -ne $VelopackSetupName) {
+        throw "Expected exactly one Installer asset named $VelopackSetupName in $assetsFile; vpk's output format changed?"
+    }
+    $installers[0].RelativeFileName = $BootstrapperName
+    Set-Content -LiteralPath $assetsFile -Value (ConvertTo-Json -InputObject $assets -Compress -Depth 3) -NoNewline -Encoding utf8NoBOM
+    foreach ($asset in $assets) {
+        if (-not (Test-Path -LiteralPath (Join-Path $OutputDir $asset.RelativeFileName))) { throw "Listed asset missing: $($asset.RelativeFileName)" }
+    }
+    if (Get-ChildItem -LiteralPath $OutputDir -Filter $VelopackSetupName) { throw "$VelopackSetupName must not be in the release folder." }
+
+    # Dry run of the shipped exe: shows no window and installs nothing; extracts, verifies and deletes the embedded Setup.
+    Write-Host "==> $BootstrapperName --dry-run" -ForegroundColor Cyan
+    $dryOut = Join-Path $SetupPublishDir 'dry-run.out.txt'
+    $dryErr = Join-Path $SetupPublishDir 'dry-run.err.txt'
+    $dry = Start-Process -FilePath $bootstrapper -ArgumentList '--dry-run' -NoNewWindow -Wait -PassThru `
+        -RedirectStandardOutput $dryOut -RedirectStandardError $dryErr
+    $dryText = Get-Content -LiteralPath $dryOut -Raw
+    Write-Host $dryText
+    $dryErrors = Get-Content -LiteralPath $dryErr -Raw
+    if ($dry.ExitCode -ne 0) { throw "$BootstrapperName --dry-run failed (exit $($dry.ExitCode)): $dryErrors" }
+    $embeddedLength = (Get-Item -LiteralPath $embeddedSetup).Length
+    foreach ($expected in @("Install Folio ${Version}?", 'Dialog: task dialog and Folio icon available.',
+            "Installer: $embeddedLength bytes, SHA-256 verified", 'Temporary folder removed.')) {
+        if (-not $dryText.Contains($expected)) { throw "$BootstrapperName --dry-run output lacks '$expected'." }
+    }
 
     Write-Host ''
     Write-Host "Release files in ${OutputDir}:"

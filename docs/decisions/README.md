@@ -261,6 +261,7 @@ Status meanings:
 | [0723](0723-registry-seam-and-test-isolation.md) | Registry writes go through a seam; tests never reach the real hive | Accepted (revisit) | 2026-12-11 |
 | [0724](0724-integration-in-the-velopack-hooks-and-the-settings-follower.md) | Integration runs in the Velopack hooks and, for the toggles, in an installed primary | Accepted (revisit) | 2026-12-11 |
 | [0730](0730-icons-and-product-art.md) | Icons are hand-drawn SVGs rendered to multi-size .ico; generated art only for background plates | Accepted (revisit) | 2026-12-11 |
+| [0732](0732-pre-install-confirm-screen-bootstrapper.md) | Pre-install confirm screen: `Folio-Setup.exe`, a NativeAOT bootstrapper with Velopack's Setup inside | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

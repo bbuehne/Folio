@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Folio-Setup.exe (folio-4x5.13, ADR 0732): the file users download. It shows a short confirm screen (what will be
+       installed, where, what does not change) and runs Velopack's one-click Setup only after the user picks Install.
+       Velopack's Setup.exe is embedded as a resource when tools/packaging/Pack-Folio.ps1 publishes this project NativeAOT
+       (-p:FolioPublishSetup=true -p:FolioSetupPayload=<path to FolioApp-win-Setup.exe>); no .NET runtime is needed to run it.
+       A normal build is a framework-dependent exe without a payload, used by the tests. References no Folio assembly. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- GUI subsystem: no console window flashes when the user double-clicks the download. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Folio-Setup</AssemblyName>
+    <RootNamespace>Folio.Setup</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- comctl32 v6 (TaskDialogIndirect), asInvoker (never asks for administrator rights), per-monitor DPI awareness. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Folio.App.Wpf\Assets\Folio.ico</ApplicationIcon>
+    <Product>Folio</Product>
+    <AssemblyTitle>Folio Setup</AssemblyTitle>
+    <!-- The confirm screen shows this version: keep it exactly as Pack-Folio.ps1 passed it (no "+<commit>" suffix). -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PublishAot Condition="'$(FolioPublishSetup)' == 'true'">true</PublishAot>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folio.Setup.Tests" />
+  </ItemGroup>
+
+  <!-- The payload: Velopack's Setup.exe, embedded with its SHA-256 (checked again after it is written to the temp folder). -->
+  <ItemGroup Condition="'$(FolioSetupPayload)' != ''">
+    <EmbeddedResource Include="$(FolioSetupPayload)" LogicalName="$(FolioSetupPayloadResourceName)" WithCulture="false" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <FolioSetupPayloadResourceName>Folio.Setup.Payload</FolioSetupPayloadResourceName>
+  </PropertyGroup>
+
+  <Target Name="FolioHashSetupPayload" BeforeTargets="GetAssemblyAttributes" Condition="'$(FolioSetupPayload)' != ''">
+    <Error Condition="!Exists('$(FolioSetupPayload)')" Text="FolioSetupPayload not found: $(FolioSetupPayload)" />
+    <GetFileHash Files="$(FolioSetupPayload)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="FolioSetupPayloadSha256" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>FolioSetupPayloadSha256</_Parameter1>
+        <_Parameter2>$(FolioSetupPayloadSha256)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
+</Project>

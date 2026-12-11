@@ -88,9 +88,39 @@ public sealed class ReleaseConfigurationTests
         Assert.True(pinned >= new Version(10, 0, 14), $"Pack-Folio.ps1 pins .NET {pinned}");
 
         string[] publishes = script.Split('\n').Where(l => l.TrimStart().StartsWith("dotnet publish ", StringComparison.Ordinal)).ToArray(); // commands, not the help text
-        Assert.Equal(2, publishes.Length); // the app and the launcher
+        Assert.Equal(3, publishes.Length); // the app, the launcher and Folio-Setup.exe
         Assert.All(publishes, l => Assert.Contains("-p:RuntimeFrameworkVersion=$RuntimeVersion", l, StringComparison.Ordinal));
         Assert.Contains("runtimepack.*", script, StringComparison.Ordinal); // the shipped runtime packs are checked after publishing
+    }
+
+    [Fact]
+    public void The_release_offers_Folio_Setup_exe_with_Velopack_s_Setup_inside_instead_of_Velopack_s_Setup()
+    {
+        // Owner decision q15, ADR 0732: users download Folio-Setup.exe, which asks before Velopack's Setup runs.
+        string script = Read("tools", "packaging", "Pack-Folio.ps1");
+        Assert.Equal("Folio-Setup.exe", ScriptValue(script, "BootstrapperName"));
+        Assert.Contains("$VelopackSetupName = \"$PackId-$Channel-Setup.exe\"", script, StringComparison.Ordinal);
+
+        // Velopack's Setup is embedded and moved out of the release folder; the bootstrapper takes its place in the asset list.
+        Assert.Contains("-p:FolioPublishSetup=true `", script, StringComparison.Ordinal);
+        Assert.Contains("\"-p:FolioSetupPayload=$embeddedSetup\"", script, StringComparison.Ordinal);
+        Assert.Contains("Move-Item -LiteralPath $velopackSetup -Destination $embeddedSetup", script, StringComparison.Ordinal);
+        Assert.Contains("$installers[0].RelativeFileName = $BootstrapperName", script, StringComparison.Ordinal);
+        Assert.Contains("must not be in the release folder", script, StringComparison.Ordinal);
+
+        // The shipped exe is checked without showing anything, and signed like the rest when signing is configured.
+        Assert.Contains("-ArgumentList '--dry-run'", script, StringComparison.Ordinal);
+        Assert.Contains("Invoke-SignFile $bootstrapper", script, StringComparison.Ordinal);
+
+        // The payload property is the one the project embeds.
+        string project = Read("src", "Folio.Setup", "Folio.Setup.csproj");
+        Assert.Contains("<EmbeddedResource Include=\"$(FolioSetupPayload)\"", project, StringComparison.Ordinal);
+        Assert.Contains("<PublishAot Condition=\"'$(FolioPublishSetup)' == 'true'\">true</PublishAot>", project, StringComparison.Ordinal);
+        Assert.Contains("requestedExecutionLevel level=\"asInvoker\"", Read("src", "Folio.Setup", "app.manifest"), StringComparison.Ordinal);
+
+        // The release workflow refuses to upload a draft that would offer Velopack's Setup directly.
+        string workflow = Read(".github", "workflows", "release.yml");
+        Assert.Contains("Check that the release offers Folio-Setup.exe", workflow, StringComparison.Ordinal);
     }
 
     [Fact]

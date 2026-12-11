@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-31",
+  "kind": "event",
+  "type": "view.setZoom",
+  "payload": { "docId": "d-7f3a", "zoom": 1.75 }
+}

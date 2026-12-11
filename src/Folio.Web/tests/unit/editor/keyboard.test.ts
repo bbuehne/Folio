@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildShortcutTable, chordOf, clampZoom, installKeyboardRouter, normalizeChord, stepZoom, zoomKeyOf, type ZoomKey } from '../../../src/editor/keyboard';
+import { buildShortcutTable, chordOf, clampZoom, installKeyboardRouter, normalizeChord, sameZoom, stepZoom, ZOOM_STEPS, zoomKeyOf, type ZoomKey } from '../../../src/editor/keyboard';
 
 const key = (code: string, mods: Partial<{ ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }> = {}) => ({
   code,
@@ -49,15 +49,37 @@ describe('zoom', () => {
     expect(zoomKeyOf('Ctrl+KeyZ')).toBeUndefined();
   });
 
-  it('steps by 0.1 within the settings range without drifting', () => {
+  // ADR 0734 replaced the 0.1 steps of ADR 0123 with Chromium's preset steps, the steps the isolated HTML view's own
+  // Ctrl+wheel zoom takes, so every view of a tab zooms alike; 300% is seven steps from 100% instead of twenty.
+  it('steps through the preset steps within the settings range', () => {
     let z = 1;
     for (let i = 0; i < 3; i++) z = stepZoom(z, 'in');
-    expect(z).toBe(1.3);
+    expect(z).toBe(1.5);
+    for (let i = 0; i < 4; i++) z = stepZoom(z, 'in');
+    expect(z).toBe(3);
+    expect(stepZoom(1, 'out')).toBe(0.9);
+    expect(stepZoom(1.3, 'in')).toBe(1.5);
+    expect(stepZoom(1.3, 'out')).toBe(1.25);
+    expect(stepZoom(1 / 3, 'in')).toBe(0.5);
     expect(stepZoom(5, 'in')).toBe(5);
     expect(stepZoom(0.25, 'out')).toBe(0.25);
-    expect(stepZoom(2.7, 'reset')).toBe(1);
     expect(clampZoom(Number.NaN)).toBe(1);
     expect(clampZoom(100)).toBe(5);
+  });
+
+  it('resets to the default zoom, which is 1 unless given', () => {
+    expect(stepZoom(2.7, 'reset')).toBe(1);
+    expect(stepZoom(2.7, 'reset', 1.5)).toBe(1.5);
+    expect(stepZoom(1, 'reset', 9)).toBe(5);
+  });
+
+  it('has the same steps as Core (ZoomLevels.Steps)', () => {
+    expect(ZOOM_STEPS).toEqual([0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]);
+  });
+
+  it('compares zooms to two decimals', () => {
+    expect(sameZoom(1.5, 1.504)).toBe(true);
+    expect(sameZoom(1.5, 1.51)).toBe(false);
   });
 });
 

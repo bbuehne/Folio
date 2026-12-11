@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "id": "h-32",
+  "kind": "event",
+  "type": "settings.changed",
+  "payload": {
+    "wordWrap": true,
+    "minimap": false,
+    "lineNumbers": true,
+    "fontFamily": "Consolas",
+    "fontSize": 14,
+    "tabSize": 4,
+    "insertSpaces": true,
+    "previewThresholdBytes": 5242880,
+    "defaultZoom": 1.5,
+    "interfaceScale": 1.875
+  }
+}

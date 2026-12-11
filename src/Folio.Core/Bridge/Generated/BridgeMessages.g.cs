@@ -78,6 +78,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewSetModePayload> ViewSetMode { get; } = new(
         "view.setMode", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewSetModePayload);
 
+    /// <summary><c>view.setZoom</c>: event, hostToPage, M7.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewSetZoomPayload> ViewSetZoom { get; } = new(
+        "view.setZoom", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M7, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewSetZoomPayload);
+
     /// <summary><c>render.completed</c>: event, pageToHost, M2.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.RenderCompletedPayload> RenderCompleted { get; } = new(
         "render.completed", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.RenderCompletedPayload);
@@ -180,6 +184,7 @@ public static class BridgeMessages
         ViewRevealPreview,
         ViewToggleOutline,
         ViewSetMode,
+        ViewSetZoom,
         RenderCompleted,
         ContentPolicy,
         ContentRequestRemote,

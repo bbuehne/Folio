@@ -188,6 +188,8 @@ Status meanings:
 | [0375](0375-reads-and-other-programs-replace-renames.md) | Folio's reads can make another program's atomic save fail; keep them short and rare (measured) | Accepted (revisit) | 2026-12-10 |
 | [0376](0376-snap-settings-afterload-steps-and-windows-tfm.md) | Folio.Snap: per-shot settings and afterLoad steps through UI Automation; Snap becomes net10.0-windows | Accepted (revisit) | 2026-12-10 |
 | [0377](0377-test-windows-open-on-a-chosen-monitor.md) | Test-launched Folio windows open on a chosen monitor (FOLIO_TEST_MONITOR, default right-most) | Accepted (revisit) | 2026-12-10 |
+| [0378](0378-snap-command-step-and-owned-window-capture.md) | Folio.Snap runs registry commands over the automation pipe (`command` step) and captures owned windows (`captureWindow`) | Accepted (revisit) | 2026-12-11 |
+| [0379](0379-snap-rejects-captures-without-wpf-chrome.md) | Folio.Snap rejects a capture with no WPF chrome, retries once, then fails | Accepted (revisit) | 2026-12-11 |
 | [0390](0390-readable-text-on-author-backgrounds.md) | Raw HTML with an author background and no colour gets a contrasting text colour | Accepted (revisit) | 2026-12-10 |
 | [0391](0391-gantt-axis-duplicate-ticks-and-sub-clipping.md) | Gantt axis: drop duplicate neighbouring ticks; the raw HTML `<sub>` is not clipped | Accepted (revisit) | 2026-12-10 |
 | [0400](0400-html-view-own-environment-thread-and-lockdown.md) | The rendered HTML view runs in its own WebView2 environment, on its own thread, with no bridge | Accepted (revisit) | 2026-12-10 |

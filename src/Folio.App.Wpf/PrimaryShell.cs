@@ -89,6 +89,10 @@ internal sealed class PrimaryShell
             request.RequestId, request.ClientProcessId, request.Targets.Count, request.NewWindow, request.Wait);
         await _dispatcher!.InvokeAsync(() =>
         {
+            // A launch of Folio is the person's own action: a quiet start (folio-cat) ends here, so the request's window
+            // comes forward as on any launch (the launching process allowed it with AllowSetForegroundWindow).
+            Services.ShellActivation.EndQuietStart("Folio was launched");
+
             // ProcessRequestAsync creates or picks its window before its first await, so once it returns here the
             // request has a window and the idle exit will not fire.
             _ = ProcessRequestAsync(request);
@@ -130,6 +134,22 @@ internal sealed class PrimaryShell
         // Starts reading the previous session now; windows are created from it in StartAsync (ADR 0100).
         using var session = new ShellSession(_paths, settings, _logging.LoggerFactory);
         _session = session;
+
+        // A primary folio mcp started for a display command (folio-cat, ADR 0714 amendment): nothing it shows takes the
+        // foreground until the person activates Folio. Begun before any window exists. No-activate mode is stricter already.
+        if (options.QuietStart && !Services.ShellActivation.NoActivate)
+        {
+            var quietStart = new Services.QuietStart();
+            Services.ShellActivation.BeginQuietStart(
+                quietStart,
+                _paths.IsOverridden ? Environment.GetEnvironmentVariable(TestMonitor.EnvironmentVariable) : null);
+            _log.LogInformation("Quiet start: started for a display command; no window is activated until the person activates Folio");
+            _ = quietStart.Ended.ContinueWith(
+                ended => _log.LogInformation("Quiet start ended: {Reason}", ended.Result),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
 
         UiThreadPriority.ApplyToCurrentThread(); // ahead of WebView2's renderer threads on few cores (ADR 0135)
         var application = new App();
@@ -215,7 +235,7 @@ internal sealed class PrimaryShell
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
         automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
-        display?.Attach(appViewModel, windowManager, application.Dispatcher);
+        display?.Attach(appViewModel, windowManager, application.Dispatcher, _ready.Task); // commands run once the session is restored
 
         try
         {
@@ -309,10 +329,17 @@ internal sealed class PrimaryShell
             {
                 if (options.BackgroundPrimary)
                 {
-                    // Started for a --wait launch (ADR 0150): no window of its own; the launch forwards its files
-                    // next. Restored windows (if any) are shown as on any start.
+                    // Started for a --wait launch or by folio mcp (ADR 0150): no window of its own; the launch forwards its
+                    // files next. Restored windows (if any) are shown as on any start; quietly when folio mcp started it.
                     _ready.TrySetResult();
                     StartIdleExitIfWindowless();
+                    if (Services.ShellActivation.CurrentQuietStart is { IsActive: true } quietStart && restored.Notices.Count > 0)
+                    {
+                        // The notices are for the person: shown when they come to Folio, not behind their back (folio-cat).
+                        _log.LogInformation("Quiet start: {Count} restore notices wait until the person activates Folio", restored.Notices.Count);
+                        await quietStart.Ended.ConfigureAwait(true);
+                    }
+
                     await _session.ShowNoticesAsync(restored).ConfigureAwait(true);
                     return;
                 }
@@ -466,9 +493,9 @@ internal sealed class PrimaryShell
         e.Handled = true;
         string message = "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
             "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".";
-        if (Services.ShellActivation.NoActivate)
+        if (Services.ShellActivation.IsQuiet)
         {
-            // MessageBox always activates (ADR 0114).
+            // MessageBox always activates (ADR 0114; quiet start, folio-cat).
             Dialogs.ShellDialog.Show(null, "Folio", message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
             return;
         }

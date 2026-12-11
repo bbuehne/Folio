@@ -58,9 +58,9 @@ internal sealed class WindowManager(ILogger log) : IWindowManager, ITabStripLoca
         }
 
         ShellActivation.Show(view);
-        if (ShellActivation.NoActivate)
+        if (ShellActivation.IsQuiet)
         {
-            // The window is not activated (ADR 0114), so OnActivated will not run; keep the app's notion of the
+            // The window is not activated (ADR 0114, quiet start), so OnActivated will not run; keep the app's notion of the
             // last active window as it would be after a normal, activating Show.
             app.NotifyWindowActivated(window);
         }

@@ -289,7 +289,16 @@ public sealed class WindowViewModel : ObservableObject
     /// </summary>
     /// <param name="path">A path; made absolute against the current directory if relative.</param>
     /// <param name="cancellationToken">Cancels reading.</param>
-    public async Task<OpenDocumentResult> OpenDocumentAsync(string path, CancellationToken cancellationToken = default)
+    public Task<OpenDocumentResult> OpenDocumentAsync(string path, CancellationToken cancellationToken = default) =>
+        OpenDocumentAsync(path, bringForward: true, cancellationToken);
+
+    /// <summary>
+    /// <see cref="OpenDocumentAsync(string, CancellationToken)"/>; with <paramref name="bringForward"/> false a path that is
+    /// already open (or that another request opens while this one loads) only has its tab selected: no window is activated
+    /// (display commands, ADR 0714; folio-cat). An overlapping open of the same path started by another request keeps that
+    /// request's own choice.
+    /// </summary>
+    public async Task<OpenDocumentResult> OpenDocumentAsync(string path, bool bringForward, CancellationToken cancellationToken)
     {
         ThrowIfClosed();
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -305,17 +314,17 @@ public sealed class WindowViewModel : ObservableObject
             return new OpenDocumentResult(OpenStatus.Folder, null);
         }
 
-        if (_app.ActivateExisting(fullPath) is { } existing)
+        if (_app.ActivateExisting(fullPath, null, bringForward) is { } existing)
         {
             _app.RecordRecent(fullPath);
             return new OpenDocumentResult(OpenStatus.Activated, existing);
         }
 
         // Overlapping requests for the same path (command line plus a second launch) share one load.
-        return await _app.OpenOnceAsync(fullPath, () => LoadIntoNewTabAsync(fullPath, cancellationToken)).ConfigureAwait(true);
+        return await _app.OpenOnceAsync(fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward, cancellationToken), bringForward).ConfigureAwait(true);
     }
 
-    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(string fullPath, CancellationToken cancellationToken)
+    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(string fullPath, bool bringForward, CancellationToken cancellationToken)
     {
         DocumentLoadResult load;
         try
@@ -351,7 +360,7 @@ public sealed class WindowViewModel : ObservableObject
         }
 
         // Another request may have opened the same file while this one was loading.
-        if (_app.ActivateExisting(fullPath) is { } raced)
+        if (_app.ActivateExisting(fullPath, null, bringForward) is { } raced)
         {
             return new OpenDocumentResult(OpenStatus.Activated, raced);
         }
@@ -368,7 +377,7 @@ public sealed class WindowViewModel : ObservableObject
             return new OpenDocumentResult(OpenStatus.Failed, null);
         }
 
-        if (_app.ActivateExisting(fullPath) is { } racedAfterProbe)
+        if (_app.ActivateExisting(fullPath, null, bringForward) is { } racedAfterProbe)
         {
             return new OpenDocumentResult(OpenStatus.Activated, racedAfterProbe);
         }

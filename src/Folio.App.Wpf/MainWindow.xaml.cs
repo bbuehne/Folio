@@ -111,9 +111,10 @@ public partial class MainWindow : Window
     {
         Services.ShellActivation.Restore(this);
         Show();
-        if (Services.ShellActivation.NoActivate)
+        if (Services.ShellActivation.IsQuiet)
         {
-            // No foreground in automation and UI tests (ADR 0114); record it as the active window instead.
+            // No foreground in automation and UI tests (ADR 0114), nor during the quiet start of a primary folio mcp started
+            // (session restore activates its last active window through here; folio-cat). Record it as the active window instead.
             Model.App.NotifyWindowActivated(Model.Window);
             return;
         }

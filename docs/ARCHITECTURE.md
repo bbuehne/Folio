@@ -44,7 +44,7 @@ flowchart LR
 | `Folio.ViewModels` | class library, `net10.0` | Window, tab, command, banner, status bar, settings view models; per-tab `BridgeSession` that routes bridge messages to Core and commands; the shell seam interfaces (section 2) | `Folio.Core` only |
 | `Folio.App.Wpf` | WPF exe, `net10.0-windows` | XAML views, `App` startup, WebView2 hosting (`EditorWebView`, `AppWebEnvironment`, `WebViewBridgeTransport`, request blocking), implementations of the seam interfaces, jump lists, DPI and theme plumbing, tab drag/tear-off visuals | `Folio.ViewModels`, `Folio.Core`, WPF, `Microsoft.Web.WebView2` |
 | `Folio.Web` | TypeScript, Vite, pnpm | Editor page (Monaco raw editor, rendered preview, split view, diff view, outline), the isolated Markdown module, renderers, the TS bridge client and the protocol types (source of truth) | npm packages under the license rule |
-| `Folio.PreviewHandler` (M7) | out-of-process COM server, `net10.0-windows` | Explorer preview pane for `.md` | `Folio.Core`, WebView2, the `preview` page of `Folio.Web`. Never `Folio.App.Wpf` |
+| `Folio.PreviewHandler` (M7, ADR 0736) | WinExe, COM local server, `net10.0-windows` | Explorer preview pane for `.md`/`.markdown` (section 8.4) | `Folio.Core`, the WebView2 Core API, the `explorer-preview` page of `Folio.Web`. Never `Folio.App.Wpf`, `Folio.ViewModels`, WPF, WinForms or Velopack |
 | `tools/Folio.Snap` | console, `net10.0` | Screenshot harness (SPEC 8.2; ADR 0110 to 0113) | `Folio.Core` only (pipe client, instance identity). It talks to the app through the CLI and the `--automation` pipe commands; it does not use FlaUI or UI Automation (the captures are made inside the app by `PrintWindow`, ADR 0111) |
 | `tools/Folio.BridgeGen` | console, `net10.0` | Generates C# bridge records from the JSON Schema (section 6.8) | BCL only |
 
@@ -61,13 +61,14 @@ src/
   Folio.ViewModels/
   Folio.App.Wpf/
   Folio.Web/              package.json, vite.config.ts, src/ (bridge/, editor/, host/ built in M1; views/ has the view-mode layout since folio-7aq.13 (ADR 0170); markdown/ built in M2 by folio-7aq.4; render/ holds only a README until later M2 tasks), tests/unit (Vitest), tests/e2e (Playwright)
-  Folio.PreviewHandler/   (M7, not built)
+  Folio.PreviewHandler/   Explorer preview pane COM local server (M7, folio-4x5.4)
 tests/
   Folio.Core.Tests/       xUnit
   Folio.ViewModels.Tests/ xUnit, fake seams
   Folio.Architecture.Tests/  reference rules (section 1.2)
   Folio.App.Wpf.Tests/    xUnit, in-process: real WebView2 and WPF controls on an STA thread (section 10)
   Folio.UiTests/          FlaUI smoke tests against the real Folio.exe, with the foreground guard (section 10)
+  Folio.PreviewHandler.Tests/ the preview handler exe driven through COM from an off-screen test pane (section 8.4)
   Folio.Core.IpcTestHost/ helper exe for the real-process single-instance tests
   bridge-contract/        golden bridge envelopes shared by xUnit and Vitest (section 6.8)
 tools/
@@ -90,7 +91,7 @@ Web build output: `src/Folio.Web/dist/` is copied into the app output as `web/` 
 2. **Architecture test** (`tests/Folio.Architecture.Tests`, plain reflection, no third-party library): loads each Folio assembly and checks `GetReferencedAssemblies()`:
    - `Folio.Core` references no `Folio.*` assembly and none of `PresentationFramework`, `PresentationCore`, `WindowsBase`, `System.Xaml`, `Microsoft.Web.WebView2.*`, `Microsoft.WindowsAppSDK*`, `Velopack*` (the updater lives in the shell only, ADR 0700).
    - `Folio.ViewModels` references `Folio.Core` and nothing from the same deny list.
-   - `Folio.PreviewHandler` does not reference `Folio.App.Wpf` or `Folio.ViewModels`. **Not built (M7):** the rule is added with the project (`folio-4x5.4`). The compiler omits references to assemblies whose types are never used, so the test can assert the allowed set only, not "references `Folio.Core`" (`ReferenceRulesTests`).
+   - `Folio.PreviewHandler` references no `Folio*` assembly other than `Folio.Core`, and none of `PresentationFramework`, `PresentationCore`, `WindowsBase`, `System.Xaml`, `System.Windows.Forms*`, `Microsoft.Web.WebView2.Wpf`/`.WinForms`, `Microsoft.WindowsAppSDK*`, `Velopack*`. **[implemented, folio-4x5.4]** The compiler omits references to assemblies whose types are never used, so the test asserts the allowed set only, not "references `Folio.Core`" (`ReferenceRulesTests`).
 3. **Graphify** (EXECUTION_PLAN section 2): a `graphify path` query was evaluated in M0 and is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
 4. **Web isolation:** an ESLint `no-restricted-imports` override on `src/Folio.Web/src/markdown/**` forbids imports of `monaco-editor`, `../bridge`, `../render`, `../views`, and the Vitest suite for that folder runs in the `node` environment (no DOM). If the module ever needs the DOM, those tests fail.
 
@@ -708,7 +709,7 @@ Core's `AppPaths` service is the only code that knows these paths. All roots can
 | Recent files and folders | `%LOCALAPPDATA%\Folio\State\recent.json` | Machine-specific paths |
 | Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\<sha256>.fhx`, one self-describing, content-addressed file per dirty tab (ADR 0080) | Unsaved work: must survive restarts, updates and crashes; can be large, so not roaming. Written with `AtomicFile`, never rewritten in place, debounced about 1 s after the last update and on shutdown **[implemented: `Folio.Core.Session`, folio-72m.4]** |
 | Logs and crash reports | `%LOCALAPPDATA%\Folio\Logs\`, `%LOCALAPPDATA%\Folio\Crash\` | Rolling files (SPEC 5.10) |
-| WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent` | Regenerable cache |
+| WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent`, `...\ExplorerPreview` (the Explorer preview handler's own, ADR 0736) | Regenerable cache |
 | Tectonic binary (if downloaded) and its package cache (post-1.0, ADR 0200; not created in 1.0) | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
 | Installed app (Velopack) | `%LOCALAPPDATA%\<packId>\` with `current\` | Velopack replaces `current\` on update and deletes the whole `%LOCALAPPDATA%\{packId}` folder on uninstall **[verified: Velopack docs, "Uninstalling", "How updates work"]** |
 
@@ -723,7 +724,7 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 - **Checks.** Only from File > Check for Updates..., or once after startup when `updates.checkOnStartup` is on (default on, owner decision q14). Never with `--data-dir`/`FOLIO_DATA_DIR`, `--automation`, `FOLIO_DISABLE_UPDATES`, or outside an install: then no `UpdateManager` is created.
 - **Apply.** Nothing is downloaded before the user chooses. Restart and Update runs the normal exit flow (session and hot exit written, unprotected dirty tabs prompted) and sets the restart flag only if it completes; `Program.Main` hands the update to the updater (`WaitExitThenApplyUpdates`) as its last step after every store is disposed. Install When Folio Closes does the same without restart.
 - **Packaging.** `tools/packaging/Pack-Folio.ps1`: self-contained win-x64 publish (web layer included), `vpk pack --framework webview2`, output in `artifacts/` (ignored). CI `package` job: artifact only. `.github/workflows/release.yml`: manual dispatch, draft release only. Unsigned (ADR 0704).
-- **Preview handler.** The updater kills processes under `current\`; the preview handler (folio-4x5.4) must be out of process and tolerate that (ADR 0706).
+- **Preview handler.** The updater kills processes under `current\`; the preview handler (folio-4x5.4) is out of process and tolerates that (ADR 0706, 0736; section 8.4). `Pack-Folio.ps1` publishes it self-contained to its own folder and merges it beside `Folio.exe` (identical shared files only; the app's `WindowsBase.dll` wins).
 
 ### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH, first-run Welcome, make Folio the default (SPEC 5.9, folio-4x5.2, folio-4x5.3, folio-4x5.12, folio-4x5.14, ADR 0720 to 0724, 0731, 0735)
 
@@ -765,6 +766,63 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
   download, published NativeAOT by `Pack-Folio.ps1` with Velopack's Setup embedded. A task dialog asks Install / Cancel;
   Install extracts, verifies and runs Velopack's Setup from a private temp folder and deletes it (ADR 0732). Tests:
   `tests/Folio.Setup.Tests` (no dialog is shown; the run step uses test doubles).
+
+### 8.4 Explorer preview pane for Markdown (SPEC 5.9, folio-4x5.4, ADR 0736)
+
+**[implemented and tested against a test pane through COM; not yet run in Explorer: RELEASING.md 8.1, folio-4x5.8]**
+
+- **Opt-in, per user.** The setting is `shell.explorerPreview` (default off), shown in Settings > File Explorer.
+  - Core `Integration/ExplorerPreviewRegistration` writes, through `IRegistryAccess` (section 8.3):
+    - `HKCU\Software\Classes\CLSID\{7AC1DBD7-76AA-48FB-9CFD-C90B0A6ED294}`: name, `DisplayName`, and `LocalServer32` =
+      the quoted `<root>\current\Folio.PreviewHandler.exe`.
+    - `Software\Classes\.md` and `.markdown`: `ShellEx\{8895B1C6-B41F-4C1C-A562-0D564250836F}` = that CLSID.
+    - The per-user `Software\Microsoft\Windows\CurrentVersion\PreviewHandlers` value.
+  - An extension whose per-user value names another handler is left alone and reported as `Blocked`.
+  - Removal (setting off, uninstall) deletes only values naming Folio's CLSID, then the keys that are left empty.
+  - `ShellIntegration.Apply`/`Uninstall` call it, so the follower and the Velopack hooks need nothing new (section 8.3).
+- **`src/Folio.PreviewHandler`** (WinExe; references `Folio.Core` and `Microsoft.Web.WebView2.Core` only):
+  - `Program`: `-Embedding`, plus `--data-dir`, `--clsid`, `--web-root` and `--idle-seconds` for tests. It sets the current
+    directory to its own folder, starts a COM STA, and registers the class object
+    (`CoRegisterClassObject(LOCAL_SERVER, MULTIPLEUSE|SUSPENDED)`, then `CoResumeClassObjects`). It exits 60 s after the
+    last handler object is released.
+  - `StaLoop`: the Win32 message loop, a `SynchronizationContext` posting to a message-only window, and timers.
+  - `PreviewHandlerObject`: source-generated COM (`[GeneratedComClass]`). It implements `IPreviewHandler`,
+    `IInitializeWithStream`, `IInitializeWithFile`, `IObjectWithSite`, `IOleWindow` and `IPreviewHandlerVisuals`. Every
+    method catches every exception and returns an HRESULT.
+  - `PreviewSession`, one per Initialize to Unload:
+    - It creates the child window `FolioPreviewHandlerHost` in `DoPreview` and follows `SetWindow`/`SetRect`.
+    - It reads the content off the STA: the stream on an MTA thread (marshalled), a file on the thread pool, both
+      time-boxed.
+    - It never blocks the STA.
+    - It sets the window properties `Folio.PreviewHandler.Rendered` (sequence number) and `.Fallback` (tests read them).
+  - `PreviewContent`: size limit (`largeFile.previewThresholdBytes`; the stream size comes from `IStream::Stat` before
+    reading), `DocumentCodec` decoding, and notices for binary, missing and locked files. Files are opened read-only with
+    share `ReadWrite|Delete`.
+  - `PreviewTheme`: high contrast, then the `theme` setting, then `AppsUseLightTheme`.
+  - `PreviewWebView`: a WebView2 Core controller with user data folder `Cache\WebView2\ExplorerPreview`.
+    - The app folder is mapped as `app.folio.invalid` with access Deny.
+    - A request filter allows only that host and document-folder files (Core `DocumentFolderFiles`).
+    - Navigation, frames, new windows, downloads and permissions are refused. No devtools, context menu or script dialogs.
+    - It shows `show` messages and waits for `rendered`. On failure or timeout the window paints a plain GDI message.
+- **`Folio.Web` `explorer-preview.html`** (`src/explorerPreview/`) is the editor's `LivePreview` in rendered mode (same
+  worker, sanitizer, themes and async blocks). It has no bridge and no remote content. Messages:
+  - `show` {seq, theme, text | notice, resourceBase?}, validated by `protocol.ts`.
+  - `rendered` {seq, blockErrors}.
+- **Packaging.** `Pack-Folio.ps1` publishes it self-contained to `artifacts\publish\preview-handler-<rid>` and merges it
+  into the app's publish folder. Shared files must be identical, except `WindowsBase.dll`, where the app's copy is kept.
+  It checks the handler's runtime packs, and requires `Folio.PreviewHandler.exe` and `web\explorer-preview.html`.
+- **Tests.**
+  - Core: registration on the in-memory and test-root registries, plus `ShellIntegration` and the follower.
+  - Vitest and Playwright for the page.
+  - `tests/Folio.PreviewHandler.Tests`, two kinds:
+    - Unit tests: content, theme, messages, command line.
+    - Process tests: the real exe as a COM server under a fresh, unregistered CLSID, called through COM's proxies from an
+      STA, with an off-screen, non-activating WPF window as the pane. They cover rendering in light and dark
+      (screenshots), resize, re-use after Unload, document-folder images, notices, out-of-order calls, a missing page, the
+      server being killed mid-preview, idle exit and focus.
+  - `FOLIO_PREVIEW_HANDLER_UNDER_TEST` points the process tests at a published handler.
+- **Not verified:** that Explorer activates a `LocalServer32` preview handler and finds the per-extension value. The
+  fallback is a PowerToys-style prevhost shim (ADR 0736).
 
 ### 8.1 Session restore and hot exit (`Folio.Core.Session`, ADR 0080 to 0082)
 

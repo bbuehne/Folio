@@ -384,11 +384,7 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
             return null;
         }
 
-        if (tab.ViewMode == ViewMode.Rendered && tab.AvailableViewModes.Contains(ViewMode.Split))
-        {
-            tab.ViewMode = ViewMode.Split;
-        }
-
+        tab.ShowEditorForReveal(); // Rendered becomes Split (ADR 0506, 0733)
         tab.RequestReveal(match.Line, match.Column, match.EndLine, match.EndColumn); // the whole match is selected (ADR 0532)
         return tab;
     }

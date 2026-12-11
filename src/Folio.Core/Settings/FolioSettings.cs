@@ -111,6 +111,34 @@ public sealed record ShellSettings
     public bool FolioOnPath { get; init; }
 }
 
+/// <summary>
+/// The view a file opened from disk starts in (folio-4x5.15, ADR 0733). File key values <c>raw</c>, <c>rendered</c>,
+/// <c>split</c>. Mirrors the tab view modes of SPEC 5.2; Core has no dependency on the view models' enum.
+/// </summary>
+public enum DefaultViewMode
+{
+    /// <summary>The editor only.</summary>
+    Raw,
+
+    /// <summary>The rendered view only (preview, HTML page or table).</summary>
+    Rendered,
+
+    /// <summary>The editor and the rendered view side by side.</summary>
+    Split,
+}
+
+/// <summary>How documents are shown (folio-4x5.15, ADR 0733).</summary>
+public sealed record ViewSettings
+{
+    /// <summary>
+    /// Default <see cref="DefaultViewMode.Rendered"/> (owner request 2026-12-11): a file opened from disk starts in this view
+    /// when its format offers it. Formats without a rendered view (plain text, code, LaTeX) and files above
+    /// <see cref="LargeFileSettings.PreviewThresholdBytes"/> start raw. Restored tabs keep their saved view, a new untitled
+    /// document starts raw, and a caller that asks for a view (automation, <c>folio mcp open</c>) gets that view.
+    /// </summary>
+    public DefaultViewMode DefaultMode { get; init; } = DefaultViewMode.Rendered;
+}
+
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>
 public sealed record UpdateSettings
 {
@@ -209,6 +237,9 @@ public sealed record FolioSettings
 
     /// <summary>Default true (SPEC 5.1): unsaved buffers survive quitting and are restored.</summary>
     public bool HotExit { get; init; } = true;
+
+    /// <summary>The view files open in (ADR 0733).</summary>
+    public ViewSettings View { get; init; } = new();
 
     public AutosaveSettings Autosave { get; init; } = new();
     public MarkdownSettings Markdown { get; init; } = new();

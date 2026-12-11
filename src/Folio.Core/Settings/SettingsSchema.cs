@@ -40,6 +40,8 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("autoReloadWhenClean", s => s.AutoReloadWhenClean, (s, v) => s with { AutoReloadWhenClean = v }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("hotExit", s => s.HotExit, (s, v) => s with { HotExit = v }, Parsers.Bool, Writers.Bool));
 
+        list.Add(new SettingDescriptor<DefaultViewMode>("view.defaultMode", s => s.View.DefaultMode, (s, v) => s with { View = s.View with { DefaultMode = v } }, Parsers.Enum<DefaultViewMode>, Writers.Enum));
+
         list.Add(new SettingDescriptor<bool>("autosave.enabled", s => s.Autosave.Enabled, (s, v) => s with { Autosave = s.Autosave with { Enabled = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<int>("autosave.delayMs", s => s.Autosave.DelayMs, (s, v) => s with { Autosave = s.Autosave with { DelayMs = v } }, Parsers.Int(AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs), Writers.Int));
 

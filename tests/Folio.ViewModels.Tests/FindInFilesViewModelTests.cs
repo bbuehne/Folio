@@ -465,6 +465,7 @@ public sealed class FindInFilesViewModelTests : IDisposable
         Assert.Equal((3, 7), (tab.PendingRevealLine, tab.PendingRevealColumn));
         Assert.Equal((3, 13), tab.PendingRevealEnd); // the whole match is selected (folio-y2u.11, ADR 0532)
         Assert.Same(file.Matches[0], vm.SelectedItem);
+        Assert.Equal(DocViewMode.Split, tab.ViewMode); // opened Rendered by default (ADR 0733), the reveal shows the editor
 
         // The second match: the same tab, now showing the rendered view only, switches to Split and reveals line 4.
         tab.ViewMode = DocViewMode.Rendered;

@@ -138,7 +138,8 @@ public sealed class SessionCoordinatorTests
         Expect(() => w1.ActiveTab = a, "activate tab");
         Expect(() => w1.MoveTab(a, 1), "move tab");
         Expect(() => b.ApplyEdits([new TextEdit(1, 1, 1, 1, "x")]), "edit");
-        Expect(() => a.ViewMode = ViewMode.Rendered, "view mode");
+        Assert.Equal(ViewMode.Rendered, a.ViewMode); // view.defaultMode (ADR 0733), so the change below is to Raw
+        Expect(() => a.ViewMode = ViewMode.Raw, "view mode");
         Expect(() => a.ViewState = new TabViewState { FirstVisibleLine = 9 }, "view state");
         Expect(() => w1.Placement = new WindowPlacement(new PlacementRect(1, 2, 300, 200), false), "placement");
         WindowViewModel w2 = null!;

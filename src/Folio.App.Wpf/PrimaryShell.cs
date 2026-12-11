@@ -518,6 +518,8 @@ internal sealed class PrimaryShell
             tabs.Add(tab);
             if (targets[i].Line is int line)
             {
+                // --line needs the editor: a tab that opened (or was) in the rendered view switches to Split (ADR 0733).
+                tab.ShowEditorForReveal();
                 tab.PendingRevealLine = line;
             }
         }

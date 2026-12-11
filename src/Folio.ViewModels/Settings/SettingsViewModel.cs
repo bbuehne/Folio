@@ -118,6 +118,14 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         new(ThemeMode.Dark, "Dark"),
     ];
 
+    /// <summary>The choices for <see cref="DefaultViewMode"/> (ADR 0733).</summary>
+    public IReadOnlyList<SettingsChoice<DefaultViewMode>> DefaultViewModeChoices { get; } =
+    [
+        new(DefaultViewMode.Rendered, "Rendered"),
+        new(DefaultViewMode.Split, "Split (editor and rendered side by side)"),
+        new(DefaultViewMode.Raw, "Raw (editor only)"),
+    ];
+
     /// <summary>The choices for <see cref="AutosaveMode"/>.</summary>
     public IReadOnlyList<SettingsChoice<AutosaveMode>> AutosaveChoices { get; } =
     [
@@ -215,6 +223,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     {
         get => _shown.Updates.CheckOnStartup;
         set => Commit(_shown.Updates.CheckOnStartup == value, s => s with { Updates = s.Updates with { CheckOnStartup = value } }, nameof(CheckForUpdatesOnStartup));
+    }
+
+    /// <summary>The view a file opened from disk starts in (folio-4x5.15, ADR 0733); default Rendered.</summary>
+    public DefaultViewMode DefaultViewMode
+    {
+        get => _shown.View.DefaultMode;
+        set => Commit(_shown.View.DefaultMode == value, s => s with { View = s.View with { DefaultMode = value } }, nameof(DefaultViewMode));
     }
 
     // ---- autosave ----

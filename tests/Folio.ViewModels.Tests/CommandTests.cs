@@ -485,6 +485,8 @@ public sealed class CommandTests
         using var t = new TestApp();
         WindowViewModel window = t.App.NewWindow();
         DocumentTabViewModel tab = await OpenAsync(window, t.Temp.Write("a.md", "# a\n"));
+        Assert.Equal(ViewMode.Rendered, tab.ViewMode); // view.defaultMode (ADR 0733)
+        tab.ViewMode = ViewMode.Raw; // the cycle is checked from Raw
 
         var seen = new List<ViewMode> { tab.ViewMode };
         for (int i = 0; i < 3; i++)
@@ -556,6 +558,7 @@ public sealed class CommandTests
 
         WindowViewModel window = t.App.NewWindow();
         await window.OpenDocumentAsync(t.Temp.Write("doc.md", "| a |\n|-|\n| 1 |\n"), Ct);
+        window.ActiveTab!.ViewMode = ViewMode.Raw; // an editor view; the file opened Rendered by default (ADR 0733)
         t.App.Commands.NotifyAllEnabledChanged();
         Assert.True(Enabled(t, CommandIds.MarkdownFormatTable));
         Assert.Null(t.App.Commands.Commands.Single(c => c.Id == CommandIds.MarkdownFormatTable).DefaultGesture);

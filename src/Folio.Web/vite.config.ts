@@ -358,6 +358,8 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         editor: resolve(import.meta.dirname, 'editor.html'),
+        // The Explorer preview pane page of Folio.PreviewHandler.exe (folio-4x5.4, ADR 0736).
+        'explorer-preview': resolve(import.meta.dirname, 'explorer-preview.html'),
       },
     },
   },

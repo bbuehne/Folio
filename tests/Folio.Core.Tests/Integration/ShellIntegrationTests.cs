@@ -275,4 +275,56 @@ public sealed class ShellIntegrationTests
     {
         Assert.Equal(expected, ShellIntegrationPolicy.FollowsSettings(installed ? Root : null, overridden, automation));
     }
+
+    [Fact]
+    public void The_preview_handler_path_is_in_the_install_s_current_folder()
+    {
+        var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
+        Assert.Equal(Root + @"\current\Folio.PreviewHandler.exe", integration.PreviewHandlerPath);
+        Assert.Equal(InstallLayout.CurrentPreviewHandlerPath(Root), integration.PreviewHandlerPath);
+    }
+
+    [Fact]
+    public void Install_registers_the_Explorer_preview_only_when_the_setting_is_on()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "explorerPreview": true } }""");
+        using var store = new SettingsStore(dir.Paths);
+        InMemoryRegistry registry = Hive();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+
+        ShellIntegrationRun run = integration.ApplySettings(store);
+
+        Assert.True(run.ExplorerPreview);
+        Assert.NotNull(run.Result.ExplorerPreview);
+        Assert.True(run.Result.ExplorerPreview!.Changed);
+        Assert.Equal([".md", ".markdown"], ExplorerPreviewRegistration.RegisteredExtensions(registry, integration.PreviewHandlerPath));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+        Assert.Equal((1, 0), (notifier.Associations, notifier.Environment));
+
+        // Again: nothing to write, nothing to announce.
+        ShellIntegrationRun again = integration.ApplySettings(store);
+        Assert.False(again.Result.ExplorerPreview!.Changed);
+        Assert.Equal((1, 0), (notifier.Associations, notifier.Environment));
+    }
+
+    [Fact]
+    public void Uninstall_removes_the_Explorer_preview_but_not_another_apps_handler()
+    {
+        InMemoryRegistry registry = ExplorerPreviewRegistrationTests.Hive(Hive());
+        const string other = "{45C61D60-1D4B-4D3F-A1D2-ACDB4F6EC0F0}";
+        registry.Seed(ExplorerPreviewRegistration.HandlerKey(".markdown"), null, RegistryData.String(other));
+        IReadOnlyList<string> before = registry.Snapshot();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+        ShellIntegrationResult applied = integration.Apply(new FileAssociationSettings { Markdown = true }, folioOnPath: false, explorerPreview: true);
+        Assert.Equal([".markdown"], applied.ExplorerPreview!.Blocked);
+
+        ShellIntegrationResult result = integration.Uninstall();
+
+        Assert.True(result.AssociationsChanged || result.ExplorerPreview?.Changed == true);
+        Assert.Equal(before, registry.Snapshot());
+        Assert.Equal(RegistryData.String(other), registry.GetValue(ExplorerPreviewRegistration.HandlerKey(".markdown"), null));
+    }
 }

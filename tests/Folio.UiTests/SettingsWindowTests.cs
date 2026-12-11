@@ -107,6 +107,7 @@ public class SettingsWindowTests
             "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
             "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociationsHint",
             "Setting_FolioOnPath", "Setting_FolioOnPathHint",
+            "Setting_ExplorerPreview", "Setting_ExplorerPreviewHint",
             "Settings_OpenFile", "Settings_Close", "Settings_FilePath",
         ];
         foreach (string id in ids)

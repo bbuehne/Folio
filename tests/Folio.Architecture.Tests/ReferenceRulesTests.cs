@@ -92,7 +92,31 @@ public class ReferenceRulesTests
             $"The setup bootstrapper must not reference Folio assemblies, but references: {string.Join(", ", folioReferences)}");
     }
 
-    // Rule: Folio.PreviewHandler references neither Folio.App.Wpf nor Folio.ViewModels.
+    [Fact]
+    public void The_Explorer_preview_handler_references_only_Core_and_no_UI_framework()
+    {
+        // src/Folio.PreviewHandler (folio-4x5.4, ADR 0736) runs beside Explorer as its own COM server: Core for decoding,
+        // settings and paths, WebView2's Core API for rendering; never the WPF shell, the ViewModels, WPF, WinForms or
+        // the updater (it must start fast and never be mistaken for the app).
+        string[] references = ArchitectureRules.LoadFolioAssembly("Folio.PreviewHandler")
+            .GetReferencedAssemblies()
+            .Select(r => r.Name!)
+            .ToArray();
+
+        string[] folioReferences = references.Where(n => n.StartsWith("Folio", StringComparison.OrdinalIgnoreCase) && n != "Folio.Core").ToArray();
+        Assert.True(folioReferences.Length == 0,
+            $"Folio.PreviewHandler may reference only Folio.Core among Folio assemblies, but references: {string.Join(", ", folioReferences)}");
+
+        string[] denied =
+        [
+            "PresentationFramework", "PresentationCore", "WindowsBase", "System.Xaml", "System.Windows.Forms*",
+            "Microsoft.Web.WebView2.Wpf", "Microsoft.Web.WebView2.WinForms", "Microsoft.WindowsAppSDK*", "Velopack*",
+        ];
+        string[] violations = references.Where(n => denied.Any(pattern => Matches(pattern, n))).ToArray();
+        Assert.True(violations.Length == 0,
+            $"Folio.PreviewHandler must not reference UI frameworks or the updater, but references: {string.Join(", ", violations)}");
+    }
+
     // Deliberately not implemented yet: the project does not exist until M7. The rule is added
     // together with the project in Beads task folio-4x5.4 (Explorer preview handler for .md);
     // see docs/ARCHITECTURE.md section 1.2 item 2.

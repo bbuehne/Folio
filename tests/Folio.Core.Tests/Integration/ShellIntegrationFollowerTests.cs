@@ -131,4 +131,25 @@ public sealed class ShellIntegrationFollowerTests
         Assert.True(store.Current.Shell.FolioOnPath);
         Assert.True(store.IsSetInFile(ShellIntegration.FolioOnPathKey));
     }
+
+    [Fact]
+    public void Turning_the_Explorer_preview_on_and_off_registers_and_removes_the_handler()
+    {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        var registry = new InMemoryRegistry();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
+        follower.Start();
+        Assert.Empty(registry.Keys); // off by default
+
+        store.Update(s => s with { Shell = s.Shell with { ExplorerPreview = true } });
+        Assert.Equal([".md", ".markdown"], ExplorerPreviewRegistration.RegisteredExtensions(registry, integration.PreviewHandlerPath));
+
+        store.Update(s => s with { Shell = s.Shell with { ExplorerPreview = false } });
+        Assert.Empty(ExplorerPreviewRegistration.RegisteredExtensions(registry, integration.PreviewHandlerPath));
+        Assert.False(registry.KeyExists(ExplorerPreviewRegistration.ClsidKey));
+        Assert.Equal((2, 0), (notifier.Associations, notifier.Environment));
+    }
 }

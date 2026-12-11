@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Explorer preview pane handler for Markdown (folio-4x5.4, ADR 0736): an out-of-process COM local server
+       (LocalServer32), never loaded into Explorer or prevhost. It renders with WebView2 and the web layer's
+       explorer-preview page from <install>\current\web\. References Folio.Core only (settings, paths, decoding, the
+       document folder policy); never Folio.App.Wpf or Folio.ViewModels (tests/Folio.Architecture.Tests). Published
+       self-contained into the app's publish folder by tools/packaging/Pack-Folio.ps1. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>Folio.PreviewHandler</AssemblyName>
+    <RootNamespace>Folio.PreviewHandler</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>..\Folio.App.Wpf\Assets\Markdown.ico</ApplicationIcon>
+    <!-- LibraryImport and the source-generated COM interfaces emit unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Folio.Core\Folio.Core.csproj" />
+  </ItemGroup>
+
+  <!-- The WebView2 package references its WPF and WinForms controls too; this exe uses only the Core API (a controller
+       in a plain Win32 window), so they are dropped: no WPF or WinForms in the preview handler. -->
+  <Target Name="FolioWebView2CoreOnly" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folio.PreviewHandler.Tests" />
+  </ItemGroup>
+
+</Project>

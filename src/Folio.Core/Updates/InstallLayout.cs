@@ -68,6 +68,16 @@ public static class InstallLayout
         return Path.Combine(Path.GetFullPath(installRoot), CurrentFolderName, MainExeName);
     }
 
+    /// <summary>The Explorer preview pane handler, a COM local server beside <see cref="MainExeName"/> (ADR 0736).</summary>
+    public const string PreviewHandlerExeName = "Folio.PreviewHandler.exe";
+
+    /// <summary><c>&lt;root&gt;\current\Folio.PreviewHandler.exe</c>: what the preview handler's <c>LocalServer32</c> names (ADR 0706, 0736).</summary>
+    public static string CurrentPreviewHandlerPath(string installRoot)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(installRoot);
+        return Path.Combine(Path.GetFullPath(installRoot), CurrentFolderName, PreviewHandlerExeName);
+    }
+
     /// <summary><c>&lt;root&gt;\current\bin</c>: the folder Folio adds to the user's PATH (ADR 0722).</summary>
     public static string CommandFolderPath(string installRoot)
     {

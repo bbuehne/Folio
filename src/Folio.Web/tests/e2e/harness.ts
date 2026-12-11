@@ -321,3 +321,40 @@ async function routeApp(context: BrowserContext, record: EditorPage, serve?: (ur
 export async function waitRendered(page: Page, seq: number): Promise<void> {
   await page.waitForFunction((s) => document.documentElement.dataset['folioRenderState'] === 'complete' && document.documentElement.dataset['folioRenderSeq'] === String(s), seq);
 }
+
+/** What the fake `chrome.webview` of the Explorer preview page records (folio-4x5.4, ADR 0736). */
+declare global {
+  interface Window {
+    __folioExplorer: { posted: unknown[]; send(message: unknown): void };
+  }
+}
+
+/** Runs in the page before its scripts: a `chrome.webview` that records what the page posts and delivers `send`. */
+function installFakeWebView(): void {
+  const listeners: ((e: { data: unknown }) => void)[] = [];
+  const posted: unknown[] = [];
+  const webview = {
+    addEventListener: (_type: string, listener: (e: { data: unknown }) => void) => listeners.push(listener),
+    postMessage: (message: unknown) => posted.push(message),
+  };
+  Object.defineProperty(window, 'chrome', { value: { webview }, configurable: true });
+  window.__folioExplorer = {
+    posted,
+    send: (message) => {
+      for (const listener of listeners) listener({ data: message });
+    },
+  };
+}
+
+/** Loads explorer-preview.html under the app origin with a fake `chrome.webview` (the preview handler's side). */
+export async function openExplorerPreviewPage(page: Page, serve?: (url: URL) => ServedResource | undefined): Promise<EditorPage> {
+  const result: EditorPage = { blocked: [], served: [], errors: [] };
+  await routeApp(page.context(), result, serve);
+  page.on('console', (m) => {
+    if (m.type() === 'error') result.errors.push(m.text());
+  });
+  page.on('pageerror', (e) => result.errors.push(e.message));
+  await page.addInitScript(installFakeWebView);
+  await page.goto(`${APP_ORIGIN}/explorer-preview.html`);
+  return result;
+}

@@ -13,7 +13,10 @@
       2. dotnet publish Folio.App.Wpf -c Release -r win-x64 --self-contained (this also runs the pnpm web build,
          src/Folio.App.Wpf/build/FolioWeb.targets, and copies dist\ to web\)
       3. dotnet publish Folio.Cli NativeAOT to bin\folio.exe (the `folio` command the install puts on the user's PATH, ADR 0722)
-      4. checks the publish folder (Folio.exe, web\editor.html, the .NET runtime, Velopack.dll, bin\folio.exe alone in bin\)
+         and Folio.PreviewHandler self-contained into the same folder (the opt-in Explorer preview pane handler, ADR 0736;
+         same .NET runtime, so it adds only its own few files)
+      4. checks the publish folder (Folio.exe, Folio.PreviewHandler.exe, web\editor.html, web\explorer-preview.html, the
+         .NET runtime, Velopack.dll, bin\folio.exe alone in bin\)
       5. runs tests\Folio.Cli.Tests against that bin\folio.exe (arguments, exit codes, handles, git using it as its editor)
       6. vpk pack (packId FolioApp, channel win, WebView2 bootstrapper, Start menu shortcut only)
       7. publishes src\Folio.Setup NativeAOT as Folio-Setup.exe with Velopack's FolioApp-win-Setup.exe embedded (ADR 0732):
@@ -86,6 +89,13 @@ $PublishDir = Join-Path $RepoRoot "artifacts\publish\$Runtime"
 $Project = Join-Path $RepoRoot 'src\Folio.App.Wpf\Folio.App.Wpf.csproj'
 $LauncherProject = Join-Path $RepoRoot 'src\Folio.Cli\Folio.Cli.csproj'
 $LauncherDir = Join-Path $PublishDir 'bin'
+# The Explorer preview pane handler (folio-4x5.4, ADR 0736): an out-of-process COM server beside Folio.exe.
+$PreviewHandlerProject = Join-Path $RepoRoot 'src\Folio.PreviewHandler\Folio.PreviewHandler.csproj'
+$PreviewHandlerExe = 'Folio.PreviewHandler.exe'
+$PreviewHandlerPublishDir = Join-Path $RepoRoot "artifacts\publish\preview-handler-$Runtime"
+# Files the app and the handler both publish but that legitimately differ: the app's copy stays. WindowsBase.dll is WPF's
+# real assembly in the app and a small type-forwarding facade from the base runtime in the handler (which never loads it).
+$PreviewHandlerKeepAppCopy = @('WindowsBase.dll')
 # Folio-Setup.exe (ADR 0732): the file users download; Velopack's one-click Setup is embedded in it.
 $SetupProject = Join-Path $RepoRoot 'src\Folio.Setup\Folio.Setup.csproj'
 $SetupPublishDir = Join-Path $RepoRoot 'artifacts\publish\setup'
@@ -155,22 +165,50 @@ try {
             "-p:Version=$Version" -p:DebugType=none -o $LauncherDir
     }
 
-    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'web\editor.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe')) {
+    # Same runtime version and the same centrally pinned packages as the app, so the files both publish are identical. It
+    # is published to its own folder and merged: never by timestamps, so the app's files can never be replaced.
+    if (Test-Path -LiteralPath $PreviewHandlerPublishDir) { Remove-Item -LiteralPath $PreviewHandlerPublishDir -Recurse -Force }
+    Invoke-Step 'Publish the Explorer preview handler (self-contained)' {
+        dotnet publish $PreviewHandlerProject -c Release -r $Runtime --self-contained true "-p:RuntimeFrameworkVersion=$RuntimeVersion" `
+            "-p:Version=$Version" -p:PublishReadyToRun=false -p:DebugType=none -p:SatelliteResourceLanguages=en -o $PreviewHandlerPublishDir
+    }
+    $added = 0
+    foreach ($file in Get-ChildItem -LiteralPath $PreviewHandlerPublishDir -Recurse -File) {
+        $relative = [System.IO.Path]::GetRelativePath($PreviewHandlerPublishDir, $file.FullName)
+        $target = Join-Path $PublishDir $relative
+        if (-not (Test-Path -LiteralPath $target)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $file.FullName -Destination $target
+            $added++
+        }
+        elseif ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+            if ($PreviewHandlerKeepAppCopy -notcontains $relative) {
+                throw "The preview handler and the app publish different $relative; refusing to pick one."
+            }
+            Write-Host "Preview handler: kept the app's $relative"
+        }
+    }
+    Write-Host "Preview handler: added $added files beside $MainExe"
+
+    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'web\editor.html', 'web\explorer-preview.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe', $PreviewHandlerExe, 'Folio.PreviewHandler.dll', 'Folio.PreviewHandler.runtimeconfig.json')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $required))) {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
         }
     }
     # The bundled runtime must carry the security fix (folio-4x5.10): check the runtime packs the publish actually used, from
     # the app's deps.json (native DLLs report build numbers, not the .NET version).
-    $depsFile = Join-Path $PublishDir ([System.IO.Path]::ChangeExtension($MainExe, '.deps.json'))
-    $packs = @((Get-Content -LiteralPath $depsFile -Raw | ConvertFrom-Json).libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.*' })
-    if ($packs.Count -eq 0) { throw "No runtime packs listed in $depsFile; cannot check the bundled .NET runtime." }
-    foreach ($pack in $packs) {
-        $packVersion = [version](($pack -split '/')[1] -split '-')[0]
-        if ($packVersion -lt $MinimumRuntime) {
-            throw "$pack is older than $MinimumRuntime; the package must ship a patched .NET runtime (GHSA-p3jp-9v83-76w9)."
+    # The preview handler shares the folder's runtime files, so its packs are checked the same way.
+    foreach ($exe in @($MainExe, $PreviewHandlerExe)) {
+        $depsFile = Join-Path $PublishDir ([System.IO.Path]::ChangeExtension($exe, '.deps.json'))
+        $packs = @((Get-Content -LiteralPath $depsFile -Raw | ConvertFrom-Json).libraries.PSObject.Properties.Name | Where-Object { $_ -like 'runtimepack.*' })
+        if ($packs.Count -eq 0) { throw "No runtime packs listed in $depsFile; cannot check the bundled .NET runtime." }
+        foreach ($pack in $packs) {
+            $packVersion = [version](($pack -split '/')[1] -split '-')[0]
+            if ($packVersion -lt $MinimumRuntime) {
+                throw "$pack is older than $MinimumRuntime; the package must ship a patched .NET runtime (GHSA-p3jp-9v83-76w9)."
+            }
+            Write-Host "Runtime check ($exe): $pack"
         }
-        Write-Host "Runtime check: $pack"
     }
 
     # bin\ goes on the user's PATH: it must hold the launcher and nothing else (no DLLs other programs could pick up).

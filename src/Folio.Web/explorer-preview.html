@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" data-folio-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The Explorer preview pane page (folio-4x5.4, ADR 0736). Stricter than editor.html: no remote images at all (only
+         the app, data: and blob: images, and the document folder host the preview handler serves read-only). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.folio.invalid; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'none'; manifest-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Folio preview</title>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="./src/explorerPreview/main.ts"></script>
+  </body>
+</html>

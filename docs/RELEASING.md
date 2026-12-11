@@ -284,6 +284,73 @@ machine `.md` already opened with Folio on 2026-12-11, so to see the offer pick 
    under `RegisteredApplications` untouched, Folio no longer listed in Default apps. (A `UserChoice` that still names
    `Folio.Markdown` makes Windows ask which app to use: expected, ADR 0720.) Uninstall removes the same entries.
 
+### 8.4 Manual checks for the Explorer preview pane (folio-4x5.4, ADR 0736)
+
+Agents never register the handler on the owner's profile, never open Explorer's preview pane and never restart Explorer.
+The real Explorer path is therefore unverified until these steps are done. The tests drive the same exe through COM from a
+test window instead. Do the steps in the sandbox, or on the real profile: the setting writes only per-user keys and
+removes them exactly.
+
+Before you start:
+
+- Export the starting state: `reg export HKCU\Software\Classes before-classes.reg` and
+  `reg query HKCU\Software\Microsoft\Windows\CurrentVersion\PreviewHandlers > before-ph.txt` (that key may not exist).
+- Note which app previews `.md` today. PowerToys, for example, registers its own Markdown preview. Folio leaves another
+  app's per-user handler in place.
+
+1. **Enable.** Install or update to this version. Open Settings > File Explorer and tick "Preview Markdown files in File
+   Explorer's preview pane". Within a second you should see:
+   - `reg query "HKCU\Software\Classes\CLSID\{7AC1DBD7-76AA-48FB-9CFD-C90B0A6ED294}" /s` shows `DisplayName` "Folio
+     Markdown preview" and `LocalServer32` = `"...\FolioApp\current\Folio.PreviewHandler.exe"`.
+   - `reg query "HKCU\Software\Classes\.md\ShellEx\{8895B1C6-B41F-4C1C-A562-0D564250836F}"` gives that CLSID (also for
+     `.markdown`).
+   - The log, category `Folio.Integration`, has "explorer preview" with the registered extensions. If an extension is
+     listed under "left to another handler", another app's handler is registered there; note which app.
+2. **Preview.** Open File Explorer on a folder of Markdown files, for example a copy of the repo's `fixtures\markdown`.
+   Turn on the preview pane (Alt+P) and select `kitchen-sink.md`. Expect the rendered document in Folio's style within a
+   few seconds: headings, table, code highlighting, math, task lists. Then check:
+   - Select `mermaid.md` and `vega-lite.md`: the diagrams draw.
+   - Select `relative-links-images.md`: the local image shows if Explorer passed a path. If it does not show, Explorer used
+     a stream; that is expected, so note which.
+   - Remote images never load.
+   - Clicking a link does nothing.
+   - `Folio.PreviewHandler.exe` shows in Task Manager while the pane is open, and is gone about a minute after you leave
+     Markdown files.
+   - Explorer stays responsive throughout: scroll the file list, rename a file, and press Alt+P twice.
+
+   **If nothing shows**, or Explorer says the preview is unavailable:
+   - Check whether `%LOCALAPPDATA%\Folio\Logs\preview-handler-*.log` exists. If it does not, Explorer never started the
+     server.
+   - Note the Windows build (`winver`) and what else is registered for `.md` (`reg query HKCR\.md /s`).
+   - Report it. This is the case ADR 0736's fallback (a prevhost shim) exists for.
+3. **Light and dark.** Switch Windows to dark (Settings > Personalization > Colors > Choose your mode, or "app mode") and
+   select another Markdown file: the preview is dark. Back to light: light. Set Folio's Settings > Theme to Dark: the
+   preview is dark whatever Windows uses. With a high contrast theme on, the preview uses Folio's high contrast colours.
+4. **Large file and other inputs.**
+   - Generate a file over the limit: `node tools/largefile/generate-large.mjs` (see `tools/largefile/README.md`) makes large
+     files, or copy any Markdown file over 5 MB. Select it: a short notice ("larger than the preview limit of 5 MB. Open it in Folio to see it."), quickly, with no
+     freeze. Lower Settings > Large files to 1 MB and select a 2 MB file: the notice again.
+   - A `.md` file that is really binary (rename a `.png`) shows "does not look like text".
+   - A file held open by another program, for example `Get-Content -Wait` in PowerShell, still previews.
+   - None of these files is changed: compare `Get-FileHash` before and after.
+5. **Explorer stays stable.**
+   - Select Markdown files quickly one after another for half a minute.
+   - With a preview showing, end `Folio.PreviewHandler.exe` in Task Manager: the pane goes blank, Explorer keeps running,
+     and selecting another `.md` file previews again.
+   - With a preview showing, update Folio (section 8 step 5): Explorer keeps running and the next preview works.
+   - No Explorer restart or crash at any point. If there is one, note the time and look in Event Viewer > Windows Logs >
+     Application.
+6. **Turn it off.** Untick the setting. Within a second the CLSID key and both `ShellEx\{8895...}` keys are gone, other
+   values under `.md` are unchanged, and the preview pane shows "No preview available" for `.md` (or the other app's
+   preview).
+7. **Uninstall removes it.** Tick it again, then uninstall Folio. Then:
+   - `reg export HKCU\Software\Classes after-classes.reg` matches `before-classes.reg` for everything Folio wrote: no
+     `{7AC1DBD7-...}` CLSID and no `ShellEx\{8895...}` value naming it.
+   - The `PreviewHandlers` value is gone, and the key itself if Folio created it.
+   - No `Folio.PreviewHandler.exe` is running.
+   - `%LOCALAPPDATA%\Folio\Cache\WebView2\ExplorerPreview` is gone with the cache. If a preview was open during the
+     uninstall, note whether the folder or a running `Folio.PreviewHandler.exe` was left behind (unverified).
+
 ## 9. Where to look when something goes wrong
 
 - Folio's log (`%LOCALAPPDATA%\Folio\Logs`), category `Folio.Updates`: availability at startup, the feed, every check,

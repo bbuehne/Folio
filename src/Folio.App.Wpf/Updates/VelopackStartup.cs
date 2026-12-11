@@ -70,7 +70,7 @@ internal static class VelopackStartup
         RunIntegrationHook(installRoot, "Uninstall", (integration, _, log, _) =>
         {
             ShellIntegrationResult result = integration.Uninstall();
-            log.LogInformation("Uninstall hook: associations changed {Changed}; PATH {Path} ({Folder})", result.AssociationsChanged, result.Path, integration.CommandFolder);
+            log.LogInformation("Uninstall hook: associations changed {Changed}; explorer preview removed {Preview}; PATH {Path} ({Folder})", result.AssociationsChanged, result.ExplorerPreview?.Changed, result.Path, integration.CommandFolder);
         });
         try
         {
@@ -105,9 +105,10 @@ internal static class VelopackStartup
         using var store = new SettingsStore(paths);
         ShellIntegrationRun run = integration.ApplySettings(store);
         log.LogInformation(
-            "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder})",
+            "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder}); explorer preview {Preview} (changed {PreviewChanged}, registered {Registered}, left to another handler {Blocked})",
             hook, run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html,
-            integration.ExePath, run.Result.Path, integration.CommandFolder);
+            integration.ExePath, run.Result.Path, integration.CommandFolder, run.ExplorerPreview, run.Result.ExplorerPreview?.Changed,
+            string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []));
     }
 
     /// <summary>

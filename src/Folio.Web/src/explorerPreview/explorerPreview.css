@@ -1,0 +1,37 @@
+/* The Explorer preview pane page (folio-4x5.4, ADR 0736): the preview pane alone, filling the window. */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+#app > .folio-pane-preview {
+  height: 100%;
+  box-sizing: border-box;
+}
+
+/* Explorer's pane has no way to ask for remote content: the bar never shows (remote images stay blocked). */
+.folio-pane-preview > .folio-remote-bar {
+  display: none !important;
+}
+
+.folio-explorer-notice {
+  margin: 1.5rem;
+  font: 13px/1.5 'Segoe UI', system-ui, sans-serif;
+  color: var(--folio-md-fg, #1f2328);
+  white-space: pre-wrap;
+}
+
+/* Before the first render and behind short documents: the theme's page colour, never a white flash in a dark pane. */
+html[data-folio-theme='light'] {
+  background: #ffffff;
+}
+
+html[data-folio-theme='dark'] {
+  background: #1e1e1e;
+}
+
+html[data-folio-theme='highContrast'] {
+  background: #000000;
+}

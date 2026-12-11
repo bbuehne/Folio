@@ -287,6 +287,12 @@
                           AutomationProperties.AutomationId="Setting_FolioOnPath" AutomationProperties.Name="Add the folio command to my PATH" />
                 <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_FolioOnPathHint"
                            Text="Lets terminals and git run folio (for example folio notes.md, or git config core.editor &quot;folio --wait&quot;). Changes only your user PATH (installed Folio only); terminals opened afterwards see it. Uninstalling Folio removes it." />
+
+                <TextBlock Text="File Explorer" Style="{StaticResource SectionHeader}" />
+                <CheckBox Content="Preview Markdown files in File Explorer's preview pane" IsChecked="{Binding ExplorerPreview, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_ExplorerPreview" AutomationProperties.Name="Preview Markdown files in File Explorer's preview pane" />
+                <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_ExplorerPreviewHint"
+                           Text="Shows .md and .markdown files rendered and read-only when you select them with the preview pane open (Alt+P). Registered for you only (installed Folio only); an existing preview handler of another app is left in place. Uninstalling Folio removes it." />
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

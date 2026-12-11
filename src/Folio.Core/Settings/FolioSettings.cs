@@ -111,7 +111,7 @@ public sealed record FileAssociationSettings
     public bool AskToMakeDefault { get; init; } = true;
 }
 
-/// <summary>The <c>folio</c> command of an installed Folio (ADR 0722, 0724, 0731).</summary>
+/// <summary>The <c>folio</c> command and the Explorer preview pane handler of an installed Folio (ADR 0722, 0724, 0731, 0736).</summary>
 public sealed record ShellSettings
 {
     /// <summary>
@@ -121,6 +121,13 @@ public sealed record ShellSettings
     /// removes the entry whatever this says.
     /// </summary>
     public bool FolioOnPath { get; init; }
+
+    /// <summary>
+    /// Default false (<c>shell.explorerPreview</c>, ADR 0736): an installed Folio registers its Explorer preview pane handler
+    /// for <c>.md</c> and <c>.markdown</c> (per user) only when this is on, and only for an extension where no other per-user
+    /// preview handler is registered. Uninstall removes the registration whatever this says.
+    /// </summary>
+    public bool ExplorerPreview { get; init; }
 }
 
 /// <summary>

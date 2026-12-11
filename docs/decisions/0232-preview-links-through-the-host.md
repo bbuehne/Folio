@@ -33,8 +33,8 @@ opens them. The SPEC does not say what a relative link (`other.md`, `../notes/in
 
 ## Consequences
 
-- **Not built:** the fragment of a relative link (`intro.md#setup`) is resolved but not revealed in the
-  opened document; it opens at the top. No confirmation prompt before opening an external link (SPEC
+- **Not built:** ~~the fragment of a relative link (`intro.md#setup`) is resolved but not revealed in the
+  opened document; it opens at the top.~~ Done since (folio-dz3, ADR 0284). No confirmation prompt before opening an external link (SPEC
   names none for Markdown); revisit with the HTML viewer (M4), whose links follow the same path.
 - The navigation guard still cancels any navigation that escapes the page logic (ADR 0090); new windows
   and downloads stay cancelled (tested in `ContentPolicyTests`, `LockdownTests`, Playwright

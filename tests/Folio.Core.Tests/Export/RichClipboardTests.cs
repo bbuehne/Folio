@@ -199,6 +199,29 @@ public sealed class RichClipboardTests : IDisposable
         Assert.Contains("picture size limit", content.Problems.Single(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task The_page_writers_committed_sample_resolves_into_every_form()
+    {
+        // tests/bridge-contract/clipboard/rich-selection.json is kept equal to the page writer's output by Vitest.
+        string json = await File.ReadAllTextAsync(
+            Path.Combine(Folio.Core.Tests.Bridge.BridgeFixtures.ContractDir, "clipboard", "rich-selection.json"), TestContext.Current.CancellationToken);
+        ClipboardRichSelectionResult sample = System.Text.Json.JsonSerializer.Deserialize(json, BridgeJsonContext.Default.ClipboardRichSelectionResult)!;
+        string host = new Uri(sample.Images.Single().Url).Host;
+        File.Copy(Path.Combine(_folder, "images", "a b.png"), Path.Combine(_folder, "images", "chart.png"));
+
+        RichClipboardContent content = await RichClipboard.BuildAsync(sample, new RichClipboardSources(_folder, host, false), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 1, 0), (content.ImagesLinked, content.ImagesEmbedded, content.ImagesMissing));
+        CfHtmlDocument parsed = CfHtml.Parse(content.CfHtml);
+        Assert.StartsWith("<div><h1>Rich copy ü</h1>", parsed.Fragment, StringComparison.Ordinal);
+        Assert.Contains(new Uri(Path.Combine(_folder, "images", "chart.png")).AbsoluteUri, parsed.Fragment, StringComparison.Ordinal);
+        Assert.StartsWith("{\\rtf1", content.Rtf, StringComparison.Ordinal);
+        Assert.Contains("{\\pict\\pngblip\\picw3\\pich2", content.Rtf, StringComparison.Ordinal);
+        Assert.DoesNotContain("folio", content.Rtf, StringComparison.Ordinal);
+        Assert.All(content.Rtf!, c => Assert.True(c < 0x80, "the RTF is ASCII (\\uN? for the rest)"));
+        Assert.Contains("\r\n- one\r\n  - nested\r\n", content.Text, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(100, 50, null, null, 1500, 750)]
     [InlineData(100, 50, 40L, 20L, 600, 300)]

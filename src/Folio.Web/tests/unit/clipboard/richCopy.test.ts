@@ -3,6 +3,8 @@
 // clipboard (HTML fragment, RTF, plain text, image list), that the export's cleaning runs on it, that the XSS corpus
 // rendered through the real pipeline leaves nothing executable in any form, and the copy and context-menu gestures.
 // jsdom, not happy-dom: DOMPurify refuses to sanitize in place under happy-dom 21 (patchBlocks).
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BridgeRequestError } from '../../../src/bridge/client';
 import type { ClipboardRichSelectionResult, ContentPolicy } from '../../../src/bridge/protocol';
@@ -242,6 +244,44 @@ describe('richSelection', () => {
       window.getSelection()?.removeAllRanges();
       document.body.replaceChildren();
     }
+  });
+
+  // The sample the WPF paste test (Folio.App.Wpf.Tests.RichClipboardPasteTests) and Core read: what this writer produces
+  // for a document with every kind of block, kept in tests/bridge-contract/clipboard so the window test pastes real output.
+  // FOLIO_UPDATE_GOLDEN=1 rewrites it after a deliberate change to the writer.
+  it('produces the committed paste sample for the window test', async () => {
+    const markdown = [
+      '# Rich copy ü',
+      '',
+      'Some **bold**, *italic* and `code` with a [link](https://example.com/a?b=1&c=2).',
+      '',
+      '- one',
+      '  - nested',
+      '- two',
+      '',
+      '1. first',
+      '2. second',
+      '',
+      '| Name | Value |',
+      '|------|------:|',
+      '| a    | 1     |',
+      '',
+      '```js',
+      'const x = 1;',
+      '```',
+      '',
+      '> quoted',
+      '',
+      '![chart](images/chart.png)',
+      '',
+    ].join('\n');
+    const { article } = await rendered(markdown, LOCAL);
+    const result = richSelection(selectAll(article), article, LOCAL, NONCE);
+    const goldenPath = resolve(import.meta.dirname, '../../../../../tests/bridge-contract/clipboard/rich-selection.json');
+    if (process.env.FOLIO_UPDATE_GOLDEN === '1') writeFileSync(goldenPath, `${JSON.stringify(result, null, 2)}\n`, 'utf8');
+    // Parsed, so a checkout that turns the file's line ends into CRLF still compares equal.
+    expect(result).toEqual(JSON.parse(readFileSync(goldenPath, 'utf8')));
+    expect(result.images).toEqual([{ token: `folio-export-image-${NONCE}-0`, url: `${BASE}images/chart.png`, alt: 'chart' }]);
   });
 
   it('leaves nothing executable or loadable in any form for the XSS corpus', async () => {

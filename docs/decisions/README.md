@@ -255,6 +255,11 @@ Status meanings:
 | [0713](0713-render-report-from-the-preview-dom.md) | Render report: a `render.report` bridge request read from the preview DOM | Accepted (revisit) | 2026-12-10 |
 | [0714](0714-display-commands-never-take-the-foreground.md) | Display commands never take the foreground | Accepted (revisit) | 2026-12-10 |
 | [0715](0715-screenshot-and-wait-for-close-deferred.md) | `screenshot` and `wait_for_close` tools deferred | Accepted (revisit) | 2026-12-10 |
+| [0720](0720-per-user-file-associations-and-open-with-folio.md) | Per-user file associations and "Open with Folio": registered, never made the default | Accepted (revisit) | 2026-12-11 |
+| [0721](0721-associations-point-at-current-folio-exe.md) | Associations and the PATH entry point into `current\`, Velopack's stable location | Accepted (revisit) | 2026-12-11 |
+| [0722](0722-folio-command-native-launcher-on-the-user-path.md) | `folio` on PATH: a NativeAOT launcher alone in `current\bin`, added to the user's PATH | Accepted (revisit) | 2026-12-11 |
+| [0723](0723-registry-seam-and-test-isolation.md) | Registry writes go through a seam; tests never reach the real hive | Accepted (revisit) | 2026-12-11 |
+| [0724](0724-integration-in-the-velopack-hooks-and-the-settings-follower.md) | Integration runs in the Velopack hooks and, for the toggles, in an installed primary | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

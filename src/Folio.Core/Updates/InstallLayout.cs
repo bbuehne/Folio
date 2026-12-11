@@ -52,6 +52,29 @@ public static class InstallLayout
         return installRoot is not null || args.Any(a => a.StartsWith(HookArgumentPrefix, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The app exe Velopack runs, inside <see cref="CurrentFolderName"/>.</summary>
+    public const string MainExeName = "Folio.exe";
+
+    /// <summary>The folder inside <c>current</c> that holds only the <c>folio</c> command and goes on the user's PATH (ADR 0722).</summary>
+    public const string CommandFolderName = "bin";
+
+    /// <summary>
+    /// <c>&lt;root&gt;\current\Folio.exe</c>: what file associations start (ADR 0721). Velopack replaces <c>current</c> in place on
+    /// every update, so this path stays the same across versions.
+    /// </summary>
+    public static string CurrentExePath(string installRoot)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(installRoot);
+        return Path.Combine(Path.GetFullPath(installRoot), CurrentFolderName, MainExeName);
+    }
+
+    /// <summary><c>&lt;root&gt;\current\bin</c>: the folder Folio adds to the user's PATH (ADR 0722).</summary>
+    public static string CommandFolderPath(string installRoot)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(installRoot);
+        return Path.Combine(Path.GetFullPath(installRoot), CurrentFolderName, CommandFolderName);
+    }
+
     /// <summary>Where Setup.exe installs by default: <c>%LOCALAPPDATA%\FolioApp</c>.</summary>
     public static string DefaultInstallRoot(string localAppData)
     {

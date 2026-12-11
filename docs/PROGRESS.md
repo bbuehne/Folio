@@ -710,6 +710,111 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
   - Self-contained package of about 70 to 80 MB (0701).
 
 
+### File associations (folio-4x5.2)
+#### Built
+- Core `Folio.Core.Integration` (ADR 0720, 0723, 0724):
+  - `IRegistryAccess`, the only way to the registry. `WindowsRegistryAccess` (HKCU, `Microsoft.Win32.Registry` from the
+    shared framework, no package): `CurrentUser()` for the installed app only; `ForTests(name)` confined to
+    `HKCU\Software\Folio.Tests\<name>` (no `..`, no leading backslash; `DeleteTestRoot()`).
+  - `FileAssociations`: ProgIDs `Folio.Markdown` (.md, .markdown) and `Folio.Html` (.html, .htm) with type name, icon and
+    `"<exe>" "%1"`; `.ext\OpenWithProgids\<ProgID>` (Folio in Open with); `SystemFileAssociations\.ext\shell\Folio.Open`
+    ("Open with Folio"). Never the extension default, never `UserChoice`. Idempotent writes; removal deletes only Folio's keys
+    and value, then prunes keys left completely empty.
+  - `ShellIntegration` (Install / Updated / Uninstall / ApplyAssociations for one install root; notifies Windows only when
+    something was written), `ShellIntegrationPolicy`, `FileAssociationFollower` (applies the toggles at start and on every
+    change, thread pool, latest settings, errors logged), `IShellChangeNotifier`.
+  - `InstallLayout.CurrentExePath` / `CommandFolderPath`: everything points into `current\` (ADR 0721).
+- Shell: Velopack after-install and after-update hooks, before-uninstall hook extended (registry first, then the cache);
+  `Integration/WindowsShellChangeNotifier` (`SHChangeNotify(SHCNE_ASSOCCHANGED)`); `Integration/ShellIntegrationStartup`
+  starts the follower in `PrimaryShell.Run` only for an installed copy without `--data-dir`/`--automation`.
+- Settings window: the Markdown checkbox says ".md, .markdown"; the hint (`Setting_AssociationsHint`) explains Open with and
+  that Folio never makes itself the default. FlaUI `SettingsWindowTests.The_settings_window_has_a_named_control_for_every_setting`
+  now also checks the hint (compiled, not run: window tests belonged to another agent this round).
+- Tests (Core `Integration/`):
+  - `FileAssociationsTests` (8): exact values written for both extensions, quoting of an install path with spaces, never the
+    default or UserChoice, idempotent re-run, new exe path rewrites everything, uninstall on an empty hive restores it
+    exactly, uninstall keeps other apps' values byte for byte (full snapshot comparison), toggles one type at a time.
+  - `ShellIntegrationTests` (11): paths in `current\`, install with defaults adds only PATH, reinstall honours toggles,
+    update keeps everything and re-running writes and notifies nothing, update repairs a missing value, uninstall removes
+    exactly what install and toggles added, toggles never touch PATH, the policy table.
+  - `FileAssociationFollowerTests` (4): start applies a file edited while closed, on/off registers/unregisters, other
+    settings do nothing, nothing after dispose.
+  - `WindowsRegistryAccessTests` (5), real registry under `HKCU\Software\Folio.Tests\<guid>` only, deleted by each test
+    (checked): round trip of REG_SZ/REG_EXPAND_SZ (unexpanded)/REG_NONE, other types reported and refused, delete and
+    empty-key semantics, escaping the root refused, and a full install/toggle/update/uninstall that leaves the root
+    byte-identical.
+  - `InstallLayoutTests`: one new test for the `current\` paths.
+
+#### Deferred
+- "Open with Folio" for folders (SPEC 5.9): needs a new setting (schema change). folio-4x5.9.
+- Everything that needs the real hive and Explorer: RELEASING.md 8.1, in the owner's sandbox run, folio-4x5.8.
+
+#### Known issues
+- If the user made Folio the default and then unticks or uninstalls, Windows' `UserChoice` names a ProgID that no longer
+  exists and Windows asks again (ADR 0720).
+- A pre-existing *empty* `.ext` or `OpenWithProgids` key that Folio wrote into is removed when Folio's value goes (ADR 0720).
+- A portable copy registers its own path when a toggle is ticked; it has no uninstall (RELEASING.md section 5).
+- The follower and the hooks have never run against the real HKCU (by rule, ADR 0723).
+
+#### Decisions
+- ADR 0720, 0721, 0723, 0724, Accepted (revisit).
+
+### folio on PATH (folio-4x5.3)
+#### Built
+- `src/Folio.Cli` (assembly `folio`, no Folio references; architecture test `The_folio_launcher_references_no_Folio_assembly`):
+  a GUI-subsystem launcher published NativeAOT to `current\bin\folio.exe` (986,112 bytes) by `Pack-Folio.ps1`. It starts
+  `..\Folio.exe` with its own raw argument tail (only the program name replaced), passes redirected standard handles,
+  attaches to the caller's console otherwise, leaves Ctrl+C to Folio, waits, returns Folio's exit code (3 if Folio.exe is
+  missing). Normal builds are plain IL (ADR 0722).
+- `UserPath`/`PathList` (Core): `<root>\current\bin` appended to `HKCU\Environment\Path` by the install and update hooks,
+  removed by the uninstall hook; other entries byte-exact (order, quotes, `%VAR%`, empty segments, trailing `;`), value type
+  kept, missing value created as REG_EXPAND_SZ, other types refused, empty result deleted; `WM_SETTINGCHANGE` "Environment"
+  broadcast on change (`WindowsShellChangeNotifier`).
+- `Pack-Folio.ps1`: publishes the launcher with `RuntimeFrameworkVersion=10.0.16` (the SDK's implicit ILCompiler 10.0.10 is
+  flagged by NuGet audit, GHSA-p3jp-9v83-76w9), puts `vswhere` on PATH for the MSVC linker if missing, checks `bin\` holds
+  only `folio.exe`, and runs `tests/Folio.Cli.Tests` against the published binary (`-SkipLauncherTests` to skip).
+- Tests:
+  - `tests/Folio.Cli.Tests` (16): `LauncherCommandLineTests` (11: argument tail parsing incl. quotes, tabs, glued text,
+    empty, quoting of the target, target path); `LauncherProcessTests` (5, real processes in a temporary layout under a path
+    with a space, test double `tests/Folio.Cli.TestEditor` as `Folio.exe`): arguments arrive character for character; exit
+    code, stdout and stderr pass through; missing Folio.exe gives exit 3 and a message; **git as editor**: a real
+    `git commit` in a temp repo with `bin` on PATH and `GIT_EDITOR="folio --wait"` (system and global config isolated)
+    commits the message the double wrote and the double received `--wait <...COMMIT_EDITMSG>`; and a failing editor aborts
+    the commit. The same 16 tests passed against the NativeAOT `folio.exe` (inside the packaging run).
+  - Core `UserPathTests` (18): add/remove round trips, every spelling of the entry removed and nothing else, quoted entries
+    with `;`, segments split outside quotes, drive-root edge case, type preservation (REG_SZ and REG_EXPAND_SZ), creation as
+    REG_EXPAND_SZ and deletion when empty, other types never rewritten.
+- Why a test double and not the real Folio.exe for the git test: window tests and launching Folio.exe were reserved for
+  another agent this round, and the double isolates what is new (the launcher, PATH lookup by git's `sh`, argument and exit
+  code transport). The real `Folio.exe --wait` as git editor is already covered by the FlaUI test of ADR 0150.
+
+#### Package (version `0.0.1-local.20261211061700`, with the launcher)
+
+  | File | Size (bytes) |
+  |---|---|
+  | `FolioApp-win-Setup.exe` | 78,656,292 |
+  | `FolioApp-...-full.nupkg` | 71,142,180 |
+  | `FolioApp-win-Portable.zip` | 71,141,147 |
+  | `releases.win.json` | 292 |
+  | `assets.win.json` | 217 |
+  | `RELEASES` | 99 |
+
+  Publish folder 160,581,980 bytes in 522 files; the portable zip contains `current/bin/folio.exe` (986,112 bytes).
+
+#### Deferred
+- Install-time checks (PATH in a new terminal, `where folio`, git from cmd and Git Bash, Ctrl+C while waiting):
+  RELEASING.md 8.1, folio-4x5.8.
+
+#### Known issues
+- From cmd or PowerShell `folio --version` output can appear after the next prompt and the exit code is not awaited: the
+  launcher is a GUI program like Folio.exe (ADR 0070, 0722). git waits correctly.
+- Packaging now needs the MSVC C++ tools (NativeAOT linker).
+- The self-contained Folio.exe still bundles the SDK's .NET runtime 10.0.10, which the same advisory lists. folio-4x5.10.
+- Ctrl+C through the launcher (console attach and handler) is verified by code review only.
+
+#### Decisions
+- ADR 0722 (and 0721, 0723, 0724), Accepted (revisit).
+
 ### Built-in MCP server (folio-8mi)
 #### Built
 - **`folio mcp [--data-dir PATH]`**: a stdio MCP server in `Folio.exe`, for `claude mcp add folio -- folio mcp` (ADR 0710; user doc `docs/MCP.md`). It uses the official C# SDK `ModelContextProtocol.Core` 2.4.1 (Apache-2.0) with the low-level `tools/list` and `tools/call` handlers. Tools: `open`, `render_report`, `list_tabs`, `close` and `reveal`. Strict schemas and error shapes are set in ADR 0712. All of it is display only: nothing edits, saves or discards, and `close` refuses a tab with unsaved changes.

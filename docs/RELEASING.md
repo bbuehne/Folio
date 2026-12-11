@@ -1,7 +1,7 @@
 # Releasing Folio
 
 How a Folio release is built, versioned, published and rolled back, and what users see. Decisions: ADR 0009, 0010,
-0033, 0700 to 0706. Task: folio-4x5.1.
+0033, 0700 to 0706, 0720 to 0724. Tasks: folio-4x5.1, folio-4x5.2 (file associations), folio-4x5.3 (`folio` on PATH).
 
 ## 1. What a release is
 
@@ -23,7 +23,9 @@ Identity (never change these; `ReleaseConfigurationTests` keeps them in step wit
 - channel `win`;
 - feed: the GitHub Releases of `https://github.com/bbuehne/Folio` (ADR 0033), read without a token.
 
-The app is published self-contained for win-x64 (ADR 0701): the .NET runtime is inside the package.
+The app is published self-contained for win-x64 (ADR 0701): the .NET runtime is inside the package. The package also holds
+`current\bin\folio.exe`, the `folio` command (ADR 0722): a NativeAOT launcher, alone in its folder, that the install puts on
+the user's PATH.
 
 Measured on a local package (2026-12-11, version `0.0.1-local.20261211051143`): Setup.exe 77,454,894 bytes, full
 nupkg 69,940,782 bytes, portable zip 69,939,748 bytes; publish folder 157,363,744 bytes in 519 files (258 binaries that
@@ -31,16 +33,20 @@ a signed build would sign).
 
 ## 2. Building a package locally
 
-Needs: the .NET SDK from `global.json`, Node.js 24 and pnpm (the web build runs inside the publish). No secrets, no
-signing, nothing installed.
+Needs: the .NET SDK from `global.json`, Node.js 24 and pnpm (the web build runs inside the publish), Visual Studio 2022 or
+later (or the Build Tools) with the C++ x64 tools (the NativeAOT linker for `folio.exe`), and git (the launcher tests use
+it). No secrets, no signing, nothing installed.
 
 ```powershell
 pwsh tools/packaging/Pack-Folio.ps1                    # version 0.0.1-local.<UTC timestamp>
 pwsh tools/packaging/Pack-Folio.ps1 -Version 1.0.0     # a specific version
 ```
 
-The script restores `vpk` (`dotnet tool restore`), publishes to `artifacts/publish/win-x64/`, checks that `Folio.exe`,
-`web\editor.html`, the runtime and `Velopack.dll` are there, runs `vpk pack`, and lists the files with their sizes. It
+The script restores `vpk` (`dotnet tool restore`), publishes to `artifacts/publish/win-x64/`, publishes the `folio`
+launcher NativeAOT to `bin\folio.exe` (with the patched .NET runtime version in `$LauncherRuntimeVersion`, ADR 0722),
+checks that `Folio.exe`, `web\editor.html`, the runtime, `Velopack.dll` and `bin\folio.exe` (alone in `bin\`) are there,
+runs `tests/Folio.Cli.Tests` against that `folio.exe` (including a real `git commit` using it as the editor; skip with
+`-SkipLauncherTests`), runs `vpk pack`, and lists the files with their sizes. It
 empties `artifacts/releases/` first unless `-KeepPrevious` is given (keep it when a previous release is in the folder
 and you want a delta).
 
@@ -76,6 +82,18 @@ SmartScreen shows "Windows protected your PC"; they choose "More info" > "Run an
 unsigned installers entirely. Setup installs WebView2 if needed (Windows 11 already has it), installs to
 `%LOCALAPPDATA%\FolioApp`, adds a Start menu shortcut "Folio" (no desktop shortcut) and starts Folio.
 
+**The `folio` command.** Setup adds `%LOCALAPPDATA%\FolioApp\current\bin` to the user's PATH (HKCU only; other PATH
+entries are left exactly as they were). Terminals opened afterwards know `folio`: `folio notes.md`, `folio --wait file`,
+`folio mcp`. As git's editor: `git config --global core.editor "folio --wait"`; the commit finishes when the message tab is
+closed. Terminals that were already open keep their old PATH until restarted.
+
+**File associations.** Nothing changes at install: Settings > File associations are off by default. Ticking "Markdown files"
+or "HTML files" (in an installed Folio) adds Folio to Explorer's **Open with** list for `.md`/`.markdown` or `.html`/`.htm`
+and an **Open with Folio** command to their right-click menu (Windows 11: under "Show more options"). Folio never makes
+itself the default app; Windows protects that choice. To open these files with Folio on double-click: right-click a file >
+Open with > Choose another app > Folio > Always (or Windows Settings > Apps > Default apps). Unticking removes Folio's
+entries again. A portable copy registers its own folder when ticked; untick before deleting a portable folder.
+
 **Updates.** Folio contacts GitHub only when asked:
 
 - File > **Check for Updates...** (also in the command palette).
@@ -91,7 +109,9 @@ Checks never happen in copies that were not installed (dev builds), with `--data
 `--automation`, or when `FOLIO_DISABLE_UPDATES=1` is set.
 
 **Uninstall.** Windows Settings > Apps > Installed apps > Folio > Uninstall. This removes `%LOCALAPPDATA%\FolioApp`
-(the program) and Folio's cache `%LOCALAPPDATA%\Folio\Cache` (WebView2 data). It keeps the user's data so a reinstall
+(the program), Folio's cache `%LOCALAPPDATA%\Folio\Cache` (WebView2 data), Folio's file-association and "Open with Folio"
+entries under `HKCU\Software\Classes`, and Folio's entry in the user's PATH (only that entry). If Folio had been chosen as a
+default app, Windows asks again which app to use for those files. It keeps the user's data so a reinstall
 picks up where they left off (ADR 0010):
 
 - `%APPDATA%\Folio\` (settings, preview stylesheet)
@@ -138,6 +158,30 @@ the owner's machine (folio-4x5.8). Recommended: Windows Sandbox or a throwaway V
 6. Uninstall from Settings > Apps. Expect `%LOCALAPPDATA%\FolioApp` and `%LOCALAPPDATA%\Folio\Cache` gone, everything
    else in `%LOCALAPPDATA%\Folio` and `%APPDATA%\Folio` unchanged, and the uninstall log line in
    `%LOCALAPPDATA%\Folio\Logs` ("Uninstall: cache folder ... deleted").
+
+### 8.1 Manual checks for file associations and `folio` on PATH (folio-4x5.2, folio-4x5.3)
+
+These need the real registry, Explorer and a fresh terminal, which agents never touch on the owner's machine (ADR 0723).
+Do them in the same sandbox. Before installing, export the starting state for comparison:
+`reg export HKCU\Software\Classes before-classes.reg` and `reg query HKCU\Environment /v Path > before-path.txt`.
+
+1. After install: `reg query HKCU\Environment /v Path` ends with `...\FolioApp\current\bin` and every earlier entry is
+   unchanged (type still REG_EXPAND_SZ). The log has "Install hook: associations changed False ... PATH Added".
+2. Open a **new** cmd and a new PowerShell: `where folio` finds only `...\current\bin\folio.exe`; `folio --version` prints
+   the version (in cmd it may appear after the next prompt: Folio is a GUI program, ADR 0070); `folio notes.md` opens it.
+3. git editor: `git config --global core.editor "folio --wait"`, then `git commit` in a test repo (from cmd and from Git
+   Bash). Expect the message tab, the commit to complete when the tab is closed, Folio to keep running; and Ctrl+C in the
+   terminal while waiting: "stopped waiting", exit 6, the tab stays open.
+4. Settings > File associations: tick Markdown. Expect (within a second) right-click on a `.md` file to show "Open with
+   Folio" (Windows 11: Show more options) with Folio's icon, and Open with to list Folio. Double-click still opens the
+   previous default. Choose Folio via Open with > Choose another app > Always: double-click now opens Folio. Repeat for HTML.
+5. Untick both. Expect the "Open with Folio" entries gone; `reg query HKCU\Software\Classes\Folio.Markdown` fails; other
+   apps' entries under `.md\OpenWithProgids` are still there.
+6. Tick Markdown again, then update to a newer version (section 8 step 5). Expect associations and PATH still in place and
+   pointing at `current\` (the log has "Update hook: associations changed False ... PATH AlreadyPresent").
+7. Uninstall. Then `reg export HKCU\Software\Classes after-classes.reg` and compare with `before-classes.reg` (expect no
+   difference except entries Windows itself added, such as `UserChoice`-related keys under `...\Explorer\FileExts`, which
+   are outside `Software\Classes`); the PATH value equals `before-path.txt`; `where folio` in a new terminal finds nothing.
 
 `Setup.exe --installto <folder>` changes only the program folder; it was not checked whether it still writes the HKCU
 uninstall entry and the shortcut, so it is not a substitute for a sandbox.

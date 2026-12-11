@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The per-user `folio` command (folio-4x5.3, ADR 0722): a tiny launcher installed as current\bin\folio.exe, the only
+       file in the folder that goes on the user's PATH. It starts ..\Folio.exe with the same command line, passes its
+       standard handles and console through, waits, and returns Folio's exit code. Published NativeAOT by
+       tools/packaging/Pack-Folio.ps1 (no .NET runtime is needed next to it); a normal build is an ordinary
+       framework-dependent exe used by the tests. References no Folio assembly. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Same subsystem as Folio.exe: shells treat `folio` exactly as they treat Folio.exe (git waits, cmd does not). -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>folio</AssemblyName>
+    <RootNamespace>Folio.Cli</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- NativeAOT only when Pack-Folio.ps1 publishes the launcher (it also passes the patched runtime version, ADR 0722);
+         normal builds stay plain IL and never restore the ILCompiler package. The AOT analyzers run in every build. -->
+    <PublishAot Condition="'$(FolioPublishLauncher)' == 'true'">true</PublishAot>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Folio.Cli.Tests" />
+  </ItemGroup>
+
+</Project>

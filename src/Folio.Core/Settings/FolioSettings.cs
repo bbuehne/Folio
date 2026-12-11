@@ -89,8 +89,9 @@ public sealed record LargeFileSettings
 }
 
 /// <summary>
-/// File-association toggles (SPEC 5.9). Stored only: registration with Windows is M7 work.
-/// All default false so Folio never hijacks associations without a user action.
+/// File-association toggles (SPEC 5.9). An installed Folio registers the enabled types per user (ProgID, "Open with",
+/// "Open with Folio"; ADR 0720, 0724) and never makes itself the default app. All default false so Folio never touches
+/// associations without a user action.
 /// </summary>
 public sealed record FileAssociationSettings
 {

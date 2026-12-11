@@ -131,14 +131,12 @@ internal static class ShellActivation
     }
 
     /// <summary>
-    /// Shows a top-level window. In no-activate mode a window that should open maximized (session restore,
-    /// ADR 0102) is shown normal and maximized right after: WPF refuses Show() when ShowActivated is false and
-    /// WindowState is Maximized ("Cannot show Window when ShowActivated is false and WindowState is set to
-    /// Maximized"). Maximizing afterwards activates the window within Folio but does not take the foreground from
-    /// another process (Windows' foreground lock), so the person at the desktop keeps focus.
+    /// Shows a top-level window. A window shown with <c>ShowActivated = false</c> (no-activate mode, a quiet start, a
+    /// display command's new window) that should open maximized (session restore, ADR 0102) is shown normal and maximized
+    /// right after: WPF refuses Show() when ShowActivated is false and WindowState is Maximized ("Cannot show Window when
+    /// ShowActivated is false and WindowState is set to Maximized"). The maximize is <see cref="MaximizeWithoutActivation"/>:
+    /// setting WindowState would activate the window within Folio (folio-cat).
     /// </summary>
-    /// <remarks>The same applies to any window shown with <c>ShowActivated = false</c> (quiet start, a display command's new
-    /// window): the maximize runs inside a <see cref="Quiet"/> period, so it cannot activate the window either.</remarks>
     public static void Show(Window window)
     {
         PrepareToShow(window);

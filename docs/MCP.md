@@ -33,8 +33,10 @@ to show it first.`
 
 - **No editing or saving.** None of the tools writes to a file. Closing never discards unsaved edits.
 - **No keyboard focus.** Folio does not take the foreground when an agent opens a file: a new window appears without
-  activation, a minimized window is restored without activation, and a window behind others stays there. Switch to Folio
-  yourself when you want to look.
+  activation, a minimized window is restored without activation, and a window behind others stays there. When `open`
+  has to start Folio, the windows of your last session come back the same way, behind your work, and any notice about
+  that session waits until you click a Folio window. Switch to Folio yourself when you want to look: the first click, the
+  taskbar or launching Folio makes it behave as usual again.
 - **Local files only.** Paths must be absolute paths on a local drive (`C:\...`). Network paths (`\\server\share\...`),
   device paths and alternate data streams are refused before Folio looks at them. Only file types Folio supports are
   opened (Markdown, HTML, CSV/TSV, LaTeX, plain text and common code files); binary and very large files are refused.

@@ -68,3 +68,10 @@ than one poll interval can be missed, and a Folio the owner starts by hand mid-r
 - ShowWindow commands: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
 - Window.ShowActivated: https://learn.microsoft.com/en-us/dotnet/api/system.windows.window.showactivated
 - Beads: folio-72m.12, folio-72m.32
+
+## Amendment (2026-12-11, folio-cat)
+
+Maximizing a restored window after showing it with `WindowState = Maximized` activated it within Folio's UI thread even with
+`WS_EX_NOACTIVATE`; the foreground lock kept the foreground, so the foreground guard never saw it. Such windows are now maximized
+with `ShellActivation.MaximizeWithoutActivation` (ADR 0714 amendment). The same quiet behaviour is used by the quiet start of a
+primary started by `folio mcp`, on the real profile.

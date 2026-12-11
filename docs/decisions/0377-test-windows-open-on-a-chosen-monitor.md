@@ -31,3 +31,9 @@ while agents run tests, and asked for the windows to open on the third monitor, 
 - A monitor with a different DPI from the primary makes WPF rescale the window after the move; untested here (all monitors are 96 DPI).
 - Folio.Snap screenshots are taken of the window wherever it is; the third monitor is portrait and 1440 px wide, enough for the 1100 px
   default window, but a manifest that asks for a window wider than the work area would be clipped by Windows, not by Snap.
+
+## Amendment (2026-12-11, folio-cat)
+
+The quiet start of a primary started by `folio mcp` (ADR 0714 amendment) also honours `FOLIO_TEST_MONITOR`, only when the data
+directory is overridden: `QuietStartFocusTests` runs that primary without no-activate mode, and its unplaced windows must still
+open on the test monitor. A real profile never has an overridden data directory, so it is never moved.

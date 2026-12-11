@@ -747,11 +747,39 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - The `screenshot` and `wait_for_close` tools (folio-2wu, ADR 0715).
 
 #### Known issues
-- A background primary that `open` starts restores the previous session's windows. On the real profile they may take the foreground (folio-cat).
-- The quiet period (ADR 0714) has no automated test on the real profile. Every test runs in no-activate mode, where activation is suppressed globally. It is verified by code review only.
-- If the same file is opened by a second launch at the same moment, the shell's normal path may activate the window.
+- A background primary that `open` starts restores the previous session's windows. On the real profile they may take the foreground (folio-cat). Fixed: see "Background primary never takes focus (folio-cat)" below.
+- The quiet period (ADR 0714) has no automated test on the real profile. Every test runs in no-activate mode, where activation is suppressed globally. It is verified by code review only. Partly addressed by folio-cat below (a test without no-activate mode for the start of a primary by `folio mcp`).
+- If the same file is opened by a second launch at the same moment, the shell's normal path may activate the window. Fixed by folio-cat below (`bringForward: false`).
 - `render_report` for a tab that is not selected reads the page without waiting (`render: not_waited`), because hidden pages do not render.
 - Problems inside HTML documents and LaTeX errors are not reported (ADR 0713).
 
 #### Decisions
 - ADR 0710 to 0715, Accepted (revisit).
+
+### Background primary never takes focus (folio-cat)
+#### Built
+- **Cause.** The background primary `folio mcp open` starts (ADR 0150) restored the previous session like any start: windows shown with activation, `SessionCoordinator` activating the last active window (`MainWindow.BringToFront` -> `Activate()`), restore notices in a `MessageBox`, maximized windows maximized with `WindowState` (activates). On the real profile, started from the app the person uses, that can take the foreground. All tests ran in no-activate mode.
+- **Fix (ADR 0714 amendment, Accepted (revisit)).** Restored windows are shown quietly; restore is not deferred (deferring risks the previous session and its hot-exit buffers).
+  - Core: hidden `--quiet-start` (only with `--background-primary`, `LaunchOptions.QuietStart`); `BackgroundPrimaryLaunch.Arguments` adds it for `folio mcp` only. `--wait` and normal launches are unchanged.
+  - Shell: `Services/QuietStart.cs`, begun in `PrimaryShell.Run`. Until the person activates Folio every window gets `ShowActivated = false`, `WS_EX_NOACTIVATE` and `WS_EX_APPWINDOW`; `ShellActivation.IsQuiet` makes `BringToFront`, `Restore`, `ShowErrorAsync`, dialog focus and the crash dialog non-activating; restore notices wait. It ends on a mouse button down on a Folio window, a Folio window becoming foreground (taskbar, Alt+Tab), or any launch of Folio (open request); then the style comes off every window and the clicked window activates.
+  - `ShellActivation.MaximizeWithoutActivation` (minimize without activation with `WPF_RESTORETOMAXIMIZED`, restore with `SW_SHOWNOACTIVATE`) replaces `WindowState = Maximized` for every window shown without activation. The old way activated the window within its thread, in no-activate mode too (ADR 0114 amendment).
+  - Races: display commands wait for session restore (`DisplayHost.Attach(..., ready)`); `open` uses `WindowViewModel.OpenDocumentAsync(path, bringForward: false, ...)` (`AppViewModel.ActivateExisting`/`OpenOnceAsync` overloads), so an already open or concurrently opened file is selected without activating a window.
+  - Minimized window: restored to its previous state (maximized included) without activation, now tested.
+  - `FOLIO_TEST_MONITOR` is honoured by a quiet start with an overridden data directory (ADR 0377 amendment). ADR 0150 amendment notes the flag.
+- Tests:
+  - Core: `CommandLineParserTests.QuietStart_IsAHiddenFlag_OnlyForABackgroundPrimary`, `BackgroundPrimaryLaunchTests.A_wait_launch_starts_an_ordinary_background_primary_but_folio_mcp_starts_a_quiet_one`.
+  - ViewModels `DisplayOpenActivationTests` (3).
+  - App.Wpf `QuietStartTests` (26 cases): message rules, style, maximize plan; real HWNDs: tracked window not active with the style, style removed at the end; quiet maximize; minimized restore normal and maximized (on the test monitor).
+  - UiTests `QuietStartFocusTests` (2), **without no-activate mode**: `folio mcp` starts a real Folio that restores a seeded session (one unplaced window, one maximized last-active window on the test monitor) and shows a restored and a new file; and the no-session case. A watcher fails on any Folio window becoming the foreground window or the active window of its UI thread (GetGUIThreadInfo). Shown to catch an activation: with the old maximize (temporary edit, reverted) it reported the restored maximized window active while the foreground guard saw nothing.
+
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- Passed: Core 2173, ViewModels 649, Architecture 4, Snap 112, App.Wpf 347 (FOLIO_NO_ACTIVATE=1), UiTests 91 (FOLIO_NO_ACTIVATE=1 for the runner; `QuietStartFocusTests` removes it for its Folio), Vitest 1758 (69 files) with typecheck, lint and build, Playwright 246, tools 44.
+
+#### Known issues / not verified
+- No real foreground theft is observed on this machine: the foreground lock timeout is at its maximum, and whether the test processes held the foreground right is unknown. The focus test relies on the in-thread activation check.
+- Ending the quiet start by a real click, the taskbar or Alt+Tab is not tested (no input is sent). Unknown: whether a click inside the WebView2 area reaches Folio as `WM_PARENTNOTIFY`, and whether the taskbar button activates a `WS_EX_NOACTIVATE | WS_EX_APPWINDOW` window. Fallback: a click on the tab strip, menu or title bar.
+- The minimize/restore animation of the quiet maximize was not looked at by eye.
+
+#### Decisions
+- ADR 0714 amendment; amendments to ADR 0114, 0150 and 0377.

@@ -103,3 +103,9 @@ elevation.
 - Process creation flags: https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags
 - AttachConsole: https://learn.microsoft.com/en-us/windows/console/attachconsole
 - Beads: folio-72m.18
+
+## Amendment (2026-12-11, folio-cat): `folio mcp`'s background primary starts quietly
+
+`folio mcp` starts the background primary the same way, with `--quiet-start` added (`BackgroundPrimaryLaunch.Arguments` for a
+launch with `Mcp`): nothing it shows takes the foreground until the person activates Folio (ADR 0714 amendment). The `--wait`
+launch's background primary is unchanged.

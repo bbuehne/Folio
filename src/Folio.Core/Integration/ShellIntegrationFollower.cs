@@ -5,7 +5,8 @@ namespace Folio.Core.Integration;
 
 /// <summary>
 /// Keeps the registry in step with the integration settings of a running, installed Folio (ADR 0724, 0731): the file
-/// association toggles (<c>fileAssociations.*</c>) and the <c>folio</c> command on PATH (<c>shell.folioOnPath</c>). Once at
+/// association toggles (<c>fileAssociations.*</c>), the <c>folio</c> command on PATH (<c>shell.folioOnPath</c>) and the Explorer
+/// preview handler (<c>shell.explorerPreview</c>, ADR 0736). Once at
 /// start (an edit made while Folio was closed, and the PATH migration of an older install), then on every change of those
 /// keys, from the Settings window, the first-run Welcome or an external edit of settings.json. Work runs on the injected
 /// runner (the thread pool in the app), one change at a time, always applying the latest settings; failures are logged,
@@ -72,8 +73,9 @@ public sealed class ShellIntegrationFollower : IDisposable
                 }
 
                 _log.LogInformation(
-                    "Shell integration applied (markdown {Markdown}, html {Html}, changed {Changed}; folio on PATH {OnPath}: {Path}) for {Exe}",
-                    run.Associations.Markdown, run.Associations.Html, run.Result.AssociationsChanged, run.FolioOnPath, run.Result.Path, _integration.ExePath);
+                    "Shell integration applied (markdown {Markdown}, html {Html}, changed {Changed}; folio on PATH {OnPath}: {Path}; explorer preview {Preview}: registered {Registered}, left to another handler {Blocked}) for {Exe}",
+                    run.Associations.Markdown, run.Associations.Html, run.Result.AssociationsChanged, run.FolioOnPath, run.Result.Path,
+                    run.ExplorerPreview, string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []), _integration.ExePath);
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException or ArgumentException)
             {

@@ -3,8 +3,11 @@ using Folio.Core.Updates;
 
 namespace Folio.Core.Integration;
 
-/// <summary>What one integration step did (for the log). <see cref="Path"/> is null when PATH was not looked at.</summary>
-public sealed record ShellIntegrationResult(bool AssociationsChanged, UserPathChange? Path);
+/// <summary>
+/// What one integration step did (for the log). <see cref="Path"/> is null when PATH was not looked at;
+/// <see cref="ExplorerPreview"/> says what happened to the Explorer preview handler (ADR 0736).
+/// </summary>
+public sealed record ShellIntegrationResult(bool AssociationsChanged, UserPathChange? Path, ExplorerPreviewResult? ExplorerPreview = null);
 
 /// <summary>What <see cref="ShellIntegration.MigratePathSetting"/> found and did (ADR 0731).</summary>
 public enum PathSettingMigrationOutcome
@@ -29,7 +32,11 @@ public enum PathSettingMigrationOutcome
 public sealed record PathSettingMigration(PathSettingMigrationOutcome Outcome, bool FolioOnPath, string? Error = null);
 
 /// <summary>One application of the settings to the registry: the migration, the settings applied, and what changed.</summary>
-public sealed record ShellIntegrationRun(PathSettingMigration Migration, FileAssociationSettings Associations, bool FolioOnPath, ShellIntegrationResult Result);
+public sealed record ShellIntegrationRun(PathSettingMigration Migration, FileAssociationSettings Associations, bool FolioOnPath, ShellIntegrationResult Result)
+{
+    /// <summary>The <c>shell.explorerPreview</c> value that was applied (ADR 0736).</summary>
+    public bool ExplorerPreview { get; init; }
+}
 
 /// <summary>
 /// Folio's per-user Windows integration for one install root (ADR 0720 to 0724, 0731): file associations and "Open with
@@ -54,10 +61,14 @@ public sealed class ShellIntegration
         ArgumentException.ThrowIfNullOrEmpty(installRoot);
         ExePath = InstallLayout.CurrentExePath(installRoot);
         CommandFolder = InstallLayout.CommandFolderPath(installRoot);
+        PreviewHandlerPath = InstallLayout.CurrentPreviewHandlerPath(installRoot);
     }
 
     /// <summary>What the associations start.</summary>
     public string ExePath { get; }
+
+    /// <summary>The Explorer preview handler's COM server, registered when <c>shell.explorerPreview</c> is on (ADR 0736).</summary>
+    public string PreviewHandlerPath { get; }
 
     /// <summary>The folder put on the user's PATH when <c>shell.folioOnPath</c> is on.</summary>
     public string CommandFolder { get; }
@@ -75,30 +86,37 @@ public sealed class ShellIntegration
         ArgumentNullException.ThrowIfNull(store);
         PathSettingMigration migration = MigratePathSetting(store);
         FileAssociationSettings associations = store.Current.FileAssociations;
-        ShellIntegrationResult result = Apply(associations, migration.FolioOnPath);
-        return new ShellIntegrationRun(migration, associations, migration.FolioOnPath, result);
+        bool explorerPreview = store.Current.Shell.ExplorerPreview;
+        ShellIntegrationResult result = Apply(associations, migration.FolioOnPath, explorerPreview);
+        return new ShellIntegrationRun(migration, associations, migration.FolioOnPath, result) { ExplorerPreview = explorerPreview };
     }
 
     /// <summary>
     /// Registers the enabled types and unregisters the others; adds <see cref="CommandFolder"/> to PATH when
-    /// <paramref name="folioOnPath"/>, removes it otherwise. Idempotent: nothing is written when all is in place.
+    /// <paramref name="folioOnPath"/>, removes it otherwise; registers the Explorer preview handler when
+    /// <paramref name="explorerPreview"/>, removes it otherwise (ADR 0736). Idempotent: nothing is written when all is in place.
     /// </summary>
-    public ShellIntegrationResult Apply(FileAssociationSettings associations, bool folioOnPath)
+    public ShellIntegrationResult Apply(FileAssociationSettings associations, bool folioOnPath, bool explorerPreview = false)
     {
         ArgumentNullException.ThrowIfNull(associations);
         bool changed = FileAssociations.Apply(_registry, associations, ExePath);
+        ExplorerPreviewResult preview = ExplorerPreviewRegistration.Apply(_registry, explorerPreview, PreviewHandlerPath);
         UserPathChange path = folioOnPath ? UserPath.Add(_registry, CommandFolder) : UserPath.Remove(_registry, CommandFolder);
-        Notify(changed, path is UserPathChange.Added or UserPathChange.Removed);
-        return new ShellIntegrationResult(changed, path);
+        Notify(changed || preview.Changed, path is UserPathChange.Added or UserPathChange.Removed);
+        return new ShellIntegrationResult(changed, path, preview);
     }
 
-    /// <summary>The before-uninstall hook: removes every association Folio can write and its PATH entry, whatever the settings say.</summary>
+    /// <summary>
+    /// The before-uninstall hook: removes every association Folio can write, the Explorer preview handler and the PATH
+    /// entry, whatever the settings say.
+    /// </summary>
     public ShellIntegrationResult Uninstall()
     {
         bool associations = FileAssociations.UnregisterAll(_registry);
+        bool preview = ExplorerPreviewRegistration.Unregister(_registry);
         UserPathChange path = UserPath.Remove(_registry, CommandFolder);
-        Notify(associations, path == UserPathChange.Removed);
-        return new ShellIntegrationResult(associations, path);
+        Notify(associations || preview, path == UserPathChange.Removed);
+        return new ShellIntegrationResult(associations, path, new ExplorerPreviewResult(preview, [], []));
     }
 
     /// <summary>

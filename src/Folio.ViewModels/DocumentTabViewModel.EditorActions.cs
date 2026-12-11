@@ -7,6 +7,13 @@ public static class EditorActions
 {
     /// <summary>Format the Markdown table at the caret.</summary>
     public const string FormatTable = "formatTable";
+
+    /// <summary>
+    /// Prefix of the action that reveals the heading a link fragment names (folio-dz3, ADR 0284): <c>revealFragment:</c> followed by
+    /// the decoded fragment, taken as written (it may hold any character). The page resolves it to a heading with the renderer's own
+    /// slugs, so the host never slugs a heading itself.
+    /// </summary>
+    public const string RevealFragmentPrefix = "revealFragment:";
 }
 
 /// <summary>An action the tab asks its editor page to run.</summary>
@@ -48,6 +55,36 @@ public sealed partial class DocumentTabViewModel
         ArgumentException.ThrowIfNullOrEmpty(action);
         EditorActionRequested?.Invoke(this, new EditorActionEventArgs(action));
     }
+
+    /// <summary>
+    /// A link fragment (decoded, without <c>#</c>) the page should reveal as a heading once this tab's document is open (folio-dz3,
+    /// ADR 0284), or null. Set by <see cref="RequestRevealFragment"/>; the editor page link consumes it and sets it back to null.
+    /// </summary>
+    public string? PendingRevealFragment
+    {
+        get => _pendingRevealFragment;
+        set => SetProperty(ref _pendingRevealFragment, value);
+    }
+
+    /// <summary>
+    /// Asks the page to reveal the heading <paramref name="fragment"/> names, in the editor and the preview, when it next can
+    /// (immediately for a tab whose document is open in a page, otherwise once it is). Only Markdown documents have headings
+    /// the page resolves; for any other format it does nothing (an HTML document's isolated view handles its own fragments).
+    /// A fragment that matches no heading leaves the document where it is. Always raises, so a repeat is revealed again.
+    /// </summary>
+    public void RequestRevealFragment(string fragment)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(fragment);
+        if (_format.Kind != FormatKind.Markdown)
+        {
+            return;
+        }
+
+        _pendingRevealFragment = fragment;
+        OnPropertyChanged(nameof(PendingRevealFragment));
+    }
+
+    private string? _pendingRevealFragment;
 
     /// <summary>Raised when the View > Outline command asks the editor page to toggle its outline panel (folio-y2u.7, ADR 0534).
     /// <see cref="Editor.BridgeSession"/> forwards it as <c>view.toggleOutline</c>.</summary>

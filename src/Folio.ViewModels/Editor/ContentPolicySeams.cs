@@ -43,4 +43,11 @@ public interface IDocumentLinkOpener
     /// Folio would not open it (folder, binary, too large, unreadable). Shows its own messages. UI thread.
     /// </summary>
     Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path);
+
+    /// <summary>
+    /// As <see cref="OpenLinkedDocumentAsync(DocumentTabViewModel, string)"/>, and when the document that opens (or is
+    /// activated) is Markdown, reveals the heading <paramref name="fragment"/> (the link's decoded <c>#fragment</c>) names (folio-dz3,
+    /// ADR 0284). The default ignores the fragment, so an opener written before it keeps working.
+    /// </summary>
+    Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path, string? fragment) => OpenLinkedDocumentAsync(from, path);
 }

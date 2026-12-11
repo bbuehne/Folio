@@ -524,7 +524,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
                 return new LinkOpenResult { Opened = opened, Outcome = opened ? LinkOpenOutcome.External : LinkOpenOutcome.Refused };
             case LinkTargetKind.LocalFile when _context.LinkOpener is { } opener:
-                LinkOpenOutcome outcome = await opener.OpenLinkedDocumentAsync(_tab, target.Path!).ConfigureAwait(true);
+                LinkOpenOutcome outcome = await opener.OpenLinkedDocumentAsync(_tab, target.Path!, target.Fragment).ConfigureAwait(true);
                 return new LinkOpenResult { Opened = outcome == LinkOpenOutcome.Document, Outcome = outcome };
             default:
                 _log.LogInformation("Refused a link from the preview of {Title}: {Reason}", _tab.Title, target.Reason ?? "no handler");
@@ -661,6 +661,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         SignalIdle();
 
         SendPendingReveal();
+        SendPendingFragment();
         SendViewMode();
 
         // The policy changed while the page was loading the doc.open that carried the old one.
@@ -1144,6 +1145,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             SendPendingReveal();
         }
+        else if (e.PropertyName == nameof(DocumentTabViewModel.PendingRevealFragment))
+        {
+            SendPendingFragment();
+        }
         else if (e.PropertyName == nameof(DocumentTabViewModel.ViewMode))
         {
             SendViewMode();
@@ -1209,6 +1214,21 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             EndLine = end?.Line, // M5 (ADR 0532): an older page ignores the end and only moves the caret
             EndColumn = end?.Column,
         });
+    }
+
+    /// <summary>
+    /// A link fragment waiting for the page (folio-dz3, ADR 0284): sent as the existing <c>editor.action</c> event, so the bridge
+    /// schema is unchanged. The page resolves it with the renderer's slugs; no match leaves the document at the top.
+    /// </summary>
+    private void SendPendingFragment()
+    {
+        if (_disposed || !_documentOpen || _tab.PendingRevealFragment is not { Length: > 0 } fragment || _endpoint is not { IsReady: true })
+        {
+            return;
+        }
+
+        _tab.PendingRevealFragment = null;
+        Send(BridgeMessages.EditorAction, new EditorActionPayload { DocId = DocId, Action = EditorActions.RevealFragmentPrefix + fragment });
     }
 
     private void OnThemeChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeChanged, _context.Theme);

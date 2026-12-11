@@ -55,6 +55,17 @@
       ]
     },
     {
+      // The Welcome with Markdown already associated (a reopened Welcome): who opens .md and "Make Folio the default app...".
+      "name": "welcome-default-app",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "fileAssociations.markdown": true, "fileAssociations.askToMakeDefault": false },
+      "captureWindow": "WelcomeWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.welcome" },
+        { "step": "waitElement", "id": "Welcome_MakeDefault", "timeoutSeconds": 20 }
+      ]
+    },
+    {
       // Interface size at 100% (folio-4x5.16, ADR 0734), the baseline for the shot below. The Windows text size is not followed,
       // so the shots do not depend on the machine they are taken on.
       "name": "interface-size-100",

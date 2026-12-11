@@ -148,6 +148,88 @@ public class ExportPdfTests
         Assert.Equal(["page.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
     }
 
+    /// <summary>
+    /// folio-pq3 (ADR 0614): with the app in the dark theme, a Markdown document prints light by default (<c>print.theme</c>
+    /// light: no dark page colour is painted in the PDF), and dark with <c>print.theme</c> "document" (the control: the same
+    /// document, the same app theme, the dark page colour #1e1e1e is painted).
+    /// </summary>
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("document", true)]
+    public void A_dark_theme_markdown_document_prints_light_unless_print_theme_is_document(string? printTheme, bool expectDark)
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteSettings(printTheme is null
+            ? """{ "theme": "dark" }"""
+            : $$"""{ "theme": "dark", "print": { "theme": "{{printTheme}}" } }""");
+        string file = Path.Combine(workspace.Root, "dark.md");
+        File.WriteAllText(file, "# Printed\n\nSome text on the page.\n\n```ts\nconst x = 1;\n```\n");
+        string target = Path.Combine(workspace.Root, "dark.pdf");
+
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "dark.md");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Some text on the page.");
+
+        MenuItem fileMenu = FolioApp.TopMenu(window, "Menu_File");
+        fileMenu.Expand();
+        MenuItem export = (Retry.WhileNull(() => fileMenu.FindFirstDescendant(cf => cf.ByAutomationId("Menu_File_Export")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("File > Export did not appear.")).AsMenuItem();
+        export.Expand();
+        (Retry.WhileNull(() => export.FindFirstDescendant(cf => cf.ByAutomationId("file.exportPdf")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("File > Export > PDF... did not appear.")).AsMenuItem().Invoke();
+        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
+        FolioApp.Find(dialog, "DialogInput").AsTextBox().Text = target;
+        FolioApp.Find(dialog, "OkButton").AsButton().Invoke();
+
+        Assert.True(Retry.WhileFalse(() => File.Exists(target), FolioApp.Timeout, Poll).Result, "the export must write the chosen file");
+        byte[] pdf = ReadWhenComplete(target);
+        IReadOnlyList<(int R, int G, int B)> fills = PdfFillColours(pdf);
+        Assert.NotEmpty(fills); // the reader found the page's drawing at all
+        Assert.Equal(expectDark, fills.Contains((30, 30, 30))); // the dark theme's page colour (--folio-md-bg #1e1e1e)
+        Assert.False(window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), "nothing was omitted, so no message is shown");
+    }
+
+    /// <summary>
+    /// The fill colours (0 to 255) the PDF's Flate content streams paint with <c>rg</c>; the same reader as
+    /// Folio.App.Wpf.Tests' <c>DocumentPrintingTests.FillColours</c>, which proves there that it sees a dark page and not a light one.
+    /// </summary>
+    private static List<(int R, int G, int B)> PdfFillColours(byte[] pdf)
+    {
+        var colours = new List<(int, int, int)>();
+        string raw = Encoding.Latin1.GetString(pdf);
+        foreach (System.Text.RegularExpressions.Match stream in System.Text.RegularExpressions.Regex.Matches(raw, @"stream\r?\n"))
+        {
+            int start = stream.Index + stream.Length;
+            int end = raw.IndexOf("endstream", start, StringComparison.Ordinal);
+            if (end < 0) continue;
+            string content;
+            try
+            {
+                using var input = new MemoryStream(pdf, start, end - start);
+                using var inflate = new System.IO.Compression.ZLibStream(input, System.IO.Compression.CompressionMode.Decompress);
+                using var reader = new StreamReader(inflate, Encoding.Latin1);
+                content = reader.ReadToEnd();
+            }
+            catch (InvalidDataException)
+            {
+                continue;
+            }
+
+            foreach (System.Text.RegularExpressions.Match op in System.Text.RegularExpressions.Regex.Matches(content, @"(?<![\w.])([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg\b"))
+            {
+                int Channel(int i) => (int)Math.Round(double.Parse(op.Groups[i].Value, System.Globalization.CultureInfo.InvariantCulture) * 255);
+                colours.Add((Channel(1), Channel(2), Channel(3)));
+            }
+        }
+
+        return colours;
+    }
+
     /// <summary>The file appears through an atomic replace, so it is whole once it exists; read it with sharing in case.</summary>
     private static byte[] ReadWhenComplete(string path)
     {

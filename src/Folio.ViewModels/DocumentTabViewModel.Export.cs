@@ -94,7 +94,7 @@ public sealed partial class DocumentTabViewModel
             return false;
         }
 
-        HtmlExportAttempt attempt = await page.ExportHtmlAsync(cancellationToken).ConfigureAwait(true);
+        HtmlExportAttempt attempt = await page.ExportHtmlAsync(null, cancellationToken).ConfigureAwait(true); // an HTML file keeps the app's theme (ADR 0602)
         if (attempt.Document is not { } export)
         {
             await _dialogs.ShowErrorAsync(failedTitle, $"{attempt.Error} Nothing was written.").ConfigureAwait(true);

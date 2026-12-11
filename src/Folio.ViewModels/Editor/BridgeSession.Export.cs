@@ -29,7 +29,14 @@ public sealed partial class BridgeSession
     /// holds exactly the images the preview may show. Nothing is thrown for a page that is gone or refused: the answer says
     /// why. Call on the UI thread.
     /// </summary>
-    public async Task<HtmlExportAttempt> ExportHtmlAsync(CancellationToken cancellationToken = default)
+    public Task<HtmlExportAttempt> ExportHtmlAsync(CancellationToken cancellationToken = default) => ExportHtmlAsync(null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="ExportHtmlAsync(CancellationToken)"/> in <paramref name="theme"/> (folio-pq3, ADR 0614): the page draws the
+    /// document, its diagrams and charts in that theme off screen while the preview keeps the app's. Null: the page's theme now
+    /// (the field is left out of the request, as before it existed).
+    /// </summary>
+    public async Task<HtmlExportAttempt> ExportHtmlAsync(ThemeMode? theme, CancellationToken cancellationToken = default)
     {
         if (_disposed || !_documentOpen || _endpoint is not { IsReady: true } endpoint)
         {
@@ -39,7 +46,7 @@ public sealed partial class BridgeSession
         ExportHtmlResult page;
         try
         {
-            page = await endpoint.RequestAsync(BridgeMessages.ExportHtml, new ExportHtmlPayload { DocId = DocId }, cancellationToken).ConfigureAwait(true);
+            page = await endpoint.RequestAsync(BridgeMessages.ExportHtml, new ExportHtmlPayload { DocId = DocId, Theme = theme }, cancellationToken).ConfigureAwait(true);
         }
         catch (BridgeException e)
         {
@@ -74,6 +81,6 @@ public sealed partial class BridgeSession
             new HtmlExportDocument(images.Html, page.Version, images.Embedded, images.Missing, images.Problems, page.BlockErrors), null);
     }
 
-    /// <inheritdoc cref="ExportHtmlAsync"/>
-    Task<HtmlExportAttempt> IEditorPageLink.ExportHtmlAsync(CancellationToken cancellationToken) => ExportHtmlAsync(cancellationToken);
+    /// <inheritdoc cref="ExportHtmlAsync(ThemeMode?, CancellationToken)"/>
+    Task<HtmlExportAttempt> IEditorPageLink.ExportHtmlAsync(ThemeMode? theme, CancellationToken cancellationToken) => ExportHtmlAsync(theme, cancellationToken);
 }

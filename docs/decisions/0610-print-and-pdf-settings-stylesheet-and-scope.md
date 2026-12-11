@@ -3,6 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-u6y.1
+- **Amended by:** [ADR 0614](0614-light-print-theme.md) (`print.theme`, default light: dark documents print light unless set to `document`)
 
 ## Context
 

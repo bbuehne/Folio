@@ -16,8 +16,14 @@
  *   --folio-md-font / --folio-md-mono          body and monospace font stacks
  *
  * To override one in preview.css (ADR 0271) declare it on .folio-markdown, which sits below the declaration here.
+ *
+ * An export stage may carry its own theme (folio-pq3, ADR 0614: `data-folio-theme` on the stage, for a document asked for
+ * in another theme than the app's, such as a light print of a dark document). The second selector of each block is for
+ * it: `:root .folio-pane-preview[data-folio-theme=x]` (0,3,0) outranks `html[data-folio-theme=y] .folio-pane-preview`
+ * (0,2,1), so the stage's own theme wins over the page's whichever comes later.
  */
-.folio-pane-preview {
+.folio-pane-preview,
+:root .folio-pane-preview[data-folio-theme='light'] {
   color-scheme: light;
   --folio-md-bg: #ffffff;
   --folio-md-fg: #1f2328;
@@ -53,7 +59,8 @@
   color: var(--folio-md-fg);
 }
 
-html[data-folio-theme='dark'] .folio-pane-preview {
+html[data-folio-theme='dark'] .folio-pane-preview,
+:root .folio-pane-preview[data-folio-theme='dark'] {
   color-scheme: dark;
   --folio-md-bg: #1e1e1e;
   --folio-md-fg: #d4d4d4;
@@ -86,7 +93,8 @@ html[data-folio-theme='dark'] .folio-pane-preview {
 }
 
 /* High contrast (ADR 0270): the app's own palette, black with white text and yellow links; every pair is at least 7:1. */
-html[data-folio-theme='highContrast'] .folio-pane-preview {
+html[data-folio-theme='highContrast'] .folio-pane-preview,
+:root .folio-pane-preview[data-folio-theme='highContrast'] {
   color-scheme: dark;
   --folio-md-bg: #000000;
   --folio-md-fg: #ffffff;

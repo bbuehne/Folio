@@ -116,6 +116,74 @@ public sealed class PrintExportTests : IDisposable
         Assert.Equal(expected, Assert.Single(_printer.Rendered).Layout.Backgrounds);
     }
 
+    // ---- print.theme (folio-pq3, ADR 0614) ----
+
+    [Fact]
+    public void Print_theme_defaults_to_light()
+    {
+        Assert.Equal(PrintTheme.Light, new PrintSettings().Theme);
+        Assert.Equal(PrintTheme.Light, FolioSettings.Defaults.Print.Theme);
+    }
+
+    [Fact]
+    public async Task By_default_the_page_is_asked_for_a_light_document_and_the_view_prefers_light_for_pdf_and_print()
+    {
+        DocumentTabViewModel tab = await OpenTabAsync();
+        _page.Document = new HtmlExportDocument(LightHtml, 1, 0, 0, [], 0);
+        _printer.PdfAnswer = Pdf;
+        _dialogs.SaveAsAnswers.Enqueue(Target());
+
+        Assert.True(await tab.ExportPdfAsync(Ct));
+        Assert.True(await tab.PrintAsync(Ct));
+
+        Assert.Equal<Core.Bridge.Protocol.ThemeMode?>([Core.Bridge.Protocol.ThemeMode.Light, Core.Bridge.Protocol.ThemeMode.Light], _page.Themes);
+        Assert.True(Assert.Single(_printer.Rendered).PreferLightColorScheme);
+        Assert.True(Assert.Single(_printer.Printed).PreferLightColorScheme);
+        Assert.True(Assert.Single(_printer.Rendered).Layout.Backgrounds); // the setting's default; the light file forces nothing
+    }
+
+    [Fact]
+    public async Task With_print_theme_document_the_page_keeps_its_theme_and_a_dark_document_prints_dark_with_its_backgrounds()
+    {
+        DocumentTabViewModel tab = await OpenTabAsync(settings: new PrintSettings { Theme = PrintTheme.Document, Backgrounds = false });
+        _page.Document = new HtmlExportDocument(DarkHtml, 1, 0, 0, [], 0);
+        _printer.PdfAnswer = Pdf;
+        _dialogs.SaveAsAnswers.Enqueue(Target());
+
+        Assert.True(await tab.ExportPdfAsync(Ct));
+
+        Assert.Equal([null], _page.Themes); // the field is left out: the page's theme now
+        PrintDocumentRequest request = Assert.Single(_printer.Rendered);
+        Assert.False(request.PreferLightColorScheme);
+        Assert.True(request.Layout.Backgrounds); // ADR 0610: light text must not land on white paper
+    }
+
+    [Fact]
+    public async Task Exporting_to_html_never_asks_for_a_theme_whatever_print_theme_says()
+    {
+        DocumentTabViewModel tab = await OpenTabAsync(settings: new PrintSettings { Theme = PrintTheme.Light });
+        _page.Document = new HtmlExportDocument(DarkHtml, 1, 0, 0, [], 0);
+        _dialogs.SaveAsAnswers.Enqueue(_dir.File("notes-export.html"));
+
+        Assert.True(await tab.ExportHtmlAsync(Ct));
+
+        Assert.Equal([null], _page.Themes); // an HTML file is written in the app's theme (ADR 0602)
+    }
+
+    [Theory]
+    [InlineData(PrintTheme.Light, true)]
+    [InlineData(PrintTheme.Document, false)]
+    public async Task An_html_document_prefers_the_light_color_scheme_only_for_print_theme_light(PrintTheme theme, bool expected)
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync(settings: new PrintSettings { Theme = theme });
+
+        Assert.True(await tab.PrintAsync(Ct));
+
+        PrintDocumentRequest request = Assert.Single(_printer.Printed);
+        Assert.Equal(expected, request.PreferLightColorScheme);
+        Assert.Equal(0, _page.Exports); // the page is not restyled: no Folio theme is applied to it
+    }
+
     [Fact]
     public async Task Cancelling_the_dialog_does_nothing()
     {
@@ -615,9 +683,13 @@ public sealed class PrintExportTests : IDisposable
 
         public int Exports { get; private set; }
 
-        public Task<HtmlExportAttempt> ExportHtmlAsync(CancellationToken cancellationToken)
+        /// <summary>The theme each export was asked for (null: the page's own).</summary>
+        public List<Core.Bridge.Protocol.ThemeMode?> Themes { get; } = [];
+
+        public Task<HtmlExportAttempt> ExportHtmlAsync(Core.Bridge.Protocol.ThemeMode? theme, CancellationToken cancellationToken)
         {
             Exports++;
+            Themes.Add(theme);
             return Task.FromResult(Document is { } document && Error is null ? new HtmlExportAttempt(document, null) : new HtmlExportAttempt(null, Error ?? "no document scripted"));
         }
 

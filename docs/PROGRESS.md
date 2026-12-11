@@ -582,3 +582,17 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 
 #### Decisions
 - ADR 0613, Accepted (revisit); ADR 0612 marked as amended by it.
+
+### Light print theme (folio-pq3)
+#### Built
+- New setting **`print.theme`** (`light` default | `document`; `PrintSettings.Theme`, enum `PrintTheme`; schema key only, the Settings window controls are folio-fn1). With `light`, Export to PDF and Print of a document shown in the dark or high-contrast theme are light (ADR 0614; worktree branch, not merged).
+- Bridge (additive): `ExportHtmlPayload.theme?: ThemeMode` (protocol.ts, regenerated schema and `ExportHtmlPayload.Theme`), golden `export.html.request.theme.json`. `BridgeSession.ExportHtmlAsync(ThemeMode?, ...)`, `IEditorPageLink.ExportHtmlAsync(theme, ...)`.
+- Page: the export stage carries the requested theme; `preview.css` gives it that theme's variables; Mermaid and Vega read the theme at the block (`render/themeAt.ts`), so diagrams and charts are drawn for the print theme; the live preview is untouched.
+- HTML documents: "light" means the page's own light variant (`prefers-color-scheme: light` emulated in the print view only, DevTools `Emulation.setEmulatedMedia`); Folio does not restyle the page.
+- Tests: Core `PrintSettingsTests` (+8), ViewModels `PrintExportTests` (+6) and `HtmlExportTests` (+1), Vitest `themeAt.test.ts` (9) and `exporter.test.ts` (+3), Playwright `exportPrintTheme.spec.ts` (1), WPF `DocumentPrintingTests` (+4), FlaUI `ExportPdfTests` (+2 cases).
+
+#### Known issues
+- A user stylesheet rule scoped to the dark theme can leak a variable into a light print's diagram colours (ADR 0614). An older page without the field would ignore `theme` (host and page ship together).
+
+#### Decisions
+- ADR 0614, Accepted (revisit); ADR 0610 marked as amended by it. Default `light` (paper expectation).

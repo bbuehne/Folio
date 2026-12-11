@@ -25,7 +25,7 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
-            byte[] pdf = await PrintDocumentView.RunAsync(environment, request.Html, LoadTimeout, async view =>
+            byte[] pdf = await PrintDocumentView.RunAsync(environment, request.Html, ColorSchemeOf(request), LoadTimeout, async view =>
             {
                 CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
                 ApplyPageLayout(settings, request);
@@ -68,7 +68,7 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
             }
 
             PrintJobChoices job = PrintJobChoices.FromDialog(dialog.PrintQueue.FullName, dialog.PrintTicket, dialog.PageRangeSelection, dialog.PageRange);
-            CoreWebView2PrintStatus status = await PrintDocumentView.RunAsync(environment, request.Html, LoadTimeout, async view =>
+            CoreWebView2PrintStatus status = await PrintDocumentView.RunAsync(environment, request.Html, ColorSchemeOf(request), LoadTimeout, async view =>
             {
                 CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
                 job.Apply(settings, request.Layout, request.Title);
@@ -105,6 +105,10 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
         settings.HeaderTitle = request.Title;
         settings.FooterUri = string.Empty; // the default is the document's address, which is not a real one
     }
+
+    /// <summary>The <c>prefers-color-scheme</c> the document is laid out for: light for <c>print.theme</c> light (ADR 0614), else the system's.</summary>
+    internal static PrintColorScheme ColorSchemeOf(PrintDocumentRequest request) =>
+        request.PreferLightColorScheme ? PrintColorScheme.Light : PrintColorScheme.System;
 
     private static string Describe(Exception ex) => ex switch
     {

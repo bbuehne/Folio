@@ -5,6 +5,19 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Folio.App.Wpf.WebHost;
 
+/// <summary>The <c>prefers-color-scheme</c> a <see cref="PrintDocumentView"/> lays its document out for (folio-pq3, ADR 0614).</summary>
+internal enum PrintColorScheme
+{
+    /// <summary>The system's preference, as the isolated HTML view uses.</summary>
+    System,
+
+    /// <summary><c>prefers-color-scheme: light</c> (<c>print.theme</c> light).</summary>
+    Light,
+
+    /// <summary><c>prefers-color-scheme: dark</c> (tests: proves the emulation takes effect on a light system).</summary>
+    Dark,
+}
+
 /// <summary>
 /// A hidden, locked-down WebView2 that shows one exported document and nothing else, so a PDF or a print job contains exactly
 /// the rendered document and none of the editor (folio-u6y.1, ADR 0611). It lives in the user-content environment (its own
@@ -54,7 +67,15 @@ internal sealed class PrintDocumentView : IDisposable
     /// the document finished loading (images and fonts included); closes the view afterwards, whatever happens. Any thread.
     /// </summary>
     /// <param name="timeout">How long loading may take before the run fails.</param>
-    public static async Task<T> RunAsync<T>(UserContentWebEnvironment environment, string html, TimeSpan timeout, Func<PrintDocumentView, Task<T>> work, CancellationToken cancellationToken)
+    public static Task<T> RunAsync<T>(UserContentWebEnvironment environment, string html, TimeSpan timeout, Func<PrintDocumentView, Task<T>> work, CancellationToken cancellationToken) =>
+        RunAsync(environment, html, PrintColorScheme.System, timeout, work, cancellationToken);
+
+    /// <summary>
+    /// <see cref="RunAsync{T}(UserContentWebEnvironment, string, TimeSpan, Func{PrintDocumentView, Task{T}}, CancellationToken)"/>
+    /// with the document laid out for <paramref name="colorScheme"/> (<c>prefers-color-scheme</c>, folio-pq3, ADR 0614).
+    /// </summary>
+    public static async Task<T> RunAsync<T>(
+        UserContentWebEnvironment environment, string html, PrintColorScheme colorScheme, TimeSpan timeout, Func<PrintDocumentView, Task<T>> work, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(html);
@@ -66,7 +87,7 @@ internal sealed class PrintDocumentView : IDisposable
             using var view = new PrintDocumentView(html);
             try
             {
-                await view.OpenAsync(core, timeout, cancellationToken).ConfigureAwait(true);
+                await view.OpenAsync(core, colorScheme, timeout, cancellationToken).ConfigureAwait(true);
                 return await work(view).ConfigureAwait(true);
             }
             catch (Exception) when (cancellationToken.IsCancellationRequested)
@@ -76,7 +97,7 @@ internal sealed class PrintDocumentView : IDisposable
         }).ConfigureAwait(false);
     }
 
-    private async Task OpenAsync(CoreWebView2Environment environment, TimeSpan timeout, CancellationToken cancellationToken)
+    private async Task OpenAsync(CoreWebView2Environment environment, PrintColorScheme colorScheme, TimeSpan timeout, CancellationToken cancellationToken)
     {
         _environment = environment;
         // A top-level window that is never shown: WebView2 needs a window to attach to, the user never sees one.
@@ -114,6 +135,15 @@ internal sealed class PrintDocumentView : IDisposable
         core.ClientCertificateRequested += (_, e) => e.Cancel = true;
         core.ProcessFailed += (_, e) => _loaded.TrySetException(new InvalidOperationException($"The print engine stopped ({e.ProcessFailedKind})."));
 
+        // The colour scheme the document is laid out for (ADR 0614). Emulated for this view only, through the DevTools protocol
+        // (a host call: the document's scripts stay off): the profile's PreferredColorScheme would also change the isolated
+        // HTML views that share the environment. Set before the navigation, so the first layout already uses it.
+        if (colorScheme != PrintColorScheme.System)
+        {
+            string value = colorScheme == PrintColorScheme.Light ? "light" : "dark";
+            await core.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia", EmulatedMediaCall(value)).ConfigureAwait(true);
+        }
+
         core.Navigate(DocumentUri);
         using var timer = new CancellationTokenSource(timeout);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, cancellationToken);
@@ -140,6 +170,13 @@ internal sealed class PrintDocumentView : IDisposable
     }
 
     private const string FontsReadyCall = """{"expression":"document.fonts.ready.then(() => true)","awaitPromise":true,"returnByValue":true}""";
+
+    /// <summary>
+    /// <c>Emulation.setEmulatedMedia</c> parameters: no media type override (printing uses print), one feature. The value is one of
+    /// two constants, never input.
+    /// </summary>
+    private static string EmulatedMediaCall(string scheme) =>
+        "{\"media\":\"\",\"features\":[{\"name\":\"prefers-color-scheme\",\"value\":\"" + scheme + "\"}]}";
 
     private void OnWebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {

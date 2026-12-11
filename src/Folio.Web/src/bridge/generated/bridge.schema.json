@@ -1166,12 +1166,16 @@
       "properties": {
         "docId": {
           "type": "string"
+        },
+        "theme": {
+          "$ref": "#/definitions/ThemeMode",
+          "description": "The theme to write the file in (M6, folio-pq3, ADR 0614): the page renders off screen in it, diagrams and charts are drawn in it, and the file's root declares it; the live preview keeps the app's theme. Absent: the theme the page shows now (the behaviour before this field). The host sends `light` for a light print of a dark document (`print.theme`)."
         }
       },
       "required": [
         "docId"
       ],
-      "description": "`export.html` (H->W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme, and returns one self-contained HTML file: styles inlined, KaTeX fonts as `data:` URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's `src` is a token (`folio-export-image-<nonce>-<n>`) that the host replaces with a `data:` URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large `html` is chunked like `doc.getText` content (ADR 0045). Errors: `not_found` (the document is not open in this page), `forbidden` (not a Markdown document, or larger than the preview threshold), `internal` (the render failed)."
+      "description": "`export.html` (H->W request, M6, folio-u6y.2, ADR 0600 to 0602): the page renders the open Markdown document again, off screen, with its current content policy and theme (or the `theme` asked for), and returns one self-contained HTML file: styles inlined, KaTeX fonts as `data:` URLs, Mermaid, Vega and map output as inline SVG, highlighted code, no script. The images the preview would load are not read by the page: each one's `src` is a token (`folio-export-image-<nonce>-<n>`) that the host replaces with a `data:` URL after it has read the file (document folder, ADR 0233) or fetched it (remote, only when allowed, ADR 0407). A large `html` is chunked like `doc.getText` content (ADR 0045). Errors: `not_found` (the document is not open in this page), `forbidden` (not a Markdown document, or larger than the preview threshold), `internal` (the render failed)."
     },
     "ExportImage": {
       "type": "object",

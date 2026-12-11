@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "h-32",
+  "kind": "request",
+  "type": "export.html",
+  "payload": {
+    "docId": "d-7f3a",
+    "theme": "light"
+  }
+}

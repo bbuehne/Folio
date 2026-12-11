@@ -3,6 +3,7 @@ using Folio.Core.Settings;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
+using BridgeThemeMode = Folio.Core.Bridge.Protocol.ThemeMode;
 
 namespace Folio.ViewModels;
 
@@ -156,7 +157,10 @@ public sealed partial class DocumentTabViewModel
             return null;
         }
 
-        HtmlExportAttempt attempt = await page.ExportHtmlAsync(cancellationToken).ConfigureAwait(true);
+        // print.theme light (the default, ADR 0614): the page draws the document light, diagrams and charts included, whatever
+        // the app shows. Document: the app's theme now, so a dark document prints dark (with its backgrounds, ADR 0610).
+        bool light = services.Settings.Theme == PrintTheme.Light;
+        HtmlExportAttempt attempt = await page.ExportHtmlAsync(light ? BridgeThemeMode.Light : null, cancellationToken).ConfigureAwait(true);
         if (attempt.Document is not { } export)
         {
             await _dialogs.ShowErrorAsync(failedTitle, $"{attempt.Error} {outcome}").ConfigureAwait(true);
@@ -166,7 +170,7 @@ public sealed partial class DocumentTabViewModel
         PdfPageLayout layout = PdfPageLayout.From(services.Settings, forceBackgrounds: !ExportedTheme.IsLight(export.Html));
         return new PreparedPrint(
             services,
-            new PrintDocumentRequest(export.Html, _title, layout),
+            new PrintDocumentRequest(export.Html, _title, layout, PreferLightColorScheme: light),
             target => export.ImagesMissing > 0 || export.BlockErrors > 0 ? ExportOmissions(target, export) : null);
     }
 
@@ -184,9 +188,12 @@ public sealed partial class DocumentTabViewModel
 
         HtmlDocumentExportResult export = assembled.Export;
         bool scriptsNotRun = assembled.ScriptsInView && export.ScriptsRemoved > 0;
+        // print.theme light (ADR 0614): Folio does not restyle the page; it only asks for the page's own light variant
+        // (prefers-color-scheme: light). A page with fixed dark colours prints them.
+        bool light = services.Settings.Theme == PrintTheme.Light;
         return new PreparedPrint(
             services,
-            new PrintDocumentRequest(export.Html, _title, PdfPageLayout.From(services.Settings)),
+            new PrintDocumentRequest(export.Html, _title, PdfPageLayout.From(services.Settings), PreferLightColorScheme: light),
             target => export.Missing > 0 || scriptsNotRun ? DocumentExportOmissions(target, export, scriptsNotRun) : null);
     }
 }

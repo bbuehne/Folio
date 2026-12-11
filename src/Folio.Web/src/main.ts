@@ -301,9 +301,9 @@ async function connectHost(): Promise<void> {
           if (session.current?.docId === payload.docId) diffView.close('host');
         },
       },
-      exportHtml: ({ docId }) => {
+      exportHtml: ({ docId, theme }) => {
         const snapshot = session.exportSnapshot(docId);
-        return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId) });
+        return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId), theme });
       },
       richSelection: ({ docId }) => richCopy.selection(docId),
       onShortcuts: (shortcuts) => {

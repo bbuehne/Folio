@@ -79,4 +79,15 @@ public sealed class InstallLayoutTests
     {
         Assert.Equal(expected, InstallLayout.IsSameOrInside(path, root));
     }
+
+    [Fact]
+    public void The_exe_and_the_command_folder_live_in_current_so_their_paths_survive_updates()
+    {
+        string root = @"C:\Users\A B\AppData\Local\FolioApp";
+        Assert.Equal(root + @"\current\Folio.exe", InstallLayout.CurrentExePath(root));
+        Assert.Equal(root + @"\current\bin", InstallLayout.CommandFolderPath(root));
+        Assert.Equal(InstallLayout.CurrentExePath(root), InstallLayout.CurrentExePath(root + @"\"));
+        // Detect() finds the same root from the exe the associations start.
+        Assert.Equal(root, InstallLayout.Detect(InstallLayout.CurrentExePath(root), p => p == root + @"\Update.exe"));
+    }
 }

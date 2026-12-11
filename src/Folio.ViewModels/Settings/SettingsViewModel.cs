@@ -371,7 +371,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>Why <see cref="PreviewThresholdMibText"/> cannot be used, or null.</summary>
     public string? PreviewThresholdError => _numeric[nameof(PreviewThresholdMibText)].Error;
 
-    // ---- file associations (stored only until the installer registers them, M7) ----
+    // ---- file associations (an installed Folio applies them to the registry: Core FileAssociationFollower, ADR 0724) ----
 
     /// <summary>Make Folio the default app for Markdown files (stored; registration comes with the installer).</summary>
     public bool AssociateMarkdown

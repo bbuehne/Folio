@@ -122,6 +122,10 @@ internal sealed class PrimaryShell
             _log.LogWarning("Settings: {Diagnostic}", diagnostic);
         }
 
+        // The association toggles reach the registry only in an installed copy run normally (ADR 0724).
+        using Folio.Core.Integration.FileAssociationFollower? associations = Integration.ShellIntegrationStartup.StartFollower(
+            settings, _paths, options.Automation, _logging.LoggerFactory.CreateLogger("Folio.Integration"));
+
         using var recent = new RecentStore(_paths, new RecentStoreOptions
         {
             BackgroundFailure = ex => _log.LogWarning(ex, "Recent list background write failed"),

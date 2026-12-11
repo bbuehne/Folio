@@ -226,12 +226,12 @@
                            Text="Files larger than this open without live preview." />
 
                 <TextBlock Text="File associations" Style="{StaticResource SectionHeader}" />
-                <CheckBox Content="Markdown files (.md)" IsChecked="{Binding AssociateMarkdown, Mode=TwoWay}"
+                <CheckBox Content="Markdown files (.md, .markdown)" IsChecked="{Binding AssociateMarkdown, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_AssociateMarkdown" AutomationProperties.Name="Associate Markdown files" />
                 <CheckBox Content="HTML files (.html, .htm)" IsChecked="{Binding AssociateHtml, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_AssociateHtml" AutomationProperties.Name="Associate HTML files" />
-                <TextBlock Style="{StaticResource HintText}"
-                           Text="These choices are saved now; Windows registration arrives with the installer." />
+                <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Setting_AssociationsHint"
+                           Text="Adds Folio to Explorer's Open with menu and an &quot;Open with Folio&quot; command for these files (installed Folio only). Folio never makes itself the default app: choose it in Open with &gt; Choose another app, or in Windows Settings &gt; Apps &gt; Default apps." />
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

@@ -20,6 +20,8 @@
          surface for WebView2 (ADR 0071). -->
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Appearance.DisableFluentThemeWindowBackdrop" Value="true" />
     <PackageReference Include="Microsoft.Web.WebView2" />
+    <!-- Installer hooks and updates (ADR 0700): shell layer only, behind ViewModels' IUpdateService seam. -->
+    <PackageReference Include="Velopack" />
   </ItemGroup>
 
   <ItemGroup>

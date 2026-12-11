@@ -5,6 +5,8 @@ using Folio.Core.CommandLine;
 using Folio.Core.Ipc;
 using Folio.Core.Logging;
 using Folio.Core.Paths;
+using Folio.Core.Updates;
+using Folio.App.Wpf.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
@@ -12,13 +14,20 @@ namespace Folio.App.Wpf;
 /// <summary>
 /// Process entry point (ADR 0070): parse the command line, resolve the data directory, start logging, run the
 /// single-instance election (ADR 0041), then either forward to the running primary and exit with its code, or
-/// become the primary and run the WPF shell.
+/// become the primary and run the WPF shell. Velopack's startup code runs before all of that (ADR 0700).
 /// </summary>
 internal static class Program
 {
     [STAThread]
     public static int Main(string[] args)
     {
+        // First, before anything else (ADR 0700): an install, update or uninstall hook runs here and exits the process.
+        // Run() is called here, in the entry point, as Velopack requires; dev and test starts skip it (VelopackStartup).
+        if (VelopackStartup.ShouldRun(args))
+        {
+            VelopackStartup.Configure(Velopack.VelopackApp.Build(), args).Run();
+        }
+
         CommandLineParseResult parsed = CommandLineParser.Parse(args, Environment.CurrentDirectory);
         switch (parsed.Action)
         {
@@ -145,7 +154,17 @@ internal static class Program
         }
 
         log.LogInformation("Primary instance (previous primary crashed: {Crashed})", launch.PreviousPrimaryCrashed);
-        return shell.Run(launch, options, automation);
+        // Only the primary checks for updates, and never in test, automation or dev runs (ADR 0702).
+        UpdateAvailability availability = UpdatePolicy.Evaluate(new UpdateEnvironment(
+            IsInstalled: VelopackStartup.InstallRoot is not null,
+            DataDirectoryOverridden: paths.IsOverridden,
+            AutomationMode: options.Automation,
+            DisableVariable: Environment.GetEnvironmentVariable(UpdatePolicy.DisableEnvironmentVariable)));
+        var updates = new VelopackUpdateService(availability, UpdateFeed.Default, Version, logging.LoggerFactory.CreateLogger("Folio.Updates"));
+        int exitCode = shell.Run(launch, options, updates, automation);
+        // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
+        updates.ApplyScheduledUpdate();
+        return exitCode;
     }
 
     /// <summary>

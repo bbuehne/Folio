@@ -13,6 +13,7 @@ using Folio.Core.Settings;
 using Folio.ViewModels;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Session;
+using Folio.ViewModels.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
@@ -42,6 +43,7 @@ internal sealed class PrimaryShell
     private ShellSession? _session;
     private volatile bool _shuttingDown;
     private DispatcherTimer? _idleExit;
+    private UpdateCoordinator? _startupUpdateCheck;
 
     /// <summary>
     /// How long a background primary (<c>--background-primary</c>, ADR 0150) waits for its first window before it
@@ -106,8 +108,9 @@ internal sealed class PrimaryShell
     }
 
     /// <summary>Runs the WPF application on this (STA) thread until the last window closes. Returns the exit code.</summary>
+    /// <param name="updates">The updater (ADR 0700); "Check for Updates" explains why it is unavailable in dev and test runs.</param>
     /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
-    public int Run(InstanceLaunch launch, LaunchOptions options, Automation.AutomationHost? automation = null)
+    public int Run(InstanceLaunch launch, LaunchOptions options, IUpdateService updates, Automation.AutomationHost? automation = null)
     {
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
@@ -202,6 +205,11 @@ internal sealed class PrimaryShell
             },
             userContentEnvironment);
         session.Attach(appViewModel, _dispatcher);
+        UpdateCoordinator updateCoordinator = appViewModel.AttachUpdates(updates, _logging.LoggerFactory.CreateLogger("Folio.Updates"));
+        // The opt-in check after startup (ADR 0702): off by default, never for a --wait background primary.
+        _startupUpdateCheck = options.BackgroundPrimary || !Folio.Core.Updates.UpdatePolicy.ShouldCheckAtStartup(updates.Availability, settings.Current.Updates.CheckOnStartup)
+            ? null
+            : updateCoordinator;
         _appViewModel = appViewModel;
         _waits = new WaitTracker(appViewModel, _dispatcher, _log);
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
@@ -270,6 +278,24 @@ internal sealed class PrimaryShell
     }
 
     private async Task StartAsync(LaunchOptions options)
+    {
+        await StartWindowsAsync(options).ConfigureAwait(true);
+        if (_startupUpdateCheck is { } updates)
+        {
+            // After the session, the command-line files and the restore notices: the user sees Folio first. Silent unless an
+            // update is found; then the user chooses (nothing is downloaded or applied without that choice).
+            try
+            {
+                await updates.CheckAsync(userInitiated: false).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "The startup update check failed");
+            }
+        }
+    }
+
+    private async Task StartWindowsAsync(LaunchOptions options)
     {
         AppViewModel app = _appViewModel!;
         try

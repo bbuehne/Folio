@@ -1,7 +1,8 @@
 # Folio CI (folio-53h.9). One job on windows-latest: Folio is a Windows-only WPF + WebView2 app, and the
 # .NET build runs the web build (src/Folio.Web) as part of Folio.App.Wpf, so one checkout, one set of
 # toolchains and one set of caches serve both halves. Every step that can fail is its own named step so a
-# red run says which stage broke (web checks, Playwright, build, unit tests, UI tests, tools).
+# red run says which stage broke (web checks, Playwright, build, unit tests, UI tests, tools). A second job, "package",
+# builds the Velopack package as an artifact on pushes to main and manual runs (never publishes; see release.yml).
 #
 # Pin policy: every action is pinned to a full commit SHA (version in the trailing comment).
 # Dependabot (.github/dependabot.yml) keeps the pins current.
@@ -168,4 +169,50 @@ jobs:
           name: test-results-trx
           path: TestResults/
           if-no-files-found: warn
+          retention-days: 14
+
+  # Velopack package as a build artifact (folio-4x5.1, ADR 0705). Pushes to main and manual runs only, after the tests
+  # passed; never on pull requests. It does NOT publish anything: the release workflow (release.yml, manual trigger only)
+  # is the one way to a GitHub release, and only as a draft the owner publishes by hand.
+  package:
+    name: Package (Velopack, artifact only)
+    needs: build-test
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          lfs: false
+          persist-credentials: false
+
+      - name: Set up .NET SDK (from global.json)
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Set up pnpm (packageManager field)
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: src/Folio.Web/package.json
+
+      - name: Set up Node.js 24 (with pnpm store cache)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          cache: pnpm
+          cache-dependency-path: src/Folio.Web/pnpm-lock.yaml
+
+      - name: Pack (tools/packaging/Pack-Folio.ps1)
+        shell: pwsh
+        run: ./tools/packaging/Pack-Folio.ps1 -Version "0.0.1-ci.${{ github.run_number }}"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: folio-package-ci-${{ github.run_number }}
+          path: artifacts/releases/
+          if-no-files-found: error
           retention-days: 14

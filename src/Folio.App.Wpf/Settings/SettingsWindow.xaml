@@ -117,6 +117,9 @@
                 <CheckBox Content="Keep unsaved changes when Folio quits and restore them (hot exit)"
                           IsChecked="{Binding HotExit, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_HotExit" AutomationProperties.Name="Hot exit" />
+                <CheckBox Content="Check for updates when Folio starts (contacts GitHub; installed copies only)"
+                          IsChecked="{Binding CheckForUpdatesOnStartup, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_CheckForUpdatesOnStartup" AutomationProperties.Name="Check for updates when Folio starts" />
 
                 <TextBlock Text="Autosave" Style="{StaticResource SectionHeader}" />
                 <StackPanel Style="{StaticResource FieldRow}">

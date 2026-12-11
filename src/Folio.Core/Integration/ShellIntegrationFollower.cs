@@ -1,4 +1,6 @@
+using Folio.Core.Paths;
 using Folio.Core.Settings;
+using Folio.Core.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.Core.Integration;
@@ -18,16 +20,29 @@ public sealed class ShellIntegrationFollower : IDisposable
     private readonly ShellIntegration _integration;
     private readonly ILogger _log;
     private readonly Action<Action> _run;
+    private readonly AppPaths? _paths;
+    private readonly Func<bool> _isPreviewHandlerRunning;
     private readonly object _gate = new();
     private bool _disposed;
 
+    /// <param name="settings">The settings followed.</param>
+    /// <param name="integration">Writes the registry.</param>
+    /// <param name="log">Where results go.</param>
     /// <param name="run">Runs a piece of work; null means the thread pool. Tests pass a synchronous runner.</param>
-    public ShellIntegrationFollower(SettingsStore settings, ShellIntegration integration, ILogger log, Action<Action>? run = null)
+    /// <param name="paths">
+    /// When given, the Explorer preview handler's LocalLow folder (<see cref="AppPaths.PreviewHandlerDirectory"/>) is
+    /// removed whenever <c>shell.explorerPreview</c> is applied as off and no handler process is running (folio-4x5.18).
+    /// </param>
+    /// <param name="isPreviewHandlerRunning">True while a Folio.PreviewHandler.exe runs (its files are open); null means never.</param>
+    public ShellIntegrationFollower(SettingsStore settings, ShellIntegration integration, ILogger log, Action<Action>? run = null,
+        AppPaths? paths = null, Func<bool>? isPreviewHandlerRunning = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _integration = integration ?? throw new ArgumentNullException(nameof(integration));
         _log = log ?? throw new ArgumentNullException(nameof(log));
         _run = run ?? (work => ThreadPool.QueueUserWorkItem(_ => work()));
+        _paths = paths;
+        _isPreviewHandlerRunning = isPreviewHandlerRunning ?? (() => false);
         _settings.Changed += OnChanged;
     }
 
@@ -76,11 +91,44 @@ public sealed class ShellIntegrationFollower : IDisposable
                     "Shell integration applied (markdown {Markdown}, html {Html}, changed {Changed}; folio on PATH {OnPath}: {Path}; explorer preview {Preview}: registered {Registered}, left to another handler {Blocked}) for {Exe}",
                     run.Associations.Markdown, run.Associations.Html, run.Result.AssociationsChanged, run.FolioOnPath, run.Result.Path,
                     run.ExplorerPreview, string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []), _integration.ExePath);
+                if (!run.ExplorerPreview)
+                {
+                    RemovePreviewHandlerData();
+                }
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException or ArgumentException)
             {
                 _log.LogError(ex, "Shell integration could not be applied");
             }
+        }
+    }
+
+    /// <summary>
+    /// The handler is off: its logs and WebView2 user data go too. Skipped while a handler process still runs (Explorer keeps
+    /// one for a while after the last preview; deleting a live WebView2 user data folder half-way helps nobody): the next
+    /// application (next start, next settings change) or the uninstall hook removes it then. One attempt, never throws.
+    /// </summary>
+    private void RemovePreviewHandlerData()
+    {
+        if (_paths is null || !Directory.Exists(_paths.PreviewHandlerDirectory))
+        {
+            return;
+        }
+
+        if (_isPreviewHandlerRunning())
+        {
+            _log.LogInformation("Explorer preview is off; its folder {Path} is kept while a preview handler process still runs", _paths.PreviewHandlerDirectory);
+            return;
+        }
+
+        UninstallCleanupResult result = UninstallCleanup.DeletePreviewHandlerData(_paths, null, TimeSpan.Zero);
+        if (result.Deleted)
+        {
+            _log.LogInformation("Explorer preview is off; its folder {Path} was removed", _paths.PreviewHandlerDirectory);
+        }
+        else
+        {
+            _log.LogWarning("Explorer preview is off; its folder {Path} could not be removed: {Error}", _paths.PreviewHandlerDirectory, result.Error);
         }
     }
 }

@@ -1176,3 +1176,45 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - Keyboard accelerators are not forwarded to Explorer's frame (`TranslateAccelerator` returns `S_FALSE`).
 - `graphify update`/`affected` were not run: this worktree has no `graphify-out/graph.json`. Callers of the changed
   `ShellIntegrationResult`/`Apply` were found with grep (the follower, the Velopack hooks, tests).
+
+#### Low integrity fix (folio-4x5.18, ADR 0736 amendment 1)
+- **Owner test t10 with 0.0.8.** Explorer activates the handler (`-Embedding`, started by DcomLaunch) and stays stable.
+  But the handler ran at Low integrity, like prevhost, so it could not write its log or WebView2 folder in
+  `%LOCALAPPDATA%\Folio`. The pane then said the WebView2 Runtime "could not be started".
+- **Fix.**
+  - Everything the handler writes is in `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler\{Logs,WebView2}` (Core
+    `AppPaths.LowIntegrityRoot`, `SHGetKnownFolderPath(FOLDERID_LocalAppDataLow)`), at every integrity level. With
+    `--data-dir` it is `<dir>\locallow`.
+  - The first log line gives the integrity level.
+  - Settings are still only read from `%APPDATA%\Folio`. Reading up is allowed; verified at Low by a test.
+  - The fallback message says what failed (a missing runtime only when it is missing) and names the log folder.
+  - Uninstall deletes the LocalLow folder (`UninstallCleanup.DeletePreviewHandlerData`).
+  - The follower deletes it when `shell.explorerPreview` is applied as off and no handler process runs.
+  - Integrity is never raised.
+- **Low tests** (the original process tests ran only at Medium):
+  - The handler is started with a Low copy of the test's token, and the data dir's `locallow` is labelled Low.
+  - Two COM findings, both measured:
+    - A Medium client gets `REGDB_E_CLASSNOTREG` from a Low server. The client thread therefore impersonates a Low token,
+      with dynamic cloaking (`CoInitializeSecurity`).
+    - A Low process cannot create a child of a Medium window (`ERROR_ACCESS_DENIED`). So the pane is a Low Win32 window
+      in the new non-test helper `tests/Folio.PreviewHandler.TestPane`.
+  - What they check:
+    - At Low it renders and applies the dark theme from settings, and writes only to `locallow`.
+    - With a WebView2 folder labelled Medium, the 0.0.8 failure is reproduced: `0x800700AA` gives the new message with
+      the log path.
+- **Tests added:**
+  - PreviewHandler: 2 Low process tests and 2 unit tests (the failure message, integrity reading).
+  - Core: AppPaths (+4 tests, 5 cases), UninstallCleanup (+4), follower (+2).
+- **Results (worktree agent run):**
+  - `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+  - Passed: Core 2340, ViewModels 725, Architecture 7, Snap 114, Cli 16, Setup 75, PreviewHandler 37, App.Wpf 357/357,
+    UiTests 103/103 (one run each, after the last code change).
+  - `pwsh tools/packaging/Pack-Folio.ps1 -Version 0.0.9-local` succeeded (it ran only its own `Folio-Setup.exe --dry-run`).
+    With `FOLIO_PREVIEW_HANDLER_UNDER_TEST` set to the absolute path of the packed `Folio.PreviewHandler.exe`, 37/37
+    passed, including both Low tests.
+  - Web: unchanged, so pnpm was not run.
+- **Not verified:**
+  - Real Explorer with the fix (RELEASING.md 8.4). That prevhost passes a window a Low process may parent to is inferred,
+    not documented: the owner saw Folio's own fallback text, which only its child window paints.
+  - Whether the handler's WebView2 behaves at Low in Explorer exactly as in the test pane (DPI, focus).
+  - WebView2Feedback #1969: iframes fail at Low. Folio's preview refuses frames anyway.

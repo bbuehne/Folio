@@ -28,6 +28,8 @@
     <!-- The handler's apphost, dll, runtimeconfig and deps are copied next to the tests and started from there. -->
     <ProjectReference Include="..\..\src\Folio.PreviewHandler\Folio.PreviewHandler.csproj" />
     <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+    <!-- The Low-integrity pane window (folio-4x5.18), copied next to the tests and started from there. -->
+    <ProjectReference Include="..\Folio.PreviewHandler.TestPane\Folio.PreviewHandler.TestPane.csproj" />
   </ItemGroup>
 
 </Project>

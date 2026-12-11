@@ -17,6 +17,13 @@ namespace Folio.PreviewHandler;
 /// the WebView2 cache go there instead of the user's Folio folders; also <c>FOLIO_DATA_DIR</c>), <c>--clsid &lt;guid&gt;</c>
 /// (tests register a class of their own instead of Folio's), <c>--web-root &lt;dir&gt;</c> (tests point at the web build;
 /// default <c>&lt;exe folder&gt;\web</c>), <c>--idle-seconds &lt;n&gt;</c> (tests shorten the idle exit).
+/// <para>
+/// Explorer's preview host (prevhost.exe) runs at Low integrity and COM starts this server with its token, so the process
+/// usually runs at Low integrity and cannot write <c>%LOCALAPPDATA%\Folio</c>. Its log and WebView2 user data therefore live in
+/// <see cref="AppPaths.PreviewHandlerDirectory"/> (<c>%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler</c>, or
+/// <c>&lt;data dir&gt;\locallow\PreviewHandler</c>), whatever the level; the settings are only read, from the normal root
+/// (folio-4x5.18, ADR 0736 amendment).
+/// </para>
 /// </remarks>
 internal static class Program
 {
@@ -40,7 +47,7 @@ internal static class Program
         }
 
         AppPaths paths = AppPaths.FromEnvironment(options.DataDir);
-        using FolioLogging logging = FolioLogging.Create(paths, new FolioLogOptions { FileNamePrefix = "preview-handler" });
+        using FolioLogging logging = FolioLogging.Create(paths.PreviewHandlerLogsDirectory, new FolioLogOptions { FileNamePrefix = "preview-handler" });
         ILogger log = logging.LoggerFactory.CreateLogger("Folio.PreviewHandler");
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
@@ -72,7 +79,7 @@ internal static class Program
         try
         {
             var loop = new StaLoop(log);
-            var services = new PreviewServices(loop, logging.LoggerFactory, paths, options.WebRoot);
+            var services = new PreviewServices(loop, logging.LoggerFactory, paths, options.WebRoot) { LogsDirectory = logging.LogsDirectory };
             var handlers = new List<WeakReference>();
             var factory = new PreviewHandlerFactory(services, handler => handlers.Add(new WeakReference(handler)));
             nint unknown = factory.ToUnknown();
@@ -88,8 +95,9 @@ internal static class Program
             }
 
             NativeMethods.CoResumeClassObjects();
-            log.LogInformation("Preview handler {Version} serving {Clsid} (web {Web}, pid {Pid})",
-                typeof(Program).Assembly.GetName().Version, clsid, options.WebRoot, Environment.ProcessId);
+            log.LogInformation("Preview handler {Version} serving {Clsid} (web {Web}, pid {Pid}, integrity {Integrity}, data {Data})",
+                typeof(Program).Assembly.GetName().Version, clsid, options.WebRoot, Environment.ProcessId,
+                ProcessIntegrity.Describe(ProcessIntegrity.CurrentRid()), paths.PreviewHandlerDirectory);
 
             using IDisposable idleCheck = loop.Every(TimeSpan.FromSeconds(Math.Max(1, options.Idle.TotalSeconds / 4)), () =>
             {

@@ -699,7 +699,7 @@ Cancellation and shutdown: app exit cancels a root token, waits briefly for docu
 
 ## 8. Persistence locations
 
-Core's `AppPaths` service is the only code that knows these paths. All roots can be redirected for tests with `--data-dir <path>` or `FOLIO_DATA_DIR` (both roots then live under that folder as `roaming/` and `local/`); FlaUI tests and Folio.Snap always use this so they never touch the user's real data.
+Core's `AppPaths` service is the only code that knows these paths. All roots can be redirected for tests with `--data-dir <path>` or `FOLIO_DATA_DIR` (both roots then live under that folder as `roaming/` and `local/`, and the Low-integrity root as `locallow/`); FlaUI tests and Folio.Snap always use this so they never touch the user's real data.
 
 | Data | Location | Why |
 |---|---|---|
@@ -709,11 +709,12 @@ Core's `AppPaths` service is the only code that knows these paths. All roots can
 | Recent files and folders | `%LOCALAPPDATA%\Folio\State\recent.json` | Machine-specific paths |
 | Hot-exit buffers | `%LOCALAPPDATA%\Folio\HotExit\<sha256>.fhx`, one self-describing, content-addressed file per dirty tab (ADR 0080) | Unsaved work: must survive restarts, updates and crashes; can be large, so not roaming. Written with `AtomicFile`, never rewritten in place, debounced about 1 s after the last update and on shutdown **[implemented: `Folio.Core.Session`, folio-72m.4]** |
 | Logs and crash reports | `%LOCALAPPDATA%\Folio\Logs\`, `%LOCALAPPDATA%\Folio\Crash\` | Rolling files (SPEC 5.10) |
-| WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent`, `...\ExplorerPreview` (the Explorer preview handler's own, ADR 0736) | Regenerable cache |
+| WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent` | Regenerable cache |
+| Explorer preview handler's log and WebView2 user data | `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler\Logs` and `...\WebView2` (`AppPaths.LowIntegrityRoot`, FOLDERID_LocalAppDataLow; ADR 0736 amendment, folio-4x5.18) | Explorer's preview host starts the handler at Low integrity, and a Low process may write only LocalLow. Removed on uninstall, and when the handler is turned off with no handler process running |
 | Tectonic binary (if downloaded) and its package cache (post-1.0, ADR 0200; not created in 1.0) | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
 | Installed app (Velopack) | `%LOCALAPPDATA%\<packId>\` with `current\` | Velopack replaces `current\` on update and deletes the whole `%LOCALAPPDATA%\{packId}` folder on uninstall **[verified: Velopack docs, "Uninstalling", "How updates work"]** |
 
-Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` only. **[implemented, folio-4x5.1, ADR 0700]** packId `FolioApp`; `Folio.Core.Updates.UninstallCleanup` deletes only `Cache` (refuses when the data root would be inside the install root) and `InstallLayout.DataPathsInside` is tested against the default install root. Dev builds use the same data paths as installed builds.
+Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` and the preview handler's `LocalLow\Folio\PreviewHandler` only (the latter since folio-4x5.18). **[implemented, folio-4x5.1, ADR 0700]** packId `FolioApp`; `Folio.Core.Updates.UninstallCleanup` deletes only `Cache` (refuses when the data root would be inside the install root) and `InstallLayout.DataPathsInside` is tested against the default install root. Dev builds use the same data paths as installed builds.
 
 ### 8.2 Installer and updates (Velopack, SPEC 5.9, folio-4x5.1, ADR 0700 to 0706)
 
@@ -799,11 +800,16 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
     reading), `DocumentCodec` decoding, and notices for binary, missing and locked files. Files are opened read-only with
     share `ReadWrite|Delete`.
   - `PreviewTheme`: high contrast, then the `theme` setting, then `AppsUseLightTheme`.
-  - `PreviewWebView`: a WebView2 Core controller with user data folder `Cache\WebView2\ExplorerPreview`.
+  - **Low integrity (folio-4x5.18, ADR 0736 amendment).** Explorer's preview host is Low, and COM starts the server with
+    its token. So the server keeps everything it writes in `AppPaths.PreviewHandlerDirectory` =
+    `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler` (`Logs\preview-handler-*.log`, `WebView2\`). It does this at every
+    level; the level is logged at start (`ProcessIntegrity`). Settings are only read, from `%APPDATA%\Folio`.
+  - `PreviewWebView`: a WebView2 Core controller with user data folder `<LocalLow>\Folio\PreviewHandler\WebView2`.
     - The app folder is mapped as `app.folio.invalid` with access Deny.
     - A request filter allows only that host and document-folder files (Core `DocumentFolderFiles`).
     - Navigation, frames, new windows, downloads and permissions are refused. No devtools, context menu or script dialogs.
-    - It shows `show` messages and waits for `rendered`. On failure or timeout the window paints a plain GDI message.
+    - It shows `show` messages and waits for `rendered`. On failure or timeout the window paints a plain GDI message. The
+      message says what failed and names the log folder. Only a missing runtime is called missing.
 - **`Folio.Web` `explorer-preview.html`** (`src/explorerPreview/`) is the editor's `LivePreview` in rendered mode (same
   worker, sanitizer, themes and async blocks). It has no bridge and no remote content. Messages:
   - `show` {seq, theme, text | notice, resourceBase?}, validated by `protocol.ts`.
@@ -820,9 +826,21 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
       STA, with an off-screen, non-activating WPF window as the pane. They cover rendering in light and dark
       (screenshots), resize, re-use after Unload, document-folder images, notices, out-of-order calls, a missing page, the
       server being killed mid-preview, idle exit and focus.
+    - Low-integrity process tests (folio-4x5.18) reproduce Explorer's setup:
+      - The server is started with a Low copy of the test's token (`CreateProcessAsUser`).
+      - The data dir's `locallow` folder is labelled Low with icacls.
+      - The COM client thread impersonates a Low token, with dynamic cloaking set by `CoInitializeSecurity`. A Medium
+        client gets `REGDB_E_CLASSNOTREG` from a Low server.
+      - The pane is a Low Win32 window in `tests/Folio.PreviewHandler.TestPane`. A Low process cannot parent a window to a
+        Medium one.
+      - They check rendering, the settings read and the write locations. They also reproduce the 0.0.8 failure: a WebView2
+        folder labelled Medium must produce the new message.
   - `FOLIO_PREVIEW_HANDLER_UNDER_TEST` points the process tests at a published handler.
-- **Not verified:** that Explorer activates a `LocalServer32` preview handler and finds the per-extension value. The
-  fallback is a PowerToys-style prevhost shim (ADR 0736).
+- **Owner test, 0.0.8:**
+  - Explorer does activate the `LocalServer32` handler and stays stable.
+  - The handler then ran at Low integrity and could not write its log or WebView2 folder in `%LOCALAPPDATA%`; that is
+    fixed by folio-4x5.18.
+  - The fixed handler has not yet been run in Explorer.
 
 ### 8.1 Session restore and hot exit (`Folio.Core.Session`, ADR 0080 to 0082)
 

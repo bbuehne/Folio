@@ -319,8 +319,13 @@ Before you start:
    - Explorer stays responsive throughout: scroll the file list, rename a file, and press Alt+P twice.
 
    **If nothing shows**, or Explorer says the preview is unavailable:
-   - Check whether `%LOCALAPPDATA%\Folio\Logs\preview-handler-*.log` exists. If it does not, Explorer never started the
-     server.
+   - Check whether `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler\Logs\preview-handler-*.log` exists. If it does
+     not, Explorer never started the server.
+     - The handler writes only there and to `...\PreviewHandler\WebView2`. Explorer starts it at Low integrity, and a Low
+       process cannot write `%LOCALAPPDATA%` (folio-4x5.18; 0.0.8 still tried `%LOCALAPPDATA%\Folio\Logs` and failed).
+     - The first log line gives the integrity level the server runs at. Expect `integrity Low` from Explorer.
+   - If the pane shows a plain message instead of the document, it now says what failed, for example "could not start
+     WebView2 (error 0x...)", and names that log folder. Send the message and the log.
    - Note the Windows build (`winver`) and what else is registered for `.md` (`reg query HKCR\.md /s`).
    - Report it. This is the case ADR 0736's fallback (a prevhost shim) exists for.
 3. **Light and dark.** Switch Windows to dark (Settings > Personalization > Colors > Choose your mode, or "app mode") and
@@ -343,13 +348,18 @@ Before you start:
 6. **Turn it off.** Untick the setting. Within a second the CLSID key and both `ShellEx\{8895...}` keys are gone, other
    values under `.md` are unchanged, and the preview pane shows "No preview available" for `.md` (or the other app's
    preview).
+   - About a minute later, once `Folio.PreviewHandler.exe` has exited, the next settings change or the next start of
+     Folio removes `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler` (the log says "Explorer preview is off; its
+     folder ... was removed", or "kept while a preview handler process still runs").
 7. **Uninstall removes it.** Tick it again, then uninstall Folio. Then:
    - `reg export HKCU\Software\Classes after-classes.reg` matches `before-classes.reg` for everything Folio wrote: no
      `{7AC1DBD7-...}` CLSID and no `ShellEx\{8895...}` value naming it.
    - The `PreviewHandlers` value is gone, and the key itself if Folio created it.
    - No `Folio.PreviewHandler.exe` is running.
-   - `%LOCALAPPDATA%\Folio\Cache\WebView2\ExplorerPreview` is gone with the cache. If a preview was open during the
-     uninstall, note whether the folder or a running `Folio.PreviewHandler.exe` was left behind (unverified).
+   - `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler` is gone, and `LocalLow\Folio` too if nothing else was in it.
+     A 0.0.8 leftover, `%LOCALAPPDATA%\Folio\Cache\WebView2\ExplorerPreview`, goes with the cache. If a preview was open
+     during the uninstall, note whether the folder or a running `Folio.PreviewHandler.exe` was left behind (unverified).
+     The uninstall log line "preview handler folder ... deleted / not deleted" in `%LOCALAPPDATA%\Folio\Logs` says which.
 
 ## 9. Where to look when something goes wrong
 

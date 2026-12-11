@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Stand-in for the Low-integrity window Explorer's preview host (prevhost.exe) gives a preview handler as its parent
+       (folio-4x5.18). Folio.PreviewHandler.Tests starts it at Low integrity: a Low process may not create a child of a
+       Medium window (CreateWindowEx fails with ERROR_ACCESS_DENIED, measured), so the in-process WPF pane cannot stand in for
+       it. One off-screen, never-activated, magenta top-level window; no WPF; it touches no file, setting or registry key.
+       Not a test project and not shipped. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

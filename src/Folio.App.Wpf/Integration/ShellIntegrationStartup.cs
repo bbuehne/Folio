@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Folio.App.Wpf.Updates;
 using Folio.Core.Integration;
 using Folio.Core.Paths;
@@ -22,8 +23,20 @@ internal static class ShellIntegrationStartup
         }
 
         var integration = new ShellIntegration(WindowsRegistryAccess.CurrentUser(), new WindowsShellChangeNotifier(), root!);
-        var follower = new ShellIntegrationFollower(settings, integration, log);
+        var follower = new ShellIntegrationFollower(settings, integration, log, run: null, paths, IsPreviewHandlerRunning);
         follower.Start();
         return follower;
+    }
+
+    /// <summary>True while any Folio.PreviewHandler.exe runs (its log and WebView2 user data are open; folio-4x5.18).</summary>
+    private static bool IsPreviewHandlerRunning()
+    {
+        Process[] running = Process.GetProcessesByName("Folio.PreviewHandler");
+        foreach (Process process in running)
+        {
+            process.Dispose();
+        }
+
+        return running.Length > 0;
     }
 }

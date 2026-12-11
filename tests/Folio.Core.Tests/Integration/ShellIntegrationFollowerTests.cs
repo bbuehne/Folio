@@ -152,4 +152,54 @@ public sealed class ShellIntegrationFollowerTests
         Assert.False(registry.KeyExists(ExplorerPreviewRegistration.ClsidKey));
         Assert.Equal((2, 0), (notifier.Associations, notifier.Environment));
     }
+
+    private static string SeedPreviewHandlerFolder(TempSettingsDir dir)
+    {
+        string log = Path.Combine(dir.Paths.PreviewHandlerLogsDirectory, "preview-handler-20261211.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(log)!);
+        File.WriteAllText(log, "log\n");
+        Directory.CreateDirectory(dir.Paths.PreviewHandlerWebView2Directory);
+        return log;
+    }
+
+    [Fact]
+    public void Turning_the_Explorer_preview_off_removes_its_LocalLow_folder_once_no_handler_runs()
+    {
+        // folio-4x5.18: the handler's logs and WebView2 user data go with it, but never under a running handler.
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "explorerPreview": true } }""");
+        using var store = new SettingsStore(dir.Paths);
+        var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
+        bool running = true;
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work(), dir.Paths, () => running);
+        follower.Start();
+        SeedPreviewHandlerFolder(dir);
+
+        store.Update(s => s with { Shell = s.Shell with { ExplorerPreview = false } });
+        Assert.True(Directory.Exists(dir.Paths.PreviewHandlerDirectory), "Kept while a handler process runs.");
+
+        running = false;
+        follower.Start(); // the next application (next start of Folio, or the next settings change)
+        Assert.False(Directory.Exists(dir.Paths.PreviewHandlerDirectory));
+    }
+
+    [Fact]
+    public void The_LocalLow_folder_stays_while_the_Explorer_preview_is_on_or_no_paths_were_given()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "explorerPreview": true } }""");
+        using var store = new SettingsStore(dir.Paths);
+        var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
+        string log = SeedPreviewHandlerFolder(dir);
+        using (var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work(), dir.Paths, () => false))
+        {
+            follower.Start();
+            Assert.True(File.Exists(log));
+        }
+
+        store.Update(s => s with { Shell = s.Shell with { ExplorerPreview = false } });
+        using var withoutPaths = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
+        withoutPaths.Start();
+        Assert.True(File.Exists(log));
+    }
 }

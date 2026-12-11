@@ -97,4 +97,49 @@ public sealed class AppPathsTests
         Assert.StartsWith(Path.GetFullPath(dir), paths.SettingsFile, StringComparison.OrdinalIgnoreCase);
         Assert.False(Directory.Exists(Path.Combine(dir, "roaming")), "AppPaths must not create directories.");
     }
+
+    [Fact]
+    public void LowIntegrityRoot_UsesLocalAppDataLow_ForThePreviewHandler()
+    {
+        // folio-4x5.18: the Explorer preview handler runs at Low integrity and may write only below LocalLow.
+        AppPaths paths = AppPaths.Resolve(null, Env(null), Folders, () => @"D:\Profiles\u\AppData\LocalLow");
+
+        Assert.Equal(@"D:\Profiles\u\AppData\LocalLow\Folio", paths.LowIntegrityRoot);
+        Assert.Equal(@"D:\Profiles\u\AppData\LocalLow\Folio\PreviewHandler", paths.PreviewHandlerDirectory);
+        Assert.Equal(@"D:\Profiles\u\AppData\LocalLow\Folio\PreviewHandler\Logs", paths.PreviewHandlerLogsDirectory);
+        Assert.Equal(@"D:\Profiles\u\AppData\LocalLow\Folio\PreviewHandler\WebView2", paths.PreviewHandlerWebView2Directory);
+        Assert.Equal(@"C:\Users\u\AppData\Roaming\Folio\settings.json", paths.SettingsFile); // settings are still read from the normal root
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void LowIntegrityRoot_FallsBackToTheLocalLowSiblingOfLocal(string? knownFolder)
+    {
+        AppPaths paths = AppPaths.Resolve(null, Env(null), Folders, () => knownFolder);
+        Assert.Equal(@"C:\Users\u\AppData\LocalLow\Folio", paths.LowIntegrityRoot);
+
+        AppPaths noLookup = AppPaths.Resolve(null, Env(null), Folders);
+        Assert.Equal(@"C:\Users\u\AppData\LocalLow\Folio", noLookup.LowIntegrityRoot);
+    }
+
+    [Fact]
+    public void LowIntegrityRoot_FollowsTheOverride_AndNeverAsksForTheRealFolder()
+    {
+        AppPaths paths = AppPaths.Resolve(@"D:\tmp\folio-test", Env(null), Folders, () => throw new InvalidOperationException("must not be called"));
+
+        Assert.Equal(@"D:\tmp\folio-test\locallow", paths.LowIntegrityRoot);
+        Assert.Equal(@"D:\tmp\folio-test\locallow\PreviewHandler\Logs", paths.PreviewHandlerLogsDirectory);
+        Assert.Equal(@"D:\tmp\folio-test\locallow\PreviewHandler\WebView2", paths.PreviewHandlerWebView2Directory);
+    }
+
+    [Fact]
+    public void KnownFolder_ResolvesTheRealLocalLowFolder()
+    {
+        // Read-only: SHGetKnownFolderPath(FOLDERID_LocalAppDataLow); nothing is created.
+        AppPaths paths = AppPaths.Resolve(null, _ => null, folder => Environment.GetFolderPath(folder), KnownFolders.LocalAppDataLow); // FOLIO_DATA_DIR ignored
+        string expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData", "LocalLow", "Folio");
+
+        Assert.Equal(expected, paths.LowIntegrityRoot, ignoreCase: true);
+    }
 }

@@ -76,6 +76,9 @@ internal static class VelopackStartup
         {
             AppPaths paths = AppPaths.FromEnvironment(null);
             UninstallCleanupResult result = UninstallCleanup.DeleteCache(paths, installRoot, UninstallCleanup.DefaultBudget);
+            // The Explorer preview handler's LocalLow folder (logs, WebView2 user data; folio-4x5.18). Its registration is gone
+            // already, so no new handler starts; one Explorer still holds may keep files open for a few seconds.
+            UninstallCleanupResult preview = UninstallCleanup.DeletePreviewHandlerData(paths, installRoot, UninstallCleanup.PreviewHandlerBudget);
             using FolioLogging logging = FolioLogging.Create(paths);
             ILogger log = logging.LoggerFactory.CreateLogger("Folio.Uninstall");
             if (result.Deleted)
@@ -85,6 +88,15 @@ internal static class VelopackStartup
             else
             {
                 log.LogWarning("Uninstall: cache folder {Path} not deleted after {Attempts} attempts: {Error}", paths.CacheDirectory, result.Attempts, result.Error);
+            }
+
+            if (preview.Deleted)
+            {
+                log.LogInformation("Uninstall: preview handler folder {Path} deleted ({Attempts} attempts)", paths.PreviewHandlerDirectory, preview.Attempts);
+            }
+            else
+            {
+                log.LogWarning("Uninstall: preview handler folder {Path} not deleted after {Attempts} attempts: {Error}", paths.PreviewHandlerDirectory, preview.Attempts, preview.Error);
             }
 
             logging.FlushAsync().Wait(TimeSpan.FromSeconds(5));

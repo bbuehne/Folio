@@ -12,13 +12,15 @@ namespace Folio.PreviewHandler.Tests.Infrastructure;
 /// <summary>
 /// Stands in for Explorer's preview pane: a WPF window on its own STA dispatcher thread (it keeps pumping, as Explorer's
 /// UI thread does), off-screen, not in the taskbar, never activated (WS_EX_NOACTIVATE), so tests never take focus from the
-/// person at the machine. The handler's window becomes a child of <see cref="Hwnd"/>.
+/// person at the machine. The handler's window becomes a child of <see cref="Hwnd"/>. <see cref="OpenLowIntegrity"/> puts
+/// the same kind of window in a Low-integrity helper process instead, for a Low handler.
 /// </summary>
 internal sealed class PaneWindow : IDisposable
 {
-    private readonly Thread _thread;
-    private readonly Dispatcher _dispatcher;
-    private readonly Window _window;
+    private readonly Thread? _thread;
+    private readonly Dispatcher? _dispatcher;
+    private readonly Window? _window;
+    private readonly Process? _process;
 
     private PaneWindow(Thread thread, Dispatcher dispatcher, Window window, nint hwnd)
     {
@@ -27,6 +29,49 @@ internal sealed class PaneWindow : IDisposable
         _window = window;
         Hwnd = hwnd;
     }
+
+    private PaneWindow(Process process, nint hwnd)
+    {
+        _process = process;
+        Hwnd = hwnd;
+    }
+
+    /// <summary>
+    /// Opens the pane in Folio.PreviewHandler.TestPane.exe started at Low integrity: what Explorer's Low preview host gives a
+    /// handler as its parent (folio-4x5.18). A Low handler cannot create a child of this test process's (Medium) windows.
+    /// </summary>
+    public static PaneWindow OpenLowIntegrity(int width = 900, int height = 700)
+    {
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        string exe = Path.Combine(AppContext.BaseDirectory, "Folio.PreviewHandler.TestPane.exe");
+        Process process = LowIntegrity.Start(exe, [width.ToString(invariant), height.ToString(invariant), Environment.ProcessId.ToString(invariant)]);
+        nint hwnd = 0;
+        bool found = WaitUntil(() =>
+        {
+            for (nint candidate = FindWindowEx(0, 0, "FolioPreviewHandlerTestPane", null); candidate != 0; candidate = FindWindowEx(0, candidate, "FolioPreviewHandlerTestPane", null))
+            {
+                _ = GetWindowThreadProcessId(candidate, out uint pid);
+                if (pid == (uint)process.Id)
+                {
+                    hwnd = candidate;
+                    return true;
+                }
+            }
+
+            return false;
+        }, TimeSpan.FromSeconds(30));
+        if (!found)
+        {
+            process.Kill();
+            process.Dispose();
+            throw new InvalidOperationException("The Low-integrity test pane did not open its window.");
+        }
+
+        return new PaneWindow(process, hwnd);
+    }
+
+    /// <summary>The Low-integrity pane process, or null for the in-process WPF pane.</summary>
+    public Process? LowProcess => _process;
 
     public nint Hwnd { get; }
 
@@ -172,13 +217,33 @@ internal sealed class PaneWindow : IDisposable
 
     public void Dispose()
     {
-        _dispatcher.Invoke(() =>
+        if (_process is not null)
         {
-            _window.Close();
+            // Only the pane process this test started.
+            try
+            {
+                _process.Kill();
+                _process.WaitForExit(10_000);
+            }
+            catch (InvalidOperationException)
+            {
+                // already gone
+            }
+
+            _process.Dispose();
+            return;
+        }
+
+        _dispatcher!.Invoke(() =>
+        {
+            _window!.Close();
             _dispatcher.InvokeShutdown();
         });
-        _thread.Join(TimeSpan.FromSeconds(10));
+        _thread!.Join(TimeSpan.FromSeconds(10));
     }
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint processId);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RECT

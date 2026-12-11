@@ -103,7 +103,7 @@ public static class InstallLayout
         string[] data =
         [
             paths.RoamingRoot, paths.LocalRoot, paths.SettingsFile, paths.StateDirectory, paths.HotExitDirectory,
-            paths.LogsDirectory, paths.CrashDirectory, paths.CacheDirectory,
+            paths.LogsDirectory, paths.CrashDirectory, paths.CacheDirectory, paths.LowIntegrityRoot,
         ];
         return [.. data.Where(p => IsSameOrInside(p, installRoot))];
     }

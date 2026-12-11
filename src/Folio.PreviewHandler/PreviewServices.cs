@@ -37,8 +37,14 @@ internal sealed class PreviewServices
     /// <summary>The built web layer (<c>&lt;exe folder&gt;\web</c>), holding <c>explorer-preview.html</c>.</summary>
     public string WebRoot { get; }
 
-    /// <summary>The WebView2 user data folder of the preview handler: its own, never the app's (ADR 0736).</summary>
-    public string UserDataFolder => Path.Combine(Paths.CacheDirectory, "WebView2", "ExplorerPreview");
+    /// <summary>
+    /// The WebView2 user data folder of the preview handler: its own, never the app's (ADR 0736), in the Low-integrity root
+    /// because the process usually runs at Low integrity and WebView2 needs to write it (folio-4x5.18).
+    /// </summary>
+    public string UserDataFolder => Paths.PreviewHandlerWebView2Directory;
+
+    /// <summary>Where the log is written: the plain fallback message names it.</summary>
+    public string LogsDirectory { get; init; } = string.Empty;
 
     /// <summary>When the last preview ended (or the server started): the idle exit counts from here.</summary>
     public DateTime LastActivityUtc { get; private set; } = DateTime.UtcNow;

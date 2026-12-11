@@ -59,7 +59,8 @@ internal sealed class SnapStepSpec
     /// <summary>editFile: what replaces <see cref="Find"/>.</summary>
     public string? ReplaceWith { get; init; }
 
-    /// <summary>waitElement, invoke: the element's AutomationId (at least one of id, name, nameContains).</summary>
+    /// <summary>waitElement, invoke, setValue: the element's AutomationId (at least one of id, name, nameContains). command: the
+    /// registry command id (<c>view.toggleOutline</c>).</summary>
     public string? Id { get; init; }
 
     /// <summary>waitElement, invoke: the element's exact accessible name. selectTab: the tab's title.</summary>
@@ -101,6 +102,12 @@ internal sealed class SnapShotSpec
     /// (folio-y2u.1). The files are still opened as tabs.
     /// </summary>
     public bool? Workspace { get; init; }
+
+    /// <summary>
+    /// Capture the window owned by the shot's window with this AutomationId (<c>"QuickOpen"</c>) instead of the main window
+    /// (folio-wju). Needs <c>afterLoad</c> steps that open it.
+    /// </summary>
+    public string? CaptureWindow { get; init; }
 
     public string? ViewMode { get; init; }
 
@@ -196,6 +203,13 @@ internal sealed record SetValueStep(int Number, SnapElement Element, string Valu
     public override string Describe() => $"setValue {Element}";
 }
 
+/// <summary>Runs a command from Folio's command registry by id over the automation pipe (folio-wju): what a menu item or the
+/// command palette would run, for UI Snap cannot reach (a submenu item, a button inside the page).</summary>
+internal sealed record CommandStep(int Number, string CommandId) : SnapStep(Number)
+{
+    public override string Describe() => $"command {CommandId}";
+}
+
 internal sealed record SelectTabStep(int Number, string TabName, TimeSpan? Timeout) : SnapStep(Number)
 {
     public override string Describe() => $"selectTab {TabName}";
@@ -221,6 +235,9 @@ internal sealed record SnapShot(
 
     /// <summary>Settings for the shot's own Folio process (key path to value); empty: the defaults.</summary>
     public IReadOnlyList<KeyValuePair<string, JsonElement>> Settings { get; init; } = [];
+
+    /// <summary>AutomationId of an owned window to capture instead of the main window (Quick Open: <c>QuickOpen</c>), or null.</summary>
+    public string? CaptureWindow { get; init; }
 
     /// <summary>Steps after the first render.</summary>
     public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
@@ -370,6 +387,19 @@ internal sealed partial class SnapManifest
                 throw new SnapException($"{where}: a restoreNotice shot takes no settings or afterLoad.");
             }
 
+            if (shot.CaptureWindow is { } captureWindow)
+            {
+                if (!AutomationProtocol.IsValidIdentifier(captureWindow))
+                {
+                    throw new SnapException($"{where}: captureWindow '{captureWindow}' is not an AutomationId (a letter, then letters, digits, '.', '_' or '-').");
+                }
+
+                if (afterLoad.Length == 0 || shot.RestoreNotice is not null)
+                {
+                    throw new SnapException($"{where}: captureWindow needs afterLoad steps that open the window (for example a 'command' step).");
+                }
+            }
+
             int width = shot.Width ?? spec.Defaults?.Width ?? DefaultWidth;
             int height = shot.Height ?? spec.Defaults?.Height ?? DefaultHeight;
             if (width is < AutomationProtocol.MinWindowWidth or > AutomationProtocol.MaxWindowWidth
@@ -403,7 +433,7 @@ internal sealed partial class SnapManifest
                 themes.Add(parsed);
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad });
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
         return new SnapManifest(shots);
@@ -661,6 +691,16 @@ internal sealed partial class SnapManifest
                     steps.Add(new SetValueStep(number, RequireElement(), spec.Text ?? throw new SnapException($"{at}: needs 'text' (the value to set)."), Timeout()));
                     break;
 
+                case "command":
+                    Allow("id");
+                    if (!AutomationProtocol.IsValidIdentifier(spec.Id))
+                    {
+                        throw new SnapException($"{at}: needs 'id', a command id such as view.toggleOutline (a letter, then letters, digits, '.', '_' or '-').");
+                    }
+
+                    steps.Add(new CommandStep(number, spec.Id));
+                    break;
+
                 case "selectTab":
                     Allow("name", "timeoutSeconds");
                     steps.Add(new SelectTabStep(number, string.IsNullOrEmpty(spec.Name) ? throw new SnapException($"{at}: needs 'name' (the tab title).") : spec.Name, Timeout()));
@@ -673,7 +713,7 @@ internal sealed partial class SnapManifest
 
                 default:
                     throw new SnapException(
-                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, selectTab or waitRendered.");
+                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, command, selectTab or waitRendered.");
             }
         }
 

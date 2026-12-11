@@ -169,7 +169,8 @@ internal sealed class UiaDriver : IDisposable
             yield return dialog;
         }
 
-        foreach (Window dialog in _application.GetAllTopLevelWindows(_automation).Where(w => w.AutomationId == "ShellDialog"))
+        // Windows the shell owns and shows beside the main window: shell dialogs and Quick Open (folio-wju).
+        foreach (Window dialog in _application.GetAllTopLevelWindows(_automation).Where(w => w.AutomationId is "ShellDialog" or "QuickOpen"))
         {
             if (seen.Add(dialog.Properties.NativeWindowHandle.ValueOrDefault.ToString()))
             {

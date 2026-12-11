@@ -98,6 +98,7 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 | `waitElement` | `id` and/or `name` / `nameContains`, `inPage`, `timeoutSeconds` | Waits until a shown UI Automation element matches |
 | `invoke` | as `waitElement` | Waits for the element, then invokes it (UIA Invoke pattern; buttons, status bar items, dialog choices) |
 | `setValue` | as `waitElement` (no `inPage`), `text` | Waits for the element, then sets its value (UIA Value pattern; a text box such as the Find in Files query) |
+| `command` | `id` | Runs the command with that id from Folio's command registry (the one the menus and the palette use; `view.toggleOutline`, `app.quickOpen`) through the automation pipe (ADR 0378). For UI Snap cannot reach: a button inside the page (the outline's toggle has no UIA Invoke), a submenu item. The shell answers when it has run; an unknown or disabled command fails the step with the shell's message. Commands act on the most recently used window, which is the shot's own |
 | `selectTab` | `name`, `timeoutSeconds` | Selects the document tab with that title (UIA SelectionItem) |
 | `waitRendered` | `timeoutSeconds` | Waits for the page render-complete signal again (`data-folio-render-state="complete"`, ARCHITECTURE 10.1) |
 
@@ -121,7 +122,34 @@ automation protocol, so it could not be waited on or captured.
 "What changed" bar (the page's own proof that the reload edit arrived) and for render-complete, then captures; that is
 normally well inside the fade but not guaranteed on a starved machine. Look at the picture: the changed lines must be tinted.
 
-`m3.snap.json` is the M3 gate manifest (six external-change shots, light and dark).
+## Capturing a window other than the main window (`captureWindow`, ADR 0378)
+
+A shot can name an owned window by its AutomationId and capture that instead of the main window:
+
+```jsonc
+{ "name": "quick-open", "workspace": true, "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+  "captureWindow": "QuickOpen",
+  "afterLoad": [
+    { "step": "command", "id": "app.quickOpen" },
+    { "step": "setValue", "id": "QuickOpenQuery", "text": "guide" },
+    { "step": "waitElement", "id": "QuickOpen_guide.md" } ] }
+```
+
+The shot needs `afterLoad` steps (something has to open the window). Folio waits, bounded by the step timeout, for a loaded window owned by
+the shot's window with that AutomationId, waits for it to render, and captures it the same way as the main window (`PrintWindow`, two
+identical frames). UIA steps (`waitElement`, `invoke`, `setValue`) also search the `QuickOpen` window. Quick Open is the only owned window
+used so far; the PNG is just that window (no title bar: the app draws it without one).
+
+## Blank-chrome check (ADR 0379, folio-b21)
+
+After every main-window capture Snap looks at the band under the title bar (34 to 100 DIP, where the menu bar and the Raw/Rendered/Split
+toolbar are). Fewer than 40 distinct colours there means the WPF chrome was not drawn (a capture once came back with white chrome and black
+blocks and was not reproduced). Such a capture is not saved: it is kept as `rejected-<shot>-<n>.png` in the run's temporary folder, Snap waits for
+render-complete again and captures once more, and a second blank capture fails the shot (exit 1) naming both files. Real chrome has hundreds of
+colours there (the committed screenshots: at least 612). The check cannot tell wrong chrome from right chrome, only a flat band; it does not apply to
+dialog captures or `captureWindow` shots. If it trips, check that the monitor Folio opens on (`FOLIO_TEST_MONITOR`, ADR 0377) is on and not asleep.
+
+`m3.snap.json` is the M3 gate manifest (six external-change shots, light and dark). `m5.snap.json` is the M5 manifest: workspace tree, Find in Files, the outline panel (Markdown and HTML) and Quick Open.
 
 ## Safety
 

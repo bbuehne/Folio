@@ -32,6 +32,17 @@ public static class AutomationProtocol
     /// <summary>Largest <c>timeoutMs</c> for <c>automationWaitRendered</c>: 10 minutes.</summary>
     public const int MaxWaitTimeoutMs = 600_000;
 
+    /// <summary>Longest accepted command id or AutomationId (<c>automationRunCommand</c>, <c>automationCaptureOwned</c>).</summary>
+    public const int MaxIdLength = 128;
+
+    /// <summary>True for a command id (<c>view.toggleOutline</c>) or an AutomationId (<c>QuickOpen</c>): an ASCII letter, then
+    /// ASCII letters, digits, <c>.</c>, <c>_</c> and <c>-</c>, at most <see cref="MaxIdLength"/> characters. The server applies the
+    /// same rule to <c>automationRunCommand</c> and <c>automationCaptureOwned</c>; Folio.Snap checks its manifest with it.</summary>
+    public static bool IsValidIdentifier([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? value) =>
+        value is { Length: > 0 and <= MaxIdLength }
+        && char.IsAsciiLetter(value[0])
+        && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-');
+
     /// <summary>The server's cap for every other command. A handler that does not finish in time (for example
     /// because a modal dialog blocks the UI thread) is answered with <c>error timeout</c>.</summary>
     public static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(120);
@@ -74,6 +85,17 @@ public static class AutomationProtocol
         /// <summary><c>{}</c> -> <see cref="Done"/>. Closes the open shell dialog as if its cancel button was pressed.</summary>
         public const string DismissDialog = "automationDismissDialog";
 
+        /// <summary><c>{windowId, commandId}</c> -> <see cref="Done"/>. Runs the command with that id from the shell's command
+        /// registry (the one the menus, the palette and <c>command.invoke</c> use) with no argument, as if it was chosen from
+        /// a menu, and answers once it has run. An unknown or currently disabled command is <c>error invalidRequest</c>. The
+        /// window must be the most recently used one (commands act on it). Folio.Snap's <c>command</c> step (folio-wju).</summary>
+        public const string RunCommand = "automationRunCommand";
+
+        /// <summary><c>{windowId, automationId, timeoutMs}</c> -> <see cref="Captured"/>. Waits (up to <c>timeoutMs</c>) for a
+        /// window owned by that window with that AutomationId (Quick Open: <c>QuickOpen</c>), then captures it like
+        /// <see cref="Capture"/>. Folio.Snap's <c>captureWindow</c> shot option (folio-wju).</summary>
+        public const string CaptureOwned = "automationCaptureOwned";
+
         /// <summary><c>{}</c> -> <see cref="Done"/>. Exits Folio after the reply is sent.</summary>
         public const string Quit = "automationQuit";
 
@@ -81,7 +103,7 @@ public static class AutomationProtocol
         public const string Done = "automationDone";
 
         internal static bool IsRequest(string type) =>
-            type is OpenWindow or SetTheme or WaitRendered or Capture or CaptureDialog or DismissDialog or CloseWindow or Quit;
+            type is OpenWindow or SetTheme or WaitRendered or Capture or CaptureDialog or DismissDialog or RunCommand or CaptureOwned or CloseWindow or Quit;
 
         internal static bool IsKnown(string type) =>
             IsRequest(type) || type is WindowOpened or Rendered or Captured or Done;

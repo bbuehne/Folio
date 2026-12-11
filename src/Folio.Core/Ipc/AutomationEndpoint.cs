@@ -147,6 +147,42 @@ public sealed class AutomationEndpoint
                     break;
                 }
 
+                case AutomationProtocol.MessageTypes.RunCommand:
+                {
+                    (string windowId, string commandId) = ValidateRunCommand(
+                        IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationRunCommandPayload));
+                    await RunAsync(
+                        async ct =>
+                        {
+                            await Handler.RunCommandAsync(windowId, commandId, ct).ConfigureAwait(false);
+                            return true;
+                        },
+                        AutomationProtocol.CommandTimeout,
+                        shutdown).ConfigureAwait(false);
+                    await ReplyDoneAsync(channel).ConfigureAwait(false);
+                    break;
+                }
+
+                case AutomationProtocol.MessageTypes.CaptureOwned:
+                {
+                    (string windowId, string automationId, TimeSpan timeout) = ValidateCaptureOwned(
+                        IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationCaptureOwnedPayload));
+                    AutomationCaptured result = await RunAsync(
+                        ct => Handler.CaptureOwnedWindowAsync(windowId, automationId, timeout, ct), timeout + WaitRenderedGrace, shutdown).ConfigureAwait(false);
+                    await ReplyAsync(
+                        channel,
+                        AutomationProtocol.MessageTypes.Captured,
+                        new AutomationCapturedPayload
+                        {
+                            Path = result.Path,
+                            PixelWidth = result.PixelWidth,
+                            PixelHeight = result.PixelHeight,
+                            Stable = result.Stable,
+                        },
+                        IpcJsonContext.Default.AutomationCapturedPayload).ConfigureAwait(false);
+                    break;
+                }
+
                 case AutomationProtocol.MessageTypes.CloseWindow:
                 {
                     string windowId = ValidateWindow(IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationWindowPayload));
@@ -271,6 +307,24 @@ public sealed class AutomationEndpoint
         }
 
         return TimeSpan.FromMilliseconds(timeoutMs);
+    }
+
+    internal static (string WindowId, string CommandId) ValidateRunCommand(AutomationRunCommandPayload payload) =>
+        (ValidateWindowId(payload.WindowId), ValidateIdentifier(payload.CommandId, "commandId"));
+
+    internal static (string WindowId, string AutomationId, TimeSpan Timeout) ValidateCaptureOwned(AutomationCaptureOwnedPayload payload) =>
+        (ValidateWindowId(payload.WindowId), ValidateIdentifier(payload.AutomationId, "automationId"), ValidateTimeout(payload.TimeoutMs));
+
+    /// <summary>A command id (<c>view.toggleOutline</c>) or an AutomationId (<c>QuickOpen</c>): an ASCII letter, then letters,
+    /// digits, <c>.</c>, <c>_</c> and <c>-</c>, at most <see cref="AutomationProtocol.MaxIdLength"/> characters.</summary>
+    internal static string ValidateIdentifier(string value, string field)
+    {
+        if (!AutomationProtocol.IsValidIdentifier(value))
+        {
+            throw Invalid($"{field} must start with a letter and contain only letters, digits, '.', '_' and '-' (at most {AutomationProtocol.MaxIdLength} characters).");
+        }
+
+        return value;
     }
 
     internal static string ValidateWindow(AutomationWindowPayload payload) => ValidateWindowId(payload.WindowId);

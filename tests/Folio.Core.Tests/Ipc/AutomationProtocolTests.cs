@@ -118,6 +118,79 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
         Assert.Equal(1, _automation.DismissCount);
     }
 
+    [Fact]
+    public async Task RunCommand_PassesTheWindowAndCommandId()
+    {
+        await Client.RunCommandAsync(WindowId, "view.toggleOutline", Ct);
+
+        Assert.Equal((WindowId, "view.toggleOutline"), Assert.Single(_automation.Commands));
+    }
+
+    [Fact]
+    public async Task RunCommand_HandlerRefusal_KeepsItsCode()
+    {
+        _automation.Failure = new AutomationException(IpcProtocol.ErrorCodes.InvalidRequest, "There is no command 'x'.");
+
+        IpcRemoteErrorException ex = await Assert.ThrowsAsync<IpcRemoteErrorException>(() => Client.RunCommandAsync(WindowId, "x", Ct));
+
+        Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, ex.Code);
+        Assert.Equal("There is no command 'x'.", ex.RemoteMessage);
+    }
+
+    [Fact]
+    public async Task CaptureOwnedWindow_PassesTheAutomationIdAndTimeout_AndReturnsTheCapture()
+    {
+        AutomationCaptured captured = await Client.CaptureOwnedWindowAsync(WindowId, "QuickOpen", TimeSpan.FromMilliseconds(3500), Ct);
+
+        Assert.Equal(new AutomationCaptured(@"C:\data\owned.png", 500, 400, true), captured);
+        Assert.Equal((WindowId, "QuickOpen", TimeSpan.FromMilliseconds(3500)), Assert.Single(_automation.OwnedCaptures));
+    }
+
+    [Theory]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","commandId":""}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","commandId":"1view"}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","commandId":"view toggle"}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","commandId":"view/toggle"}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","commandId":"view.toggle\u0000"}""")]
+    [InlineData("""{"windowId":"not-a-window","commandId":"view.toggleOutline"}""")]
+    public async Task RunCommand_InvalidArguments_AreRejectedBeforeTheShellSeesThem(string payload)
+    {
+        Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await RawErrorCodeAsync(Request(AutomationProtocol.MessageTypes.RunCommand, payload)));
+        Assert.Equal(0, _automation.CallCount);
+    }
+
+    [Fact]
+    public async Task RunCommand_AnOverlongId_IsRejected()
+    {
+        string id = "a" + new string('b', AutomationProtocol.MaxIdLength);
+        string json = Request(AutomationProtocol.MessageTypes.RunCommand, $$"""{"windowId":"{{WindowId}}","commandId":"{{id}}"}""");
+
+        Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await RawErrorCodeAsync(json));
+        Assert.Equal(0, _automation.CallCount);
+    }
+
+    [Theory]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"","timeoutMs":100}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"Quick Open","timeoutMs":100}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"QuickOpen","timeoutMs":0}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"QuickOpen","timeoutMs":600001}""")]
+    [InlineData("""{"windowId":"short","automationId":"QuickOpen","timeoutMs":100}""")]
+    public async Task CaptureOwned_InvalidArguments_AreRejectedBeforeTheShellSeesThem(string payload)
+    {
+        Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await RawErrorCodeAsync(Request(AutomationProtocol.MessageTypes.CaptureOwned, payload)));
+        Assert.Equal(0, _automation.CallCount);
+    }
+
+    [Theory]
+    [InlineData(AutomationProtocol.MessageTypes.RunCommand, """{"windowId":"0123456789abcdef0123456789abcdef"}""")]
+    [InlineData(AutomationProtocol.MessageTypes.RunCommand, """{"commandId":"view.toggleOutline"}""")]
+    [InlineData(AutomationProtocol.MessageTypes.CaptureOwned, """{"windowId":"0123456789abcdef0123456789abcdef","automationId":"QuickOpen"}""")]
+    public async Task RunCommandAndCaptureOwned_MissingFields_AreMalformed(string type, string payload)
+    {
+        Assert.Equal(IpcProtocol.ErrorCodes.Malformed, await RawErrorCodeAsync(Request(type, payload)));
+        Assert.Equal(0, _automation.CallCount);
+    }
+
     [Theory]
     [InlineData(AutomationProtocol.MessageTypes.OpenWindow, """{"paths":["relative\\a.md"],"width":800,"height":600}""")]
     [InlineData(AutomationProtocol.MessageTypes.OpenWindow, """{"paths":["C:\\a*.md"],"width":800,"height":600}""")]
@@ -302,6 +375,23 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
             Interlocked.Increment(ref _dismissCount);
         }
 
+        public ConcurrentQueue<(string, string)> Commands { get; } = new();
+
+        public ConcurrentQueue<(string, string, TimeSpan)> OwnedCaptures { get; } = new();
+
+        public async Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken)
+        {
+            await EnterAsync(cancellationToken);
+            Commands.Enqueue((windowId, commandId));
+        }
+
+        public async Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            await EnterAsync(cancellationToken);
+            OwnedCaptures.Enqueue((windowId, automationId, timeout));
+            return new AutomationCaptured(@"C:\data\owned.png", 500, 400, true);
+        }
+
         public async Task CloseWindowAsync(string windowId, CancellationToken cancellationToken)
         {
             await EnterAsync(cancellationToken);
@@ -363,6 +453,8 @@ public sealed class AutomationDisabledTests : IAsyncLifetime
     [InlineData(AutomationProtocol.MessageTypes.Capture, """{"windowId":"0123456789abcdef0123456789abcdef"}""")]
     [InlineData(AutomationProtocol.MessageTypes.CaptureDialog, """{"timeoutMs":10}""")]
     [InlineData(AutomationProtocol.MessageTypes.DismissDialog, """{}""")]
+    [InlineData(AutomationProtocol.MessageTypes.RunCommand, """{"windowId":"0123456789abcdef0123456789abcdef","commandId":"view.toggleOutline"}""")]
+    [InlineData(AutomationProtocol.MessageTypes.CaptureOwned, """{"windowId":"0123456789abcdef0123456789abcdef","automationId":"QuickOpen","timeoutMs":10}""")]
     [InlineData(AutomationProtocol.MessageTypes.CloseWindow, """{"windowId":"0123456789abcdef0123456789abcdef"}""")]
     [InlineData(AutomationProtocol.MessageTypes.Quit, """{}""")]
     [InlineData(AutomationProtocol.MessageTypes.Done, """{}""")]
@@ -471,6 +563,10 @@ public sealed class AutomationPolicyTests
         public Task<AutomationCaptured> CaptureDialogAsync(TimeSpan timeout, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task DismissDialogAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task CloseWindowAsync(string windowId, CancellationToken cancellationToken) => throw new NotSupportedException();
 

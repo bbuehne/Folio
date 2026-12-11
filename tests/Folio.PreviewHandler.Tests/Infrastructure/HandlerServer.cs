@@ -14,6 +14,7 @@ namespace Folio.PreviewHandler.Tests.Infrastructure;
 internal sealed unsafe class HandlerServer : IDisposable
 {
     private const uint CLSCTX_LOCAL_SERVER = 0x4;
+    private const string AppsUseLightThemeVariable = PreviewTheme.TestAppsUseLightThemeVariable;
     private static readonly Guid IID_IUnknown = new("00000000-0000-0000-C000-000000000046");
     private static readonly StrategyBasedComWrappers Wrappers = new();
 
@@ -42,8 +43,11 @@ internal sealed unsafe class HandlerServer : IDisposable
     /// process runs at Low integrity, as Explorer's preview host starts it (folio-4x5.18): the data dir is then created at
     /// Medium (so the handler can only read its settings, like the real <c>%APPDATA%\Folio</c>) and only its <c>locallow</c>
     /// folder is labelled Low, like the real LocalLow. <paramref name="prepare"/> runs on the data dir before the start.
+    /// <paramref name="windowsLightMode"/> is the Windows app mode the handler sees, through its test hook
+    /// <c>FOLIO_TEST_APPS_USE_LIGHT_THEME</c> (honoured because <c>--data-dir</c> is passed): light by default, so no test
+    /// depends on, or changes, the machine's real mode (ADR 0736 amendment 2).
     /// </summary>
-    public static HandlerServer Start(string? settingsJson = null, int idleSeconds = 60, string? webRoot = null, bool lowIntegrity = false, Action<string>? prepare = null)
+    public static HandlerServer Start(string? settingsJson = null, int idleSeconds = 60, string? webRoot = null, bool lowIntegrity = false, Action<string>? prepare = null, bool windowsLightMode = true)
     {
         int security = ComSecurity.Ensure();
         if (lowIntegrity && security != 0)
@@ -76,10 +80,11 @@ internal sealed unsafe class HandlerServer : IDisposable
             arguments.Add(webRoot ?? TestPaths.WebDist);
         }
 
+        var environment = new Dictionary<string, string> { [AppsUseLightThemeVariable] = windowsLightMode ? "1" : "0" };
         Process process;
         if (lowIntegrity)
         {
-            process = LowIntegrity.Start(TestPaths.HandlerExe, arguments);
+            process = LowIntegrity.Start(TestPaths.HandlerExe, arguments, environment);
         }
         else
         {
@@ -91,6 +96,11 @@ internal sealed unsafe class HandlerServer : IDisposable
             foreach (string arg in arguments)
             {
                 start.ArgumentList.Add(arg);
+            }
+
+            foreach ((string name, string value) in environment)
+            {
+                start.Environment[name] = value;
             }
 
             process = Process.Start(start) ?? throw new InvalidOperationException("The preview handler did not start.");

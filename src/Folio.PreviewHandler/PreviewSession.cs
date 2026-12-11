@@ -193,7 +193,7 @@ internal sealed class PreviewSession : IWindowMessages
         try
         {
             FolioSettings settings = _services.ReadSettings();
-            _theme = PreviewTheme.Current(settings.Theme);
+            _theme = PreviewTheme.Current(_services.Paths.IsOverridden); // Windows' mode, not settings.Theme (ADR 0736 amendment 2)
             _fallbackText = null;
             Invalidate();
             long limit = settings.LargeFile.PreviewThresholdBytes;

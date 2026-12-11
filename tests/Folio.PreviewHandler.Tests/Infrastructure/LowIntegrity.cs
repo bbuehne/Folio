@@ -28,6 +28,7 @@ internal static unsafe class LowIntegrity
     private const uint SE_GROUP_INTEGRITY = 0x00000020;
     private const uint CREATE_SUSPENDED = 0x00000004;
     private const uint CREATE_NO_WINDOW = 0x08000000;
+    private const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
 
     /// <summary>
     /// Makes the calling thread impersonate a Low-integrity copy of the process token until it ends:
@@ -51,8 +52,12 @@ internal static unsafe class LowIntegrity
         }
     }
 
-    /// <summary>Starts <paramref name="exe"/> with <paramref name="arguments"/> at Low integrity; returns the running process.</summary>
-    public static Process Start(string exe, IReadOnlyList<string> arguments)
+    /// <summary>
+    /// Starts <paramref name="exe"/> with <paramref name="arguments"/> at Low integrity; returns the running process. Its
+    /// environment is this process's plus <paramref name="environment"/> (which wins), passed to CreateProcessAsUser as an
+    /// explicit Unicode block, so a test never changes its own process environment to reach the child.
+    /// </summary>
+    public static Process Start(string exe, IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string>? environment = null)
     {
         nint low = LowToken(TokenPrimary);
         try
@@ -66,11 +71,13 @@ internal static unsafe class LowIntegrity
             var startup = new StartupInfo { cb = (uint)sizeof(StartupInfo) };
             ProcessInformation info;
             char[] buffer = [.. commandLine.ToString(), '\0']; // CreateProcess may write into the command line
+            char[] block = EnvironmentBlock(environment);
             fixed (char* line = buffer)
             fixed (char* application = exe)
+            fixed (char* variables = block)
             {
                 // Suspended until the Process object holds its own handle, so the exit code stays readable whatever happens.
-                if (!CreateProcessAsUserW(low, application, line, 0, 0, false, CREATE_SUSPENDED | CREATE_NO_WINDOW, 0, null, &startup, &info))
+                if (!CreateProcessAsUserW(low, application, line, 0, 0, false, CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, variables, null, &startup, &info))
                 {
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcessAsUser");
                 }
@@ -202,6 +209,32 @@ internal static unsafe class LowIntegrity
         }
     }
 
+    /// <summary>
+    /// A Unicode environment block (CreateProcess): <c>name=value\0</c> entries sorted by name, case-insensitively, and a
+    /// final <c>\0</c>. This process's variables, then <paramref name="extra"/> over them.
+    /// </summary>
+    internal static char[] EnvironmentBlock(IReadOnlyDictionary<string, string>? extra)
+    {
+        var variables = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            variables[(string)entry.Key] = (string?)entry.Value ?? string.Empty;
+        }
+
+        foreach ((string name, string value) in extra ?? new Dictionary<string, string>())
+        {
+            variables[name] = value;
+        }
+
+        var block = new StringBuilder();
+        foreach ((string name, string value) in variables)
+        {
+            block.Append(name).Append('=').Append(value).Append('\0');
+        }
+
+        return [.. block.Append('\0').ToString()];
+    }
+
     private static string Quote(string argument) =>
         argument.Length > 0 && !argument.Any(c => c is ' ' or '\t' or '"') ? argument : "\"" + argument.Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
@@ -264,7 +297,7 @@ internal static unsafe class LowIntegrity
 
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool CreateProcessAsUserW(nint token, char* application, char* commandLine, nint processAttributes, nint threadAttributes,
-        bool inheritHandles, uint flags, nint environment, string? currentDirectory, StartupInfo* startup, ProcessInformation* info);
+        bool inheritHandles, uint flags, char* environment, string? currentDirectory, StartupInfo* startup, ProcessInformation* info);
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool GetTokenInformation(nint token, int infoClass, void* info, uint length, out uint returned);

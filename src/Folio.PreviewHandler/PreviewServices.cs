@@ -65,8 +65,9 @@ internal sealed class PreviewServices
     }
 
     /// <summary>
-    /// The settings the preview follows, read now and read-only (the file is never written here): the theme and
-    /// <c>largeFile.previewThresholdBytes</c>. Defaults when the file is missing or unusable.
+    /// The settings the preview follows, read now and read-only (the file is never written here):
+    /// <c>largeFile.previewThresholdBytes</c>. Not the theme: the preview follows Windows' mode (ADR 0736 amendment 2).
+    /// Defaults when the file is missing or unusable.
     /// </summary>
     public FolioSettings ReadSettings()
     {

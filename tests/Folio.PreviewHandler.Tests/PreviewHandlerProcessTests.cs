@@ -16,12 +16,16 @@ public sealed class PreviewHandlerProcessTests
     private static readonly TimeSpan RenderTimeout = TimeSpan.FromSeconds(60);
     private static readonly Rect PaneRect = new(0, 0, 900, 700);
 
+    private static readonly Color LightPage = Color.FromRgb(255, 255, 255);
+    private static readonly Color DarkPage = Color.FromRgb(30, 30, 30);
+
     [Fact]
     public void Renders_a_Markdown_stream_in_light_and_dark()
     {
-        foreach ((string theme, Color background) in new[] { ("light", Color.FromRgb(255, 255, 255)), ("dark", Color.FromRgb(30, 30, 30)) })
+        // The theme follows Windows' app mode (ADR 0736 amendment 2), given here through the handler's test hook.
+        foreach ((string theme, bool windowsLight, Color background) in new[] { ("light", true, LightPage), ("dark", false, DarkPage) })
         {
-            using HandlerServer server = HandlerServer.Start($$"""{ "theme": "{{theme}}" }""");
+            using HandlerServer server = HandlerServer.Start(windowsLightMode: windowsLight);
             using PaneWindow pane = PaneWindow.Open();
             using HandlerClient client = server.Create();
             string file = TestPaths.CopyFixture(@"markdown\kitchen-sink.md");
@@ -47,6 +51,31 @@ public sealed class PreviewHandlerProcessTests
             Assert.Equal(HResult.S_OK, client.Unload());
             Assert.True(PaneWindow.WaitUntil(() => pane.HandlerWindow() == 0, TimeSpan.FromSeconds(5)), "Unload must destroy the preview window.");
             Assert.False(server.Process.HasExited);
+        }
+    }
+
+    [Fact]
+    public void Folios_theme_setting_does_not_change_the_preview_which_follows_Windows()
+    {
+        // Owner decision q17: a dark preview inside a light Explorer looked wrong. Folio's own windows keep the setting.
+        foreach ((string settings, bool windowsLight, string theme, Color background) in new[]
+        {
+            ("""{ "theme": "dark" }""", true, "light", LightPage),
+            ("""{ "theme": "light" }""", false, "dark", DarkPage),
+        })
+        {
+            using HandlerServer server = HandlerServer.Start(settings, windowsLightMode: windowsLight);
+            using PaneWindow pane = PaneWindow.Open();
+            using HandlerClient client = server.Create();
+            Assert.Equal(HResult.S_OK, client.InitializeWithStream(TestPaths.CopyFixture(@"markdown\kitchen-sink.md")));
+            Assert.Equal(HResult.S_OK, client.SetWindow(pane.Hwnd, PaneRect));
+            Assert.Equal(HResult.S_OK, client.DoPreview());
+            nint window = pane.HandlerWindow();
+            Assert.True(PaneWindow.WaitUntil(() => PaneWindow.Property(window, "Folio.PreviewHandler.Rendered") != 0, RenderTimeout), server.ReadLog());
+            Assert.True(server.WaitForLog($"theme {theme})", TimeSpan.FromSeconds(10)), server.ReadLog());
+            var image = WaitForDrawn(pane, background);
+            Assert.True(PaneWindow.DistinctColours(image) > 20, "The pane should show a rendered document, not a blank page.");
+            Assert.Equal(HResult.S_OK, client.Unload());
         }
     }
 
@@ -244,7 +273,10 @@ public sealed class PreviewHandlerProcessTests
     public void At_Low_integrity_renders_reads_the_settings_and_writes_only_to_the_Low_folder()
     {
         // What Explorer does (folio-4x5.18): the server runs with a Low token. Only <data dir>\locallow is labelled Low.
-        using HandlerServer server = HandlerServer.Start("""{ "theme": "dark" }""", lowIntegrity: true);
+        // The settings file (Medium, read-only to it) sets the smallest preview limit, 64 KiB (default 5 MB): a 200 KB
+        // document then gets the too-large notice only if the file was read. Windows dark mode comes through the test hook
+        // in CreateProcessAsUser's environment block (the theme no longer comes from settings, ADR 0736 amendment 2).
+        using HandlerServer server = HandlerServer.Start("""{ "largeFile": { "previewThresholdBytes": 65536 } }""", lowIntegrity: true, windowsLightMode: false);
         Assert.Equal(0x1000u, LowIntegrity.RidOf(server.Process));
         using PaneWindow pane = PaneWindow.OpenLowIntegrity(); // a Low window, like prevhost's: a Low process cannot parent a window to a Medium one
         using HandlerClient client = server.Create();
@@ -258,8 +290,21 @@ public sealed class PreviewHandlerProcessTests
         Assert.Equal((uint)server.Process.Id, owner); // the Low process serves the object, not some other instance
         Assert.True(PaneWindow.WaitUntil(() => PaneWindow.Property(window, "Folio.PreviewHandler.Rendered") != 0, RenderTimeout), server.ReadLog());
         Assert.Equal(0, PaneWindow.Property(window, "Folio.PreviewHandler.Fallback"));
-        var image = WaitForDrawn(pane, Color.FromRgb(30, 30, 30)); // dark: the settings file (Medium, read-only to it) was read
+        var image = WaitForDrawn(pane, DarkPage); // dark: the Windows mode hook reached the Low process
         Assert.True(PaneWindow.DistinctColours(image) > 20, "The pane should show a rendered document, not a blank page.");
+        Assert.True(server.WaitForLog("shown (markdown, theme dark)", TimeSpan.FromSeconds(10)), server.ReadLog());
+        AssertOk(server, client.Unload());
+
+        // The settings file was read at Low: 200 KB is under the 5 MB default but over the 64 KiB from settings.
+        string large = TestPaths.TempFile("large.md", System.Text.Encoding.UTF8.GetBytes(new string('a', 200 * 1024)));
+        AssertOk(server, client.InitializeWithStream(large));
+        AssertOk(server, client.SetWindow(pane.Hwnd, PaneRect));
+        AssertOk(server, client.DoPreview());
+        window = pane.HandlerWindow();
+        Assert.True(PaneWindow.WaitUntil(() => PaneWindow.Property(window, "Folio.PreviewHandler.Rendered") != 0, RenderTimeout), server.ReadLog());
+        Assert.True(server.WaitForLog("shown (notice, theme dark)", TimeSpan.FromSeconds(10)), server.ReadLog());
+        Assert.DoesNotContain("Settings could not be read", server.ReadLog(), StringComparison.Ordinal);
+        Assert.DoesNotContain("The preview stream could not be", server.ReadLog(), StringComparison.Ordinal); // the notice is not a read failure
 
         Assert.True(server.WaitForLog("integrity Low", TimeSpan.FromSeconds(10)), server.ReadLog());
         Assert.NotEmpty(Directory.GetFiles(Path.Combine(server.HandlerDataDir, "Logs"), "preview-handler-*.log"));

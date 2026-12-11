@@ -176,6 +176,34 @@
                 <TextBlock Style="{StaticResource HintText}"
                            Text="Each document can still turn scripts off, or load remote content for itself." />
 
+                <TextBlock Text="Print and PDF" Style="{StaticResource SectionHeader}" />
+                <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Page size" Style="{StaticResource FieldLabel}" Width="160" />
+                    <ComboBox ItemsSource="{Binding PrintPageSizeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding PrintPageSize, Mode=TwoWay}" MinWidth="200"
+                              AutomationProperties.AutomationId="Setting_PrintPageSize" AutomationProperties.Name="Print page size" />
+                </StackPanel>
+                <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Orientation" Style="{StaticResource FieldLabel}" Width="160" />
+                    <ComboBox ItemsSource="{Binding PrintOrientationChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding PrintOrientation, Mode=TwoWay}" MinWidth="200"
+                              AutomationProperties.AutomationId="Setting_PrintOrientation" AutomationProperties.Name="Print orientation" />
+                </StackPanel>
+                <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Margin (millimetres)" Style="{StaticResource FieldLabel}" Width="160" />
+                    <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding PrintMarginMmText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.AutomationId="Setting_PrintMargin" AutomationProperties.Name="Print margin in millimetres" />
+                </StackPanel>
+                <TextBlock Text="{Binding PrintMarginMmError}" Style="{StaticResource ErrorText}"
+                           Visibility="{Binding PrintMarginMmError, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Setting_PrintMargin_Error" />
+                <CheckBox Content="Print background colours" IsChecked="{Binding PrintBackgrounds, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_PrintBackgrounds" AutomationProperties.Name="Print background colours" />
+                <CheckBox Content="Print a header (title, date) and footer (page number)" IsChecked="{Binding PrintHeaderAndFooter, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Setting_PrintHeaderFooter" AutomationProperties.Name="Print header and footer" />
+                <TextBlock Style="{StaticResource HintText}"
+                           Text="Page size and orientation apply to Export to PDF; Print takes them from the print dialog. A document exported in a dark theme is always printed with backgrounds." />
+
                 <TextBlock Text="Large files" Style="{StaticResource SectionHeader}" />
                 <StackPanel Style="{StaticResource FieldRow}">
                     <TextBlock Text="Preview limit (MiB)" Style="{StaticResource FieldLabel}" Width="160" />

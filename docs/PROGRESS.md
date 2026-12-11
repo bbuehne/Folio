@@ -567,3 +567,25 @@ Run on 2026-12-10 on merged main (`86b2790`, with the print test fixes `6150df7`
 
 #### Decisions (ADR links, owner decisions)
 - ADRs 0620, 0621, 0622, all Accepted (revisit).
+
+### Print settings in the Settings window (folio-fn1)
+#### Built
+- A "Print and PDF" section in the Settings window (between Previews and Large files) with controls for `print.pageSize`
+  (combo), `print.orientation` (combo), `print.marginMm` (text box, 0 to 50 mm, error text under it), `print.backgrounds`
+  and `print.headerAndFooter` (check boxes). Same pattern as the other sections: live save through `SettingsStore.Update`,
+  invalid text shown as an error and not written, refresh on outside edits, disabled while settings.json is unusable.
+- `SettingsViewModel`: `PrintPageSize`, `PrintOrientation`, `PrintMarginMmText` / `PrintMarginMmError`, `PrintBackgrounds`,
+  `PrintHeaderAndFooter`, and the choice lists `PrintPageSizeChoices`, `PrintOrientationChoices`. AutomationIds
+  `Setting_PrintPageSize`, `Setting_PrintOrientation`, `Setting_PrintMargin` (+ `_Error`), `Setting_PrintBackgrounds`,
+  `Setting_PrintHeaderFooter`, each with an accessible name.
+- Tests: ViewModels `PrintSettingsViewModelTests` (15 cases); FlaUI `PrintSettingsWindowTests`.
+- Adding another print choice (for example a print theme): a new property on `SettingsViewModel` beside `PrintHeaderAndFooter`
+  (one `Commit` line) and one control row in `SettingsWindow.xaml` in the "Print and PDF" section.
+
+#### Results (folio-fn1 worktree, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors. Core 1941, Architecture 4 passed; ViewModels 598 passed on rerun.
+- Known flake: the first ViewModels run had one failure in `QuickOpenViewModelTests.Files_added_removed_and_renamed_in_the_workspace_appear_and_disappear_while_Quick_Open_is_open` (file watcher timing, unrelated code); it passed on rerun.
+- Not run (forbidden for this task): `Folio.UiTests.PrintSettingsWindowTests` (compiles, never executed) and Folio.App.Wpf.Tests.
+
+#### Known issues
+- The window has no per-setting "reset to default" control for any section (only "Reset settings file" for an unusable file); none was added for Print, to follow the existing pattern.

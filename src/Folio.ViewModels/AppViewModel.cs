@@ -15,6 +15,7 @@ using Folio.ViewModels.QuickOpen;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
+using Folio.ViewModels.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.ViewModels;
@@ -56,6 +57,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private IRecycleBin? _recycleBin;
     private IDocumentPrinter? _printer;
     private Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>>? _htmlDocumentRemoteFetch;
+    private UpdateCoordinator? _updates;
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -287,6 +289,34 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         _commands.NotifyAllEnabledChanged();
     }
+
+    /// <summary>The update checker (ADR 0702), or null until the shell attaches one.</summary>
+    public UpdateCoordinator? Updates => _updates;
+
+    /// <summary>True when "Check for Updates" can run: an updater is attached and no check is running.</summary>
+    public bool CanCheckForUpdates => _updates is { IsBusy: false } && !_disposed;
+
+    /// <summary>
+    /// Connects the shell's updater (ADR 0700). Call once at startup. Every process attaches one, also dev and test runs:
+    /// the coordinator then explains why updates are unavailable instead of contacting the feed.
+    /// </summary>
+    public UpdateCoordinator AttachUpdates(IUpdateService service, ILogger? log = null)
+    {
+        ArgumentNullException.ThrowIfNull(service);
+        if (_updates is not null)
+        {
+            throw new InvalidOperationException("An updater is already attached.");
+        }
+
+        _updates = new UpdateCoordinator(this, service, log);
+        _updates.BusyChanged += (_, _) => _commands.NotifyAllEnabledChanged();
+        _commands.NotifyAllEnabledChanged();
+        return _updates;
+    }
+
+    /// <summary>Runs "Check for Updates" as the user asked for it (reports every outcome).</summary>
+    public Task CheckForUpdatesAsync(CancellationToken cancellationToken = default) =>
+        (_updates ?? throw new InvalidOperationException("No updater is attached.")).CheckAsync(userInitiated: true, cancellationToken);
 
     /// <summary>True when the palette command can run (the shell attached a palette window).</summary>
     public bool CanShowCommandPalette => _palettePresenter is not null && !_disposed;

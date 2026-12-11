@@ -51,6 +51,9 @@ public static class CommandIds
     /// <summary>Open the settings window (File menu, Ctrl+,).</summary>
     public const string AppSettings = "app.settings";
 
+    /// <summary>Check the update feed for a newer Folio (ADR 0702); the user decides what happens next.</summary>
+    public const string AppCheckForUpdates = "app.checkForUpdates";
+
     /// <summary>Open the command palette (Ctrl+Shift+P, SPEC 5.10).</summary>
     public const string AppCommandPalette = "app.commandPalette";
 

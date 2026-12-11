@@ -210,6 +210,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.HotExit == value, s => s with { HotExit = value }, nameof(HotExit));
     }
 
+    /// <summary>Check for updates once after each start (ADR 0702); off by default.</summary>
+    public bool CheckForUpdatesOnStartup
+    {
+        get => _shown.Updates.CheckOnStartup;
+        set => Commit(_shown.Updates.CheckOnStartup == value, s => s with { Updates = s.Updates with { CheckOnStartup = value } }, nameof(CheckForUpdatesOnStartup));
+    }
+
     // ---- autosave ----
 
     /// <summary>Off, or after a delay.</summary>

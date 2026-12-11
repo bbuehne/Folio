@@ -116,6 +116,10 @@ internal static class WorkspaceCommands
             },
             () => app.CanShowSettings));
 
+        registry.Register(new FolioCommand(CommandIds.AppCheckForUpdates, "Check for Updates...", "App", null,
+            (_, ct) => app.CheckForUpdatesAsync(ct),
+            () => app.CanCheckForUpdates));
+
         registry.Register(new FolioCommand(CommandIds.AppCommandPalette, "Show Command Palette", "App", "Ctrl+Shift+P",
             (_, _) =>
             {

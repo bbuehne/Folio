@@ -144,4 +144,70 @@ internal static class ShellActivation
 
         window.WindowState = WindowState.Normal;
     }
+
+    /// <summary>
+    /// A quiet period for a window the display commands (<c>folio mcp</c>, ADR 0714) are working in: while it lasts the window
+    /// carries WS_EX_NOACTIVATE, so the WebView2 editor focusing itself as a tab appears (or a reveal moving the caret) cannot
+    /// activate the window and take the foreground from the person at the machine. Dispose ends it and takes the style off
+    /// again, so the user can click into the window as usual. Nothing is done for a window that is already the foreground
+    /// window (the person is working in Folio), or in no-activate mode, where the style is permanent (ADR 0114). UI thread.
+    /// </summary>
+    public static IDisposable Quiet(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (NoActivate || hwnd == 0 || NativeMethods.GetForegroundWindow() == hwnd)
+        {
+            return NoQuiet.Instance;
+        }
+
+        long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
+        if ((style & NativeMethods.WsExNoActivate) != 0)
+        {
+            return NoQuiet.Instance; // someone else's quiet period: theirs ends it
+        }
+
+        NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, (nint)(style | NativeMethods.WsExNoActivate));
+        return new QuietPeriod(hwnd);
+    }
+
+    /// <summary>Restores a minimized window without activating it, in every mode (display commands, ADR 0714).</summary>
+    public static void RestoreWithoutActivation(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (window.WindowState == WindowState.Minimized && hwnd != 0)
+        {
+            NativeMethods.ShowWindow(hwnd, NativeMethods.SwShowNoActivate);
+        }
+    }
+
+    private sealed class NoQuiet : IDisposable
+    {
+        public static readonly NoQuiet Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class QuietPeriod(nint hwnd) : IDisposable
+    {
+        private bool _disposed;
+
+        public void Dispose()
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
+            if (style != 0)
+            {
+                NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, (nint)(style & ~NativeMethods.WsExNoActivate));
+            }
+        }
+    }
 }

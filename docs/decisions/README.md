@@ -249,6 +249,12 @@ Status meanings:
 | [0704](0704-unsigned-releases-and-how-signing-plugs-in.md) | Releases are unsigned for now; how code signing plugs in | Accepted (revisit) | 2026-12-11 |
 | [0705](0705-release-workflow-manual-draft-and-versioning.md) | Releases: manual workflow, draft first, SemVer from the workflow input | Accepted (revisit) | 2026-12-11 |
 | [0706](0706-updater-and-the-preview-handler.md) | The updater and the future preview handler | Accepted (revisit) | 2026-12-11 |
+| [0710](0710-built-in-mcp-server.md) | Built-in MCP server: `folio mcp` on stdio, official C# SDK, logic in Core | Accepted (revisit) | 2026-12-10 |
+| [0711](0711-display-commands-on-the-instance-pipe.md) | Display commands on the instance pipe: an additive "display" capability on protocol v1 | Accepted (revisit) | 2026-12-10 |
+| [0712](0712-mcp-tool-schemas-and-error-shapes.md) | MCP tool schemas and error shapes | Accepted (revisit) | 2026-12-10 |
+| [0713](0713-render-report-from-the-preview-dom.md) | Render report: a `render.report` bridge request read from the preview DOM | Accepted (revisit) | 2026-12-10 |
+| [0714](0714-display-commands-never-take-the-foreground.md) | Display commands never take the foreground | Accepted (revisit) | 2026-12-10 |
+| [0715](0715-screenshot-and-wait-for-close-deferred.md) | `screenshot` and `wait_for_close` tools deferred | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

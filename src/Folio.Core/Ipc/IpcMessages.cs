@@ -154,6 +154,119 @@ internal sealed class AutomationCaptureOwnedPayload
 
 internal sealed class AutomationEmptyPayload;
 
+// Display commands (DisplayProtocol, ADR 0711).
+
+internal sealed class DisplayOpenPayload
+{
+    public required string Path { get; init; }
+
+    public int? Line { get; init; }
+
+    public string? ViewMode { get; init; }
+
+    public required int TimeoutMs { get; init; }
+}
+
+internal sealed class DisplayPathPayload
+{
+    public required string Path { get; init; }
+}
+
+internal sealed class DisplayRenderReportPayload
+{
+    public required string Path { get; init; }
+
+    public required int TimeoutMs { get; init; }
+}
+
+internal sealed class DisplayRevealPayload
+{
+    public required string Path { get; init; }
+
+    public required int Line { get; init; }
+}
+
+internal sealed class DisplayTabPayload
+{
+    public string? Path { get; init; }
+
+    public required string Title { get; init; }
+
+    public required string WindowId { get; init; }
+
+    public required int WindowNumber { get; init; }
+
+    public required bool IsActive { get; init; }
+
+    public required string ViewMode { get; init; }
+
+    public required string[] AvailableViewModes { get; init; }
+
+    public required string Format { get; init; }
+
+    public required bool HasUnsavedChanges { get; init; }
+
+    public required bool IsReadOnly { get; init; }
+}
+
+internal sealed class DisplayOpenedPayload
+{
+    public required DisplayTabPayload Tab { get; init; }
+
+    public required bool AlreadyOpen { get; init; }
+
+    public required string RenderWait { get; init; }
+}
+
+internal sealed class DisplayTabsPayload
+{
+    public required DisplayTabPayload[] Tabs { get; init; }
+}
+
+internal sealed class RenderProblemPayload
+{
+    public required string Kind { get; init; }
+
+    public int? Line { get; init; }
+
+    public required string Message { get; init; }
+
+    public string? Source { get; init; }
+}
+
+internal sealed class RenderReportBodyPayload
+{
+    public required string State { get; init; }
+
+    public long? Version { get; init; }
+
+    public required int BlockErrors { get; init; }
+
+    public required int RemoteImagesBlocked { get; init; }
+
+    public string? Notice { get; init; }
+
+    public required RenderProblemPayload[] Problems { get; init; }
+
+    public required int ProblemsOmitted { get; init; }
+
+    public string? Note { get; init; }
+}
+
+internal sealed class DisplayReportPayload
+{
+    public required DisplayTabPayload Tab { get; init; }
+
+    public required string RenderWait { get; init; }
+
+    public required RenderReportBodyPayload Report { get; init; }
+}
+
+internal sealed class DisplayRevealedPayload
+{
+    public required DisplayTabPayload Tab { get; init; }
+}
+
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -177,4 +290,12 @@ internal sealed class AutomationEmptyPayload;
 [JsonSerializable(typeof(AutomationRunCommandPayload))]
 [JsonSerializable(typeof(AutomationCaptureOwnedPayload))]
 [JsonSerializable(typeof(AutomationEmptyPayload))]
+[JsonSerializable(typeof(DisplayOpenPayload))]
+[JsonSerializable(typeof(DisplayPathPayload))]
+[JsonSerializable(typeof(DisplayRenderReportPayload))]
+[JsonSerializable(typeof(DisplayRevealPayload))]
+[JsonSerializable(typeof(DisplayOpenedPayload))]
+[JsonSerializable(typeof(DisplayTabsPayload))]
+[JsonSerializable(typeof(DisplayReportPayload))]
+[JsonSerializable(typeof(DisplayRevealedPayload))]
 internal sealed partial class IpcJsonContext : JsonSerializerContext;

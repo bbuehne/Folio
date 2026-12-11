@@ -16,6 +16,10 @@ namespace Folio.App.Wpf.Services;
 internal sealed class WindowManager(ILogger log) : IWindowManager, ITabStripLocator, ITabDropShell
 {
     private readonly Dictionary<WindowViewModel, MainWindow> _windows = [];
+
+    /// <summary>Set by <see cref="NewWindowQuietly"/> for the one synchronous <see cref="ShowWindow"/> it causes.</summary>
+    private bool _showQuietly;
+
     private AppViewModel? _app;
 
     /// <summary>The window of the most recently used window view model, for dialog ownership.</summary>
@@ -46,6 +50,12 @@ internal sealed class WindowManager(ILogger log) : IWindowManager, ITabStripLoca
         view.TabHost.StripOwner = window;
         view.TabHost.StripLocator = this;
         view.TabHost.TabDragCompleted += (_, e) => OnTabDragCompleted(window, e);
+
+        if (_showQuietly)
+        {
+            // A window the display commands open (folio mcp, ADR 0714): shown, never activated.
+            view.ShowActivated = false;
+        }
 
         ShellActivation.Show(view);
         if (ShellActivation.NoActivate)
@@ -88,6 +98,24 @@ internal sealed class WindowManager(ILogger log) : IWindowManager, ITabStripLoca
         }
 
         view.CloseFromViewModel();
+    }
+
+    /// <summary>
+    /// Creates a window through <paramref name="app"/> the way <see cref="AppViewModel.NewWindow()"/> does, but shown without
+    /// activation (display commands, ADR 0714). UI thread.
+    /// </summary>
+    public WindowViewModel NewWindowQuietly(AppViewModel app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        _showQuietly = true;
+        try
+        {
+            return app.NewWindow();
+        }
+        finally
+        {
+            _showQuietly = false;
+        }
     }
 
     public void ActivateWindow(WindowViewModel window)

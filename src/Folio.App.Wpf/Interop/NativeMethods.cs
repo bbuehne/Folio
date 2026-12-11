@@ -8,6 +8,7 @@ internal static partial class NativeMethods
     /// <summary>AttachConsole: attach to the console of the parent process.</summary>
     public const int AttachParentProcess = -1;
 
+    public const int StdInputHandle = -10;
     public const int StdOutputHandle = -11;
     public const int StdErrorHandle = -12;
 
@@ -81,6 +82,10 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll")]
     public static partial nint GetAncestor(nint hwnd, uint flags);
+
+    /// <summary>The window the user is working in (any process), or 0 (display commands, ADR 0714).</summary>
+    [LibraryImport("user32.dll")]
+    public static partial nint GetForegroundWindow();
 
     [LibraryImport("user32.dll")]
     private static partial nint WindowFromPoint(NativePoint point);

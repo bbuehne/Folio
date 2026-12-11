@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "id": "w-71",
+  "kind": "response",
+  "type": "render.report",
+  "correlationId": "h-71",
+  "payload": {
+    "state": "complete",
+    "version": 12,
+    "blockErrors": 1,
+    "remoteBlocked": 1,
+    "problems": [
+      { "kind": "math", "line": 7, "message": "KaTeX parse error: Expected group after '^' (at position 2)", "source": "x^" },
+      { "kind": "image", "line": 11, "message": "Remote image left out: remote content is not allowed for this document.", "source": "https://example.com/chart.png" }
+    ],
+    "problemsOmitted": 0
+  }
+}

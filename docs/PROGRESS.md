@@ -708,3 +708,50 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
   - Startup check default off (0702).
   - Unsigned releases (0704).
   - Self-contained package of about 70 to 80 MB (0701).
+
+
+### Built-in MCP server (folio-8mi)
+#### Built
+- **`folio mcp [--data-dir PATH]`**: a stdio MCP server in `Folio.exe`, for `claude mcp add folio -- folio mcp` (ADR 0710; user doc `docs/MCP.md`). It uses the official C# SDK `ModelContextProtocol.Core` 2.4.1 (Apache-2.0) with the low-level `tools/list` and `tools/call` handlers. Tools: `open`, `render_report`, `list_tabs`, `close` and `reveal`. Strict schemas and error shapes are set in ADR 0712. All of it is display only: nothing edits, saves or discards, and `close` refuses a tab with unsaved changes.
+- Core:
+  - `Folio.Core.Mcp`: `FolioMcpTools`, `FolioMcpServer`, `IFolioDisplay` and `PipeFolioDisplay`.
+  - `Folio.Core.Ipc`: a new pipe capability `display` with five request types (`DisplayProtocol`, `DisplayEndpoint`, `DisplayClient`, `DisplayPaths`; ADR 0711).
+  - `CommandLineParser` parses the `mcp` subcommand.
+- Only `open` starts Folio, the way `--wait` does (ADR 0150). The other tools report "not running".
+- Bridge (additive) adds `render.report` (M7): `protocol.ts`/`catalogue.ts`, regenerated schema and C#, and 3 golden envelopes. The page reads its own preview DOM: error boxes with their source and line, blocked or missing images, refused links (`render/renderReport.ts`, `LivePreview.report`; ADR 0713). HTML documents report `isolated`, because the isolated view is never inspected. Text and LaTeX report `none`.
+- ViewModels: `BridgeSession.RenderReportAsync`, `RenderReports` (the host clamps again), `DocumentTabViewModel.RenderReportAsync`.
+- Shell:
+  - `Mcp/McpLaunch.cs` is the process entry. stdout carries the MCP channel only and `Console.Out` is nulled.
+  - `Display/DisplayHost.cs` holds the pipe handler. It probes the file read-only, opens or selects the tab, sets the view, reveals the line and waits for render-complete.
+  - New windows come from `WindowManager.NewWindowQuietly`.
+  - `ShellActivation.Quiet` (WS_EX_NOACTIVATE while a command works in a background window) and `RestoreWithoutActivation` (ADR 0714).
+  - `Program.Run` gains an `if (options.Mcp)` branch before the `--wait` branch, and passes `DisplayHost` to the instance server and `PrimaryShell.Run`. `Main` is unchanged.
+- Tests:
+  - Core `Ipc/DisplayPathsTests`, `Ipc/DisplayProtocolTests` (real pipe), `Mcp/FolioMcpToolsTests` (fake display), `Mcp/FolioMcpServerTests` (SDK client over in-memory streams, and through a real `SingleInstance` primary), plus the `mcp` cases in `CommandLineParserTests`.
+  - ViewModels `RenderReportTests`.
+  - Vitest `render/renderReport.test.ts` (11).
+  - FlaUI `McpServerTests`, end to end: the SDK's stdio client starts `Folio.exe mcp` with a temp data dir and FOLIO_NO_ACTIVATE=1. The test covers:
+    - `list_tabs` reports not running;
+    - `open` starts a background Folio and returns after render-complete;
+    - `render_report` returns the blocked remote image (line 13) and a KaTeX error (line 3, with its source);
+    - `list_tabs`, `reveal` and `close` work;
+    - a UNC path is refused;
+    - Folio keeps running after the MCP session ends;
+    - both files' bytes and timestamps are unchanged.
+
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- Passed: Core 2107, ViewModels 629, Architecture 4, Snap 112, App.Wpf 321 (FOLIO_NO_ACTIVATE=1), UiTests 89 (FOLIO_NO_ACTIVATE=1, full suite once; `McpServerTests` also run alone twice before), Vitest 1758 (69 files) with typecheck, lint and build, Playwright 246, tools 44.
+
+#### Deferred
+- The `screenshot` and `wait_for_close` tools (folio-2wu, ADR 0715).
+
+#### Known issues
+- A background primary that `open` starts restores the previous session's windows. On the real profile they may take the foreground (folio-cat).
+- The quiet period (ADR 0714) has no automated test on the real profile. Every test runs in no-activate mode, where activation is suppressed globally. It is verified by code review only.
+- If the same file is opened by a second launch at the same moment, the shell's normal path may activate the window.
+- `render_report` for a tab that is not selected reads the page without waiting (`render: not_waited`), because hidden pages do not render.
+- Problems inside HTML documents and LaTeX errors are not reported (ADR 0713).
+
+#### Decisions
+- ADR 0710 to 0715, Accepted (revisit).

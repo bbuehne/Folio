@@ -349,6 +349,10 @@ async function connectHost(): Promise<void> {
         return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId), theme });
       },
       richSelection: ({ docId }) => richCopy.selection(docId),
+      renderReport: ({ docId }) => {
+        if (session.current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `The document ${docId} is not open in this page.` });
+        return preview.report(docId);
+      },
       onShortcuts: (shortcuts) => {
         keyboard.setShortcuts(shortcuts);
       },

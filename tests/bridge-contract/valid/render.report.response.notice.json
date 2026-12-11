@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "id": "w-72",
+  "kind": "response",
+  "type": "render.report",
+  "correlationId": "h-72",
+  "payload": {
+    "state": "notice",
+    "version": 3,
+    "blockErrors": 1,
+    "remoteBlocked": 0,
+    "notice": "The preview could not be rendered: worker crashed",
+    "problems": [
+      { "kind": "render", "message": "The preview could not be rendered: worker crashed" }
+    ],
+    "problemsOmitted": 0
+  }
+}

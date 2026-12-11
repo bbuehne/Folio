@@ -1,0 +1,343 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+using Folio.App.Wpf.Automation;
+using Folio.App.Wpf.Services;
+using Folio.Core.Documents;
+using Folio.Core.Ipc;
+using Folio.ViewModels;
+using Folio.ViewModels.Documents;
+using Microsoft.Extensions.Logging;
+using ViewMode = Folio.ViewModels.Documents.ViewMode;
+
+namespace Folio.App.Wpf.Display;
+
+/// <summary>
+/// The shell's <see cref="IDisplayHandler"/> (folio-8mi, ADR 0711 to 0714): what <c>folio mcp</c> asks the running Folio to
+/// show. It exists before the single-instance election (the pipe server needs its <see cref="Endpoint"/>); commands wait
+/// until <see cref="Attach"/> hands it the shell's objects, then run on the UI thread.
+/// <para>Display only: nothing here edits, saves or discards a document. A file is probed (read only) before it is
+/// opened, so a file Folio would refuse never brings up a modal error dialog. No window is activated (ADR 0714): a new
+/// window is shown without activation, a minimized one is restored without it, and while a command works in a window
+/// that is not the foreground window it carries WS_EX_NOACTIVATE (<see cref="ShellActivation.Quiet"/>).</para>
+/// </summary>
+internal sealed class DisplayHost : IDisplayHandler
+{
+    private readonly ILogger _log;
+    private readonly TaskCompletionSource<Shell> _shell = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public DisplayHost(ILogger log)
+    {
+        _log = log;
+        Endpoint = new DisplayEndpoint(this);
+    }
+
+    /// <summary>Pass as <see cref="InstanceServerOptions.Display"/>.</summary>
+    public DisplayEndpoint Endpoint { get; }
+
+    /// <summary>Called once by the shell on the UI thread when its objects exist.</summary>
+    public void Attach(AppViewModel app, WindowManager windows, Dispatcher dispatcher) =>
+        _shell.TrySetResult(new Shell(app, windows, dispatcher));
+
+    public async Task<DisplayOpened> OpenAsync(DisplayOpenCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        string path = command.Path;
+        FormatInfo format = await ProbeAsync(path, cancellationToken).ConfigureAwait(false);
+        ViewMode? mode = command.ViewMode is { } requested ? ToViewMode(requested) : null;
+        if (mode is { } wanted && !format.AvailableViewModes.Contains(wanted))
+        {
+            throw new DisplayException(
+                DisplayProtocol.ErrorCodes.Unsupported,
+                $"The {DisplayWire.ToWire(command.ViewMode!.Value)} view is not available for {format.DisplayName} files. Available: {Names(format.AvailableViewModes)}.");
+        }
+
+        return await OnUiThreadAsync(
+            async shell =>
+            {
+                bool alreadyOpen = true;
+                (WindowViewModel Window, DocumentTabViewModel Tab)? found = Find(shell.App, path);
+                WindowViewModel target = found?.Window ?? shell.App.MostRecentWindow ?? shell.Windows.NewWindowQuietly(shell.App);
+                MainWindow view = shell.Windows.FindView(target) ?? throw new DisplayException("The window has no view.");
+                using IDisposable quiet = ShellActivation.Quiet(view);
+                ShellActivation.RestoreWithoutActivation(view);
+
+                DocumentTabViewModel tab;
+                if (found is { } existing)
+                {
+                    tab = existing.Tab;
+                    target.ActiveTab = tab;
+                }
+                else
+                {
+                    alreadyOpen = false;
+                    OpenDocumentResult result = await target.OpenDocumentAsync(path, cancellationToken).ConfigureAwait(true);
+                    if (result.Tab is null)
+                    {
+                        // The file changed between the probe and the load; the shell has already said why in its own way.
+                        throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"Folio could not open '{path}' ({result.Status}).");
+                    }
+
+                    tab = result.Tab;
+                    alreadyOpen = result.Status == OpenStatus.Activated;
+                    if (Find(shell.App, path) is { } placed && placed.Window != target)
+                    {
+                        // Another request opened it first, in another window: work there.
+                        target = placed.Window;
+                        view = shell.Windows.FindView(target) ?? view;
+                    }
+                }
+
+                if (mode is { } newMode && tab.AvailableViewModes.Contains(newMode))
+                {
+                    tab.ViewMode = newMode;
+                }
+
+                if (command.Line is { } line)
+                {
+                    tab.RequestReveal(line);
+                }
+
+                RenderWaitOutcome wait = await WaitRenderedAsync(view, target, tab, command.Timeout, cancellationToken).ConfigureAwait(true);
+                _log.LogInformation(
+                    "Display: open {Title} (already open {AlreadyOpen}, view {View}, render {Render})", tab.Title, alreadyOpen, tab.ViewMode, wait);
+                return new DisplayOpened(Describe(shell.App, target, tab), alreadyOpen, wait);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<DisplayTab>> ListTabsAsync(CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            shell =>
+            {
+                var tabs = new List<DisplayTab>();
+                foreach (WindowViewModel window in shell.App.Windows)
+                {
+                    tabs.AddRange(window.Tabs.Select(tab => Describe(shell.App, window, tab)));
+                }
+
+                return Task.FromResult<IReadOnlyList<DisplayTab>>(tabs);
+            },
+            cancellationToken);
+
+    public Task<DisplayRenderReport> RenderReportAsync(string path, TimeSpan timeout, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async shell =>
+            {
+                (WindowViewModel window, DocumentTabViewModel tab) = Find(shell.App, path) ?? throw NotOpen(path);
+                MainWindow view = shell.Windows.FindView(window) ?? throw new DisplayException("The window has no view.");
+                RenderWaitOutcome wait = await WaitRenderedAsync(view, window, tab, timeout, cancellationToken).ConfigureAwait(true);
+                RenderReport report = await tab.RenderReportAsync(cancellationToken).ConfigureAwait(true);
+                if (wait == RenderWaitOutcome.NotWaited && window.ActiveTab != tab && report.Note is null)
+                {
+                    report = report with { Note = "The tab is not the selected tab of its window, so its preview may be out of date. Use open to select it first." };
+                }
+
+                return new DisplayRenderReport(Describe(shell.App, window, tab), wait, report);
+            },
+            cancellationToken);
+
+    public Task CloseAsync(string path, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async shell =>
+            {
+                (WindowViewModel window, DocumentTabViewModel tab) = Find(shell.App, path) ?? throw NotOpen(path);
+                // Checked and closed in one UI-thread turn: a clean tab closes without any prompt (CloseGuard asks only for
+                // dirty tabs), so nothing can be discarded and no dialog can appear.
+                if (tab.IsDirty)
+                {
+                    throw new DisplayException(
+                        DisplayProtocol.ErrorCodes.UnsavedChanges,
+                        $"'{tab.Title}' has unsaved changes, so it was left open. Nothing was saved or discarded.");
+                }
+
+                Task<bool> closing = window.CloseTabAsync(tab, cancellationToken);
+                if (!closing.IsCompleted)
+                {
+                    // Not expected for a clean tab; say so rather than pretend it closed.
+                    _log.LogWarning("Display: closing {Title} did not complete at once", tab.Title);
+                }
+
+                if (!await closing.ConfigureAwait(true))
+                {
+                    throw new DisplayException(DisplayProtocol.ErrorCodes.UnsavedChanges, $"'{tab.Title}' was left open.");
+                }
+
+                _log.LogInformation("Display: closed {Title}", tab.Title);
+                return true;
+            },
+            cancellationToken);
+
+    public Task<DisplayTab> RevealAsync(string path, int line, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async shell =>
+            {
+                (WindowViewModel window, DocumentTabViewModel tab) = Find(shell.App, path) ?? throw NotOpen(path);
+                MainWindow? view = shell.Windows.FindView(window);
+                using IDisposable quiet = view is null ? NoScope.Instance : ShellActivation.Quiet(view);
+                window.ActiveTab = tab;
+                tab.RequestReveal(line);
+                if (view is not null)
+                {
+                    // Long enough for the editor to apply the reveal (it may focus its page) while the window is quiet.
+                    await WaitRenderedAsync(view, window, tab, TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(true);
+                }
+
+                return Describe(shell.App, window, tab);
+            },
+            cancellationToken);
+
+    // ---- Helpers ------------------------------------------------------------------------------------------------------
+
+    /// <summary>Read-only checks before anything is shown, off the UI thread: the shell would answer these with a modal dialog.</summary>
+    private static async Task<FormatInfo> ProbeAsync(string path, CancellationToken cancellationToken)
+    {
+        if (Directory.Exists(path))
+        {
+            throw new DisplayException(DisplayProtocol.ErrorCodes.NotFound, $"'{path}' is a folder. Only files can be shown.");
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new DisplayException(DisplayProtocol.ErrorCodes.NotFound, $"The file '{path}' does not exist.");
+        }
+
+        if (!FormatInfo.IsKnownExtension(Path.GetFileName(path)))
+        {
+            throw new DisplayException(
+                DisplayProtocol.ErrorCodes.Unsupported,
+                $"Folio does not show '{Path.GetExtension(path)}' files. It shows Markdown, HTML, CSV/TSV, LaTeX, plain text and common code files.");
+        }
+
+        DocumentLoadResult probe;
+        try
+        {
+            probe = await DocumentFile.LoadAsync(path, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"The file '{path}' cannot be read: {ex.Message}");
+        }
+
+        return probe.Status switch
+        {
+            DocumentLoadStatus.Loaded => FormatInfo.FromPath(path),
+            DocumentLoadStatus.Binary => throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"'{path}' looks like a binary file, which Folio does not open."),
+            DocumentLoadStatus.TooLarge => throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"'{path}' is too large for Folio to open."),
+            _ => throw new DisplayException(DisplayProtocol.ErrorCodes.Unsupported, $"Folio cannot open '{path}' ({probe.Status})."),
+        };
+    }
+
+    /// <summary>
+    /// Waits for render-complete of the tab's window, the way the automation channel does (ARCHITECTURE 10.1): WPF has
+    /// rendered, then every visible web surface reports render-complete for its newest render. Only when the tab is the
+    /// selected tab of its window (a hidden page does not render) and the timeout is above zero.
+    /// </summary>
+    private static async Task<RenderWaitOutcome> WaitRenderedAsync(
+        MainWindow view, WindowViewModel window, DocumentTabViewModel tab, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (timeout <= TimeSpan.Zero || window.ActiveTab != tab)
+        {
+            return RenderWaitOutcome.NotWaited;
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(timeout);
+        try
+        {
+            await RenderWait.ShellRenderedAsync(view, limit.Token).ConfigureAwait(true);
+            foreach (IAutomationSurface surface in AutomationSurfaces.VisibleIn(view))
+            {
+                await surface.WaitForRenderCompleteAsync(limit.Token).ConfigureAwait(true);
+            }
+
+            await RenderWait.ShellRenderedAsync(view, limit.Token).ConfigureAwait(true);
+            return RenderWaitOutcome.Complete;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return RenderWaitOutcome.TimedOut;
+        }
+    }
+
+    private static (WindowViewModel Window, DocumentTabViewModel Tab)? Find(AppViewModel app, string path)
+    {
+        foreach (WindowViewModel window in app.Windows)
+        {
+            if (window.Tabs.FirstOrDefault(t => t.FilePath is { } p && SamePath(p, path)) is { } tab)
+            {
+                return (window, tab);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool SamePath(string a, string b)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static DisplayTab Describe(AppViewModel app, WindowViewModel window, DocumentTabViewModel tab) => new(
+        tab.FilePath,
+        tab.Title,
+        window.Id.ToString("N"),
+        app.Windows.IndexOf(window) + 1,
+        window.ActiveTab == tab,
+        ToDisplay(tab.ViewMode),
+        [.. tab.AvailableViewModes.Select(ToDisplay)],
+        tab.Format.Kind switch
+        {
+            FormatKind.Markdown => "markdown",
+            FormatKind.Html => "html",
+            FormatKind.DelimitedText => "csv",
+            FormatKind.LaTeX => "latex",
+            _ => "text",
+        },
+        tab.IsDirty,
+        tab.IsReadOnly);
+
+    private static DisplayViewMode ToDisplay(ViewMode mode) => mode switch
+    {
+        ViewMode.Rendered => DisplayViewMode.Rendered,
+        ViewMode.Split => DisplayViewMode.Split,
+        _ => DisplayViewMode.Raw,
+    };
+
+    private static ViewMode ToViewMode(DisplayViewMode mode) => mode switch
+    {
+        DisplayViewMode.Rendered => ViewMode.Rendered,
+        DisplayViewMode.Split => ViewMode.Split,
+        _ => ViewMode.Raw,
+    };
+
+    private static string Names(IEnumerable<ViewMode> modes) => string.Join(", ", modes.Select(m => DisplayWire.ToWire(ToDisplay(m))));
+
+    private static DisplayException NotOpen(string path) =>
+        new(DisplayProtocol.ErrorCodes.NotOpen, $"'{path}' is not open in Folio. Use open to show it first.");
+
+    private async Task<T> OnUiThreadAsync<T>(Func<Shell, Task<T>> action, CancellationToken cancellationToken)
+    {
+        Shell shell = await _shell.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await shell.Dispatcher.InvokeAsync(() => action(shell), DispatcherPriority.Normal, cancellationToken)
+            .Task.Unwrap().WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed class NoScope : IDisposable
+    {
+        public static readonly NoScope Instance = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed record Shell(AppViewModel App, WindowManager Windows, Dispatcher Dispatcher);
+}

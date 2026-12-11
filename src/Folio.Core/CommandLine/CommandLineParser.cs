@@ -30,6 +30,7 @@ public static class CommandLineParser
     public const string HelpText =
         """
         Usage: folio [options] [--] [path ...]
+               folio mcp [--data-dir PATH]
 
         Opens files and folders in Folio. If Folio is already running for this user,
         the paths are sent to the running instance and open as tabs there.
@@ -47,6 +48,12 @@ public static class CommandLineParser
           --help, -h        Show this help and exit.
           --version         Show the version and exit.
           --                Treat every following argument as a path.
+
+        folio mcp runs a Model Context Protocol server on standard input and output
+        that lets an AI agent open, show and report on files in Folio (display only;
+        it never edits or saves). Add it to Claude Code with:
+          claude mcp add folio -- folio mcp
+        To open a file named "mcp", use folio .\mcp or folio -- mcp.
 
         Exit codes:
           0  success
@@ -66,6 +73,9 @@ public static class CommandLineParser
     /// <summary>Hidden option (not in <see cref="HelpText"/>): start as the primary without a window of its own, for a
     /// <c>--wait</c> launch that found no running Folio (ADR 0150). See <see cref="LaunchOptions.BackgroundPrimary"/>.</summary>
     public const string BackgroundPrimaryOption = "--background-primary";
+
+    /// <summary>The <c>folio mcp</c> subcommand (ADR 0710): only as the first argument, exactly this word.</summary>
+    public const string McpCommand = "mcp";
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
@@ -90,6 +100,11 @@ public static class CommandLineParser
         if (shortCircuit == CommandLineAction.ShowVersion)
         {
             return CommandLineParseResult.Version();
+        }
+
+        if (args.Count > 0 && args[0] == McpCommand)
+        {
+            return ParseMcp(args, workingDirectory);
         }
 
         var targets = new List<OpenTarget>();
@@ -241,6 +256,38 @@ public static class CommandLineParser
         }
 
         return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, targets, newWindow, wait, dataDir, automation, backgroundPrimary));
+    }
+
+    // folio mcp [--data-dir PATH]: nothing else, so a typo never turns into "open a file called --wait" or similar.
+    private static CommandLineParseResult ParseMcp(IReadOnlyList<string> args, string workingDirectory)
+    {
+        string? dataDir = null;
+        for (int i = 1; i < args.Count; i++)
+        {
+            string arg = args[i] ?? string.Empty;
+            (string name, string? inlineValue) = SplitOption(arg);
+            if (name != DataDirOption)
+            {
+                return CommandLineParseResult.Fail($"folio mcp takes no paths and no options other than --data-dir, but got '{arg}'.");
+            }
+
+            if (dataDir is not null)
+            {
+                return CommandLineParseResult.Fail("--data-dir was given more than once.");
+            }
+
+            if (!TryTakeValue(args, ref i, inlineValue, out string? raw) || string.IsNullOrWhiteSpace(raw))
+            {
+                return CommandLineParseResult.Fail("The option --data-dir needs a directory path.");
+            }
+
+            if (!TryResolvePath(raw, workingDirectory, out dataDir, out string? pathError))
+            {
+                return CommandLineParseResult.Fail($"Invalid --data-dir: {pathError}");
+            }
+        }
+
+        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, mcp: true));
     }
 
     private static CommandLineAction? FindHelpOrVersion(IReadOnlyList<string> args)

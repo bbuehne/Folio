@@ -111,7 +111,11 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
     private static async Task<DocumentTabViewModel> OpenAsync(Shell shell, string path)
     {
         await shell.Model.OpenDocumentAsync(path, TestContext.Current.CancellationToken);
-        return shell.Model.ActiveTab!;
+        DocumentTabViewModel tab = shell.Model.ActiveTab!;
+        // These tests drive the raw editor (Monaco), which a file opened with the default view.defaultMode (rendered,
+        // ADR 0733) hides; they ask for Raw explicitly, as a user pressing Ctrl+1 would.
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        return tab;
     }
 
     private static async Task<TabEditor> RenderedAsync(Shell shell, DocumentTabViewModel tab)

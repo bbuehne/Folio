@@ -95,7 +95,7 @@ public sealed class FolioMcpTools
               "properties": {
                 "path": { "type": "string", "description": "Absolute path on a local drive, for example C:\\docs\\notes.md. Network (\\\\server) paths are refused." },
                 "line": { "type": "integer", "minimum": 1, "maximum": {{DisplayProtocol.MaxLine}}, "description": "1-based line to move the caret to and scroll into view." },
-                "view": { "type": "string", "enum": ["raw", "rendered", "split"], "description": "raw: source only; rendered: the rendered document only; split: both. Omit to keep the tab's current view." },
+                "view": { "type": "string", "enum": ["raw", "rendered", "split"], "description": "raw: source only; rendered: the rendered document only; split: both. Omit to keep the tab's current view; a file that is not open yet starts in the user's default view (rendered unless changed in Settings, raw for text and code), and with line a rendered-only tab switches to split so the line is visible." },
                 "wait_for_render_ms": { "type": "integer", "minimum": 0, "maximum": {{DisplayProtocol.MaxTimeoutMs}}, "description": "How long to wait for the render to finish (default {{DefaultRenderWaitMs}}). 0 returns without waiting." }
               },
               "required": ["path"],
@@ -158,7 +158,7 @@ public sealed class FolioMcpTools
         Define(
             "reveal",
             "Reveal a line",
-            "Selects the tab of an open file and moves the caret to a line, scrolled into view. The file must be open (use open with " +
+            "Selects the tab of an open file and moves the caret to a line, scrolled into view; a tab showing only the rendered view switches to split so the line is visible. The file must be open (use open with " +
             "line to open and reveal in one call).",
             $$"""
             {

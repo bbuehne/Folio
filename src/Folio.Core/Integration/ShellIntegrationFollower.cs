@@ -45,7 +45,10 @@ public sealed class ShellIntegrationFollower : IDisposable
 
     private void OnChanged(object? sender, SettingsChangedEventArgs e)
     {
-        if (e.OldSettings.FileAssociations != e.NewSettings.FileAssociations || e.OldSettings.Shell != e.NewSettings.Shell)
+        // Only the keys that reach the registry: fileAssociations.askToMakeDefault is read by the default-app offer alone (ADR 0735).
+        if (e.OldSettings.FileAssociations.Markdown != e.NewSettings.FileAssociations.Markdown
+            || e.OldSettings.FileAssociations.Html != e.NewSettings.FileAssociations.Html
+            || e.OldSettings.Shell != e.NewSettings.Shell)
         {
             _run(ApplyLatest);
         }

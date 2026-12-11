@@ -65,6 +65,20 @@ public sealed class ShellIntegrationFollowerTests
     }
 
     [Fact]
+    public void The_default_app_offer_setting_does_not_touch_the_registry()
+    {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        int runs = 0;
+        var integration = new ShellIntegration(new InMemoryRegistry(), new RecordingNotifier(), Root);
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => { runs++; work(); });
+
+        store.Update(s => s with { FileAssociations = s.FileAssociations with { AskToMakeDefault = false } });
+
+        Assert.Equal(0, runs); // fileAssociations.askToMakeDefault is read by the offer alone (ADR 0735)
+    }
+
+    [Fact]
     public void After_dispose_nothing_is_applied()
     {
         using var dir = new TempSettingsDir();

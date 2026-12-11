@@ -149,6 +149,8 @@ public sealed class FileAssociationsTests
         registry.Seed(@"Software\Classes\SystemFileAssociations\image\shell\x", "Blob", new RegistryData(RegistryValueType.Other, string.Empty));
         registry.Seed(@"Software\Classes\VSCode.md\shell\open\command", null, RegistryData.String("\"C:\\Code.exe\" \"%1\""));
         registry.SeedKey(@"Software\Classes\.htm"); // an existing empty key: kept because Folio did not empty it
+        registry.Seed(@"Software\RegisteredApplications", "Brave", RegistryData.String(@"Software\Clients\StartMenuInternet\Brave\Capabilities"));
+        registry.Seed(@"Software\Clients\StartMenuInternet\Brave\Capabilities\FileAssociations", ".html", RegistryData.String("BraveHTML"));
         IReadOnlyList<string> before = registry.Snapshot();
 
         FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true }, Exe);
@@ -185,5 +187,121 @@ public sealed class FileAssociationsTests
         InMemoryRegistry registry = EmptyHive();
         Assert.False(FileAssociations.UnregisterAll(registry));
         Assert.Equal(EmptyHive().Snapshot(), registry.Snapshot());
+    }
+
+    [Fact]
+    public void Registering_a_type_registers_Folio_as_a_capable_application_for_its_extensions()
+    {
+        InMemoryRegistry registry = EmptyHive();
+
+        FileAssociations.Register(registry, FileAssociations.Markdown, Exe);
+
+        // Default Programs layout (ADR 0735): RegisteredApplications\Folio points at the capabilities, a path from the hive root.
+        Assert.Equal(RegistryData.String(@"Software\Folio\Capabilities"), registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+        Assert.Equal(RegistryData.String("Folio"), registry.GetValue(@"Software\Folio\Capabilities", "ApplicationName"));
+        Assert.Equal(RegistryData.String(FileAssociations.ApplicationDescription), registry.GetValue(@"Software\Folio\Capabilities", "ApplicationDescription"));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\",0"), registry.GetValue(@"Software\Folio\Capabilities", "ApplicationIcon"));
+        Assert.Equal(RegistryData.String("Folio.Markdown"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".md"));
+        Assert.Equal(RegistryData.String("Folio.Markdown"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".markdown"));
+        Assert.Null(registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".html"));
+
+        // Still never the default: no UserChoice, no extension default value.
+        Assert.DoesNotContain(registry.Keys, k => k.Contains("UserChoice", StringComparison.OrdinalIgnoreCase) || k.Contains("FileExts", StringComparison.OrdinalIgnoreCase));
+        Assert.Null(registry.GetValue(@"Software\Classes\.md", null));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, Exe));
+    }
+
+    [Fact]
+    public void The_capable_application_stays_while_any_type_is_registered_and_goes_with_the_last()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true }, Exe);
+        Assert.Equal(RegistryData.String("Folio.Html"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".htm"));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Html = true }, Exe));
+        Assert.Null(registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".md"));
+        Assert.NotNull(registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Html, Exe));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+        Assert.False(registry.KeyExists(@"Software\Folio"));
+        Assert.False(registry.KeyExists(@"Software\RegisteredApplications"));
+        Assert.Equal(EmptyHive().Snapshot(), registry.Snapshot());
+    }
+
+    [Fact]
+    public void Switching_from_one_type_to_the_other_never_removes_the_capable_application()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true }, Exe);
+        var tracking = new DeletionTracker(registry);
+
+        FileAssociations.Apply(tracking, new FileAssociationSettings { Html = true }, Exe);
+
+        Assert.DoesNotContain(tracking.Deleted, d => d.StartsWith(@"Software\RegisteredApplications", StringComparison.OrdinalIgnoreCase) || d.Equals(@"Software\Folio\Capabilities", StringComparison.OrdinalIgnoreCase));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Html, Exe));
+    }
+
+    [Fact]
+    public void A_registration_from_before_the_capabilities_is_not_current_and_registering_adds_them()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Register(registry, FileAssociations.Markdown, Exe);
+        registry.DeleteKeyTree(@"Software\Folio");
+        registry.DeleteKeyTree(@"Software\RegisteredApplications"); // as an install from before ADR 0735 left it
+
+        Assert.False(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, Exe));
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true }, Exe));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, Exe));
+        Assert.Equal(RegistryData.String(@"Software\Folio\Capabilities"), registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+    }
+
+    [Fact]
+    public void Unregistering_keeps_a_RegisteredApplications_value_named_Folio_that_points_elsewhere()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Register(registry, FileAssociations.Markdown, Exe);
+        registry.SetValue(@"Software\RegisteredApplications", "Folio", RegistryData.String(@"Software\SomeoneElse\Folio\Capabilities"));
+
+        FileAssociations.UnregisterAll(registry);
+
+        Assert.Equal(RegistryData.String(@"Software\SomeoneElse\Folio\Capabilities"), registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+        Assert.False(registry.KeyExists(@"Software\Folio\Capabilities"));
+    }
+
+    /// <summary>Passes everything through and records which keys and values were deleted.</summary>
+    private sealed class DeletionTracker(IRegistryAccess inner) : IRegistryAccess
+    {
+        public List<string> Deleted { get; } = [];
+
+        public RegistryData? GetValue(string key, string? name) => inner.GetValue(key, name);
+
+        public void SetValue(string key, string? name, RegistryData data) => inner.SetValue(key, name, data);
+
+        public bool DeleteValue(string key, string? name)
+        {
+            bool deleted = inner.DeleteValue(key, name);
+            if (deleted)
+            {
+                Deleted.Add(key + " | " + name);
+            }
+
+            return deleted;
+        }
+
+        public bool KeyExists(string key) => inner.KeyExists(key);
+
+        public bool IsKeyEmpty(string key) => inner.IsKeyEmpty(key);
+
+        public bool DeleteKeyTree(string key)
+        {
+            bool deleted = inner.DeleteKeyTree(key);
+            if (deleted)
+            {
+                Deleted.Add(key);
+            }
+
+            return deleted;
+        }
     }
 }

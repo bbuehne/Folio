@@ -522,6 +522,7 @@ Direction: H = host, W = web page. Kind: Req (request/response) or Ev (event). "
 | `diff.open` | H->W | Req | `{docId, diskText, diskLabel?}` -> `{version}`: the page shows the diff view, the text on disk (read-only, left) against its live model (right); `not_found` when the document is not open in the page. A large `diskText` is a transfer (6.5; timeout 60 s) (ADR 0350, 0351) **[implemented in the page and in `BridgeSession.OpenDiffAsync`; nothing in the app calls it yet, folio-e33.5 and e33.7 do]** | M3 |
 | `diff.close` | H->W | Ev | `{docId}`: hide the diff view (ignored when none is open) (ADR 0350) **[implemented, `BridgeSession.CloseDiff`]** | M3 |
 | `export.html` | H->W | Req | `{docId}` -> `{html, images:[{token,url}], version, blockErrors}`: the page renders the open Markdown document again off screen and returns one self-contained HTML file (styles and KaTeX fonts inlined, Mermaid/Vega/maps as inline SVG, no script); each image the preview would load is a token the host replaces with a `data:` URL. `not_found`, `forbidden` (not Markdown, over the preview threshold), `internal`. Large `html` is a transfer (6.5; timeout 120 s) (ADR 0600 to 0602) **[implemented, `HtmlExporter` and `BridgeSession.ExportHtmlAsync`; see 6.9]** | M6 |
+| `clipboard.richSelection` | H->W | Req | `{docId}` -> `{empty, html, text, rtf, images:[{token,url,alt,width?,height?}]}`: the selection of the rendered Markdown view, cleaned like the export (no script, handlers, app UI or page attributes), math and diagram blocks as their source, each loadable image a token (HTML `src`, RTF `{\*\folioimage token}`) that the host resolves; `empty` when nothing in the preview is selected. `not_found` for another document. Timeout 30 s; large answers are transfers (6.5) (ADR 0620 to 0622) **[implemented, `RichCopy` and `BridgeSession.CopyRichSelectionAsync`; see 6.11]** | M6 |
 | `diff.state` | W->H | Ev | `{docId, open, hunkCount, closeReason?:"user"|"host"|"documentReplaced", kind?:"disk"|"reload"}` (`kind` absent means `disk`; `reload` is the page's own "What changed" diff, ADR 0352): the view opened, its number of changes changed (accept, typing) or it closed (ADR 0350) **[implemented, `BridgeSession.IsDiffOpen`, `DiffHunkCount`, `DiffStateChanged`]** | M3 |
 
 Shortcut ownership: the command registry (Core-defined gestures, ADR 0025, 0064) owns keybindings; `bridge.hello` tells the page which key chords to forward as `command.invoke` instead of handling them in Monaco. A chord is `[Ctrl+][Alt+][Shift+]<KeyboardEvent.code>`, for example `Ctrl+Shift+KeyP`. Only gestures with Ctrl or Alt, or F-keys, are forwarded; Win chords never (ADR 0131, 0123). This keeps keybindings in one place and works the same in a WinUI shell. **[implemented; user overrides of keybindings are not built, ADR 0165]**
@@ -619,6 +620,25 @@ Guards:
 4. **Tests.** Core `PdfExportFileTests`, `PdfPageLayoutTests`, `ExportedThemeTests`, `PrintSettingsTests`; ViewModels
    `PrintExportTests`; Playwright `tests/e2e/exportPrint.spec.ts`; WPF `DocumentPrintingTests`, `PrintJobChoicesTests`;
    FlaUI `ExportPdfTests`. Printing to a physical printer is not tested.
+
+### 6.11 Copy as Rich Text (SPEC 5.8, M6, folio-u6y.3, ADR 0620 to 0622)
+
+1. **Gestures.** In the rendered view the page's `RichCopy` (`src/Folio.Web/src/clipboard/`) takes Ctrl+C (the `copy`
+   event: `text/plain` set at once, default prevented) and its own context menu's Copy, and emits `command.invoke`
+   `markdown.copyRichText`; File > Copy as Rich Text and the palette run the same command
+   (`DocumentTabViewModel.CopyRichTextAsync`, Markdown tabs).
+2. **Page.** `BridgeSession.CopyRichSelectionAsync` sends `clipboard.richSelection`. `extractSelection` clones the range
+   (clamped to the article, wrapped in its list/table ancestors) into an inert document; `cleanSelection` swaps math and
+   diagram blocks for their source (ADR 0621), runs the export's `prepareContent` (image tokens, ADR 0601) and a
+   clipboard pass (attribute allowlist, inline styles, Shiki colours); `toRtf` and `toPlainText` write the other forms.
+3. **Host.** Core `RichClipboard.BuildAsync` resolves each token again (ADR 0622): folder images through
+   `DocumentFolderFiles.Resolve` as `file:` URLs in the HTML and PNG/JPEG pictures in the RTF, remote images as URLs only
+   when allowed, the rest as alt text; `CfHtml.Build` writes the "HTML Format" block with exact UTF-8 byte offsets.
+   `IClipboard.SetRichTextAsync` (WPF `WpfClipboard`) places HTML Format, RTF and Unicode text in one data object.
+4. **Tests.** Vitest `tests/unit/clipboard/richCopy.test.ts` (extraction, cleaning, RTF, text, the XSS corpus over every
+   form, gestures, and the paste sample `tests/bridge-contract/clipboard/rich-selection.json`); Playwright
+   `tests/e2e/copyRichText.spec.ts`; Core `CfHtmlTests`, `RichClipboardTests`; ViewModels `CopyRichTextTests`; WPF
+   `RichClipboardPasteTests` (RichTextBox paste); FlaUI `CopyRichTextTests`.
 
 ---
 

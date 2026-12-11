@@ -93,10 +93,12 @@ public sealed class DocumentPrintingTests : IDisposable
 
         (double pw, double ph) = MediaBox(portrait.Pdf!);
         (double lw, double lh) = MediaBox(landscape.Pdf!);
-        Assert.Equal(595, pw, 1);
-        Assert.Equal(842, ph, 1);
-        Assert.Equal(842, lw, 1);
-        Assert.Equal(595, lh, 1);
+        // A4 is 595.28 x 841.89 pt; the engine rounds the box to whole points in one orientation but
+        // not the other (841.92 seen in landscape), so the sides are checked to half a point.
+        Assert.Equal(595.28, pw, 0.5);
+        Assert.Equal(841.89, ph, 0.5);
+        Assert.Equal(841.89, lw, 0.5);
+        Assert.Equal(595.28, lh, 0.5);
         Assert.True(Pages(landscape.Pdf!) > Pages(portrait.Pdf!), $"a wider margin on a shorter page needs more pages (portrait {Pages(portrait.Pdf!)}, landscape {Pages(landscape.Pdf!)})");
     });
 

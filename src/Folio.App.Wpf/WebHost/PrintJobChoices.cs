@@ -33,6 +33,22 @@ internal sealed record PrintJobChoices(
     /// <summary>WPF device-independent units per inch (the unit of <see cref="PageMediaSize"/>).</summary>
     private const double UnitsPerInch = 96;
 
+    /// <summary>
+    /// The copy count the engine accepts (1 to 999). A dialog ticket cannot hold a count below 1
+    /// (<see cref="PrintTicket.CopyCount"/> refuses it), so the lower bound is defence only.
+    /// </summary>
+    /// <param name="copies">The ticket's count, or null when it has none.</param>
+    public static int ClampCopies(int? copies) => Math.Clamp(copies ?? 1, 1, 999);
+
+    /// <summary>
+    /// The paper size in inches from device-independent units, or (null, null) for the printer's
+    /// default paper when either side is missing or not positive: a size is only usable as a pair.
+    /// </summary>
+    /// <param name="widthDip">The media width in device-independent units, if any.</param>
+    /// <param name="heightDip">The media height in device-independent units, if any.</param>
+    public static (double? Width, double? Height) PaperInches(double? widthDip, double? heightDip) =>
+        widthDip is { } w and > 0 && heightDip is { } h and > 0 ? (w / UnitsPerInch, h / UnitsPerInch) : (null, null);
+
     /// <summary>The settings for a confirmed print dialog.</summary>
     /// <param name="printerName">The chosen queue's full name.</param>
     /// <param name="ticket">The ticket the dialog filled in.</param>
@@ -43,17 +59,11 @@ internal sealed record PrintJobChoices(
         ArgumentException.ThrowIfNullOrEmpty(printerName);
         ArgumentNullException.ThrowIfNull(ticket);
         PageMediaSize? media = ticket.PageMediaSize;
-        double? width = media?.Width is { } w and > 0 ? w / UnitsPerInch : null;
-        double? height = media?.Height is { } h and > 0 ? h / UnitsPerInch : null;
-        // A size is only usable as a pair.
-        if (width is null || height is null)
-        {
-            width = height = null;
-        }
+        (double? width, double? height) = PaperInches(media?.Width, media?.Height);
 
         return new PrintJobChoices(
             printerName,
-            Math.Clamp(ticket.CopyCount ?? 1, 1, 999),
+            ClampCopies(ticket.CopyCount),
             ticket.Collation switch
             {
                 Collation.Collated => CoreWebView2PrintCollation.Collated,

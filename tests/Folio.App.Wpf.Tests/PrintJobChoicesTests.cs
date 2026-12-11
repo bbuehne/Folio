@@ -84,13 +84,24 @@ public sealed class PrintJobChoicesTests
     }
 
     [Theory]
-    [InlineData(0, 1)]
-    [InlineData(-4, 1)]
     [InlineData(2, 2)]
     [InlineData(5000, 999)]
-    public void Copies_stay_in_the_range_the_engine_accepts(int copies, int expected)
+    public void Copies_from_the_dialog_stay_in_the_range_the_engine_accepts(int copies, int expected)
     {
         Assert.Equal(expected, Map(new PrintTicket { CopyCount = copies }).Copies);
+    }
+
+    // A PrintTicket refuses a count below 1, so the lower bound is tested on the helper itself.
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(0, 1)]
+    [InlineData(-4, 1)]
+    [InlineData(1, 1)]
+    [InlineData(999, 999)]
+    [InlineData(1000, 999)]
+    public void Copies_are_clamped_to_one_to_999(int? copies, int expected)
+    {
+        Assert.Equal(expected, PrintJobChoices.ClampCopies(copies));
     }
 
     [Fact]
@@ -104,18 +115,28 @@ public sealed class PrintJobChoicesTests
         Assert.Equal(11.0, job.PaperHeightInches!.Value, 6);
     }
 
-    [Theory]
-    [InlineData(0, 11)]
-    [InlineData(8.5, 0)]
-    [InlineData(-1, -1)]
-    public void A_paper_size_without_both_sides_is_dropped_so_the_printers_default_paper_is_used(double width, double height)
+    [Fact]
+    public void A_ticket_without_a_paper_size_uses_the_printers_default_paper()
     {
-        var ticket = new PrintTicket { PageMediaSize = new PageMediaSize(PageMediaSizeName.Unknown, width * Dip, height * Dip) };
-
-        PrintJobChoices job = Map(ticket);
+        PrintJobChoices job = Map(new PrintTicket());
 
         Assert.Null(job.PaperWidthInches);
         Assert.Null(job.PaperHeightInches);
+    }
+
+    // PageMediaSize refuses a side that is not positive, so those cases are tested on the helper itself.
+    [Theory]
+    [InlineData(0.0, 11.0)]
+    [InlineData(8.5, 0.0)]
+    [InlineData(-1.0, -1.0)]
+    [InlineData(null, 11.0)]
+    [InlineData(8.5, null)]
+    public void A_paper_size_without_both_sides_is_dropped_so_the_printers_default_paper_is_used(double? width, double? height)
+    {
+        (double? w, double? h) = PrintJobChoices.PaperInches(width * Dip, height * Dip);
+
+        Assert.Null(w);
+        Assert.Null(h);
     }
 
     [Fact]

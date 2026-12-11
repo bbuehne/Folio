@@ -20,8 +20,18 @@ internal static class TestPaths
         }
     }
 
-    /// <summary>The handler apphost copied next to the tests (project reference).</summary>
-    public static string HandlerExe { get; } = Path.Combine(AppContext.BaseDirectory, "Folio.PreviewHandler.exe");
+    /// <summary>
+    /// The handler under test: <c>FOLIO_PREVIEW_HANDLER_UNDER_TEST</c> (a published handler, for example
+    /// artifacts\publish\win-x64\Folio.PreviewHandler.exe, which then uses its own web\ folder), else the apphost copied
+    /// next to the tests (project reference) with the repo's web build.
+    /// </summary>
+    public static string HandlerExe { get; } =
+        Environment.GetEnvironmentVariable("FOLIO_PREVIEW_HANDLER_UNDER_TEST") is { Length: > 0 } published
+            ? Path.GetFullPath(published)
+            : Path.Combine(AppContext.BaseDirectory, "Folio.PreviewHandler.exe");
+
+    /// <summary>True when testing a published handler: it finds its page in its own web\ folder.</summary>
+    public static bool IsPublished => !string.Equals(Path.GetDirectoryName(HandlerExe), Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Copies <c>fixtures/&lt;relative&gt;</c> (and, with <paramref name="withFolder"/>, its whole folder) to a new temporary

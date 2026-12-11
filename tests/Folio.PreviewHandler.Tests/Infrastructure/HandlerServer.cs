@@ -46,9 +46,16 @@ internal sealed unsafe class HandlerServer : IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (string arg in new[] { "-Embedding", "--clsid", clsid.ToString("B"), "--data-dir", dataDir, "--web-root", webRoot ?? TestPaths.WebDist, "--idle-seconds", idleSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+        foreach (string arg in new[] { "-Embedding", "--clsid", clsid.ToString("B"), "--data-dir", dataDir, "--idle-seconds", idleSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) })
         {
             start.ArgumentList.Add(arg);
+        }
+
+        // A published handler uses its own web\ folder (what an install runs), unless a test asks for another.
+        if (webRoot is not null || !TestPaths.IsPublished)
+        {
+            start.ArgumentList.Add("--web-root");
+            start.ArgumentList.Add(webRoot ?? TestPaths.WebDist);
         }
 
         Process process = Process.Start(start) ?? throw new InvalidOperationException("The preview handler did not start.");

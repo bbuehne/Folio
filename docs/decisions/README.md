@@ -235,6 +235,7 @@ Status meanings:
 | [0610](0610-print-and-pdf-settings-stylesheet-and-scope.md) | Print and PDF: settings, defaults, print stylesheet, dark-theme limit, gestures | Accepted (revisit) | 2026-12-10 |
 | [0611](0611-print-the-export-document-in-a-hidden-locked-down-webview2.md) | Print the export document in a hidden, locked-down WebView2 | Accepted (revisit) | 2026-12-10 |
 | [0612](0612-print-and-pdf-scope-markdown-only.md) | Print and PDF scope: Markdown only (HTML follow-up, LaTeX out of scope) | Accepted (revisit) | 2026-12-10 |
+| [0630](0630-export-an-html-document-assembled-by-the-host.md) | Export an HTML document: assembled by the host from the buffer and its folder; scripts follow the view, kept only in a sandboxed frame | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

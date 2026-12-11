@@ -364,8 +364,8 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         string? notice = path is null
             ? "Save this document to see it rendered: the rendered view loads it from its folder."
             : documentUri is null ? "This document's folder cannot be served to the rendered view." : null;
-        bool scripts = _tab.HtmlScriptsOverride ?? _context.Html.ScriptsEnabledByDefault;
-        bool remote = _tab.RemoteContentAllowed || _context.Html.AllowRemoteContent;
+        bool scripts = _tab.HtmlScriptsEnabled(_context.Html.ScriptsEnabledByDefault);
+        bool remote = _tab.HtmlRemoteAllowed(_context.Html.AllowRemoteContent);
         TextDocument current = _tab.Document;
         bool contentChanged;
         lock (_contentGate)

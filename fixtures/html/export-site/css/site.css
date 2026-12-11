@@ -1,0 +1,17 @@
+@import url("base.css");
+
+@font-face {
+  font-family: "FixtureFont";
+  src: url("../fonts/fixture.woff2") format("woff2");
+  font-display: block;
+}
+
+body {
+  font-family: "FixtureFont", serif;
+  margin: 24px;
+}
+
+.banner {
+  padding: 8px;
+  background: url(../images/sample.png) repeat-x;
+}

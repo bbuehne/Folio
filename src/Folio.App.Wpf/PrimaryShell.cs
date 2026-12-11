@@ -191,6 +191,8 @@ internal sealed class PrimaryShell
         var userContentEnvironment = new UserContentWebEnvironment(_paths);
         // Export to PDF and Print (ADR 0611): the export document is laid out in a hidden view of that same environment.
         appViewModel.AttachPrinting(new WebHost.WebViewDocumentPrinter(userContentEnvironment, _logging.LoggerFactory.CreateLogger("Folio.Print")));
+        // Export of HTML documents (ADR 0630): remote files only through the host's public-address fetcher (ADR 0407), GET only.
+        appViewModel.AttachHtmlDocumentRemoteFetcher((request, ct) => WebHost.RemoteContentProxies.Images.FetchAsync(request, ct));
         windowManager.Editors = new EditorHostService(
             webEnvironment, editorContext, appViewModel.Commands, _dialogs, _dispatcher, _logging.LoggerFactory,
             new EditorHostOptions

@@ -584,10 +584,10 @@ Guards:
 2. `tests/bridge-contract/` (`valid/`, `invalid.json`, `tolerant/`, `transfer/`, `text/`): golden envelopes per message type and the text cases (CRLF, lone CR, astral-plane characters, multi-cursor, undo, the LF hash), chunk carriers, errors, unknown fields and unknown error codes. Vitest validates each payload against `bridge.schema.json` (Ajv 8.20.0, MIT, dev only); xUnit deserializes each into the generated records, re-serializes, and compares JSON semantically, and applies the text cases to `TextDocument`; Playwright types the editor cases into the real Monaco page. **[implemented]**
 3. `graphify affected` on any protocol type before dispatching work that changes it (EXECUTION_PLAN section 2).
 
-### 6.9 Export path: self-contained HTML (SPEC 5.8, M6, folio-u6y.2, ADR 0600 to 0603)
+### 6.9 Export path: self-contained HTML (SPEC 5.8, M6, folio-u6y.2, ADR 0600 to 0603; HTML documents folio-u6y.5, ADR 0630)
 
 1. **Command.** `file.exportHtml` (File > Export > HTML..., palette "Export to HTML...") runs
-   `DocumentTabViewModel.ExportHtmlAsync` for a Markdown tab: the save-dialog seam asks for a path (title "Export to
+   `DocumentTabViewModel.ExportHtmlAsync` for a Markdown or HTML tab: the save-dialog seam asks for a path (title "Export to
    HTML", `<name>.html`; in no-activate mode the shell's path prompt, ADR 0603); choosing the document itself is refused.
 2. **Page.** `BridgeSession.ExportHtmlAsync` sends `export.html`. The page's `HtmlExporter` (`src/Folio.Web/src/export/`)
    renders the Monaco model's text again with its own worker and block host in a hidden stage, under the current content
@@ -603,6 +603,19 @@ Guards:
    `tests/e2e/export.spec.ts` (a Raw-mode export opened offline with every request aborted: images decode, KaTeX fonts
    load from `data:`, diagram/chart/map SVG present); Core `HtmlExportImagesTests`, `HtmlExportFileTests`; ViewModels
    `HtmlExportTests`; FlaUI `ExportHtmlTests`.
+5. **HTML documents (ADR 0630).** No page and no bridge: the isolated view (ADR 0400) takes no part. The tab confirms the
+   editor's text, then Core `HtmlDocumentExport.AssembleAsync` parses Core's buffer (the text the view shows) with AngleSharp,
+   resolves references against the view's own document URL, and embeds stylesheets (`@import` as `data:text/css`), fonts,
+   images, media and scripts as `data:` URLs through `ExportResources`: folder files only via `UserContentFiles.Resolve`/`Read`
+   (dot names, traversal and links refused), remote files only when the document's remote content is allowed, only public
+   addresses, only through the host fetcher (`AppViewModel.AttachHtmlDocumentRemoteFetcher`, wired to
+   `RemoteContentProxies.Images`). Scripts follow the view (`DocumentTabViewModel.HtmlScriptsEnabled`, shared with
+   `HtmlPreviewSession`): off, every script and handler is removed; on, the page is put in a
+   `sandbox="allow-scripts allow-top-navigation-by-user-activation"` `srcdoc` frame. Frames, objects, `<base>`, meta refresh and
+   the page's CSP are left out; the file has a closed CSP (no network at all) and is UTF-8. Tests: Core
+   `HtmlDocumentExportTests`, `ExportCssTests`; ViewModels `HtmlDocumentExportTests`; Playwright
+   `tests/e2e/htmlDocumentExport.spec.ts` (loads the files in `tests/e2e/html-export/`, which the Core test pins to the
+   assembler's output for `fixtures/html/export-site`, with every request aborted); FlaUI `ExportHtmlDocumentTests`.
 
 ### 6.10 Export to PDF and Print (SPEC 5.8, M6, folio-u6y.1, ADR 0610 to 0612)
 

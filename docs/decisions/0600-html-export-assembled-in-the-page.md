@@ -1,6 +1,6 @@
 # 0600. HTML export: assembled in the page by a separate off-screen render, returned through a new `export.html` request
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); amended 2026-12-11 by [ADR 0630](0630-export-an-html-document-assembled-by-the-host.md): HTML documents are exported too, assembled by the host
 - **Date:** 2026-12-10
 - **Task:** folio-u6y.2 (SPEC 5.8)
 

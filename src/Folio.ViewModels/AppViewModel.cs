@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Net;
 using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
@@ -54,6 +55,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private IWorkspaceShell? _workspaceShell;
     private IRecycleBin? _recycleBin;
     private IDocumentPrinter? _printer;
+    private Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>>? _htmlDocumentRemoteFetch;
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -179,6 +181,32 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _printer = printer;
+    }
+
+    /// <summary>
+    /// Connects the host's remote fetcher for File &gt; Export &gt; HTML of HTML documents (folio-u6y.5, ADR 0630): the same
+    /// public-address-only fetcher the previews use (ADR 0407). Call once at startup. Without it an export embeds nothing remote
+    /// and says so.
+    /// </summary>
+    public void AttachHtmlDocumentRemoteFetcher(Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>> fetch)
+    {
+        ArgumentNullException.ThrowIfNull(fetch);
+        if (_htmlDocumentRemoteFetch is not null)
+        {
+            throw new InvalidOperationException("The HTML document remote fetcher is already attached.");
+        }
+
+        _htmlDocumentRemoteFetch = fetch;
+    }
+
+    /// <summary>What an HTML document export needs from the app now: the <c>html.*</c> settings as they are, and the fetcher.</summary>
+    internal HtmlDocumentExportServices HtmlDocumentExportServices
+    {
+        get
+        {
+            HtmlSettings html = _settingsStore?.Current.Html ?? new HtmlSettings();
+            return new HtmlDocumentExportServices(html.ScriptsEnabledByDefault, html.AllowRemoteContent, _htmlDocumentRemoteFetch);
+        }
     }
 
     /// <summary>The print service with the page settings as they are now (settings change live), or null when none is attached.</summary>

@@ -241,7 +241,7 @@ public sealed class HtmlExportTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Only_markdown_can_be_exported()
+    public async Task A_csv_document_cannot_be_exported()
     {
         await StartAsync("data.csv", "a,b\n1,2\n", connect: false);
 

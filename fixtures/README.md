@@ -14,7 +14,7 @@ Tests and tools **must copy fixtures to a temp directory before opening, saving,
 | `broken/` | Malformed Mermaid, bad KaTeX, invalid Vega-Lite, invalid Vega, malformed GeoJSON/TopoJSON, and `mixed-valid-and-broken.md` (valid blocks around broken ones must still render). |
 | `encoding/` | Byte-exact variants: UTF-8 with/without BOM, UTF-16 LE/BE with BOM, CRLF, LF, mixed, no trailing newline, empty. All non-empty files contain accents, CJK, emoji and RTL text. `MANIFEST.json` lists encoding, BOM, line ending, trailing newline and SHA-256 for each. |
 | `latex/` | `simple.tex` (compiles), `error.tex` (deliberate error at line 10), `project/` (multi-file with `\input`, `\include`, `.bib`, and a `% !TEX root` magic comment). See `latex/README.md`. |
-| `html/` | `outline.html` (h1 to h4 nested headings, for the outline panel shots), `static.html` (no scripts), `scripted.html` (inline JS draws visible output), `external-links.html` (links, `target=_blank`, `window.open`, download; must be blocked or sent to the system browser), `relative-assets.html` (sibling CSS and PNG). |
+| `html/` | `outline.html` (h1 to h4 nested headings, for the outline panel shots), `static.html` (no scripts), `scripted.html` (inline JS draws visible output), `external-links.html` (links, `target=_blank`, `window.open`, download; must be blocked or sent to the system browser), `relative-assets.html` (sibling CSS and PNG). `export-site/` (folio-u6y.5): a page for File > Export > HTML with a stylesheet that imports another, a woff2 font (`fonts/fixture.woff2` is an unmodified copy of KaTeX 0.19.1 `KaTeX_Main-Regular.woff2`, SIL OFL-1.1, see THIRD_PARTY_NOTICES), PNG and SVG images, `srcset`, style attributes, an external and an inline script, a `noscript`, a frame, a remote image and references outside the folder\'s scope (`../outside.png`, `.hidden/secret.png`, which deliberately do not exist). |
 | `data/` | `sample.csv` (quoted commas, embedded quotes, a multi-line field, numeric and text columns), `sample.tsv`, JSON, YAML, TOML, XML, and `.cs`, `.ts`, `.py` for language detection. |
 | `binary/` | `sample.bin`: PNG signature followed by seeded random bytes with NULs, for "refuse politely" binary detection. |
 | `workspace/` | A small project folder for the workspace tree (folio-y2u.1): nested folders, Markdown, LaTeX, HTML, CSV, a `.gitignore` (`build/`, `*.log`) with ignored files, and a hidden `.env` (fake value). Snap copies it; tests build their own trees in temp dirs. |
@@ -30,6 +30,6 @@ node fixtures/markdown/generate-assets.mjs # markdown/images/sample.png and long
 node fixtures/binary/generate.mjs          # binary/sample.bin
 ```
 
-`html/sample.png` is a plain copy of `markdown/images/sample.png`. Re-copy it if the PNG generator changes.
+`html/sample.png` and `html/export-site/images/sample.png` are plain copies of `markdown/images/sample.png`. Re-copy it if the PNG generator changes.
 
 The large-file generator and agent simulator are a separate task (folio-53h.8) and live elsewhere.

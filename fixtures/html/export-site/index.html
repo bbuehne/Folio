@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export site: Café 日本語</title>
+<link rel="stylesheet" href="css/site.css">
+<link rel="icon" href="images/mark.svg">
+<link rel="preconnect" href="https://fonts.example.test">
+<style>
+  #styled-block { width: 120px; height: 40px; background-image: url("images/mark.svg"); background-size: cover; }
+</style>
+</head>
+<body>
+<h1 id="title">Café 日本語 export check</h1>
+<p class="banner" id="banner">A paragraph in the fixture font, with a background image from the stylesheet.</p>
+<p><img id="photo" src="images/sample.png" alt="sample photo" width="64" height="64">
+<img id="vector" src="images/mark.svg" alt="vector mark" width="32" height="32">
+<img id="srcset" src="images/sample.png" srcset="images/sample.png 1x, images/sample.png 2x" alt="srcset photo" width="64" height="64"></p>
+<div id="styled-attr" style="width: 80px; height: 20px; background: url('images/sample.png') no-repeat;"></div>
+<div id="styled-block"></div>
+<p id="script-output">Script did not run.</p>
+<noscript><p id="noscript-note">Scripts are off for this page.</p></noscript>
+<p><a id="external" href="https://example.com/">An external link</a> and <a id="fragment" href="#title">a link to the title</a>.</p>
+<p><img id="remote" src="https://images.example.test/remote.png" alt="remote image"></p>
+<p><img id="outside" src="../outside.png" alt="outside the folder"> <img id="dotfile" src=".hidden/secret.png" alt="dot folder"></p>
+<iframe id="frame" src="index.html" title="a frame"></iframe>
+<script src="js/app.js"></script>
+<script>document.getElementById('title').dataset.inline = 'ran';</script>
+</body>
+</html>

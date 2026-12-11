@@ -42,8 +42,10 @@ public sealed partial class WelcomeViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasSaveError))]
     public partial string? SaveError { get; private set; }
 
-    public WelcomeViewModel(SettingsStore store, WelcomeInstallInfo install)
+    /// <param name="defaultApp">"Make Folio the default" (ADR 0735): its button shows while associations are on; null hides it.</param>
+    public WelcomeViewModel(SettingsStore store, WelcomeInstallInfo install, Integration.DefaultAppViewModel? defaultApp = null)
     {
+        DefaultApp = defaultApp;
         _store = store ?? throw new ArgumentNullException(nameof(store));
         Install = install ?? throw new ArgumentNullException(nameof(install));
         FolioSettings current = store.Current;
@@ -53,6 +55,15 @@ public sealed partial class WelcomeViewModel : ObservableObject
         CheckForUpdatesOnStartup = current.Updates.CheckOnStartup;
         DoneCommand = new RelayCommand(Done);
     }
+
+    /// <summary>"Make Folio the default" (ADR 0735), or null.</summary>
+    public Integration.DefaultAppViewModel? DefaultApp { get; }
+
+    /// <summary>
+    /// True when the "Make Folio the default" button shows: the saved settings associate a type (the registration exists once
+    /// Done applied them; ticking a box here writes nothing yet).
+    /// </summary>
+    public bool ShowsMakeDefault => DefaultApp is { HasAssociations: true };
 
     /// <summary>What was installed, and where.</summary>
     public WelcomeInstallInfo Install { get; }

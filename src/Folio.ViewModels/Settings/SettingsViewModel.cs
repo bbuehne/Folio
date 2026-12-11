@@ -67,8 +67,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <param name="openFile">Opens a path for editing (the app opens it in a tab); null disables "Open settings.json".</param>
     /// <param name="display">The effective interface scale and the Windows text size, for the Accessibility section's summary
     /// (ADR 0734); null shows the setting alone.</param>
-    public SettingsViewModel(SettingsStore store, IUiDispatcher dispatcher, IDialogService dialogs, Func<string, Task>? openFile = null, DisplayScale? display = null)
+    /// <param name="defaultApp">"Make Folio the default" (ADR 0735) for the File associations section; null hides it (dev and test builds).</param>
+    public SettingsViewModel(SettingsStore store, IUiDispatcher dispatcher, IDialogService dialogs, Func<string, Task>? openFile = null, DisplayScale? display = null, Integration.DefaultAppViewModel? defaultApp = null)
     {
+        DefaultApp = defaultApp;
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
@@ -114,6 +116,16 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         {
             _display.Changed += OnDisplayChanged;
         }
+    }
+
+    /// <summary>"Make Folio the default" (ADR 0735), or null where Folio is not installed (the section's button is hidden).</summary>
+    public Integration.DefaultAppViewModel? DefaultApp { get; }
+
+    /// <summary>The setting behind the notice's "Don't ask again" (<c>fileAssociations.askToMakeDefault</c>, ADR 0735).</summary>
+    public bool AskToMakeDefault
+    {
+        get => _shown.FileAssociations.AskToMakeDefault;
+        set => Commit(_shown.FileAssociations.AskToMakeDefault == value, s => s with { FileAssociations = s.FileAssociations with { AskToMakeDefault = value } }, nameof(AskToMakeDefault));
     }
 
     /// <summary>Raised once when the model is disposed (the window closed).</summary>

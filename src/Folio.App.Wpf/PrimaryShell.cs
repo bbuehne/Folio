@@ -199,6 +199,14 @@ internal sealed class PrimaryShell
         Display.InterfaceScaling.SetScale(displayScale.InterfaceScale);
         _log.LogInformation("Interface scale {Scale} (Windows text size {TextScale})", displayScale.InterfaceScale, displayScale.WindowsTextScale);
         displayScale.Changed += (_, _) => _dispatcher.Post(() => Display.InterfaceScaling.SetScale(displayScale.InterfaceScale));
+        // "Make Folio the default" (ADR 0735): installed copies (and the test hook) only. Attached before the Welcome, which
+        // shows its button; the offer itself comes after the session's windows (StartAsync).
+        if (Integration.DefaultAppStartup.Create(settings, _paths, options.Automation, _dispatcher, _logging.LoggerFactory.CreateLogger("Folio.Integration")) is { } defaultApp)
+        {
+            appViewModel.AttachDefaultApp(defaultApp);
+            application.Activated += (_, _) => defaultApp.OnAppActivated(); // the user coming back from Windows Settings
+        }
+
         if (welcome is not null)
         {
             // What was installed, and the integration choices (ADR 0731): File > Welcome to Folio, and the first run.
@@ -347,6 +355,12 @@ internal sealed class PrimaryShell
             {
                 _log.LogError(ex, "The first-run Welcome failed");
             }
+        }
+
+        if (!options.BackgroundPrimary && _appViewModel!.DefaultApp is { } defaultApp)
+        {
+            // At most once per run, after the session and the Welcome (whose Done may just have associated Markdown).
+            defaultApp.OfferAtStart();
         }
 
         if (_startupUpdateCheck is { } updates && _settings!.Current.Updates.CheckOnStartup)

@@ -3,6 +3,7 @@
     <Project Path="src/Folio.App.Wpf/Folio.App.Wpf.csproj" />
     <Project Path="src/Folio.Cli/Folio.Cli.csproj" />
     <Project Path="src/Folio.Core/Folio.Core.csproj" />
+    <Project Path="src/Folio.Setup/Folio.Setup.csproj" />
     <Project Path="src/Folio.ViewModels/Folio.ViewModels.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -12,6 +13,7 @@
     <Project Path="tests/Folio.Cli.Tests/Folio.Cli.Tests.csproj" />
     <Project Path="tests/Folio.Core.IpcTestHost/Folio.Core.IpcTestHost.csproj" />
     <Project Path="tests/Folio.Core.Tests/Folio.Core.Tests.csproj" />
+    <Project Path="tests/Folio.Setup.Tests/Folio.Setup.Tests.csproj" />
     <Project Path="tests/Folio.Snap.Tests/Folio.Snap.Tests.csproj" />
     <Project Path="tests/Folio.ViewModels.Tests/Folio.ViewModels.Tests.csproj" />
     <Project Path="tests/Folio.UiTests/Folio.UiTests.csproj" />

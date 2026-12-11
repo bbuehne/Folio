@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Folio-Setup.exe (src/Folio.Setup, folio-4x5.13, ADR 0732): arguments, confirm text, Setup command line, payload
+       extraction/verification/cleanup, exit codes, the task dialog structure layout, and the flow with fakes. The run step
+       is tested with test doubles (Folio.Cli.TestEditor, a copy of a Windows tool), never with Velopack's Setup. No test
+       shows the dialog. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Their outputs (apphost, dll, runtimeconfig, deps) are copied next to the tests. -->
+    <ProjectReference Include="..\..\src\Folio.Setup\Folio.Setup.csproj" />
+    <ProjectReference Include="..\Folio.Cli.TestEditor\Folio.Cli.TestEditor.csproj" />
+  </ItemGroup>
+
+</Project>

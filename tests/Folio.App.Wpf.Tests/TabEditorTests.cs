@@ -492,7 +492,9 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
             Zoom = 1.2,
             ViewMode = Folio.Core.Bridge.Protocol.ViewMode.Raw,
         };
-        a.ViewState = EditorViewStates.ToTabViewState(saved, new TabViewState());
+        // A session saved since ADR 0734 carries the tab's own zoom in the "zoom" blob; the page's zoom in the monaco blob alone is
+        // only adopted by session restore for older sessions (AdoptPageZoomFromOlderSession).
+        a.ViewState = EditorViewStates.WithContentZoom(EditorViewStates.ToTabViewState(saved, new TabViewState()), 1.2);
 
         shell.Model.ActiveTab = a;
         TabEditor restored = await RenderedAsync(shell, a);

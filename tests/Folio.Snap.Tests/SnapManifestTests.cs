@@ -268,4 +268,14 @@ public sealed class SnapManifestTests : IDisposable
 
         throw new DirectoryNotFoundException("Repository root not found.");
     }
+
+    [Fact]
+    public void SimulatedInstallRoot_IsOptionalAndMustBeAbsolute()
+    {
+        Assert.Null(Parse("""{ "version": 1, "shots": [ { "name": "one" } ] }""").SimulatedInstallRoot);
+        Assert.Equal(
+            @"C:\Users\Ada\AppData\Local\FolioApp",
+            Parse("""{ "version": 1, "simulatedInstallRoot": "C:\\Users\\Ada\\AppData\\Local\\FolioApp", "shots": [ { "name": "one" } ] }""").SimulatedInstallRoot);
+        Assert.Contains("absolute", Fails("""{ "version": 1, "simulatedInstallRoot": "FolioApp", "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
+    }
 }

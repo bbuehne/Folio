@@ -217,6 +217,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         // --automation already implies no-activate (ADR 0114); stated explicitly so a Snap run never takes the foreground.
         info.Environment[AutomationLaunchPolicy.NoActivateEnvironmentVariable] = "1";
         info.Environment[TestMonitor.EnvironmentVariable] = Environment.GetEnvironmentVariable(TestMonitor.EnvironmentVariable) ?? TestMonitor.HarnessDefault;
+        // A simulated install (ADR 0731), honoured by Folio only with the overridden data folder used here.
+        if (options.Manifest.SimulatedInstallRoot is { } simulatedRoot)
+        {
+            info.Environment[Folio.Core.Integration.FirstRunWelcome.TestInstallRootVariable] = simulatedRoot;
+        }
 
         Process folio = Process.Start(info) ?? throw new SnapException("Folio.exe did not start.");
         folio.EnableRaisingEvents = true;

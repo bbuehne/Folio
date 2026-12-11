@@ -45,8 +45,7 @@ internal sealed class PrimaryShell
     private DispatcherTimer? _idleExit;
     private UpdateCoordinator? _startupUpdateCheck;
     private SettingsStore? _settings;
-    private WindowManager? _windowManager;
-    private Folio.Core.Integration.WelcomeInstallInfo? _welcome;
+    private bool _showWelcomeAtStart;
 
     /// <summary>
     /// How long a background primary (<c>--background-primary</c>, ADR 0150) waits for its first window before it
@@ -118,16 +117,18 @@ internal sealed class PrimaryShell
     /// <param name="updates">The updater (ADR 0700); "Check for Updates" explains why it is unavailable in dev and test runs.</param>
     /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
     /// <param name="display">The display commands of <c>folio mcp</c> (ADR 0711), or null.</param>
-    /// <param name="welcome">The first-run Welcome to show once the windows are up (ADR 0731), or null.</param>
+    /// <param name="welcome">What the Welcome describes (ADR 0731): the install, or null when there is none (dev and test builds).</param>
+    /// <param name="showWelcomeAtStart">Open the Welcome once the windows are up (the first run after Setup).</param>
     public int Run(
         InstanceLaunch launch,
         LaunchOptions options,
         IUpdateService updates,
         Automation.AutomationHost? automation = null,
         Display.DisplayHost? display = null,
-        Folio.Core.Integration.WelcomeInstallInfo? welcome = null)
+        Folio.Core.Integration.WelcomeInstallInfo? welcome = null,
+        bool showWelcomeAtStart = false)
     {
-        _welcome = welcome;
+        _showWelcomeAtStart = showWelcomeAtStart && welcome is not null;
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
             SubscriberFailed = ex => _log.LogError(ex, "A settings subscriber failed"),
@@ -180,7 +181,6 @@ internal sealed class PrimaryShell
         application.ReportMissingThemeResources(_log);
 
         var windowManager = new WindowManager(_logging.LoggerFactory.CreateLogger("Folio.Window"));
-        _windowManager = windowManager;
         _dialogs = new DialogService(() => windowManager.MostRecentWindow);
         var clipboard = new WpfClipboard();
 
@@ -190,6 +190,11 @@ internal sealed class PrimaryShell
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
+        if (welcome is not null)
+        {
+            // What was installed, and the integration choices (ADR 0731): File > Welcome to Folio, and the first run.
+            appViewModel.AttachWelcome(welcome, new Welcome.WelcomeWindowPresenter(() => windowManager.MostRecentWindow));
+        }
         appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
         appViewModel.AttachWorkspaceServices(
             new Services.WorkspaceShellService(() => windowManager.MostRecentWindow), Folio.Core.Workspace.ShellRecycleBin.Instance);
@@ -319,13 +324,13 @@ internal sealed class PrimaryShell
     private async Task StartAsync(LaunchOptions options)
     {
         await StartWindowsAsync(options).ConfigureAwait(true);
-        if (_welcome is { } welcome)
+        if (_showWelcomeAtStart)
         {
             // First run after Setup (ADR 0731): the Welcome comes before the startup update check, which then follows the
             // choice made in it.
             try
             {
-                await ShowWelcomeAsync(welcome).ConfigureAwait(true);
+                await ShowWelcomeAsync().ConfigureAwait(true);
             }
             catch (Exception ex)
             {
@@ -349,27 +354,20 @@ internal sealed class PrimaryShell
     }
 
     /// <summary>
-    /// Shows the first-run Welcome (ADR 0731) owned by the most recent window and completes when it closes. Shown through
-    /// <see cref="Services.ShellActivation"/>: activated on a real first run (the user just ran Setup, which started Folio),
-    /// never in no-activate test runs. Nothing is written unless the user presses Done.
+    /// Opens the Welcome on the first run (ADR 0731) and completes when it closes. Nothing is written unless the user
+    /// presses Done; the follower then applies the choices like any settings change.
     /// </summary>
-    private async Task ShowWelcomeAsync(Folio.Core.Integration.WelcomeInstallInfo welcome)
+    private async Task ShowWelcomeAsync()
     {
-        var model = new Folio.ViewModels.Welcome.WelcomeViewModel(_settings!, welcome);
-        var window = new Welcome.WelcomeWindow(model);
-        if (_windowManager!.MostRecentWindow is { IsLoaded: true } owner)
+        AppViewModel app = _appViewModel!;
+        _log.LogInformation("First-run Welcome shown");
+        await app.ShowWelcomeAsync().ConfigureAwait(true);
+        if (app.WelcomeModel is { } model)
         {
-            window.Owner = owner;
+            _log.LogInformation(
+                "First-run Welcome closed: applied {Applied} (folio on PATH {Path}, markdown {Markdown}, html {Html}, check for updates {Updates})",
+                model.Applied, model.AddToPath, model.AssociateMarkdown, model.AssociateHtml, model.CheckForUpdatesOnStartup);
         }
-
-        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        window.Closed += (_, _) => closed.TrySetResult();
-        _log.LogInformation("First-run Welcome shown (install {Root}, simulated {Simulated})", welcome.InstallRoot, welcome.Simulated);
-        Services.ShellActivation.Show(window);
-        await closed.Task.ConfigureAwait(true);
-        _log.LogInformation(
-            "First-run Welcome closed: applied {Applied} (folio on PATH {Path}, markdown {Markdown}, html {Html}, check for updates {Updates})",
-            model.Applied, model.AddToPath, model.AssociateMarkdown, model.AssociateHtml, model.CheckForUpdatesOnStartup);
     }
 
     private async Task StartWindowsAsync(LaunchOptions options)

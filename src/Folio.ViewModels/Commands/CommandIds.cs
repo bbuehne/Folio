@@ -54,6 +54,9 @@ public static class CommandIds
     /// <summary>Check the update feed for a newer Folio (ADR 0702); the user decides what happens next.</summary>
     public const string AppCheckForUpdates = "app.checkForUpdates";
 
+    /// <summary>Show the Welcome: what was installed and the integration choices (ADR 0731); installed copies only.</summary>
+    public const string AppWelcome = "app.welcome";
+
     /// <summary>Open the command palette (Ctrl+Shift+P, SPEC 5.10).</summary>
     public const string AppCommandPalette = "app.commandPalette";
 

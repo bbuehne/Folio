@@ -8,7 +8,7 @@ namespace Folio.UiTests;
 
 /// <summary>
 /// The first-run Welcome against the real Folio.exe (folio-4x5.12, ADR 0731), opened by the test hook
-/// <see cref="FirstRunWelcome.TestEnvironmentVariable"/> with a temporary data folder: a simulated install, so the registry
+/// <see cref="FirstRunWelcome.TestInstallRootVariable"/> and <see cref="FirstRunWelcome.TestFirstRunVariable"/> with a temporary data folder: a simulated install, so the registry
 /// is never touched (the follower does not run with an overridden data folder) and Done only writes the test's
 /// settings.json. UI Automation patterns only (Toggle, Invoke), no-activate mode (FolioApp.Launch).
 /// </summary>
@@ -17,7 +17,11 @@ public class WelcomeWindowTests
     private const string SimulatedRoot = @"C:\Users\Ada\AppData\Local\FolioApp";
 
     private static FolioApp LaunchFirstRun(TestWorkspace workspace) =>
-        FolioApp.Launch(workspace.Args(), new Dictionary<string, string> { [FirstRunWelcome.TestEnvironmentVariable] = SimulatedRoot });
+        FolioApp.Launch(workspace.Args(), new Dictionary<string, string>
+        {
+            [FirstRunWelcome.TestInstallRootVariable] = SimulatedRoot,
+            [FirstRunWelcome.TestFirstRunVariable] = "1",
+        });
 
     /// <summary>The Welcome is owned by the main window; UI Automation may list it under its owner or among the top-level windows.</summary>
     private static Window? FindWindowNow(FolioApp app, Window main, string automationId) =>
@@ -85,5 +89,19 @@ public class WelcomeWindowTests
 
         Assert.True(Retry.WhileFalse(() => FindWindowNow(app, main, "WelcomeWindow") is null, FolioApp.Timeout).Result, "The Welcome did not close.");
         Assert.False(File.Exists(workspace.SettingsFile), "Not now must not write settings.json.");
+    }
+
+    [Fact]
+    public void Without_the_first_run_the_Welcome_stays_closed_and_File_Welcome_opens_it()
+    {
+        using var workspace = new TestWorkspace();
+        using FolioApp app = FolioApp.Launch(workspace.Args(), new Dictionary<string, string> { [FirstRunWelcome.TestInstallRootVariable] = SimulatedRoot });
+        Window main = app.WaitForWindow();
+        Assert.Null(FindWindow(app, main, "WelcomeWindow", TimeSpan.FromSeconds(2)));
+
+        FolioApp.InvokeMenu(main, "Menu_File", "app.welcome");
+
+        Window welcome = FindWindow(app, main, "WelcomeWindow", FolioApp.Timeout) ?? throw new TimeoutException("File > Welcome did not open it.");
+        Assert.False(FolioApp.Find(welcome, "Welcome_AddToPath").AsCheckBox().IsChecked);
     }
 }

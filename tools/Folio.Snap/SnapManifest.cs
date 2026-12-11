@@ -133,6 +133,13 @@ internal sealed class SnapManifestSpec
 
     public SnapDefaultsSpec? Defaults { get; init; }
 
+    /// <summary>
+    /// A simulated install for this run (ADR 0731): Folio is started with <c>FOLIO_TEST_INSTALL_ROOT</c> set to this absolute
+    /// path, so File > Welcome to Folio is available (a <c>command</c> step <c>app.welcome</c>) and describes that folder.
+    /// Nothing is installed and the registry is never touched (the run uses a temporary data folder).
+    /// </summary>
+    public string? SimulatedInstallRoot { get; init; }
+
     public required SnapShotSpec[] Shots { get; init; }
 }
 
@@ -267,12 +274,16 @@ internal sealed partial class SnapManifest
     public const int DefaultWidth = 1280;
     public const int DefaultHeight = 800;
 
-    private SnapManifest(IReadOnlyList<SnapShot> shots)
+    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot)
     {
         Shots = shots;
+        SimulatedInstallRoot = simulatedInstallRoot;
     }
 
     public IReadOnlyList<SnapShot> Shots { get; }
+
+    /// <summary>See <see cref="SnapManifestSpec.SimulatedInstallRoot"/>; null for none.</summary>
+    public string? SimulatedInstallRoot { get; }
 
     /// <exception cref="SnapException">The file is missing, not valid JSON, or invalid.</exception>
     public static SnapManifest Load(string manifestPath)
@@ -313,6 +324,11 @@ internal sealed partial class SnapManifest
         if (spec.Shots.Length == 0)
         {
             throw new SnapException("The manifest lists no shots.");
+        }
+
+        if (spec.SimulatedInstallRoot is { } simulated && !System.IO.Path.IsPathFullyQualified(simulated))
+        {
+            throw new SnapException($"simulatedInstallRoot '{simulated}' must be an absolute path.");
         }
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -443,7 +459,7 @@ internal sealed partial class SnapManifest
             shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
-        return new SnapManifest(shots);
+        return new SnapManifest(shots, spec.SimulatedInstallRoot);
     }
 
     /// <summary>The output file of a shot in a theme: <c>&lt;name&gt;-light.png</c> / <c>&lt;name&gt;-dark.png</c>.</summary>

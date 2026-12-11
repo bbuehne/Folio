@@ -176,17 +176,21 @@ internal static class Program
             AutomationMode: options.Automation,
             DisableVariable: Environment.GetEnvironmentVariable(UpdatePolicy.DisableEnvironmentVariable)));
         var updates = new VelopackUpdateService(availability, UpdateFeed.Default, Version, logging.LoggerFactory.CreateLogger("Folio.Updates"));
-        // The first-run Welcome (ADR 0731): after Setup in an installed copy, or the test hook with an overridden data folder.
-        Folio.Core.Integration.WelcomeInstallInfo? welcome = Folio.Core.Integration.FirstRunWelcome.Decide(
-            VelopackStartup.IsFirstRun,
+        // The Welcome (ADR 0731): what an installed copy describes (or the test hook's simulated install), and whether this is
+        // the first run after Setup, when it opens by itself.
+        Folio.Core.Integration.WelcomeInstallInfo? welcome = Folio.Core.Integration.FirstRunWelcome.Describe(
             VelopackStartup.InstallRoot,
             paths.IsOverridden,
             options.Automation,
-            options.BackgroundPrimary,
-            Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestEnvironmentVariable),
+            Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestInstallRootVariable),
             UpdateFeed.Default);
-        log.LogInformation("First run {FirstRun}; Welcome {Shown}", VelopackStartup.IsFirstRun, welcome is not null);
-        int exitCode = shell.Run(launch, options, updates, automation, display, welcome);
+        bool showWelcome = Folio.Core.Integration.FirstRunWelcome.ShowAtStart(
+            welcome,
+            VelopackStartup.IsFirstRun,
+            Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestFirstRunVariable),
+            options.BackgroundPrimary);
+        log.LogInformation("Velopack first run {FirstRun}; Welcome available {Available}, shown at start {Shown}", VelopackStartup.IsFirstRun, welcome is not null, showWelcome);
+        int exitCode = shell.Run(launch, options, updates, automation, display, welcome, showWelcome);
         // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
         updates.ApplyScheduledUpdate();
         return exitCode;

@@ -4,24 +4,19 @@ using Xunit;
 
 namespace Folio.Core.Tests.Integration;
 
-/// <summary>When the first-run Welcome is shown (ADR 0731).</summary>
+/// <summary>What the Welcome describes and when it opens by itself (ADR 0731).</summary>
 public sealed class FirstRunWelcomeTests
 {
     private const string Root = @"C:\Users\Ada Lovelace\AppData\Local\FolioApp";
+    private const string Fake = @"C:\Users\Ada\AppData\Local\FolioApp";
 
-    private static WelcomeInstallInfo? Decide(
-        bool firstRun = true,
-        string? installRoot = Root,
-        bool overridden = false,
-        bool automation = false,
-        bool background = false,
-        string? testRoot = null) =>
-        FirstRunWelcome.Decide(firstRun, installRoot, overridden, automation, background, testRoot, UpdateFeed.Default);
+    private static WelcomeInstallInfo? Describe(string? installRoot = Root, bool overridden = false, bool automation = false, string? testRoot = null) =>
+        FirstRunWelcome.Describe(installRoot, overridden, automation, testRoot, UpdateFeed.Default);
 
     [Fact]
-    public void A_real_first_run_describes_the_install()
+    public void An_installed_copy_describes_its_install()
     {
-        WelcomeInstallInfo info = Assert.IsType<WelcomeInstallInfo>(Decide());
+        WelcomeInstallInfo info = Assert.IsType<WelcomeInstallInfo>(Describe());
 
         Assert.Equal(Root, info.InstallRoot);
         Assert.Equal(Root + @"\current\bin", info.CommandFolder);
@@ -31,33 +26,45 @@ public sealed class FirstRunWelcomeTests
     }
 
     [Theory]
-    [InlineData(false, true, false, false, false)] // not Velopack's first run: every later start
-    [InlineData(true, false, false, false, false)] // not installed (dev build)
-    [InlineData(true, true, true, false, false)] // --data-dir / FOLIO_DATA_DIR
-    [InlineData(true, true, false, true, false)] // --automation
-    [InlineData(true, true, false, false, true)] // a --wait background primary
-    public void It_is_not_shown_otherwise(bool firstRun, bool installed, bool overridden, bool automation, bool background)
+    [InlineData(false, false, false)] // not installed (dev build)
+    [InlineData(true, true, false)] // --data-dir / FOLIO_DATA_DIR
+    [InlineData(true, false, true)] // --automation
+    public void Other_copies_have_nothing_to_describe(bool installed, bool overridden, bool automation)
     {
-        Assert.Null(Decide(firstRun, installed ? Root : null, overridden, automation, background));
+        Assert.Null(Describe(installed ? Root : null, overridden, automation));
     }
 
     [Fact]
-    public void The_test_hook_needs_an_overridden_data_folder_and_an_absolute_path()
+    public void The_simulated_install_needs_an_overridden_data_folder_and_an_absolute_path()
     {
-        const string fake = @"C:\Users\Ada\AppData\Local\FolioApp";
-        Assert.Null(Decide(firstRun: false, installRoot: null, overridden: false, testRoot: fake)); // a real profile ignores it
-        Assert.Null(Decide(firstRun: false, installRoot: null, overridden: true, testRoot: @"relative\FolioApp"));
-        Assert.Null(Decide(firstRun: false, installRoot: null, overridden: true, testRoot: " "));
-        Assert.Null(Decide(firstRun: false, installRoot: null, overridden: true, background: true, testRoot: fake));
+        Assert.Null(Describe(installRoot: null, overridden: false, testRoot: Fake)); // a real profile ignores the hook
+        Assert.Null(Describe(installRoot: null, overridden: true, testRoot: @"relative\FolioApp"));
+        Assert.Null(Describe(installRoot: null, overridden: true, testRoot: " "));
+        Assert.Null(Describe(installRoot: Root, overridden: true, testRoot: null)); // even an installed copy run with --data-dir
 
-        WelcomeInstallInfo info = Assert.IsType<WelcomeInstallInfo>(Decide(firstRun: false, installRoot: null, overridden: true, automation: true, testRoot: fake));
+        WelcomeInstallInfo info = Assert.IsType<WelcomeInstallInfo>(Describe(installRoot: null, overridden: true, automation: true, testRoot: Fake));
         Assert.True(info.Simulated);
-        Assert.Equal(fake, info.InstallRoot);
+        Assert.Equal(Fake, info.InstallRoot);
     }
 
     [Fact]
-    public void An_overridden_data_folder_never_shows_the_real_first_run()
+    public void It_opens_by_itself_only_on_Velopack_s_first_run_of_a_real_install()
     {
-        Assert.Null(Decide(overridden: true, testRoot: null));
+        WelcomeInstallInfo real = Describe()!;
+        Assert.True(FirstRunWelcome.ShowAtStart(real, velopackFirstRun: true, testFirstRun: null, backgroundPrimary: false));
+        Assert.False(FirstRunWelcome.ShowAtStart(real, velopackFirstRun: false, testFirstRun: null, backgroundPrimary: false)); // every later start
+        Assert.False(FirstRunWelcome.ShowAtStart(real, velopackFirstRun: false, testFirstRun: "1", backgroundPrimary: false)); // the hook cannot fake a real one
+        Assert.False(FirstRunWelcome.ShowAtStart(real, velopackFirstRun: true, testFirstRun: null, backgroundPrimary: true)); // --wait background primary
+        Assert.False(FirstRunWelcome.ShowAtStart(null, velopackFirstRun: true, testFirstRun: "1", backgroundPrimary: false)); // nothing to describe
+    }
+
+    [Fact]
+    public void A_simulated_install_opens_it_only_with_the_first_run_hook()
+    {
+        WelcomeInstallInfo simulated = Describe(installRoot: null, overridden: true, testRoot: Fake)!;
+        Assert.True(FirstRunWelcome.ShowAtStart(simulated, velopackFirstRun: false, testFirstRun: "1", backgroundPrimary: false));
+        Assert.False(FirstRunWelcome.ShowAtStart(simulated, velopackFirstRun: false, testFirstRun: null, backgroundPrimary: false));
+        Assert.False(FirstRunWelcome.ShowAtStart(simulated, velopackFirstRun: false, testFirstRun: "true", backgroundPrimary: false));
+        Assert.False(FirstRunWelcome.ShowAtStart(simulated, velopackFirstRun: true, testFirstRun: null, backgroundPrimary: false));
     }
 }

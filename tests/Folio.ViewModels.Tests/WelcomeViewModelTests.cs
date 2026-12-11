@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Folio.Core.Integration;
 using Folio.Core.Settings;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Welcome;
 using Xunit;
 
@@ -123,5 +124,52 @@ public sealed class WelcomeViewModelTests
         Assert.True(vm.HasSaveError);
         Assert.Equal(0, closes);
         Assert.Equal("{ broken", h.ReadFile());
+    }
+
+    // ---- File > Welcome to Folio (app.welcome) ----
+
+    private sealed class FakeWelcomePresenter : IWelcomePresenter
+    {
+        public List<WelcomeViewModel> Shown { get; } = [];
+
+        public TaskCompletionSource Closed { get; private set; } = new();
+
+        public Task ShowAsync(WelcomeViewModel model)
+        {
+            if (Shown.Count > 0 && !ReferenceEquals(Shown[^1], model))
+            {
+                Closed = new TaskCompletionSource();
+            }
+
+            Shown.Add(model);
+            return Closed.Task;
+        }
+    }
+
+    [Fact]
+    public async Task The_Welcome_command_is_unavailable_without_an_install_and_reuses_an_open_window()
+    {
+        using var t = new TestApp();
+        using var h = new SettingsHarness();
+        t.App.AttachSettings(h.Store, new FakeSettingsPresenter());
+        Assert.True(t.App.Commands.TryGet(CommandIds.AppWelcome, out FolioCommand? command));
+        Assert.False(command!.IsEnabled); // dev and test builds: nothing to describe
+        Assert.Throws<InvalidOperationException>(() => { _ = t.App.ShowWelcomeAsync(); }); // thrown at the call, not by the task
+
+        var presenter = new FakeWelcomePresenter();
+        t.App.AttachWelcome(Install, presenter);
+        Assert.True(command.IsEnabled);
+        Assert.Throws<InvalidOperationException>(() => t.App.AttachWelcome(Install, presenter));
+
+        await command.ExecuteAsync(null, TestContext.Current.CancellationToken);
+        await command.ExecuteAsync(null, TestContext.Current.CancellationToken);
+        Assert.Equal(2, presenter.Shown.Count);
+        Assert.Same(presenter.Shown[0], presenter.Shown[1]); // brought forward, not a second window
+        Assert.Same(presenter.Shown[0], t.App.WelcomeModel);
+
+        presenter.Closed.SetResult(); // the window was closed
+        await command.ExecuteAsync(null, TestContext.Current.CancellationToken);
+        Assert.NotSame(presenter.Shown[0], presenter.Shown[2]);
+        Assert.Null(h.ReadFile()); // showing it never writes settings
     }
 }

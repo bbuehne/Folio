@@ -16,6 +16,7 @@ using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
 using Folio.ViewModels.Updates;
+using Folio.ViewModels.Welcome;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.ViewModels;
@@ -47,6 +48,10 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private bool _disposed;
     private SettingsStore? _settingsStore;
     private ISettingsPresenter? _settingsPresenter;
+    private IWelcomePresenter? _welcomePresenter;
+    private Folio.Core.Integration.WelcomeInstallInfo? _welcomeInstall;
+    private WelcomeViewModel? _welcomeModel;
+    private Task? _welcomeShown;
     private ICommandPalettePresenter? _palettePresenter;
     private IQuickOpenPresenter? _quickOpenPresenter;
     private SettingsViewModel? _settingsViewModel;
@@ -312,6 +317,54 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _updates.BusyChanged += (_, _) => _commands.NotifyAllEnabledChanged();
         _commands.NotifyAllEnabledChanged();
         return _updates;
+    }
+
+    /// <summary>True when "Welcome to Folio" can run: an installed copy (or the test hook's simulated install) with settings attached.</summary>
+    public bool CanShowWelcome => _welcomePresenter is not null && _settingsStore is not null && !_disposed;
+
+    /// <summary>The model of the open Welcome, or of the last one shown; null before the first.</summary>
+    public WelcomeViewModel? WelcomeModel => _welcomeModel;
+
+    /// <summary>
+    /// Connects the Welcome (ADR 0731): what was installed (<paramref name="install"/>) and the shell's window. Call once at
+    /// startup, after <see cref="AttachSettings"/>, and only when there is an install to describe; otherwise "Welcome to
+    /// Folio" stays unavailable.
+    /// </summary>
+    public void AttachWelcome(Folio.Core.Integration.WelcomeInstallInfo install, IWelcomePresenter presenter)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        ArgumentNullException.ThrowIfNull(presenter);
+        if (_welcomePresenter is not null)
+        {
+            throw new InvalidOperationException("The Welcome is already attached.");
+        }
+
+        _welcomeInstall = install;
+        _welcomePresenter = presenter;
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>
+    /// Shows the Welcome (the first run does this by itself; "Welcome to Folio" any time later). A fresh model starting from
+    /// the current settings, unless one is open, which is brought forward. Completes when the window closes.
+    /// </summary>
+    public Task ShowWelcomeAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!CanShowWelcome)
+        {
+            throw new InvalidOperationException("The Welcome is not attached.");
+        }
+
+        if (_welcomeShown is { IsCompleted: false } open)
+        {
+            _ = _welcomePresenter!.ShowAsync(_welcomeModel!);
+            return open;
+        }
+
+        _welcomeModel = new WelcomeViewModel(_settingsStore!, _welcomeInstall!);
+        _welcomeShown = _welcomePresenter!.ShowAsync(_welcomeModel);
+        return _welcomeShown;
     }
 
     /// <summary>Runs "Check for Updates" as the user asked for it (reports every outcome).</summary>

@@ -1106,3 +1106,73 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
   through `Application.Activated`, and Windows 10 behaviour. Owner steps: RELEASING.md 8.3.
 - `graphify affected` could not run: this worktree has no `graphify-out/graph.json`; callers were found with grep
   (`ShellIntegration`, the Velopack hooks, the follower). `graphify update` not run.
+
+### Explorer preview pane (folio-4x5.4)
+#### Built
+- ADR 0736. Opt-in per user: `shell.explorerPreview` (default off), shown under Settings > File Explorer. It is not offered in
+  the Welcome; that is kept to the choices that existed before.
+- **Registration** (Core `Integration/ExplorerPreviewRegistration`, called by `ShellIntegration.Apply`/`Uninstall`, so the
+  follower and the install, update and uninstall hooks apply it):
+  - HKCU `Software\Classes\CLSID\{7AC1DBD7-...}` holds `DisplayName` and `LocalServer32` = `current\Folio.PreviewHandler.exe`.
+  - `.md`/`.markdown` get `ShellEx\{8895B1C6-...}` = that CLSID, plus the per-user `PreviewHandlers` value.
+  - No `InprocServer32`, no AppID, no HKLM.
+  - Another app's per-user handler is never replaced; it is reported as "left to another handler".
+  - Removal deletes only Folio's values, then the keys left empty, including an empty `PreviewHandlers` key.
+- **`src/Folio.PreviewHandler`**: a COM local server exe (source-generated COM). It references Core and WebView2 Core only.
+  - It has its own STA message loop that never blocks. The stream is read on an MTA thread and a file on the thread pool,
+    both time-boxed.
+  - Rendering: a WebView2 Core controller in a child window of the pane, with its own user data folder
+    (`Cache\WebView2\ExplorerPreview`) and app-page lockdown. Only the app host and document-folder files are served.
+    On failure or timeout it paints a plain GDI message.
+  - Notices for files over `largeFile.previewThresholdBytes` (the stream size is checked before reading), binary files and
+    missing or locked files. Files are never written.
+  - Theme order: high contrast, then the `theme` setting, then Windows' app mode.
+  - The process exits 60 s after the last handler object is released.
+- **`Folio.Web` `explorer-preview.html`**: the editor's LivePreview in rendered mode, with no bridge and no remote content.
+  The `show`/`rendered` protocol is validated in `protocol.ts`.
+- **Packaging**: `Pack-Folio.ps1` publishes the handler to its own folder and merges it beside `Folio.exe`. Shared files must
+  be identical; `WindowsBase.dll` keeps the app's copy.
+  - A naive publish into the same folder had kept WPF's `WindowsBase.dll` only because of file timestamps. It could have
+    replaced it with the base runtime's facade and broken the app.
+  - The pack also checks the handler's runtime packs and requires `Folio.PreviewHandler.exe` and
+    `web\explorer-preview.html`.
+  - `pwsh tools/packaging/Pack-Folio.ps1 -Version 0.0.8-local` succeeded twice (the second time after the merge fix). It
+    ran its own `Folio-Setup.exe --dry-run`; Setup itself was not run.
+- Screenshots: `docs/screenshots/m7/explorer-preview-light.png` and `-dark.png` (kitchen-sink fixture copy, test pane
+  900x700, captured by the process test with `FOLIO_PREVIEW_SHOTS`). Looked at: headings, emphasis, inline code, links,
+  blockquote and nested lists render in both themes, and the scrollbar follows the theme.
+#### Tests
+- Core (+14): `ExplorerPreviewRegistrationTests` (8, in-memory registry), `ExplorerPreviewRegistrationRegistryTests` (1, real
+  adapter under `HKCU\Software\Folio.Tests\<guid>`), `ShellIntegrationTests` (+3), `ShellSettingsTests` (+1),
+  `ShellIntegrationFollowerTests` (+1). ViewModels: settings default and write assertions in existing tests. Architecture: +1
+  rule for `Folio.PreviewHandler`.
+- New `tests/Folio.PreviewHandler.Tests` (33):
+  - Unit tests (24 cases): decoding, limits, binary, shared read, missing or locked files, theme order, the show message,
+    the app-host filter, the command line.
+  - Process tests (9): the real exe as a COM server under a fresh, unregistered CLSID, driven through COM's proxies from an
+    STA, with an off-screen, non-activating WPF pane. They cover light and dark rendering with screenshots,
+    `SetRect`/resize and re-use after `Unload`, document-folder images via `IInitializeWithFile`, notices (large via stream
+    and file, binary, missing), out-of-order calls, a missing web page (GDI fallback), the server killed mid-preview (the
+    pane survives and a new server previews), idle exit with code 0, and never taking the foreground.
+- `FOLIO_PREVIEW_HANDLER_UNDER_TEST=artifacts\publish\win-x64\Folio.PreviewHandler.exe` runs the same 33 against the packed
+  handler and its own `web\` folder: 33/33 passed.
+- Web: Vitest `protocol.test.ts` (4) and Playwright `explorerPreview.spec.ts` (5).
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- Passed: Core 2329, ViewModels 725, Architecture 7, Snap 114, Cli 16, Setup 75, PreviewHandler 33 (also 33/33 against the
+  packed exe).
+- App.Wpf full 357/357 and UiTests full 103/103, one run each after the last code change.
+- pnpm `ci` (1772 Vitest tests) and the full Playwright e2e (257) passed.
+#### Not verified
+- Anything in real Explorer. Agents never register the handler on the owner's profile and never touch Explorer. Untested:
+  - that Explorer activates a `LocalServer32` preview handler at all (Microsoft calls a local server "not recommended");
+  - that a per-extension `ShellEx` value is used when the user's default app's ProgID has its own handler;
+  - whether the per-user `PreviewHandlers` list matters;
+  - DPI and focus of a WebView2 window parented across processes;
+  - stream versus path initialization (relative images need a path);
+  - behaviour while updating or uninstalling with a preview open.
+
+  Owner steps: RELEASING.md 8.4. Follow-up folio-4x5.17 holds the fallback (a prevhost shim, ADR 0736).
+- Keyboard accelerators are not forwarded to Explorer's frame (`TranslateAccelerator` returns `S_FALSE`).
+- `graphify update`/`affected` were not run: this worktree has no `graphify-out/graph.json`. Callers of the changed
+  `ShellIntegrationResult`/`Apply` were found with grep (the follower, the Velopack hooks, tests).

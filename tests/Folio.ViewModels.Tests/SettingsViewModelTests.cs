@@ -42,6 +42,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal("5", vm.PreviewThresholdMibText);
         Assert.False(vm.AssociateMarkdown || vm.AssociateHtml);
         Assert.False(vm.FolioOnPath); // opt-in (owner decision q15)
+        Assert.False(vm.ExplorerPreview); // opt-in (ADR 0736)
         Assert.True(vm.IsEditable);
         Assert.False(vm.HasDiagnostics);
         Assert.Null(h.ReadFile()); // Opening the window never creates the file.
@@ -116,6 +117,7 @@ public sealed class SettingsViewModelTests
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
         vm.FolioOnPath = true;
+        vm.ExplorerPreview = true;
 
         FolioSettings s = h.Store.Current;
         Assert.Equal(ThemeMode.Dark, s.Theme);
@@ -139,6 +141,8 @@ public sealed class SettingsViewModelTests
 
         JsonNode json = ReadJson(h);
         Assert.True((bool?)json["shell"]!["folioOnPath"]);
+        Assert.True(s.Shell.ExplorerPreview);
+        Assert.True((bool?)json["shell"]!["explorerPreview"]);
         Assert.Equal("dark", (string?)json["theme"]);
         Assert.Equal("split", (string?)json["view"]!["defaultMode"]);
         Assert.Equal(1, (int?)json["futureKey"]!["x"]); // unknown keys survive

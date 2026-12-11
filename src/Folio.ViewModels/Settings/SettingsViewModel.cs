@@ -497,6 +497,16 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Shell.FolioOnPath == value, s => s with { Shell = s.Shell with { FolioOnPath = value } }, nameof(FolioOnPath));
     }
 
+    /// <summary>
+    /// Show Markdown files in File Explorer's preview pane with Folio's renderer (<c>shell.explorerPreview</c>; opt-in,
+    /// default off; an installed Folio registers or removes the handler for this user, ADR 0736).
+    /// </summary>
+    public bool ExplorerPreview
+    {
+        get => _shown.Shell.ExplorerPreview;
+        set => Commit(_shown.Shell.ExplorerPreview == value, s => s with { Shell = s.Shell with { ExplorerPreview = value } }, nameof(ExplorerPreview));
+    }
+
     /// <summary>Stops following the store. Raised <see cref="Disposed"/> once.</summary>
     public void Dispose()
     {

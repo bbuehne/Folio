@@ -21,6 +21,7 @@ public sealed class SettingsWindowLoadTests
         "Setting_InterfaceScale", "Setting_FollowWindowsTextSize",
         "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
         "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AskToMakeDefault", "Setting_MakeDefault", "Setting_DefaultCheckAgain", "Setting_FolioOnPath",
+        "Setting_ExplorerPreview",
         "Settings_OpenFile", "Settings_Close", "Settings_FilePath", "Settings_ResetFile",
     ];
 

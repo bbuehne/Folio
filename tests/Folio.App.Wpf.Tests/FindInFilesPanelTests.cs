@@ -86,11 +86,14 @@ public sealed class FindInFilesPanelTests(WpfUiThread ui) : IDisposable
             Assert.True(vm.LastSummary.Truncated);
             Assert.True(probe.MaxBlockedMs < MaxUiWaitMs, $"UI thread blocked {probe.MaxBlockedMs:0} ms while results streamed in (limit {MaxUiWaitMs} ms): {probe}");
 
-            // The tree shows the results (virtualized: only the visible rows are realized).
+            // The tree shows the results (virtualized: only the visible rows are realized). About 25 rows fit; the bound is
+            // well under the ~300 that one layout realized when the rows' bindings attached after their first measure
+            // (folio-00c): that pass blocked the UI thread for 320-370 ms here and 480 ms on CI, and the latency probe above
+            // can miss it when the stall falls on its Input-priority sample, so this count is the deterministic check.
             host.UpdateLayout();
             var tree = (TreeView)panel.FindName("ResultsTree");
             Assert.Equal(vm.Files.Count, tree.Items.Count);
-            Assert.True(Realized(tree) is > 0 and < 400, $"{Realized(tree)} rows realized: the results tree should virtualize");
+            Assert.True(Realized(tree) is > 0 and < 100, $"{Realized(tree)} rows realized: the results tree should virtualize");
 
             // The panel is a named pane, its parts named for UI Automation.
             var peer = (FrameworkElementAutomationPeer)UIElementAutomationPeer.CreatePeerForElement(panel);

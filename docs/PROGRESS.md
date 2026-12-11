@@ -924,3 +924,14 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 - Save All and close-with-Save stop at a dirty tab whose file is read-only without saying why (folio-6ef).
 - `AfterAPageError_..._WhileOpening` (10 s timeout in the bead) was not reproduced here; the log pattern matches the delivery cause, but that is not proven.
 - Vitest under load (folio-0rg, open): Shiki's 500 ms per-line tokenize limit makes highlighting load-dependent (`richCopy` golden); `exporter.test.ts` hits the 5 s test timeout and its next test fails on the leftover export stage. Not changed; see the bead.
+
+### Find in Files UI stall (folio-00c)
+#### Built
+- Cause found by measurement (ADR 0505 amendment 2). The results tree's rows created their `IsExpanded`/`IsSelected` bindings in the constructor, so the bindings attached only after a row's first measure. File rows were laid out collapsed and then expanded, and one Render pass realized 300 to 308 rows (about 10 files with all 30 matches). That pass took 320 to 370 ms of UI-thread CPU here and 490 to 575 ms under CPU load, the 478 ms seen on CI. The 15 ms delivery budget (amendment 1) was not the cause: deliveries took 2 to 4 ms.
+- Fix: `WorkspaceTreeView`/`WorkspaceTreeViewItem` bind each row in `PrepareContainerForItemOverride`, after its DataContext is set. The first layout now realizes 48 rows. The workspace sidebar tree uses the same rows and gets the same fix.
+- Tests: new `WorkspaceTreeViewTests` (no row expands after its first measure: 241 did before; fewer than 100 rows realized; the bindings still work both ways). `FindInFilesPanelTests` bounds realized rows at fewer than 100, down from 400 (308 before the fix). Both new checks were run against the old code and failed there.
+#### Results (worktree agent run; the orchestrator has not re-run them)
+- `FindInFilesPanelTests`, longest UI-thread gap after a posted message. With no load: 320-373 ms before, 36-41 ms after (10 runs each). With 24 node CPU burners on 24 logical CPUs: 486-574 ms before, with 2 of 10 runs failing; 53-76 ms after, with 0 of 20 runs failing.
+- Locally the old test passed with no load only because the stall always fell on the probe's Input-priority sample, which is logged and not asserted. The realized-row bound now catches the regression whatever the probe timing.
+#### Known issues
+- Not verified on the GitHub windows-latest runner (cannot be run from here). The next CI runs will show whether it is fixed there.

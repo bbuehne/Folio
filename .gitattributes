@@ -23,6 +23,9 @@ fixtures/** -text
 *.ttf   binary
 *.zip   binary
 
+# The HTML document export's expected output (folio-u6y.5): compared byte for byte by a Core test.
+src/Folio.Web/tests/e2e/html-export/*.html -text
+
 # Keep the fixtures rule last so it wins over the patterns above
 # (e.g. a fixtures/*.sh or fixtures/*.png keeps -text / is never converted).
 fixtures/** -text

@@ -134,6 +134,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private string _lineEndingDisplay = string.Empty;
     private ReadOnlyReason _readOnlyReason;
     private bool _fileReadOnly;
+    private int _attributeReads;
     private int? _pendingRevealLine;
     private int? _pendingRevealColumn;
     private (int Line, int Column)? _pendingRevealEnd;
@@ -256,6 +257,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     internal Func<TextDocument, string, CancellationToken, Task<SaveResult>>? SaveAsWriter { get; set; }
 
     /// <summary>
+    /// Test seam: replaces the read of the file's read-only attribute (default: <see cref="ReadsAsReadOnly"/>) so a test can
+    /// make overlapping reads finish in a chosen order. Production code never sets it.
+    /// </summary>
+    internal Func<string, bool?>? AttributeReader { get; set; }
+
+    /// <summary>
     /// Set by the editor's <see cref="Editor.BridgeSession"/> while a page shows this tab: the pre-save consistency check
     /// (<c>doc.flush</c> + LF hash, ARCHITECTURE 4.2). Save and Save As run it before taking the snapshot to write and
     /// write nothing when it returns false. Null when no page is attached (Core's text is all there is).
@@ -354,14 +361,21 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// </summary>
     public async Task RefreshFileAttributesAsync()
     {
+        // Only the newest read may set the state (folio-hks): reads overlap (the tab became active, then a save or the change
+        // monitor asked again) and finish in any order, so an older read that saw the attribute before it changed must not
+        // land after a newer one and put the old state back.
+        int read = Interlocked.Increment(ref _attributeReads);
         if (_filePath is not { } path)
         {
             SetFileReadOnly(false);
             return;
         }
 
-        bool? readOnly = await Task.Run(() => ReadsAsReadOnly(path)).ConfigureAwait(true);
-        if (readOnly is { } value && string.Equals(_filePath, path, StringComparison.Ordinal))
+        Func<string, bool?> reader = AttributeReader ?? ReadsAsReadOnly;
+        bool? readOnly = await Task.Run(() => reader(path)).ConfigureAwait(true);
+        if (readOnly is { } value
+            && read == Volatile.Read(ref _attributeReads)
+            && string.Equals(_filePath, path, StringComparison.Ordinal))
         {
             SetFileReadOnly(value);
         }

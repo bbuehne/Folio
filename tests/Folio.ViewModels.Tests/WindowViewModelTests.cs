@@ -22,6 +22,14 @@ public sealed class WindowViewModelTests
         return tab;
     }
 
+    /// <summary>
+    /// Holds <paramref name="path"/> open with no sharing until disposed, like another program that has the file open: a save of
+    /// it fails with an I/O error. Tests of a failing save use this, not the read-only attribute (folio-hks): opening or activating
+    /// a tab starts a background read of that attribute (ADR 0180) that can land after the test set it, and then the tab is
+    /// read-only, so its save is skipped without an error instead of failing, and the test checks something else than it means to.
+    /// </summary>
+    internal static FileStream HoldOpen(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+
     // ---- new / open ----
 
     [Fact]
@@ -339,10 +347,12 @@ public sealed class WindowViewModelTests
         DocumentTabViewModel ta = await OpenDirtyAsync(window, a);
         DocumentTabViewModel tb = await OpenDirtyAsync(window, b);
         DocumentTabViewModel tc = await OpenDirtyAsync(window, c);
-        File.SetAttributes(b, FileAttributes.ReadOnly);
         t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
 
-        Assert.False(await window.CloseAsync(Ct));
+        using (HoldOpen(b))
+        {
+            Assert.False(await window.CloseAsync(Ct));
+        }
 
         Assert.False(window.IsClosed);
         Assert.Empty(t.WindowManager.Closed);
@@ -387,19 +397,21 @@ public sealed class WindowViewModelTests
         await OpenAsync(window, d);
         await OpenDirtyAsync(window, b);
         DocumentTabViewModel tc = await OpenDirtyAsync(window, c);
-        File.SetAttributes(b, FileAttributes.ReadOnly);
         DateTime dBefore = File.GetLastWriteTimeUtc(d);
 
-        Assert.False(await window.SaveAllAsync(Ct));
+        using (HoldOpen(b))
+        {
+            Assert.False(await window.SaveAllAsync(Ct));
+        }
 
         Assert.Equal("edit a\n", await File.ReadAllTextAsync(a, Ct));
         Assert.Equal("b\n", await File.ReadAllTextAsync(b, Ct));
         Assert.Equal("c\n", await File.ReadAllTextAsync(c, Ct));
         Assert.Equal(dBefore, File.GetLastWriteTimeUtc(d));
         Assert.True(tc.IsDirty);
+        Assert.Single(t.Dialogs.Errors); // b failed with a message; c was never attempted
 
-        File.SetAttributes(b, FileAttributes.Normal);
-        Assert.True(await window.SaveAllAsync(Ct));
+        Assert.True(await window.SaveAllAsync(Ct)); // b is free again
         Assert.False(window.HasDirtyTabs);
         Assert.Equal("edit c\n", await File.ReadAllTextAsync(c, Ct));
     }

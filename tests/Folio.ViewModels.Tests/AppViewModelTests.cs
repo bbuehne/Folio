@@ -592,18 +592,22 @@ public sealed class AppViewModelTests
         WindowViewModel w2 = t.App.NewWindow();
         await OpenDirtyAsync(w1, a);
         DocumentTabViewModel tb = await OpenDirtyAsync(w2, b);
-        File.SetAttributes(b, FileAttributes.ReadOnly);
         int shutdowns = 0;
         t.App.ShutdownRequested += (_, _) => shutdowns++;
         t.Dialogs.UnsavedAnswers.Enqueue(UnsavedChangesChoice.Save);
 
-        Assert.False(await t.App.ExitAsync(Ct));
+        using (HoldOpen(b))
+        {
+            Assert.False(await t.App.ExitAsync(Ct));
+        }
 
         Assert.Equal(2, t.App.Windows.Count);
         Assert.Empty(t.WindowManager.Closed);
         Assert.True(tb.IsDirty);
         Assert.Equal(0, shutdowns);
         Assert.Equal("edit a\n", await File.ReadAllTextAsync(a, Ct)); // saved before the failure
+        Assert.Equal("b\n", await File.ReadAllTextAsync(b, Ct));
+        Assert.Single(t.Dialogs.Errors); // the failure was reported, not skipped
     }
 
     [Fact]

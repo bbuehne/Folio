@@ -136,6 +136,22 @@ internal sealed class AutomationDialogPayload
     public required int TimeoutMs { get; init; }
 }
 
+internal sealed class AutomationRunCommandPayload
+{
+    public required string WindowId { get; init; }
+
+    public required string CommandId { get; init; }
+}
+
+internal sealed class AutomationCaptureOwnedPayload
+{
+    public required string WindowId { get; init; }
+
+    public required string AutomationId { get; init; }
+
+    public required int TimeoutMs { get; init; }
+}
+
 internal sealed class AutomationEmptyPayload;
 
 [JsonSourceGenerationOptions(
@@ -158,5 +174,7 @@ internal sealed class AutomationEmptyPayload;
 [JsonSerializable(typeof(AutomationRenderedPayload))]
 [JsonSerializable(typeof(AutomationCapturedPayload))]
 [JsonSerializable(typeof(AutomationDialogPayload))]
+[JsonSerializable(typeof(AutomationRunCommandPayload))]
+[JsonSerializable(typeof(AutomationCaptureOwnedPayload))]
 [JsonSerializable(typeof(AutomationEmptyPayload))]
 internal sealed partial class IpcJsonContext : JsonSerializerContext;

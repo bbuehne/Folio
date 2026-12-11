@@ -87,6 +87,31 @@ public sealed class AutomationClient(string pipeName, TimeSpan connectTimeout, T
         return new AutomationCaptured(captured.Path, captured.PixelWidth, captured.PixelHeight, captured.Stable);
     }
 
+    /// <summary>Runs the registry command with that id for the window (the most recently used one).</summary>
+    public async Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken) =>
+        await RequestAsync(
+            AutomationProtocol.MessageTypes.RunCommand,
+            new AutomationRunCommandPayload { WindowId = windowId, CommandId = commandId },
+            IpcJsonContext.Default.AutomationRunCommandPayload,
+            AutomationProtocol.MessageTypes.Done,
+            commandTimeout,
+            cancellationToken).ConfigureAwait(false);
+
+    /// <param name="timeout">How long the shell waits for the owned window to appear (sent as <c>timeoutMs</c>).</param>
+    public async Task<AutomationCaptured> CaptureOwnedWindowAsync(
+        string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        IpcMessage reply = await RequestAsync(
+            AutomationProtocol.MessageTypes.CaptureOwned,
+            new AutomationCaptureOwnedPayload { WindowId = windowId, AutomationId = automationId, TimeoutMs = (int)Math.Ceiling(timeout.TotalMilliseconds) },
+            IpcJsonContext.Default.AutomationCaptureOwnedPayload,
+            AutomationProtocol.MessageTypes.Captured,
+            timeout + WaitRenderedReplyGrace,
+            cancellationToken).ConfigureAwait(false);
+        AutomationCapturedPayload captured = IpcChannel.ParsePayload(reply, IpcJsonContext.Default.AutomationCapturedPayload);
+        return new AutomationCaptured(captured.Path, captured.PixelWidth, captured.PixelHeight, captured.Stable);
+    }
+
     public async Task DismissDialogAsync(CancellationToken cancellationToken) =>
         await RequestAsync(
             AutomationProtocol.MessageTypes.DismissDialog,

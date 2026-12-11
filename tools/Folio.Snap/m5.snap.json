@@ -73,6 +73,54 @@
         { "step": "waitElement", "id": "FindStatus", "nameContains": "matches in 4 files", "timeoutSeconds": 20 },
         { "step": "waitRendered" }
       ]
+    },
+    {
+      // 4. The outline panel on a Markdown document in Split (folio-y2u.2, folio-wju). The panel's toggle is a page button
+      //    UI Automation cannot invoke, so the "command" step runs View > Toggle Outline through the automation pipe.
+      "name": "outline-markdown",
+      "files": [ { "path": "../../fixtures/markdown/headings-outline.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "command", "id": "view.toggleOutline" },
+        { "step": "waitElement", "id": "folio-outline", "inPage": true, "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // 5. The outline panel on an HTML document (new fixture with nested h1 to h4), in Split.
+      "name": "outline-html",
+      "files": [ { "path": "../../fixtures/html/outline.html" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "command", "id": "view.toggleOutline" },
+        { "step": "waitElement", "id": "folio-outline", "inPage": true, "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // 6. Quick Open (Ctrl+P, folio-y2u.4) over the workspace folder with "guide" typed: Quick Open is a window of its own, so
+      //    the shot captures it ("captureWindow", by AutomationId) instead of the main window, after the "command" step opened it.
+      "name": "quick-open",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/workspace/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/workspace/index.html", "name": "index.html" },
+        { "path": "../../fixtures/workspace/server.log", "name": "server.log" },
+        { "path": "../../fixtures/workspace/build/output.txt", "name": "build/output.txt" },
+        { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" },
+        { "path": "../../fixtures/workspace/docs/paper.tex", "name": "docs/paper.tex" },
+        { "path": "../../fixtures/workspace/docs/guides/install.md", "name": "docs/guides/install.md" },
+        { "path": "../../fixtures/workspace/notes/todo.md", "name": "notes/todo.md" },
+        { "path": "../../fixtures/workspace/notes/data.csv", "name": "notes/data.csv" }
+      ],
+      "viewMode": "raw",
+      "captureWindow": "QuickOpen",
+      "afterLoad": [
+        { "step": "command", "id": "app.quickOpen" },
+        { "step": "setValue", "id": "QuickOpenQuery", "text": "guide" },
+        { "step": "waitElement", "id": "QuickOpen_guide.md", "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

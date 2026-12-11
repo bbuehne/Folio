@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Folio.App.Wpf.Dialogs;
@@ -8,6 +9,7 @@ using Folio.Core.Documents;
 using Folio.Core.Ipc;
 using Folio.Core.Paths;
 using Folio.ViewModels;
+using Folio.ViewModels.Commands;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
 using ViewMode = Folio.ViewModels.Documents.ViewMode;
@@ -264,6 +266,79 @@ internal sealed class AutomationHost : IAutomationHandler
                 _log.LogInformation("Automation: dismissing dialog '{Title}'", dialog.Title);
                 dialog.Dismiss();
                 return Task.FromResult(true);
+            },
+            cancellationToken);
+
+    public Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async shell =>
+            {
+                WindowViewModel window = FindWindow(shell, windowId);
+                if (!ReferenceEquals(shell.App.MostRecentWindow, window))
+                {
+                    // Commands act on the most recently used window (ICommandRegistry has no window argument): refuse rather than
+                    // run against another window than the shot's.
+                    throw new AutomationException(
+                        IpcProtocol.ErrorCodes.InvalidRequest, $"Window {windowId} is not the most recently used window, so the command '{commandId}' would act on another window.");
+                }
+
+                if (!shell.App.Commands.TryGet(commandId, out FolioCommand? command) || command is null)
+                {
+                    throw new AutomationException(IpcProtocol.ErrorCodes.InvalidRequest, $"There is no command '{commandId}'.");
+                }
+
+                if (!command.IsEnabled)
+                {
+                    throw new AutomationException(
+                        IpcProtocol.ErrorCodes.InvalidRequest, $"The command '{commandId}' ({command.DisplayName}) is disabled right now.");
+                }
+
+                _log.LogInformation("Automation: running command {CommandId} for window {WindowId}", commandId, windowId);
+                await shell.App.Commands.ExecuteAsync(commandId, null, cancellationToken).ConfigureAwait(true);
+                return true;
+            },
+            cancellationToken);
+
+    public Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async shell =>
+            {
+                MainWindow view = FindView(shell, windowId);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limit.CancelAfter(timeout);
+                try
+                {
+                    // Polls a condition (the window exists and is loaded), no fixed sleep.
+                    Window? owned;
+                    while ((owned = view.OwnedWindows.Cast<Window>()
+                        .FirstOrDefault(w => w.IsLoaded && AutomationProperties.GetAutomationId(w) == automationId)) is null)
+                    {
+                        await Task.Delay(50, limit.Token).ConfigureAwait(true);
+                    }
+
+                    await RenderWait.ShellRenderedAsync(owned, limit.Token).ConfigureAwait(true);
+                    BitmapSource previous = CaptureComposed(owned, []);
+                    bool stable = false;
+                    for (int attempt = 0; attempt < MaxStabilityAttempts && !stable; attempt++)
+                    {
+                        await RenderWait.FramesAsync(2, limit.Token).ConfigureAwait(true);
+                        BitmapSource current = CaptureComposed(owned, []);
+                        stable = WindowCapture.SamePixels(previous, current);
+                        previous = current;
+                    }
+
+                    string path = Path.Combine(_paths.AutomationCapturesDirectory, Guid.NewGuid().ToString("N") + ".png");
+                    WindowCapture.SavePng(previous, path);
+                    _log.LogInformation(
+                        "Automation: captured owned window {AutomationId} of {WindowId} to {Path} ({Width}x{Height}, stable {Stable})",
+                        automationId, windowId, path, previous.PixelWidth, previous.PixelHeight, stable);
+                    return new AutomationCaptured(path, previous.PixelWidth, previous.PixelHeight, stable);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new AutomationException(
+                        IpcProtocol.ErrorCodes.Timeout, $"Window {windowId} owns no loaded window with AutomationId '{automationId}' within {timeout.TotalMilliseconds:0} ms.");
+                }
             },
             cancellationToken);
 

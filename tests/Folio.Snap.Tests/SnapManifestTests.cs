@@ -146,7 +146,9 @@ public sealed class SnapManifestTests : IDisposable
     {
         SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m5.snap.json"));
 
-        Assert.All(parsed.Shots, s => Assert.True(s.Workspace));
+        // The folder shots open their folder as a workspace; the outline shots (folio-wju) are single-document shots.
+        Assert.All(parsed.Shots.Where(s => !s.Name.StartsWith("outline-", StringComparison.Ordinal)), s => Assert.True(s.Workspace, s.Name));
+        Assert.All(parsed.Shots.Where(s => s.Name.StartsWith("outline-", StringComparison.Ordinal)), s => Assert.False(s.Workspace, s.Name));
         Assert.All(parsed.Shots.SelectMany(s => s.Inputs.Concat(s.SupportFiles)), i => Assert.True(File.Exists(i.SourcePath)));
     }
 

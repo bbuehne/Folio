@@ -9,10 +9,15 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <RootNamespace>Folio.Snap</RootNamespace>
+    <!-- WPF only for decoding the PNGs of the blank-chrome check (ChromeCheck, folio-b21); no window is ever created. -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Folio.Snap.Tests" />
+    <!-- UseWPF removes these implicit usings. -->
+    <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>

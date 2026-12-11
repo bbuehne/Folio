@@ -76,6 +76,59 @@ public sealed class SnapIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void Snap_CommandStep_OpensQuickOpen_AndCaptureWindowShotsThatOwnedWindow()
+    {
+        string fixture = Path.Combine(FolioApp.RepoRoot, "fixtures", "markdown", "alerts.md");
+        string manifest = Path.Combine(_root, "quick.snap.json");
+        File.WriteAllText(
+            manifest,
+            $$"""
+            {
+              "version": 1,
+              "shots": [
+                { "name": "quick", "files": [ { "path": {{System.Text.Json.JsonSerializer.Serialize(fixture)}} } ], "viewMode": "raw", "width": 1400, "height": 600,
+                  "themes": ["light"], "captureWindow": "QuickOpen",
+                  "afterLoad": [ { "step": "command", "id": "app.quickOpen" }, { "step": "waitElement", "id": "QuickOpenQuery" } ] }
+              ]
+            }
+            """);
+        string output = Path.Combine(_root, "out-quick");
+
+        (int exitCode, string stdout, string stderr) = RunSnap("--exe", FolioApp.LocateExe(), "--out", output, "--manifest", manifest);
+
+        Assert.True(exitCode == 0, $"Folio.Snap exited {exitCode}.{Environment.NewLine}{stdout}{Environment.NewLine}{stderr}");
+        string png = Path.Combine(output, "quick-light.png");
+        ImageStats quick = Measure(png);
+        // Quick Open is a small window of its own: narrower than the 1400 DIP main window (a device pixel is never smaller than a DIP).
+        Assert.True(quick.Width < 1400, $"The capture is {quick.Width} px wide; expected Quick Open, not the main window.");
+        Assert.True(quick.DistinctColours > 8, $"Only {quick.DistinctColours} colours; the capture looks blank.");
+    }
+
+    [Fact]
+    public void Snap_CommandStep_FailsClearly_ForAnUnknownCommand()
+    {
+        string fixture = Path.Combine(FolioApp.RepoRoot, "fixtures", "markdown", "alerts.md");
+        string manifest = Path.Combine(_root, "unknown.snap.json");
+        File.WriteAllText(
+            manifest,
+            $$"""
+            {
+              "version": 1,
+              "shots": [
+                { "name": "unknown", "files": [ { "path": {{System.Text.Json.JsonSerializer.Serialize(fixture)}} } ], "themes": ["light"],
+                  "afterLoad": [ { "step": "command", "id": "no.such.command" } ] }
+              ]
+            }
+            """);
+
+        (int exitCode, string stdout, string stderr) = RunSnap("--exe", FolioApp.LocateExe(), "--out", Path.Combine(_root, "out-unknown"), "--manifest", manifest);
+
+        Assert.True(exitCode == 1, $"Expected exit 1, got {exitCode}.{Environment.NewLine}{stdout}{Environment.NewLine}{stderr}");
+        Assert.Contains("afterLoad step 1 (command no.such.command)", stderr, StringComparison.Ordinal);
+        Assert.Contains("There is no command 'no.such.command'", stderr, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Snap_FailsClearly_WhenAFileCannotBeOpened()
     {
         string manifest = Path.Combine(_root, "binary.snap.json");

@@ -59,6 +59,16 @@ public interface IAutomationHandler
     /// <summary>Closes the open shell dialog as if its cancel button was pressed.</summary>
     Task DismissDialogAsync(CancellationToken cancellationToken);
 
+    /// <summary>Runs the registry command <paramref name="commandId"/> (already checked to be a plausible id) for the window,
+    /// which must be the most recently used one. Throw <see cref="AutomationException"/> with
+    /// <see cref="IpcProtocol.ErrorCodes.InvalidRequest"/> for an unknown or disabled command or a window that is not current.</summary>
+    Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken);
+
+    /// <summary>Waits up to <paramref name="timeout"/> for a window owned by the window with the given AutomationId (Quick Open:
+    /// <c>QuickOpen</c>) and captures it. Throw <see cref="AutomationException"/> with <see cref="IpcProtocol.ErrorCodes.Timeout"/>
+    /// when none appears.</summary>
+    Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken);
+
     Task CloseWindowAsync(string windowId, CancellationToken cancellationToken);
 
     /// <summary>Starts exiting Folio and returns without waiting for it: the reply must still reach the client.</summary>

@@ -242,6 +242,12 @@ Status meanings:
 | [0621](0621-copy-as-rich-text-math-diagrams-charts-as-source.md) | Copy as Rich Text: formulas, diagrams, charts and maps are copied as their source | Accepted (revisit) | 2026-12-10 |
 | [0622](0622-copy-as-rich-text-images.md) | Copy as Rich Text: images as file URLs in the HTML and embedded pictures in the RTF, decided by the host | Accepted (revisit) | 2026-12-10 |
 | [0630](0630-export-an-html-document-assembled-by-the-host.md) | Export an HTML document: assembled by the host from the buffer and its folder; scripts follow the view, kept only in a sandboxed frame | Accepted (revisit) | 2026-12-11 |
+| [0710](0710-built-in-mcp-server.md) | Built-in MCP server: `folio mcp` on stdio, official C# SDK, logic in Core | Accepted (revisit) | 2026-12-10 |
+| [0711](0711-display-commands-on-the-instance-pipe.md) | Display commands on the instance pipe: an additive "display" capability on protocol v1 | Accepted (revisit) | 2026-12-10 |
+| [0712](0712-mcp-tool-schemas-and-error-shapes.md) | MCP tool schemas and error shapes | Accepted (revisit) | 2026-12-10 |
+| [0713](0713-render-report-from-the-preview-dom.md) | Render report: a `render.report` bridge request read from the preview DOM | Accepted (revisit) | 2026-12-10 |
+| [0714](0714-display-commands-never-take-the-foreground.md) | Display commands never take the foreground | Accepted (revisit) | 2026-12-10 |
+| [0715](0715-screenshot-and-wait-for-close-deferred.md) | `screenshot` and `wait_for_close` tools deferred | Accepted (revisit) | 2026-12-10 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

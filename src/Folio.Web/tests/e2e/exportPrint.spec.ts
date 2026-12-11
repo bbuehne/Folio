@@ -103,9 +103,9 @@ test.describe('print rules of the exported document', () => {
       // A dark export fills the whole sheet (margins included) with the page colour; a light one leaves the sheet white.
       const sheet = (): Promise<string> => view.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
       expect(await sheet()).toBe('rgba(0, 0, 0, 0)');
-      await view.evaluate(() => document.documentElement.setAttribute('data-folio-theme', 'dark'));
+      await view.evaluate(() => { document.documentElement.setAttribute('data-folio-theme', 'dark'); });
       expect(await sheet()).toBe('rgb(30, 30, 30)');
-      await view.evaluate(() => document.documentElement.setAttribute('data-folio-theme', 'highContrast'));
+      await view.evaluate(() => { document.documentElement.setAttribute('data-folio-theme', 'highContrast'); });
       expect(await sheet()).toBe('rgb(0, 0, 0)');
     } finally {
       await context.close();

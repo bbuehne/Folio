@@ -602,6 +602,22 @@ Guards:
    load from `data:`, diagram/chart/map SVG present); Core `HtmlExportImagesTests`, `HtmlExportFileTests`; ViewModels
    `HtmlExportTests`; FlaUI `ExportHtmlTests`.
 
+### 6.10 Export to PDF and Print (SPEC 5.8, M6, folio-u6y.1, ADR 0610 to 0612)
+
+1. **Commands.** `file.exportPdf` (File > Export > PDF...) and `file.print` (File > Print..., Ctrl+Alt+P) run
+   `DocumentTabViewModel.ExportPdfAsync` / `PrintAsync` for Markdown tabs only. Both ask the page for the export document
+   exactly as 6.9 does (no bridge change), then hand it to the shell seam `IDocumentPrinter`
+   (`RenderPdfAsync`, `PrintAsync`) with a `PdfPageLayout` built by Core from the `print.*` settings
+   (`print.pageSize`, `print.orientation`, `print.marginMm`, `print.backgrounds`, `print.headerAndFooter`).
+2. **Engine.** `WebViewDocumentPrinter` (WPF) loads the document in a hidden `PrintDocumentView` on the user-content
+   WebView2 environment: no bridge, no host objects, scripts off, document served from memory, every other request
+   refused. PDF: `PrintToPdfStreamAsync` then Core `PdfExportFile.Write` (atomic, never the source). Print: the WPF
+   `PrintDialog` choices are mapped by `PrintJobChoices` onto `CoreWebView2PrintSettings`, then `PrintAsync`.
+3. **Stylesheet.** `@media print` in `src/Folio.Web/src/export/export.css`.
+4. **Tests.** Core `PdfExportFileTests`, `PdfPageLayoutTests`, `ExportedThemeTests`, `PrintSettingsTests`; ViewModels
+   `PrintExportTests`; Playwright `tests/e2e/exportPrint.spec.ts`; WPF `DocumentPrintingTests`, `PrintJobChoicesTests`;
+   FlaUI `ExportPdfTests`. Printing to a physical printer is not tested.
+
 ---
 
 ## 7. Threading and async

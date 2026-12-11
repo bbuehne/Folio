@@ -433,6 +433,23 @@ Run on 2026-12-10 on merged main (`6f72227`, pushed as `ab8ec97`), Windows 11 bu
 
 ## M6 Export and print  (status: in progress)
 
+### Export to PDF and Print (folio-u6y.1)
+#### Built
+- **File > Export > PDF...** (`file.exportPdf`) and **File > Print...** (`file.print`, Ctrl+Alt+P) for Markdown tabs (ADRs 0610 to 0612; branch `worktree-agent-a507d2cf0cfceb81d`, not merged). The export document is printed in a hidden, locked-down WebView2 (`PrintDocumentView`); PDF written atomically by Core; Print through the system print dialog and `PrintAsync`. Settings `print.pageSize|orientation|marginMm|backgrounds|headerAndFooter`; print stylesheet in `export.css`.
+- Tests: Core `PdfExportFileTests`, `PdfPageLayoutTests`, `ExportedThemeTests`, `PrintSettingsTests`; ViewModels `PrintExportTests` (30); Playwright `exportPrint.spec.ts` (2); WPF `DocumentPrintingTests`, `PrintJobChoicesTests`; FlaUI `ExportPdfTests`. Print is tested through the `IDocumentPrinter` seam and the pure dialog-to-engine mapping; the dialog and a real printer are not driven.
+
+#### Results (2026-12-10, run by the agent; the orchestrator has not re-run them)
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- Core 1804, ViewModels 554, Architecture 4 passed. ViewModels showed 1 unidentified failure once while run concurrently with the Core suite; 4 reruns alone passed 554/554 (flaky test not identified).
+- Web: `pnpm run ci` passed (Vitest 1673 in 64 files); Playwright 232 passed; `node --test tools` 44 passed.
+- Not run (forbidden for this task): Folio.App.Wpf.Tests, Folio.UiTests (compile only). Run at merge: `Folio.App.Wpf.Tests.DocumentPrintingTests`, `Folio.App.Wpf.Tests.PrintJobChoicesTests`, `Folio.UiTests.ExportPdfTests`. A scratch harness (outside the repo) exercised the same print view with a real WebView2: Letter and A4 landscape PDFs had the right MediaBox, scripts did not run, remote requests were refused.
+
+#### Deferred (Beads follow-ups, discovered from folio-u6y.1)
+- Print/PDF of HTML documents (folio-hgo); forced light theme for print, needs an `export.html` change (folio-pq3); Settings window controls for `print.*` (folio-fn1). LaTeX is out of 1.0 (q7).
+
+#### Known issues
+- A dark-theme document prints dark. Print to a real printer and Ctrl+Alt+P in the app are unverified.
+
 ### Self-contained HTML export (folio-u6y.2)
 #### Built
 - **File > Export > HTML...** (`file.exportHtml`, "Export to HTML..." in the palette; SPEC 5.8, ADRs 0600 to 0603; branch `worktree-agent-ab6b75633bdc9b534`, not yet merged) for Markdown tabs, in any view mode: one `.html` file with the preview's styles and the user's preview stylesheet inlined (its remote `@import`/`url()` neutralized), KaTeX CSS and woff2 fonts as `data:` URLs, Shiki highlighting in the markup, Mermaid, Vega and map output as inline SVG, local images (and remote images when allowed for the document) as `data:` URLs, no script, a closed CSP, the app's theme at export time.

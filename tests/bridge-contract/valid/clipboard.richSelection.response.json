@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "w-61",
+  "kind": "response",
+  "type": "clipboard.richSelection",
+  "correlationId": "h-52",
+  "payload": {
+    "empty": false,
+    "html": "<div><h2>Ünïcödé 😀</h2><p>See <img src=\"folio-export-image-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0\" alt=\"chart\"></p></div>",
+    "text": "Ünïcödé 😀\n\nSee chart\n",
+    "rtf": "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Calibri;}}\\pard\\b \\u220?n\\u239?c\\u246?d\\u233? \\u-10179?\\u-8704?\\b0\\par\\pard See {\\*\\folioimage folio-export-image-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0}\\par}",
+    "images": [
+      { "token": "folio-export-image-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0", "url": "https://doc-0123456789abcdef.folio.invalid/images/chart.png", "alt": "chart", "width": 320, "height": 200 }
+    ]
+  }
+}

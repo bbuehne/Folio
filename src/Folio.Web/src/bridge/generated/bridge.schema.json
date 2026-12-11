@@ -1222,6 +1222,85 @@
       ],
       "description": "`export.html` result."
     },
+    "ClipboardRichSelectionPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`clipboard.richSelection` (H->W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (`prepareContent`: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (`folio-export-image-<nonce>-<n>`): in `html` as `src=\"<token>\"`, in `rtf` as the group `{\\*\\folioimage <token>}`; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is `empty: true` with empty strings. The Ctrl+C / context-menu path of the page reaches the host as `command.invoke` with `markdown.copyRichText`, so this is the only message the feature adds. Errors: `not_found` (the document is not open in this page)."
+    },
+    "RichClipboardImage": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "The token that stands for the image in `html` (`src=\"<token>\"`) and in `rtf` (`{\\*\\folioimage <token>}`)."
+        },
+        "url": {
+          "type": "string",
+          "description": "The URL the preview loads: under the policy's `resourceBase`, or (remote allowed) an http(s) URL."
+        },
+        "alt": {
+          "type": "string",
+          "description": "The image's alternative text (what RTF shows when the picture cannot be embedded)."
+        },
+        "width": {
+          "$ref": "#/definitions/Int",
+          "description": "The width the preview draws the image at, in CSS pixels; absent when it was not laid out."
+        },
+        "height": {
+          "$ref": "#/definitions/Int",
+          "description": "The height the preview draws the image at, in CSS pixels; absent when it was not laid out."
+        }
+      },
+      "required": [
+        "token",
+        "url",
+        "alt"
+      ],
+      "description": "One image of a `clipboard.richSelection` result."
+    },
+    "ClipboardRichSelectionResult": {
+      "type": "object",
+      "properties": {
+        "empty": {
+          "type": "boolean",
+          "description": "True when nothing in the preview is selected (the strings are then empty and `images` too)."
+        },
+        "html": {
+          "type": "string",
+          "description": "One HTML fragment (a single `div`), without `<html>`/`<body>`: the host builds the CF_HTML context around it."
+        },
+        "text": {
+          "type": "string",
+          "description": "The selection as plain text (CRLF line ends are added by the host)."
+        },
+        "rtf": {
+          "type": "string",
+          "description": "A complete RTF document (`{\\rtf1 ...}`) with image groups as described above."
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RichClipboardImage"
+          },
+          "description": "The images, one entry per token, in document order."
+        }
+      },
+      "required": [
+        "empty",
+        "html",
+        "text",
+        "rtf",
+        "images"
+      ],
+      "description": "`clipboard.richSelection` result."
+    },
     "CommandInvokePayload": {
       "type": "object",
       "properties": {
@@ -2200,6 +2279,41 @@
             "result"
           ]
         },
+        "clipboard.richSelection": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M6"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 30000
+            },
+            "payload": {
+              "$ref": "#/definitions/ClipboardRichSelectionPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/ClipboardRichSelectionResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
         "log.write": {
           "type": "object",
           "properties": {
@@ -2284,6 +2398,7 @@
         "diff.close",
         "diff.state",
         "export.html",
+        "clipboard.richSelection",
         "log.write",
         "error.report"
       ],

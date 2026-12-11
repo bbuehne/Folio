@@ -55,6 +55,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'diff.close': { kind: 'event', direction: 'hostToPage', milestone: 'M3' },
   'diff.state': { kind: 'event', direction: 'pageToHost', milestone: 'M3' },
   'export.html': { kind: 'request', direction: 'hostToPage', milestone: 'M6', timeoutMs: 120000 },
+  'clipboard.richSelection': { kind: 'request', direction: 'hostToPage', milestone: 'M6', timeoutMs: 30000 },
   'log.write': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'error.report': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
 };

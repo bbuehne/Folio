@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "w-62",
+  "kind": "response",
+  "type": "clipboard.richSelection",
+  "correlationId": "h-53",
+  "payload": {
+    "empty": true,
+    "html": "",
+    "text": "",
+    "rtf": "",
+    "images": []
+  }
+}

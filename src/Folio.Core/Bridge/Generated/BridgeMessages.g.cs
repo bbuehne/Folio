@@ -144,6 +144,11 @@ public static class BridgeMessages
         "export.html", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M6, global::System.TimeSpan.FromMilliseconds(120000),
         global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ExportHtmlPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ExportHtmlResult);
 
+    /// <summary><c>clipboard.richSelection</c>: request, hostToPage, M6.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ClipboardRichSelectionPayload, global::Folio.Core.Bridge.Protocol.ClipboardRichSelectionResult> ClipboardRichSelection { get; } = new(
+        "clipboard.richSelection", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M6, global::System.TimeSpan.FromMilliseconds(30000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardRichSelectionPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardRichSelectionResult);
+
     /// <summary><c>log.write</c>: event, pageToHost, M1.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.LogWritePayload> LogWrite { get; } = new(
         "log.write", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M1, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.LogWritePayload);
@@ -185,6 +190,7 @@ public static class BridgeMessages
         DiffClose,
         DiffState,
         ExportHtml,
+        ClipboardRichSelection,
         LogWrite,
         ErrorReport,
     }.ToFrozenDictionary(m => m.Name, StringComparer.Ordinal);

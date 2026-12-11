@@ -38,6 +38,12 @@ internal sealed class WorkspaceTreeView : TreeView
 
     protected override bool IsItemItsOwnContainerOverride(object item) => item is WorkspaceTreeViewItem;
 
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.PrepareContainerForItemOverride(element, item);
+        WorkspaceTreeViewItem.BindToItem(element, item);
+    }
+
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -115,15 +121,38 @@ internal sealed class WorkspaceTreeViewItem : TreeViewItem
     {
         // Implicit (theme) styles match the exact type: take the Fluent TreeViewItem style explicitly.
         SetResourceReference(StyleProperty, typeof(TreeViewItem));
-        SetBinding(IsExpandedProperty, new System.Windows.Data.Binding("IsExpanded") { Mode = System.Windows.Data.BindingMode.TwoWay });
-        SetBinding(IsSelectedProperty, new System.Windows.Data.Binding("IsSelected") { Mode = System.Windows.Data.BindingMode.TwoWay });
-        SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding("Name"));
-        SetBinding(AutomationProperties.ItemStatusProperty, new System.Windows.Data.Binding("Kind"));
+    }
+
+    /// <summary>
+    /// Binds a generated row to its data item (expanded, selected, accessible name and kind). Called when the row is prepared
+    /// for <paramref name="item"/>, after the generator has set its DataContext, so the bindings attach and take the item's
+    /// values at once. Bindings created earlier (in the constructor, with no DataContext yet) attach only in a later DataBind
+    /// operation, after the row was first measured: an expanded row was then laid out collapsed, the panel realized rows to
+    /// fill the view with header-high rows, and they all expanded in the next pass, realizing every match row of about ten
+    /// files at once (306 rows, ~400 ms of UI thread; folio-00c, ADR 0505).
+    /// </summary>
+    internal static void BindToItem(DependencyObject element, object item)
+    {
+        if (element is not WorkspaceTreeViewItem row || ReferenceEquals(element, item))
+        {
+            return;
+        }
+
+        row.SetBinding(IsExpandedProperty, new System.Windows.Data.Binding("IsExpanded") { Mode = System.Windows.Data.BindingMode.TwoWay });
+        row.SetBinding(IsSelectedProperty, new System.Windows.Data.Binding("IsSelected") { Mode = System.Windows.Data.BindingMode.TwoWay });
+        row.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding("Name"));
+        row.SetBinding(AutomationProperties.ItemStatusProperty, new System.Windows.Data.Binding("Kind"));
     }
 
     protected override DependencyObject GetContainerForItemOverride() => new WorkspaceTreeViewItem();
 
     protected override bool IsItemItsOwnContainerOverride(object item) => item is WorkspaceTreeViewItem;
+
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.PrepareContainerForItemOverride(element, item);
+        BindToItem(element, item);
+    }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 

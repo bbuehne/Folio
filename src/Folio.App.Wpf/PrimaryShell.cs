@@ -189,6 +189,8 @@ internal sealed class PrimaryShell
         // Rendered HTML documents (SPEC 5.6, ADR 0400): a separate environment, user data folder and WebView2 thread, created
         // when the first HTML view needs it. Like the app's environment it lives as long as the process (background thread).
         var userContentEnvironment = new UserContentWebEnvironment(_paths);
+        // Export to PDF and Print (ADR 0611): the export document is laid out in a hidden view of that same environment.
+        appViewModel.AttachPrinting(new WebHost.WebViewDocumentPrinter(userContentEnvironment, _logging.LoggerFactory.CreateLogger("Folio.Print")));
         windowManager.Editors = new EditorHostService(
             webEnvironment, editorContext, appViewModel.Commands, _dialogs, _dispatcher, _logging.LoggerFactory,
             new EditorHostOptions

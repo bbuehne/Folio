@@ -33,7 +33,9 @@
                 <Separator />
                 <MenuItem Header="_Export" AutomationProperties.AutomationId="Menu_File_Export">
                     <MenuItem Header="_HTML..." Tag="file.exportHtml" />
+                    <MenuItem Header="_PDF..." Tag="file.exportPdf" />
                 </MenuItem>
+                <MenuItem Header="_Print..." Tag="file.print" />
                 <Separator />
                 <MenuItem Header="Copy _Path" Tag="file.copyPath" />
                 <Separator />

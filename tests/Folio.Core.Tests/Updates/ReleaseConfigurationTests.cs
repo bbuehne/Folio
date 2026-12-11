@@ -88,7 +88,7 @@ public sealed class ReleaseConfigurationTests
         Assert.True(pinned >= new Version(10, 0, 14), $"Pack-Folio.ps1 pins .NET {pinned}");
 
         string[] publishes = script.Split('\n').Where(l => l.TrimStart().StartsWith("dotnet publish ", StringComparison.Ordinal)).ToArray(); // commands, not the help text
-        Assert.Equal(3, publishes.Length); // the app, the launcher and Folio-Setup.exe
+        Assert.Equal(4, publishes.Length); // the app, the launcher, Folio-Setup.exe and the Explorer preview handler (ADR 0736)
         Assert.All(publishes, l => Assert.Contains("-p:RuntimeFrameworkVersion=$RuntimeVersion", l, StringComparison.Ordinal));
         Assert.Contains("runtimepack.*", script, StringComparison.Ordinal); // the shipped runtime packs are checked after publishing
     }

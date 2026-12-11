@@ -201,9 +201,12 @@ public sealed class PreviewHandlerProcessTests
     [Fact]
     public void Exits_when_idle_with_no_handler_left()
     {
-        using HandlerServer server = HandlerServer.Start(idleSeconds: 2);
-        using (PaneWindow pane = PaneWindow.Open())
+        // The idle clock starts when the server starts. COM starts a real server for a pending activation, so the object
+        // is created at once; here the test starts it, so create the object before the (slower) pane window, and allow
+        // enough idle time that a loaded machine cannot let the server exit before the object exists.
+        using HandlerServer server = HandlerServer.Start(idleSeconds: 5);
         using (HandlerClient client = server.Create())
+        using (PaneWindow pane = PaneWindow.Open())
         {
             Assert.Equal(HResult.S_OK, client.InitializeWithStream(TestPaths.CopyFixture(@"markdown\alerts.md")));
             Assert.Equal(HResult.S_OK, client.SetWindow(pane.Hwnd, PaneRect));

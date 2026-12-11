@@ -22,6 +22,7 @@ public sealed class PrintSettingsViewModelTests
         Assert.Equal("20", vm.PrintMarginMmText);
         Assert.True(vm.PrintBackgrounds);
         Assert.False(vm.PrintHeaderAndFooter);
+        Assert.Equal(PrintTheme.Light, vm.PrintTheme);
         Assert.Null(h.ReadFile());
     }
 
@@ -35,6 +36,8 @@ public sealed class PrintSettingsViewModelTests
         Assert.Equal(Enum.GetValues<PrintOrientation>().Order(), vm.PrintOrientationChoices.Select(c => c.Value).Order());
         Assert.All(vm.PrintPageSizeChoices, c => Assert.False(string.IsNullOrWhiteSpace(c.Label)));
         Assert.All(vm.PrintOrientationChoices, c => Assert.False(string.IsNullOrWhiteSpace(c.Label)));
+        Assert.Equal(Enum.GetValues<PrintTheme>().Order(), vm.PrintThemeChoices.Select(c => c.Value).Order());
+        Assert.All(vm.PrintThemeChoices, c => Assert.False(string.IsNullOrWhiteSpace(c.Label)));
     }
 
     [Fact]
@@ -48,8 +51,10 @@ public sealed class PrintSettingsViewModelTests
         vm.PrintMarginMmText = "12";
         vm.PrintBackgrounds = false;
         vm.PrintHeaderAndFooter = true;
+        vm.PrintTheme = PrintTheme.Document;
 
         PrintSettings p = h.Store.Current.Print;
+        Assert.Equal(PrintTheme.Document, p.Theme);
         Assert.Equal(PrintPageSize.A4, p.PageSize);
         Assert.Equal(PrintOrientation.Landscape, p.Orientation);
         Assert.Equal(12, p.MarginMm);
@@ -63,6 +68,7 @@ public sealed class PrintSettingsViewModelTests
         Assert.Equal(12, (int?)print["marginMm"]);
         Assert.False((bool?)print["backgrounds"]);
         Assert.True((bool?)print["headerAndFooter"]);
+        Assert.Equal("document", (string?)print["theme"]);
         Assert.Equal(3, (int?)root["futureKey"]);
     }
 

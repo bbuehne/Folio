@@ -143,6 +143,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         new(PrintOrientation.Landscape, "Landscape"),
     ];
 
+    /// <summary>The choices for <see cref="PrintTheme"/>.</summary>
+    public IReadOnlyList<SettingsChoice<PrintTheme>> PrintThemeChoices { get; } =
+    [
+        new(PrintTheme.Light, "Always light"),
+        new(PrintTheme.Document, "As shown on screen"),
+    ];
+
     /// <summary>Full path of the settings file.</summary>
     public string SettingsFilePath => _store.FilePath;
 
@@ -329,6 +336,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     {
         get => _shown.Print.Backgrounds;
         set => Commit(_shown.Print.Backgrounds == value, s => s with { Print = s.Print with { Backgrounds = value } }, nameof(PrintBackgrounds));
+    }
+
+    /// <summary>Whether Print and PDF use the light theme (folio-pq3, ADR 0614) or the theme the document is shown in.</summary>
+    public PrintTheme PrintTheme
+    {
+        get => _shown.Print.Theme;
+        set => Commit(_shown.Print.Theme == value, s => s with { Print = s.Print with { Theme = value } }, nameof(PrintTheme));
     }
 
     /// <summary>Print a header (title, date) and footer (page number).</summary>

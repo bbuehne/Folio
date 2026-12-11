@@ -190,6 +190,12 @@
                               AutomationProperties.AutomationId="Setting_PrintOrientation" AutomationProperties.Name="Print orientation" />
                 </StackPanel>
                 <StackPanel Style="{StaticResource FieldRow}">
+                    <TextBlock Text="Colours" Style="{StaticResource FieldLabel}" Width="160" />
+                    <ComboBox ItemsSource="{Binding PrintThemeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                              SelectedValue="{Binding PrintTheme, Mode=TwoWay}" MinWidth="200"
+                              AutomationProperties.AutomationId="Setting_PrintTheme" AutomationProperties.Name="Print colours" />
+                </StackPanel>
+                <StackPanel Style="{StaticResource FieldRow}">
                     <TextBlock Text="Margin (millimetres)" Style="{StaticResource FieldLabel}" Width="160" />
                     <TextBox Width="110" HorizontalAlignment="Left" VerticalContentAlignment="Center" Text="{Binding PrintMarginMmText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              AutomationProperties.AutomationId="Setting_PrintMargin" AutomationProperties.Name="Print margin in millimetres" />
@@ -202,7 +208,7 @@
                 <CheckBox Content="Print a header (title, date) and footer (page number)" IsChecked="{Binding PrintHeaderAndFooter, Mode=TwoWay}"
                           AutomationProperties.AutomationId="Setting_PrintHeaderFooter" AutomationProperties.Name="Print header and footer" />
                 <TextBlock Style="{StaticResource HintText}"
-                           Text="Page size and orientation apply to Export to PDF; Print takes them from the print dialog. A document exported in a dark theme is always printed with backgrounds." />
+                           Text="Page size and orientation apply to Export to PDF; Print takes them from the print dialog. Always light prints Markdown in the light theme and asks HTML pages for their light colours; as shown on screen prints a dark document dark, with backgrounds." />
 
                 <TextBlock Text="Large files" Style="{StaticResource SectionHeader}" />
                 <StackPanel Style="{StaticResource FieldRow}">

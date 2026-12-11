@@ -574,7 +574,8 @@ internal sealed class TestUiThread : IUiDispatcher, IDisposable
 
     public bool CheckAccess() => Thread.CurrentThread == _thread;
 
-    public void Post(Action action) => _queue.Add(action);
+    /// <summary>Like WPF's <c>BeginInvoke</c> after the dispatcher shut down, work posted after <see cref="Dispose"/> is dropped.</summary>
+    public void Post(Action action) => PostOrDrop(action);
 
     public Task InvokeAsync(Action action)
     {
@@ -626,9 +627,26 @@ internal sealed class TestUiThread : IUiDispatcher, IDisposable
 
     public void Dispose() => _queue.CompleteAdding();
 
+    /// <summary>
+    /// Queues <paramref name="action"/>, or drops it when the thread was shut down (folio-hks). A continuation of work the test
+    /// started (a page answer, a timer) can still post here after the test disposed the thread; WPF's dispatcher ignores such
+    /// a post, and throwing here instead would be an unhandled exception on the thread pool that kills the whole test run.
+    /// </summary>
+    private void PostOrDrop(Action action)
+    {
+        try
+        {
+            _queue.Add(action);
+        }
+        catch (InvalidOperationException) when (_queue.IsAddingCompleted)
+        {
+            // Shut down: nothing runs here any more.
+        }
+    }
+
     private sealed class Context(TestUiThread owner) : SynchronizationContext
     {
-        public override void Post(SendOrPostCallback d, object? state) => owner._queue.Add(() => d(state));
+        public override void Post(SendOrPostCallback d, object? state) => owner.PostOrDrop(() => d(state));
 
         public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
     }

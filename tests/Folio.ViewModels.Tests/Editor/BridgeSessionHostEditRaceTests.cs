@@ -28,9 +28,12 @@ public sealed class BridgeSessionHostEditRaceTests : IAsyncDisposable
     private readonly FakeDialogs _dialogs = new();
     private readonly BridgeTestPage _page = new();
     private readonly CommandRegistry _commands = new();
+    private readonly TestOutputLogger _log = new();
+    private readonly TaskCompletionSource _typed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly FakeChangeSource _source = new();
     private readonly FakeTimeProvider _time = new();
     private ExternalChangeService? _service;
+    private bool _typingHook;
     private BridgeSession? _session;
     private DocumentTabViewModel? _tab;
     private string _path = "";
@@ -63,7 +66,7 @@ public sealed class BridgeSessionHostEditRaceTests : IAsyncDisposable
             _tab = new DocumentTabViewModel(load.Document!, _dialogs);
             var context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US");
-            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
+            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, _log, new BridgeSessionOptions());
             _session.Attach(_page.Endpoint);
             _page.Endpoint.SetHelloHandler(_session.HelloAsync);
             _page.Endpoint.HandshakeCompleted += (_, _) => _ = OpenAsync();
@@ -115,17 +118,35 @@ public sealed class BridgeSessionHostEditRaceTests : IAsyncDisposable
         await InStepAsync();
     }
 
-    /// <summary>Waits until Core has every edit the page reported and nothing is in flight.</summary>
-    private Task InStepAsync() =>
-        _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version && LfText.Of(Tab.Document) == _page.Text, "Core and the page to agree"));
+    /// <summary>
+    /// Waits until the racing keystroke of a <see cref="TypeOnce"/> hook was made (if the test set one), then until Core has every
+    /// edit the page reported and nothing is in flight. The keystroke comes first (folio-hks): Core and the page also agree for a
+    /// moment after the host edit landed and before the hook types, so checking agreement alone can pass before the race the test
+    /// is about has happened, and then read Core without the keystroke.
+    /// </summary>
+    private async Task InStepAsync()
+    {
+        if (_typingHook)
+        {
+            await _typed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        }
 
-    /// <summary>A hook that types once (the first host edit only).</summary>
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version && LfText.Of(Tab.Document) == _page.Text, "Core and the page to agree"));
+    }
+
+    /// <summary>A hook that types once (the first host edit only); <see cref="InStepAsync"/> waits until it has.</summary>
     private Func<DocApplyEditsPayload, Task> TypeOnce(long line, long column, string text)
     {
+        _typingHook = true;
         int done = 0;
-        return _ => Interlocked.Exchange(ref done, 1) == 0
-            ? _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(line, column, line, column, text))
-            : Task.CompletedTask;
+        return async _ =>
+        {
+            if (Interlocked.Exchange(ref done, 1) == 0)
+            {
+                await _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(line, column, line, column, text));
+                _typed.TrySetResult();
+            }
+        };
     }
 
     private async Task WriteOnDiskAsync(string text)

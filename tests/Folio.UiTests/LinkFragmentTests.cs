@@ -29,7 +29,8 @@ public class LinkFragmentTests
         FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
 
         AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
-        AutomationElement link = FolioApp.WaitForPageElementText(host, "folio-preview", LinkName);
+        // By type and name: the list item holding the link is named after the same text and comes first in the tree.
+        AutomationElement link = FolioApp.WaitForPageControl(host, "folio-preview", FlaUI.Core.Definitions.ControlType.Hyperlink, LinkName);
         Assert.NotNull(link.Patterns.Invoke.PatternOrDefault);
         link.Patterns.Invoke.Pattern.Invoke();
 

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -81,24 +82,33 @@ public sealed class RichClipboardPasteTests : IDisposable
             {
                 new WpfClipboard().SetRichTextAsync(new ClipboardRichText(content.CfHtml, content.Rtf, content.Text)).GetAwaiter().GetResult();
 
-                // What other programs read: the three formats, the CF_HTML bytes exact.
-                IDataObject data = Clipboard.GetDataObject()!;
-                Assert.True(data.GetDataPresent(DataFormats.Html));
-                Assert.True(data.GetDataPresent(DataFormats.Rtf));
-                Assert.Equal(content.Text, Clipboard.GetText());
-                byte[] html = data.GetData(DataFormats.Html, autoConvert: false) switch
-                {
-                    MemoryStream stream => stream.ToArray(),
-                    string text => Encoding.UTF8.GetBytes(text),
-                    var other => throw new InvalidDataException($"HTML Format read back as {other?.GetType().Name ?? "null"}"),
-                };
+                // What other programs read: the three formats, the CF_HTML bytes exact. Read through the Win32 clipboard, which
+                // retries while another program has it open: with Windows clipboard history on, its service opens the
+                // clipboard right after every change, and WPF's GetText then returned "" instead of failing (seen 2 of 4 runs).
+                Assert.NotEmpty(NativeClipboard.ReadFormat("Rich Text Format"));
+                Assert.Equal(content.Text, NativeClipboard.ReadUnicodeText());
+                // Read the raw bytes the way Word and Outlook do. WPF's own GetData hands "HTML Format" back as a string it
+                // decoded itself, which does not keep the UTF-8 bytes (1819 bytes back for 1820 written), so its offsets
+                // cannot be checked through it.
+                byte[] html = NativeClipboard.ReadFormat("HTML Format");
                 CfHtmlDocument parsed = CfHtml.Parse(html);
                 Assert.Equal(content.Html, parsed.Fragment);
                 Assert.Contains(new Uri(Path.Combine(_folder, "images", "chart.png")).AbsoluteUri, parsed.Fragment, StringComparison.Ordinal);
 
                 var box = new RichTextBox();
                 box.Document.Blocks.Clear();
-                box.Paste();
+                // Paste goes through WPF's clipboard, which can find it held by clipboard history the same way: retry
+                // until the box received something (what it must contain is asserted below, unchanged).
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    box.Paste();
+                    if (new System.Windows.Documents.TextRange(box.Document.ContentStart, box.Document.ContentEnd).Text.Trim().Length > 0)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(50);
+                }
                 FlowDocument document = box.Document;
                 List<TextElement> elements = Descendants(document).ToList();
 
@@ -156,4 +166,99 @@ public sealed class RichClipboardPasteTests : IDisposable
     }
 
     private static string Text(TextElement element) => new System.Windows.Documents.TextRange(element.ContentStart, element.ContentEnd).Text;
+}
+
+/// <summary>Reads a clipboard format's raw bytes through the Win32 clipboard, as native programs do.</summary>
+internal static class NativeClipboard
+{
+    private const uint UnicodeTextFormat = 13; // CF_UNICODETEXT
+
+    /// <summary>The format's bytes up to its first NUL (CF_HTML is NUL-terminated; the block may be padded).</summary>
+    public static byte[] ReadFormat(string format)
+    {
+        uint id = RegisterClipboardFormat(format);
+        if (id == 0)
+        {
+            throw new InvalidOperationException($"Cannot register clipboard format '{format}'.");
+        }
+
+        byte[] bytes = Read(id, format);
+        int end = Array.IndexOf(bytes, (byte)0);
+        return end < 0 ? bytes : bytes[..end];
+    }
+
+    /// <summary>The clipboard's Unicode text up to its terminating NUL.</summary>
+    public static string ReadUnicodeText()
+    {
+        string text = Encoding.Unicode.GetString(Read(UnicodeTextFormat, "CF_UNICODETEXT"));
+        int end = text.IndexOf('\0', StringComparison.Ordinal);
+        return end < 0 ? text : text[..end];
+    }
+
+    private static byte[] Read(uint id, string format)
+    {
+        for (int attempt = 0; !OpenClipboard(IntPtr.Zero); attempt++)
+        {
+            if (attempt == 20)
+            {
+                throw new IOException("Cannot open the clipboard.");
+            }
+
+            Thread.Sleep(50);
+        }
+
+        try
+        {
+            IntPtr handle = GetClipboardData(id);
+            if (handle == IntPtr.Zero)
+            {
+                throw new InvalidDataException($"The clipboard has no '{format}'.");
+            }
+
+            IntPtr pointer = GlobalLock(handle);
+            if (pointer == IntPtr.Zero)
+            {
+                throw new InvalidDataException($"Cannot lock the clipboard's '{format}'.");
+            }
+
+            try
+            {
+                var bytes = new byte[(int)GlobalSize(handle)];
+                Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                return bytes;
+            }
+            finally
+            {
+                GlobalUnlock(handle);
+            }
+        }
+        finally
+        {
+            CloseClipboard();
+        }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint RegisterClipboardFormat(string format);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenClipboard(IntPtr owner);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseClipboard();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetClipboardData(uint format);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalLock(IntPtr handle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalUnlock(IntPtr handle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern UIntPtr GlobalSize(IntPtr handle);
 }

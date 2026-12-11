@@ -20,7 +20,7 @@ public sealed class SettingsWindowLoadTests
         "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom",
         "Setting_InterfaceScale", "Setting_FollowWindowsTextSize",
         "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
-        "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_FolioOnPath",
+        "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AskToMakeDefault", "Setting_MakeDefault", "Setting_DefaultCheckAgain", "Setting_FolioOnPath",
         "Settings_OpenFile", "Settings_Close", "Settings_FilePath", "Settings_ResetFile",
     ];
 

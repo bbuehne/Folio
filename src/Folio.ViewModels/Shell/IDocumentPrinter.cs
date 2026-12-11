@@ -1,0 +1,49 @@
+using Folio.Core.Export;
+
+namespace Folio.ViewModels.Shell;
+
+/// <summary>A self-contained document to turn into a PDF or paper (folio-u6y.1, ADR 0610).</summary>
+/// <param name="Html">The whole file, as the HTML export makes it (images embedded, no script).</param>
+/// <param name="Title">The document's name (the header of a printed page).</param>
+/// <param name="Layout">Paper, margins and what is printed besides the text.</param>
+public sealed record PrintDocumentRequest(string Html, string Title, PdfPageLayout Layout);
+
+/// <summary>The answer of <see cref="IDocumentPrinter.RenderPdfAsync"/>: the PDF, or why there is none.</summary>
+/// <param name="Pdf">The file's bytes; null when it failed.</param>
+/// <param name="Error">What went wrong, in words for the user; null on success.</param>
+public sealed record PdfRenderResult(byte[]? Pdf, string? Error);
+
+/// <summary>How a print job ended.</summary>
+public enum PrintStatus
+{
+    /// <summary>The document was handed to the printer.</summary>
+    Printed = 0,
+
+    /// <summary>The user closed the print dialog.</summary>
+    Cancelled,
+
+    /// <summary>It failed; <see cref="PrintResult.Error"/> says why.</summary>
+    Failed,
+}
+
+/// <summary>The answer of <see cref="IDocumentPrinter.PrintAsync"/>.</summary>
+/// <param name="Status">How the job ended.</param>
+/// <param name="Error">What went wrong, in words for the user; null unless <see cref="PrintStatus.Failed"/>.</param>
+public sealed record PrintResult(PrintStatus Status, string? Error = null);
+
+/// <summary>
+/// The shell service that turns a self-contained HTML document into a PDF or a print job (folio-u6y.1, ADR 0610, 0611). The WPF
+/// shell implements it with a hidden, locked-down WebView2 that shows only the document; view models never see WebView2.
+/// Both methods are called on the UI thread and never throw for an expected failure (that is a result).
+/// </summary>
+public interface IDocumentPrinter
+{
+    /// <summary>Lays the document out on the pages of <see cref="PrintDocumentRequest.Layout"/> and returns the PDF.</summary>
+    Task<PdfRenderResult> RenderPdfAsync(PrintDocumentRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Shows the system print dialog and, when the user confirms, prints the document with the choices made there (paper,
+    /// printer, copies, page range) and the margins, backgrounds and header and footer of <see cref="PrintDocumentRequest.Layout"/>.
+    /// </summary>
+    Task<PrintResult> PrintAsync(PrintDocumentRequest request, CancellationToken cancellationToken);
+}

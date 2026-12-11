@@ -53,6 +53,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private IFolderChangeSource? _folderSource;
     private IWorkspaceShell? _workspaceShell;
     private IRecycleBin? _recycleBin;
+    private IDocumentPrinter? _printer;
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -164,6 +165,24 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _recycleBin = recycleBin;
         _commands.NotifyAllEnabledChanged();
     }
+
+    /// <summary>
+    /// Connects the shell's PDF and print service (folio-u6y.1, ADR 0611). Call once at startup. Without it Export to PDF and
+    /// Print report that printing is not available.
+    /// </summary>
+    public void AttachPrinting(IDocumentPrinter printer)
+    {
+        ArgumentNullException.ThrowIfNull(printer);
+        if (_printer is not null)
+        {
+            throw new InvalidOperationException("Printing is already attached.");
+        }
+
+        _printer = printer;
+    }
+
+    /// <summary>The print service with the page settings as they are now (settings change live), or null when none is attached.</summary>
+    internal PrintServices? PrintServices => _printer is null ? null : new PrintServices(_printer, _settingsStore?.Current.Print ?? new PrintSettings());
 
     internal IWorkspaceShell? WorkspaceShell => _workspaceShell;
 

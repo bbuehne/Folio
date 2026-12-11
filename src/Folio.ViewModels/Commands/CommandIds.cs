@@ -81,6 +81,15 @@ public static class CommandIds
     /// <summary>Show or hide the active document's outline panel (Markdown and HTML; folio-y2u.7, ADR 0534).</summary>
     public const string ViewToggleOutline = "view.toggleOutline";
 
+    /// <summary>Zoom every view of the active tab in by one step (Ctrl+=, folio-4x5.16, ADR 0734).</summary>
+    public const string ViewZoomIn = "view.zoomIn";
+
+    /// <summary>Zoom every view of the active tab out by one step (Ctrl+-).</summary>
+    public const string ViewZoomOut = "view.zoomOut";
+
+    /// <summary>Back to the content zoom setting (<c>editor.zoom</c>) for the active tab (Ctrl+0).</summary>
+    public const string ViewZoomReset = "view.zoomReset";
+
     /// <summary>Activate the next tab.</summary>
     public const string TabNext = "tab.next";
 

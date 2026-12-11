@@ -276,8 +276,16 @@ public sealed class CommandPaletteTests
         Assert.Equal("Ctrl+Shift+F", gestures[CommandIds.SearchFindInFiles]); // SPEC 5.7, folio-y2u.6: the key it was reserved for
         Assert.Single(gestures.Values, g => g == "Ctrl+Shift+F");
 
-        // The zoom keys and the editor's own keys are claimed by SPEC for later commands and the page.
-        string[] reserved = ["Ctrl+Equals", "Ctrl+Minus", "Ctrl+0", "Ctrl+B", "Ctrl+I", "Ctrl+K", "Ctrl+F", "Ctrl+H", "Ctrl+Z", "Ctrl+Y"];
+        // The zoom keys were reserved for the zoom commands: folio-4x5.16 (ADR 0734) registers them, once each.
+        Assert.Equal("Ctrl+Plus", gestures[CommandIds.ViewZoomIn]);
+        Assert.Equal("Ctrl+Minus", gestures[CommandIds.ViewZoomOut]);
+        Assert.Equal("Ctrl+0", gestures[CommandIds.ViewZoomReset]);
+        Assert.Single(gestures.Values, g => g is "Ctrl+Plus" or "Ctrl+Equals");
+        Assert.Single(gestures.Values, g => g == "Ctrl+Minus");
+        Assert.Single(gestures.Values, g => g == "Ctrl+0");
+
+        // The editor's own keys stay with the page.
+        string[] reserved = ["Ctrl+B", "Ctrl+I", "Ctrl+K", "Ctrl+F", "Ctrl+H", "Ctrl+Z", "Ctrl+Y"];
         foreach (string key in reserved)
         {
             Assert.DoesNotContain(key, gestures.Values);

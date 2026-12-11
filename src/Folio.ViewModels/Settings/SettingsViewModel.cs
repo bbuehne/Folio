@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Settings;
+using Folio.ViewModels.Display;
 using Folio.ViewModels.Shell;
 
 namespace Folio.ViewModels.Settings;
@@ -49,6 +50,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly IDialogService _dialogs;
     private readonly Func<string, Task>? _openFile;
+    private readonly DisplayScale? _display;
     private readonly Dictionary<string, NumericField> _numeric;
     private readonly AsyncRelayCommand _openFileCommand;
     private readonly AsyncRelayCommand _resetFileCommand;
@@ -63,12 +65,15 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <param name="dispatcher">Marshals store events (which may arrive on a background thread) to the UI thread.</param>
     /// <param name="dialogs">Used to confirm resetting a broken settings file.</param>
     /// <param name="openFile">Opens a path for editing (the app opens it in a tab); null disables "Open settings.json".</param>
-    public SettingsViewModel(SettingsStore store, IUiDispatcher dispatcher, IDialogService dialogs, Func<string, Task>? openFile = null)
+    /// <param name="display">The effective interface scale and the Windows text size, for the Accessibility section's summary
+    /// (ADR 0734); null shows the setting alone.</param>
+    public SettingsViewModel(SettingsStore store, IUiDispatcher dispatcher, IDialogService dialogs, Func<string, Task>? openFile = null, DisplayScale? display = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _openFile = openFile;
+        _display = display;
         _shown = store.Current;
 
         _numeric = new Dictionary<string, NumericField>
@@ -105,6 +110,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         RefreshDiagnostics();
         _store.Changed += OnStoreChanged;
         _store.DiagnosticsChanged += OnStoreDiagnosticsChanged;
+        if (_display is not null)
+        {
+            _display.Changed += OnDisplayChanged;
+        }
     }
 
     /// <summary>Raised once when the model is disposed (the window closed).</summary>
@@ -297,6 +306,71 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>Why <see cref="ZoomPercentText"/> cannot be used, or null.</summary>
     public string? ZoomPercentError => _numeric[nameof(ZoomPercentText)].Error;
 
+    // ---- accessibility (folio-4x5.16, ADR 0734) ----
+
+    /// <summary>
+    /// The interface sizes offered: 100% to 200% in 25% steps, plus the file's value when it is another one (a hand edit), so the
+    /// list always shows what is in effect.
+    /// </summary>
+    public IReadOnlyList<SettingsChoice<double>> InterfaceScaleChoices
+    {
+        get
+        {
+            double current = _shown.Display.InterfaceScale;
+            IEnumerable<double> values = ZoomLevels.InterfaceScaleSteps;
+            if (!ZoomLevels.InterfaceScaleSteps.Any(v => v == current))
+            {
+                values = values.Append(current).Order();
+            }
+
+            return [.. values.Select(v => new SettingsChoice<double>(v, ZoomLevels.Percent(v)))];
+        }
+    }
+
+    /// <summary>Interface size (<c>display.interfaceScale</c>): menus, tabs, the status bar, banners and Folio's windows.</summary>
+    public double InterfaceScale
+    {
+        get => _shown.Display.InterfaceScale;
+        set => Commit(_shown.Display.InterfaceScale == value, s => s with { Display = s.Display with { InterfaceScale = value } }, nameof(InterfaceScale));
+    }
+
+    /// <summary>Multiply the interface size by the Windows text size (<c>display.followWindowsTextSize</c>).</summary>
+    public bool FollowWindowsTextSize
+    {
+        get => _shown.Display.FollowWindowsTextSize;
+        set => Commit(_shown.Display.FollowWindowsTextSize == value, s => s with { Display = s.Display with { FollowWindowsTextSize = value } }, nameof(FollowWindowsTextSize));
+    }
+
+    /// <summary>
+    /// What the interface is drawn at and why, for example "Windows text size 125%: Folio's interface is drawn at 188%."
+    /// </summary>
+    public string InterfaceScaleSummary
+    {
+        get
+        {
+            double windows = _display?.WindowsTextScale ?? 1.0;
+            double effective = ZoomLevels.EffectiveInterfaceScale(_shown.Display, windows);
+            string source = _display is null
+                ? string.Empty
+                : _shown.Display.FollowWindowsTextSize
+                    ? $"Windows text size {ZoomLevels.Percent(windows)}: "
+                    : $"Windows text size {ZoomLevels.Percent(windows)} (not followed): ";
+            string capped = ZoomLevels.Same(effective, ZoomLevels.MaxEffectiveInterfaceScale)
+                && _shown.Display.InterfaceScale * (_shown.Display.FollowWindowsTextSize ? windows : 1.0) > ZoomLevels.MaxEffectiveInterfaceScale
+                ? " (the largest size)"
+                : string.Empty;
+            return $"{source}Folio's interface is drawn at {ZoomLevels.Percent(effective)}{capped}.";
+        }
+    }
+
+    private void OnDisplayChanged(object? sender, EventArgs e) => _dispatcher.Post(() =>
+    {
+        if (!_disposed)
+        {
+            OnPropertyChanged(nameof(InterfaceScaleSummary));
+        }
+    });
+
     // ---- rendering ----
 
     /// <summary>Load remote images and other remote content in Markdown previews without asking per document.</summary>
@@ -422,6 +496,11 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         _disposed = true;
         _store.Changed -= OnStoreChanged;
         _store.DiagnosticsChanged -= OnStoreDiagnosticsChanged;
+        if (_display is not null)
+        {
+            _display.Changed -= OnDisplayChanged;
+        }
+
         Disposed?.Invoke(this, EventArgs.Empty);
     }
 

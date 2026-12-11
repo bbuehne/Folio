@@ -240,6 +240,33 @@ public sealed class HtmlPreviewSessionTests : IDisposable
         Assert.Equal(2, Session.State.Revision);
     }
 
+    [Fact]
+    public async Task The_view_follows_the_tab_zoom_and_its_own_zoom_becomes_the_tab_zoom()
+    {
+        // folio-4x5.16, ADR 0734: one zoom per tab, the HTML view included.
+        DocumentTabViewModel tab = await StartAsync();
+        tab.DefaultZoom = 1.25;
+        Assert.Equal(1.25, Session.Zoom);
+        var zooms = new List<double>();
+        Session.ZoomChanged += (_, z) => zooms.Add(z);
+
+        tab.ZoomIn();
+        Assert.Equal([1.5], zooms);
+        Assert.Equal(1.5, Session.Zoom);
+
+        Session.ReportViewZoom(2.0); // Ctrl+wheel in the page
+        Assert.Equal(2.0, tab.ContentZoom);
+        Assert.Equal([1.5, 2.0], zooms);
+
+        Session.ReportViewZoom(2.0004); // the same zoom: nothing changes
+        Session.ReportViewZoom(double.NaN);
+        Session.ReportViewZoom(0);
+        Assert.Equal([1.5, 2.0], zooms);
+
+        Session.ReportViewZoom(1.25); // back to the setting: the tab follows it again
+        Assert.Null(tab.ContentZoom);
+    }
+
     private sealed class RecordingLauncher : IExternalLauncher
     {
         public List<Uri> Opened { get; } = [];

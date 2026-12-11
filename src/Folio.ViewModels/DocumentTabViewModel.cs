@@ -302,7 +302,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         set
         {
             ArgumentNullException.ThrowIfNull(value);
-            SetProperty(ref _viewState, value);
+            double? zoomBefore = ContentZoom;
+            double effectiveBefore = EffectiveZoom;
+            if (SetProperty(ref _viewState, value) && !Nullable.Equals(zoomBefore, ContentZoom))
+            {
+                RaiseZoomChanged(effectiveBefore); // ADR 0734: the tab's own zoom travels in the view state
+            }
         }
     }
 

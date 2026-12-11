@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Documents;
 using Folio.Core.Session;
+using Folio.Core.Settings;
 using WireViewMode = Folio.Core.Bridge.Protocol.ViewMode;
 
 namespace Folio.ViewModels.Editor;
@@ -16,6 +18,51 @@ public static class EditorViewStates
 {
     /// <summary>Key of the editor page's state in <see cref="TabViewState.Blobs"/>.</summary>
     public const string MonacoBlob = "monaco";
+
+    /// <summary>
+    /// Key of the tab's own content zoom in <see cref="TabViewState.Blobs"/> (ADR 0734): the factor in invariant digits, or no
+    /// entry when the tab follows <c>editor.zoom</c>. The page's zoom in <see cref="MonacoBlob"/> is what the page showed; this
+    /// entry says whether that was the tab's own choice.
+    /// </summary>
+    public const string ZoomBlob = "zoom";
+
+    /// <summary>The tab's own content zoom saved in <paramref name="state"/>, or null when it follows the setting (ADR 0734).</summary>
+    public static double? ContentZoomOf(TabViewState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Blobs.TryGetValue(ZoomBlob, out string? text)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double zoom)
+            && double.IsFinite(zoom)
+            ? ZoomLevels.Normalize(zoom)
+            : null;
+    }
+
+    /// <summary><paramref name="state"/> with the tab's own content zoom set, or removed for null. Other blobs are kept.</summary>
+    public static TabViewState WithContentZoom(TabViewState state, double? zoom)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var blobs = new Dictionary<string, string>(state.Blobs, StringComparer.Ordinal);
+        if (zoom is { } z)
+        {
+            blobs[ZoomBlob] = ZoomLevels.Normalize(z).ToString("0.##", CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            blobs.Remove(ZoomBlob);
+        }
+
+        return state with { Blobs = blobs };
+    }
+
+    /// <summary>
+    /// The zoom the editor page last reported in <paramref name="state"/> (its <see cref="MonacoBlob"/>), or null. Used once
+    /// for sessions saved before ADR 0734, which have no <see cref="ZoomBlob"/>.
+    /// </summary>
+    public static double? PageZoomOf(TabViewState state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return state.Blobs.TryGetValue(MonacoBlob, out string? json) && TryParse(json) is { } saved ? ZoomLevels.Normalize(saved.Zoom) : null;
+    }
 
     /// <summary>The session state for a page report. Other views' blobs in <paramref name="previous"/> are kept.</summary>
     public static TabViewState ToTabViewState(EditorViewState state, TabViewState previous)
@@ -92,7 +139,8 @@ public static class EditorViewStates
         a.CaretLine == b.CaretLine
         && a.CaretColumn == b.CaretColumn
         && a.FirstVisibleLine == b.FirstVisibleLine
-        && string.Equals(a.Blobs.GetValueOrDefault(MonacoBlob), b.Blobs.GetValueOrDefault(MonacoBlob), StringComparison.Ordinal);
+        && string.Equals(a.Blobs.GetValueOrDefault(MonacoBlob), b.Blobs.GetValueOrDefault(MonacoBlob), StringComparison.Ordinal)
+        && string.Equals(a.Blobs.GetValueOrDefault(ZoomBlob), b.Blobs.GetValueOrDefault(ZoomBlob), StringComparison.Ordinal);
 
     private static EditorViewState Build(int line, int column, int firstVisibleLine, double zoom)
     {

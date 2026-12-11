@@ -135,6 +135,10 @@ function codeTokenStyle(el: Element): string | null {
 /** After `prepareContent`: links, blocked images, attributes and inline styles. */
 function finish(root: Element): void {
   const doc = root.ownerDocument;
+  // Inline SVG (raw HTML in the document) does not paste into most programs and is the one place a raw-text element
+  // (an SVG `style`) could survive; MathML becomes its text. Controls and media have no clipboard form.
+  for (const el of [...root.querySelectorAll('svg, textarea, select, button, audio, video, canvas, noembed, xmp, plaintext')]) el.remove();
+  for (const el of [...root.querySelectorAll('math')]) el.replaceWith(doc.createTextNode(el.textContent));
   for (const a of [...root.querySelectorAll('a')]) {
     const href = a.getAttribute('href');
     if (href === null || !/^(https?|mailto):/i.test(href.trim()) || !isSafeHref(href)) unwrap(a);

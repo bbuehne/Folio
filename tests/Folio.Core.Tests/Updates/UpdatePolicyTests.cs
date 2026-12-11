@@ -94,14 +94,22 @@ public sealed class UpdatePolicyTests
     }
 
     [Fact]
-    public void The_startup_check_setting_is_off_by_default_and_read_from_the_settings_file()
+    public void The_startup_check_setting_is_on_by_default_and_can_be_turned_off_in_the_settings_file()
     {
-        Assert.False(FolioSettings.Defaults.Updates.CheckOnStartup);
+        // Owner decision q14 (2026-12-11): on by default; it still only checks and asks (ADR 0702, 0703).
+        Assert.True(FolioSettings.Defaults.Updates.CheckOnStartup);
+
+        using (var empty = new TempSettingsDir())
+        {
+            empty.WriteSettings("""{ "schemaVersion": 1 }""");
+            using var store = new SettingsStore(empty.Paths);
+            Assert.True(store.Current.Updates.CheckOnStartup); // a file without the key gets the default
+        }
 
         using var dir = new TempSettingsDir();
-        dir.WriteSettings("""{ "schemaVersion": 1, "updates": { "checkOnStartup": true } }""");
-        using var store = new SettingsStore(dir.Paths);
-        Assert.True(store.Current.Updates.CheckOnStartup);
-        Assert.Empty(store.Diagnostics);
+        dir.WriteSettings("""{ "schemaVersion": 1, "updates": { "checkOnStartup": false } }""");
+        using var off = new SettingsStore(dir.Paths);
+        Assert.False(off.Current.Updates.CheckOnStartup);
+        Assert.Empty(off.Diagnostics);
     }
 }

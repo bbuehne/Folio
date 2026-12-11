@@ -657,7 +657,7 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
   runs `VelopackApp.Run()` first, but only from an install layout or with a `--veloapp-*` hook argument. Auto-apply on startup is
   off. The before-uninstall hook deletes only `%LOCALAPPDATA%\Folio\Cache` (ADR 0700). packId `FolioApp` (ADR 0010).
 - Core `Folio.Core.Updates`: `UpdateFeed` (bbuehne/Folio GitHub Releases, channel `win`), `UpdatePolicy`, `InstallLayout` and
-  `UninstallCleanup`. New setting `updates.checkOnStartup`, default false, with a checkbox in Settings (ADR 0702).
+  `UninstallCleanup`. New setting `updates.checkOnStartup`, default true (owner decision q14; first built as false), with a checkbox in Settings (ADR 0702).
 - ViewModels: the `IUpdateService` seam and `UpdateCoordinator`. File > Check for Updates... (`app.checkForUpdates`). Restart and
   Update runs the normal exit flow first and sets the restart flag only if that flow completes; Install When Folio Closes; Not Now
   (ADR 0703).

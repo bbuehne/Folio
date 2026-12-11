@@ -102,10 +102,11 @@ public sealed record FileAssociationSettings
 public sealed record UpdateSettings
 {
     /// <summary>
-    /// Default false: Folio contacts the update feed (GitHub Releases) only when the user runs "Check for Updates". True also
-    /// checks once after each start, and asks before downloading anything. Never applies in test or automation runs.
+    /// Default true (owner decision q14): an installed Folio checks the update feed (GitHub Releases) once after each start and
+    /// asks before downloading anything. False checks only when the user runs "Check for Updates". Never applies in test or
+    /// automation runs, or when Folio is not installed (ADR 0702).
     /// </summary>
-    public bool CheckOnStartup { get; init; }
+    public bool CheckOnStartup { get; init; } = true;
 }
 
 /// <summary>Paper size of an exported PDF. <see cref="Auto"/> picks Letter or A4 from the Windows region (ADR 0610).</summary>

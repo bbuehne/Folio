@@ -16,7 +16,8 @@ that reveals the user's IP address and that Folio is in use.
   (`UpdateFeed.Default`; `UpdateFeed.Create` accepts only plain https GitHub repository URLs).
 - **File > Check for Updates...** (`app.checkForUpdates`, also in the command palette) checks on request and reports
   every outcome (update found, up to date, unavailable and why, error).
-- **Startup check is opt-in:** setting `updates.checkOnStartup`, default **false**, a checkbox in Settings. When on, the
+- **Startup check is on by default** (owner decision q14, 2026-12-11; this ADR first chose off): setting
+  `updates.checkOnStartup`, default **true**, a checkbox in Settings. When on, the
   primary checks once after the session, command-line files and restore notices; it stays silent unless an update is
   found. Never for a `--wait` background primary.
 - Nothing is downloaded until the user picks "Restart and Update" or "Install When Folio Closes" (ADR 0703).

@@ -79,7 +79,7 @@ unsigned installers entirely. Setup installs WebView2 if needed (Windows 11 alre
 **Updates.** Folio contacts GitHub only when asked:
 
 - File > **Check for Updates...** (also in the command palette).
-- Settings > "Check for updates when Folio starts" (off by default, ADR 0702).
+- Settings > "Check for updates when Folio starts" (on by default, owner decision q14, ADR 0702).
 
 When an update exists, a dialog offers **Restart and Update**, **Install When Folio Closes** and **Not Now**. Nothing is
 downloaded before the user picks one. Restart and Update closes Folio exactly like File > Exit: open files and unsaved

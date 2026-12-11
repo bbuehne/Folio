@@ -12,9 +12,15 @@ namespace Folio.ViewModels;
 internal sealed record PrintServices(IDocumentPrinter Printer, PrintSettings Settings);
 
 /// <summary>What a print or PDF export has ready before the shell lays it out.</summary>
-internal sealed record PreparedPrint(PrintServices Services, HtmlExportDocument Export, PrintDocumentRequest Request);
+/// <param name="Services">The printer and the settings it was prepared with.</param>
+/// <param name="Request">What the printer is given.</param>
+/// <param name="Omissions">For a written PDF at the given path: the message about what is not in it, or null when nothing is missing.</param>
+internal sealed record PreparedPrint(PrintServices Services, PrintDocumentRequest Request, Func<string, string?> Omissions);
 
-/// <summary>File &gt; Export &gt; PDF and File &gt; Print (folio-u6y.1, SPEC 5.8, ADR 0610 to 0612).</summary>
+/// <summary>
+/// File &gt; Export &gt; PDF and File &gt; Print (folio-u6y.1, SPEC 5.8, ADR 0610 to 0612): Markdown documents print the editor
+/// page's export document; HTML documents (folio-hgo, ADR 0613) print the host's export of the page with scripts off.
+/// </summary>
 public sealed partial class DocumentTabViewModel
 {
     private static readonly FileTypeFilter[] PdfFilters = [new("PDF document", ["pdf"])];
@@ -26,13 +32,13 @@ public sealed partial class DocumentTabViewModel
     internal Func<PrintServices?>? PrintServicesLocator { get; set; }
 
     /// <summary>
-    /// True for a Markdown document: the only kind that is printed in this version. HTML documents are a follow-up and LaTeX
-    /// is post-1.0 (ADR 0612).
+    /// True for a Markdown document (the editor page's export document, ADR 0611) and an HTML document (the host's export of the
+    /// page with scripts off, ADR 0613). LaTeX is post-1.0 (ADR 0612); CSV and plain text have nothing to lay out.
     /// </summary>
-    public bool CanExportPdf => _format.Kind == FormatKind.Markdown;
+    public bool CanExportPdf => _format.Kind is FormatKind.Markdown or FormatKind.Html;
 
     /// <summary>Same rule as <see cref="CanExportPdf"/>.</summary>
-    public bool CanPrint => _format.Kind == FormatKind.Markdown;
+    public bool CanPrint => _format.Kind is FormatKind.Markdown or FormatKind.Html;
 
     /// <summary>
     /// Test seam for the write (default: <see cref="PdfExportFile.Write"/> on the thread pool): path, file bytes, source
@@ -42,9 +48,10 @@ public sealed partial class DocumentTabViewModel
         static (path, pdf, source) => Task.Run(() => PdfExportFile.Write(path, pdf, source));
 
     /// <summary>
-    /// Asks where to save, has the editor page make the self-contained document, lays it out on pages and writes the PDF
-    /// atomically. The document itself is never written. Returns true when the file was written; false when cancelled or failed
-    /// (the error was shown). Images or diagrams that could not be included are reported as the HTML export does.
+    /// Asks where to save, makes the self-contained document (Markdown: the editor page renders it; HTML: the host assembles it
+    /// with scripts off), lays it out on pages and writes the PDF atomically. The document itself is never written. Returns true
+    /// when the file was written; false when cancelled or failed (the error was shown). What could not be included (images,
+    /// diagrams, files of the page, the page's scripts) is reported afterwards.
     /// </summary>
     public async Task<bool> ExportPdfAsync(CancellationToken cancellationToken = default)
     {
@@ -91,18 +98,18 @@ public sealed partial class DocumentTabViewModel
             return false;
         }
 
-        if (prepared.Export.ImagesMissing > 0 || prepared.Export.BlockErrors > 0)
+        if (prepared.Omissions(target) is { } omissions)
         {
-            await _dialogs.ShowErrorAsync($"Exported \"{_title}\" to PDF with omissions", ExportOmissions(target, prepared.Export)).ConfigureAwait(true);
+            await _dialogs.ShowErrorAsync($"Exported \"{_title}\" to PDF with omissions", omissions).ConfigureAwait(true);
         }
 
         return true;
     }
 
     /// <summary>
-    /// Has the editor page make the self-contained document and prints it through the system print dialog. Returns true when the
-    /// document was handed to a printer; false when the user cancelled the dialog or it failed (the error was shown). The
-    /// document itself is never written.
+    /// Makes the self-contained document and prints it through the system print dialog. Returns true when the document was
+    /// handed to a printer; false when the user cancelled the dialog or it failed (the error was shown). The document itself is
+    /// never written.
     /// </summary>
     public async Task<bool> PrintAsync(CancellationToken cancellationToken = default)
     {
@@ -126,9 +133,8 @@ public sealed partial class DocumentTabViewModel
         return result.Status == PrintStatus.Printed;
     }
 
-    /// <summary>The services, the exported document and the print request; null (after showing why) when any is missing.</summary>
-    private async Task<PreparedPrint?> PrepareAsync(
-        string failedTitle, string outcome, CancellationToken cancellationToken)
+    /// <summary>The services, the document and the print request; null (after showing why) when any is missing.</summary>
+    private async Task<PreparedPrint?> PrepareAsync(string failedTitle, string outcome, CancellationToken cancellationToken)
     {
         if (PrintServicesLocator?.Invoke() is not { } services)
         {
@@ -136,6 +142,14 @@ public sealed partial class DocumentTabViewModel
             return null;
         }
 
+        return _format.Kind == FormatKind.Html
+            ? await PrepareHtmlDocumentAsync(services, failedTitle, outcome, cancellationToken).ConfigureAwait(true)
+            : await PrepareMarkdownAsync(services, failedTitle, outcome, cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>A Markdown document: the editor page renders the export document (ADR 0600, 0611).</summary>
+    private async Task<PreparedPrint?> PrepareMarkdownAsync(PrintServices services, string failedTitle, string outcome, CancellationToken cancellationToken)
+    {
         if (PageLink is not { } page)
         {
             await _dialogs.ShowErrorAsync(failedTitle, $"The editor is not ready yet. Try again when the document is shown. {outcome}").ConfigureAwait(true);
@@ -150,6 +164,29 @@ public sealed partial class DocumentTabViewModel
         }
 
         PdfPageLayout layout = PdfPageLayout.From(services.Settings, forceBackgrounds: !ExportedTheme.IsLight(export.Html));
-        return new PreparedPrint(services, export, new PrintDocumentRequest(export.Html, _title, layout));
+        return new PreparedPrint(
+            services,
+            new PrintDocumentRequest(export.Html, _title, layout),
+            target => export.ImagesMissing > 0 || export.BlockErrors > 0 ? ExportOmissions(target, export) : null);
+    }
+
+    /// <summary>
+    /// An HTML document (folio-hgo, ADR 0613): the host's export of the page (ADR 0630) with scripts off, whatever the view does,
+    /// because the hidden print view runs no script and a page inside the scripts frame would print as one clipped page.
+    /// Backgrounds follow the setting: Folio does not restyle the page, so there is no Folio theme to keep readable.
+    /// </summary>
+    private async Task<PreparedPrint?> PrepareHtmlDocumentAsync(PrintServices services, string failedTitle, string outcome, CancellationToken cancellationToken)
+    {
+        if (await AssembleHtmlDocumentAsync(forceScriptsOff: true, failedTitle, outcome, cancellationToken).ConfigureAwait(true) is not { } assembled)
+        {
+            return null;
+        }
+
+        HtmlDocumentExportResult export = assembled.Export;
+        bool scriptsNotRun = assembled.ScriptsInView && export.ScriptsRemoved > 0;
+        return new PreparedPrint(
+            services,
+            new PrintDocumentRequest(export.Html, _title, PdfPageLayout.From(services.Settings)),
+            target => export.Missing > 0 || scriptsNotRun ? DocumentExportOmissions(target, export, scriptsNotRun) : null);
     }
 }

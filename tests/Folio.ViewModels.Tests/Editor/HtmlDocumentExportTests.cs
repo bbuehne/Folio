@@ -63,7 +63,7 @@ public sealed class HtmlDocumentExportTests : IDisposable
 
         Assert.True(tab.CanExportHtml);
         Assert.True(command!.IsEnabled);
-        Assert.False(tab.CanExportPdf); // Print and PDF of HTML documents are folio-hgo
+        Assert.True(tab.CanExportPdf); // Print and PDF of HTML documents since folio-hgo (ADR 0613)
         Assert.Null(tab.PageLink);
         tab.HtmlScriptsOverride = false; // the page itself, not wrapped in the scripts frame, so its markup is read directly
 

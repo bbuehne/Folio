@@ -15,6 +15,9 @@ internal sealed record HtmlDocumentExportServices(
     bool AllowRemoteContent,
     Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>>? FetchRemote);
 
+/// <summary>An assembled HTML document and whether the view runs its scripts (the export may have them off regardless).</summary>
+internal sealed record AssembledHtmlDocument(HtmlDocumentExportResult Export, bool ScriptsInView);
+
 /// <summary>File &gt; Export &gt; HTML (folio-u6y.2 for Markdown, ADR 0600 to 0603; folio-u6y.5 for HTML documents, ADR 0630).</summary>
 public sealed partial class DocumentTabViewModel
 {
@@ -117,33 +120,12 @@ public sealed partial class DocumentTabViewModel
     /// </summary>
     private async Task<bool> ExportHtmlDocumentAsync(string target, string failedTitle, CancellationToken cancellationToken)
     {
-        if (!await VerifyEditorAsync(cancellationToken).ConfigureAwait(true))
+        if (await AssembleHtmlDocumentAsync(forceScriptsOff: false, failedTitle, "Nothing was written.", cancellationToken).ConfigureAwait(true) is not { } assembled)
         {
-            await _dialogs.ShowErrorAsync(failedTitle, "The editor's text could not be confirmed. Try again. Nothing was written.").ConfigureAwait(true);
             return false;
         }
 
-        HtmlDocumentExportServices services = HtmlDocumentExportLocator?.Invoke() ?? new HtmlDocumentExportServices(true, false, null);
-        var options = new HtmlDocumentExportOptions
-        {
-            ScriptsEnabled = HtmlScriptsEnabled(services.ScriptsEnabledByDefault),
-            RemoteAllowed = HtmlRemoteAllowed(services.AllowRemoteContent),
-            FetchRemote = services.FetchRemote,
-        };
-        string text = _document.Text;
-        string? source = _filePath;
-
-        HtmlDocumentExportResult export;
-        try
-        {
-            export = await Task.Run(() => HtmlDocumentExport.AssembleAsync(text, source, options, cancellationToken), cancellationToken).ConfigureAwait(true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            await _dialogs.ShowErrorAsync(failedTitle, $"The document could not be assembled: {e.Message} Nothing was written.").ConfigureAwait(true);
-            return false;
-        }
-
+        HtmlDocumentExportResult export = assembled.Export;
         if (!await WriteExportAsync(target, export.Html, failedTitle).ConfigureAwait(true))
         {
             return false;
@@ -155,6 +137,43 @@ public sealed partial class DocumentTabViewModel
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Assembles the HTML document (ADR 0630): the editor's text is confirmed first (as Save does), then the file is made on the
+    /// thread pool from Core's buffer under the remote-content state the view has now, and under its scripts state unless
+    /// <paramref name="forceScriptsOff"/> (Print and PDF, ADR 0613). Null, after showing why (ending with
+    /// <paramref name="outcome"/>), when it failed.
+    /// </summary>
+    private async Task<AssembledHtmlDocument?> AssembleHtmlDocumentAsync(bool forceScriptsOff, string failedTitle, string outcome, CancellationToken cancellationToken)
+    {
+        if (!await VerifyEditorAsync(cancellationToken).ConfigureAwait(true))
+        {
+            await _dialogs.ShowErrorAsync(failedTitle, $"The editor's text could not be confirmed. Try again. {outcome}").ConfigureAwait(true);
+            return null;
+        }
+
+        HtmlDocumentExportServices services = HtmlDocumentExportLocator?.Invoke() ?? new HtmlDocumentExportServices(true, false, null);
+        bool scriptsInView = HtmlScriptsEnabled(services.ScriptsEnabledByDefault);
+        var options = new HtmlDocumentExportOptions
+        {
+            ScriptsEnabled = scriptsInView && !forceScriptsOff,
+            RemoteAllowed = HtmlRemoteAllowed(services.AllowRemoteContent),
+            FetchRemote = services.FetchRemote,
+        };
+        string text = _document.Text;
+        string? source = _filePath;
+
+        try
+        {
+            HtmlDocumentExportResult export = await Task.Run(() => HtmlDocumentExport.AssembleAsync(text, source, options, cancellationToken), cancellationToken).ConfigureAwait(true);
+            return new AssembledHtmlDocument(export, scriptsInView);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            await _dialogs.ShowErrorAsync(failedTitle, $"The document could not be assembled: {e.Message} {outcome}").ConfigureAwait(true);
+            return null;
+        }
     }
 
     private async Task<bool> WriteExportAsync(string target, string html, string failedTitle)
@@ -192,16 +211,28 @@ public sealed partial class DocumentTabViewModel
         return string.Join(Environment.NewLine, lines);
     }
 
-    private static string DocumentExportOmissions(string target, HtmlDocumentExportResult export)
+    /// <summary>
+    /// The message after an HTML document was exported with omissions. <paramref name="scriptsNotRun"/>: the view runs the page's
+    /// scripts but the output (a PDF, ADR 0613) has none of them, so what they draw or change is missing.
+    /// </summary>
+    private static string DocumentExportOmissions(string target, HtmlDocumentExportResult export, bool scriptsNotRun = false)
     {
-        var lines = new List<string>
+        var lines = new List<string> { $"The file was written to {target}, but:" };
+        if (export.Missing > 0)
         {
-            $"The file was written to {target}, but:",
-            export.Missing == 1
+            lines.Add(export.Missing == 1
                 ? "1 file, frame or object the page refers to is not included:"
-                : $"{export.Missing} files, frames or objects the page refers to are not included:",
-        };
-        AddProblems(lines, export.Problems);
+                : $"{export.Missing} files, frames or objects the page refers to are not included:");
+            AddProblems(lines, export.Problems);
+        }
+
+        if (scriptsNotRun)
+        {
+            lines.Add(export.ScriptsRemoved == 1
+                ? "The page's script did not run: a PDF shows the page as it is with scripts off, so anything the script draws or changes is not in it."
+                : $"The page's {export.ScriptsRemoved} scripts did not run: a PDF shows the page as it is with scripts off, so anything they draw or change is not in it.");
+        }
+
         return string.Join(Environment.NewLine, lines);
     }
 

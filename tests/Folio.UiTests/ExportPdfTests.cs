@@ -82,6 +82,72 @@ public class ExportPdfTests
         Assert.Equal(["exported.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
     }
 
+    private static readonly string[] SiteFiles =
+        ["index.html", "css/site.css", "css/base.css", "fonts/fixture.woff2", "images/sample.png", "images/mark.svg", "js/app.js"];
+
+    /// <summary>
+    /// folio-hgo (ADR 0613): an HTML tab prints and exports to PDF too, with no editor page: the host's copy of the page with
+    /// scripts off goes to the hidden print view. Scripts run in the view by default, so the user is told they did not run in
+    /// the PDF, along with the files the page refers to that could not be included.
+    /// </summary>
+    [Fact]
+    public void File_Export_PDF_writes_a_pdf_of_an_html_document_and_reports_that_its_scripts_did_not_run()
+    {
+        using var workspace = new TestWorkspace();
+        foreach (string relative in SiteFiles)
+        {
+            string folder = Path.GetDirectoryName(relative) ?? string.Empty;
+            Directory.CreateDirectory(Path.Combine(workspace.Root, folder));
+            workspace.CopyFixture(Path.Combine("html", "export-site", folder), Path.GetFileName(relative), relative);
+        }
+
+        string file = Path.Combine(workspace.Root, "index.html");
+        byte[] before = File.ReadAllBytes(file);
+        string target = Path.Combine(workspace.Root, "page.pdf");
+
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "index.html");
+
+        MenuItem fileMenu = FolioApp.TopMenu(window, "Menu_File");
+        fileMenu.Expand();
+        AutomationElement print = Retry.WhileNull(() => fileMenu.FindFirstDescendant(cf => cf.ByAutomationId("file.print")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("File > Print... did not appear.");
+        Assert.True(Retry.WhileFalse(() => print.IsEnabled, FolioApp.Timeout, Poll).Result, "Print must be enabled for an HTML tab");
+        MenuItem export = (Retry.WhileNull(() => fileMenu.FindFirstDescendant(cf => cf.ByAutomationId("Menu_File_Export")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("File > Export did not appear.")).AsMenuItem();
+        export.Expand();
+        AutomationElement pdf = Retry.WhileNull(() => export.FindFirstDescendant(cf => cf.ByAutomationId("file.exportPdf")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("File > Export > PDF... did not appear.");
+        Assert.True(Retry.WhileFalse(() => pdf.IsEnabled, FolioApp.Timeout, Poll).Result, "Export to PDF must be enabled for an HTML tab");
+        pdf.AsMenuItem().Invoke();
+
+        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
+        Assert.Equal("Export to PDF", dialog.Title);
+        TextBox input = FolioApp.Find(dialog, "DialogInput").AsTextBox();
+        Assert.Equal(Path.Combine(workspace.Root, "index.pdf"), input.Text);
+        input.Text = target;
+        FolioApp.Find(dialog, "OkButton").AsButton().Invoke();
+
+        Assert.True(Retry.WhileFalse(() => File.Exists(target), FolioApp.Timeout, Poll).Result, "the export must write the chosen file");
+        byte[] written = ReadWhenComplete(target);
+        Assert.True(written.Length > 1000, $"the PDF is suspiciously small ({written.Length} bytes)");
+        Assert.Equal("%PDF-", Encoding.Latin1.GetString(written, 0, 5));
+
+        Window report = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("The omissions message did not appear.");
+        Assert.Equal("Exported \"index.html\" to PDF with omissions", report.Title);
+        string text = string.Join("\n", report.FindAllDescendants().Select(e => e.Name));
+        Assert.Contains("files, frames or objects the page refers to are not included", text, StringComparison.Ordinal);
+        Assert.Contains("The page's 2 scripts did not run", text, StringComparison.Ordinal);
+        FolioApp.Find(report, "OkButton").AsButton().Invoke();
+        Assert.True(Retry.WhileTrue(() => window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result, "the message must close");
+
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.Equal(["page.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
+    }
+
     /// <summary>The file appears through an atomic replace, so it is whole once it exists; read it with sharing in case.</summary>
     private static byte[] ReadWhenComplete(string path)
     {

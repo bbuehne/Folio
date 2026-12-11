@@ -7,6 +7,7 @@ using Folio.ViewModels.Shell;
 using Xunit;
 using static Folio.ViewModels.Tests.TestToken;
 using static Folio.ViewModels.Tests.WindowViewModelTests;
+using TextEdit = Folio.Core.Documents.TextEdit;
 
 namespace Folio.ViewModels.Tests;
 
@@ -338,15 +339,150 @@ public sealed class PrintExportTests : IDisposable
         Assert.Empty(_printer.Printed);
     }
 
-    // ---- which documents ----
+    // ---- HTML documents (folio-hgo, ADR 0613) ----
+
+    private const string ScriptedPage = "<!DOCTYPE html><html><head><title>P</title><link rel=\"stylesheet\" href=\"s.css\"></head><body>"
+        + "<h1>Page</h1><noscript><p>shown without scripts</p></noscript><script>document.body.append('drawn');</script>"
+        + "<script src=\"app.js\"></script></body></html>\n";
+
+    private async Task<DocumentTabViewModel> OpenHtmlAsync(string text = ScriptedPage, PrintSettings? settings = null)
+    {
+        _dir.Write("s.css", "h1 { color: rgb(1, 2, 3); }");
+        _dir.Write("app.js", "document.title = 'ran';");
+        DocumentTabViewModel tab = await OpenTabAsync("page.html", text, settings, page: false); // no editor page is needed
+        return tab;
+    }
+
+    [Fact]
+    public async Task An_html_document_exports_to_pdf_from_the_hosts_copy_of_the_page_with_scripts_off_and_no_editor_page()
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync();
+        _printer.PdfAnswer = Pdf;
+        _dialogs.SaveAsAnswers.Enqueue(Target("page.pdf"));
+        byte[] source = await File.ReadAllBytesAsync(tab.FilePath!, Ct);
+
+        Assert.True(await tab.ExportPdfAsync(Ct));
+
+        Assert.Equal("page.pdf", Assert.Single(_dialogs.SaveRequests).SuggestedFileName);
+        Assert.Equal(0, _page.Exports);
+        PrintDocumentRequest rendered = Assert.Single(_printer.Rendered);
+        Assert.Equal("page.html", rendered.Title);
+        Assert.StartsWith("<!DOCTYPE html>", rendered.Html, StringComparison.Ordinal);
+        Assert.Contains("h1 { color: rgb(1, 2, 3); }", rendered.Html, StringComparison.Ordinal); // the folder's stylesheet is inline
+        Assert.DoesNotContain("<script", rendered.Html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<iframe", rendered.Html, StringComparison.Ordinal); // never the scripts frame: it would print as one clipped page
+        Assert.Contains("script-src 'none'", rendered.Html, StringComparison.Ordinal);
+        Assert.Contains("shown without scripts", rendered.Html, StringComparison.Ordinal);
+        Assert.Equal(Pdf, await File.ReadAllBytesAsync(Target("page.pdf"), Ct));
+        Assert.Equal(source, await File.ReadAllBytesAsync(tab.FilePath!, Ct));
+
+        // Scripts run in the view by default: the user is told that what they draw is not in the PDF.
+        (string title, string message) = Assert.Single(_dialogs.Errors);
+        Assert.Equal("Exported \"page.html\" to PDF with omissions", title);
+        Assert.Contains("The page's 2 scripts did not run", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("files, frames or objects", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task With_scripts_off_in_the_view_the_pdf_shows_what_the_view_shows_and_nothing_is_reported()
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync();
+        tab.HtmlScriptsOverride = false;
+        _printer.PdfAnswer = Pdf;
+        _dialogs.SaveAsAnswers.Enqueue(Target("page.pdf"));
+
+        Assert.True(await tab.ExportPdfAsync(Ct));
+
+        Assert.DoesNotContain("<script", Assert.Single(_printer.Rendered).Html, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(_dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task A_page_without_scripts_reports_only_the_files_it_could_not_include()
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync("<!DOCTYPE html><html><body><img src=\"missing.png\"><iframe src=\"x.html\"></iframe></body></html>\n");
+        _printer.PdfAnswer = Pdf;
+        _dialogs.SaveAsAnswers.Enqueue(Target("page.pdf"));
+
+        Assert.True(await tab.ExportPdfAsync(Ct));
+
+        string message = Assert.Single(_dialogs.Errors).Message;
+        Assert.Contains("2 files, frames or objects the page refers to are not included", message, StringComparison.Ordinal);
+        Assert.Contains("missing.png", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("did not run", message, StringComparison.Ordinal);
+    }
 
     [Theory]
-    [InlineData("page.html")]
-    [InlineData("page.htm")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_html_documents_backgrounds_follow_the_setting_and_are_never_forced(bool setting)
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync("<!DOCTYPE html><html><body style=\"background:#000;color:#fff\">dark page</body></html>\n",
+            new PrintSettings { Backgrounds = setting, PageSize = PrintPageSize.A5 });
+        _printer.PdfAnswer = Pdf;
+        _dialogs.SaveAsAnswers.Enqueue(Target("page.pdf"));
+
+        Assert.True(await tab.ExportPdfAsync(Ct));
+
+        Core.Export.PdfPageLayout layout = Assert.Single(_printer.Rendered).Layout;
+        Assert.Equal(setting, layout.Backgrounds); // the page is not a Folio theme: no "dark document" rule applies
+        Assert.Equal(148 / 25.4, layout.WidthInches, 3);
+    }
+
+    [Fact]
+    public async Task Printing_an_html_document_prints_the_buffer_with_unsaved_edits_and_never_writes_the_document()
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync();
+        byte[] before = await File.ReadAllBytesAsync(tab.FilePath!, Ct);
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 1, "<!-- unsaved édition -->")]);
+
+        Assert.True(await tab.PrintAsync(Ct));
+
+        PrintDocumentRequest printed = Assert.Single(_printer.Printed);
+        Assert.Contains("<!-- unsaved édition -->", printed.Html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", printed.Html, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(_dialogs.Errors); // omissions are reported after a PDF only (ADR 0611)
+        Assert.Empty(_dialogs.SaveRequests);
+        Assert.Equal(before, await File.ReadAllBytesAsync(tab.FilePath!, Ct));
+        Assert.True(tab.IsDirty);
+    }
+
+    [Fact]
+    public async Task An_html_document_whose_editor_text_cannot_be_confirmed_is_not_printed()
+    {
+        DocumentTabViewModel tab = await OpenHtmlAsync();
+        tab.SaveVerifier = _ => Task.FromResult(false);
+
+        Assert.False(await tab.PrintAsync(Ct));
+
+        (string title, string message) = Assert.Single(_dialogs.Errors);
+        Assert.Equal("Could not print \"page.html\"", title);
+        Assert.Equal("The editor's text could not be confirmed. Try again. Nothing was printed.", message);
+        Assert.Empty(_printer.Printed);
+    }
+
+    [Fact]
+    public async Task An_html_document_without_a_print_service_says_printing_is_not_available()
+    {
+        string path = _dir.Write("page.html", "<p>x</p>");
+        DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: Ct);
+        var tab = new DocumentTabViewModel(load.Document!, _dialogs);
+        _dialogs.SaveAsAnswers.Enqueue(Target("page.pdf"));
+
+        Assert.False(await tab.ExportPdfAsync(Ct));
+
+        Assert.Contains("Printing is not available", Assert.Single(_dialogs.Errors).Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Target("page.pdf")));
+    }
+
+    // ---- which documents ----
+
+    // HTML documents can since folio-hgo (ADR 0613); their cases are below.
+    [Theory]
     [InlineData("data.csv")]
     [InlineData("paper.tex")]
     [InlineData("notes.txt")]
-    public async Task Only_markdown_documents_can_be_exported_or_printed(string name)
+    public async Task Only_markdown_and_html_documents_can_be_exported_or_printed(string name)
     {
         DocumentTabViewModel tab = await OpenTabAsync(name, "x\n");
 
@@ -365,7 +501,9 @@ public sealed class PrintExportTests : IDisposable
     [Theory]
     [InlineData("a.md")]
     [InlineData("a.markdown")]
-    public async Task Markdown_documents_can(string name)
+    [InlineData("page.html")]
+    [InlineData("page.htm")]
+    public async Task Markdown_and_html_documents_can(string name)
     {
         DocumentTabViewModel tab = await OpenTabAsync(name);
 
@@ -391,9 +529,13 @@ public sealed class PrintExportTests : IDisposable
         Assert.False(print.IsEnabled);
 
         WindowViewModel window = t.App.NewWindow();
-        await OpenAsync(window, t.Temp.Write("doc.html", "<p>x</p>"));
+        await OpenAsync(window, t.Temp.Write("doc.csv", "a,b\n"));
         Assert.False(exportPdf.IsEnabled);
         Assert.False(print.IsEnabled);
+
+        await OpenAsync(window, t.Temp.Write("doc.html", "<p>x</p>"));
+        Assert.True(exportPdf.IsEnabled); // folio-hgo, ADR 0613
+        Assert.True(print.IsEnabled);
 
         await OpenAsync(window, t.Temp.Write("doc.md", "# x\n"));
         Assert.True(exportPdf.IsEnabled);

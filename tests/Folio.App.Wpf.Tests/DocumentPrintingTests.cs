@@ -200,6 +200,103 @@ public sealed class DocumentPrintingTests : IDisposable
         }, TestContext.Current.CancellationToken);
     });
 
+    // ---- HTML documents (folio-hgo, ADR 0613): Core's export of the page with scripts off, in the same view ----
+
+    private static string RepoRoot()
+    {
+        for (DirectoryInfo? d = new(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            if (File.Exists(Path.Combine(d.FullName, "Folio.slnx"))) return d.FullName;
+        }
+
+        throw new InvalidOperationException("Folio.slnx not found above the test assembly.");
+    }
+
+    /// <summary>A copy of fixtures/html/export-site in the test's own folder (the originals are never touched).</summary>
+    private string CopyExportSite()
+    {
+        string source = Path.Combine(RepoRoot(), "fixtures", "html", "export-site");
+        string target = Path.Combine(_env.Root, "site");
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string copy = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+
+        return Path.Combine(target, "index.html");
+    }
+
+    private static async Task<string> EvaluateAsync(PrintDocumentView view, string expression)
+    {
+        string answer = await view.Core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new { expression, returnByValue = true }));
+        return JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").ToString();
+    }
+
+    [Fact]
+    public Task An_html_documents_scripts_off_export_lays_out_in_the_view_with_its_files_and_without_a_request() => _ui.RunAsync(async () =>
+    {
+        string index = CopyExportSite();
+        HtmlDocumentExportResult export = await HtmlDocumentExport.AssembleAsync(
+            await File.ReadAllTextAsync(index, TestContext.Current.CancellationToken), index, new HtmlDocumentExportOptions { ScriptsEnabled = false }, TestContext.Current.CancellationToken);
+
+        (string state, IReadOnlyList<string> refused) = await PrintDocumentView.RunAsync(Content, export.Html, LoadTimeout, async view =>
+        {
+            string probe = await EvaluateAsync(view, "[document.getElementById('photo').naturalWidth, document.getElementById('vector').naturalWidth,"
+                + " document.fonts.check('16px FixtureFont'), getComputedStyle(document.getElementById('title')).color,"
+                + " document.getElementById('noscript-note') !== null, document.getElementById('script-output').textContent, document.scripts.length].join('|')");
+            using Stream pdf = await view.Core.PrintToPdfStreamAsync(view.Environment.CreatePrintSettings());
+            return (probe, (IReadOnlyList<string>)view.RefusedRequests.ToList());
+        }, TestContext.Current.CancellationToken);
+
+        // The images decode, the fixture font is in, base.css (imported by site.css) colours the title, noscript content shows,
+        // no script is in the page and none ran.
+        Assert.Equal("64|32|true|rgb(10, 120, 60)|true|Script did not run.|0", state);
+        // Everything is inline: nothing but (perhaps) the engine's own favicon probe is asked of the network. The remote image
+        // was left out by the document's policy (remote content blocked) before the view saw the page.
+        Assert.All(refused, r => Assert.EndsWith("/favicon.ico", r, StringComparison.Ordinal));
+        Assert.Equal(1, export.RemoteBlocked);
+    });
+
+    [Fact]
+    public Task An_html_document_becomes_a_pdf_with_its_own_page_breaks_on_the_paper_of_the_settings() => _ui.RunAsync(async () =>
+    {
+        string folder = Path.Combine(_env.Root, "breaks");
+        Directory.CreateDirectory(folder);
+        string index = Path.Combine(folder, "page.html");
+        await File.WriteAllTextAsync(Path.Combine(folder, "print.css"), "@media print { section { break-after: page; } }", TestContext.Current.CancellationToken);
+        string text = "<!DOCTYPE html><html><head><link rel=\"stylesheet\" href=\"print.css\"></head><body>"
+            + "<section><h1>One</h1></section><section><h1>Two</h1></section><section><h1>Three</h1></section>"
+            + "<script>document.body.append(document.createElement('section'))</script></body></html>";
+        HtmlDocumentExportResult export = await HtmlDocumentExport.AssembleAsync(text, index, new HtmlDocumentExportOptions { ScriptsEnabled = false }, TestContext.Current.CancellationToken);
+
+        PdfRenderResult result = await NewPrinter().RenderPdfAsync(
+            Request(export.Html, new PrintSettings { PageSize = PrintPageSize.A5 }, "page.html"), TestContext.Current.CancellationToken);
+
+        Assert.Null(result.Error);
+        Assert.Equal(3, Pages(result.Pdf!)); // the page's own print stylesheet (embedded from its folder) breaks after each section
+        (double width, double height) = MediaBox(result.Pdf!);
+        Assert.Equal(419.53, width, 0.5); // A5: 148 x 210 mm
+        Assert.Equal(595.28, height, 0.5);
+    });
+
+    [Fact]
+    public Task A_pages_own_at_page_size_keeps_the_paper_of_the_settings_but_its_orientation_turns_the_sheet() => _ui.RunAsync(async () =>
+    {
+        // Observed engine behaviour, pinned so a runtime update that changes it is noticed (ADR 0613): the paper size of the
+        // settings wins over the page's @page size, but a landscape @page turns the sheet.
+        var letter = new PrintSettings { PageSize = PrintPageSize.Letter };
+        PdfRenderResult a3 = await NewPrinter().RenderPdfAsync(Request(Document(1, head: "<style>@page { size: A3; margin: 0 }</style>"), letter), TestContext.Current.CancellationToken);
+        PdfRenderResult landscape = await NewPrinter().RenderPdfAsync(Request(Document(1, head: "<style>@page { size: A3 landscape }</style>"), letter), TestContext.Current.CancellationToken);
+
+        (double width, double height) = MediaBox(a3.Pdf!);
+        Assert.Equal(612, width, 1); // Letter portrait
+        Assert.Equal(792, height, 1);
+        (width, height) = MediaBox(landscape.Pdf!);
+        Assert.Equal(792, width, 1); // Letter, turned
+        Assert.Equal(612, height, 1);
+    });
+
     // ---- the hidden view ----
 
     [Fact]

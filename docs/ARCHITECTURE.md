@@ -711,7 +711,7 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 - **Packaging.** `tools/packaging/Pack-Folio.ps1`: self-contained win-x64 publish (web layer included), `vpk pack --framework webview2`, output in `artifacts/` (ignored). CI `package` job: artifact only. `.github/workflows/release.yml`: manual dispatch, draft release only. Unsigned (ADR 0704).
 - **Preview handler.** The updater kills processes under `current\`; the preview handler (folio-4x5.4) must be out of process and tolerate that (ADR 0706).
 
-### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH (SPEC 5.9, folio-4x5.2, folio-4x5.3, ADR 0720 to 0724)
+### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH, first-run Welcome (SPEC 5.9, folio-4x5.2, folio-4x5.3, folio-4x5.12, ADR 0720 to 0724, 0731)
 
 **[implemented; not yet run in a real install: RELEASING.md 8.1, folio-4x5.8]**
 
@@ -719,14 +719,21 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
   its HKCU implementation (`CurrentUser()` for the app, `ForTests(name)` confined to `HKCU\Software\Folio.Tests\<name>`).
   `FileAssociations` (ProgIDs `Folio.Markdown`/`Folio.Html`, `OpenWithProgids`, `SystemFileAssociations\.ext\shell\Folio.Open`;
   never the extension default, never `UserChoice`; exact removal with empty-key pruning, ADR 0720). `PathList`/`UserPath`
-  (byte-exact PATH editing, type preserved, ADR 0722). `ShellIntegration` (Install/Updated/Uninstall/ApplyAssociations for one
-  install root, notifying only on change), `ShellIntegrationPolicy` and `FileAssociationFollower` (ADR 0724).
+  (byte-exact PATH editing, type preserved, ADR 0722). `ShellIntegration` (for one install root: `ApplySettings` = the PATH
+  migration then `Apply(associations, folioOnPath)`; `Uninstall`; notifying only on change), `ShellIntegrationPolicy` and
+  `ShellIntegrationFollower` (ADR 0724, 0731). PATH follows `shell.folioOnPath` (default off, owner decision q15); an install
+  from before the setting keeps its entry (`MigratePathSetting` writes true when the key is not in settings.json and the entry
+  is on PATH; `SettingsStore.IsSetInFile` tells the two apart). `FirstRunWelcome` decides what the Welcome describes and when
+  it opens by itself.
   `IShellChangeNotifier` seams `SHChangeNotify` and the `WM_SETTINGCHANGE` broadcast.
 - **Paths.** Everything points into `<root>\current\` (ADR 0721): associations start `current\Folio.exe`, PATH holds
   `current\bin`. Velopack replaces `current\` in place, so the paths survive updates; the after-update hook re-applies.
 - **Shell.** `VelopackStartup` adds the after-install and after-update hooks and extends the before-uninstall hook;
   `Integration/WindowsShellChangeNotifier` is the real notifier; `Integration/ShellIntegrationStartup` starts the follower in
-  `PrimaryShell.Run` only for an installed copy without `--data-dir` or `--automation`.
+  `PrimaryShell.Run` only for an installed copy without `--data-dir` or `--automation`. `VelopackApp.OnFirstRun` sets
+  `VelopackStartup.IsFirstRun`; the primary then opens `Welcome/WelcomeWindow` (a thin view over ViewModels
+  `Welcome/WelcomeViewModel`, through `IWelcomePresenter`/`AppViewModel.AttachWelcome`; also File > Welcome to Folio,
+  `app.welcome`) after the windows and before the startup update check. Nothing is written before Done (ADR 0731).
 - **`src/Folio.Cli`** (assembly `folio`, references nothing of Folio): the launcher published NativeAOT to
   `current\bin\folio.exe` by `Pack-Folio.ps1`. GUI subsystem like Folio.exe; `CreateProcessW` of `..\Folio.exe` with the raw
   argument tail, standard handles passed through when redirected, console attached otherwise, waits, returns the exit code

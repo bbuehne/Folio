@@ -1,7 +1,8 @@
 # Releasing Folio
 
 How a Folio release is built, versioned, published and rolled back, and what users see. Decisions: ADR 0009, 0010,
-0033, 0700 to 0706, 0720 to 0724. Tasks: folio-4x5.1, folio-4x5.2 (file associations), folio-4x5.3 (`folio` on PATH).
+0033, 0700 to 0706, 0720 to 0724, 0731. Tasks: folio-4x5.1, folio-4x5.2 (file associations), folio-4x5.3 (`folio` on PATH),
+folio-4x5.12 (first-run Welcome, opt-in PATH).
 
 ## 1. What a release is
 
@@ -24,8 +25,8 @@ Identity (never change these; `ReleaseConfigurationTests` keeps them in step wit
 - feed: the GitHub Releases of `https://github.com/bbuehne/Folio` (ADR 0033), read without a token.
 
 The app is published self-contained for win-x64 (ADR 0701): the .NET runtime is inside the package. The package also holds
-`current\bin\folio.exe`, the `folio` command (ADR 0722): a NativeAOT launcher, alone in its folder, that the install puts on
-the user's PATH.
+`current\bin\folio.exe`, the `folio` command (ADR 0722): a NativeAOT launcher, alone in its folder, that Folio puts on
+the user's PATH when the user asks for it (Welcome or Settings; off by default, ADR 0731).
 
 Measured on a local package (2026-12-11, version `0.0.1-local.20261211051143`): Setup.exe 77,454,894 bytes, full
 nupkg 69,940,782 bytes, portable zip 69,939,748 bytes; publish folder 157,363,744 bytes in 519 files (258 binaries that
@@ -82,12 +83,21 @@ SmartScreen shows "Windows protected your PC"; they choose "More info" > "Run an
 unsigned installers entirely. Setup installs WebView2 if needed (Windows 11 already has it), installs to
 `%LOCALAPPDATA%\FolioApp`, adds a Start menu shortcut "Folio" (no desktop shortcut) and starts Folio.
 
-**The `folio` command.** Setup adds `%LOCALAPPDATA%\FolioApp\current\bin` to the user's PATH (HKCU only; other PATH
-entries are left exactly as they were). Terminals opened afterwards know `folio`: `folio notes.md`, `folio --wait file`,
+**First run: the Welcome** (ADR 0731, owner decision q15). The Folio that Setup starts opens a "Welcome to Folio" window over
+its main window: where Folio was installed, the Start menu shortcut, where updates come from (with the "Check for updates when
+Folio starts" box), and three boxes, all unticked on a fresh install: "Add the folio command to my PATH", "Use Folio for
+Markdown files", "Use Folio for HTML files". Nothing is changed until **Done**; **Not now** (or closing it) changes nothing. The
+window says these can be changed later in File > Settings; File > Welcome to Folio opens it again. It opens by itself only on
+that first start after Setup.
+
+**The `folio` command.** Off by default. When the user ticks "Add the folio command to my PATH" (Welcome or Settings >
+Command line), Folio adds `%LOCALAPPDATA%\FolioApp\current\bin` to the user's PATH (HKCU only; other PATH entries are left
+exactly as they were); unticking removes it. An install made before this setting existed had the entry added by Setup: an
+update keeps it and ticks the setting (ADR 0724 amendment). Terminals opened afterwards know `folio`: `folio notes.md`, `folio --wait file`,
 `folio mcp`. As git's editor: `git config --global core.editor "folio --wait"`; the commit finishes when the message tab is
 closed. Terminals that were already open keep their old PATH until restarted.
 
-**File associations.** Nothing changes at install: Settings > File associations are off by default. Ticking "Markdown files"
+**File associations.** Nothing changes at install: the Welcome's boxes and Settings > File associations are off by default. Ticking "Markdown files"
 or "HTML files" (in an installed Folio) adds Folio to Explorer's **Open with** list for `.md`/`.markdown` or `.html`/`.htm`
 and an **Open with Folio** command to their right-click menu (Windows 11: under "Show more options"). Folio never makes
 itself the default app; Windows protects that choice. To open these files with Folio on double-click: right-click a file >
@@ -110,7 +120,8 @@ Checks never happen in copies that were not installed (dev builds), with `--data
 
 **Uninstall.** Windows Settings > Apps > Installed apps > Folio > Uninstall. This removes `%LOCALAPPDATA%\FolioApp`
 (the program), Folio's cache `%LOCALAPPDATA%\Folio\Cache` (WebView2 data), Folio's file-association and "Open with Folio"
-entries under `HKCU\Software\Classes`, and Folio's entry in the user's PATH (only that entry). If Folio had been chosen as a
+entries under `HKCU\Software\Classes`, and Folio's entry in the user's PATH if it was added (only that entry), whatever
+the settings say. If Folio had been chosen as a
 default app, Windows asks again which app to use for those files. It keeps the user's data so a reinstall
 picks up where they left off (ADR 0010):
 
@@ -159,14 +170,24 @@ the owner's machine (folio-4x5.8). Recommended: Windows Sandbox or a throwaway V
    else in `%LOCALAPPDATA%\Folio` and `%APPDATA%\Folio` unchanged, and the uninstall log line in
    `%LOCALAPPDATA%\Folio\Logs` ("Uninstall: cache folder ... deleted").
 
-### 8.1 Manual checks for file associations and `folio` on PATH (folio-4x5.2, folio-4x5.3)
+### 8.1 Manual checks for the Welcome, file associations and `folio` on PATH (folio-4x5.2, folio-4x5.3, folio-4x5.12)
 
 These need the real registry, Explorer and a fresh terminal, which agents never touch on the owner's machine (ADR 0723).
 Do them in the same sandbox. Before installing, export the starting state for comparison:
 `reg export HKCU\Software\Classes before-classes.reg` and `reg query HKCU\Environment /v Path > before-path.txt`.
 
-1. After install: `reg query HKCU\Environment /v Path` ends with `...\FolioApp\current\bin` and every earlier entry is
-   unchanged (type still REG_EXPAND_SZ). The log has "Install hook: associations changed False ... PATH Added".
+1. After install, before touching the Welcome: Folio's main window with the "Welcome to Folio" window over it, in front
+   (note whether it came to the front by itself or flashed in the taskbar: ADR 0731 expects it in front, unverified). It
+   shows `%LOCALAPPDATA%\FolioApp`, the "Folio" Start menu shortcut, the GitHub Releases address, "Check for updates when
+   Folio starts" ticked and the three other boxes unticked. Now `reg query HKCU\Environment /v Path` equals
+   `before-path.txt`, and `reg export HKCU\Software\Classes mid-classes.reg` has no `Folio.` entries: Setup changed nothing
+   yet. The log (`%LOCALAPPDATA%\Folio\Logs`) has "Velopack first run True; Welcome available True, shown at start True" and
+   "Install hook: ... PATH setting migration: EntryAbsent ... PATH NotPresent".
+1a. Press **Not now**. Expect nothing written (`%APPDATA%\Folio\settings.json` absent or unchanged). Close and start Folio
+   from the Start menu: no Welcome (only the first run opens it). File > Welcome to Folio opens it again.
+1b. Tick "Add the folio command to my PATH", press **Done**. Within a second `reg query HKCU\Environment /v Path` ends with
+   `...\FolioApp\current\bin`, every earlier entry unchanged (type still REG_EXPAND_SZ); settings.json has
+   `"shell": { "folioOnPath": true }`; Settings > Command line shows it ticked.
 2. Open a **new** cmd and a new PowerShell: `where folio` finds only `...\current\bin\folio.exe`; `folio --version` prints
    the version (in cmd it may appear after the next prompt: Folio is a GUI program, ADR 0070); `folio notes.md` opens it.
 3. git editor: `git config --global core.editor "folio --wait"`, then `git commit` in a test repo (from cmd and from Git
@@ -178,7 +199,12 @@ Do them in the same sandbox. Before installing, export the starting state for co
 5. Untick both. Expect the "Open with Folio" entries gone; `reg query HKCU\Software\Classes\Folio.Markdown` fails; other
    apps' entries under `.md\OpenWithProgids` are still there.
 6. Tick Markdown again, then update to a newer version (section 8 step 5). Expect associations and PATH still in place and
-   pointing at `current\` (the log has "Update hook: associations changed False ... PATH AlreadyPresent").
+   pointing at `current\` (the log has "Update hook: ... PATH setting migration: KeySet ... associations changed False ...
+   PATH AlreadyPresent"), and no Welcome after the update's restart.
+6a. Migration from a version that added PATH unconditionally (built before folio-4x5.12): install that version, check PATH has
+   the entry and settings.json has no `shell` key, update to this one. Expect the entry kept, settings.json gaining
+   `"shell": { "folioOnPath": true }` (log: "PATH setting migration: Migrated"), and Settings > Command line ticked. Untick it:
+   the entry goes.
 7. Uninstall. Then `reg export HKCU\Software\Classes after-classes.reg` and compare with `before-classes.reg` (expect no
    difference except entries Windows itself added, such as `UserChoice`-related keys under `...\Explorer\FileExts`, which
    are outside `Software\Classes`); the PATH value equals `before-path.txt`; `where folio` in a new terminal finds nothing.

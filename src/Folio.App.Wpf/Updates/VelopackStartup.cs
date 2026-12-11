@@ -67,7 +67,7 @@ internal static class VelopackStartup
     private static void OnBeforeUninstall(string? installRoot)
     {
         // First the registry (fast), then the cache (may retry for seconds while WebView2 processes exit).
-        RunIntegrationHook(installRoot, "Uninstall", (integration, _, log) =>
+        RunIntegrationHook(installRoot, "Uninstall", (integration, _, log, _) =>
         {
             ShellIntegrationResult result = integration.Uninstall();
             log.LogInformation("Uninstall hook: associations changed {Changed}; PATH {Path} ({Folder})", result.AssociationsChanged, result.Path, integration.CommandFolder);
@@ -100,13 +100,13 @@ internal static class VelopackStartup
     /// settings.json a hook makes), then associations and PATH as the settings say. A missing or unusable settings file means
     /// the defaults (nothing registered, no PATH entry), except that an existing PATH entry is never removed for want of a key.
     /// </summary>
-    private static void ApplySettings(ShellIntegration integration, AppPaths paths, ILogger log)
+    private static void ApplySettings(ShellIntegration integration, AppPaths paths, ILogger log, string hook)
     {
         using var store = new SettingsStore(paths);
         ShellIntegrationRun run = integration.ApplySettings(store);
         log.LogInformation(
-            "PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder})",
-            run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html,
+            "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder})",
+            hook, run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html,
             integration.ExePath, run.Result.Path, integration.CommandFolder);
     }
 
@@ -115,7 +115,7 @@ internal static class VelopackStartup
     /// under <c>Folio.Integration</c> with the hook's name. Never throws: nothing can be reported from a hook, and the install
     /// or uninstall continues regardless.
     /// </summary>
-    private static void RunIntegrationHook(string? installRoot, string hook, Action<ShellIntegration, AppPaths, ILogger> step)
+    private static void RunIntegrationHook(string? installRoot, string hook, Action<ShellIntegration, AppPaths, ILogger, string> step)
     {
         try
         {
@@ -131,8 +131,7 @@ internal static class VelopackStartup
                 try
                 {
                     var integration = new ShellIntegration(WindowsRegistryAccess.CurrentUser(), new WindowsShellChangeNotifier(), installRoot);
-                    log.LogInformation("{Hook} hook: applying the shell integration", hook);
-                    step(integration, paths, log);
+                    step(integration, paths, log, hook);
                 }
                 catch (Exception ex)
                 {

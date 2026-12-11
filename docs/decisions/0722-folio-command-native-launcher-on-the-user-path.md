@@ -69,3 +69,9 @@ visible to every program that searches PATH.
 - SPEC 5.9; ADR 0040, 0070, 0150, 0700, 0703, 0721, 0723, 0724; Beads folio-4x5.3
 - https://learn.microsoft.com/dotnet/core/deploying/native-aot/
 - https://github.com/advisories/GHSA-p3jp-9v83-76w9
+
+## Amendment (2026-12-11, folio-4x5.12, owner decision q15)
+
+The install and after-update hooks no longer add `current\bin` unconditionally: the entry follows the opt-in setting
+`shell.folioOnPath` (default off), offered by the first-run Welcome and the Settings window, and an older install's entry is
+kept by a one-time migration. See ADR 0724 (amendment) and ADR 0731. The launcher and the PATH editing rules are unchanged.

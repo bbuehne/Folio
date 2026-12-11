@@ -140,6 +140,17 @@ the shot's window with that AutomationId, waits for it to render, and captures i
 identical frames). UIA steps (`waitElement`, `invoke`, `setValue`) also search the `QuickOpen` window. Quick Open is the only owned window
 used so far; the PNG is just that window (no title bar: the app draws it without one).
 
+## A simulated install (`simulatedInstallRoot`, ADR 0731)
+
+A manifest can name a simulated install folder (absolute path) at the top level. Snap then starts Folio with
+`FOLIO_TEST_INSTALL_ROOT` set to it, so File > Welcome to Folio (`app.welcome`) is available and describes that folder.
+Folio honours the variable only with an overridden data folder (always the case under Snap); nothing is installed and the
+registry is never touched. `m7.snap.json` uses it for the `welcome` shot (`captureWindow: "WelcomeWindow"`).
+
+```jsonc
+{ "version": 1, "simulatedInstallRoot": "C:\\Users\\you\\AppData\\Local\\FolioApp", "shots": [ ... ] }
+```
+
 ## Blank-chrome check (ADR 0379, folio-b21)
 
 After every main-window capture Snap looks at the band under the title bar (34 to 100 DIP, where the menu bar and the Raw/Rendered/Split

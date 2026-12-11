@@ -151,8 +151,37 @@ internal static class ShellActivation
         window.Show();
         if (maximizeAfterShow)
         {
-            using IDisposable quiet = Quiet(window);
-            window.WindowState = WindowState.Maximized;
+            MaximizeWithoutActivation(window);
+        }
+    }
+
+    /// <summary>
+    /// Maximizes a shown window without activating it. Setting <see cref="Window.WindowState"/> (SW_SHOWMAXIMIZED) always
+    /// activates the window within Folio, even with WS_EX_NOACTIVATE (seen 2026-12-11, QuietStartTests); a process allowed to
+    /// set the foreground then takes it. There is no maximize-without-activation ShowWindow command, so the window is
+    /// minimized without activation with "restore to maximized" set, then restored with SW_SHOWNOACTIVATE, which brings it
+    /// back maximized and leaves activation alone (folio-cat).
+    /// </summary>
+    internal static void MaximizeWithoutActivation(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == 0 || window.WindowState == WindowState.Maximized)
+        {
+            return;
+        }
+
+        var placement = new NativeMethods.WindowPlacementInfo { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.WindowPlacementInfo>() };
+        if (!NativeMethods.GetWindowPlacement(hwnd, ref placement))
+        {
+            return;
+        }
+
+        placement.Flags |= NativeMethods.WpfRestoreToMaximized;
+        placement.ShowCmd = NativeMethods.SwShowMinNoActive;
+        if (NativeMethods.SetWindowPlacement(hwnd, placement))
+        {
+            NativeMethods.ShowWindow(hwnd, NativeMethods.SwShowNoActivate);
         }
     }
 

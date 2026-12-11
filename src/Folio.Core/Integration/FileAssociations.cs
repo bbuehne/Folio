@@ -2,8 +2,11 @@ using Folio.Core.Settings;
 
 namespace Folio.Core.Integration;
 
-/// <summary>One kind of file Folio can be associated with: its ProgID, the type's name and its extensions.</summary>
-public sealed record FileTypeRegistration(string ProgId, string TypeName, IReadOnlyList<string> Extensions);
+/// <summary>
+/// One kind of file Folio can be associated with: its ProgID, the type's name, its extensions and the file name of its
+/// icon in the app's <c>Assets</c> folder (ADR 0730).
+/// </summary>
+public sealed record FileTypeRegistration(string ProgId, string TypeName, IReadOnlyList<string> Extensions, string IconFile);
 
 /// <summary>One registry value Folio owns for a file type.</summary>
 public sealed record RegistryEntry(string Key, string? Name, RegistryData Data);
@@ -13,7 +16,8 @@ public sealed record RegistryEntry(string Key, string? Name, RegistryData Data);
 /// <c>HKCU\Software\Classes</c> (relative to the <see cref="IRegistryAccess"/> root); nothing under HKLM and never
 /// <c>UserChoice</c>. For each enabled type Folio writes:
 /// <list type="bullet">
-/// <item>its ProgID (<c>Folio.Markdown</c>, <c>Folio.Html</c>): type name, icon and the open command;</item>
+/// <item>its ProgID (<c>Folio.Markdown</c>, <c>Folio.Html</c>): type name, the type's own icon (<c>Assets\&lt;type&gt;.ico</c>
+/// beside the exe) and the open command;</item>
 /// <item><c>.ext\OpenWithProgids\&lt;ProgID&gt;</c> (REG_NONE), so Folio appears in Explorer's "Open with" list and in
 /// Windows' default-apps choice. The extension's default value is never written: Folio never makes itself the default;
 /// the user picks it in Windows (Windows 11 protects that choice);</item>
@@ -34,9 +38,9 @@ public static class FileAssociations
     /// <summary>The context-menu text.</summary>
     public const string VerbText = "Open with Folio";
 
-    public static FileTypeRegistration Markdown { get; } = new("Folio.Markdown", "Markdown document", [".md", ".markdown"]);
+    public static FileTypeRegistration Markdown { get; } = new("Folio.Markdown", "Markdown document", [".md", ".markdown"], "Markdown.ico");
 
-    public static FileTypeRegistration Html { get; } = new("Folio.Html", "HTML document", [".html", ".htm"]);
+    public static FileTypeRegistration Html { get; } = new("Folio.Html", "HTML document", [".html", ".htm"], "Html.ico");
 
     /// <summary>Every type Folio can register, in a fixed order.</summary>
     public static IReadOnlyList<FileTypeRegistration> All { get; } = [Markdown, Html];
@@ -46,6 +50,26 @@ public static class FileAssociations
 
     /// <summary><c>"&lt;exe&gt;",0</c>: the first icon of the exe.</summary>
     public static string IconReference(string exePath) => Quote(exePath) + ",0";
+
+    /// <summary>The folder beside the exe that holds the file-type icons.</summary>
+    public const string AssetsFolder = "Assets";
+
+    /// <summary>
+    /// <c>"&lt;exe folder&gt;\Assets\&lt;icon&gt;",0</c>: the type's own icon file, shipped beside the exe (ADR 0730).
+    /// Velopack keeps the exe in <c>current\</c>, so the path stays valid across updates.
+    /// </summary>
+    public static string TypeIconReference(FileTypeRegistration type, string exePath)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentException.ThrowIfNullOrEmpty(exePath);
+        int slash = exePath.LastIndexOf('\\');
+        if (slash <= 0)
+        {
+            throw new ArgumentException("The exe path must be a full Windows path.", nameof(exePath));
+        }
+
+        return Quote(exePath[..slash] + "\\" + AssetsFolder + "\\" + type.IconFile) + ",0";
+    }
 
     /// <summary>The values Folio owns for <paramref name="type"/> when it is registered for <paramref name="exePath"/>.</summary>
     public static IReadOnlyList<RegistryEntry> EntriesFor(FileTypeRegistration type, string exePath)
@@ -57,7 +81,7 @@ public static class FileAssociations
         {
             new(progId, null, RegistryData.String(type.TypeName)),
             new(progId, "FriendlyTypeName", RegistryData.String(type.TypeName)),
-            new(progId + @"\DefaultIcon", null, RegistryData.String(IconReference(exePath))),
+            new(progId + @"\DefaultIcon", null, RegistryData.String(TypeIconReference(type, exePath))),
             new(progId + @"\shell\open\command", null, RegistryData.String(OpenCommand(exePath))),
         };
         foreach (string extension in type.Extensions)

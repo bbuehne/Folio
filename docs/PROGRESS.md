@@ -888,3 +888,23 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 
 #### Decisions
 - ADR 0714 amendment; amendments to ADR 0114, 0150 and 0377.
+
+### Icons and product art (folio-4x5.11)
+#### Built
+- Hand-drawn SVG icons in `assets/brand/`: the app icon (an open folio with a turning amber page and a refresh arc), and
+  Markdown and HTML file-type icons. Each has a simplified 16-32 px variant. The direction came from four FLUX.1 [schnell]
+  concepts; nothing generated is in the icons (ADR 0730).
+- `tools/brand/render_icons.py` (resvg-py 0.5.0, Pillow 13.0.0, via `uv`) writes the committed multi-size .ico files
+  (16, 20, 24, 32, 40, 48, 64, 256 px) to `src/Folio.App.Wpf/Assets/`.
+- `Folio.ico` is the exe's `ApplicationIcon` and the Setup.exe icon (`vpk --icon`). `Markdown.ico` and `Html.ico` ship in
+  `<exe folder>\Assets\`. Each ProgID's `DefaultIcon` now points at its own icon (`FileAssociations.TypeIconReference`); an
+  older registration is rewritten by the next `Apply`.
+- `tools/brand/compose_art.py` puts the real icon on two FLUX.1 [schnell] background plates: the README banner and the
+  Velopack installer splash (`vpk --splashImage`). The plates' prompts and seeds are in `assets/brand/plates/README.md`;
+  the model (Apache-2.0) is recorded in THIRD_PARTY_NOTICES.
+- Tests: Core `FileAssociationsTests` (type icon path, upgrade from the exe icon, the .ico files exist and hold 8 sizes;
+  the DefaultIcon expectation changed with the requirement) and `ReleaseConfigurationTests` (icon, splash and type icons
+  wired into the project and the package script).
+
+#### Not verified yet
+- Explorer showing the file-type icons and Setup.exe's icon and splash on a real install (Windows Sandbox, folio-4x5.8).

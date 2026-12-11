@@ -260,6 +260,7 @@ Status meanings:
 | [0722](0722-folio-command-native-launcher-on-the-user-path.md) | `folio` on PATH: a NativeAOT launcher alone in `current\bin`, added to the user's PATH | Accepted (revisit) | 2026-12-11 |
 | [0723](0723-registry-seam-and-test-isolation.md) | Registry writes go through a seam; tests never reach the real hive | Accepted (revisit) | 2026-12-11 |
 | [0724](0724-integration-in-the-velopack-hooks-and-the-settings-follower.md) | Integration runs in the Velopack hooks and, for the toggles, in an installed primary | Accepted (revisit) | 2026-12-11 |
+| [0730](0730-icons-and-product-art.md) | Icons are hand-drawn SVGs rendered to multi-size .ico; generated art only for background plates | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

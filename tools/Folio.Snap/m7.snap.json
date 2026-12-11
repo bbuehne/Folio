@@ -1,0 +1,14 @@
+// Folio.Snap manifest for milestone M7 (Windows integration): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m7 --manifest tools/Folio.Snap/m7.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // The app icon in the title bar (ADR 0730).
+      "name": "app-icon-title-bar",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ]
+    }
+  ]
+}

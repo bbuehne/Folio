@@ -7,6 +7,8 @@
     <AssemblyName>Folio</AssemblyName>
     <RootNamespace>Folio.App.Wpf</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The app icon (exe, windows, taskbar); source assets/brand, rendered by tools/brand/render_icons.py (ADR 0730). -->
+    <ApplicationIcon>Assets\Folio.ico</ApplicationIcon>
     <!-- Program.Main does the CLI, single-instance and logging startup before any WPF object exists (ADR 0070). -->
     <StartupObject>Folio.App.Wpf.Program</StartupObject>
     <!-- LibraryImport (source-generated P/Invoke) emits unsafe code. -->
@@ -22,6 +24,11 @@
     <PackageReference Include="Microsoft.Web.WebView2" />
     <!-- Installer hooks and updates (ADR 0700): shell layer only, behind ViewModels' IUpdateService seam. -->
     <PackageReference Include="Velopack" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- File-type icons the per-user associations point DefaultIcon at: <exe folder>\Assets\*.ico (ADR 0730). -->
+    <None Include="Assets\Markdown.ico;Assets\Html.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

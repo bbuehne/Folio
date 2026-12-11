@@ -118,7 +118,7 @@ try {
             "-p:Version=$Version" -p:DebugType=none -o $LauncherDir
     }
 
-    foreach ($required in @($MainExe, 'web\editor.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe')) {
+    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'web\editor.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $required))) {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
         }
@@ -166,6 +166,8 @@ try {
         '--runtime', $Runtime,
         '--framework', $Framework,
         '--shortcuts', $Shortcuts,
+        '--icon', (Join-Path $RepoRoot 'src\Folio.App.Wpf\Assets\Folio.ico'),
+        '--splashImage', (Join-Path $RepoRoot 'assets\brand\installer-splash.png'),
         '--outputDir', $OutputDir
     )
     if ($ReleaseNotes -ne '') { $vpkArgs += @('--releaseNotes', (Resolve-Path -LiteralPath $ReleaseNotes).Path) }

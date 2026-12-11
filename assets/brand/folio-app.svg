@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Folio app icon: an open folio whose right page is turning (amber), with a refresh arc. Hand-drawn; see docs/decisions/0730. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#159AA3"/>
+      <stop offset="1" stop-color="#0A5866"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFC24A"/>
+      <stop offset="1" stop-color="#EE8418"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <path d="M128 84 C104 70 76 66 44 70 L44 194 C76 190 104 194 128 208 Z" fill="#F7F4EC"/>
+  <path d="M128 84 C152 70 180 66 212 70 L212 194 C180 190 152 194 128 208 Z" fill="#D9E9EC"/>
+  <g stroke="#0F7F8A" stroke-width="9" stroke-linecap="round">
+    <line x1="64" y1="104" x2="108" y2="110"/>
+    <line x1="64" y1="130" x2="108" y2="136"/>
+    <line x1="64" y1="156" x2="94" y2="160"/>
+  </g>
+  <path d="M128 84 C146 62 170 48 198 42 C190 96 176 150 150 200 C142 202 134 204 128 208 Z" fill="url(#amber)"/>
+  <path d="M164 42 A46 46 0 0 1 216 80" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
+  <path d="M202 76 L217 86 L224 69" fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

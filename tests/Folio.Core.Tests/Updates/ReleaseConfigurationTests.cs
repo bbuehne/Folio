@@ -63,6 +63,23 @@ public sealed class ReleaseConfigurationTests
     }
 
     [Fact]
+    public void The_package_has_Folio_s_icon_and_splash_and_the_app_ships_its_file_type_icons()
+    {
+        string script = Read("tools", "packaging", "Pack-Folio.ps1");
+        Assert.Contains("'--icon', (Join-Path $RepoRoot 'src\\Folio.App.Wpf\\Assets\\Folio.ico')", script, StringComparison.Ordinal);
+        Assert.Contains("'--splashImage', (Join-Path $RepoRoot 'assets\\brand\\installer-splash.png')", script, StringComparison.Ordinal);
+        Assert.Contains("'Assets\\Markdown.ico', 'Assets\\Html.ico'", script, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(TestFiles.RepoRoot, "src", "Folio.App.Wpf", "Assets", "Folio.ico")));
+        Assert.True(File.Exists(Path.Combine(TestFiles.RepoRoot, "assets", "brand", "installer-splash.png")));
+
+        XDocument project = XDocument.Parse(Read("src", "Folio.App.Wpf", "Folio.App.Wpf.csproj"));
+        Assert.Equal(@"Assets\Folio.ico", project.Descendants("ApplicationIcon").Single().Value);
+        Assert.Contains(project.Descendants("None"), n =>
+            (string?)n.Attribute("Include") == @"Assets\Markdown.ico;Assets\Html.ico"
+            && (string?)n.Attribute("CopyToPublishDirectory") == "PreserveNewest");
+    }
+
+    [Fact]
     public void The_app_and_the_launcher_ship_a_dotnet_runtime_with_the_Brotli_fix()
     {
         // GHSA-p3jp-9v83-76w9 (fixed in .NET 10.0.14): the SDK's bundled 10.0.10 runtime must not be packed (folio-4x5.10).

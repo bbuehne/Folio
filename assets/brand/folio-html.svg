@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Folio file-type icon (html): page with a folded corner and a badge. Hand-drawn; see docs/decisions/0730. -->
+  <defs>
+    <linearGradient id="badge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFB938"/>
+      <stop offset="1" stop-color="#E07A10"/>
+    </linearGradient>
+  </defs>
+  <path d="M52 12 H172 L228 68 V232 Q228 244 216 244 H52 Q40 244 40 232 V24 Q40 12 52 12 Z" fill="#FFFFFF" stroke="#9FB4B9" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M172 12 V56 Q172 68 184 68 H228" fill="#D9E9EC" stroke="#9FB4B9" stroke-width="6" stroke-linejoin="round"/>
+  <g stroke="#B9CBCF" stroke-width="10" stroke-linecap="round">
+    <line x1="72" y1="52" x2="146" y2="52"/>
+    <line x1="72" y1="80" x2="196" y2="80"/>
+    <line x1="72" y1="108" x2="196" y2="108"/>
+  </g>
+  <rect x="24" y="132" width="152" height="100" rx="18" fill="url(#badge)"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="70,158 48,181 70,204"/><line x1="112" y1="152" x2="92" y2="210"/><polyline points="134,158 156,181 134,204"/>
+  </g>
+</svg>

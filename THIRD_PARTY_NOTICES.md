@@ -56,6 +56,14 @@ same change that introduces it.
 | Velopack (library; plus the Velopack Setup.exe, Update.exe and launcher stub that vpk adds to every package) | 1.2.161 | MIT (nuspec license expression, Copyright (c) Velopack Ltd.; checked 2026-12-11). No package dependencies on net10.0. Setup.exe, Update.exe and the stub are Velopack's Rust binaries: their crates are limited by the cargo-deny allowlist in the velopack repository at tag 1.2.161 (MIT, Apache-2.0, BSD-2/3-Clause, ISC, Unicode-3.0, Zlib, MPL-2.0, 0BSD, Unlicense, CDLA-Permissive-2.0, Apache-2.0 WITH LLVM-exception; read 2026-12-11), all permissive; the individual crates were not audited (ADR 0700) | Folio.App.Wpf (install, update and uninstall hooks; update checks, ADR 0700 to 0703); the installer and updater of every release | https://github.com/velopack/velopack |
 | .NET NativeAOT runtime and compiler (Microsoft.DotNet.ILCompiler, runtime.win-x64.Microsoft.DotNet.ILCompiler, Microsoft.NETCore.App.Runtime.NativeAOT.win-x64; implicit SDK packages selected with `RuntimeFrameworkVersion`, not in Directory.Packages.props) | 10.0.16 | MIT (nuspec license expressions, © Microsoft Corporation; checked 2026-12-11) | `current\bin\folio.exe`, the `folio` launcher (src/Folio.Cli, folio-4x5.3, ADR 0722): the NativeAOT runtime is linked into it | https://github.com/dotnet/runtime |
 
+## Artwork
+
+Folio's app icon and file-type icons (`assets/brand/*.svg`, rendered to `src/Folio.App.Wpf/Assets/*.ico`) are original
+hand-drawn work, part of Folio under its MIT license. The two background plates in `assets/brand/plates/`, used behind the
+icon in the README banner and in the installer splash (`assets/brand/installer-splash.png`, shipped inside Setup.exe), were
+generated locally with FLUX.1 [schnell] (`flux1-schnell-fp8.safetensors`, Apache-2.0, Black Forest Labs). The model is not
+shipped. Prompts, seeds and settings are in `assets/brand/plates/README.md` (ADR 0730).
+
 ## Development and test only (not shipped)
 
 | Component | Version | License | Used by | Source URL |
@@ -64,6 +72,9 @@ same change that introduces it.
 | FlaUI.Core / FlaUI.UIA3 | 5.0.0 | MIT | UI tests, Folio.Snap (dev tool) | https://github.com/FlaUI/FlaUI |
 | Microsoft.Extensions.TimeProvider.Testing | 11.1.0 | MIT (nuspec license expression, checked 2026-12-10) | Folio.Core.Tests: `FakeTimeProvider` for the change monitor tests (ADR 0340) | https://github.com/dotnet/extensions |
 | vpk (Velopack CLI, local dotnet tool pinned in `dotnet-tools.json`) | 1.2.161 | MIT (nuspec license expression, checked 2026-12-11). Its vendor folder holds build-time tools that are not shipped: signtool.exe (Windows SDK license), zstd.exe (BSD-3-Clause OR GPL-2.0, used as a tool only), and WiX (MS-RL, only for `--msi`, which Folio does not use) | `tools/packaging/Pack-Folio.ps1` and the release workflow (ADR 0700, 0705) | https://github.com/velopack/velopack |
+| resvg-py (bundles resvg) | 0.5.0 | MIT (LICENSE in the wheel, Copyright (C) 2024 baseplate-admin); resvg itself is Apache-2.0 OR MIT | `tools/brand/*.py`: renders the icon SVGs (ADR 0730); output committed, run by hand with `uv run` | https://github.com/baseplate-admin/resvg-py |
+| Pillow | 13.0.0 | MIT-CMU (HPND; wheel metadata) | `tools/brand/*.py`: writes the multi-size .ico files and composes the banner and splash (ADR 0730) | https://github.com/python-pillow/Pillow |
+| FLUX.1 [schnell] fp8 (model, run locally in ComfyUI) | flux1-schnell-fp8.safetensors | Apache-2.0 | generated the two background plates in `assets/brand/plates/` (ADR 0730); not a dependency of any build | https://huggingface.co/black-forest-labs/FLUX.1-schnell |
 | vite | 8.4.2 | MIT | web build | https://github.com/vitejs/vite |
 | vitest | 5.1.2 | MIT | web tests | https://github.com/vitest-dev/vitest |
 | happy-dom | 21.0.4 | MIT | web tests | https://github.com/capricorn86/happy-dom |

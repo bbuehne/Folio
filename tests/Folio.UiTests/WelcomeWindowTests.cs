@@ -1,0 +1,89 @@
+using System.Text.Json.Nodes;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Tools;
+using Folio.Core.Integration;
+using Xunit;
+
+namespace Folio.UiTests;
+
+/// <summary>
+/// The first-run Welcome against the real Folio.exe (folio-4x5.12, ADR 0731), opened by the test hook
+/// <see cref="FirstRunWelcome.TestEnvironmentVariable"/> with a temporary data folder: a simulated install, so the registry
+/// is never touched (the follower does not run with an overridden data folder) and Done only writes the test's
+/// settings.json. UI Automation patterns only (Toggle, Invoke), no-activate mode (FolioApp.Launch).
+/// </summary>
+public class WelcomeWindowTests
+{
+    private const string SimulatedRoot = @"C:\Users\Ada\AppData\Local\FolioApp";
+
+    private static FolioApp LaunchFirstRun(TestWorkspace workspace) =>
+        FolioApp.Launch(workspace.Args(), new Dictionary<string, string> { [FirstRunWelcome.TestEnvironmentVariable] = SimulatedRoot });
+
+    /// <summary>The Welcome is owned by the main window; UI Automation may list it under its owner or among the top-level windows.</summary>
+    private static Window? FindWindowNow(FolioApp app, Window main, string automationId) =>
+        main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window))
+            .FirstOrDefault(w => w.AutomationId == automationId)?.AsWindow()
+        ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == automationId);
+
+    private static Window? FindWindow(FolioApp app, Window main, string automationId, TimeSpan timeout) =>
+        Retry.WhileNull(() => FindWindowNow(app, main, automationId), timeout, TimeSpan.FromMilliseconds(100)).Result;
+
+    private static JsonNode? ReadSettings(TestWorkspace workspace) =>
+        File.Exists(workspace.SettingsFile) ? JsonNode.Parse(File.ReadAllText(workspace.SettingsFile)) : null;
+
+    [Fact]
+    public void A_first_run_shows_the_Welcome_with_every_change_off_and_Done_saves_the_choices()
+    {
+        using var workspace = new TestWorkspace();
+        using FolioApp app = LaunchFirstRun(workspace);
+        Window main = app.WaitForWindow();
+        Window welcome = FindWindow(app, main, "WelcomeWindow", FolioApp.Timeout) ?? throw new TimeoutException("The Welcome did not appear.");
+
+        CheckBox path = FolioApp.Find(welcome, "Welcome_AddToPath").AsCheckBox();
+        CheckBox markdown = FolioApp.Find(welcome, "Welcome_AssociateMarkdown").AsCheckBox();
+        CheckBox html = FolioApp.Find(welcome, "Welcome_AssociateHtml").AsCheckBox();
+        Assert.False(path.IsChecked);
+        Assert.False(markdown.IsChecked);
+        Assert.False(html.IsChecked);
+        Assert.True(FolioApp.Find(welcome, "Welcome_CheckForUpdates").AsCheckBox().IsChecked);
+        Assert.Contains(SimulatedRoot, FolioApp.Find(welcome, "Welcome_InstallFolder").AsTextBox().Text, StringComparison.Ordinal);
+        Assert.Contains("Settings", FolioApp.Find(welcome, "Welcome_ChangeLater").Name, StringComparison.Ordinal);
+
+        path.Toggle();
+        markdown.Toggle();
+        Assert.True(path.IsChecked);
+        Assert.False(File.Exists(workspace.SettingsFile), "Ticking a box must not write anything before Done.");
+
+        FolioApp.Find(welcome, "Welcome_Done").AsButton().Invoke();
+
+        Assert.True(
+            Retry.WhileFalse(
+                () => ReadSettings(workspace) is { } json
+                    && (bool?)json["shell"]?["folioOnPath"] == true
+                    && (bool?)json["fileAssociations"]?["markdown"] == true,
+                FolioApp.Timeout).Result,
+            "settings.json never got the Welcome's choices");
+        Assert.Null(ReadSettings(workspace)!["fileAssociations"]!["html"]);
+        Assert.True(Retry.WhileFalse(() => FindWindowNow(app, main, "WelcomeWindow") is null, FolioApp.Timeout).Result, "The Welcome did not close after Done.");
+
+        // The same choice is the Settings window's toggle.
+        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        Window settings = FindWindow(app, main, "SettingsWindow", FolioApp.Timeout) ?? throw new TimeoutException("The settings window did not appear.");
+        Assert.True(FolioApp.Find(settings, "Setting_FolioOnPath").AsCheckBox().IsChecked);
+    }
+
+    [Fact]
+    public void Not_now_closes_the_Welcome_without_writing_anything()
+    {
+        using var workspace = new TestWorkspace();
+        using FolioApp app = LaunchFirstRun(workspace);
+        Window main = app.WaitForWindow();
+        Window welcome = FindWindow(app, main, "WelcomeWindow", FolioApp.Timeout) ?? throw new TimeoutException("The Welcome did not appear.");
+
+        FolioApp.Find(welcome, "Welcome_AddToPath").AsCheckBox().Toggle();
+        FolioApp.Find(welcome, "Welcome_NotNow").AsButton().Invoke();
+
+        Assert.True(Retry.WhileFalse(() => FindWindowNow(app, main, "WelcomeWindow") is null, FolioApp.Timeout).Result, "The Welcome did not close.");
+        Assert.False(File.Exists(workspace.SettingsFile), "Not now must not write settings.json.");
+    }
+}

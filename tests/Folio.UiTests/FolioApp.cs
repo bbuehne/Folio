@@ -120,8 +120,11 @@ internal sealed class FolioApp : IDisposable
     public static string TestMonitorValue { get; } =
         Environment.GetEnvironmentVariable(Folio.Core.CommandLine.TestMonitor.EnvironmentVariable) ?? Folio.Core.CommandLine.TestMonitor.HarnessDefault;
 
-    /// <summary>Launches Folio with <paramref name="args"/>; callers pass <c>--data-dir</c> (see <see cref="TestWorkspace.Args"/>).</summary>
-    public static FolioApp Launch(IReadOnlyList<string> args)
+    /// <summary>
+    /// Launches Folio with <paramref name="args"/>; callers pass <c>--data-dir</c> (see <see cref="TestWorkspace.Args"/>).
+    /// <paramref name="environment"/> adds test-only variables (honoured by the app only with an overridden data folder).
+    /// </summary>
+    public static FolioApp Launch(IReadOnlyList<string> args, IReadOnlyDictionary<string, string>? environment = null)
     {
         if (!args.Contains("--data-dir"))
         {
@@ -132,6 +135,11 @@ internal sealed class FolioApp : IDisposable
         var info = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false };
         info.Environment[NoActivateVariable] = "1";
         info.Environment[Folio.Core.CommandLine.TestMonitor.EnvironmentVariable] = TestMonitorValue;
+        foreach ((string name, string value) in environment ?? new Dictionary<string, string>())
+        {
+            info.Environment[name] = value;
+        }
+
         foreach (string arg in args)
         {
             info.ArgumentList.Add(arg);

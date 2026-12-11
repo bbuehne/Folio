@@ -82,4 +82,24 @@ public sealed class ShellSettingsTests
 
         Assert.Throws<ArgumentException>(() => store.IsSetInFile("shell.nope"));
     }
+
+    [Fact]
+    public void The_Explorer_preview_is_off_by_default_and_kept_as_shell_explorerPreview()
+    {
+        Assert.False(FolioSettings.Defaults.Shell.ExplorerPreview);
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "shell": { "explorerPreview": true } }""");
+        using (var store = new SettingsStore(dir.Paths))
+        {
+            Assert.True(store.Current.Shell.ExplorerPreview);
+            Assert.True(store.IsSetInFile("shell.explorerPreview"));
+            Assert.True(store.Update(s => s with { Shell = s.Shell with { ExplorerPreview = false } }).Success);
+        }
+
+        Assert.Contains("\"explorerPreview\": false", dir.ReadSettings(), StringComparison.Ordinal);
+
+        dir.WriteSettings("""{ "shell": { "explorerPreview": "yes" } }""");
+        using var invalid = new SettingsStore(dir.Paths);
+        Assert.False(invalid.Current.Shell.ExplorerPreview);
+    }
 }

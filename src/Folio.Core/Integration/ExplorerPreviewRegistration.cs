@@ -24,7 +24,8 @@ public sealed record ExplorerPreviewResult(bool Changed, IReadOnlyList<string> R
 /// Policy: an extension whose per-user <c>ShellEx</c> value already names another handler is never taken over
 /// (<see cref="ExplorerPreviewResult.Blocked"/>); one with no per-user value gets Folio's, which takes precedence over a
 /// machine-wide handler for this user only, because the user turned <c>shell.explorerPreview</c> on. Unregistering removes
-/// only values that name Folio's CLSID, then the keys on the way up that are now empty, never <c>Software\Classes</c>.
+/// only values that name Folio's CLSID, then the keys on the way up that are now empty, never <c>Software\Classes</c>,
+/// and the per-user <c>PreviewHandlers</c> key when it is left empty.
 /// </summary>
 public static class ExplorerPreviewRegistration
 {
@@ -132,6 +133,12 @@ public static class ExplorerPreviewRegistration
         if (registry.GetValue(PreviewHandlersKey, ClsidText) is not null)
         {
             changed |= registry.DeleteValue(PreviewHandlersKey, ClsidText);
+        }
+
+        // The per-user list usually exists only because Folio created it; an empty one goes too (never its parents).
+        if (registry.KeyExists(PreviewHandlersKey) && registry.IsKeyEmpty(PreviewHandlersKey))
+        {
+            changed |= registry.DeleteKeyTree(PreviewHandlersKey);
         }
 
         return changed;

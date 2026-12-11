@@ -1,7 +1,8 @@
 # Releasing Folio
 
 How a Folio release is built, versioned, published and rolled back, and what users see. Decisions: ADR 0009, 0010,
-0033, 0700 to 0706, 0720 to 0724. Tasks: folio-4x5.1, folio-4x5.2 (file associations), folio-4x5.3 (`folio` on PATH).
+0033, 0700 to 0706, 0720 to 0724, 0732. Tasks: folio-4x5.1, folio-4x5.2 (file associations), folio-4x5.3 (`folio` on PATH),
+folio-4x5.13 (confirm screen before install).
 
 ## 1. What a release is
 
@@ -10,11 +11,16 @@ Folio is packaged with [Velopack](https://velopack.io) 1.2.161 (library and `vpk
 
 | File | What it is |
 |---|---|
-| `FolioApp-win-Setup.exe` | The installer users download. Per-user, no administrator rights. Installs the WebView2 runtime first if it is missing. |
+| `Folio-Setup.exe` | The installer users download (ADR 0732). It shows what will happen and asks **Install** or **Cancel**; only after Install does it run Velopack's one-click Setup, which is embedded in it. Per-user, no administrator rights. Installs the WebView2 runtime first if it is missing. |
 | `FolioApp-win-Portable.zip` | The same app as a folder that runs (and updates) from wherever it is unzipped. |
 | `FolioApp-<version>-full.nupkg` | The full update package installed copies download. |
 | `FolioApp-<version>-delta.nupkg` | Only when a previous release was in the folder: the difference, a much smaller download. |
 | `releases.win.json`, `assets.win.json`, `RELEASES` | The feed index Velopack reads, the list of files to upload, and a legacy index. |
+
+Velopack's own `FolioApp-win-Setup.exe` is not released on its own (it installs without asking): the script moves it to
+`artifacts/velopack-setup/`, embeds it in `Folio-Setup.exe`, and lists `Folio-Setup.exe` as the installer in
+`assets.win.json`, which is the list `vpk upload` sends. The update feed (`releases.win.json`, the nupkg packages) is
+unchanged.
 
 Identity (never change these; `ReleaseConfigurationTests` keeps them in step with the app):
 
@@ -29,7 +35,8 @@ the user's PATH.
 
 Measured on a local package (2026-12-11, version `0.0.1-local.20261211051143`): Setup.exe 77,454,894 bytes, full
 nupkg 69,940,782 bytes, portable zip 69,939,748 bytes; publish folder 157,363,744 bytes in 519 files (258 binaries that
-a signed build would sign).
+a signed build would sign). With the confirm screen (2026-12-11, version `0.0.4-local`): `Folio-Setup.exe` 81,010,688
+bytes, holding Velopack's Setup of 79,072,360 bytes (the bootstrapper itself adds about 1.9 MB).
 
 ## 2. Building a package locally
 
@@ -46,7 +53,10 @@ The script restores `vpk` (`dotnet tool restore`), publishes to `artifacts/publi
 launcher NativeAOT to `bin\folio.exe`; both the app and the launcher ship the patched .NET runtime in `$RuntimeVersion` (10.0.16, GHSA-p3jp-9v83-76w9; the script refuses a runtime older than 10.0.14), ADR 0722, folio-4x5.10,
 checks that `Folio.exe`, `web\editor.html`, the runtime, `Velopack.dll` and `bin\folio.exe` (alone in `bin\`) are there,
 runs `tests/Folio.Cli.Tests` against that `folio.exe` (including a real `git commit` using it as the editor; skip with
-`-SkipLauncherTests`), runs `vpk pack`, and lists the files with their sizes. It
+`-SkipLauncherTests`), runs `vpk pack`, then builds `Folio-Setup.exe` (NativeAOT, Velopack's Setup embedded with its
+SHA-256), signs it if signing is configured, swaps it in as the installer in `assets.win.json`, runs
+`Folio-Setup.exe --dry-run` (shows and installs nothing; checks the confirm text, the dialog's icon and comctl32 v6, and
+that the embedded Setup extracts, verifies and is deleted again), and lists the files with their sizes. It
 empties `artifacts/releases/` first unless `-KeepPrevious` is given (keep it when a previous release is in the folder
 and you want a delta).
 
@@ -77,10 +87,21 @@ The workflow never pushes commits or tags; GitHub creates the tag when the draft
 
 ## 5. What users see
 
-**Install.** They download `FolioApp-win-Setup.exe` from the release. The build is unsigned (ADR 0704): Windows
+**Install.** They download `Folio-Setup.exe` from the release. The build is unsigned (ADR 0704): Windows
 SmartScreen shows "Windows protected your PC"; they choose "More info" > "Run anyway". Some managed machines block
-unsigned installers entirely. Setup installs WebView2 if needed (Windows 11 already has it), installs to
-`%LOCALAPPDATA%\FolioApp`, adds a Start menu shortcut "Folio" (no desktop shortcut) and starts Folio.
+unsigned installers entirely. A small window "Install Folio `<version>`?" then says what will happen (for this user
+only, no administrator rights; the install folder; Start menu; WebView2 if missing; nothing else changes until Folio's
+first start, where PATH and file types are chosen; updates from GitHub Releases, can be turned off; uninstall from
+Windows Settings > Apps) and offers **Install** and **Cancel**. Cancel (or Esc, or closing the window) installs and
+writes nothing. Install runs Velopack's Setup from a private temporary folder, which is deleted afterwards: it installs
+WebView2 if needed (Windows 11 already has it), installs to `%LOCALAPPDATA%\FolioApp`, adds a Start menu shortcut "Folio"
+(no desktop shortcut) and starts Folio.
+
+**Scripted installs.** `Folio-Setup.exe --yes` installs without the question (Velopack's progress window still shows);
+`--silent` (also `-s`, `/S`) shows nothing and does not start Folio; `--installto <folder>` and `--log <file>` are passed
+to Velopack's Setup; `--dry-run` installs nothing and prints what it would do; `--help` lists everything. Exit code:
+Velopack Setup's own (0 = installed), 1602 = cancelled, 1603 = the embedded installer is missing or damaged or could not
+be started, 87 = invalid arguments.
 
 **The `folio` command.** Setup adds `%LOCALAPPDATA%\FolioApp\current\bin` to the user's PATH (HKCU only; other PATH
 entries are left exactly as they were). Terminals opened afterwards know `folio`: `folio notes.md`, `folio --wait file`,
@@ -130,13 +151,14 @@ already updated. To roll back a bad release `1.4.0`:
    1.4.0, updates to it.
 3. If a release can corrupt data, say so in the release notes of 1.4.1 and in the README.
 
-A copy that cannot start any more can be repaired by downloading the Setup.exe of a good release and running it
+A copy that cannot start any more can be repaired by downloading the `Folio-Setup.exe` of a good release and running it
 (user data is outside the install folder).
 
 ## 7. Code signing
 
 Releases are unsigned (ADR 0704). `Pack-Folio.ps1` already passes `-SignParams "<signtool params>"` or
-`-AzureTrustedSignFile <metadata.json>` to `vpk pack`, which then signs every binary and Setup.exe. Turning it on in the
+`-AzureTrustedSignFile <metadata.json>` to `vpk pack`, which then signs every binary and Velopack's Setup.exe; the script signs `Folio-Setup.exe` with the same parameters and
+vpk's bundled signtool.exe (ADR 0732; not tried yet, no certificate exists). Turning it on in the
 release workflow needs the owner to obtain a certificate or Azure Trusted Signing account and add its credentials as
 repository secrets; no workflow change beyond passing that parameter.
 
@@ -147,7 +169,8 @@ the owner's machine (folio-4x5.8). Recommended: Windows Sandbox or a throwaway V
 
 1. Build: `pwsh tools/packaging/Pack-Folio.ps1 -Version 0.0.1` (and a second time with `-Version 0.0.2
    -KeepPrevious -OutputDir <other folder>` for an update test).
-2. In the sandbox: run `FolioApp-win-Setup.exe`. Expect the SmartScreen prompt, then Folio starting. Check
+2. In the sandbox: run `Folio-Setup.exe`. Expect the SmartScreen prompt, the confirm screen (section 8.2), then after
+   Install Folio starting. Check
    `%LOCALAPPDATA%\FolioApp\current\Folio.exe`, the Start menu entry, and that `%LOCALAPPDATA%\Folio` holds only data.
 3. Check for Updates with nothing newer published: "up to date" (needs network to github.com).
 4. Update test: needs a newer *published* release on the feed (drafts are invisible to the app). Use a published
@@ -185,6 +208,23 @@ Do them in the same sandbox. Before installing, export the starting state for co
 
 `Setup.exe --installto <folder>` changes only the program folder; it was not checked whether it still writes the HKCU
 uninstall entry and the shortcut, so it is not a substitute for a sandbox.
+
+### 8.2 Manual checks for the confirm screen (folio-4x5.13)
+
+Agents never show the screen or run the install path on the owner's machine (it would install Folio there); only
+`--help` and `--dry-run` run in tests and in `Pack-Folio.ps1`. In the sandbox:
+
+1. Before anything: `Folio-Setup.exe --dry-run > dry.txt` prints the screen text, "Dialog: task dialog and Folio icon
+   available.", the Setup size with "SHA-256 verified", and "Temporary folder removed."; exit code 0.
+2. Double-click `Folio-Setup.exe`. Expect the window "Folio `<version>` Setup" with Folio's icon (in the window and the
+   title bar), the question "Install Folio `<version>`?", the text in section 5 with the real install folder, and the
+   buttons **Install** (default) and **Cancel**. Read it at 100 % and 200 % display scaling.
+3. Press **Cancel** (then again with Esc, and with the close box). Expect nothing installed: no `%LOCALAPPDATA%\FolioApp`,
+   no Start menu entry, no `%TEMP%\Folio-Setup-*` folder; `echo %ERRORLEVEL%` after `start /wait Folio-Setup.exe` is 1602.
+4. Run it again and press **Install**. Expect Velopack's splash, then Folio starting; afterwards no `%TEMP%\Folio-Setup-*`
+   folder is left and `start /wait` returns 0.
+5. Uninstall, then `start /wait Folio-Setup.exe --silent`: no window at all, Folio installed and not started, exit 0.
+6. `Folio-Setup.exe --silent --installto C:\FolioTest` installs there (see the note above about `--installto`).
 
 ## 9. Where to look when something goes wrong
 

@@ -731,6 +731,10 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
   `current\bin\folio.exe` by `Pack-Folio.ps1`. GUI subsystem like Folio.exe; `CreateProcessW` of `..\Folio.exe` with the raw
   argument tail, standard handles passed through when redirected, console attached otherwise, waits, returns the exit code
   (ADR 0722). Tests: `tests/Folio.Cli.Tests` with the `tests/Folio.Cli.TestEditor` double, including git.
+- **`src/Folio.Setup`** (assembly `Folio-Setup`, references nothing of Folio): `Folio-Setup.exe`, the installer users
+  download, published NativeAOT by `Pack-Folio.ps1` with Velopack's Setup embedded. A task dialog asks Install / Cancel;
+  Install extracts, verifies and runs Velopack's Setup from a private temp folder and deletes it (ADR 0732). Tests:
+  `tests/Folio.Setup.Tests` (no dialog is shown; the run step uses test doubles).
 
 ### 8.1 Session restore and hot exit (`Folio.Core.Session`, ADR 0080 to 0082)
 

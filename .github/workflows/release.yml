@@ -96,7 +96,7 @@ jobs:
         run: |
           dotnet build Folio.slnx -c Release
           if ($LASTEXITCODE -ne 0) { throw "build failed" }
-          foreach ($p in @('Folio.Core.Tests', 'Folio.ViewModels.Tests', 'Folio.Architecture.Tests')) {
+          foreach ($p in @('Folio.Core.Tests', 'Folio.ViewModels.Tests', 'Folio.Architecture.Tests', 'Folio.Setup.Tests')) {
             dotnet test --project "tests/$p/$p.csproj" -c Release --no-build
             if ($LASTEXITCODE -ne 0) { throw "$p failed" }
           }
@@ -123,6 +123,17 @@ jobs:
           $extra = @{}
           if (Test-Path $notes) { $extra.ReleaseNotes = $notes }
           ./tools/packaging/Pack-Folio.ps1 -Version $env:VERSION -KeepPrevious @extra
+
+      # Owner decision q15, ADR 0732: users download Folio-Setup.exe, which asks before Velopack's Setup runs. vpk upload
+      # sends the files listed in assets.win.json; Pack-Folio.ps1 lists Folio-Setup.exe there. Check it again here.
+      - name: Check that the release offers Folio-Setup.exe (not Velopack's Setup)
+        shell: pwsh
+        run: |
+          $assets = @(Get-Content "artifacts/releases/assets.$env:FOLIO_CHANNEL.json" -Raw | ConvertFrom-Json)
+          $installers = @($assets | Where-Object { $_.Type -eq 'Installer' } | ForEach-Object RelativeFileName)
+          if ($installers.Count -ne 1 -or $installers[0] -ne 'Folio-Setup.exe') { throw "Installer assets: $($installers -join ', ')" }
+          if (-not (Test-Path artifacts/releases/Folio-Setup.exe)) { throw 'Folio-Setup.exe is missing.' }
+          if (Test-Path "artifacts/releases/FolioApp-$env:FOLIO_CHANNEL-Setup.exe") { throw "Velopack's Setup must not be released on its own." }
 
       - name: Upload the release files as a workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

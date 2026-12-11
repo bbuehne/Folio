@@ -108,7 +108,8 @@ prevhost.
   - Files are opened read-only with share `ReadWrite | Delete` and are never written.
   - With a stream there is no folder, so relative images do not load. With a path they load from the document folder.
 - **Theme.** Order of precedence: Windows high contrast, then Folio's `theme` setting, then Windows' app mode
-  (`AppsUseLightTheme`). Settings are read without writing (`SettingsStore` is read only).
+  (`AppsUseLightTheme`). Settings are read without writing (`SettingsStore` is read only). **Superseded by amendment 2:**
+  Folio's `theme` setting no longer affects the preview.
 - **Registration (Core `ExplorerPreviewRegistration`, through `ShellIntegration`, ADR 0723/0724).**
   - Opt-in setting `shell.explorerPreview`, default off.
   - What is written:
@@ -216,7 +217,8 @@ prevhost.
 - **Tests redirect it.** With `--data-dir`/`FOLIO_DATA_DIR`, the root is `<dir>\locallow`. Tests never write the real
   LocalLow.
 - **Settings are only read, from the normal root.** `SettingsStore`'s constructor only reads. If the read fails, defaults
-  apply (unchanged). Verified at Low by a test: the dark theme in a Medium-labelled settings file is applied.
+  apply (unchanged). Verified at Low by a test: the dark theme in a Medium-labelled settings file is applied. (Since
+  amendment 2 the test proves the read with `largeFile.previewThresholdBytes` instead, as the theme is no longer read.)
 - **Integrity is never raised.** No AppID `RunAs`, no elevation, no browser flags. `--block-new-web-contents` is not
   added, because new windows are already refused in `NewWindowRequested`.
 - **The fallback message says what failed.** Only `WebView2RuntimeNotFoundException` says the runtime is not installed.
@@ -253,6 +255,43 @@ prevhost.
 
 - Real Explorer with the fixed handler (RELEASING.md 8.4).
 - Whether prevhost's parent window behaves like the test's Low pane for DPI, focus and resizing.
+
+## Amendment 2 (2026-12-11, folio-4x5.19): the preview follows Windows' light or dark mode, not Folio's theme
+
+### Owner decision (q17)
+
+With 0.0.9 (owner test t11) the preview pane was dark inside a light Explorer (Folio's `theme` setting overrode Windows'
+mode), which "looks weird". The preview must follow Windows, like the Explorer window it sits in.
+
+### Decision
+
+- **Theme order:** Windows high contrast, then Windows' app mode (`HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\
+  Personalize`, value `AppsUseLightTheme`, read only). If the value cannot be read, the preview is light.
+- **Folio's `theme` setting is not an input** to `PreviewTheme` any more. Folio's own windows are unchanged: they still
+  follow the setting.
+- The handler still reads settings (read only) for everything else, today `largeFile.previewThresholdBytes`.
+- **Test hook.** `FOLIO_TEST_APPS_USE_LIGHT_THEME` = `1` (light) or `0` (dark) stands in for Windows' app mode. It is
+  honoured only when the data directory is overridden (`--data-dir`/`FOLIO_DATA_DIR`), like the other `FOLIO_TEST_*`
+  hooks; any other value is ignored. High contrast still wins over it. Tests never read the owner's real mode and never
+  change it.
+  - The test helper passes it to the Medium launch through `ProcessStartInfo.Environment`, and to the Low launch through
+    an explicit Unicode environment block given to `CreateProcessAsUser` (before, the Low process simply inherited the
+    test's environment). A unit test checks the block.
+
+### Tests changed
+
+- Unit: the theme theory drops the setting column. New: the setting parses as Dark/Light/System, yet no `PreviewTheme`
+  method takes a `ThemeMode` or `FolioSettings`; the hook is honoured only with an overridden data dir and only for `0`/`1`.
+- Process: light and dark rendering (and the screenshots) are driven by the hook. New: `{ "theme": "dark" }` with Windows
+  light renders light, and `{ "theme": "light" }` with Windows dark renders dark.
+- Low integrity: dark comes from the hook through the environment block. The proof that the Medium-labelled settings file
+  is readable at Low is now a 64 KiB `largeFile.previewThresholdBytes`: a 200 KB document gets the too-large notice, which
+  the 5 MB default would not give.
+
+### Still unverified
+
+- Real Explorer (RELEASING.md 8.4 step 3). The preview reads the mode when a file is previewed; a pane already showing
+  does not change when Windows' mode changes until another file is selected.
 
 ## Alternatives considered
 

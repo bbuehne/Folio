@@ -73,16 +73,80 @@ public sealed class PreviewHandlerUnitTests
     }
 
     [Theory]
-    [InlineData(ThemeMode.System, true, false, "light")]
-    [InlineData(ThemeMode.System, false, false, "dark")]
-    [InlineData(ThemeMode.System, null, false, "light")]
-    [InlineData(ThemeMode.Light, false, false, "light")]
-    [InlineData(ThemeMode.Dark, true, false, "dark")]
-    [InlineData(ThemeMode.Dark, true, true, "highContrast")]
-    [InlineData(ThemeMode.Light, true, true, "highContrast")]
-    public void The_theme_follows_high_contrast_then_the_setting_then_Windows(ThemeMode setting, bool? appsLight, bool highContrast, string expected)
+    [InlineData(true, false, "light")]
+    [InlineData(false, false, "dark")]
+    [InlineData(null, false, "light")] // unreadable app mode
+    [InlineData(true, true, "highContrast")]
+    [InlineData(false, true, "highContrast")]
+    [InlineData(null, true, "highContrast")]
+    public void The_theme_follows_high_contrast_then_Windows_app_mode(bool? appsLight, bool highContrast, string expected)
     {
-        Assert.Equal(expected, PreviewTheme.Resolve(setting, appsLight, highContrast));
+        // Owner decision q17 (ADR 0736 amendment 2): the preview matches the Explorer window around it.
+        Assert.Equal(expected, PreviewTheme.Resolve(appsLight, highContrast));
+    }
+
+    [Theory]
+    [InlineData("""{ "theme": "dark" }""", ThemeMode.Dark)]
+    [InlineData("""{ "theme": "light" }""", ThemeMode.Light)]
+    [InlineData("""{ "theme": "system" }""", ThemeMode.System)]
+    public void Folios_theme_setting_is_not_an_input_to_the_preview_theme(string settingsJson, ThemeMode parsed)
+    {
+        // The setting is really there (so ignoring it is a choice, not a parse failure)...
+        string dataDir = Path.Combine(Path.GetTempPath(), "folio-preview-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(dataDir, "roaming"));
+        try
+        {
+            File.WriteAllText(Path.Combine(dataDir, "roaming", "settings.json"), settingsJson);
+            using (var store = new SettingsStore(Folio.Core.Paths.AppPaths.FromEnvironment(dataDir)))
+            {
+                Assert.Equal(parsed, store.Current.Theme);
+            }
+
+            // ...but nothing that chooses the preview theme can take it: no method of PreviewTheme has a ThemeMode or
+            // FolioSettings parameter. The process tests prove the behaviour (dark setting + Windows light renders light).
+            foreach (System.Reflection.MethodInfo method in typeof(PreviewTheme).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            {
+                Assert.DoesNotContain(method.GetParameters(), p => p.ParameterType == typeof(ThemeMode) || p.ParameterType == typeof(FolioSettings));
+            }
+
+            Assert.Equal("light", PreviewTheme.Resolve(appsUseLightTheme: true, highContrast: false));
+            Assert.Equal("dark", PreviewTheme.Resolve(appsUseLightTheme: false, highContrast: false));
+        }
+        finally
+        {
+            Directory.Delete(dataDir, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("1", true, true)]
+    [InlineData("0", true, false)]
+    [InlineData("1", false, null)] // never without --data-dir/FOLIO_DATA_DIR: an installed handler always reads Windows
+    [InlineData("0", false, null)]
+    [InlineData(null, true, null)]
+    [InlineData("", true, null)]
+    [InlineData("dark", true, null)]
+    [InlineData("true", true, null)]
+    public void The_Windows_mode_test_hook_is_honoured_only_with_an_overridden_data_dir(string? value, bool overridden, bool? expected)
+    {
+        Assert.Equal("FOLIO_TEST_APPS_USE_LIGHT_THEME", PreviewTheme.TestAppsUseLightThemeVariable);
+        Assert.Equal(expected, PreviewTheme.TestOverride(value, overridden));
+    }
+
+    [Fact]
+    public void The_Low_integrity_launch_passes_the_environment_block()
+    {
+        // HandlerServer reaches a Low handler through CreateProcessAsUser's environment block, not this process's own.
+        string block = new(LowIntegrity.EnvironmentBlock(new Dictionary<string, string> { ["FOLIO_TEST_APPS_USE_LIGHT_THEME"] = "0", ["Path"] = @"C:\only" }));
+        Assert.EndsWith("\0\0", block, StringComparison.Ordinal);
+        string[] entries = block.TrimEnd('\0').Split('\0');
+        Assert.Contains("FOLIO_TEST_APPS_USE_LIGHT_THEME=0", entries);
+        // The extra value wins over the inherited one (names are case-insensitive: the inherited spelling may be PATH),
+        // without a duplicate.
+        Assert.Equal(@"=C:\only", Assert.Single(entries, e => e.StartsWith("Path=", StringComparison.OrdinalIgnoreCase))[4..]);
+        string[] names = [.. entries.Select(e => e[..e.IndexOf('=', StringComparison.Ordinal)])];
+        Assert.Equal(names.Order(StringComparer.OrdinalIgnoreCase), names);
+        Assert.Contains(entries, e => e.StartsWith("SystemRoot=", StringComparison.OrdinalIgnoreCase)); // inherited
     }
 
     [Fact]

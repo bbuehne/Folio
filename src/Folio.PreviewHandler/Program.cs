@@ -16,7 +16,9 @@ namespace Folio.PreviewHandler;
 /// Arguments: <c>-Embedding</c> (COM; also accepted without it, for tests), <c>--data-dir &lt;dir&gt;</c> (logs, settings and
 /// the WebView2 cache go there instead of the user's Folio folders; also <c>FOLIO_DATA_DIR</c>), <c>--clsid &lt;guid&gt;</c>
 /// (tests register a class of their own instead of Folio's), <c>--web-root &lt;dir&gt;</c> (tests point at the web build;
-/// default <c>&lt;exe folder&gt;\web</c>), <c>--idle-seconds &lt;n&gt;</c> (tests shorten the idle exit).
+/// default <c>&lt;exe folder&gt;\web</c>), <c>--idle-seconds &lt;n&gt;</c> (tests shorten the idle exit). With an overridden data
+/// directory, the environment variable <c>FOLIO_TEST_APPS_USE_LIGHT_THEME</c> (<c>1</c>/<c>0</c>) stands in for Windows' app
+/// mode (<see cref="PreviewTheme.TestAppsUseLightThemeVariable"/>).
 /// <para>
 /// Explorer's preview host (prevhost.exe) runs at Low integrity and COM starts this server with its token, so the process
 /// usually runs at Low integrity and cannot write <c>%LOCALAPPDATA%\Folio</c>. Its log and WebView2 user data therefore live in

@@ -328,9 +328,14 @@ Before you start:
      WebView2 (error 0x...)", and names that log folder. Send the message and the log.
    - Note the Windows build (`winver`) and what else is registered for `.md` (`reg query HKCR\.md /s`).
    - Report it. This is the case ADR 0736's fallback (a prevhost shim) exists for.
-3. **Light and dark.** Switch Windows to dark (Settings > Personalization > Colors > Choose your mode, or "app mode") and
-   select another Markdown file: the preview is dark. Back to light: light. Set Folio's Settings > Theme to Dark: the
-   preview is dark whatever Windows uses. With a high contrast theme on, the preview uses Folio's high contrast colours.
+3. **Light and dark (follows Windows, not Folio; ADR 0736 amendment 2).** Switch Windows to dark (Settings >
+   Personalization > Colors > Choose your mode, or the "app mode" setting under Custom) and select another Markdown file:
+   the preview is dark. Back to light, then select another file: light. A preview already showing changes only when you
+   select a file again.
+   - Folio's own theme does not affect the preview: set Folio's Settings > Theme to Dark with Windows in light mode and
+     select another file. The preview stays light, while Folio's own window is dark. Then Folio Light with Windows dark:
+     the preview is dark.
+   - With a high contrast theme on, the preview uses Folio's high contrast colours.
 4. **Large file and other inputs.**
    - Generate a file over the limit: `node tools/largefile/generate-large.mjs` (see `tools/largefile/README.md`) makes large
      files, or copy any Markdown file over 5 MB. Select it: a short notice ("larger than the preview limit of 5 MB. Open it in Folio to see it."), quickly, with no

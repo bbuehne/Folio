@@ -799,7 +799,11 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
   - `PreviewContent`: size limit (`largeFile.previewThresholdBytes`; the stream size comes from `IStream::Stat` before
     reading), `DocumentCodec` decoding, and notices for binary, missing and locked files. Files are opened read-only with
     share `ReadWrite|Delete`.
-  - `PreviewTheme`: high contrast, then the `theme` setting, then `AppsUseLightTheme`.
+  - `PreviewTheme`: high contrast, then Windows' app mode (`AppsUseLightTheme`; unreadable means light). Folio's `theme`
+    setting is not an input: the preview matches the Explorer window around it (owner decision q17, ADR 0736 amendment 2);
+    Folio's own windows still follow the setting. Settings are still read for `largeFile.previewThresholdBytes`. Test hook
+    `FOLIO_TEST_APPS_USE_LIGHT_THEME` (`1`/`0`), honoured only with `--data-dir`/`FOLIO_DATA_DIR`, stands in for the app
+    mode.
   - **Low integrity (folio-4x5.18, ADR 0736 amendment).** Explorer's preview host is Low, and COM starts the server with
     its token. So the server keeps everything it writes in `AppPaths.PreviewHandlerDirectory` =
     `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler` (`Logs\preview-handler-*.log`, `WebView2\`). It does this at every
@@ -835,6 +839,9 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
         Medium one.
       - They check rendering, the settings read and the write locations. They also reproduce the 0.0.8 failure: a WebView2
         folder labelled Medium must produce the new message.
+      - The Low launch passes the environment (the Windows mode test hook) as an explicit block to `CreateProcessAsUser`.
+  - Process tests never read or change the machine's light/dark mode: `HandlerServer` always sets the test hook (light by
+    default).
   - `FOLIO_PREVIEW_HANDLER_UNDER_TEST` points the process tests at a published handler.
 - **Owner test, 0.0.8:**
   - Explorer does activate the `LocalServer32` handler and stays stable.

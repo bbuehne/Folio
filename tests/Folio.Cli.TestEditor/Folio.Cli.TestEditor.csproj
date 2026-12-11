@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Test double for Folio.exe behind the `folio` launcher (folio-4x5.3). Folio.Cli.Tests copies it as current\Folio.exe
+       in a temporary install layout. It opens no window and never touches Folio's data or the registry.
+       Not a test project and not shipped. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>false</IsTestProject>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

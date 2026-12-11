@@ -64,6 +64,20 @@ public class ReferenceRulesTests
         AssertNoDeniedReferences("Folio.ViewModels");
     }
 
+    [Fact]
+    public void The_folio_launcher_references_no_Folio_assembly()
+    {
+        // src/Folio.Cli (assembly "folio") is published NativeAOT and must stay tiny and independent (ADR 0722).
+        string[] folioReferences = ArchitectureRules.LoadFolioAssembly("Folio.Cli", "folio")
+            .GetReferencedAssemblies()
+            .Select(r => r.Name!)
+            .Where(n => n.StartsWith("Folio", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        Assert.True(folioReferences.Length == 0,
+            $"The folio launcher must not reference Folio assemblies, but references: {string.Join(", ", folioReferences)}");
+    }
+
     // Rule: Folio.PreviewHandler references neither Folio.App.Wpf nor Folio.ViewModels.
     // Deliberately not implemented yet: the project does not exist until M7. The rule is added
     // together with the project in Beads task folio-4x5.4 (Explorer preview handler for .md);

@@ -9,7 +9,10 @@ internal static class ArchitectureRules
     /// <c>src/&lt;name&gt;/bin/&lt;configuration&gt;/&lt;tfm&gt;/&lt;name&gt;.dll</c>. If several target frameworks
     /// exist, the most recently written build wins.
     /// </summary>
-    public static Assembly LoadFolioAssembly(string name)
+    public static Assembly LoadFolioAssembly(string name) => LoadFolioAssembly(name, name);
+
+    /// <summary>As <see cref="LoadFolioAssembly(string)"/> for a project whose assembly name differs from its folder name.</summary>
+    public static Assembly LoadFolioAssembly(string name, string assemblyFileName)
     {
         string configuration = typeof(ArchitectureRules).Assembly
             .GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -17,7 +20,7 @@ internal static class ArchitectureRules
 
         string binDir = Path.Combine(FindRepoRoot(), "src", name, "bin", configuration);
         string[] candidates = Directory.Exists(binDir)
-            ? Directory.GetFiles(binDir, name + ".dll", SearchOption.AllDirectories)
+            ? Directory.GetFiles(binDir, assemblyFileName + ".dll", SearchOption.AllDirectories)
             : [];
 
         if (candidates.Length == 0)

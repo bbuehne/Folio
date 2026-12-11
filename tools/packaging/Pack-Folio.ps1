@@ -11,9 +11,11 @@
       1. dotnet tool restore (vpk, pinned in dotnet-tools.json to the same version as the Velopack NuGet package)
       2. dotnet publish Folio.App.Wpf -c Release -r win-x64 --self-contained (this also runs the pnpm web build,
          src/Folio.App.Wpf/build/FolioWeb.targets, and copies dist\ to web\)
-      3. checks the publish folder (Folio.exe, web\editor.html, the .NET runtime, Velopack.dll)
-      4. vpk pack (packId FolioApp, channel win, WebView2 bootstrapper, Start menu shortcut only)
-      5. prints the produced files and their sizes
+      3. dotnet publish Folio.Cli NativeAOT to bin\folio.exe (the `folio` command the install puts on the user's PATH, ADR 0722)
+      4. checks the publish folder (Folio.exe, web\editor.html, the .NET runtime, Velopack.dll, bin\folio.exe alone in bin\)
+      5. runs tests\Folio.Cli.Tests against that bin\folio.exe (arguments, exit codes, handles, git using it as its editor)
+      6. vpk pack (packId FolioApp, channel win, WebView2 bootstrapper, Start menu shortcut only)
+      7. prints the produced files and their sizes
 
 .PARAMETER Version
     SemVer 2 version of the release. Default: 0.0.1-local.<UTC timestamp> (Velopack needs at least 0.0.1), so local runs never collide with a release.
@@ -31,6 +33,9 @@
     Optional signtool.exe parameters (without "sign"), passed to vpk --signParams. Folio has no certificate; releases are
     unsigned (ADR 0704). Never put a password here on a shared machine; use the certificate store (/sha1 or /n).
 
+.PARAMETER SkipLauncherTests
+    Do not run tests\Folio.Cli.Tests against the published launcher (step 5). For quick local packs only.
+
 .PARAMETER AzureTrustedSignFile
     Optional path to an Azure Trusted Signing metadata.json, passed to vpk --azureTrustedSignFile (ADR 0704).
 
@@ -45,7 +50,8 @@ param(
     [switch] $KeepPrevious,
     [string] $ReleaseNotes = '',
     [string] $SignParams = '',
-    [string] $AzureTrustedSignFile = ''
+    [string] $AzureTrustedSignFile = '',
+    [switch] $SkipLauncherTests
 )
 
 Set-StrictMode -Version Latest
@@ -60,12 +66,17 @@ $PackTitle = 'Folio'
 $PackAuthors = 'Folio contributors'
 $Framework = 'webview2'       # ADR 0701: WebView2 Evergreen bootstrapper; .NET is bundled (self-contained)
 $Shortcuts = 'StartMenuRoot'  # no desktop shortcut
+# The `folio` launcher is NativeAOT. Its runtime and compiler come from this patched .NET runtime version instead of the
+# SDK's bundled 10.0.10, which NuGet audit flags (GHSA-p3jp-9v83-76w9, fixed in 10.0.14). ADR 0722.
+$LauncherRuntimeVersion = '10.0.16'
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if ($OutputDir -eq '') { $OutputDir = Join-Path $RepoRoot 'artifacts\releases' }
 $OutputDir = [System.IO.Path]::GetFullPath($OutputDir)
 $PublishDir = Join-Path $RepoRoot "artifacts\publish\$Runtime"
 $Project = Join-Path $RepoRoot 'src\Folio.App.Wpf\Folio.App.Wpf.csproj'
+$LauncherProject = Join-Path $RepoRoot 'src\Folio.Cli\Folio.Cli.csproj'
+$LauncherDir = Join-Path $PublishDir 'bin'
 
 function Invoke-Step([string] $Name, [scriptblock] $Body) {
     Write-Host "==> $Name" -ForegroundColor Cyan
@@ -96,9 +107,36 @@ try {
             "-p:Version=$Version" -p:PublishReadyToRun=false -p:DebugType=none -p:SatelliteResourceLanguages=en -o $PublishDir
     }
 
-    foreach ($required in @($MainExe, 'web\editor.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll')) {
+    # NativeAOT links with the MSVC tools; their vcvarsall.bat calls vswhere.exe from PATH, which a plain shell may lack.
+    $vsInstaller = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer'
+    if ((Test-Path -LiteralPath (Join-Path $vsInstaller 'vswhere.exe')) -and -not (Get-Command vswhere.exe -ErrorAction SilentlyContinue)) {
+        $env:PATH = "$vsInstaller;$env:PATH"
+    }
+    Invoke-Step 'Publish the folio launcher (NativeAOT) to bin\' {
+        dotnet publish $LauncherProject -c Release -r $Runtime -p:FolioPublishLauncher=true "-p:RuntimeFrameworkVersion=$LauncherRuntimeVersion" `
+            "-p:Version=$Version" -p:DebugType=none -o $LauncherDir
+    }
+
+    foreach ($required in @($MainExe, 'web\editor.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $required))) {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
+        }
+    }
+    # bin\ goes on the user's PATH: it must hold the launcher and nothing else (no DLLs other programs could pick up).
+    $binFiles = @(Get-ChildItem -LiteralPath $LauncherDir -Force | ForEach-Object Name)
+    if ($binFiles.Count -ne 1 -or $binFiles[0] -ne 'folio.exe') {
+        throw "bin\ must contain only folio.exe, found: $($binFiles -join ', ')"
+    }
+
+    if (-not $SkipLauncherTests) {
+        $env:FOLIO_LAUNCHER_UNDER_TEST = Join-Path $LauncherDir 'folio.exe'
+        try {
+            Invoke-Step 'Test the published launcher (tests\Folio.Cli.Tests)' {
+                dotnet test --project (Join-Path $RepoRoot 'tests\Folio.Cli.Tests\Folio.Cli.Tests.csproj') -c Release
+            }
+        }
+        finally {
+            Remove-Item Env:\FOLIO_LAUNCHER_UNDER_TEST -ErrorAction SilentlyContinue
         }
     }
 

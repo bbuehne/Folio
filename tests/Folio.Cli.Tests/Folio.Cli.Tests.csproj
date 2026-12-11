@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The `folio` launcher (src/Folio.Cli, folio-4x5.3): command-line handling, and real processes in a temporary install
+       layout with a test double as Folio.exe, including git using `folio`, wait option, as its editor. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-v2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Their outputs (apphost, dll, runtimeconfig, deps) are copied next to the tests and assembled into the layout. -->
+    <ProjectReference Include="..\..\src\Folio.Cli\Folio.Cli.csproj" />
+    <ProjectReference Include="..\Folio.Cli.TestEditor\Folio.Cli.TestEditor.csproj" />
+  </ItemGroup>
+
+</Project>

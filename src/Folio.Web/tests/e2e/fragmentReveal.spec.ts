@@ -104,9 +104,9 @@ test.describe('link fragment reveal', () => {
     const doc = longMarkdown();
     await openEditorPage(page);
     await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload(doc.text));
-    await page.evaluate(() => {
-      window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' });
-      window.__folioHost.emit('editor.action', { docId: 'd1', action: 'revealFragment:the-end' });
+    await page.evaluate(async () => {
+      await window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' });
+      await window.__folioHost.emit('editor.action', { docId: 'd1', action: 'revealFragment:the-end' });
     });
     await waitRendered(page, 1);
     // The last heading cannot reach the top when the end of the document is nearer than a pane height; it is in view.

@@ -83,6 +83,8 @@ public sealed class LinkResolverTests
     [InlineData("./docs/guide.md#install", @"C:\notes\project\docs\guide.md", "install")]
     [InlineData("docs\\guide.md", @"C:\notes\project\docs\guide.md", null)]
     [InlineData("my%20notes.md?x=1#a%20b", @"C:\notes\project\my notes.md", "a b")]
+    [InlineData("other.md#caf%C3%A9-au-lait", @"C:\notes\project\other.md", "café-au-lait")] // folio-dz3: the fragment reaches the host decoded
+    [InlineData("other.md#", @"C:\notes\project\other.md", null)]
     [InlineData("../shared/intro.md", @"C:\notes\shared\intro.md", null)]
     [InlineData("%2e%2e/shared/intro.md", @"C:\notes\shared\intro.md", null)]
     [InlineData("../../../../../../x.md", @"C:\x.md", null)]

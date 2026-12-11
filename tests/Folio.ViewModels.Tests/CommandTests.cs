@@ -596,4 +596,68 @@ public sealed class CommandTests
             File.SetAttributes(readOnly, FileAttributes.Normal);
         }
     }
+
+    // ---- Toggle Outline (folio-y2u.7, ADR 0534) ----
+
+    [Fact]
+    public async Task Toggle_outline_is_enabled_for_markdown_and_html_only_and_asks_the_editor_page()
+    {
+        using var t = new TestApp();
+        Assert.False(Enabled(t, CommandIds.ViewToggleOutline));
+        Assert.Null(t.App.Commands.Commands.Single(c => c.Id == CommandIds.ViewToggleOutline).DefaultGesture);
+
+        WindowViewModel window = t.App.NewWindow();
+        await window.OpenDocumentAsync(t.Temp.Write("doc.txt", "# not markdown\n"), Ct);
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.False(Enabled(t, CommandIds.ViewToggleOutline));
+        await window.OpenDocumentAsync(t.Temp.Write("paper.tex", "\\section{A}\n"), Ct);
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.False(Enabled(t, CommandIds.ViewToggleOutline)); // LaTeX has no outline in 1.0 (owner decision q7)
+
+        await window.OpenDocumentAsync(t.Temp.Write("doc.md", "# A\n"), Ct);
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.True(Enabled(t, CommandIds.ViewToggleOutline));
+        var requested = new List<bool?>();
+        DocumentTabViewModel md = window.ActiveTab!;
+        md.OutlineToggleRequested += (_, e) => requested.Add(e.Open);
+        md.ViewMode = ViewMode.Rendered; // the Markdown page shows its outline in every mode
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.ViewToggleOutline, null, Ct));
+        Assert.Equal([(bool?)null], requested);
+        Assert.Equal(ViewMode.Rendered, md.ViewMode);
+
+        // An HTML tab in Rendered shows no editor page (ADR 0406): the command switches it to Split and opens the panel.
+        await window.OpenDocumentAsync(t.Temp.Write("page.html", "<h1>A</h1>\n"), Ct);
+        DocumentTabViewModel html = window.ActiveTab!;
+        t.App.Commands.NotifyAllEnabledChanged();
+        Assert.True(Enabled(t, CommandIds.ViewToggleOutline));
+        html.OutlineToggleRequested += (_, e) => requested.Add(e.Open);
+        html.ViewMode = ViewMode.Rendered;
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.ViewToggleOutline, null, Ct));
+        Assert.Equal(ViewMode.Split, html.ViewMode);
+        Assert.Equal([null, true], requested);
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.ViewToggleOutline, null, Ct));
+        Assert.Equal(ViewMode.Split, html.ViewMode);
+        Assert.Equal([null, true, null], requested); // in Split it toggles
+    }
+
+    [Fact]
+    public async Task A_preview_heading_reveal_reaches_only_html_tabs_and_rejects_bad_positions()
+    {
+        using var t = new TestApp();
+        WindowViewModel window = t.App.NewWindow();
+        await window.OpenDocumentAsync(t.Temp.Write("page.html", "<h1>A</h1>\n"), Ct);
+        DocumentTabViewModel html = window.ActiveTab!;
+        var seen = new List<(int, int)>();
+        html.PreviewHeadingRevealRequested += (_, e) => seen.Add((e.HeadingIndex, e.Line));
+        html.RequestPreviewHeadingReveal(3, 40);
+        Assert.Equal([(3, 40)], seen);
+        Assert.Throws<ArgumentOutOfRangeException>(() => html.RequestPreviewHeadingReveal(-1, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => html.RequestPreviewHeadingReveal(0, 0));
+
+        await window.OpenDocumentAsync(t.Temp.Write("doc.md", "# A\n"), Ct);
+        DocumentTabViewModel md = window.ActiveTab!;
+        md.PreviewHeadingRevealRequested += (_, e) => seen.Add((e.HeadingIndex, e.Line));
+        md.RequestPreviewHeadingReveal(0, 1); // Markdown previews are the page's own (ADR 0531)
+        Assert.Equal([(3, 40)], seen);
+    }
 }

@@ -166,6 +166,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.ViewReady, p => Post(() => OnViewReady(p)));
         endpoint.OnEvent(BridgeMessages.RenderCompleted, p => Post(() => OnRenderCompleted(p)));
         endpoint.OnEvent(BridgeMessages.DiffState, p => Post(() => OnDiffState(p)));
+        endpoint.OnEvent(BridgeMessages.ViewRevealPreview, p => Post(() => OnRevealPreview(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
         endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
@@ -173,6 +174,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
         _tab.DocumentChanged += OnTabDocumentChanged;
         _tab.EditorActionRequested += OnTabEditorActionRequested;
+        _tab.OutlineToggleRequested += OnTabOutlineToggleRequested;
         _tab.PropertyChanged += OnTabPropertyChanged;
         _tab.SaveVerifier = VerifyBeforeSaveAsync;
         _tab.PageLink = this; // external-change reloads and "Show changes" go through this page (ADR 0347)
@@ -359,6 +361,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         UpdateRenderState();
         _tab.DocumentChanged -= OnTabDocumentChanged;
         _tab.EditorActionRequested -= OnTabEditorActionRequested;
+        _tab.OutlineToggleRequested -= OnTabOutlineToggleRequested;
         _tab.PropertyChanged -= OnTabPropertyChanged;
         if (_tab.SaveVerifier == VerifyBeforeSaveAsync)
         {

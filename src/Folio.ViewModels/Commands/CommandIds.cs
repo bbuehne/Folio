@@ -66,6 +66,9 @@ public static class CommandIds
     /// <summary>Cycle the active tab's view mode.</summary>
     public const string ViewCycle = "view.cycle";
 
+    /// <summary>Show or hide the active document's outline panel (Markdown and HTML; folio-y2u.7, ADR 0534).</summary>
+    public const string ViewToggleOutline = "view.toggleOutline";
+
     /// <summary>Activate the next tab.</summary>
     public const string TabNext = "tab.next";
 

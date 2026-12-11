@@ -53,6 +53,7 @@
                           IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
                 <Separator />
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
+                <MenuItem Header="Toggle _Outline" Tag="view.toggleOutline" />
                 <Separator />
                 <MenuItem Header="Side_bar" Tag="workspace.toggleSidebar"
                           IsChecked="{Binding Window.IsSidebarVisible, Mode=OneWay}" />

@@ -222,6 +222,23 @@ public class ShellFeatureTests
     }
 
     [Fact]
+    public void View_toggle_outline_on_a_rendered_html_tab_brings_back_the_editor_page_beside_the_view()
+    {
+        // folio-y2u.7, ADR 0534: the outline lives in the editor page, which Rendered hides for HTML (ADR 0406), so the
+        // command switches the tab to Split (and asks the page to open the panel).
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("html", "static.html");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "static.html");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Rendered");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.toggleOutline");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
+    }
+
+    [Fact]
     public void The_view_toolbar_switches_the_mode_through_UI_Automation_and_disables_modes_the_format_lacks()
     {
         using var workspace = new TestWorkspace();

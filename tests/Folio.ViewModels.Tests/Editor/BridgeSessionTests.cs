@@ -440,6 +440,50 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task View_revealPreview_from_the_page_reaches_the_html_tab_and_bad_ones_are_dropped()
+    {
+        // folio-y2u.7, ADR 0533: the page's outline names an HTML heading by its position; the tab hands it to the isolated view.
+        await StartAsync("<h1>A</h1>\n<h2>B</h2>\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split, fileName: "page.html");
+        var seen = new List<(int Index, int Line)>();
+        await _ui.RunAsync(() =>
+        {
+            Tab.PreviewHeadingRevealRequested += (_, e) => seen.Add((e.HeadingIndex, e.Line));
+            return Task.CompletedTask;
+        });
+
+        await _page.SendEventAsync(BridgeMessages.ViewRevealPreview, new ViewRevealPreviewPayload { DocId = "other", HeadingIndex = 0, Line = 1 });
+        await _page.SendEventAsync(BridgeMessages.ViewRevealPreview, new ViewRevealPreviewPayload { DocId = Session.DocId, HeadingIndex = -1, Line = 1 });
+        await _page.SendEventAsync(BridgeMessages.ViewRevealPreview, new ViewRevealPreviewPayload { DocId = Session.DocId, HeadingIndex = 1L << 40, Line = 1 });
+        await _page.SendEventAsync(BridgeMessages.ViewRevealPreview, new ViewRevealPreviewPayload { DocId = Session.DocId, HeadingIndex = 0, Line = 0 });
+        await _page.SendEventAsync(BridgeMessages.ViewRevealPreview, new ViewRevealPreviewPayload { DocId = Session.DocId, HeadingIndex = 1, Line = 2 });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => seen.Count > 0, "the heading reveal"));
+        Assert.Equal([(1, 2)], seen); // events arrive in order, so the four bad ones were dropped before it
+    }
+
+    [Fact]
+    public async Task Toggle_outline_sends_view_toggleOutline_with_the_requested_state()
+    {
+        // folio-y2u.7, ADR 0534: View > Outline. An HTML tab in Rendered switches to Split and asks to open the panel.
+        await StartAsync("<h1>A</h1>\n", tab => tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered, fileName: "page.html");
+        await _ui.RunAsync(() =>
+        {
+            Tab.ToggleOutline();
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.toggleOutline");
+        ViewToggleOutlinePayload first = _page.LastEvent(BridgeMessages.ViewToggleOutline)!;
+        Assert.Equal((Session.DocId, (bool?)true), (first.DocId, first.Open));
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(Folio.ViewModels.Documents.ViewMode.Split, Tab.ViewMode);
+            Tab.ToggleOutline();
+            return Task.CompletedTask;
+        });
+        await _page.WaitForAsync("view.toggleOutline", 2);
+        Assert.Null(_page.LastEvent(BridgeMessages.ViewToggleOutline)!.Open);
+    }
+
+    [Fact]
     public async Task Command_invoke_runs_the_registry_command()
     {
         await StartAsync("x");

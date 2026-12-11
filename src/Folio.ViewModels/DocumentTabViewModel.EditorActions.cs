@@ -16,6 +16,23 @@ public sealed class EditorActionEventArgs(string action) : EventArgs
     public string Action { get; } = action;
 }
 
+/// <summary>The View > Outline command asks the editor page to toggle its outline panel (<c>view.toggleOutline</c>, ADR 0534).</summary>
+public sealed class OutlineToggleEventArgs(bool? open) : EventArgs
+{
+    /// <summary>Null toggles; true or false opens or closes the panel.</summary>
+    public bool? Open { get; } = open;
+}
+
+/// <summary>The outline asked to scroll the tab's isolated HTML view to a heading (<c>view.revealPreview</c>, ADR 0533).</summary>
+public sealed class PreviewHeadingRevealEventArgs(int headingIndex, int line) : EventArgs
+{
+    /// <summary>0-based position of the heading among the document's <c>h1</c>-<c>h6</c> elements, in document order.</summary>
+    public int HeadingIndex { get; } = headingIndex;
+
+    /// <summary>1-based source line of the heading (for the log).</summary>
+    public int Line { get; } = line;
+}
+
 public sealed partial class DocumentTabViewModel
 {
     /// <summary>Raised when something asks the page to run an editor action (the command palette's "Format Markdown Table").
@@ -30,5 +47,54 @@ public sealed partial class DocumentTabViewModel
     {
         ArgumentException.ThrowIfNullOrEmpty(action);
         EditorActionRequested?.Invoke(this, new EditorActionEventArgs(action));
+    }
+
+    /// <summary>Raised when the View > Outline command asks the editor page to toggle its outline panel (folio-y2u.7, ADR 0534).
+    /// <see cref="Editor.BridgeSession"/> forwards it as <c>view.toggleOutline</c>.</summary>
+    public event EventHandler<OutlineToggleEventArgs>? OutlineToggleRequested;
+
+    /// <summary>True when the document has an outline: Markdown and HTML (ADR 0530; the page decides by the same language ids).</summary>
+    public bool HasOutline => _format.Kind is FormatKind.Markdown or FormatKind.Html;
+
+    /// <summary>
+    /// The View > Outline command (folio-y2u.7, ADR 0534): asks the editor page to toggle its outline panel. The panel lives in the
+    /// editor page, which an HTML tab in Rendered mode does not show (ADR 0406), so such a tab switches to Split first and the
+    /// panel is opened rather than toggled. Does nothing for a document without an outline or without a page.
+    /// </summary>
+    public void ToggleOutline()
+    {
+        if (!HasOutline)
+        {
+            return;
+        }
+
+        bool? open = null;
+        if (_format.Kind == FormatKind.Html && _viewMode == ViewMode.Rendered)
+        {
+            ViewMode = ViewMode.Split;
+            open = true;
+        }
+
+        OutlineToggleRequested?.Invoke(this, new OutlineToggleEventArgs(open));
+    }
+
+    /// <summary>Raised when the editor page's outline asks to scroll the isolated HTML view to a heading (folio-y2u.7, ADR 0533).
+    /// <see cref="Editor.HtmlPreviewSession"/> handles it.</summary>
+    public event EventHandler<PreviewHeadingRevealEventArgs>? PreviewHeadingRevealRequested;
+
+    /// <summary>
+    /// The page's outline picked the <paramref name="headingIndex"/>-th heading (0-based, document order) of this HTML document:
+    /// the isolated rendered view should scroll it to the top (<c>view.revealPreview</c>, ADR 0533). Ignored for other formats.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The index is negative or above <see cref="Folio.Core.Preview.UserContentScripts.MaxHeadingIndex"/>, or the line is less than 1.</exception>
+    public void RequestPreviewHeadingReveal(int headingIndex, int line)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(headingIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(headingIndex, Folio.Core.Preview.UserContentScripts.MaxHeadingIndex);
+        ArgumentOutOfRangeException.ThrowIfLessThan(line, 1);
+        if (_format.Kind == FormatKind.Html)
+        {
+            PreviewHeadingRevealRequested?.Invoke(this, new PreviewHeadingRevealEventArgs(headingIndex, line));
+        }
     }
 }

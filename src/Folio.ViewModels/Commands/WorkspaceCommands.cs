@@ -143,6 +143,15 @@ internal static class WorkspaceCommands
             },
             () => Active() is { AvailableViewModes.Count: > 1 }));
 
+        // No default gesture: Alt+Shift+O stays the editor page's own key (ADR 0530); menu and palette only (ADR 0534).
+        registry.Register(new FolioCommand(CommandIds.ViewToggleOutline, "Toggle Outline", View, null,
+            (_, _) =>
+            {
+                Active()!.ToggleOutline();
+                return Task.CompletedTask;
+            },
+            () => Active() is { HasOutline: true }));
+
         registry.Register(new FolioCommand(CommandIds.TabNext, "Next Tab", Tab, "Ctrl+Tab",
             (_, _) =>
             {

@@ -78,6 +78,10 @@ public enum HtmlViewActivityKind
 
     /// <summary>A browser process failure and what was done about it.</summary>
     ProcessFailed,
+
+    /// <summary>The outline asked to scroll to a heading (<see cref="HtmlViewActivity.Detail"/>: which one and the outcome:
+    /// shown, not found, timed out or failed; folio-y2u.7, ADR 0533).</summary>
+    HeadingRevealed,
 }
 
 /// <summary>One report of <see cref="HtmlPreviewView.Activity"/>.</summary>
@@ -100,6 +104,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
     private const string ForbiddenHeaders = "Content-Type: text/plain\r\nCache-Control: no-store";
     private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ScrollReadTimeout = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan HeadingRevealTimeout = TimeSpan.FromSeconds(2);
 
     private readonly UserContentWebEnvironment _environment;
     private readonly WebViewThread _webThread;
@@ -120,6 +125,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
     private ulong _pendingNavigationId;
     private long _pendingRevision;
     private (double X, double Y)? _restoreScroll;
+    private int? _pendingHeading;               // an outline reveal waiting for the load in flight (ADR 0533)
 
     // UI thread only.
     private readonly List<(long Revision, TaskCompletionSource Done)> _loadWaiters = [];
@@ -168,6 +174,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         AutomationProperties.SetName(this, "Rendered HTML");
         IsVisibleChanged += OnIsVisibleChanged;
         _session.StateChanged += OnStateChanged;
+        _session.HeadingRevealRequested += OnHeadingRevealRequested;
     }
 
     /// <summary>The element the page is drawn in (below the toolbar): for automation captures.</summary>
@@ -280,6 +287,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         if (_disposed) return;
         _disposed = true;
         _session.StateChanged -= OnStateChanged;
+        _session.HeadingRevealRequested -= OnHeadingRevealRequested;
         IsVisibleChanged -= OnIsVisibleChanged;
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
@@ -575,6 +583,61 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         Try(() => core.Navigate(target));
     }
 
+    // ---- Outline: scroll to a heading (folio-y2u.7, ADR 0533) ------------------------------------------------------------
+
+    /// <summary>The outline picked the <paramref name="headingIndex"/>-th heading (UI thread): scroll there on the WebView2 thread.</summary>
+    private void OnHeadingRevealRequested(object? sender, int headingIndex)
+    {
+        if (_disposed || _webThread.Dispatcher.HasShutdownStarted) return;
+        _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => RevealHeading(headingIndex));
+    }
+
+    /// <summary>
+    /// WebView2 thread. Runs the scroll now, or, while a load of the document is on its way (or before the first one), keeps the
+    /// newest request and runs it when that load completes, so the old page is not scrolled and the new one not left at the old place.
+    /// </summary>
+    private void RevealHeading(int headingIndex)
+    {
+        if (_disposed) return;
+        bool loading = _pendingRevision != 0 || (_navigated?.Revision ?? 0) > Interlocked.Read(ref _loadedRevisionShared);
+        if (_core is not { } core || loading)
+        {
+            _pendingHeading = headingIndex;
+            return;
+        }
+
+        RunHeadingReveal(core, headingIndex);
+    }
+
+    /// <summary>
+    /// WebView2 thread. The script is <see cref="UserContentScripts.RevealHeading"/>: a constant template with the index as its only
+    /// variable, never text from the document or a page. Only the JSON <c>true</c> is read back. A hung page cannot hold anything
+    /// up: the result is awaited asynchronously and given up after <see cref="HeadingRevealTimeout"/>.
+    /// </summary>
+    private async void RunHeadingReveal(CoreWebView2 core, int headingIndex)
+    {
+        string outcome;
+        try
+        {
+            Task<string> run = core.ExecuteScriptAsync(UserContentScripts.RevealHeading(headingIndex));
+            if (await Task.WhenAny(run, Task.Delay(HeadingRevealTimeout)).ConfigureAwait(true) != run)
+            {
+                outcome = "timed out";
+            }
+            else
+            {
+                outcome = UserContentScripts.IsRevealed(await run.ConfigureAwait(true)) ? "shown" : "not found";
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            outcome = "failed: " + ex.GetType().Name;
+        }
+
+        // No Uri: the core may have closed while the script ran, and reading its Source would then throw.
+        Report(new HtmlViewActivity(HtmlViewActivityKind.HeadingRevealed, null, $"heading {headingIndex}: {outcome}"));
+    }
+
     private static async Task<(double X, double Y)?> ReadScrollAsync(CoreWebView2 core)
     {
         try
@@ -636,12 +699,22 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         _pendingRevision = 0;
         bool ok = e.IsSuccess;
         Report(new HtmlViewActivity(HtmlViewActivityKind.Loaded, _core?.Source, ok ? $"revision {revision}" : $"revision {revision}: {e.WebErrorStatus}"));
-        if (ok && _restoreScroll is { } scroll && _core is { } core)
+        int? heading = _pendingHeading;
+        _pendingHeading = null;
+        if (ok && heading is { } index && _core is { } target)
+        {
+            // An outline pick made while this load was on its way wins over keeping the old place (ADR 0533).
+            _restoreScroll = null;
+            RunHeadingReveal(target, index);
+        }
+        else if (ok && _restoreScroll is { } scroll && _core is { } core)
         {
             _restoreScroll = null;
             string x = scroll.X.ToString(System.Globalization.CultureInfo.InvariantCulture);
             string y = scroll.Y.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            Try(() => _ = core.ExecuteScriptAsync($"window.scrollTo({x}, {y})"));
+            // Instant, whatever the page's scroll-behavior: a smooth restore could still be animating when an outline pick
+            // scrolls the view, and would then carry it back to the old place (folio-y2u.7).
+            Try(() => _ = core.ExecuteScriptAsync($"window.scrollTo({{ left: {x}, top: {y}, behavior: 'instant' }})"));
         }
 
         if (revision > 0)

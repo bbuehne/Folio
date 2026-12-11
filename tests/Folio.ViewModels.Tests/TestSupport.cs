@@ -123,6 +123,24 @@ internal sealed class FakeClipboard : IClipboard
 
     public Task<string?> GetTextAsync() => Task.FromResult(Text);
 
+    /// <summary>The last rich text placed (Copy as Rich Text); the plain text is also in <see cref="Text"/>.</summary>
+    public ClipboardRichText? RichText { get; private set; }
+
+    /// <summary>When set, <see cref="SetRichTextAsync"/> throws it (a clipboard held by another program).</summary>
+    public IOException? RichTextFailure { get; set; }
+
+    public Task SetRichTextAsync(ClipboardRichText content)
+    {
+        if (RichTextFailure is { } failure)
+        {
+            throw failure;
+        }
+
+        RichText = content;
+        Text = content.Text;
+        return Task.CompletedTask;
+    }
+
     public Task<ClipboardImage?> GetImageAsync()
     {
         ImageReads++;

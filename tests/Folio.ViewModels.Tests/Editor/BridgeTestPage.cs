@@ -57,6 +57,15 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, <c>export.html</c> is answered with this error instead.</summary>
     public BridgeError? ExportError { get; set; }
 
+    /// <summary>The <c>clipboard.richSelection</c> payloads the host sent, in order.</summary>
+    public ConcurrentQueue<ClipboardRichSelectionPayload> RichSelectionRequests { get; } = new();
+
+    /// <summary>What the page answers <c>clipboard.richSelection</c> with; null answers "nothing selected".</summary>
+    public ClipboardRichSelectionResult? RichSelection { get; set; }
+
+    /// <summary>When set, <c>clipboard.richSelection</c> is answered with this error instead.</summary>
+    public BridgeError? RichSelectionError { get; set; }
+
     /// <summary>Number of <c>transfer.chunk</c> events the host sent (chunked payloads, ADR 0045).</summary>
     public int ChunkEvents => Volatile.Read(ref _chunkEvents);
 
@@ -382,6 +391,21 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 ExportHtmlResult result = ExportResult?.Invoke(version)
                     ?? new ExportHtmlResult { Html = "<!DOCTYPE html><p>empty</p>", Images = [], Version = version, BlockErrors = 0 };
                 await ReplyAsync(request, result, BridgeJsonContext.Default.ExportHtmlResult);
+                break;
+            }
+
+            case "clipboard.richSelection":
+            {
+                RichSelectionRequests.Enqueue(payload.Deserialize(BridgeJsonContext.Default.ClipboardRichSelectionPayload)!);
+                if (RichSelectionError is { } selectionError)
+                {
+                    await ReplyErrorAsync(request, selectionError);
+                    break;
+                }
+
+                ClipboardRichSelectionResult answer = RichSelection
+                    ?? new ClipboardRichSelectionResult { Empty = true, Html = "", Text = "", Rtf = "", Images = [] };
+                await ReplyAsync(request, answer, BridgeJsonContext.Default.ClipboardRichSelectionResult);
                 break;
             }
 

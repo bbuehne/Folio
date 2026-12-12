@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Performance measurement harness (folio-8gx.1, folio-3ep, folio-fh3; docs/PERFORMANCE.md, ADR 0801): launches the
+       real Folio.exe in automation mode with FOLIO_NO_ACTIVATE=1 and temporary data directories, opens generated files and
+       times them over the automation channel and Folio's own log lines. Not part of any test run (it is slow and its
+       numbers are machine-dependent); run it by hand. net10.0-windows because it reads window handles, process trees
+       and processor affinity through Win32; it is a tool, not one of the layered projects (SPEC 3). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Folio.Perf</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />
+  </ItemGroup>
+
+</Project>

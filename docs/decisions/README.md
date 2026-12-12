@@ -268,6 +268,10 @@ Status meanings:
 | [0735](0735-make-folio-the-default-through-windows-own-ui.md) | "Make Folio the default": capable-app registration, Windows' Default apps page, a once-per-run offer | Accepted (revisit) | 2026-12-11 |
 | [0736](0736-explorer-preview-handler-out-of-process-local-server.md) | Explorer preview pane for Markdown: out-of-process COM local server with WebView2, opt-in per user | Accepted (revisit) | 2026-12-11 |
 | [0800](0800-crash-handler-preserving-unsaved-buffers.md) | Crash handler: unsaved buffers survive a crash (time-boxed flush, run marker, crash report), the next start says so | Accepted (revisit) | 2026-12-11 |
+| [0801](0801-performance-budgets-and-measurement.md) | Performance budgets for v1 (startup, open, tab switch, typing, memory) and how they are measured | Accepted (revisit) | 2026-12-11 |
+| [0802](0802-preview-inert-document-rotation-and-the-preview-threshold.md) | Preview blocks built in a fresh inert document every 64 blocks; preview threshold stays 5 MiB | Accepted (revisit) | 2026-12-11 |
+| [0803](0803-host-bridge-payloads-without-pooled-buffers.md) | Host bridge payloads serialized without pooled buffers; long strings escaped by Folio | Accepted (revisit) | 2026-12-11 |
+| [0804](0804-large-html-files-open-raw.md) | HTML files above the preview limit open in the raw view | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

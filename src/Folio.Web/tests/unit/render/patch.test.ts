@@ -4,7 +4,7 @@
 // tests run on jsdom.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Block, LightNode } from '../../../src/render/blocks';
-import { buildNode, MissingBlockError, type MountedBlock, patchBlocks } from '../../../src/render/patch';
+import { buildNode, currentInertDocumentForTest, INERT_DOCUMENT_BLOCKS, MissingBlockError, type MountedBlock, patchBlocks } from '../../../src/render/patch';
 import { MarkdownRenderer } from '../../../src/render/renderer';
 
 let root: HTMLElement;
@@ -153,5 +153,26 @@ describe('buildNode', () => {
     expect(allowed.getAttribute('src')).toBe('https://x.test/i.png');
     const inline = buildNode(document, el('img', [['src', 'data:image/png;base64,AA']])) as Element;
     expect(inline.getAttribute('src')).toBe('data:image/png;base64,AA');
+  });
+});
+
+describe('inert document rotation (folio-8gx.1, ADR 0802)', () => {
+  // DOMPurify leaves a NodeIterator registered on the inert document per sanitize; Chromium walks all of them for
+  // every node adopted out of it, so one document for the page's lifetime made a first render quadratic in blocks.
+  it('builds at most INERT_DOCUMENT_BLOCKS blocks in one inert document, then starts a new one', () => {
+    const light: LightNode = { t: 'e', tag: 'p', attrs: [], children: [{ t: 'x', text: 'x' }] };
+    const documents = new Set<Document>();
+    const total = INERT_DOCUMENT_BLOCKS * 3 + 1;
+    for (let i = 0; i < total; i++) {
+      const node = buildNode(document, light);
+      expect(node.ownerDocument).toBe(document);
+      const inert = currentInertDocumentForTest();
+      expect(inert).toBeDefined();
+      expect(inert).not.toBe(document);
+      documents.add(inert as Document);
+    }
+
+    expect(documents.size).toBeGreaterThanOrEqual(3);
+    expect(documents.size).toBeLessThanOrEqual(5);
   });
 });

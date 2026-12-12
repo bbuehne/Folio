@@ -13,6 +13,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:perf": "playwright test -c playwright.perf.config.ts",
     "test:e2e:update": "playwright test snapshots.spec.ts --update-snapshots=all",
     "gen:bridge": "node scripts/gen-bridge.ts",
     "ci": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build"

@@ -23,7 +23,10 @@ public static class OpenViewMode
     /// <item>a format without a rendered view (plain text, code, LaTeX) is raw, whatever the setting says;</item>
     /// <item>a Markdown or CSV/TSV document larger than the preview limit (<c>largeFile.previewThresholdBytes</c>, SPEC 5.10) is raw:
     /// its preview pane would only say the preview is off, so Rendered would show nothing and Split half a notice;</item>
-    /// <item>otherwise the setting (an HTML page is drawn by its own isolated view, which has no size limit).</item>
+    /// <item>an HTML page larger than the same limit is raw too (folio-8gx.1, ADR 0804): its isolated view has no limit of
+    /// its own, but a 50 MB page took 21 s and about 4 GB in the WebView2 processes to draw. Choosing Rendered still
+    /// draws it;</item>
+    /// <item>otherwise the setting.</item>
     /// </list>
     /// </summary>
     /// <param name="format">The file's format.</param>
@@ -40,7 +43,7 @@ public static class OpenViewMode
             return ViewMode.Raw;
         }
 
-        if (format.Kind != FormatKind.Html && ExceedsPreviewLimit(text, previewThresholdBytes))
+        if (ExceedsPreviewLimit(text, previewThresholdBytes))
         {
             return ViewMode.Raw;
         }

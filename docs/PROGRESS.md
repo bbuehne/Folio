@@ -1312,3 +1312,42 @@ Verification (2026-12-11, worktree branch, Windows 11 build 26200, window tests 
 - `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
 - `dotnet test --solution Folio.slnx -c Debug --no-build`: 3826 passed, 0 failed, 0 skipped. That covers Core, ViewModels, Architecture, Snap (119), Cli, Setup, PreviewHandler, App.Wpf and UiTests, including the 5 CrashRecoveryTests.
 - Web layer unchanged, so pnpm ci and e2e were not rerun.
+
+### Performance and large files (folio-8gx.1, folio-3ep, folio-fh3)
+Built (ADR 0801 to 0804, all Accepted (revisit); numbers and how to rerun in `docs/PERFORMANCE.md`):
+- **Budgets** (ADR 0801): SPEC only fixes the 150 ms live preview and "50 MB without freezing"; startup, open, new tab,
+  tab switch, typing, scrolling and memory budgets are proposed there for the owner to review.
+- **Harness:** `tools/Folio.Perf` (Release `Folio.exe`, `--automation`, `FOLIO_NO_ACTIVATE=1`, temporary data folders,
+  inputs from `tools/largefile`; times from Folio's render log and `waitRendered`; UI freezes by `WM_NULL` round trips;
+  memory of Folio plus its WebView2 tree; `--cores N` pins processors and sets `DOTNET_PROCESSOR_COUNT`). 19 launches per
+  full run, 17 with `--cores 2 --warm-runs 1`. Web side: `pnpm run test:perf` (Edge; `tests/perf/preview.spec.ts`,
+  `monaco.spec.ts`). Neither is part of `ci` or the gates.
+- **Fix 1, rendered Markdown quadratic in blocks** (ADR 0802): `patch.ts` builds blocks in a new inert document every 64
+  blocks (DOMPurify's NodeIterators made every adoption walk all earlier ones). 4.8 MiB in Folio 59.5 s -> 7.5 s; 1 MiB
+  2.9 -> 2.2 s; 2 MiB in Edge 23.8 -> 2.9 s. Test: `patch.test.ts` rotation; perf spec limit.
+- **Fix 2, 1.5 GB kept after a 50 MB open** (ADR 0803): `Folio.Core.Bridge.PayloadJson` replaces `JsonSerializer.Serialize`
+  for every host->page payload; long strings are escaped into unpooled buffers. Folio's private bytes with one 50 MB file
+  2.4 -> 1.0 GiB. Tests: `PayloadJsonTests` (exact round trip of every character, byte-identical short strings, unpaired
+  surrogates as before, a non-parallel heap test that fails on the old path).
+- **Fix 3, large HTML opened rendered** (ADR 0804, amends 0733): HTML above `largeFile.previewThresholdBytes` opens raw;
+  56 MiB 21.5 s / about 4 GB -> 2.2 s. Test: `DefaultViewModeTests`.
+- **Preview threshold:** stays 5 MiB (ADR 0802; lowering it would also take the table away from 2 to 5 MB CSV files, which
+  render in under a second). The large-file notice is unchanged.
+- **Monaco at 50 MB** (folio-3ep): Monaco's large-file mode engages by default (no tokenization above 20 MB, no worker sync
+  above 50 MiB); key events 32 to 48 ms, scroll p95 17 ms, the same as at 5 MB. No tuning needed.
+- **Spare editor in Release and on 2 cores** (folio-fh3): new tab median 400 ms with the spare vs 637 ms without on 24
+  processors; 635 vs 968 ms pinned to 2. Stays on; memory thresholds unchanged.
+- Every ADR 0801 budget holds on this machine after the fixes, on 24 processors and pinned to 2. Folio's window never
+  blocked more than 121 ms in any measurement.
+
+Known issues (with follow-ups):
+- The first rendered patch of a multi-MB Markdown file is one long page task (3.4 s at 4.8 MiB); folio-8gx.8.
+- Split-view updates above about 1 MiB lag by the full parse (0.7 s per MiB); SPEC's 150 ms is met at 100 KiB (82 ms).
+- The HTML view's live reload has no size gate; folio-8gx.9.
+- Large page->host strings still go through pooled deserialization buffers; folio-8gx.10.
+- About 150 MiB of WebView2 memory per rendered tab, bounded by the 8-editor cap; Folio's private bytes stay high after
+  large documents close until a gen-2 GC (not a leak; not changed).
+
+Not verified: anything but this one machine (Ryzen 9 9900X, 24 logical processors, 94 GiB, NVMe). `--cores 2` does not
+simulate a slower clock, cache, memory, disk, GPU or low RAM; a real low-end PC, a cold boot, an installed Velopack build and
+the spare's real memory-pressure path were not measured (docs/PERFORMANCE.md, "What can and cannot be simulated").

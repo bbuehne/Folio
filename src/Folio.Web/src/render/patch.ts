@@ -108,11 +108,32 @@ function build(doc: Document, light: LightNode, policy: ContentPolicy): Node {
   return el;
 }
 
+/**
+ * Blocks built in one inert document before a new one is made (folio-8gx.1, ADR 0802). DOMPurify creates a
+ * `NodeIterator` on the inert document for every sanitize call, and Chromium keeps each one registered on its
+ * document until a garbage collection; every node later adopted out of that document (removed from it) walks
+ * all of them. With one document for the page's lifetime that walk grew with every block ever built, so a
+ * first render of N blocks cost O(N^2): a 2 MiB Markdown document (15,000 blocks) took 24 s to render, 5 MB
+ * about a minute. A fresh document every few dozen blocks bounds the walk.
+ */
+export const INERT_DOCUMENT_BLOCKS = 64;
+
 let inert: Document | undefined;
+let inertUses = 0;
 
 /** A document without a browsing context: its elements load nothing and run nothing (DOMPurify's own trick). */
 function inertDocument(doc: Document): Document {
-  if (inert === undefined || inert.defaultView !== null) inert = doc.implementation.createHTMLDocument('');
+  if (inert === undefined || inert.defaultView !== null || inertUses >= INERT_DOCUMENT_BLOCKS) {
+    inert = doc.implementation.createHTMLDocument('');
+    inertUses = 0;
+  }
+
+  inertUses++;
+  return inert;
+}
+
+/** Test hook: the inert document the next {@link buildNode} would use, without counting a use. */
+export function currentInertDocumentForTest(): Document | undefined {
   return inert;
 }
 

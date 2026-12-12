@@ -78,7 +78,7 @@ public sealed class DefaultViewModeTests : IDisposable
     }
 
     [Fact]
-    public async Task A_markdown_or_csv_file_above_the_preview_limit_opens_raw_but_html_does_not()
+    public async Task A_markdown_csv_or_html_file_above_the_preview_limit_opens_raw()
     {
         Assert.True(_settings.Store.Update(s => s with { LargeFile = s.LargeFile with { PreviewThresholdBytes = LargeFileSettings.MinPreviewThresholdBytes } }).Success);
         string big = new('x', (int)LargeFileSettings.MinPreviewThresholdBytes + 1);
@@ -87,7 +87,8 @@ public sealed class DefaultViewModeTests : IDisposable
         Assert.Equal(ViewMode.Raw, (await OpenAsync("big.md", big)).ViewMode);
         Assert.Equal(ViewMode.Raw, (await OpenAsync("big.csv", big)).ViewMode);
         Assert.Equal(ViewMode.Rendered, (await OpenAsync("exact.md", exact)).ViewMode); // the page's rule: above, not at
-        Assert.Equal(ViewMode.Rendered, (await OpenAsync("big.html", big)).ViewMode); // the isolated HTML view has no limit
+        Assert.Equal(ViewMode.Raw, (await OpenAsync("big.html", big)).ViewMode); // ADR 0804: the same limit for HTML
+        Assert.Equal(ViewMode.Rendered, (await OpenAsync("exact.html", exact)).ViewMode);
 
         SetDefault(DefaultViewMode.Split);
         Assert.Equal(ViewMode.Raw, (await OpenAsync("big2.md", big)).ViewMode);

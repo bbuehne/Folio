@@ -30,17 +30,30 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
     /// <exception cref="SnapException">Any failure, with a message naming the step.</exception>
     public async Task<IReadOnlyList<string>> RunAsync(CancellationToken cancellationToken)
     {
-        string root = Path.Combine(Path.GetTempPath(), "folio-snap", Guid.NewGuid().ToString("N"));
-        string dataDir = Path.Combine(root, "data");
-        string inputsDir = Path.Combine(root, "inputs");
-        Directory.CreateDirectory(dataDir);
+        // The run folder is unique (and under the user's temp); Folio only ever sees it as a drive root such as S:\ (ADR 0817).
+        string realRoot = Path.Combine(Path.GetTempPath(), "folio-snap", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(realRoot);
         Directory.CreateDirectory(options.OutputDirectory);
         bool succeeded = false;
         var written = new List<string>();
+        SnapDrive? drive = null;
+        EventHandler? onExit = null;
         try
         {
+            drive = SnapDrive.Create(realRoot);
+            SnapDrive mapped = drive;
+            // Backstops for paths where the finally cannot run (Ctrl+C is turned into a cancellation by Program; this covers a kill of the host's console and process exit).
+            onExit = (_, _) => mapped.Dispose();
+            AppDomain.CurrentDomain.ProcessExit += onExit;
+            string root = drive.Root;
+            output.WriteLine($"Folio.Snap: temporary drive {drive.Letter}: -> {realRoot}");
+            string dataDir = Path.Combine(root, "data");
+            string inputsDir = Path.Combine(root, "inputs");
+            Directory.CreateDirectory(dataDir);
+            _guard.Register(root, dataDir, inputsDir);
             SnapShot[] windowShots = [.. options.Manifest.Shots.Where(s => s.RestoreNotice is null && !s.NeedsOwnProcess)];
             Dictionary<SnapShot, IReadOnlyList<string>> inputs = PrepareInputs(inputsDir, windowShots);
+            _guard.Register(inputs.Values.SelectMany(p => p));
             _currentDataDir = dataDir;
             if (windowShots.Length > 0)
             {
@@ -86,17 +99,24 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             if (!succeeded)
             {
                 await StopAfterFailureAsync().ConfigureAwait(false);
-                output.WriteLine($"Folio.Snap: Folio's logs and data are kept in {_currentDataDir ?? dataDir}");
+                output.WriteLine($"Folio.Snap: Folio's logs and data are kept in {drive?.ToReal(_currentDataDir ?? realRoot) ?? realRoot}");
             }
 
             _folio?.Dispose();
+            if (onExit is not null)
+            {
+                AppDomain.CurrentDomain.ProcessExit -= onExit;
+            }
+
+            // The mapping goes first, always (success, failure, cancellation): the letter must not outlive the run.
+            drive?.Dispose();
             if (succeeded && !options.KeepTemp)
             {
-                TryDelete(root);
+                TryDelete(realRoot);
             }
             else if (succeeded)
             {
-                output.WriteLine($"Folio.Snap: temp folder kept: {root}");
+                output.WriteLine($"Folio.Snap: temp folder kept: {realRoot}");
             }
         }
     }
@@ -135,6 +155,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                     _timeouts.Render + TimeSpan.FromSeconds(30),
                     cancellationToken),
                 () => Task.CompletedTask).ConfigureAwait(false); // CaptureDialog itself waits for the dialog to render
+            _guard.Verify(themeLabel);
 
             string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
             File.Move(captured.Path, target, overwrite: true);
@@ -201,6 +222,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
 
     private void Start(string dataDir)
     {
+        _guard.Register(dataDir);
         if (!File.Exists(options.FolioExe))
         {
             throw new SnapException($"Folio.exe was not found at '{options.FolioExe}'. Build it first: dotnet build Folio.slnx -c Debug");
@@ -287,6 +309,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         CancellationToken cancellationToken)
     {
         AutomationCaptured captured = await CaptureCheckedAsync(client, shot, themeLabel, window, cancellationToken).ConfigureAwait(false);
+        _guard.Verify(themeLabel);
 
         string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
         File.Move(captured.Path, target, overwrite: true);
@@ -385,6 +408,8 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
 
         string folder = Path.Combine(shotInputs, shot.Name);
         IReadOnlyList<string> paths = PrepareInputs(shotInputs, [shot])[shot];
+        _guard.Register(paths);
+        _guard.Register(shotInputs, shotData);
 
         Start(shotData);
         AutomationClient client = _client!;
@@ -484,6 +509,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             cancellationToken);
 
     private string? _currentDataDir;
+    private readonly PathGuard _guard = PathGuard.ForCurrentUser();
 
     private async Task StepAsync(string step, Func<CancellationToken, Task> action, TimeSpan timeout, CancellationToken cancellationToken) =>
         await StepAsync(

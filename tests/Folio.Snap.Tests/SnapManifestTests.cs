@@ -249,6 +249,46 @@ public sealed class SnapManifestTests : IDisposable
     }
 
     [Fact]
+    public void M8Manifest_ParsesWithACrashedRunShotInItsOwnProcess()
+    {
+        SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m8.snap.json"));
+        SnapShot shot = Assert.Single(parsed.Shots, s => s.Name == "crash-recovery-notice");
+        Assert.Equal("task-lists.md", Assert.Single(shot.CrashedRunUnsaved!).FileName);
+        Assert.True(shot.NeedsOwnProcess);
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "n", "files": [ { "path": "a.md" } ], "crashedRun": {} }""", "needs 1 to")]
+    [InlineData("""{ "name": "n", "files": [ { "path": "a.md" } ], "crashedRun": { "unsavedFiles": [ { "path": "a.md" }, { "path": "a.md" } ] } }""", "two crashedRun files")]
+    [InlineData("""{ "name": "n", "restoreNotice": { "missingFiles": ["x.md"] }, "crashedRun": { "unsavedFiles": [ { "path": "a.md" } ] } }""", "cannot be combined")]
+    public void InvalidCrashedRunShots_AreRejected(string shot, string expected)
+    {
+        Assert.Contains(expected, Fails($$"""{ "version": 1, "shots": [ {{shot}} ] }"""), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SeededCrashedRun_LeavesTheMarkerAReportAndAnIntactUnsavedBuffer()
+    {
+        string data = Path.Combine(_dir, "data");
+        string work = Path.Combine(_dir, "work");
+        File.WriteAllText(Path.Combine(_dir, "unsaved.md"), "# unsaved\n");
+        SnapManifest manifest = Parse(
+            """{ "version": 1, "shots": [ { "name": "crash", "files": [ { "path": "unsaved.md" } ], "crashedRun": { "unsavedFiles": [ { "path": "unsaved.md" } ] } } ] }""");
+
+        await RestoreNoticeSeeder.SeedCrashedRunAsync(Assert.Single(manifest.Shots), data, work, TestContext.Current.CancellationToken);
+
+        Folio.Core.Paths.AppPaths paths = Folio.Core.Paths.AppPaths.FromEnvironment(data);
+        using var store = new Folio.Core.Session.SessionStore(paths);
+        Folio.Core.Session.SessionRestoreResult restored = await store.RestoreAsync(TestContext.Current.CancellationToken);
+        var dirty = Assert.IsType<Folio.Core.Session.TabRestoreOutcome.DirtyRestored>(Assert.Single(Assert.Single(restored.Windows).Tabs).Outcome);
+        Assert.StartsWith("A line typed", dirty.Buffer.Text, StringComparison.Ordinal);
+        Folio.Core.Diagnostics.UncleanExit? previous = new Folio.Core.Diagnostics.RunMarker(paths).Begin(1, "test", DateTimeOffset.Now);
+        Assert.NotNull(previous);
+        Assert.NotNull(previous!.CrashReportPath);
+        Assert.Equal("# unsaved\n", File.ReadAllText(Path.Combine(_dir, "unsaved.md"))); // only the copy in work was used
+    }
+
+    [Fact]
     public void CommandLine_RequiresExeOutAndManifest()
     {
         Assert.Contains("required", Assert.Throws<SnapException>(() => Folio.Snap.Program.ParseArgs(["--exe", "f.exe"])).Message, StringComparison.Ordinal);

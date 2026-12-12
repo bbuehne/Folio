@@ -34,6 +34,17 @@ internal sealed class SnapRestoreNoticeSpec
 }
 
 /// <summary>
+/// Makes the shot's Folio start after a run that crashed (ADR 0800): the previous session holds these files with unsaved
+/// changes (intact hot-exit buffers), the run marker is left behind and a crash report exists, so the recovery notice shows.
+/// The restored tabs open in a window of their own; the shot captures its own window, where the notice shows too.
+/// </summary>
+internal sealed class SnapCrashedRunSpec
+{
+    /// <summary>Files restored with unsaved changes.</summary>
+    public SnapFileSpec[]? UnsavedFiles { get; init; }
+}
+
+/// <summary>
 /// One <c>afterLoad</c> step as written in the manifest. <see cref="Step"/> picks the kind; the other properties belong to
 /// particular kinds (validated in <see cref="SnapManifest.Parse"/>, which rejects a property a step does not use).
 /// </summary>
@@ -96,6 +107,9 @@ internal sealed class SnapShotSpec
     public SnapFileSpec[]? SupportFiles { get; init; }
 
     public SnapRestoreNoticeSpec? RestoreNotice { get; init; }
+
+    /// <summary>Start after a crashed run (ADR 0800); see <see cref="SnapCrashedRunSpec"/>.</summary>
+    public SnapCrashedRunSpec? CrashedRun { get; init; }
 
     /// <summary>
     /// Open the shot's folder (its files and support files) as the window's workspace, so the sidebar tree shows it
@@ -248,6 +262,9 @@ internal sealed record SnapShot(
 {
     public SnapRestoreNotice? RestoreNotice { get; init; }
 
+    /// <summary>Files the previous (crashed) run left unsaved, or null for a normal start (ADR 0800).</summary>
+    public IReadOnlyList<SnapInput>? CrashedRunUnsaved { get; init; }
+
     /// <summary>Open the shot's folder as the window's workspace (the sidebar tree), before its files.</summary>
     public bool Workspace { get; init; }
 
@@ -264,7 +281,7 @@ internal sealed record SnapShot(
     public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
 
     /// <summary>True for a shot that needs a Folio process of its own per theme: settings to apply, or state its steps change.</summary>
-    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0;
+    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null;
 }
 
 /// <summary>
@@ -472,7 +489,36 @@ internal sealed partial class SnapManifest
                 themes.Add(parsed);
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
+            IReadOnlyList<SnapInput>? crashedRun = null;
+            if (shot.CrashedRun is { } crashed)
+            {
+                if (shot.RestoreNotice is not null)
+                {
+                    throw new SnapException($"{where}: crashedRun and restoreNotice cannot be combined.");
+                }
+
+                var unsaved = new List<SnapInput>();
+                var unsavedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (SnapFileSpec file in crashed.UnsavedFiles ?? [])
+                {
+                    SnapInput input = ResolveInput(file, baseDirectory, where);
+                    if (!unsavedNames.Add(input.FileName))
+                    {
+                        throw new SnapException($"{where}: two crashedRun files are named '{input.FileName}'.");
+                    }
+
+                    unsaved.Add(input);
+                }
+
+                if (unsaved.Count is 0 or > AutomationProtocol.MaxPaths)
+                {
+                    throw new SnapException($"{where}: crashedRun needs 1 to {AutomationProtocol.MaxPaths} unsavedFiles.");
+                }
+
+                crashedRun = unsaved;
+            }
+
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
         return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps);

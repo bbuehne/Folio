@@ -61,6 +61,10 @@ or manifest error.
   "changedFiles": [ { "path": ... } ] }`. The shot seeds a session in its own data directory (a file that is gone, a
   hot-exit buffer that is damaged, a file changed while Folio was closed), starts Folio, and captures the restore notice
   dialog it shows (ADR 0113 amendment, ADR 0110 amendment).
+- `crashedRun` (with `files`): `{ "unsavedFiles": [ { "path": ... } ] }`. Before the shot's own Folio starts, its data
+  directory is left as a crashed run leaves it: a session whose tabs hold unsaved changes, the run marker of a process that
+  never exited and a crash report. Folio then shows the recovery notice under the menu of every window, including the shot's
+  (ADR 0800). Not combined with `restoreNotice`.
 
 ## Settings and afterLoad steps (external-change shots, ADR 0376)
 

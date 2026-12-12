@@ -74,6 +74,38 @@ internal static class RestoreNoticeSeeder
         }
     }
 
+    /// <summary>
+    /// Leaves <paramref name="dataDirectory"/> as a crashed run would (ADR 0800): a session whose tabs hold unsaved changes in
+    /// intact hot-exit buffers, the run marker of a process that never exited, and a crash report written after it started.
+    /// All through Core's own types, so the formats are the real ones.
+    /// </summary>
+    /// <exception cref="SnapException">The seed could not be written.</exception>
+    public static async Task SeedCrashedRunAsync(SnapShot shot, string dataDirectory, string workFolder, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(workFolder);
+        AppPaths paths = AppPaths.FromEnvironment(dataDirectory);
+        var tabs = new List<TabSnapshot>();
+        foreach (SnapInput input in shot.CrashedRunUnsaved!)
+        {
+            string path = Materialize(input, workFolder);
+            tabs.Add(new TabSnapshot(NewTabId(tabs.Count), Edit(await LoadAsync(path, shot, cancellationToken).ConfigureAwait(false)), true) { Path = path });
+        }
+
+        using (var store = new SessionStore(paths))
+        {
+            await store.ExitAsync(new SessionSnapshot([new WindowSnapshot(null, tabs, 0)]), cancellationToken).ConfigureAwait(false);
+        }
+
+        DateTimeOffset started = DateTimeOffset.Now.AddMinutes(-20);
+        new Folio.Core.Diagnostics.RunMarker(paths).Begin(4242, "snap", started); // never ended: the next start finds it
+        if (Folio.Core.Diagnostics.CrashReport.Write(paths.CrashDirectory, new Folio.Core.Diagnostics.CrashReportInfo(
+                "AppDomain.UnhandledException", new InvalidOperationException("A crash seeded by Folio.Snap."), true, "snap", started, DateTimeOffset.Now,
+                null, "Written", [])) is null)
+        {
+            throw new SnapException($"shot '{shot.Name}': the seeded crash report could not be written.");
+        }
+    }
+
     private static string NewTabId(int index) => (index + 1).ToString("x32", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string Materialize(SnapInput input, string workFolder)

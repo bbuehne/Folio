@@ -1,0 +1,18 @@
+// Folio.Snap manifest for milestone M8 (Hardening): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m8 --manifest tools/Folio.Snap/m8.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // The recovery notice after a crash (folio-8gx.3, ADR 0800): the previous run left a tab with unsaved changes, its run
+      // marker and a crash report, so this start restores the tab unsaved and says so under the menu, with Show crash report
+      // and Dismiss. The restored tab opens in a window of its own; this shot is the shot's own window, where the notice shows too.
+      "name": "crash-recovery-notice",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      // The notice is set when the session is restored, before Folio.Snap opens the shot window, so no wait step is needed.
+      "crashedRun": { "unsavedFiles": [ { "path": "../../fixtures/markdown/task-lists.md" } ] }
+    }
+  ]
+}

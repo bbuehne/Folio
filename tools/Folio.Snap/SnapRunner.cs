@@ -350,6 +350,12 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         Directory.CreateDirectory(shotData);
         _currentDataDir = shotData;
         SnapFiles.WriteSettings(shot.Settings, shotData, $"shot '{shot.Name}'");
+        if (shot.CrashedRunUnsaved is not null)
+        {
+            // The previous run crashed (ADR 0800): its session, marker and report are in place before Folio starts.
+            await RestoreNoticeSeeder.SeedCrashedRunAsync(shot, shotData, Path.Combine(shotInputs, "previous-run"), cancellationToken).ConfigureAwait(false);
+        }
+
         string folder = Path.Combine(shotInputs, shot.Name);
         IReadOnlyList<string> paths = PrepareInputs(shotInputs, [shot])[shot];
 

@@ -194,6 +194,50 @@ public sealed class SettingsWindowStructureTests
         Assert.Equal(900, SettingsLayout.EffectiveWidth(900, 0));
     }
 
+    /// <summary>
+    /// folio-npm: the rule at every monitor DPI and interface size. A window <c>dips</c> wide at interface scale
+    /// <c>scale</c> (InterfaceScaling grows the window's DIP size by the scale) covers <c>dips * scale * dpi / 96</c>
+    /// device pixels; WPF hands the window that width back as DIPs (<c>device * 96 / dpi</c>), which is what
+    /// <see cref="SettingsLayout.EffectiveWidth"/> takes. So the minimum window (MinWidth 560 in SettingsWindow.xaml) is narrow
+    /// and the default one (Width 920) is wide on any monitor, and the breakpoint sits at 720 effective pixels.
+    /// </summary>
+    [Theory]
+    [InlineData(96u, 1.0)]
+    [InlineData(144u, 1.0)]
+    [InlineData(192u, 1.0)]
+    [InlineData(96u, 1.75)]
+    [InlineData(144u, 1.75)]
+    [InlineData(192u, 1.75)]
+    public void The_layout_depends_on_effective_width_at_every_monitor_dpi_and_interface_size(uint dpi, double scale)
+    {
+        double Effective(double designDips)
+        {
+            double device = designDips * scale * dpi / 96.0; // what the monitor shows
+            double windowDips = device * 96.0 / dpi; // Window.ActualWidth
+            return SettingsLayout.EffectiveWidth(windowDips, scale);
+        }
+
+        Assert.True(SettingsLayout.IsNarrow(Effective(560)), "the minimum window is narrow");
+        Assert.True(SettingsLayout.IsNarrow(Effective(600)), "the UI test's 600 DIP window is narrow");
+        Assert.True(SettingsLayout.IsNarrow(Effective(SettingsLayout.NarrowWidth - 1)));
+        Assert.False(SettingsLayout.IsNarrow(Effective(SettingsLayout.NarrowWidth)));
+        Assert.False(SettingsLayout.IsNarrow(Effective(920)), "the default window is wide");
+        Assert.Equal(600, Effective(600), precision: 9);
+    }
+
+    /// <summary>
+    /// folio-npm, the case seen on a 150% monitor: a DPI-unaware UI Automation Resize clamped the window to 1260 device
+    /// pixels (840 DIPs, its 560 DIP minimum scaled twice). That window really is 840 effective pixels wide, so the wide layout
+    /// was right; the fix is in the test's resize (Folio.UiTests WindowSizing), not in this rule.
+    /// </summary>
+    [Fact]
+    public void A_window_1260_device_pixels_wide_at_150_percent_is_840_effective_pixels_and_wide()
+    {
+        double windowDips = 1260 * 96.0 / 144;
+        Assert.Equal(840, windowDips, precision: 9);
+        Assert.False(SettingsLayout.IsNarrow(SettingsLayout.EffectiveWidth(windowDips, 1.0)));
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(500, true)]

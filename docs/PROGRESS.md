@@ -1314,6 +1314,23 @@ Known issues / not verified:
   SettingsWindowTests, PrintSettingsWindowTests, ZoomUiTests, DefaultAppTests and WelcomeWindowTests in a working desktop.
 - Windows high contrast was not captured (Snap cannot switch it).
 
+**Narrow layout on a scaled monitor (folio-npm).** `SettingsWindowPlacementTests` narrow test failed on the owner's machine
+(all three monitors 144 DPI / 150%, measured with GetDpiForMonitor) and passed on CI at 100%. Cause: the test harness, not the
+layout rule. The test process is DPI-unaware, and a DPI-unaware UI Automation `TransformPattern.Resize` on Folio's
+PerMonitorV2 window clamps to the window's minimum track size read in device pixels but applied as 96-DPI logical pixels, so
+the minimum is scaled twice. Evidence: on the main window (MinWidth 480 DIP), Resize(300) from an unaware thread gave
+1080 device px (720 DIP), from a per-monitor-aware thread 720 device px (480 DIP); `SetWindowPos` from either clamped
+correctly to 720 device px. A temporary log in `SettingsWindow.UpdateLayoutMode` (removed) showed the failing run at
+ActualWidth 840, MinWidth 560, interface scale 1, PixelsPerDip 1.5: the window really was 840 effective pixels wide, so the
+wide layout was correct (840 = 560 x 1.5 x 1.5 device px / 1.5). The owner's rectangles were in the unaware process's 96-DPI
+space (DISPLAY3 is at device X 7680, logical 5120). Fix: `tests/Folio.UiTests/WindowSizing.ResizeInDips` resizes per-monitor
+DPI aware (thread context only) with device pixels for the window's own DPI; both placement tests use it, still asking for
+600 DIP. With it the log showed ActualWidth 600, narrow, restored narrow after restart; SettingsWindowPlacementTests and
+SettingsWindowTests (11) pass on DISPLAY3 at 150%. Product code unchanged apart from a doc comment; new App.Wpf theory checks
+the rule at 96/144/192 DPI x 100/175% interface size and the 1260 px / 150% case. The same double clamp likely explains the
+"mixed-DPI min-size clamp" noted under folio-77u for Folio.Snap's resize-based narrow shot (not verified; Snap not changed).
+People dragging the border are not affected.
+
 
 ### Welcome uses the Settings wording (folio-096)
 The Welcome window's four opt-in choices now take label, description and tag from `SettingsCatalog` through a new `WelcomeChoice` (ViewModels), exposed as `WelcomeViewModel.PathChoice/MarkdownChoice/HtmlChoice/UpdatesChoice`. Wording changes: "Add the folio command to my PATH" -> "Add folio to my PATH"; "Use Folio for Markdown files (.md, .markdown)" -> "Markdown files" and "Use Folio for HTML files (.html, .htm)" -> "HTML files", under an "Open with Folio" heading (the catalogue's group), each with the catalogue description; a "Changes Windows" tag after PATH and both associations and "Uses the internet" after the update check. The old shared association hint is replaced by the per-row descriptions; "Folio never makes itself the default app" and the "Adds <folder>" line stay as Welcome-only notes. AutomationIds are unchanged (new: `Welcome_*Tag`, `Welcome_*Hint`, `Welcome_OpenWithHeading`, `Welcome_AddToPathFolder`). A ViewModels test fails if a choice differs from its catalogue row. Not verified: the window itself (no desktop in this session); WelcomeWindowLoadTests, WelcomeWindowTests and the Snap shots still need running.

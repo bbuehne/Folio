@@ -212,6 +212,10 @@ internal sealed class PrimaryShell
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
+        appViewModel.DescribeSettingsWindow( // ADR 0805: Windows integration applies only where the follower runs (installed copies)
+            windowsIntegrationApplies: associations is not null,
+            version: Program.Version,
+            stylesheetPath: Path.Combine(_paths.StylesDirectory, UserStyleStore.FileName));
 
         // Interface size (folio-4x5.16, ADR 0734): display.interfaceScale times the Windows text size, applied to every Folio
         // window before the first one opens and followed live.

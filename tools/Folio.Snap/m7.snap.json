@@ -51,6 +51,8 @@
       "captureWindow": "SettingsWindow",
       "afterLoad": [
         { "step": "command", "id": "app.settings" },
+        // The redesigned window (folio-5l5) shows one page at a time: open Windows integration first.
+        { "step": "select", "id": "SettingsPage_integration", "timeoutSeconds": 20 },
         { "step": "scrollIntoView", "id": "Setting_AskToMakeDefaultHint", "timeoutSeconds": 20 }
       ]
     },

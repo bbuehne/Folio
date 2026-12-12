@@ -13,6 +13,140 @@
       "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
       // The notice is set when the session is restored, before Folio.Snap opens the shot window, so no wait step is needed.
       "crashedRun": { "unsavedFiles": [ { "path": "../../fixtures/markdown/task-lists.md" } ] }
+    },
+    {
+      // Settings > Appearance (the page the window opens on): theme, document zoom, interface size (folio-5l5, ADR 0805). Document zoom is 125%, so its row shows the changed bar and its reset button.
+      "name": "settings-appearance",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false, "editor.zoom": 1.25},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_appearance", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Appearance", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Files: changes on disk, saving, opening, and the collapsed Advanced section (folio-5l5, ADR 0805). Autosave on (its delay row is enabled) and hot exit off, both changed.
+      "name": "settings-files",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false, "autosave.enabled": true, "hotExit": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_files", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Files", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Editor (folio-5l5, ADR 0805). Minimap on (changed).
+      "name": "settings-editor",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false, "editor.minimap": true},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_editor", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Editor", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Preview: the custom stylesheet and the pointer to Privacy and security (folio-5l5, ADR 0805).
+      "name": "settings-preview",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_preview", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Preview", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Privacy and security: remote content and scripts, each tagged (folio-5l5, ADR 0805).
+      "name": "settings-privacy",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_privacy", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Privacy and security", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Print and PDF (folio-5l5, ADR 0805).
+      "name": "settings-print",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_print", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Print and PDF", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Windows integration. This is a dev build, so the installed-only switches are off and say why (folio-5l5, ADR 0805).
+      "name": "settings-integration",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false, "fileAssociations.askToMakeDefault": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_integration", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Windows integration", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Updates and about: version, settings file, keyboard shortcuts (folio-5l5, ADR 0805).
+      "name": "settings-about",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_about", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Updates and about", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Search across every page: "remote" finds the Markdown and HTML remote-content switches on Privacy and security and
+      // counts the matches in the page list; each row shows where it lives.
+      "name": "settings-search",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "display.followWindowsTextSize": false },
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "setValue", "id": "Settings_Search", "text": "remote", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_ResultSummary", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // "Changed only": the settings that differ from their defaults, from every page.
+      "name": "settings-changed-only",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "display.followWindowsTextSize": false, "editor.minimap": true, "editor.fontSize": 16, "hotExit": false },
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "toggle", "id": "Settings_ChangedOnly", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_ResultSummary", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Interface size 175% at the window's default size (920 x 680 grown by the scale, within the work area). Whether this is
+      // the wide or the narrow layout (under 720 effective pixels) depends on the screen: on a screen too small for the grown
+      // window it is narrow. The narrow layout's logic is covered by SettingsWindowStructureTests.
+      "name": "settings-175",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "display.interfaceScale": 1.75, "display.followWindowsTextSize": false },
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Appearance", "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

@@ -55,6 +55,14 @@ public sealed class SettingRowViewModel : ObservableObject
     /// <summary>True when <see cref="TagText"/> is set.</summary>
     public bool HasTag => TagText is not null;
 
+    /// <summary>The Segoe Fluent Icons glyph shown before <see cref="TagText"/> (a screen, a globe, or an info mark); null with no tag.</summary>
+    public string? TagGlyph => !_isAvailable ? "\uE946" : Info.Tag switch
+    {
+        SettingTag.ChangesWindows => "\uE7F4",
+        SettingTag.UsesInternet => "\uE774",
+        _ => null,
+    };
+
     /// <summary>False for an installed-only setting in a copy that does not write to Windows (a development or test build): shown, disabled, with the reason.</summary>
     public bool IsAvailable
     {
@@ -65,6 +73,7 @@ public sealed class SettingRowViewModel : ObservableObject
             {
                 OnPropertyChanged(nameof(TagText));
                 OnPropertyChanged(nameof(HasTag));
+                OnPropertyChanged(nameof(TagGlyph));
                 OnPropertyChanged(nameof(UnavailableReason));
                 OnPropertyChanged(nameof(HelpText));
             }

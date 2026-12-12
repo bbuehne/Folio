@@ -5,6 +5,11 @@ namespace Folio.App.Wpf;
 
 public partial class App : Application
 {
+    public App()
+    {
+        Controls.TemplatePartNames.Register(); // names for nameless buttons in the theme's templates (ADR 0815)
+    }
+
     /// <summary>Fluent theme resources the shell's own XAML uses with DynamicResource (ADR 0071).</summary>
     internal static readonly string[] ThemeResourceKeys =
     [

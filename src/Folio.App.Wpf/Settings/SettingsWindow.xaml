@@ -201,13 +201,21 @@
                                                Visibility="{Binding ZoomPercentError, Converter={StaticResource VisibleWhen}}"
                                                AutomationProperties.AutomationId="Setting_Zoom_Error" />
                                 </s:SettingCard.Footer>
-                                <ComboBox IsEditable="True" MinWidth="150" ItemsSource="{Binding ZoomChoices}"
+                                <ComboBox IsEditable="True" Width="160" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" ItemsSource="{Binding ZoomChoices}"
                                           Text="{Binding ZoomPercentText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                           AutomationProperties.AutomationId="Setting_Zoom" AutomationProperties.Name="{Binding Rows[editor.zoom].Label}"
-                                          AutomationProperties.HelpText="{Binding Rows[editor.zoom].HelpText}" />
+                                          AutomationProperties.HelpText="{Binding Rows[editor.zoom].HelpText}">
+                                    <!-- The editable combo draws a strong line under its text box; the plain combo next to it does not. Same stroke for both. -->
+                                    <ComboBox.Resources>
+                                        <SolidColorBrush x:Key="ControlStrongStrokeColorDefaultBrush" Color="{DynamicResource ControlStrokeColorDefault}" />
+                                        <SolidColorBrush x:Key="TextControlBorderBrush" Color="{DynamicResource ControlStrokeColorDefault}" />
+                                        <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="{DynamicResource ControlStrokeColorDefault}" />
+                                        <SolidColorBrush x:Key="ControlElevationBorderBrush" Color="{DynamicResource ControlStrokeColorDefault}" />
+                                    </ComboBox.Resources>
+                                </ComboBox>
                             </s:SettingCard>
                             <s:SettingCard Row="{Binding Rows[display.interfaceScale]}">
-                                <ComboBox MinWidth="150" ItemsSource="{Binding InterfaceScaleChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                <ComboBox Width="160" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" ItemsSource="{Binding InterfaceScaleChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                           SelectedValue="{Binding InterfaceScale, Mode=TwoWay}"
                                           AutomationProperties.AutomationId="Setting_InterfaceScale" AutomationProperties.Name="{Binding Rows[display.interfaceScale].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[display.interfaceScale].HelpText}" />
@@ -248,7 +256,7 @@
                                                Visibility="{Binding AutosaveDelayError, Converter={StaticResource VisibleWhen}}"
                                                AutomationProperties.AutomationId="Setting_AutosaveDelay_Error" />
                                 </s:SettingCard.Footer>
-                                <s:NumberField Unit="seconds" Step="0.5" Minimum="0.25" Maximum="600" IsEnabled="{Binding IsAutosaveDelayEnabled}"
+                                <s:NumberField Unit="seconds" SingularUnit="second" Step="0.5" Minimum="0.25" Maximum="600" IsEnabled="{Binding IsAutosaveDelayEnabled}"
                                                Text="{Binding AutosaveDelayText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                AutomationProperties.AutomationId="Setting_AutosaveDelay" AutomationProperties.Name="Autosave delay in seconds"
                                                AutomationProperties.HelpText="{Binding Rows[autosave.delayMs].HelpText}" />
@@ -381,7 +389,7 @@
                         <StackPanel Visibility="{Binding Groups[print.page].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[print.page].Heading}" Style="{StaticResource SettingsGroupHeading}" />
                             <s:SettingCard Row="{Binding Rows[print.pageSize]}">
-                                <ComboBox MinWidth="150" MaxWidth="320" ItemsSource="{Binding PrintPageSizeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                <ComboBox Width="160" BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" ItemsSource="{Binding PrintPageSizeChoices}" DisplayMemberPath="Label" SelectedValuePath="Value"
                                           SelectedValue="{Binding PrintPageSize, Mode=TwoWay}"
                                           AutomationProperties.AutomationId="Setting_PrintPageSize" AutomationProperties.Name="{Binding Rows[print.pageSize].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[print.pageSize].HelpText}" />

@@ -46,6 +46,12 @@ public sealed record SettingInfo(string Id, string? Key, string PageId, string G
     /// <summary>In the page's collapsed "Advanced" part.</summary>
     public bool Advanced { get; init; }
 
+    /// <summary>
+    /// Only points to a setting on another page (it is not a setting itself): the window shows it in results but does not count it
+    /// as a match.
+    /// </summary>
+    public bool IsPointer { get; init; }
+
     /// <summary>Indented under the row before it (it depends on that row).</summary>
     public bool Child { get; init; }
 
@@ -92,7 +98,7 @@ public static class SettingsCatalog
     /// <summary>The paper sizes of an exported PDF (ADR 0610).</summary>
     public static IReadOnlyList<SettingsChoice<PrintPageSize>> PrintPageSizeChoices { get; } =
     [
-        new(PrintPageSize.Auto, "Automatic (Letter or A4 from the Windows region)"),
+        new(PrintPageSize.Auto, "Automatic"),
         new(PrintPageSize.Letter, "Letter"),
         new(PrintPageSize.A4, "A4"),
         new(PrintPageSize.Legal, "Legal"),
@@ -164,6 +170,12 @@ public static class SettingsCatalog
 
     internal static string Number(double value) => value.ToString("0.######", Culture);
 
+    /// <summary>The unit word for <paramref name="value"/>: <paramref name="singular"/> for exactly one, otherwise <paramref name="plural"/> ("1 second", "0.5 seconds", "2 seconds").</summary>
+    public static string UnitFor(double value, string singular, string plural) => value == 1 ? singular : plural;
+
+    /// <summary>The number and its unit word, "1 second" or "30 seconds".</summary>
+    public static string Quantity(double value, string singular, string plural) => Number(value) + " " + UnitFor(value, singular, plural);
+
     private static string OnOff(bool value) => value ? "On" : "Off";
 
     private static string Choice<T>(IReadOnlyList<SettingsChoice<T>> choices, T value) =>
@@ -207,7 +219,7 @@ public static class SettingsCatalog
         Value("autosave.delayMs", "files", "files.saving", "After",
             "Time without typing before a changed file is saved.",
             "autosave delay wait seconds milliseconds",
-            s => Number(s.Autosave.DelayMs / 1000.0) + " seconds") with { Child = true },
+            s => Quantity(s.Autosave.DelayMs / 1000.0, "second", "seconds")) with { Child = true },
         Switch("hotExit", "files", "files.saving", "Restore unsaved changes",
             "Keep unsaved edits when Folio quits and bring them back next time.",
             "hot exit session unsaved", s => s.HotExit) with { Glyph = "" },
@@ -236,7 +248,7 @@ public static class SettingsCatalog
             "styles\\preview.css in the settings folder restyles rendered Markdown and CSV.",
             "css custom style stylesheet", s => s.Markdown.CustomCss) with { Glyph = "" },
         Action("#privacyPointer", "preview", "preview.markdown", "Remote content and HTML scripts",
-            "These are on the Privacy and security page.", "remote images scripts javascript") with { Glyph = "" },
+            "These are on the Privacy and security page.", "remote images scripts javascript") with { IsPointer = true, Glyph = "" },
 
         // ---- Privacy and security ----
         Switch("markdown.allowRemoteContent", "privacy", "privacy.markdown", "Load remote images and content",
@@ -251,7 +263,7 @@ public static class SettingsCatalog
 
         // ---- Print and PDF ----
         Value("print.pageSize", "print", "print.page", "Paper size",
-            "Export to PDF only. Print uses the print dialog.", "page size a4 letter legal a3 a5 pdf",
+            "Export to PDF only. Print uses the print dialog. Automatic picks Letter or A4 from the Windows region.", "page size a4 letter legal a3 a5 pdf",
             s => Choice(PrintPageSizeChoices, s.Print.PageSize)) with { Glyph = "" },
         Value("print.orientation", "print", "print.page", "Orientation",
             "Export to PDF only.", "portrait landscape pdf",

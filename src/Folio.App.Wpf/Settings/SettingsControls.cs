@@ -165,7 +165,17 @@ public sealed class NumberField : TextBox
 {
     /// <summary>The unit shown inside the box after the number ("pt", "mm", "seconds").</summary>
     public static readonly DependencyProperty UnitProperty = DependencyProperty.Register(
-        nameof(Unit), typeof(string), typeof(NumberField), new PropertyMetadata(string.Empty));
+        nameof(Unit), typeof(string), typeof(NumberField), new PropertyMetadata(string.Empty, OnUnitInputChanged));
+
+    /// <summary>The unit for exactly one ("second"); empty when <see cref="Unit"/> has no plural form ("pt", "mm", "MiB").</summary>
+    public static readonly DependencyProperty SingularUnitProperty = DependencyProperty.Register(
+        nameof(SingularUnit), typeof(string), typeof(NumberField), new PropertyMetadata(string.Empty, OnUnitInputChanged));
+
+    private static readonly DependencyPropertyKey DisplayUnitPropertyKey = DependencyProperty.RegisterReadOnly(
+        nameof(DisplayUnit), typeof(string), typeof(NumberField), new PropertyMetadata(string.Empty));
+
+    /// <summary>The unit as shown after the number: <see cref="SingularUnit"/> when the box holds exactly 1, else <see cref="Unit"/>.</summary>
+    public static readonly DependencyProperty DisplayUnitProperty = DisplayUnitPropertyKey.DependencyProperty;
 
     /// <summary>How much Up, Down and the buttons change the number.</summary>
     public static readonly DependencyProperty StepProperty = DependencyProperty.Register(
@@ -189,6 +199,28 @@ public sealed class NumberField : TextBox
     {
         CommandBindings.Add(new CommandBinding(IncreaseCommand, (_, _) => StepBy(+1)));
         CommandBindings.Add(new CommandBinding(DecreaseCommand, (_, _) => StepBy(-1)));
+        TextChanged += (_, _) => UpdateDisplayUnit();
+        UpdateDisplayUnit();
+    }
+
+    /// <inheritdoc cref="SingularUnitProperty"/>
+    public string SingularUnit
+    {
+        get => (string)GetValue(SingularUnitProperty);
+        set => SetValue(SingularUnitProperty, value);
+    }
+
+    /// <inheritdoc cref="DisplayUnitProperty"/>
+    public string DisplayUnit => (string)GetValue(DisplayUnitProperty);
+
+    private static void OnUnitInputChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((NumberField)d).UpdateDisplayUnit();
+
+    private void UpdateDisplayUnit()
+    {
+        string plural = Unit;
+        string singular = SingularUnit;
+        bool parsed = double.TryParse(Text?.Trim(), NumberStyles.Float, CultureInfo.CurrentCulture, out double value);
+        SetValue(DisplayUnitPropertyKey, singular.Length > 0 && parsed ? SettingsCatalog.UnitFor(value, singular, plural) : plural);
     }
 
     /// <inheritdoc cref="UnitProperty"/>

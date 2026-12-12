@@ -212,7 +212,7 @@
     </Style>
 
     <Style TargetType="s:NumberField">
-        <Setter Property="MinWidth" Value="150" />
+        <Setter Property="MinWidth" Value="160" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalAlignment" Value="Left" />
@@ -234,7 +234,7 @@
                             </Grid.ColumnDefinitions>
                             <ScrollViewer x:Name="PART_ContentHost" Margin="8,0,4,0" VerticalAlignment="Center" Focusable="False"
                                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
-                            <TextBlock Grid.Column="1" Text="{TemplateBinding Unit}" Margin="0,0,6,0" VerticalAlignment="Center"
+                            <TextBlock Grid.Column="1" Text="{TemplateBinding DisplayUnit}" Margin="0,0,6,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <RepeatButton Grid.Column="2" Content="&#xE70E;" Style="{StaticResource SettingsSpinButtonStyle}"
                                           Command="{x:Static s:NumberField.IncreaseCommand}" AutomationProperties.Name="Increase" />
@@ -328,7 +328,6 @@
                             <Setter TargetName="ChangedBar" Property="Visibility" Value="Visible" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Row.IsChild, RelativeSource={RelativeSource Self}}" Value="True">
-                            <Setter TargetName="Icon" Property="Width" Value="40" />
                             <Setter TargetName="Icon" Property="Text" Value="" />
                         </DataTrigger>
                         <Trigger Property="IsStacked" Value="True">

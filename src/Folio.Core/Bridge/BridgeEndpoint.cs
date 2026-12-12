@@ -162,7 +162,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         try
         {
             var envelope = new Envelope { V = BridgeVersion.Current, Id = id, Kind = Kind.Request, Type = type.Name };
-            await SendAsync(envelope, JsonSerializer.Serialize(payload, type.Payload), cancellationToken).ConfigureAwait(false);
+            await SendAsync(envelope, PayloadJson.Serialize(payload, type.Payload), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception e)
         {
@@ -181,7 +181,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         }
 
         var envelope = new Envelope { V = BridgeVersion.Current, Id = NextId(), Kind = Kind.Event, Type = type.Name };
-        return SendAsync(envelope, JsonSerializer.Serialize(payload, type.Payload), cancellationToken);
+        return SendAsync(envelope, PayloadJson.Serialize(payload, type.Payload), cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
@@ -475,7 +475,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         _ready = true;
         try
         {
-            await SendResponseAsync(replyTo, JsonSerializer.Serialize(result, BridgeMessages.BridgeHello.Result)).ConfigureAwait(false);
+            await SendResponseAsync(replyTo, PayloadJson.Serialize(result, BridgeMessages.BridgeHello.Result)).ConfigureAwait(false);
         }
         catch (Exception e)
         {
@@ -796,7 +796,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
             return async cancellationToken =>
             {
                 TResult result = await handler(value, cancellationToken).ConfigureAwait(false);
-                return JsonSerializer.Serialize(result, type.Result);
+                return PayloadJson.Serialize(result, type.Result);
             };
         }
     }

@@ -77,8 +77,9 @@ jobs:
           $have = Get-WingetVersion
           Write-Host "winget version before: $have"
           if ($null -eq $have -or $have -lt [version]'1.28.0') {
-            Install-PackageProvider -Name NuGet -Force | Out-Null
-            Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+            # PowerShell 7 installs from the PowerShell Gallery without a NuGet provider step (Install-PackageProvider fails there).
+            Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+            Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser | Out-Null
             Repair-WinGetPackageManager -AllUsers -Latest
             # Repair installs the package for the user; make sure this session sees it.
             $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"

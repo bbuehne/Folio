@@ -211,7 +211,7 @@ internal sealed class PrimaryShell
         using var changeMonitor = new Folio.Core.Watching.FileChangeMonitor();
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
-        appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow));
+        appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow, new Folio.Core.Session.WindowPlacementStore(_paths)));
         appViewModel.DescribeSettingsWindow( // ADR 0808: Windows integration applies only where the follower runs (installed copies)
             windowsIntegrationApplies: associations is not null,
             version: Program.Version,

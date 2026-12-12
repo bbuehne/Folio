@@ -59,6 +59,6 @@ manifests can open a settings page and the Changed filter.
 - The Windows integration switches are disabled, with the reason shown, in a development or test build (the follower that
   writes to Windows only runs in an installed copy). The "Make Folio the default" row is still only present where the
   default-app hook exists (ADR 0735).
-- Deviations from the design, each recorded in PROGRESS: the window does not remember its size and position; the Welcome
+- Deviations from the design, each recorded in PROGRESS: the window remembers its size and position since folio-5vt (ADR 0081 amendment); the Welcome
   window does not read its labels from the catalogue yet; there is no zoom preview sample (a mock-up embellishment) and no
   highlighting of the search terms; the narrow layout and Windows high contrast were not captured by Folio.Snap.

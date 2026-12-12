@@ -27,6 +27,18 @@ decision of where a window goes must be made from plain numbers the shell suppli
 - Per-monitor DPI conversion stays in the shell (DIPs in, DIPs out). Mixed-DPI setups may shift a window by the DPI
   ratio; acceptable for M1 and to be checked by eye with Folio.Snap.
 
+## Amendment (folio-5vt): the Settings window
+
+The Settings window is not part of a session, so its placement is not in `session.json`. The same model is kept per window
+name in `State\window-placements.json` (`WindowPlacementStore`, `AppPaths.WindowPlacementsFile`; app state, not
+`settings.json`, because it is machine-local and not a user preference). `WindowPlacementStore.GetFitted` returns the stored
+placement through `WindowPlacement.FitTo` with the current work areas, so the rules above apply unchanged (off-screen, shrunk,
+disconnected monitor goes to the primary). The shell saves it when the window closes (not on every move) and applies it before
+the window is first shown; with nothing saved the window keeps the default centred on its owner. A damaged or invalid file is
+"no placement" and the next close rewrites it; a failed write is ignored (the window opens at the default). A restored narrow
+width shows the page-picker layout (ADR 0808) because the layout follows the window width. Dialogs and other windows may use the
+same store by name.
+
 ## Alternatives considered
 
 - **Store the Win32 `WINDOWPLACEMENT` blob:** WPF- and Windows-specific, opaque to Core tests, and a WinUI port would

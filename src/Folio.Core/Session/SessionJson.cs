@@ -253,7 +253,7 @@ internal static class SessionJson
         };
     }
 
-    private static JsonObject PlacementToJson(WindowPlacement placement) => new()
+    internal static JsonObject PlacementToJson(WindowPlacement placement) => new()
     {
         ["bounds"] = RectToJson(placement.Bounds),
         ["maximized"] = placement.IsMaximized,
@@ -268,7 +268,7 @@ internal static class SessionJson
         ["height"] = rect.Height,
     };
 
-    private static WindowPlacement? PlacementFromJson(JsonObject json)
+    internal static WindowPlacement? PlacementFromJson(JsonObject json)
     {
         if (json["bounds"] is not JsonObject boundsJson || RectFromJson(boundsJson) is not { } bounds)
         {

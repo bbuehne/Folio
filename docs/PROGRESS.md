@@ -1293,8 +1293,10 @@ Built:
   (one page at a time, search then toggle from results, switch writes settings.json and its reset removes the key).
 
 Deviations from the design (each with a Beads issue, discovered-from folio-5l5):
-- The window does not remember its size and position (folio-5vt).
 - The Welcome window read its own strings; fixed in folio-096 (see "Welcome uses the Settings wording" below).
+
+- The window does not remember its size and position (built later: folio-5vt, see "Settings window placement").
+- The Welcome window does not read its labels from `SettingsCatalog` yet (folio-096).
 - No zoom preview sample (a mock-up embellishment) and no highlighting of search terms in results.
 - Keyboard shortcuts: a button that opens the Command Palette (owner decision q21; an editable page is folio-cb6).
 
@@ -1656,3 +1658,18 @@ live app. A small script checked that every relative link, image path and in-pag
   banner shots if the chrome changed.
 - Stated in the README as unverified: Windows 10, real screen reader, real high contrast, uninstall on a real profile,
   physical printers.
+
+### Settings window placement (folio-5vt)
+The Settings window now remembers its size, position and maximized state across openings and restarts. Model: the existing
+`WindowPlacement` (DIPs, normal bounds, maximized, monitor work area; ADR 0081), kept per window name by the new Core
+`WindowPlacementStore` in `State\window-placements.json` (`AppPaths.WindowPlacementsFile`), atomic writes, tolerant reads
+(corrupt or invalid is "no placement"), unknown names and fields kept. `SettingsWindowPresenter` applies
+`GetFitted(settings, MonitorInterop.GetWorkAreas())` before the window is shown and saves on `Closing`; minimized windows save
+nothing (the last saved placement stays). `WindowPlacementTracker` gained `Apply` and `Read`, shared with the main window path.
+Nothing is saved or restored differently in no-activate/test mode: activation still goes only through `ShellActivation`, and tests
+use the temp data dir. Decision: ADR 0081 amendment. Tests: `tests/Folio.Core.Tests/Session/WindowPlacementStoreTests.cs`
+(13 cases: round trip, other names kept, invalid not stored, corrupt files, fitting off-screen and disconnected monitor, maximized
+and narrow kept, failed write). Written but not run (no desktop): `tests/Folio.UiTests/SettingsWindowPlacementTests.cs` (resize
+and move via UIA, close, reopen; restart with a narrow size shows the page picker). Known limits: placement is saved on close,
+so a killed process loses the last change; changing the interface scale while Settings is open re-applies the scaled design size
+(ADR 0734) as before; mixed-DPI shift per ADR 0081.

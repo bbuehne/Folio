@@ -1294,7 +1294,7 @@ Built:
 
 Deviations from the design (each with a Beads issue, discovered-from folio-5l5):
 - The window does not remember its size and position (folio-5vt).
-- The Welcome window does not read its labels from `SettingsCatalog` yet (folio-096).
+- The Welcome window read its own strings; fixed in folio-096 (see "Welcome uses the Settings wording" below).
 - No zoom preview sample (a mock-up embellishment) and no highlighting of search terms in results.
 - Keyboard shortcuts: a button that opens the Command Palette (owner decision q21; an editable page is folio-cb6).
 
@@ -1311,6 +1311,10 @@ Known issues / not verified:
   did not open in the session at that time. The updated and new UI tests have therefore **not** passed yet; rerun
   SettingsWindowTests, PrintSettingsWindowTests, ZoomUiTests, DefaultAppTests and WelcomeWindowTests in a working desktop.
 - Windows high contrast was not captured (Snap cannot switch it).
+
+
+### Welcome uses the Settings wording (folio-096)
+The Welcome window's four opt-in choices now take label, description and tag from `SettingsCatalog` through a new `WelcomeChoice` (ViewModels), exposed as `WelcomeViewModel.PathChoice/MarkdownChoice/HtmlChoice/UpdatesChoice`. Wording changes: "Add the folio command to my PATH" -> "Add folio to my PATH"; "Use Folio for Markdown files (.md, .markdown)" -> "Markdown files" and "Use Folio for HTML files (.html, .htm)" -> "HTML files", under an "Open with Folio" heading (the catalogue's group), each with the catalogue description; a "Changes Windows" tag after PATH and both associations and "Uses the internet" after the update check. The old shared association hint is replaced by the per-row descriptions; "Folio never makes itself the default app" and the "Adds <folder>" line stay as Welcome-only notes. AutomationIds are unchanged (new: `Welcome_*Tag`, `Welcome_*Hint`, `Welcome_OpenWithHeading`, `Welcome_AddToPathFolder`). A ViewModels test fails if a choice differs from its catalogue row. Not verified: the window itself (no desktop in this session); WelcomeWindowLoadTests, WelcomeWindowTests and the Snap shots still need running.
 
 ### Crash handler (folio-8gx.3)
 Built (ADR 0800, Accepted (revisit)):

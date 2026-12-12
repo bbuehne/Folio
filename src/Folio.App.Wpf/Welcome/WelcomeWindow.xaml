@@ -106,25 +106,57 @@
                     <TextBlock TextWrapping="Wrap" AutomationProperties.AutomationId="Welcome_UpdateSource">
                         <Run Text="New versions come from" /> <Run Text="{Binding UpdateSource, Mode=OneWay}" /><Run Text=". Folio asks before downloading anything and never restarts on its own." />
                     </TextBlock>
-                    <CheckBox Content="Check for updates when Folio starts" Margin="0,6,0,0"
-                              IsChecked="{Binding CheckForUpdatesOnStartup, Mode=TwoWay}"
-                              AutomationProperties.AutomationId="Welcome_CheckForUpdates"
-                              AutomationProperties.Name="Check for updates when Folio starts" />
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <CheckBox Content="{Binding UpdatesChoice.Label}" IsChecked="{Binding CheckForUpdatesOnStartup, Mode=TwoWay}"
+                                  AutomationProperties.AutomationId="Welcome_CheckForUpdates"
+                                  AutomationProperties.Name="{Binding UpdatesChoice.Label}"
+                                  AutomationProperties.HelpText="{Binding UpdatesChoice.Description}" />
+                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Text="{Binding UpdatesChoice.TagText}"
+                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                   Visibility="{Binding UpdatesChoice.HasTag, Converter={StaticResource VisibleWhen}}"
+                                   AutomationProperties.AutomationId="Welcome_CheckForUpdatesTag" />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
 
             <TextBlock Text="What Folio may change" Style="{StaticResource SectionHeader}" />
-            <CheckBox Content="Add the folio command to my PATH" IsChecked="{Binding AddToPath, Mode=TwoWay}"
-                      AutomationProperties.AutomationId="Welcome_AddToPath" AutomationProperties.Name="Add the folio command to my PATH" />
-            <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Welcome_AddToPathHint">
-                <Run Text="Adds" /> <Run Text="{Binding CommandFolder, Mode=OneWay}" /> <Run Text="to your user PATH, so terminals and git can run folio (for example git config core.editor &quot;folio --wait&quot;). Terminals opened afterwards see it." />
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
+                <CheckBox Content="{Binding PathChoice.Label}" IsChecked="{Binding AddToPath, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Welcome_AddToPath" AutomationProperties.Name="{Binding PathChoice.Label}"
+                          AutomationProperties.HelpText="{Binding PathChoice.Description}" />
+                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Text="{Binding PathChoice.TagText}"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Visibility="{Binding PathChoice.HasTag, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Welcome_AddToPathTag" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{Binding PathChoice.Description}" AutomationProperties.AutomationId="Welcome_AddToPathHint" />
+            <TextBlock Style="{StaticResource HintText}" AutomationProperties.AutomationId="Welcome_AddToPathFolder">
+                <Run Text="Adds" /> <Run Text="{Binding CommandFolder, Mode=OneWay}" /><Run Text="." />
             </TextBlock>
-            <CheckBox Content="Use Folio for Markdown files (.md, .markdown)" IsChecked="{Binding AssociateMarkdown, Mode=TwoWay}" Margin="0,4,0,0"
-                      AutomationProperties.AutomationId="Welcome_AssociateMarkdown" AutomationProperties.Name="Use Folio for Markdown files" />
-            <CheckBox Content="Use Folio for HTML files (.html, .htm)" IsChecked="{Binding AssociateHtml, Mode=TwoWay}" Margin="0,6,0,0"
-                      AutomationProperties.AutomationId="Welcome_AssociateHtml" AutomationProperties.Name="Use Folio for HTML files" />
+            <TextBlock Text="{Binding MarkdownChoice.GroupHeading}" FontWeight="SemiBold" Margin="0,10,0,0"
+                       AutomationProperties.AutomationId="Welcome_OpenWithHeading" />
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <CheckBox Content="{Binding MarkdownChoice.Label}" IsChecked="{Binding AssociateMarkdown, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Welcome_AssociateMarkdown" AutomationProperties.Name="{Binding MarkdownChoice.Label}"
+                          AutomationProperties.HelpText="{Binding MarkdownChoice.Description}" />
+                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Text="{Binding MarkdownChoice.TagText}"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Visibility="{Binding MarkdownChoice.HasTag, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Welcome_AssociateMarkdownTag" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{Binding MarkdownChoice.Description}" AutomationProperties.AutomationId="Welcome_AssociateMarkdownHint" />
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <CheckBox Content="{Binding HtmlChoice.Label}" IsChecked="{Binding AssociateHtml, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Welcome_AssociateHtml" AutomationProperties.Name="{Binding HtmlChoice.Label}"
+                          AutomationProperties.HelpText="{Binding HtmlChoice.Description}" />
+                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Text="{Binding HtmlChoice.TagText}"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Visibility="{Binding HtmlChoice.HasTag, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Welcome_AssociateHtmlTag" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{Binding HtmlChoice.Description}" AutomationProperties.AutomationId="Welcome_AssociateHtmlHint" />
             <TextBlock Style="{StaticResource HintText}"
-                       Text="Adds Folio to Explorer's Open with menu, an &quot;Open with Folio&quot; command and Windows' Default apps list. Folio never makes itself the default app: you choose it in Windows." />
+                       Text="Folio never makes itself the default app: you choose it in Windows." />
             <!-- "Make Folio the default" (ADR 0735): shown when the saved settings already associate a type (the registration
                  exists); a box ticked here is only applied by Done. -->
             <StackPanel Margin="28,2,0,0" Visibility="{Binding ShowsMakeDefault, Converter={StaticResource VisibleWhen}}"

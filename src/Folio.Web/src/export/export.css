@@ -34,9 +34,11 @@ body.folio-export {
 
   /*
    * A document exported in a dark theme prints dark (an HTML export keeps the app's theme, and Print/PDF with print.theme
-   * "document" asks for it; the default print.theme "light" asks the page for a light copy, ADR 0614), so the whole sheet,
-   * margins included, takes the page colour: the browser would otherwise paint the margins with its own dark canvas. The
-   * values are the themes' --folio-md-bg (preview.css); the light theme is white already.
+   * "document" asks for it; the default print.theme "light" asks the page for a light copy, ADR 0614), so the page
+   * takes the page colour. These rules colour the area inside the margins (the root's background reaches only there); the
+   * margins themselves are painted by the `@page { background }` rule that document.ts writes for a dark theme (ADR 0809),
+   * which a stylesheet cannot do because `@page` cannot select on the theme. The values are the themes' --folio-md-bg
+   * (preview.css); the light theme is white already.
    */
   html[data-folio-theme='dark'] {
     background: #1e1e1e;

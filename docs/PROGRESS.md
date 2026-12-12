@@ -1586,3 +1586,14 @@ epoch differs. The content policy already worked (`#isCurrent` compares `#shownP
 version changes do not alter what a render shows or are caught by `#isCurrent`. Tests: one per trigger during a render and
 during a sliced render in `tests/unit/render/preview.test.ts` (each failed on the old code first). Unverified: no desktop or
 WebView2 run (web layer only).
+
+### Dark PDF page colour (folio-eat)
+Bug: a PDF/print made in a dark theme (`print.theme` "document") had margins darker (#121212) than the page (#1e1e1e).
+Cause (reproduced with Edge's `page.pdf`, reading the PDF content streams): `html { background }` paints only inside the
+page margins; the margin area gets the canvas colour of the document's dark `color-scheme`. Fix (ADR 0809):
+`buildExportDocument` writes `@page { background: <theme bg> }` for dark and high-contrast files (new `pageStyle`); light
+gets no rule so light output is unchanged; margins stay the host's. Tests: `tests/e2e/exportPrintPage.spec.ts` (dark sheet
+fill equals page colour on every page and reaches the bottom margin; control without the rule shows #121212; light has no
+dark fill and no `@page`), unit test in `tests/unit/export/css.test.ts`. The "content box stops at 85%" was not
+reproduced separately: the page fill covers the whole box inside the margins on every sheet, and with the sheet painted the
+same colour any short body is invisible. Unverified: the real WebView2 `PrintToPdf` path (run ExportPdfTests by hand).

@@ -1773,3 +1773,69 @@ rename-overs and deletes of a 4 MiB image while the export / rich copy reads it 
 handle is open even with `FileShare.Delete` (folio-53e), so the test retries the rename like `AgentWrites` and a leaked
 handle would exhaust that retry. Core 2527 passed / 5 skipped, ViewModels 791, Architecture 10. No window tests run; App.Wpf
 untouched. Unverified: the 64 MiB-cap boundary on the export read (the cap is a constant check, not tested at size).
+
+### Accessibility pass (folio-8gx.2)
+**Built.** Audit tools first, then the fixes they called for. The rules are in ADR 0815.
+- *axe-core in Playwright* (`@axe-core/playwright` 4.14.1, MPL-2.0, test only; `tests/e2e/a11y.spec.ts`, 68 tests). The pages
+  checked: every Markdown fixture rendered (long-document.md left out for time), the CSV and TSV tables, Split view with the
+  outline, the What changed bar and the diff view, the Explorer preview page and the empty editor. Each runs in the light, dark
+  and highContrast themes, plus kitchen-sink under emulated `forced-colors`. WCAG 2.0/2.1/2.2 A and AA plus best-practice;
+  no rule turned off globally. Only author inline colours are exempt from `color-contrast`. First run: 26 failing.
+  Findings, all fixed:
+  - `scrollable-region-focusable` on the preview pane (12). The pane is now a tab stop with a focus outline.
+  - `svg-img-alt` on Vega's unnamed `graphics-symbol` marks (6). The role is dropped when there is no name.
+  - `link-in-text-block` on footnote back-references (3). They are underlined.
+  - `color-contrast` (2): the light warning colour (4.4:1, now `#8a5c00`), and Shiki `github-light` keywords (4.3:1). The
+    theme is now `github-light-default`, amending ADR 0264.
+  - `target-size` on the outline toggle (3). It is 24 px high, and the What changed bar no longer covers it.
+  - `aria-input-field-name` on the diff editor (3). Monaco 0.58 clears both inner editors' `ariaLabel` on every options
+    pass, so `DiffView` puts them back.
+  - Under forced colours, axe reports author colours, not the painted system colours. There, `color-contrast` is replaced
+    by a computed-colour contrast check of 4.5:1 or more.
+- *FlaUI UIA audit* (`tests/Folio.UiTests/UiaAudit.cs`, `AccessibilityAuditTests`, 4 tests, 19 walks of 9 to 234 elements). It
+  walks:
+  - the main window: folder tree, Split view, external change banner, an HTML tab rendered, Find in Files;
+  - the File, View and Window menus and the Export submenu;
+  - the 8 Settings pages and the Settings search;
+  - the Welcome, the command palette, Go to File and the New File prompt.
+
+  It fails on:
+  - interactive elements with no name;
+  - duplicate AutomationIds per scope;
+  - usable controls that are not keyboard focus targets, unless the keyboard reaches them another way (each exception has
+    its reason in the code);
+  - missing or clashing menu access keys.
+
+  Findings:
+  - The Fluent scroll bar's page buttons (2) and the tree item expander (1) had no name. `Controls/TemplatePartNames` now
+    names them with a class handler, so the theme's templates are not copied.
+  - Clashing access keys: File (Close Folder and Open File on O; Copy Path and Print on P), View (Show Ignored Files and Zoom
+    In on I; Show Only Supported Files and Zoom Out on U), and the folder tree's context menu (Refresh and New Folder on F).
+    All are re-keyed.
+  - Open Recent entries had no access key. They are now `_1`..`_9`.
+  - No duplicate ids, and no other unreachable control.
+- *Palette completeness.* Every menu command is in the palette with the menu's shortcut (UI test). F2 (Rename) and Delete
+  worked only in the folder tree and were missing from the palette. Commands now declare a `ScopedGesture` with a
+  `GestureScope`. The palette shows "F2 (in the folder tree)", and the tree's key bindings are built from those
+  declarations.
+- *Escape:* already covered. The palette and Go to File have UI tests, Find in Files has view-model tests, and the diff and
+  What changed bar have Playwright tests (`diff.spec`, `reload.spec`).
+- New unit tests: `TemplatePartNamesTests` (3), `MenuAccessKeyTests` (6, every menu in the shell's XAML, the context menu
+  included), `CommandPaletteTests` (+2 scoped shortcuts) and `vega.test` (+2 for symbol roles).
+
+**Deferred.**
+- Region cycling (F6) and a verified Tab order (folio-1nw). There is no region-cycling command, and Monaco keeps Tab until
+  Ctrl+M (ADR 0123). Testing focus order needs real keyboard focus, which UI tests must not take on this machine (ADR
+  0072/0114). No real-focus test was written or run.
+- Real screen reader check with Narrator or NVDA (folio-t6l).
+- hc-light and a real Windows high contrast theme stay with folio-1zp. Findings for it are noted on that issue: the web
+  highContrast palette passes axe, and forced colours were emulated only, never switched on in Windows.
+
+**Known issues and limits.**
+- No screen reader was run. Everything above is what UIA and axe-core can see.
+- The UIA walk skips WebView2 content. The pages inside are covered by axe-core against the dev build in Playwright's
+  Edge, not inside Folio's WebView2.
+- The folder tree's context menu is checked only statically, from XAML, because opening it needs a right-click.
+- The theme and colour changes were checked against the snapshot baselines (`snapshots.spec`), which still pass within
+  tolerance. They were not regenerated.
+- The rich-copy golden (`tests/bridge-contract/clipboard/rich-selection.json`) was regenerated for the new code colours.

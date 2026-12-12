@@ -53,7 +53,7 @@ const FONT = "'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'N
 export const DEFAULT_PALETTES: Readonly<Record<MermaidPalette['theme'], MermaidPalette>> = {
   light: {
     theme: 'light', bg: '#ffffff', fg: '#1f2328', muted: '#59636e', border: '#d1d9e0', preBg: '#f6f8fa', stripe: '#f6f8fa',
-    link: '#0969da', note: '#0969da', tip: '#1a7f37', important: '#8250df', warning: '#9a6700', caution: '#d1242f', error: '#d1242f', font: FONT,
+    link: '#0969da', note: '#0969da', tip: '#1a7f37', important: '#8250df', warning: '#8a5c00', caution: '#d1242f', error: '#d1242f', font: FONT,
   },
   dark: {
     theme: 'dark', bg: '#1e1e1e', fg: '#d4d4d4', muted: '#9198a1', border: '#3d444d', preBg: '#252526', stripe: '#252526',

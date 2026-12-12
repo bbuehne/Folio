@@ -57,3 +57,16 @@
 .folio-splitting .folio-pane {
   pointer-events: none;
 }
+
+/*
+ * The preview pane is a tab stop (folio-8gx.2, ADR 0815): a document with no link or checkbox would otherwise give
+ * the keyboard no way to scroll it. The ring shows only for keyboard focus, inside the pane so it is never clipped.
+ */
+.folio-pane-preview:focus {
+  outline: none;
+}
+
+.folio-pane-preview:focus-visible {
+  outline: 2px solid var(--folio-md-link, #0969da);
+  outline-offset: -2px;
+}

@@ -76,7 +76,31 @@ describe('sanitizeChartSvg on real Vega output', () => {
     }
   });
 
-  it.each(SPECS)('%s: everything Vega draws survives; only namespaces, links, images and event hints are dropped', async (_name, spec, language) => {
+  it.each(SPECS)('%s: every graphics-symbol left has a name; named ones keep their role (folio-8gx.2)', async (_name, spec, language) => {
+    const raw = new DOMParser().parseFromString(await real(spec, language), 'image/svg+xml').documentElement;
+    const named = (e: Element): boolean => (e.getAttribute('aria-label') ?? '').trim().length > 0 || [...e.children].some((c) => c.localName === 'title');
+    const rawSymbols = [...raw.querySelectorAll('[role="graphics-symbol"]')];
+    const svg = sanitizeChartSvg(document, new XMLSerializer().serializeToString(raw));
+    const symbols = [...svg.querySelectorAll('[role="graphics-symbol"]')];
+    expect(symbols.every(named)).toBe(true);
+    expect(symbols).toHaveLength(rawSymbols.filter(named).length);
+    for (const el of svg.querySelectorAll('[aria-roledescription]')) expect(el.hasAttribute('role')).toBe(true);
+    // Every other role (graphics-document, graphics-object) is kept as Vega wrote it.
+    const otherRoles = (root: Element): string[] => [root, ...root.querySelectorAll('[role]')].map((e) => e.getAttribute('role') ?? '').filter((r) => r !== '' && r !== 'graphics-symbol');
+    expect(otherRoles(svg)).toEqual(otherRoles(raw));
+  });
+
+  it('the role check is not vacuous: real Vega output has unnamed symbols, and they lose the role', async () => {
+    let unnamed = 0;
+    for (const [, spec, language] of SPECS) {
+      const raw = new DOMParser().parseFromString(await real(spec, language), 'image/svg+xml').documentElement;
+      unnamed += [...raw.querySelectorAll('[role="graphics-symbol"]')].filter((e) => !e.hasAttribute('aria-label')).length;
+    }
+
+    expect(unnamed).toBeGreaterThan(0);
+  });
+
+  it.each(SPECS)('%s: everything Vega draws survives; only namespaces, links, images, event hints and unnamed symbol roles are dropped', async (_name, spec, language) => {
     const raw = new DOMParser().parseFromString(await real(spec, language), 'image/svg+xml').documentElement;
     const rawDrawing = [...raw.querySelectorAll('g, path, rect, line, text, tspan, circle, clipPath, linearGradient, radialGradient, stop')];
     const svg = sanitizeChartSvg(document, new XMLSerializer().serializeToString(raw));
@@ -87,8 +111,8 @@ describe('sanitizeChartSvg on real Vega output', () => {
     for (const a of attributes(svg)) kept.set(a, (kept.get(a) ?? 0) + 1);
     for (const a of attributes(raw)) lost.set(a, (lost.get(a) ?? 0) + 1);
     for (const [a, n] of kept) lost.set(a, (lost.get(a) ?? 0) - n);
-    const dropped = [...lost].filter(([, n]) => n > 0).map(([a]) => a).filter((a) => !/^(?:svg\.(?:xmlns|xmlns:xlink|version)|image\.|a\.|.*\.pointer-events$)/.test(a));
-    expect(dropped).toEqual([]);
+    const dropped = [...lost].filter(([, n]) => n > 0).map(([a]) => a).filter((a) => !/^(?:svg\.(?:xmlns|xmlns:xlink|version)|image\.|a\.|.*\.pointer-events$|.*\.(?:role|aria-roledescription)$)/.test(a));
+    expect(dropped).toEqual([]); // roles are checked by the test above
   });
 
   it('keeps the text of titles and labels (the accessible content of the chart)', async () => {

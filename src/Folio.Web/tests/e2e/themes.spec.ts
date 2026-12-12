@@ -156,7 +156,8 @@ test.describe('rendered themes', () => {
 
 test.describe('GitHub alerts', () => {
   const kinds = ['note', 'tip', 'important', 'warning', 'caution'] as const;
-  const light = { note: 'rgb(9, 105, 218)', tip: 'rgb(26, 127, 55)', important: 'rgb(130, 80, 223)', warning: 'rgb(154, 103, 0)', caution: 'rgb(209, 36, 47)' };
+  // Light warning is #8a5c00, not GitHub's #9a6700: 4.4:1 on the alert tint failed WCAG AA (folio-8gx.2, ADR 0815).
+  const light = { note: 'rgb(9, 105, 218)', tip: 'rgb(26, 127, 55)', important: 'rgb(130, 80, 223)', warning: 'rgb(138, 92, 0)', caution: 'rgb(209, 36, 47)' };
   const dark = { note: 'rgb(68, 147, 248)', tip: 'rgb(63, 185, 80)', important: 'rgb(171, 125, 248)', warning: 'rgb(210, 153, 34)', caution: 'rgb(248, 81, 73)' };
 
   test('every alert has its title text, colour, tint and inline SVG icon, in both themes, and nothing is fetched', async ({ page }) => {

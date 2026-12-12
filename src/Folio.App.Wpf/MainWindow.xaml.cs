@@ -155,14 +155,18 @@ public partial class MainWindow : Window
     private Task OpenWorkspaceItemAsync(WorkspaceItemViewModel item) =>
         Model.Window.Workspace is { } workspace ? workspace.OpenAsync(item) : Task.CompletedTask;
 
-    /// <summary>F2 renames and Delete recycles the selected row, only while the tree has the keyboard (not in the editor).</summary>
+    /// <summary>
+    /// The folder tree's own shortcuts (F2 renames, Delete recycles the selected row) come from the registry's scoped
+    /// gestures, so the palette lists exactly what is bound here (folio-8gx.2, ADR 0815). Bound on the tree only, never
+    /// on the window: in the editor those keys are the editor's.
+    /// </summary>
     private void AddTreeKeyBindings()
     {
-        foreach ((Key key, string id) in new[] { (Key.F2, CommandIds.WorkspaceRename), (Key.Delete, CommandIds.WorkspaceDelete) })
+        foreach (FolioCommand command in Model.App.Commands.Commands)
         {
-            if (Model.App.Commands.TryGet(id, out FolioCommand? command))
+            if (command is { ScopedGesture: { } text, GestureScope: FolioCommand.FolderTreeScope } && KeyGestures.TryCreate(text) is { } gesture)
             {
-                WorkspaceTree.InputBindings.Add(new KeyBinding(command, key, ModifierKeys.None));
+                WorkspaceTree.InputBindings.Add(new KeyBinding(command, gesture));
             }
         }
     }
@@ -314,10 +318,11 @@ public partial class MainWindow : Window
         for (int i = 0; i < recent.Count; i++)
         {
             RecentEntry entry = recent[i];
-            // A TextBlock header so underscores in paths are not taken as access keys.
+            // The first nine are numbered with the number as the access key (folio-8gx.2, ADR 0815); underscores in the
+            // path are doubled so they are not taken as access keys. Later ones are reached with the arrow keys.
             var item = new MenuItem
             {
-                Header = new TextBlock { Text = entry.Path },
+                Header = RecentHeader(i, entry.Path),
                 Command = openRecent,
                 CommandParameter = entry.Path,
             };
@@ -325,5 +330,12 @@ public partial class MainWindow : Window
             AutomationProperties.SetName(item, entry.Path);
             OpenRecentMenu.Items.Add(item);
         }
+    }
+
+    /// <summary>"_1 C:\path" for the first nine recent files (Alt, F, R, 1 opens the newest), the escaped path after that.</summary>
+    internal static string RecentHeader(int index, string path)
+    {
+        string escaped = path.Replace("_", "__", StringComparison.Ordinal);
+        return index < 9 ? $"_{index + 1} {escaped}" : escaped;
     }
 }

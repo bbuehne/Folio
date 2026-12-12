@@ -2,7 +2,7 @@
  * Code block highlighting in the render worker (folio-7aq.10, ADR 0264, 0265).
  *
  * Shiki's fine-grained core with the JavaScript regex engine (no WebAssembly, so the page CSP needs no
- * `wasm-unsafe-eval`), three bundled themes (GitHub light, dark and dark high contrast, MIT) and a
+ * `wasm-unsafe-eval`), three bundled themes (GitHub light default, dark and dark high contrast, MIT; ADR 0815) and a
  * curated set of grammars, each its own chunk loaded on first use (`LANGUAGES`). Grammars whose license
  * is not on the allowlist, or that pull one in, are not bundled (ADR 0265): such languages and every
  * unknown language render as plain escaped text.
@@ -116,7 +116,7 @@ export function bundledGrammars(): string[] {
   return Object.keys(LANGUAGES);
 }
 
-const THEMES = { sl: 'github-light', sd: 'github-dark', sh: 'github-dark-high-contrast' } as const;
+const THEMES = { sl: 'github-light-default', sd: 'github-dark', sh: 'github-dark-high-contrast' } as const;
 const HEX = /^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/;
 
 /** Shiki's FontStyle bits (vscode-textmate): italic 1, bold 2, underline 4, strikethrough 8. */
@@ -201,7 +201,7 @@ export class CodeHighlighter {
     this.#coreLoading ??= (async () => {
       const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([import('shiki/core'), import('shiki/engine/javascript')]);
       const themes: Promise<{ default: ThemeRegistration }>[] = [
-        import('shiki/themes/github-light.mjs'),
+        import('shiki/themes/github-light-default.mjs'),
         import('shiki/themes/github-dark.mjs'),
         import('shiki/themes/github-dark-high-contrast.mjs'),
       ];

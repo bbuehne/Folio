@@ -149,7 +149,7 @@ html[data-folio-theme='highContrast'] .folio-outline {
   z-index: 5;
   box-sizing: border-box;
   width: 26px;
-  height: 22px;
+  height: 24px; /* WCAG 2.5.8 target size (folio-8gx.2) */
   margin: 0;
   padding: 0;
   display: flex;

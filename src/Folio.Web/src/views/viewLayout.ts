@@ -71,6 +71,8 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
   previewPane.dataset['folioPreviewRoot'] = '';
   previewPane.setAttribute('role', 'region');
   previewPane.setAttribute('aria-label', 'Preview');
+  // A tab stop, so the keyboard can scroll a preview that has nothing else to focus (axe scrollable-region-focusable, ADR 0815).
+  previewPane.tabIndex = 0;
 
   const diffPane = doc.createElement('div');
   diffPane.id = 'folio-diff';

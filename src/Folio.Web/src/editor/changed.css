@@ -168,6 +168,15 @@ html[data-folio-reduced-motion] .folio-markdown > .folio-changed {
   display: none;
 }
 
+/*
+ * The outline toggle floats in the same corner (outline.css: top 4px, right 24px, 26px wide). The bar keeps clear of
+ * it, so it never covers the toggle (axe target-size found it obscured to 26x7 px, folio-8gx.2).
+ */
+:has(> .folio-outline-toggle:not([hidden])) > .folio-whatchanged {
+  right: 56px;
+  max-width: calc(100% - 78px);
+}
+
 /* A diff replaces the panes and has its own toolbar at the top: the bar would cover its buttons (whatChanged.ts). */
 #app[data-folio-diff='open'] .folio-whatchanged {
   display: none;

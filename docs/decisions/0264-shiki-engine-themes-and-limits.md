@@ -19,7 +19,7 @@ multi-theme output.
 - **Bundling.** `shiki/core` + `shiki/engine/javascript` + explicit `import('shiki/langs/<id>.mjs')`
   loaders for the grammars of ADR 0265, each its own chunk loaded when a document first uses it; the
   worker is built as an ES module worker (`worker.format: 'es'` in vite.config.ts) so chunks split.
-- **Themes.** github-light, github-dark, github-dark-high-contrast. Tokens are rendered once with all
+- **Themes.** github-light (github-light-default since ADR 0815: github-light keywords were 4.3:1), github-dark, github-dark-high-contrast. Tokens are rendered once with all
   three (`codeToTokensWithThemes`) and written as `style="--sl: #..; --sd: #..; --sh: #.."`; `code.css`
   picks one by `html[data-folio-theme]`, so a theme change re-renders nothing. Font styles become
   classes (`fi`, `fb`, `fu`, `fs`). The block background stays the preview's `--folio-md-pre-bg`

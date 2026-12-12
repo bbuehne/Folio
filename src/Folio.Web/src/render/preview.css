@@ -37,7 +37,7 @@
   --folio-md-note: #0969da;
   --folio-md-tip: #1a7f37;
   --folio-md-important: #8250df;
-  --folio-md-warning: #9a6700;
+  --folio-md-warning: #8a5c00; /* GitHub's #9a6700 is 4.4:1 on the alert tint; 5.2:1 here (folio-8gx.2) */
   --folio-md-caution: #d1242f;
   --folio-md-error: #d1242f;
   --folio-md-syntax-fg: #1f2328;
@@ -391,7 +391,8 @@ html[data-folio-theme='highContrast'] .folio-pane-preview,
 .folio-markdown .footnotes { font-size: 0.875em; color: var(--folio-md-muted); border-top: 1px solid var(--folio-md-border); }
 .folio-markdown .footnotes ol { padding-left: 2em; margin-bottom: 0; }
 .folio-markdown .footnotes li > p { margin-top: 0; margin-bottom: 4px; }
-.folio-markdown .data-footnote-backref { text-decoration: none; }
+/* Footnote text is muted, so its links (the back-references) need more than colour to stand out (WCAG 1.4.1, folio-8gx.2). */
+.folio-markdown .footnotes a { text-decoration: underline; }
 .folio-markdown .sr-only {
   position: absolute;
   width: 1px;

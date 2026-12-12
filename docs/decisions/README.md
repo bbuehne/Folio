@@ -277,6 +277,7 @@ Status meanings:
 | [0807](0807-time-sliced-preview-patches.md) | Large preview patches run in time slices; a first render shows its top while the rest is built | Accepted (revisit) | 2026-12-12 |
 | [0808](0808-settings-window-redesign.md) | Settings window: pages, search, Changed filter and reset to default | Accepted (revisit) | 2026-12-12 |
 | [0809](0809-read-only-files-in-batch-saves.md) | Read-only files in Save All, close and exit: one message with Save As, Skip or Cancel | Accepted (revisit) | 2026-12-12 |
+| [0810](0810-launch-failure-message.md) | A launch that cannot reach or become the primary says why when nobody can see stderr | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

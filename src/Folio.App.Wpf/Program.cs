@@ -154,13 +154,13 @@ internal static class Program
         catch (InstanceUnavailableException ex)
         {
             log.LogError(ex, "No Folio instance could be reached or started");
-            ConsoleOutput.WriteError($"folio: {ex.Message}");
+            ReportLaunchFailure(ExitCodes.InstanceUnavailable, ex.Message, $"folio: {ex.Message}", paths);
             return ExitCodes.InstanceUnavailable;
         }
         catch (IpcRemoteErrorException ex)
         {
             log.LogError(ex, "The running Folio refused the connection");
-            ConsoleOutput.WriteError($"folio: the running Folio refused the request: {ex.Message}");
+            ReportLaunchFailure(ExitCodes.RequestRejected, ex.Message, $"folio: the running Folio refused the request: {ex.Message}", paths);
             return ExitCodes.RequestRejected;
         }
 
@@ -181,7 +181,7 @@ internal static class Program
                 log.LogWarning("First run after install, but another Folio is the primary; the Welcome is not shown");
             }
 
-            return Forward(launch, options, log, CancellationToken.None);
+            return Forward(launch, options, paths, log, CancellationToken.None);
         }
 
         log.LogInformation("Primary instance (previous primary crashed: {Crashed})", launch.PreviousPrimaryCrashed);
@@ -246,20 +246,31 @@ internal static class Program
         catch (Exception ex) when (ex is InstanceUnavailableException or System.ComponentModel.Win32Exception)
         {
             log.LogError(ex, "No Folio instance could be reached or started for --wait");
-            ConsoleOutput.WriteError($"folio: {ex.Message}");
+            ReportLaunchFailure(ExitCodes.InstanceUnavailable, ex.Message, $"folio: {ex.Message}", paths);
             return ExitCodes.InstanceUnavailable;
         }
         catch (IpcRemoteErrorException ex)
         {
             log.LogError(ex, "The running Folio refused the connection");
-            ConsoleOutput.WriteError($"folio: the running Folio refused the request: {ex.Message}");
+            ReportLaunchFailure(ExitCodes.RequestRejected, ex.Message, $"folio: the running Folio refused the request: {ex.Message}", paths);
             return ExitCodes.RequestRejected;
         }
 
-        return Forward(launch, options, log, cancel.Token);
+        return Forward(launch, options, paths, log, cancel.Token);
     }
 
-    private static int Forward(InstanceLaunch launch, LaunchOptions options, ILogger log, CancellationToken cancellationToken)
+    /// <summary>Tells the user a launch failed: stderr always, plus one error message when stderr reaches nobody (<see cref="LaunchFailure"/>).</summary>
+    private static void ReportLaunchFailure(int exitCode, string detail, string stderrText, AppPaths paths) =>
+        LaunchFailure.Report(
+            exitCode,
+            detail,
+            stderrText,
+            paths.LogsDirectory,
+            ConsoleOutput.WriteError,
+            () => ConsoleOutput.ReachesUser,
+            static (title, message) => Services.ShellActivation.ShowError(null, title, message));
+
+    private static int Forward(InstanceLaunch launch, LaunchOptions options, AppPaths paths, ILogger log, CancellationToken cancellationToken)
     {
         try
         {
@@ -295,7 +306,7 @@ internal static class Program
             };
             if (problem is not null)
             {
-                ConsoleOutput.WriteError("folio: " + problem);
+                ReportLaunchFailure(code, problem, "folio: " + problem, paths);
             }
 
             return code;

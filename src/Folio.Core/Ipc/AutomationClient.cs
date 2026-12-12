@@ -12,6 +12,7 @@ public sealed class AutomationClient(string pipeName, TimeSpan connectTimeout, T
     private static readonly TimeSpan WaitRenderedReplyGrace = TimeSpan.FromSeconds(15);
 
     /// <exception cref="AutomationUnavailableException">The primary does not accept automation.</exception>
+    /// <exception cref="AutomationConnectionRefusedException">The pipe failed the current-user identity check; nothing was sent.</exception>
     /// <exception cref="IpcRemoteErrorException">The primary answered with an error (code in <see cref="IpcRemoteErrorException.Code"/>).</exception>
     /// <exception cref="TimeoutException">No connection or no reply in time.</exception>
     /// <exception cref="IpcConnectionLostException">The primary closed the connection.</exception>
@@ -147,8 +148,17 @@ public sealed class AutomationClient(string pipeName, TimeSpan connectTimeout, T
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        InstanceClient client = await InstanceClient.ConnectAsync(pipeName, connectTimeout, commandTimeout, cancellationToken)
-            .ConfigureAwait(false);
+        InstanceClient client;
+        try
+        {
+            client = await InstanceClient.ConnectAsync(pipeName, connectTimeout, commandTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            // The identity check refused the server (another user's pipe, or one that lets others in): a defined error, not a raw one.
+            throw new AutomationConnectionRefusedException($"The automation pipe was refused: {ex.Message}", ex);
+        }
+
         await using (client.ConfigureAwait(false))
         {
             if (!client.ServerCapabilities.Contains(AutomationProtocol.Capability))

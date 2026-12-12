@@ -28,6 +28,20 @@ internal static class ConsoleOutput
         Console.Error.Flush();
     }
 
+    /// <summary>
+    /// True when text written by <see cref="WriteError"/> / <see cref="WriteOut"/> reaches something: a redirected handle or the
+    /// parent's console. False for a launch from Explorer, a shortcut or a file association, where there is no console and
+    /// no redirection (folio-lt8). Attaches to the parent's console the first time, like writing does.
+    /// </summary>
+    public static bool ReachesUser
+    {
+        get
+        {
+            Prepare();
+            return IsUsable(NativeMethods.StdOutputHandle) || IsUsable(NativeMethods.StdErrorHandle);
+        }
+    }
+
     private static void Prepare()
     {
         if (_prepared)

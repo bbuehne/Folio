@@ -267,6 +267,7 @@ Status meanings:
 | [0734](0734-content-zoom-for-every-view-and-interface-size.md) | Content zoom for every view of a tab, interface size for the shell, Windows text size | Accepted (revisit) | 2026-12-11 |
 | [0735](0735-make-folio-the-default-through-windows-own-ui.md) | "Make Folio the default": capable-app registration, Windows' Default apps page, a once-per-run offer | Accepted (revisit) | 2026-12-11 |
 | [0736](0736-explorer-preview-handler-out-of-process-local-server.md) | Explorer preview pane for Markdown: out-of-process COM local server with WebView2, opt-in per user | Accepted (revisit) | 2026-12-11 |
+| [0800](0800-crash-handler-preserving-unsaved-buffers.md) | Crash handler: unsaved buffers survive a crash (time-boxed flush, run marker, crash report), the next start says so | Accepted (revisit) | 2026-12-11 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

@@ -1262,3 +1262,53 @@ Run on 2026-12-11 on merged main (`031c2d4` plus the gate commit), Windows 11 bu
   byte-identical to the committed ones; looked at both.
 - **Not verified:** real Explorer (RELEASING.md 8.4 step 3). A preview already showing does not change when Windows' mode
   changes; the next selected file uses the new mode.
+
+---
+
+## M8 Hardening  (status: in progress; sections below are per task)
+
+### Crash handler (folio-8gx.3)
+Built (ADR 0800, Accepted (revisit)):
+- **What existed before:** hot exit with a 1 s / 5 s debounce (ADR 0080, 0103); editor WebView2 `ProcessFailed` recovery that re-seeds from Core (tested in `RecoveryTests`, but the user was not told); a `Dispatcher.UnhandledException` message box. There was no AppDomain or unobserved-task handler, no crash report and no crash detection at the next start.
+- **Handlers** (`Folio.App.Wpf/CrashHandler.cs`):
+  - `AppDomain.UnhandledException` is fatal. It runs, each step guarded and never re-entrant: log, crash flush (5 s), crash report, log flush (2 s).
+  - `Dispatcher.UnhandledException` keeps Folio running and starts a session write. 5 within 30 s is fatal (exit 1).
+  - `TaskScheduler.UnobservedTaskException` is logged and observed.
+  - An editor WebView2 process failure now shows a notice.
+- **Crash flush** (`SessionStore.FlushForCrash`): time-boxed, never throws or re-enters. It writes only a newer, non-empty snapshot and deletes nothing. `ShellSession` asks the UI thread for a fresh snapshot (at most 500 ms) first.
+- **Detection and notice:**
+  - The run marker is `State\running.json` (`Core/Diagnostics/RunMarker.cs`).
+  - Crash reports are `Crash\crash-*.txt` (`CrashReport.cs`). Each holds the exception, versions (Folio, Windows, .NET, WebView2), the flush outcome and the last 200 log lines (a ring buffer in the rolling file sink). No document text; at most 10 are kept.
+  - The recovery notice (`RecoveryNoticeViewModel`, `Controls/RecoveryBanner`) appears under the menu after restore, with "Show crash report" or "Show log", and Dismiss. Restored buffers come back as unsaved tabs. Nothing is saved to user files.
+- **Periodic snapshot:** N = 5 s, the existing debounce (no new timer). Measured: the buffer was on disk about 1.2 s after the tab showed unsaved.
+- **Test hooks**, honoured only with an overridden data dir: `FOLIO_TEST_CRASH_COMMANDS=1` (palette commands that crash or throw) and `FOLIO_TEST_SESSION_DEBOUNCE_SECONDS`.
+- **Folio.Snap:** a new `crashedRun` shot kind seeds a crashed previous run. `tools/Folio.Snap/m8.snap.json` produces `docs/screenshots/m8/crash-recovery-notice-{light,dark}.png`; both were looked at.
+
+Tests:
+- Core: `SessionStoreCrashFlushTests` (8), `CrashDiagnosticsTests` (marker, report, storm guard) and a recent-log-lines test.
+- ViewModels: `RecoveryNoticeViewModelTests` (5) and a `SessionCoordinator.PushNow` test.
+- Snap: m8 manifest, `crashedRun` validation and seeding.
+- Process level, `tests/Folio.UiTests/CrashRecoveryTests.cs` (5). Each restarts Folio and asserts the tab came back unsaved and the file is byte-identical. The cases are:
+  - background-thread crash with the debounce at 1 h;
+  - UI exception storm;
+  - single UI exception and unobserved task (Folio keeps running);
+  - hard kill after the debounced write;
+  - WebView2 browser processes killed.
+
+  Each relaunch also checks the banner text, its button and Dismiss.
+
+Deferred (each item: what, why, Beads id):
+- Minidumps / WER LocalDumps: not done. Dumps contain document text and need registry keys. Recorded in ADR 0800; no Beads issue unless the owner wants dumps.
+
+Known issues:
+- **Not verified:**
+  - Loss within the debounce window on a hard kill (by design, up to 5 s).
+  - Real power loss (approximated by the hard kill only).
+  - Stack overflow, fail-fast and native crashes (no managed handler runs; they behave like a hard kill).
+- With `hotExit` off, a crash preserves no unsaved text (decision in ADR 0800, revisit).
+- In the first CrashRecoveryTests run (while the banner assertions were still wrong), ForegroundGuard reported once that a Folio window became the foreground window during the background-thread crash test. It did not recur in one run of that test alone and two runs of the class after the assertion fixes. Cause not found; if it recurs, log foreground changes while running that test alone.
+
+Verification (2026-12-11, worktree branch, Windows 11 build 26200, window tests with FOLIO_NO_ACTIVATE=1):
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors.
+- `dotnet test --solution Folio.slnx -c Debug --no-build`: 3826 passed, 0 failed, 0 skipped. That covers Core, ViewModels, Architecture, Snap (119), Cli, Setup, PreviewHandler, App.Wpf and UiTests, including the 5 CrashRecoveryTests.
+- Web layer unchanged, so pnpm ci and e2e were not rerun.

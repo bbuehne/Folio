@@ -1683,8 +1683,12 @@ E_ACCESSDENIED retried; 400 ms budget, async waits 10..100 ms); a read that stil
 (HResult, Busy, Attempts) and paste image logs the HRESULT and shows "Cannot paste the image". Writes keep WPF's own retry
 (they throw, never silent); `SetTextAsync` now wraps the failure in `IOException`. Possible UI freeze of ~1 s on a held write:
 folio-264. Tests: Core `ClipboardRetryTests` (18) and `ClipboardImageBlockTests` (11), ViewModels `PasteImageTests` (+3),
-App.Wpf `ClipboardDibToPngTests` (4, pure, run). Written, NOT run (real clipboard): `Folio.App.Wpf.Tests.WpfClipboardReadTests`
-(6). `RichClipboardPasteTests` intermittency: same root cause (commit 5053774 recorded WPF `GetText` "" in 2 of 4 runs and
+App.Wpf `ClipboardDibToPngTests` (4, pure, run). Real clipboard: `Folio.App.Wpf.Tests.WpfClipboardReadTests` (6). Its first busy tests held the clipboard with
+`OpenClipboard(NULL)`, which does not block another NULL-owner open (measured, table in ADR 0812), so they held nothing (CI
+run 48958975728). They now hold it through a message-only window, assert that `OpenClipboard(NULL)` fails before reading,
+and assert the read finished after the holder let go (brief hold) or failed while it still held it (long hold). Run locally
+3/3 (6 passed each), `RichClipboardPasteTests` 3/3. Product reader unchanged (window holders, such as clipboard history,
+block it as intended). `RichClipboardPasteTests` intermittency: same root cause (commit 5053774 recorded WPF `GetText` "" in 2 of 4 runs and
 worked around it in the test); its remaining WPF reads (`RichTextBox.Paste`, the restore of the previous text) still go
 through WPF and can still be hit; the test was not changed. Unverified: real-clipboard behaviour, the 400 ms budget against
 real clipboard history, alpha in CF_DIB-only images (not kept, as before).

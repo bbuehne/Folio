@@ -55,10 +55,24 @@ Text paste into Monaco is Chromium reading the clipboard itself and is not affec
 - The `ClipboardThrowExceptionsForGetAPIs` switch: `GetDataPresent`/`ContainsImage` still answer false without throwing.
 - A synchronous retry loop with `Thread.Sleep` on the UI thread: freezes the window for the whole budget.
 
-## Not verified
+## Measured: what blocks an open (2026-12-12, Windows 11, probe in a scratch process)
 
-- The real-clipboard tests (`Folio.App.Wpf.Tests.WpfClipboardReadTests`) were written but not run by the agent (no desktop);
-  in particular that a same-process thread holding `OpenClipboard(NULL)` makes the UI thread's open fail as another process does.
+| Holder opened with | `OpenClipboard(NULL)` elsewhere | `OpenClipboard(window)` same process | `OpenClipboard(window)` other process |
+|---|---|---|---|
+| NULL | succeeds (same and other process) | fails, ERROR_ACCESS_DENIED | succeeds |
+| a window | fails, ERROR_ACCESS_DENIED | fails, ERROR_ACCESS_DENIED | fails, ERROR_ACCESS_DENIED |
+
+- Programs that hold the clipboard with a window, as OLE and WPF do, block Folio's NULL-owner read with ERROR_ACCESS_DENIED,
+  which `ClipboardRetry` retries. Clipboard history is such a holder: OLE's own open, which uses a window, failed under it
+  (commit 5053774), and a NULL-owner holder in another process does not block a window open.
+- A program that opens with a NULL owner does not block Folio's read, and Folio's read does not block it. A read that
+  overlaps such a program's write could see a part-written clipboard. This is accepted (revisit): reading under a
+  message-only window of Folio's own would close that gap, at the cost of thread affinity for the reader.
+- The first version of the real-clipboard busy tests held the clipboard with `OpenClipboard(NULL)` and so held nothing
+  (CI run 48958975728: no exception in 9 ms). They now hold it through a message-only window and check first that an
+  `OpenClipboard(NULL)` really fails.
+
+## Not verified
 - That 400 ms covers clipboard history on every machine. How long the service holds the clipboard was not measured; the
   assumption is tens of milliseconds (the rich-paste test's own 20 x 50 ms native retry has been enough since commit 5053774).
 - WPF's write retry may block the UI thread for up to about 1 s when the clipboard stays held; not measured (folio-264).

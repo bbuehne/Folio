@@ -1656,3 +1656,15 @@ live app. A small script checked that every relative link, image path and in-pag
   banner shots if the chrome changed.
 - Stated in the README as unverified: Windows 10, real screen reader, real high contrast, uninstall on a real profile,
   physical printers.
+
+### Settings watcher test (folio-8gx.15)
+`SettingsViewModelTests.An_external_edit_of_the_file_refreshes_the_window` was flaky, and the cause was in the test, not the
+store. `SettingsStore` raises `Changed` on the watcher's thread-pool thread and the test dispatcher runs the reload inline
+there, so `PropertyChanged` fired off the test thread. The test collected names in a plain `List<string?>` and enumerated it
+(`Assert.Contains`) while the reload was still adding to it: `InvalidOperationException: Collection was modified` (reproduced
+5 in 240 runs under CPU load, 0 in 100 unloaded). It also stopped waiting as soon as `FontSizeText` read "22", before the
+rest of the reload had finished. The test now collects into a `ConcurrentQueue` and waits for the whole refreshed state
+(font size, theme, minimap, and the FontSizeText notification) before asserting; the assertions are unchanged. Read
+`SettingsStore` against ADR 0052 (directory watcher, debounce, hash guard, retries): no missed or misordered external edit
+was found, and no product change was made. Not covered: a writer holding the file longer than `ReadRetries x Debounce` (the
+store then raises an UnreadableFile diagnostic and relies on a later event); not reproduced and not changed here.

@@ -1265,7 +1265,35 @@ Run on 2026-12-11 on merged main (`031c2d4` plus the gate commit), Windows 11 bu
 
 ---
 
-## M8 Hardening  (status: in progress; sections below are per task)
+## M8 Hardening  (status: gate passed, tag m8, 2026-12-12; sections below the gate entry are per task)
+
+### Gate M8 results
+Run on 2026-12-12 on merged main, Windows 11 build 26200, window tests with FOLIO_NO_ACTIVATE=1 on the owner's third monitor (150%):
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- Full run: Core 2552, ViewModels 803, Architecture 10, Snap 135 (142 after folio-a3w), Cli 16, Setup 75, PreviewHandler 49, App.Wpf 429 all passed; Vitest 1807 (typecheck and lint clean), Playwright 329 (68 axe accessibility checks), tools (node) passed.
+- UiTests 115/119 in the full run. The 4 failures (3 foreground-guard trips on one Folio test window at 13:16, and a ZoomUiTests launch timeout in the same minute) were the owner using a test window (owner q30); the 3 classes rerun alone: 6/6 passed, no foreground trip. An earlier full window run the same day passed 119/119.
+- Folio.Snap: `tools/Folio.Snap/m8.snap.json`, 14 shots in light and dark (28 images) under a temporary drive letter (ADR 0817), so no image shows the Windows user name. Looked at by eye: every Settings page in light and dark, search, Changed only, 175% interface size, the narrow layout with the page picker, Updates and about, the tab tooltip, the crash recovery notice. User-guide shots (`docs.snap.json`, 16 images) looked at when taken for folio-i1i.2.
+- CI: checked on every pushed commit; window-dependent changes went through `ci/*` branches first while the local displays slept (folio-8gx.14).
+- Licences: full texts for Mermaid's inlined parser dependencies shipped, with a build check (folio-7aq.21).
+- Installer: tested by the owner as part of the 0.9.0 release (folio-i1i.5), not before this tag.
+
+### Deferred (each item: what, why, Beads id)
+- Real screen reader check with Narrator and NVDA: `folio-t6l`. No screen reader was run in M8.
+- F6 region cycling and a verified Tab order: `folio-1nw` (needs a test that may take focus, CI only).
+- hc-light theme and a real Windows high-contrast check: `folio-1zp` (forced colours were only emulated in Playwright; changing the owner's Windows theme is not allowed for agents).
+- Local window tests while the displays sleep: `folio-8gx.14` (worked around by running window suites on CI branches overnight).
+- Editable keyboard shortcuts page: `folio-cb6` (owner q21: later, own issue).
+- Older open items carried forward unchanged: `folio-2wu`, `folio-o6j`, `folio-qd3`, `folio-qs3`, `folio-u6y.6/7/8`, `folio-y2u.8/9/10/12`, `folio-7kw.8/9/10`, `folio-lxc`, `folio-chl`, `folio-azv`, `folio-dw5`, `folio-fms`, `folio-xqi`, `folio-4y5`, `folio-56l`, `folio-0tv`.
+
+### Known issues
+- Intermittent tests still open: `folio-2jq` (HtmlExportFileTests File.Replace, once locally), `folio-63y`, `folio-8t9`, `folio-9u6` (local only), `folio-0rg`, `folio-b7t`.
+- Find in Files first-layout stall (folio-8gx.11): fixed by measured cause (cold page faults) and confirmed on 2 CI runs; it was intermittent, so 2 runs support the fix but do not prove it.
+- Old screenshot folders m2 to m7 were not re-checked for the user name; git history keeps the earlier m1 and m8 images that showed it (history is never rewritten).
+- Development builds report version 1.0.0 (SDK default); the release workflow stamps the real version.
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0800 to 0817; all Accepted (revisit).
+- Owner decisions: q18 to q22 Settings redesign (toggle switches, one Appearance page, shortcuts via the Command Palette for now, typed zoom values); q23 Windows 11 only for v1; q24 first public release 0.9.0 beta; q25 launch unsigned with a SmartScreen note; q26 keep agent working files public with a "How this was built" section; q27 Issues + Discussions, PRs under CONTRIBUTING; q28 repo description, topics, Discussions and private vulnerability reporting applied; q29 0.9.0 as a normal release titled beta; q30 the gate's foreground trips were the owner; q31 Snap runs under a temporary drive letter. Owner rule: ask before any test deliberately slows the machine.
 
 ### Settings redesign (folio-5l5)
 Owner request: "The settings page needs a redesign. It feels disorganized rather than planned." Proposal and mock-up in

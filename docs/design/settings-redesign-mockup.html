@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Folio Settings redesign: mock-up (folio-5l5)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!--
+  Static mock-up for owner approval. Not app code. One file, no external resources.
+  Colours: the WPF Fluent theme brushes the shell uses (ADR 0071) and Folio.Web's preview colours (--folio-md-*, preview.css).
+  Fonts: Segoe UI Variable / Segoe UI and Segoe Fluent Icons, which ship with Windows 11.
+  URL options (used to render the PNGs): ?theme=light|dark&page=appearance|files|editor|preview|privacy|print|integration|about&q=text&scale=1|1.25|1.5|1.75|2
+-->
+<style>
+  :root {
+    --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    --icons: "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    --mono: "Cascadia Mono", Consolas, monospace;
+  }
+  /* Fluent light (WPF Fluent theme values) */
+  .theme-light {
+    --desk: #dfe3e8;
+    --window: #f3f3f3;
+    --titlebar: #f3f3f3;
+    --card: #fbfbfb;
+    --card-hover: #f6f6f6;
+    --card-stroke: #e5e5e5;
+    --text: #1b1b1b;
+    --text-2: #5f5f5f;
+    --text-3: #8a8a8a;
+    --accent: #005fb8;
+    --on-accent: #ffffff;
+    --control: #ffffff;
+    --control-stroke: #e1e1e1;
+    --control-bottom: #8a8a8a;
+    --subtle-hover: rgba(0,0,0,0.037);
+    --subtle-selected: rgba(0,0,0,0.056);
+    --switch-off: #8a8a8a;
+    --divider: #e5e5e5;
+    --caution-bg: #fff4ce;
+    --tag-bg: rgba(0,0,0,0.055);
+    --tag-win: #005fb8;
+    --tag-net: #8a5300;
+    --md-bg: #ffffff; --md-fg: #1f2328; --md-muted: #59636e; --md-border: #d1d9e0; --md-link: #0969da; --md-code: #f6f8fa;
+    --shadow: 0 8px 32px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.08);
+  }
+  /* Fluent dark */
+  .theme-dark {
+    --desk: #0e1116;
+    --window: #202020;
+    --titlebar: #202020;
+    --card: #2b2b2b;
+    --card-hover: #323232;
+    --card-stroke: #1d1d1d;
+    --text: #ffffff;
+    --text-2: #c5c5c5;
+    --text-3: #9a9a9a;
+    --accent: #60cdff;
+    --on-accent: #000000;
+    --control: #2d2d2d;
+    --control-stroke: #3a3a3a;
+    --control-bottom: #9a9a9a;
+    --subtle-hover: rgba(255,255,255,0.06);
+    --subtle-selected: rgba(255,255,255,0.083);
+    --switch-off: #c5c5c5;
+    --divider: #3a3a3a;
+    --caution-bg: #433519;
+    --tag-bg: rgba(255,255,255,0.08);
+    --tag-win: #60cdff;
+    --tag-net: #fce100;
+    --md-bg: #1e1e1e; --md-fg: #d4d4d4; --md-muted: #9198a1; --md-border: #3d444d; --md-link: #4493f8; --md-code: #2a2a2a;
+    --shadow: 0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--desk); font-family: var(--font); color: var(--text); font-size: 14px; }
+  .icon { font-family: var(--icons); font-style: normal; font-weight: normal; line-height: 1; speak: never; }
+
+  /* Mock-up chrome (not part of the design) */
+  .mock-bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 24px; font-size: 13px; color: var(--text-2); }
+  .mock-bar strong { color: var(--text); }
+  .mock-bar button { font: inherit; padding: 4px 12px; border-radius: 4px; border: 1px solid var(--control-stroke); background: var(--control); color: var(--text); cursor: pointer; }
+  .mock-bar .buttons { display: flex; gap: 8px; }
+  .stage { padding: 8px 24px 32px; display: flex; justify-content: center; }
+
+  /* The window */
+  .win { width: 920px; height: 680px; background: var(--window); border-radius: 8px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+  .titlebar { height: 40px; flex: none; display: flex; align-items: center; background: var(--titlebar); font-size: 12px; }
+  .titlebar .app { display: flex; align-items: center; gap: 10px; padding-left: 14px; flex: 1; }
+  .appicon { width: 16px; height: 16px; border-radius: 3px; background: linear-gradient(135deg, #1aa37a 0 50%, #f0b400 50% 100%); position: relative; }
+  .appicon::after { content: ""; position: absolute; left: 4px; top: 3px; width: 8px; height: 10px; background: #fff; border-radius: 1px; opacity: .9; }
+  .caption { width: 46px; height: 40px; display: grid; place-items: center; font-size: 10px; color: var(--text); }
+  .client { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+  .scaled { position: absolute; left: 0; top: 0; transform-origin: 0 0; display: flex; }
+
+  /* Navigation pane */
+  .nav { width: 260px; flex: none; display: flex; flex-direction: column; padding: 4px 8px 12px 12px; }
+  .search { position: relative; margin: 4px 4px 12px; }
+  .search input { width: 100%; height: 32px; padding: 0 32px 0 12px; font: inherit; color: var(--text); background: var(--control); border: 1px solid var(--control-stroke); border-bottom-color: var(--control-bottom); border-radius: 4px; outline: none; }
+  .search input::placeholder { color: var(--text-2); }
+  .search input:focus { border-bottom: 2px solid var(--accent); }
+  .search .icon { position: absolute; right: 10px; top: 9px; font-size: 13px; color: var(--text-2); }
+  .navlist { list-style: none; margin: 0; padding: 0; flex: 1; }
+  .navitem { position: relative; display: flex; align-items: center; gap: 14px; height: 38px; padding: 0 12px; border-radius: 4px; margin: 2px 0; cursor: pointer; color: var(--text); user-select: none; }
+  .navitem:hover { background: var(--subtle-hover); }
+  .navitem[aria-selected="true"] { background: var(--subtle-selected); }
+  .navitem[aria-selected="true"]::before { content: ""; position: absolute; left: 0; top: 11px; width: 3px; height: 16px; border-radius: 2px; background: var(--accent); }
+  .navitem .icon { font-size: 16px; width: 16px; text-align: center; }
+  .navitem .count { margin-left: auto; font-size: 12px; color: var(--text-2); }
+  .navitem.dim { color: var(--text-3); }
+  .navsep { height: 1px; background: var(--divider); margin: 8px 12px; }
+  .navfoot { padding: 8px 12px 0; }
+  .link { color: var(--accent); text-decoration: none; display: inline-flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+  .link .icon { font-size: 12px; }
+
+  /* Content pane */
+  .content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pagehead { display: flex; align-items: flex-end; justify-content: space-between; padding: 6px 28px 14px 20px; }
+  .pagehead h1 { font-family: var(--font-display); font-size: 28px; font-weight: 600; margin: 0; line-height: 36px; }
+  .pagehead .crumb { color: var(--text-2); font-weight: 400; }
+  .scroll { flex: 1; overflow: auto; padding: 0 28px 24px 20px; }
+  .group { margin: 0 0 22px; }
+  .group h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px 2px; }
+  .banner { background: var(--caution-bg); border-radius: 4px; padding: 10px 14px; margin: 0 0 16px; display: flex; gap: 12px; }
+
+  .card { position: relative; display: flex; align-items: center; gap: 16px; min-height: 66px; padding: 12px 16px 12px 18px; background: var(--card); border: 1px solid var(--card-stroke); border-radius: 4px; margin-bottom: 3px; }
+  .card.child { margin-left: 0; padding-left: 58px; border-top-left-radius: 0; border-top-right-radius: 0; margin-top: -3px; border-top-color: var(--divider); }
+  .card .cicon { font-size: 20px; width: 20px; color: var(--text); flex: none; }
+  .card .text { flex: 1; min-width: 0; }
+  .card .label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .card .desc { color: var(--text-2); font-size: 12px; margin-top: 2px; line-height: 16px; }
+  .card .ctl { flex: none; display: flex; align-items: center; gap: 8px; }
+  .card.changed::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
+  .card.disabled .label, .card.disabled .ctl { opacity: .45; }
+  .card.stack { flex-wrap: wrap; }
+  .card.stack .ctl { width: 100%; padding-left: 36px; }
+
+  .tag { font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 9px; background: var(--tag-bg); color: var(--text-2); display: inline-flex; gap: 5px; align-items: center; }
+  .tag .icon { font-size: 10px; }
+  .tag.t-win { color: var(--tag-win); }
+  .tag.t-net { color: var(--tag-net); }
+
+  .reset { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 4px; color: var(--text-2); font-size: 13px; cursor: pointer; }
+  .reset:hover { background: var(--subtle-hover); }
+
+  /* Toggle switch */
+  .switch { display: inline-flex; align-items: center; gap: 12px; cursor: pointer; }
+  .switch .state { min-width: 24px; text-align: right; color: var(--text); }
+  .switch .track { width: 40px; height: 20px; border-radius: 10px; border: 1px solid var(--switch-off); position: relative; }
+  .switch .knob { position: absolute; top: 4px; left: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--switch-off); transition: left .1s; }
+  .switch.on .track { background: var(--accent); border-color: var(--accent); }
+  .switch.on .knob { left: 23px; background: var(--on-accent); width: 12px; height: 12px; top: 3px; }
+
+  /* Combo, number, button, radios */
+  .combo, .number, .btn { height: 32px; font: inherit; color: var(--text); background: var(--control); border: 1px solid var(--control-stroke); border-radius: 4px; display: inline-flex; align-items: center; }
+  .combo { min-width: 180px; padding: 0 10px 0 12px; justify-content: space-between; gap: 16px; }
+  .combo .icon { font-size: 10px; color: var(--text-2); }
+  .number { min-width: 140px; border-bottom-color: var(--control-bottom); }
+  .number .unit { padding-right: 6px; }
+  .number input { width: 56px; border: 0; background: transparent; color: var(--text); font: inherit; padding: 0 0 0 10px; outline: none; }
+  .number .unit { color: var(--text-2); flex: 1; }
+  .number .spin { width: 26px; height: 100%; display: grid; place-items: center; font-size: 10px; color: var(--text-2); }
+  .btn { padding: 0 14px; cursor: pointer; white-space: nowrap; }
+  .btn.accent { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  .radios { display: flex; gap: 20px; flex-wrap: wrap; }
+  .radio { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .radio .dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--switch-off); background: var(--control); display: grid; place-items: center; }
+  .radio.on .dot { border: 5px solid var(--accent); background: var(--on-accent); }
+  .status { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 20px; }
+  .status .icon { font-size: 14px; margin-top: 3px; }
+  .status .ok { color: #0f7b0f; }
+  .theme-dark .status .ok { color: #6ccb5f; }
+  .status .warn { color: var(--tag-net); }
+
+  /* Document zoom sample, in Folio.Web preview colours */
+  .sample { border: 1px solid var(--md-border); background: var(--md-bg); color: var(--md-fg); border-radius: 4px; padding: 10px 14px; font-size: 14px; line-height: 1.5; width: 100%; margin-top: 2px; font-family: -apple-system, "Segoe UI", system-ui, sans-serif; }
+  .sample h3 { margin: 0 0 4px; font-size: 1.25em; padding-bottom: .2em; border-bottom: 1px solid var(--md-border); }
+  .sample p { margin: 0; }
+  .sample a { color: var(--md-link); }
+  .sample code { font-family: var(--mono); font-size: 85%; background: var(--md-code); padding: .15em .35em; border-radius: 4px; }
+
+  details.adv { margin-top: 6px; }
+  details.adv summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--card); border: 1px solid var(--card-stroke); border-radius: 4px; }
+  details.adv summary::-webkit-details-marker { display: none; }
+  details.adv summary .grow { flex: 1; }
+  details.adv[open] summary { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  details.adv[open] .card { border-top-left-radius: 0; border-top-right-radius: 0; margin-top: -1px; }
+
+  .results-head { font-size: 13px; color: var(--text-2); margin: 0 0 12px 2px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid var(--control-stroke); background: var(--control); font-size: 12px; cursor: pointer; color: var(--text); }
+  .chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+  mark { background: transparent; color: inherit; font-weight: 600; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+
+  /* Narrow layout (effective width under 720): the page list becomes a picker */
+  .narrow .nav { display: none; }
+  .narrow .content { width: 100%; }
+  .topbar { display: none; }
+  .narrow .topbar { display: flex; gap: 8px; padding: 8px 16px 4px; align-items: center; }
+  .narrow .topbar .search { flex: 1; margin: 0; }
+  .narrow .pagehead { padding: 8px 16px 10px; }
+  .narrow .pagehead h1 { font-size: 22px; line-height: 28px; }
+  .narrow .scroll { padding: 0 16px 16px; }
+  .narrow .card { flex-wrap: wrap; }
+  .narrow .card .ctl { margin-left: 36px; }
+  .picker { height: 32px; display: inline-flex; align-items: center; gap: 10px; padding: 0 10px; border: 1px solid var(--control-stroke); background: var(--control); border-radius: 4px; }
+</style>
+</head>
+<body class="theme-light">
+<div class="mock-bar" id="mockbar">
+  <span><strong>Folio Settings redesign</strong> - mock-up for approval (folio-5l5). Not the app: controls only show the design.</span>
+  <span class="buttons">
+    <button id="btn-theme" type="button">Dark</button>
+    <button id="btn-scale" type="button">Interface size 100%</button>
+  </span>
+</div>
+<div class="stage">
+  <div class="win" id="win" role="dialog" aria-label="Settings">
+    <div class="titlebar">
+      <div class="app"><span class="appicon" aria-hidden="true"></span><span>Settings</span></div>
+      <span class="caption icon" aria-hidden="true">&#xE921;</span>
+      <span class="caption icon" aria-hidden="true">&#xE922;</span>
+      <span class="caption icon" aria-hidden="true">&#xE8BB;</span>
+    </div>
+    <div class="client" id="client">
+      <div class="scaled" id="scaled"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const P = new URLSearchParams(location.search);
+  const state = {
+    theme: P.get('theme') === 'dark' ? 'dark' : 'light',
+    page: P.get('page') || 'appearance',
+    q: P.get('q') || '',
+    scale: parseFloat(P.get('scale') || '1') || 1,
+    changedOnly: P.get('changed') === '1',
+  };
+  if (P.get('chrome') === '0') document.getElementById('mockbar').style.display = 'none';
+
+  const pages = [
+    { id: 'appearance', name: 'Appearance', icon: '\uE771' },
+    { id: 'files', name: 'Files', icon: '\uE8A5' },
+    { id: 'editor', name: 'Editor', icon: '\uE943' },
+    { id: 'preview', name: 'Preview', icon: '\uE890' },
+    { id: 'privacy', name: 'Privacy and security', icon: '\uE72E' },
+    { id: 'print', name: 'Print and PDF', icon: '\uE749' },
+    { id: 'integration', name: 'Windows integration', icon: '\uE7F4' },
+    { id: 'about', name: 'Updates and about', icon: '\uE895', sep: true },
+  ];
+
+  // One row per setting. value/def are what the mock shows; "changed" = value differs from default.
+  const S = (o) => o;
+  const rows = [
+    // Appearance
+    S({ page: 'appearance', group: 'Theme', key: 'theme', icon: '\uE790', label: 'Colour theme', desc: 'System follows Windows, including high contrast themes.', ctl: { t: 'radio', opts: ['System', 'Light', 'Dark'], v: 0 }, def: 0, kw: 'dark mode light mode appearance' }),
+    S({ page: 'appearance', group: 'Size', key: 'editor.zoom', icon: '\uE71E', label: 'Document zoom', desc: 'How large documents are shown in every view. Ctrl+= and Ctrl+- zoom one tab; Ctrl+0 returns it here.', ctl: { t: 'combo', v: '100%' }, def: '100%', kw: 'content zoom accessibility text size', sample: true }),
+    S({ page: 'appearance', group: 'Size', key: 'display.interfaceScale', icon: '\uE8D3', label: 'Interface size', desc: "Menus, tabs, the sidebar and Folio's windows. Documents use Document zoom.", ctl: { t: 'combo', v: '125%' }, def: '100%', kw: 'accessibility text size scale ui' }),
+    S({ page: 'appearance', group: 'Size', key: 'display.followWindowsTextSize', label: 'Follow the Windows text size', desc: "Windows text size 100%: Folio's interface is drawn at 125%.", ctl: { t: 'switch', v: true }, def: true, child: true, kw: 'accessibility' }),
+
+    // Files
+    S({ page: 'files', group: 'When a file changes on disk', key: 'autoReloadWhenClean', icon: '\uE72C', label: 'Reload automatically', desc: 'When a file has no unsaved edits, show the new version at once and highlight what changed.', ctl: { t: 'switch', v: true }, def: true, kw: 'auto reload agent watch' }),
+    S({ page: 'files', group: 'Saving', key: 'autosave.enabled', icon: '\uE74E', label: 'Save automatically', desc: 'Never saves untitled documents, read-only files, or a file that changed on disk.', ctl: { t: 'switch', v: true }, def: false, kw: 'autosave' }),
+    S({ page: 'files', group: 'Saving', key: 'autosave.delayMs', label: 'After', desc: 'Time without typing before a changed file is saved.', ctl: { t: 'number', v: '1', unit: 'seconds' }, def: '1', child: true, kw: 'autosave delay' }),
+    S({ page: 'files', group: 'Saving', key: 'hotExit', icon: '\uE81C', label: 'Restore unsaved changes', desc: 'Keep unsaved edits when Folio quits and bring them back next time.', ctl: { t: 'switch', v: true }, def: true, kw: 'hot exit session' }),
+    S({ page: 'files', group: 'Opening', key: 'view.defaultMode', icon: '\uE8A1', label: 'Open files in', desc: 'Text, code and files over the large file limit always open raw. Restored tabs keep their view.', ctl: { t: 'radio', opts: ['Rendered', 'Split', 'Raw'], v: 0 }, def: 0, kw: 'default view mode' }),
+    S({ page: 'files', group: 'Advanced', adv: true, key: 'largeFile.previewThresholdBytes', label: 'Large file limit', desc: 'Files larger than this open without live preview.', ctl: { t: 'number', v: '5', unit: 'MiB' }, def: '5', kw: 'size threshold performance' }),
+
+    // Editor
+    S({ page: 'editor', group: 'Editor', key: 'editor.wordWrap', icon: '\uE751', label: 'Word wrap', desc: 'Wrap long lines at the edge of the editor.', ctl: { t: 'switch', v: true }, def: true }),
+    S({ page: 'editor', group: 'Editor', key: 'editor.lineNumbers', icon: '\uE8EF', label: 'Line numbers', desc: 'Show line numbers beside the text.', ctl: { t: 'switch', v: true }, def: true }),
+    S({ page: 'editor', group: 'Editor', key: 'editor.fontSize', icon: '\uE8D2', label: 'Font size', desc: 'Document zoom also applies.', ctl: { t: 'number', v: '14', unit: 'pt' }, def: '14', kw: 'text size' }),
+    S({ page: 'editor', group: 'Editor', key: 'editor.minimap', icon: '\uE8B9', label: 'Minimap', desc: 'A small overview of the whole file at the right edge.', ctl: { t: 'switch', v: false }, def: false }),
+
+    // Preview
+    S({ page: 'preview', group: 'Markdown', key: 'markdown.customCss', icon: '\uE790', label: 'Use my preview stylesheet', desc: 'styles\\preview.css in the settings folder restyles rendered Markdown and CSV.', ctl: { t: 'switch', v: true, btn: 'Open stylesheet' }, def: true, kw: 'css custom style' }),
+    S({ page: 'preview', group: 'Markdown', key: '', icon: '\uE72E', label: 'Remote content and HTML scripts', desc: 'These are on the Privacy and security page.', ctl: { t: 'go', to: 'privacy' }, def: null }),
+
+    // Privacy and security
+    S({ page: 'privacy', group: 'Markdown documents', key: 'markdown.allowRemoteContent', icon: '\uE91B', label: 'Load remote images and content', tags: ['net'], desc: 'Off: blocked, with a bar to load them for one document.', ctl: { t: 'switch', v: false }, def: false, kw: 'images tracking network' }),
+    S({ page: 'privacy', group: 'HTML documents', key: 'html.scriptsEnabledByDefault', icon: '\uE943', label: 'Run scripts', desc: 'Each document can still turn its scripts off.', ctl: { t: 'switch', v: true }, def: true, kw: 'javascript js' }),
+    S({ page: 'privacy', group: 'HTML documents', key: 'html.allowRemoteContent', icon: '\uE774', label: 'Let pages load remote content', tags: ['net'], desc: 'Pages can then reach the network. Off: a bar lets you allow it for one document.', ctl: { t: 'switch', v: false }, def: false, kw: 'network internet' }),
+
+    // Print
+    S({ page: 'print', group: 'Page', key: 'print.pageSize', icon: '\uE7C3', label: 'Paper size', desc: 'Export to PDF only. Print uses the print dialog.', ctl: { t: 'combo', v: 'Automatic (Letter or A4)' }, def: 'Automatic (Letter or A4)', kw: 'a4 letter' }),
+    S({ page: 'print', group: 'Page', key: 'print.orientation', icon: '\uE8B4', label: 'Orientation', desc: 'Export to PDF only.', ctl: { t: 'radio', opts: ['Portrait', 'Landscape'], v: 0 }, def: 0 }),
+    S({ page: 'print', group: 'Page', key: 'print.marginMm', icon: '\uE9A6', label: 'Margins', desc: 'On every side.', ctl: { t: 'number', v: '20', unit: 'mm' }, def: '20' }),
+    S({ page: 'print', group: 'Content', key: 'print.theme', icon: '\uE790', label: 'Colours', desc: 'Always light: dark documents print light. As shown: a dark document prints dark.', ctl: { t: 'radio', opts: ['Always light', 'As shown on screen'], v: 0 }, def: 0 }),
+    S({ page: 'print', group: 'Content', key: 'print.backgrounds', icon: '\uE771', label: 'Background colours', desc: 'Code blocks, table stripes and alerts keep their backgrounds.', ctl: { t: 'switch', v: true }, def: true }),
+    S({ page: 'print', group: 'Content', key: 'print.headerAndFooter', icon: '\uE8A5', label: 'Header and footer', desc: 'Title and date at the top, page number at the bottom.', ctl: { t: 'switch', v: false }, def: false }),
+
+    // Windows integration
+    S({ page: 'integration', group: 'Open with Folio', key: 'fileAssociations.markdown', icon: '\uE8A5', label: 'Markdown files', tags: ['win'], desc: '.md and .markdown: Open with menu, "Open with Folio" and Default apps. For your account only.', ctl: { t: 'switch', v: true }, def: false, kw: 'file associations registry default app' }),
+    S({ page: 'integration', group: 'Open with Folio', key: 'fileAssociations.html', icon: '\uE774', label: 'HTML files', tags: ['win'], desc: '.html and .htm, the same way.', ctl: { t: 'switch', v: false }, def: false, kw: 'file associations registry' }),
+    S({ page: 'integration', group: 'Open with Folio', key: '', label: 'Default app', status: true, desc: '', ctl: { t: 'button', label: 'Make Folio the default...', second: 'Check again' }, def: null, child: true, kw: 'default app' }),
+    S({ page: 'integration', group: 'Open with Folio', key: 'fileAssociations.askToMakeDefault', label: 'Remind me when Folio is not the default', desc: 'Asks once per start while Markdown files open in another app.', ctl: { t: 'switch', v: true }, def: true, child: true }),
+    S({ page: 'integration', group: 'Command line', key: 'shell.folioOnPath', icon: '\uE756', label: 'Add folio to my PATH', code: true, tags: ['win'], desc: 'Lets terminals and git run folio, e.g. git config core.editor "folio --wait". Your user PATH only; new terminals see it.', ctl: { t: 'switch', v: true }, def: false, kw: 'command line terminal cli path editor' }),
+    S({ page: 'integration', group: 'File Explorer', key: 'shell.explorerPreview', icon: '\uE8FF', label: 'Preview Markdown in the preview pane', tags: ['win'], desc: 'Rendered, read-only, when you select an .md file with the preview pane open (Alt+P).', ctl: { t: 'switch', v: false }, def: false, kw: 'explorer shell extension preview handler' }),
+
+    // About
+    S({ page: 'about', group: 'Updates', key: '', icon: '\uE946', label: 'Folio 0.8.0', desc: 'You have the latest version. Last checked today at 09:12.', ctl: { t: 'button', label: 'Check for updates now' }, def: null, kw: 'version' }),
+    S({ page: 'about', group: 'Updates', key: 'updates.checkOnStartup', icon: '\uE895', label: 'Check for updates when Folio starts', tags: ['net'], desc: 'Asks before downloading anything.', ctl: { t: 'switch', v: true }, def: true, kw: 'github' }),
+    S({ page: 'about', group: 'Settings file', key: '', icon: '\uE713', label: 'settings.json', desc: 'C:\\Users\\you\\AppData\\Roaming\\Folio\\settings.json', ctl: { t: 'button', label: 'Open settings.json', second: 'Open folder' }, def: null, kw: 'json file reset' }),
+    S({ page: 'about', group: 'Keyboard', key: '', icon: '\uE765', label: 'Keyboard shortcuts', desc: 'The Command Palette lists every command with its shortcut.', ctl: { t: 'button', label: 'Show shortcuts' }, def: null, kw: 'keys keybindings hotkeys' }),
+  ];
+
+  const isChanged = (r) => r.def !== null && r.def !== undefined && (r.ctl.t === 'radio' ? r.ctl.v !== r.def : r.ctl.t === 'switch' ? r.ctl.v !== r.def : r.ctl.v !== r.def);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const hl = (s) => {
+    const t = esc(s);
+    if (!state.q) return t;
+    const q = state.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return t.replace(new RegExp('(' + esc(q) + ')', 'ig'), '<mark>$1</mark>');
+  };
+  const matches = (r) => {
+    if (state.changedOnly && !isChanged(r)) return false;
+    if (!state.q) return true;
+    const hay = [r.label, r.desc, r.group, r.key, r.kw || '', pages.find((p) => p.id === r.page).name].join(' ').toLowerCase();
+    return hay.includes(state.q.toLowerCase());
+  };
+
+  const tagHtml = (t) => t === 'win'
+    ? '<span class="tag t-win" title="Changes Windows for your account"><span class="icon">&#xE7F4;</span>Changes Windows</span>'
+    : '<span class="tag t-net" title="Uses the internet"><span class="icon">&#xE774;</span>Uses the internet</span>';
+
+  function control(r) {
+    const c = r.ctl;
+    const reset = isChanged(r) ? '<span class="reset icon" role="button" tabindex="0" title="Reset to default" aria-label="Reset ' + esc(r.label) + ' to default">&#xE7A7;</span>' : '';
+    switch (c.t) {
+      case 'switch': {
+        const btn = c.btn ? '<span class="btn">' + esc(c.btn) + '</span>' : '';
+        return reset + btn + '<span class="switch' + (c.v ? ' on' : '') + '" role="switch" aria-checked="' + c.v + '" tabindex="0" data-key="' + r.key + '"><span class="state">' + (c.v ? 'On' : 'Off') + '</span><span class="track"><span class="knob"></span></span></span>';
+      }
+      case 'radio':
+        return reset + '<span class="radios" role="radiogroup" aria-label="' + esc(r.label) + '">' + c.opts.map((o, i) => '<span class="radio' + (i === c.v ? ' on' : '') + '" role="radio" aria-checked="' + (i === c.v) + '" data-key="' + r.key + '" data-i="' + i + '"><span class="dot"></span>' + esc(o) + '</span>').join('') + '</span>';
+      case 'combo':
+        return reset + '<span class="combo" role="combobox" aria-label="' + esc(r.label) + '"><span>' + esc(c.v) + '</span><span class="icon">&#xE70D;</span></span>';
+      case 'number':
+        return reset + '<span class="number"><input value="' + esc(c.v) + '" aria-label="' + esc(r.label + ' in ' + c.unit) + '"><span class="unit">' + esc(c.unit) + '</span><span class="spin icon">&#xE70E;</span><span class="spin icon">&#xE70D;</span></span>';
+      case 'button':
+        return (c.second ? '<span class="btn">' + esc(c.second) + '</span>' : '') + '<span class="btn">' + esc(c.label) + '</span>';
+      case 'go':
+        return '<span class="link" data-go="' + c.to + '">Go to Privacy and security <span class="icon">&#xE76C;</span></span>';
+    }
+    return '';
+  }
+
+  function card(r, showPage) {
+    const cls = ['card'];
+    if (r.child) cls.push('child');
+    if (isChanged(r)) cls.push('changed');
+    if (r.sample) cls.push('stack');
+    const tags = (r.tags || []).map(tagHtml).join('');
+    let label = r.code ? hl(r.label).replace('folio', '<code style="font-family:var(--mono);font-size:13px">folio</code>') : hl(r.label);
+    let desc = r.desc ? '<div class="desc">' + hl(r.desc) + '</div>' : '';
+    if (r.status) {
+      desc = '<div class="status"><span class="icon ok">&#xE73E;</span><span>Markdown files open with Folio.</span></div>'
+        + '<div class="status"><span class="icon warn">&#xE7BA;</span><span>HTML files open with Microsoft Edge.</span></div>';
+      label = '';
+    }
+    const crumb = showPage ? '<div class="desc" style="margin:0 0 2px">' + esc(pages.find((p) => p.id === r.page).name + ' > ' + r.group) + '</div>' : '';
+    const icon = r.child ? '' : '<span class="cicon icon" aria-hidden="true">' + (r.icon || '') + '</span>';
+    let sample = '';
+    if (r.sample) {
+      sample = '<div class="ctl" style="display:block"><div class="sample"><h3>Release notes</h3><p>Folio reloads <code>notes.md</code> when an agent rewrites it. See <a>the change list</a>.</p></div></div>';
+    }
+    return '<div class="' + cls.join(' ') + '"' + (isChanged(r) ? ' aria-description="Changed from default"' : '') + '>' + icon
+      + '<div class="text">' + crumb + (label ? '<div class="label"><span>' + label + '</span>' + tags + '</div>' : '') + desc + '</div>'
+      + '<div class="ctl">' + control(r) + '</div>' + sample + '</div>';
+  }
+
+  function pageBody(pid) {
+    const list = rows.filter((r) => r.page === pid);
+    const groups = [];
+    list.forEach((r) => { let g = groups.find((x) => x.name === r.group); if (!g) { g = { name: r.group, rows: [] }; groups.push(g); } g.rows.push(r); });
+    let html = '';
+    const adv = list.filter((r) => r.adv);
+    groups.forEach((g) => {
+      const normal = g.rows.filter((r) => !r.adv);
+      if (!normal.length) return;
+      const showHead = !(groups.length === 1 && g.name === pages.find((p) => p.id === pid).name);
+      html += '<section class="group">' + (showHead ? '<h2>' + esc(g.name) + '</h2>' : '') + normal.map((r) => card(r)).join('') + '</section>';
+    });
+    if (adv.length) {
+      html += '<section class="group"><details class="adv"><summary><span class="icon" style="font-size:16px">&#xE713;</span><span class="grow">Advanced</span><span class="desc" style="margin:0">' + adv.length + ' setting</span><span class="icon" style="font-size:10px">&#xE70D;</span></summary>' + adv.map((r) => card(r)).join('') + '</details></section>';
+    }
+    return html;
+  }
+
+  function searchBody() {
+    const hits = rows.filter((r) => matches(r));
+    let html = '<div class="results-head">' + hits.length + (hits.length === 1 ? ' setting matches' : ' settings match') + (state.q ? ' "' + esc(state.q) + '"' : '') + '</div>';
+    if (!hits.length) return html + '<div class="card"><div class="text"><div class="label">No settings match.</div><div class="desc">Anything without a control can be set in settings.json.</div></div><div class="ctl"><span class="btn">Open settings.json</span></div></div>';
+    pages.forEach((p) => {
+      const ph = hits.filter((r) => r.page === p.id);
+      if (!ph.length) return;
+      html += '<section class="group"><h2>' + esc(p.name) + '</h2>' + ph.map((r) => card(r, true)).join('') + '</section>';
+    });
+    return html;
+  }
+
+  function render() {
+    document.body.className = 'theme-' + state.theme;
+    document.getElementById('btn-theme').textContent = state.theme === 'dark' ? 'Light' : 'Dark';
+    document.getElementById('btn-scale').textContent = 'Interface size ' + Math.round(state.scale * 100) + '%';
+    const client = document.getElementById('client');
+    const W = client.clientWidth, H = client.clientHeight;
+    const effW = W / state.scale, effH = H / state.scale;
+    const narrow = effW < 720;
+    const searching = state.q || state.changedOnly;
+    const page = pages.find((p) => p.id === state.page) || pages[0];
+
+    const navItems = pages.map((p) => {
+      const n = searching ? rows.filter((r) => r.page === p.id && matches(r)).length : 0;
+      const sel = !searching && p.id === page.id;
+      return (p.sep ? '<li class="navsep" role="separator"></li>' : '') + '<li class="navitem' + (searching && !n ? ' dim' : '') + '" role="option" aria-selected="' + sel + '" data-page="' + p.id + '"><span class="icon" aria-hidden="true">' + p.icon + '</span><span>' + esc(p.name) + '</span>' + (searching && n ? '<span class="count">' + n + '</span>' : '') + '</li>';
+    }).join('');
+    const searchBox = '<div class="search"><input id="q" placeholder="Find a setting" aria-label="Find a setting" value="' + esc(state.q) + '"><span class="icon">&#xE721;</span></div>';
+
+    const head = searching
+      ? '<div class="pagehead"><h1>Search results</h1><span class="chip' + (state.changedOnly ? ' on' : '') + '" id="chip-changed"><span class="icon" style="font-size:11px">&#xE71C;</span>Changed only</span></div>'
+      : '<div class="pagehead"><h1>' + esc(page.name) + '</h1>' + (rows.some((r) => r.page === page.id && r.def !== null) ? '<span class="link" id="reset-page"><span class="icon">&#xE7A7;</span>Reset this page...</span>' : '') + '</div>';
+
+    const banner = '';
+    const scaled = document.getElementById('scaled');
+    scaled.style.width = effW + 'px';
+    scaled.style.height = effH + 'px';
+    scaled.style.transform = 'scale(' + state.scale + ')';
+    scaled.className = 'scaled' + (narrow ? ' narrow' : '');
+    scaled.innerHTML =
+      '<nav class="nav" aria-label="Settings pages">' + searchBox + '<ul class="navlist" role="listbox" aria-label="Pages">' + navItems + '</ul>'
+      + '<div class="navfoot"><span class="link"><span class="icon">&#xE70F;</span>Open settings.json</span></div></nav>'
+      + '<main class="content">'
+      + '<div class="topbar">' + (narrow ? '<span class="picker"><span class="icon">' + page.icon + '</span>' + esc(page.name) + '<span class="icon" style="font-size:10px">&#xE70D;</span></span>' + searchBox : '') + '</div>'
+      + head + '<div class="scroll" style="height:0;flex:1">' + banner + (searching ? searchBody() : pageBody(page.id)) + '</div></main>';
+
+    if (narrow) { const navSearch = scaled.querySelector('.nav .search'); if (navSearch) navSearch.remove(); }
+    wire();
+  }
+
+  function wire() {
+    document.querySelectorAll('.navitem').forEach((el) => el.addEventListener('click', () => { state.page = el.dataset.page; state.q = ''; state.changedOnly = false; render(); }));
+    document.querySelectorAll('[data-go]').forEach((el) => el.addEventListener('click', () => { state.page = el.dataset.go; render(); }));
+    document.querySelectorAll('.switch').forEach((el) => el.addEventListener('click', () => { const r = rows.find((x) => x.key === el.dataset.key); if (r) { r.ctl.v = !r.ctl.v; render(); } }));
+    document.querySelectorAll('.radio').forEach((el) => el.addEventListener('click', () => { const r = rows.find((x) => x.key === el.dataset.key); if (r) { r.ctl.v = +el.dataset.i; render(); } }));
+    document.querySelectorAll('.reset').forEach((el) => el.addEventListener('click', () => { const card = el.closest('.card'); const sw = card.querySelector('[data-key]'); const r = sw && rows.find((x) => x.key === sw.dataset.key); if (r) { r.ctl.v = r.def; render(); } }));
+    const q = document.getElementById('q') || document.querySelector('.search input');
+    document.querySelectorAll('.search input').forEach((inp) => inp.addEventListener('input', () => { state.q = inp.value; const pos = inp.selectionStart; render(); const again = document.querySelector('.search input'); again.focus(); again.setSelectionRange(pos, pos); }));
+    const chip = document.getElementById('chip-changed');
+    if (chip) chip.addEventListener('click', () => { state.changedOnly = !state.changedOnly; render(); });
+  }
+
+  document.getElementById('btn-theme').addEventListener('click', () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; render(); });
+  const scales = [1, 1.25, 1.5, 1.75, 2];
+  document.getElementById('btn-scale').addEventListener('click', () => { state.scale = scales[(scales.indexOf(state.scale) + 1) % scales.length]; render(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey && (e.key === 'f' || e.key === 'e'))) { e.preventDefault(); const s = document.querySelector('.search input'); if (s) s.focus(); }
+    if (e.key === 'Escape' && state.q) { state.q = ''; render(); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>

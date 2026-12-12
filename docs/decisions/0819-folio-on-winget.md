@@ -1,6 +1,6 @@
 # 0819. Folio on winget
 
-- Status: Accepted (revisit)
+- Status: Accepted (revisit); on hold until releases are signed (see Findings)
 - Date: 2026-12-12
 - Beads: folio-a5p
 - Relates to: ADR 0704 (launch unsigned), ADR 0732 (Folio-Setup.exe), ADR 0818 (free signing), ADR 0731 (PATH is opt-in)
@@ -47,3 +47,11 @@ manifest and test it on a GitHub-hosted Windows runner. Not approved: submitting
   without it winget offers each new version after it is published to winget-pkgs). Revisit after the first review.
 - Not verified at the time of writing: the workflow itself has not been run (only linted with actionlint); only
   `winget validate` was run locally, never an install.
+
+## Findings (2026-12-12)
+
+winget 1.11 applies Mark of the Web (zone 3) to the installer it downloads. On a hosted runner the marked, unsigned
+Folio-Setup.exe never started (20 minutes, most likely a SmartScreen prompt), while the same file without the mark
+installed silently in about 10 s. So winget does not remove the SmartScreen warning for an unsigned installer, and an
+unattended winget install (including winget-pkgs validation) would most likely hang. Submission is on hold until
+releases are signed (ADR 0818, folio-uuf). Details: PROGRESS, "winget and SmartScreen: findings".

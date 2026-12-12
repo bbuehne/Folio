@@ -7,7 +7,8 @@ namespace Folio.UiTests;
 /// <summary>
 /// The settings window remembers its size and position (folio-5vt, ADR 0081 amendment). Driven only through UI Automation
 /// (TransformPattern), in no-activate mode with a private data directory (FolioApp.Launch). Positions are compared in the
-/// UI Automation coordinate space on both sides, so the DPI of the machine does not matter.
+/// UI Automation coordinate space on both sides, so the DPI of the machine does not matter; resizes go through
+/// WindowSizing, which asks for DIPs per-monitor DPI aware (folio-npm: an unaware Resize clamps to twice-scaled minimums).
 /// </summary>
 public class SettingsWindowPlacementTests
 {
@@ -30,7 +31,7 @@ public class SettingsWindowPlacementTests
         System.Drawing.Rectangle start = settings.BoundingRectangle;
         Assert.True(settings.Patterns.Transform.Pattern.CanResize.Value && settings.Patterns.Transform.Pattern.CanMove.Value);
 
-        settings.Patterns.Transform.Pattern.Resize(start.Width - 120, start.Height - 80);
+        WindowSizing.ResizeInDips(settings, start.Width - 120, start.Height - 80);
         settings.Patterns.Transform.Pattern.Move(start.X + 40, start.Y + 30);
         Assert.True(Retry.WhileFalse(() => Differs(settings.BoundingRectangle, start), FolioApp.Timeout).Result, "the window did not move or resize");
         System.Drawing.Rectangle changed = settings.BoundingRectangle;
@@ -54,10 +55,10 @@ public class SettingsWindowPlacementTests
             Assert.False(FolioApp.HasVisibleChild(settings, "Settings_PagePicker"), "the wide layout uses the page list");
 
             System.Drawing.Rectangle start = settings.BoundingRectangle;
-            settings.Patterns.Transform.Pattern.Resize(600, start.Height);
+            WindowSizing.ResizeInDips(settings, 600, start.Height); // DIPs: under SettingsLayout.NarrowWidth, above MinWidth
             Assert.True(
                 Retry.WhileFalse(() => FolioApp.HasVisibleChild(settings, "Settings_PagePicker"), FolioApp.Timeout).Result,
-                "a narrow window should show the page picker");
+                $"a narrow window should show the page picker (asked for 600 DIP wide from {start}; the window is {settings.BoundingRectangle})");
             narrow = settings.BoundingRectangle;
 
             settings.Close();

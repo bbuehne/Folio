@@ -264,7 +264,8 @@ public static class SettingsLayout
     /// <summary>
     /// The effective width of a window <paramref name="windowWidth"/> DIPs wide drawn at interface <paramref name="scale"/>. Taken
     /// from the window, not from its content: content wider than the window (a long title) would otherwise keep the wide layout
-    /// that makes it too wide.
+    /// that makes it too wide. <paramref name="windowWidth"/> is <see cref="FrameworkElement.ActualWidth"/>, already in DIPs, so
+    /// the monitor's DPI is not an input (folio-npm).
     /// </summary>
     public static double EffectiveWidth(double windowWidth, double scale) => scale > 0 ? windowWidth / scale : windowWidth;
 }

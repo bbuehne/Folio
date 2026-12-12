@@ -1671,3 +1671,20 @@ and narrow kept, failed write). Written but not run (no desktop): `tests/Folio.U
 and move via UIA, close, reopen; restart with a narrow size shows the page picker). Known limits: placement is saved on close,
 so a killed process loses the last change; changing the interface scale while Settings is open re-applies the scaled design size
 (ADR 0734) as before; mixed-DPI shift per ADR 0081.
+
+### Clipboard busy (folio-9om)
+Bug: with Windows clipboard history on, its service holds the clipboard open for a moment after each change; WPF's
+`ContainsImage`/`GetText` then answer false/"" instead of failing (confirmed in the dotnet/winforms `ClipboardCore` and
+`NativeToManagedAdapter` sources: only the OLE open is retried, a failed `GetData`/`QueryGetData` becomes null/false). Paste
+image read "no image", answered `not_found` to a page that had already cancelled the browser's paste: nothing happened, no
+message. Fix (ADR 0812, amends 0244): `WpfClipboard` reads through Win32 (`Win32ClipboardReader`: one `OpenClipboard`, PNG
+else CF_DIB re-encoded as PNG, CF_UNICODETEXT) under Core `ClipboardRetry` (pure; only CLIPBRD_E_CANT_OPEN and
+E_ACCESSDENIED retried; 400 ms budget, async waits 10..100 ms); a read that still fails throws `ClipboardUnavailableException`
+(HResult, Busy, Attempts) and paste image logs the HRESULT and shows "Cannot paste the image". Writes keep WPF's own retry
+(they throw, never silent); `SetTextAsync` now wraps the failure in `IOException`. Possible UI freeze of ~1 s on a held write:
+folio-264. Tests: Core `ClipboardRetryTests` (18) and `ClipboardImageBlockTests` (11), ViewModels `PasteImageTests` (+3),
+App.Wpf `ClipboardDibToPngTests` (4, pure, run). Written, NOT run (real clipboard): `Folio.App.Wpf.Tests.WpfClipboardReadTests`
+(6). `RichClipboardPasteTests` intermittency: same root cause (commit 5053774 recorded WPF `GetText` "" in 2 of 4 runs and
+worked around it in the test); its remaining WPF reads (`RichTextBox.Paste`, the restore of the previous text) still go
+through WPF and can still be hit; the test was not changed. Unverified: real-clipboard behaviour, the 400 ms budget against
+real clipboard history, alpha in CF_DIB-only images (not kept, as before).

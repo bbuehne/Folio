@@ -24,9 +24,66 @@ public interface IClipboard
     /// </summary>
     Task SetRichTextAsync(ClipboardRichText content);
 
-    /// <summary>The clipboard text, or null when it holds no text.</summary>
+    /// <summary>
+    /// The clipboard text, or null when it holds no text. Throws <see cref="ClipboardUnavailableException"/> when the clipboard
+    /// could not be read (held by another program past the retry budget, or another failure): never "no text" for that.
+    /// </summary>
     Task<string?> GetTextAsync();
 
-    /// <summary>The clipboard image encoded as a file (paste-image, ADR 0244), or null when the clipboard holds none.</summary>
+    /// <summary>
+    /// The clipboard image encoded as a file (paste-image, ADR 0244), or null when the clipboard holds none. Throws
+    /// <see cref="ClipboardUnavailableException"/> when the clipboard could not be read: never "no image" for that (ADR 0812).
+    /// </summary>
     Task<ClipboardImage?> GetImageAsync();
+}
+
+/// <summary>
+/// The clipboard could not be read (folio-9om, ADR 0812). <see cref="Exception.HResult"/> holds the last failure code; the
+/// message is written for the user.
+/// </summary>
+public sealed class ClipboardUnavailableException : IOException
+{
+    /// <summary>Creates the exception for a read that ended busy or failed.</summary>
+    /// <param name="busy">True when another program held the clipboard for the whole retry budget.</param>
+    /// <param name="hresult">The last attempt's HRESULT.</param>
+    /// <param name="attempts">How many attempts were made.</param>
+    /// <param name="elapsed">How long the attempts took.</param>
+    public ClipboardUnavailableException(bool busy, int hresult, int attempts, TimeSpan elapsed)
+        : base(busy
+            ? "Another program is using the clipboard (often Windows clipboard history, for a moment after each copy). Try again."
+            : $"The clipboard could not be read (error 0x{hresult:X8}).")
+    {
+        Busy = busy;
+        HResult = hresult;
+        Attempts = attempts;
+        Elapsed = elapsed;
+    }
+
+    /// <inheritdoc />
+    public ClipboardUnavailableException()
+        : this(busy: true, unchecked((int)0x800401D0), 0, TimeSpan.Zero)
+    {
+    }
+
+    /// <inheritdoc />
+    public ClipboardUnavailableException(string message)
+        : base(message)
+    {
+    }
+
+    /// <inheritdoc />
+    public ClipboardUnavailableException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+        HResult = innerException?.HResult ?? HResult;
+    }
+
+    /// <summary>True when another program held the clipboard for the whole retry budget; false for any other failure.</summary>
+    public bool Busy { get; }
+
+    /// <summary>How many attempts were made.</summary>
+    public int Attempts { get; }
+
+    /// <summary>How long the attempts took.</summary>
+    public TimeSpan Elapsed { get; }
 }

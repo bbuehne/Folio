@@ -141,10 +141,13 @@ internal sealed class FakeClipboard : IClipboard
         return Task.CompletedTask;
     }
 
+    /// <summary>When set, <see cref="GetImageAsync"/> throws it (the clipboard could not be read, folio-9om).</summary>
+    public ClipboardUnavailableException? ImageFailure { get; set; }
+
     public Task<ClipboardImage?> GetImageAsync()
     {
         ImageReads++;
-        return Task.FromResult(Image);
+        return ImageFailure is { } failure ? Task.FromException<ClipboardImage?>(failure) : Task.FromResult(Image);
     }
 }
 

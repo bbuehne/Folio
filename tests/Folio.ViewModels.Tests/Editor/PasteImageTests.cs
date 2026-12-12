@@ -185,6 +185,53 @@ public sealed class PasteImageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_clipboard_held_by_another_program_is_reported_not_silent()
+    {
+        // folio-9om: the page has already cancelled the browser's paste, so a busy clipboard must not look like "no image".
+        await StartAsync();
+        _clipboard.Image = new ClipboardImage(Png, ".png");
+        _clipboard.ImageFailure = new ClipboardUnavailableException(busy: true, unchecked((int)0x80070005), attempts: 8, TimeSpan.FromMilliseconds(400));
+
+        Envelope reply = await PasteAsync();
+
+        Assert.Equal(ErrorCode.Internal, reply.Error!.Code);
+        Assert.NotEqual(ErrorCode.NotFound, reply.Error.Code);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _dialogs.Errors.Count == 1, "the message"));
+        Assert.Equal("Cannot paste the image", _dialogs.Errors[0].Title);
+        Assert.Contains("Another program is using the clipboard", _dialogs.Errors[0].Message, StringComparison.Ordinal);
+        Assert.Contains("Try again", _dialogs.Errors[0].Message, StringComparison.Ordinal);
+        Assert.Equal(1, _clipboard.ImageReads);
+        Assert.False(Directory.Exists(AssetsDir));
+    }
+
+    [Fact]
+    public async Task A_clipboard_that_cannot_be_read_for_another_reason_is_reported_with_its_code()
+    {
+        await StartAsync();
+        _clipboard.ImageFailure = new ClipboardUnavailableException(busy: false, unchecked((int)0x80004005), attempts: 1, TimeSpan.Zero);
+
+        Envelope reply = await PasteAsync();
+
+        Assert.Equal(ErrorCode.Internal, reply.Error!.Code);
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => _dialogs.Errors.Count == 1, "the message"));
+        Assert.Contains("0x80004005", _dialogs.Errors[0].Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(AssetsDir));
+    }
+
+    [Fact]
+    public void The_unavailable_exception_keeps_its_code_and_counts()
+    {
+        var busy = new ClipboardUnavailableException(busy: true, unchecked((int)0x800401D0), attempts: 8, TimeSpan.FromMilliseconds(400));
+
+        Assert.True(busy.Busy);
+        Assert.Equal(unchecked((int)0x800401D0), busy.HResult);
+        Assert.Equal(8, busy.Attempts);
+        Assert.Equal(TimeSpan.FromMilliseconds(400), busy.Elapsed);
+        Assert.IsAssignableFrom<IOException>(busy);
+        Assert.False(new ClipboardUnavailableException(busy: false, unchecked((int)0x80004005), 1, TimeSpan.Zero).Busy);
+    }
+
+    [Fact]
     public async Task A_request_for_another_document_is_not_found()
     {
         await StartAsync();

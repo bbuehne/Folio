@@ -30,12 +30,20 @@ internal static partial class CurrentUserPipe
 
     /// <summary>Creates a server instance of <paramref name="pipeName"/> (asynchronous, byte mode, in/out) that only
     /// the current user can open. <paramref name="firstInstance"/> adds <see cref="PipeOptions.FirstPipeInstance"/>.</summary>
+    /// <remarks>An elevated process gives the pipe a High mandatory label with No-Write-Up at creation (folio-sp0, see
+    /// <c>CurrentUserPipe.Integrity.cs</c>); a non-elevated one creates it without a label, as before.</remarks>
     /// <exception cref="IOException">or <see cref="UnauthorizedAccessException"/>: the name is taken.</exception>
+    /// <exception cref="PipeIntegrityException">Elevated, but the process cannot create a High-labelled object.</exception>
     public static NamedPipeServerStream CreateServer(string pipeName, bool firstInstance, int maxNumberOfServerInstances = NamedPipeServerStream.MaxAllowedServerInstances)
     {
         if (!OperatingSystem.IsWindows())
         {
             throw new PlatformNotSupportedException(NotWindows);
+        }
+
+        if (ServerLabelFor(Environment.IsPrivilegedProcess) is int label)
+        {
+            return CreateLabelledServer(pipeName, firstInstance, maxNumberOfServerInstances, label);
         }
 
         PipeOptions options = PipeOptions.Asynchronous;
@@ -144,6 +152,10 @@ internal static partial class CurrentUserPipe
             throw new UnauthorizedAccessException(
                 "The Folio pipe is not owned by the current user alone (wrong owner or extra access entries); it was not used.");
         }
+
+        // folio-sp0: an elevated client requires the High label a non-elevated process cannot create. Bound to the pipe
+        // object, so it closes the process-id window the check below leaves; that check stays as a second layer.
+        VerifyServerLabel(pipe, ReadServerLabel, Environment.IsPrivilegedProcess);
 
         VerifyServerProcess(pipe, ReadServerProcess, CurrentUserSid(), Environment.IsPrivilegedProcess);
     }

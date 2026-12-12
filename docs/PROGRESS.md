@@ -1586,3 +1586,26 @@ epoch differs. The content policy already worked (`#isCurrent` compares `#shownP
 version changes do not alter what a render shows or are caught by `#isCurrent`. Tests: one per trigger during a render and
 during a sliced render in `tests/unit/render/preview.test.ts` (each failed on the old code first). Unverified: no desktop or
 WebView2 run (web layer only).
+
+### Elevated pipe integrity label (folio-sp0)
+Closes, at the object level, the TOCTOU window the folio-6rf server-process check leaves (process id read, then
+`OpenProcess`). An elevated Folio now creates its instance pipe with a High mandatory label and No-Write-Up in the security
+descriptor passed to `CreateNamedPipeW` (SDDL = Folio's usual owner/DACL + `S:(ML;;NW;;;S-1-16-12288)`), so the pipe never
+exists unlabelled; `PipeSecurity` is not used for it because it drops label entries (folio-72m.33). Before sending
+anything, an elevated client reads the label (`GetSecurityInfo`, `LABEL_SECURITY_INFORMATION`, READ_CONTROL only) and
+requires integrity High or above with No-Write-Up; a Medium process cannot create a High label, and No-Write-Up stops it
+adding an instance. The folio-6rf process check stays as a second layer. Non-elevated: no label, no label check, unchanged
+(the old `NamedPipeServerStreamAcl` path). Failures are a defined `PipeIntegrityException` (an
+`UnauthorizedAccessException`): a refused or unreadable label on the client, and a server that cannot create the label
+(checked against its own token integrity first). `SingleInstance` turns both into `InstanceUnavailableException` at once
+(exit 3, logged by `Program`), with label-specific messages. Code: `src/Folio.Core/Ipc/CurrentUserPipe.Integrity.cs`.
+Tests: `tests/Folio.Core.Tests/Ipc/PipeIntegrityLabelTests.cs`, 34 cases: pure parser/rule tests on SDDL and hand-built
+descriptors; real pipes with Low/Medium labels read by the real reader and refused by the elevated rule; a non-elevated-only
+test (High label creation fails closed) and an unlabelled non-elevated pipe still passing `VerifyServer`; five tests that need
+an elevated process (`[Fact(SkipUnless = nameof(Elevated))]`: elevated server labelled High+NW and accepted, handshake,
+unlabelled and Medium pipes refused by the full `VerifyServer`, an elevated `StartAsync` against an unlabelled squatter
+fails fast with exit 3 and sends nothing). Locally (not elevated): Core 2476 passed, 5 skipped (exactly those five),
+ViewModels 779, Architecture 7, Cli 16; build 0 warnings. Unverified: the five elevated tests have not run yet (they run on
+the elevated GitHub runner; check the CI trx that they ran and passed, not skipped); a real non-elevated squatter against a
+real elevated client (needs UAC); the UI tests on the elevated runner with labelled pipes. Decision: ADR 0041 amendment
+(folio-sp0).

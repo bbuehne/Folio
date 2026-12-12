@@ -241,6 +241,55 @@ including the real-process ones (`ProcessSingleInstanceTests`), pass, five runs 
 client against a real non-elevated squatter (needs UAC, not done), the elevated-reads-elevated case (the CI runner is
 elevated, so CI covers it), and the PID-reuse race (not reproducible on purpose).
 
+## Amendment (2026-12-12, folio-sp0): an elevated Folio's pipe carries a High integrity label the client requires
+
+Status of this amendment: Accepted (revisit, until the elevated CI run has confirmed it).
+
+Problem: the folio-6rf check binds a process id, not the pipe object, to the server, leaving the window between
+`GetNamedPipeServerProcessId` and `OpenProcess` (see its TOCTOU analysis).
+
+Decision (`CurrentUserPipe.Integrity.cs`):
+
+- **Server, elevated only:** the pipe is created by `CreateNamedPipeW` directly, with a security descriptor converted from
+  SDDL: Folio's usual owner and protected DACL (`CreateSecurity(user)`'s SDDL) plus `S:(ML;;NW;;;S-1-16-12288)`, i.e. a
+  High mandatory label with `SYSTEM_MANDATORY_LABEL_NO_WRITE_UP`. Set at creation, so the pipe never exists without it
+  and no elevated client can see an unlabelled Folio pipe. Not `SetSecurityInfo` afterwards (it would leave that window
+  and need `WRITE_OWNER` on the handle) and not `PipeSecurity` (drops the label, folio-72m.33). A SACL holding only a label
+  entry at or below the creator's integrity level needs no SeSecurityPrivilege. Open and pipe modes match what
+  `NamedPipeServerStream` uses (duplex, overlapped, byte, first-instance flag, 255 for unlimited); the handle is wrapped in
+  `NamedPipeServerStream(PipeDirection, isAsync, isConnected, SafePipeHandle)`.
+- **Client, elevated only:** after the owner/DACL check and before the process check, read the label with
+  `GetSecurityInfo(SE_KERNEL_OBJECT, LABEL_SECURITY_INFORMATION)`, which needs only READ_CONTROL (the client handle
+  already has it). Accept only integrity High or above with No-Write-Up (pure rule `IsServerLabelAcceptable`). No label
+  counts as Medium (Win32 docs: objects without a label are treated as Medium). Like the kernel, the parser uses the first
+  label entry and skips inherit-only entries; a label naming a non-integrity SID is malformed.
+- **Why it closes the window:** a Medium process cannot create an object labelled above its own level (it would need
+  SeRelabelPrivilege), so the pipe object itself shows it came from a High process, independent of any process id; and
+  No-Write-Up denies a Medium process `FILE_CREATE_PIPE_INSTANCE` (a write right) on the elevated pipe, so it cannot add a
+  squatting instance to it either. The folio-6rf process check stays as a second layer.
+- **Non-elevated:** no label is written and none is checked; the old `NamedPipeServerStreamAcl` path is unchanged.
+- **Fail closed, defined error:** `PipeIntegrityException`, derived from `UnauthorizedAccessException` so every existing
+  foreign-pipe path applies. Client: label refused or unreadable. Server: the process's token integrity is below High
+  (checked before creating, so this is never confused with "name taken"), or the creation fails with
+  `ERROR_INVALID_LABEL` / `ERROR_PRIVILEGE_NOT_HELD`. `SingleInstance.StartAsync` releases the mutex and throws
+  `InstanceUnavailableException` at once for the server case; for the client case the existing foreign-pipe mapping
+  applies with a label-specific message. `Program` logs and exits 3 (ADR 0040), as for any `InstanceUnavailableException`.
+  Known limit: a failure to label a *further* instance in the accept loop faults `InstanceServer.Completion`, which the
+  shell does not observe today (pre-existing for any failure there); it cannot normally happen once the first labelled
+  instance was created with the same token.
+- **Level choice:** High is used for every elevated process; a process running at System integrity labels High too
+  (allowed, lower than its own) and its clients accept it (High or above).
+
+Verification and the elevation precondition: `PipeIntegrityLabelTests` (Core). Pure parser and rule tests run everywhere,
+as do real pipes created with Low and Medium labels (real reader, elevated rule refuses), an unreadable label (fails
+closed), a non-elevated pipe being unlabelled and still accepted, and creating a High label below High failing with the
+defined error (`SkipWhen` the process is at High). Five tests need an elevated process: only a High process can create
+a High label, and the product only labels and checks when elevated. They use xUnit v3's declarative
+`[Fact(SkipUnless = nameof(Elevated), Skip = <reason>)]`: they run on the GitHub windows runner, which is elevated, and are
+reported as skipped with the reason in a non-elevated local run. This is an environment precondition, not a weakened
+test: nothing fakes elevation or the result. Not verified: the five tests on CI at the time of writing, and a real
+non-elevated squatter against a real elevated client (needs UAC on a dev machine).
+
 ## Alternatives considered
 
 - **Connect-first with `FirstPipeInstance` as the only arbiter (ADR 0027):** works
@@ -252,11 +301,13 @@ elevated, so CI covers it), and the PID-reuse race (not reproducible on purpose)
 ## References
 
 - SPEC 5.9; ARCHITECTURE 9; ADR 0027, 0028, 0040, 0042
-- Beads: folio-72m.5, folio-72m.8, folio-72m.12, folio-72m.33, folio-72m.34, folio-6rf
+- Beads: folio-72m.5, folio-72m.8, folio-72m.12, folio-72m.33, folio-72m.34, folio-6rf, folio-sp0
 - GetNamedPipeServerProcessId: https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid
 - OpenProcessToken: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocesstoken
 - GetTokenInformation: https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation
 - NamedWaitHandleOptions.CurrentUserOnly: https://learn.microsoft.com/en-us/dotnet/api/system.threading.namedwaithandleoptions.currentuseronly
 - PipeOptions: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.pipeoptions
+- Mandatory Integrity Control: https://learn.microsoft.com/en-us/windows/win32/secauthz/mandatory-integrity-control
+- SECURITY_INFORMATION (LABEL_SECURITY_INFORMATION rights): https://learn.microsoft.com/en-us/windows/win32/secauthz/security-information
 - NamedPipeServerStreamAcl.Create: https://learn.microsoft.com/en-us/dotnet/api/system.io.pipes.namedpipeserverstreamacl.create
 - Mutex: https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex

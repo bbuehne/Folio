@@ -105,6 +105,31 @@ public sealed class IpcConnectionLostException : IpcException
     }
 }
 
+/// <summary>
+/// The mandatory integrity label of a Folio pipe is wrong or could not be handled (folio-sp0, ADR 0041): an elevated
+/// client found a pipe without a High No-Write-Up label (or could not read it), or an elevated server could not create
+/// its pipe with that label. Derives from <see cref="UnauthorizedAccessException"/> so every existing fail-closed path
+/// for a foreign pipe applies; <see cref="SingleInstance"/> turns it into <see cref="InstanceUnavailableException"/>
+/// at once (exit 3, logged by the shell).
+/// </summary>
+public sealed class PipeIntegrityException : UnauthorizedAccessException
+{
+    public PipeIntegrityException()
+        : base("The Folio pipe's integrity label is not acceptable; the pipe was not used.")
+    {
+    }
+
+    public PipeIntegrityException(string message)
+        : base(message)
+    {
+    }
+
+    public PipeIntegrityException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
 /// <summary>Neither becoming the primary nor connecting to it succeeded before the deadline.</summary>
 public sealed class InstanceUnavailableException : IpcException
 {

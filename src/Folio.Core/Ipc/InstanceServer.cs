@@ -61,6 +61,7 @@ public sealed class InstanceServer : IAsyncDisposable
     /// current user (<see cref="CurrentUserPipe"/>), and starts accepting. Throws if any instance of the pipe already exists.
     /// </summary>
     /// <exception cref="IOException">or <see cref="UnauthorizedAccessException"/>: the pipe name is taken.</exception>
+    /// <exception cref="PipeIntegrityException">Elevated, but the pipe could not get its High integrity label (folio-sp0).</exception>
     public static InstanceServer Start(string pipeName, OpenRequestHandler handler, InstanceServerOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);

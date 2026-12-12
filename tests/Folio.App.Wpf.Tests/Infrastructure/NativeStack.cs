@@ -73,6 +73,14 @@ internal sealed class NativeStack : IDisposable
         }
 
         var sb = new StringBuilder();
+        if (count > 0)
+        {
+            // folio-8gx.11: a thread in a kernel wait whose instruction pointer is in ordinary code (not a system call stub)
+            // entered the kernel on a page fault at that instruction. Whether the page is in the process's working set at
+            // this moment tells a page fault in progress from a stack captured just after one.
+            sb.Append(IsResident(_frames[0]) ? "(ip page resident) " : "(ip page NOT resident: page fault in progress) ");
+        }
+
         for (int i = 0; i < count; i++)
         {
             if (i > 0) sb.Append(" < ");
@@ -80,6 +88,14 @@ internal sealed class NativeStack : IDisposable
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>Whether the page holding <paramref name="address"/> is valid in this process's working set (QueryWorkingSetEx).</summary>
+    public static bool IsResident(ulong address)
+    {
+        ulong[] info = [address, 0]; // PSAPI_WORKING_SET_EX_INFORMATION { VirtualAddress, VirtualAttributes }
+        if (!QueryWorkingSetEx(GetCurrentProcess(), info, 16)) return true; // unknown: claim nothing
+        return (info[1] & 1) != 0; // VirtualAttributes.Valid
     }
 
     private int Walk()
@@ -159,4 +175,11 @@ internal sealed class NativeStack : IDisposable
     [DllImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", EntryPoint = "K32QueryWorkingSetEx")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryWorkingSetEx(IntPtr process, [In, Out] ulong[] info, int size);
 }

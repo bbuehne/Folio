@@ -37,9 +37,16 @@ public sealed class WpfUiThread : IDisposable
         _thread.Start();
         ready.Wait();
         Dispatcher = dispatcher!;
+        // As the app does once its first window has painted (ADR 0816, folio-8gx.11): the framework images are paged in off
+        // the UI thread, so a cold runner's first WPF layouts do not wait for disk reads of framework code. Run to the end
+        // here because the tests' first window comes at once, where the app's user needs seconds to reach a panel.
+        Warmup = Folio.App.Wpf.Services.FrameworkImageWarmup.Run();
     }
 
     public Dispatcher Dispatcher { get; }
+
+    /// <summary>The startup warm-up of the framework images (for the logs of timing tests).</summary>
+    internal Folio.App.Wpf.Services.FrameworkImageWarmup.Result Warmup { get; }
 
     public Task RunAsync(Func<Task> body) => Dispatcher.InvokeAsync(body).Task.Unwrap();
 

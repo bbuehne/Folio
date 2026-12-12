@@ -21,6 +21,21 @@ public sealed partial class WelcomeViewModel : ObservableObject
 {
     private readonly SettingsStore _store;
 
+    /// <summary>The "folio on PATH" choice, worded by <c>SettingsCatalog</c> (folio-096).</summary>
+    public WelcomeChoice PathChoice { get; } = new("shell.folioOnPath");
+
+    /// <summary>The Markdown file-association choice, worded by <c>SettingsCatalog</c>.</summary>
+    public WelcomeChoice MarkdownChoice { get; } = new("fileAssociations.markdown");
+
+    /// <summary>The HTML file-association choice, worded by <c>SettingsCatalog</c>.</summary>
+    public WelcomeChoice HtmlChoice { get; } = new("fileAssociations.html");
+
+    /// <summary>The startup update-check choice, worded by <c>SettingsCatalog</c>.</summary>
+    public WelcomeChoice UpdatesChoice { get; } = new("updates.checkOnStartup");
+
+    /// <summary>The choices in window order (the test that keeps Welcome and Settings wording in step walks this).</summary>
+    public IReadOnlyList<WelcomeChoice> Choices => [PathChoice, MarkdownChoice, HtmlChoice, UpdatesChoice];
+
     /// <summary>"Add the folio command to my PATH" (<c>shell.folioOnPath</c>; opt-in, default off).</summary>
     [ObservableProperty]
     public partial bool AddToPath { get; set; }

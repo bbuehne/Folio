@@ -36,6 +36,36 @@ public sealed class WelcomeViewModelTests
     }
 
     [Fact]
+    public void Every_Welcome_choice_uses_the_wording_of_its_SettingsCatalog_row()
+    {
+        using var h = new SettingsHarness();
+        var vm = new WelcomeViewModel(h.Store, Install);
+
+        Assert.Equal(["shell.folioOnPath", "fileAssociations.markdown", "fileAssociations.html", "updates.checkOnStartup"],
+            vm.Choices.Select(c => c.SettingsKey));
+        foreach (WelcomeChoice choice in vm.Choices)
+        {
+            Folio.ViewModels.Settings.SettingInfo row = Folio.ViewModels.Settings.SettingsCatalog.Rows.Single(r => r.Key == choice.SettingsKey);
+            Assert.Equal(row.Label, choice.Label);
+            Assert.Equal(row.Description, choice.Description);
+            Assert.Equal(row.Tag != Folio.ViewModels.Settings.SettingTag.None, choice.HasTag);
+        }
+
+        // Pin the user-visible words the two windows share (the "same thing, different words" fix, design 2.3).
+        Assert.Equal("Changes Windows", vm.PathChoice.TagText);
+        Assert.Equal("Changes Windows", vm.MarkdownChoice.TagText);
+        Assert.Equal("Changes Windows", vm.HtmlChoice.TagText);
+        Assert.Equal("Uses the internet", vm.UpdatesChoice.TagText);
+        Assert.Equal("Open with Folio", vm.MarkdownChoice.GroupHeading);
+    }
+
+    [Fact]
+    public void A_choice_for_a_key_without_a_catalogue_row_is_refused()
+    {
+        Assert.Throws<InvalidOperationException>(() => new WelcomeChoice("no.such.key"));
+    }
+
+    [Fact]
     public void The_choices_start_from_settings_kept_from_an_earlier_install()
     {
         using var h = new SettingsHarness("""{ "shell": { "folioOnPath": true }, "fileAssociations": { "html": true }, "updates": { "checkOnStartup": false } }""");

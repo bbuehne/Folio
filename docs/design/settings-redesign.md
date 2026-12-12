@@ -261,3 +261,10 @@ Each task gets its own Beads issue under folio-5l5 after approval. Order matters
 | 9 | Screenshots via the `FOLIO_SETTINGS_SHOTS` hook (ADR 0164): each page, light and dark, 100% and 175%, saved to `docs/screenshots/m8/` and looked at | uitests + docs | opus (gate) | |
 
 Risks: the window grows from one XAML file to a page per section, which is more code to keep accessible; the switch template must keep the Toggle pattern; responsive collapse must be tested at 175% and 200% interface size.
+
+## Owner decisions (2026-12-12)
+- q18: layout approved as proposed.
+- q19: toggle switches for on/off settings (styled CheckBox, UIA unchanged).
+- q20: one Appearance page for the theme and all size settings ("accessibility" is a search keyword).
+- q21: keyboard shortcuts: a link to the Command Palette now; an editable shortcuts page is a separate issue.
+- q22: Document zoom: an editable combo of the Ctrl+= steps that also accepts a typed value.

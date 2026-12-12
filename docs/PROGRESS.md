@@ -1725,3 +1725,22 @@ the fix 3 of 4 failed, after it 4/4 in each run); `ClipboardHolder` moved out of
 `RichClipboardPasteTests` 2 after (7 passed each). Core 2525 passed / 5 skipped (elevated), ViewModels 791, Architecture 7.
 Unverified: Word/Outlook paste of the Win32-written formats (bytes are checked; a RichTextBox pastes the RTF); real clipboard
 history as the holder; a hung previous clipboard owner stalling `EmptyClipboard` (as it could stall OLE before).
+
+### Shared reads everywhere (folio-kmr)
+HTML export (`HtmlExportImages.ReadAsync`) and Copy as Rich Text (`RichClipboard.ReadPictureAsync`) read document images with
+`File.ReadAllBytesAsync` (`FileShare.Read`), so an agent's write or delete of the image was refused during the read. Both now use
+`SharedFile.ReadUpToAsync` (`FileShare.ReadWrite | Delete`, closed before returning), keeping the size caps (export: 64 MiB
+image cap then the 256 MiB total budget; rich copy: its 32 MiB picture budget) and the per-image error text (ADR 0814, amends
+0813). `RunMarker` (own app data) moved from `File.ReadAllBytes` to `SharedFile.ReadAllBytes`. Audit of every file open under
+`src/` (grep for `File.ReadAll*`, `OpenRead`, `OpenText`, `ReadLines`, `new FileStream`, `File.Open*`, `FileShare.*`): the others
+already share with writers and deleters (`DocumentFile`, `FileLinks`, `AtomicWriter`, `FileSystemAccess`, `SharedFile`, stores, preview
+handler, AppPageLockdown, the two settings view models); left as they are because they only write Folio's own data or create a
+new file: `AtomicFile` (CreateNew), `RollingFileLoggerProvider`, `WorkspaceFileOperations` (CreateNew), `Folio.Setup/Payload`.
+New source check `Folio.Architecture.Tests.SharedReadRulesTests` (3 tests) fails on any of these patterns outside that list (shown
+to fail by putting `File.ReadAllBytes` back in `RunMarker`). New Core tests
+`HtmlExportImagesTests` / `RichClipboardTests.During_reads_writers_and_deleters_are_never_refused`: a writer does in-place writes,
+rename-overs and deletes of a 4 MiB image while the export / rich copy reads it in a loop; both fail with the old reads
+(`IOException: being used by another process`) and pass with the new ones (3 runs). Windows refuses a rename-over while any
+handle is open even with `FileShare.Delete` (folio-53e), so the test retries the rename like `AgentWrites` and a leaked
+handle would exhaust that retry. Core 2527 passed / 5 skipped, ViewModels 791, Architecture 10. No window tests run; App.Wpf
+untouched. Unverified: the 64 MiB-cap boundary on the export read (the cap is a constant check, not tested at size).

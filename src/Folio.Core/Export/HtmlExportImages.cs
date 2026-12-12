@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.IO;
 using Folio.Core.Net;
 using Folio.Core.Preview;
 
@@ -137,7 +138,13 @@ public static partial class HtmlExportImages
 
             try
             {
-                bytes = await File.ReadAllBytesAsync(file.Path!, cancellationToken).ConfigureAwait(false);
+                // Shared with writers and deleters and closed before it returns (ADR 0813, 0375): an agent's replace-rename or delete
+                // of the image is never refused while the export reads it. One byte past the cap shows that it grew past it.
+                bytes = await SharedFile.ReadUpToAsync(file.Path!, DocumentFolderFiles.MaxFileBytes + 1, cancellationToken).ConfigureAwait(false);
+                if (bytes.LongLength > DocumentFolderFiles.MaxFileBytes)
+                {
+                    return (null, "the export's image size limit was reached", 0);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

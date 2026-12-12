@@ -18,7 +18,13 @@ public sealed record PaletteItem(FolioCommand Command, bool IsEnabled)
     public string Category => Command.Category;
 
     /// <summary>The shortcut as people write it ("Ctrl+Shift+S", "Ctrl+,"), or an empty string.</summary>
-    public string GestureText => Command.DefaultGesture is { } g ? FormatGesture(g) : string.Empty;
+    public string GestureText => Command switch
+    {
+        { DefaultGesture: { } g } => FormatGesture(g),
+        { ScopedGesture: { } s, GestureScope: { } scope } => $"{FormatGesture(s)} ({scope})",
+        { ScopedGesture: { } s } => FormatGesture(s),
+        _ => string.Empty,
+    };
 
     /// <summary>The accessible name: category, name, shortcut and availability, so a screen reader needs nothing else.</summary>
     public string AccessibleName =>

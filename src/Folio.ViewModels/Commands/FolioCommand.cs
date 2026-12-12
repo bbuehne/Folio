@@ -60,6 +60,31 @@ public sealed class FolioCommand : ObservableObject, ICommand
     /// <summary>Default shortcut such as <c>Ctrl+Shift+S</c>, or null. Users override it through settings.</summary>
     public string? DefaultGesture { get; }
 
+    /// <summary>
+    /// A shortcut that works only while one part of the window has the keyboard (<c>F2</c> while the folder tree has
+    /// it), or null. It is not a window key binding (F2 in the editor is the editor's); the shell binds it on that part
+    /// only, and the palette shows it with <see cref="GestureScope"/> so every shortcut is listed (folio-8gx.2, ADR 0815).
+    /// </summary>
+    public string? ScopedGesture
+    {
+        get;
+        init
+        {
+            if (value is not null)
+            {
+                Gesture.Validate(value);
+            }
+
+            field = value;
+        }
+    }
+
+    /// <summary>The <see cref="GestureScope"/> of shortcuts that work only while the folder tree has the keyboard.</summary>
+    public const string FolderTreeScope = "in the folder tree";
+
+    /// <summary>Where <see cref="ScopedGesture"/> works, as shown after it (<see cref="FolderTreeScope"/>).</summary>
+    public string? GestureScope { get; init; }
+
     /// <summary>Whether the command can run right now. Raises <see cref="ObservableObject.PropertyChanged"/> through <see cref="NotifyEnabledChanged"/>.</summary>
     public bool IsEnabled => _canExecute();
 

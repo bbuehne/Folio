@@ -155,14 +155,18 @@ public partial class MainWindow : Window
     private Task OpenWorkspaceItemAsync(WorkspaceItemViewModel item) =>
         Model.Window.Workspace is { } workspace ? workspace.OpenAsync(item) : Task.CompletedTask;
 
-    /// <summary>F2 renames and Delete recycles the selected row, only while the tree has the keyboard (not in the editor).</summary>
+    /// <summary>
+    /// The folder tree's own shortcuts (F2 renames, Delete recycles the selected row) come from the registry's scoped
+    /// gestures, so the palette lists exactly what is bound here (folio-8gx.2, ADR 0815). Bound on the tree only, never
+    /// on the window: in the editor those keys are the editor's.
+    /// </summary>
     private void AddTreeKeyBindings()
     {
-        foreach ((Key key, string id) in new[] { (Key.F2, CommandIds.WorkspaceRename), (Key.Delete, CommandIds.WorkspaceDelete) })
+        foreach (FolioCommand command in Model.App.Commands.Commands)
         {
-            if (Model.App.Commands.TryGet(id, out FolioCommand? command))
+            if (command is { ScopedGesture: { } text, GestureScope: FolioCommand.FolderTreeScope } && KeyGestures.TryCreate(text) is { } gesture)
             {
-                WorkspaceTree.InputBindings.Add(new KeyBinding(command, key, ModifierKeys.None));
+                WorkspaceTree.InputBindings.Add(new KeyBinding(command, gesture));
             }
         }
     }

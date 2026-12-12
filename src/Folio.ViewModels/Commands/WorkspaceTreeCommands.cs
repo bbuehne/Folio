@@ -70,13 +70,16 @@ internal static class WorkspaceTreeCommands
             async (_, _) => await Workspace()!.NewFolderAsync(Selected()).ConfigureAwait(true),
             () => Workspace() is not null && HasShell()));
 
+        // F2 and Delete belong to the editor everywhere else, so they are bound on the tree only (MainWindow.AddTreeKeyBindings).
         registry.Register(new FolioCommand(CommandIds.WorkspaceRename, "Rename...", Category, null,
             async (_, _) => await Workspace()!.RenameAsync(Selected()!).ConfigureAwait(true),
-            () => Selected() is not null && HasShell()));
+            () => Selected() is not null && HasShell())
+        { ScopedGesture = "F2", GestureScope = FolioCommand.FolderTreeScope });
 
         registry.Register(new FolioCommand(CommandIds.WorkspaceDelete, "Delete (Move to Recycle Bin)", Category, null,
             async (_, _) => await Workspace()!.DeleteAsync(Selected()!).ConfigureAwait(true),
-            () => Selected() is not null && app.RecycleBin is not null));
+            () => Selected() is not null && app.RecycleBin is not null)
+        { ScopedGesture = "Delete", GestureScope = FolioCommand.FolderTreeScope });
 
         registry.Register(new FolioCommand(CommandIds.WorkspaceRevealInExplorer, "Reveal in File Explorer", Category, null,
             (_, _) =>

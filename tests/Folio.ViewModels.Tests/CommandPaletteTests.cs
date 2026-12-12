@@ -47,6 +47,25 @@ public sealed class CommandPaletteTests
     }
 
     [Fact]
+    public void Shortcuts_that_work_in_one_part_of_the_window_are_listed_with_where_they_work()
+    {
+        using var t = new TestApp();
+        var palette = new CommandPaletteViewModel(t.App.Commands);
+
+        PaletteItem rename = palette.Items.Single(i => i.Id == CommandIds.WorkspaceRename);
+        Assert.Equal("F2 (in the folder tree)", rename.GestureText);
+        Assert.StartsWith("Workspace: Rename..., F2 (in the folder tree)", rename.AccessibleName, StringComparison.Ordinal);
+        Assert.Equal("Delete (in the folder tree)", palette.Items.Single(i => i.Id == CommandIds.WorkspaceDelete).GestureText);
+
+        // A scoped shortcut is never a window-wide one: the shell binds DefaultGesture on the window.
+        Assert.All(t.App.Commands.Commands.Where(c => c.ScopedGesture is not null), c => Assert.Null(c.DefaultGesture));
+    }
+
+    [Fact]
+    public void A_scoped_shortcut_must_be_a_canonical_gesture() =>
+        Assert.Throws<ArgumentException>(() => new FolioCommand("a.one", "One", "A", null, (_, _) => Task.CompletedTask) { ScopedGesture = "ctrl+f2" });
+
+    [Fact]
     public void Commands_registered_after_the_palette_was_built_appear_on_refresh_without_palette_changes()
     {
         CommandRegistry registry = RegistryOf(Command("a.one", "One", "A"));

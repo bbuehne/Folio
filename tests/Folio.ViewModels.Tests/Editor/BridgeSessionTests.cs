@@ -88,6 +88,15 @@ public sealed class BridgeSessionTests : IAsyncDisposable
 
     private string FileText() => Encoding.UTF8.GetString(File.ReadAllBytes(Tab.FilePath!));
 
+    /// <summary>
+    /// Waits until the host took the page's echo of a host edit sent when Core was at <paramref name="before"/>. The host's
+    /// version moves only on that echo (or the reply), and the page's only when it applies the edit, so until then both still
+    /// equal <paramref name="before"/>: "Session.Version == _page.Version" alone holds before the page applied anything
+    /// (folio-efz).
+    /// </summary>
+    private Task WaitForHostEchoAsync(long before) =>
+        _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version > before && Session.Version == _page.Version, "the host echo"));
+
     [Fact]
     public async Task Hello_carries_forwarded_shortcuts_and_doc_open_carries_Core_text_with_the_eol_rule()
     {
@@ -163,9 +172,14 @@ public sealed class BridgeSessionTests : IAsyncDisposable
         await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the edit"));
 
         _dialogs.ConfirmAnswers.Enqueue(true);
-        await _ui.RunAsync(async () => Assert.True(await Tab.RevertAsync()));
+        long before = 0;
+        await _ui.RunAsync(async () =>
+        {
+            before = Session.Version;
+            Assert.True(await Tab.RevertAsync());
+        });
         await _page.WaitForAsync("doc.applyEdits");
-        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the host echo"));
+        await WaitForHostEchoAsync(before);
 
         DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
         Assert.Equal(ApplyEditsReason.Revert, applied.Reason);
@@ -662,14 +676,33 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     public async Task An_automatic_reload_is_sent_as_one_reload_edit_with_highlight_and_keep_scroll_and_its_echo_is_not_applied_again()
     {
         await StartAsync("keep 1\r\nkeep 2\r\nold\r\nkeep 3\r\n");
+
+        // The page holds the reload until the test lets it go: the interleaving of CI run 48999665410 (folio-efz), where the
+        // host had sent doc.applyEdits but the page had not applied it yet, now happens on every run.
+        var pageMayApply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _page.BeforeApplyEdits = _ => pageMayApply.Task;
+        long before = 0;
         await _ui.RunAsync(() =>
         {
+            before = Session.Version;
             // What the change monitor's state machine does after it read the new bytes: swap the snapshot.
             Tab.ReplaceForExternalReload(Tab.Document.ApplyEdits([new DocumentEdit(3, 1, 3, 4, "new from the agent")]));
             return Task.CompletedTask;
         });
         await _page.WaitForAsync("doc.applyEdits");
-        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the host echo"));
+        await _ui.RunAsync(() =>
+        {
+            // Core took the reload first; the page still shows the old line, and neither version moved (the host counts the
+            // version from the page's echo). So "Session.Version == _page.Version" alone already holds here: it is no sign
+            // that the echo arrived, which is why the wait below also needs the version to pass the one before the reload.
+            Assert.Equal("keep 1\r\nkeep 2\r\nnew from the agent\r\nkeep 3\r\n", Tab.Document.Text);
+            Assert.Equal(before, Session.Version);
+            Assert.Equal(before, _page.Version);
+            Assert.Equal("keep 1\nkeep 2\nold\nkeep 3\n", _page.Text);
+            return Task.CompletedTask;
+        });
+        pageMayApply.SetResult();
+        await WaitForHostEchoAsync(before);
 
         DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
         Assert.Equal(ApplyEditsReason.Reload, applied.Reason);
@@ -691,13 +724,15 @@ public sealed class BridgeSessionTests : IAsyncDisposable
     public async Task Other_host_edits_are_never_highlighted()
     {
         await StartAsync("one\ntwo\nthree\n");
+        long before = 0;
         await _ui.RunAsync(() =>
         {
+            before = Session.Version;
             Tab.ApplyEdits([new DocumentEdit(1, 1, 1, 4, "ONE")]); // a plain Core-side edit
             return Task.CompletedTask;
         });
         await _page.WaitForAsync("doc.applyEdits");
-        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => Session.Version == _page.Version, "the host echo"));
+        await WaitForHostEchoAsync(before);
         DocApplyEditsPayload applied = _page.Received.Where(e => e.Type == "doc.applyEdits").Select(e => e.Payload!.Value.Deserialize(BridgeJsonContext.Default.DocApplyEditsPayload)!).Single();
         Assert.Equal(ApplyEditsReason.Reload, applied.Reason);
         Assert.False(applied.Highlight);

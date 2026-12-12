@@ -1911,3 +1911,24 @@ did not reproduce. ADR 0816.
 - Not proven on CI that the stall was page faults, nor that the warm-up removes it there. The next CI run's log has the
   answer: if the test logs a stall, look for "ip page NOT resident" and the hard-fault counts.
 - Images loaded after the warm-up (a feature's first assembly) are not covered.
+
+
+### Automatic reload test (folio-efz)
+`BridgeSessionTests.An_automatic_reload_is_sent_as_one_reload_edit_with_highlight_and_keep_scroll_and_its_echo_is_not_applied_again`
+failed once on CI (run 48999665410: the page text still had "old"). The cause was in the test, not the product. The test waited for
+`Session.Version == _page.Version` after the host sent `doc.applyEdits`. But the host's version moves only when the page's echo
+(or reply) arrives (`CompletePush`), and the scripted page's version moves only when it applies the edit on its own thread-pool
+task. So both still held the version from before the reload, the wait finished at once, and on a busy 4-core runner the assertion
+read the page before the page had applied the edit. The product cannot lose the agent's change on this path. The reload is
+Core-first (`ReplaceForExternalReload`, then `Converge` pushes the line diff), so Core already holds the new text before
+anything is sent, and the next assertion (Core's text) never failed. A page that did not take the push would be re-converged or
+reopened from Core. The test now holds the page with a `BeforeApplyEdits` gate. While it is held, the test checks that Core has
+the new text, that the page still shows "old", and that both versions still equal the version before the reload. That proves the
+old wait condition is already true before anything was applied, and the CI interleaving now happens on every run. After the gate
+opens, the test waits with `WaitForHostEchoAsync(before)` (`Session.Version > before && Session.Version == _page.Version`).
+Experiment: with the gate released only after the wait, the new wait times out, so it really waits for the echo. The old wait
+passed in that experiment too: the page still won the race on an unloaded machine. No assertion was changed or removed. Two
+other tests waited the same way after a host edit and now use the same helper: `Revert_sends_only_the_changed_lines_...` (it
+asserts the page text) and `Other_host_edits_are_never_highlighted`. Repetition, no added load: the three tests passed 300 of 300 runs (Debug). The original test was not looped before the fix, because it was not reproduced on an unloaded machine; the gated check above is the evidence instead.
+**Not covered.** The Core change monitor's debounce and auto-reload path (`DocumentTabViewModel.ExternalChanges`,
+`ApplyReloadAsync`) is not exercised by this test, and this work does not re-check it. The CI failure gives no evidence against it.

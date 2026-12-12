@@ -4,7 +4,7 @@ All notable changes to Folio are listed here. The format follows [Keep a Changel
 
 Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up. For the detail of each one (what was built, deferred and found broken, with the reasons) see [docs/PROGRESS.md](docs/PROGRESS.md).
 
-## [0.9.0] - Unreleased
+## [0.9.0] - 2026-12-12
 
 The first public beta. It runs on Windows 11 (64-bit). The installer is not code-signed, so Windows SmartScreen warns when you run it. See the [README](README.md) for what that means and for the known limits.
 

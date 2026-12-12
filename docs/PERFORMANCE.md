@@ -219,6 +219,8 @@ without starving the owner's own programs, so the rule is covered only by `Spare
   scroll or respond during it, though Folio's window does. Time-slicing it is follow-up work (folio-8gx.8).
 - Live split-view updates above about 1 MiB lag by the full parse (0.7 s per MiB); the 150 ms target is for typical
   documents.
-- The HTML view's 700 ms live reload (ADR 0402) has no size gate (folio-8gx.9).
+- ~~The HTML view's 700 ms live reload (ADR 0402) has no size gate (folio-8gx.9).~~ Fixed by ADR 0805: above the preview limit
+  automatic reloads pause with a notice; Reload or switching to the rendered view draws the current text (not re-measured
+  end to end, the cost of one explicit load is the HTML row above).
 - Receiving large text from the page (`doc.getText`) still uses System.Text.Json's pooled buffers (ADR 0803, folio-8gx.10).
 - About 150 MiB per rendered tab in WebView2; bounded by the 8-editor cap, not reduced.

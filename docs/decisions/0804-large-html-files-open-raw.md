@@ -24,4 +24,4 @@ grew to 5.3 GB before ADR 0803). The same file opens raw in about 2 s.
 - An HTML page just above 5 MiB that would render in about a second now opens raw; the user switches with Ctrl+2 (Rendered View) or
   the view buttons.
 - The HTML view still reloads 700 ms after typing stops (ADR 0402) whatever the size; a size gate for those live reloads is
-  not built (folio-8gx.9).
+  not built (folio-8gx.9). Superseded by ADR 0805: automatic reloads above the limit pause with a notice.

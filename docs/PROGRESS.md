@@ -1434,3 +1434,25 @@ Not verified:
 - whether an activation started by another process (the WebView2 browser process, UI Automation) can still take the
   foreground: the choke point cannot stop it, the new diagnostic only logs it, and the guard and the watcher would still
   fail the test.
+
+### HTML live reload size gate (folio-8gx.9)
+ADR 0804 opens HTML above `largeFile.previewThresholdBytes` raw, but a page that grew past the limit while its rendered view
+was shown still reloaded after every change from disk and every typing pause (56 MiB: 21.5 s and about 4 GB per load).
+
+Built (ADR 0805, amends 0402 and 0804; renumber if another 0805 lands first):
+- `HtmlPreviewSession.Recompute`: when only the text changed, the rendered view is shown (Rendered or Split) and the new
+  text's UTF-8 size is above the limit, the view is not reloaded. The state keeps its revision and served text and sets
+  `HtmlViewState.LiveReloadPaused`; `Notice` (already shown in the view's bar next to Reload) says "Live reload is paused:
+  this document is larger than 5 MB (setting largeFile.previewThresholdBytes). The view shows an earlier version; Reload
+  shows the current text." The size is formatted like the Markdown preview's notice.
+- Follows the Markdown rule (preview.ts): checked on every update, comes back by itself when the text is at or below the
+  limit or the limit is raised (the session now also listens to `EditorHostContext.SettingsChanged`). The tab's view mode is
+  never changed on an update, as for Markdown; only the open path picks Raw.
+- Explicit requests draw the current text at any size: Reload/F5, Raw to Rendered/Split, scripts toggle, load remote,
+  `html.*` settings, Save As to another folder. Raw is not gated (the view loads only when shown).
+- Tests: 5 new facts and a 5-case theory in `Folio.ViewModels.Tests/Editor/HtmlPreviewSessionTests` (23 in the class, all
+  pass).
+
+Not verified: no window test (Folio.App.Wpf.Tests `HtmlPreviewTests`, FlaUI) was run or added for this change; the WPF view
+is unchanged and relies on its existing `Notice` binding and same-revision no-reload rule. No Folio.Snap capture of the
+paused notice. Not re-measured end to end.

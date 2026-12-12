@@ -1932,3 +1932,22 @@ other tests waited the same way after a host edit and now use the same helper: `
 asserts the page text) and `Other_host_edits_are_never_highlighted`. Repetition, no added load: the three tests passed 300 of 300 runs (Debug). The original test was not looped before the fix, because it was not reproduced on an unloaded machine; the gated check above is the evidence instead.
 **Not covered.** The Core change monitor's debounce and auto-reload path (`DocumentTabViewModel.ExternalChanges`,
 `ApplyReloadAsync`) is not exercised by this test, and this work does not re-check it. The CI failure gives no evidence against it.
+
+### Mermaid inlined dependency licenses (folio-7aq.21)
+**Built.** The full license texts of everything `@mermaid-js/parser` 2.0.1 pre-bundles and does not install now ship in
+`web\licenses\mermaid\packages\`, like the installed packages' texts. The texts were taken from the npm tarballs of the exact versions
+(not from metadata): langium 4.4.0, chevrotain-allstar 0.5.0 (both MIT), vscode-jsonrpc 9.0.3, vscode-languageserver-protocol 3.18.4,
+vscode-languageserver-types 3.18.4, vscode-languageserver-textdocument 1.0.15 (MIT, Microsoft), vscode-uri 3.1.0 (MIT) and
+path-browserify 1.0.1 (MIT, plus the Joyent/Node.js notice from its header). All are on the allowlist. They are committed in
+`src/Folio.Web/third-party/mermaid-inlined/<name>@<version>.txt` (the packages are not installed, so there is no node_modules copy).
+**Found while doing it:** `vscode-uri` 3.1.0 is inlined too and was missing from THIRD_PARTY_NOTICES.md. path-browserify has no pnpm
+marker: it sits inside vscode-uri's own webpack bundle (seen in the parser's source maps; its `index.js` there is byte-identical to
+path-browserify 1.0.1, which is what vscode-uri 3.1.0 declares as `^1.0.1`). `@chevrotain/types` (the parser's only dependency) is
+types-only and not in the bundle. The vscode-languageserver-protocol `thirdpartynotices.txt` lists DefinitelyTyped typings only, so it is not shipped.
+**Check.** `mermaidNotices` (vite.config.ts) scans the parser sources in Mermaid's chunk closure for the
+`// ../../node_modules/.pnpm/<pkg>@<ver>/` markers; a package that is neither installed (its license shipped from node_modules) nor in
+`INLINED_IN_PARSER` fails the build, as does a listed package whose text file is missing or empty. Proof: with `vscode-uri@3.1.0.txt` moved away the build
+fails ("is inlined in @mermaid-js/parser but ... is missing or empty"); with its list entry removed instead it fails ("inlines vscode-uri@3.1.0
+with no license text shipped"). Both were restored and the build passes. **Limit:** path-browserify cannot be detected by marker, so
+it is only covered by its list entry; a parser update that changes what vscode-uri bundles is not caught by the check.
+The documented Mermaid limits (journey icons, `layout: elk`, no HTML labels) are unchanged (ADR 0294/0295).

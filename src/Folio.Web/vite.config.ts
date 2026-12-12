@@ -198,6 +198,22 @@ function mermaidStubs(): Plugin {
 }
 
 /**
+ * Packages @mermaid-js/parser 2.0.1 pre-bundles that are not installed (folio-7aq.21): name@version -> license. The
+ * versions come from the parser's source maps and "// ../../node_modules/.pnpm/" markers; path-browserify is inside
+ * vscode-uri's own webpack bundle (its index.js is byte-identical to path-browserify 1.0.1).
+ */
+const INLINED_IN_PARSER: ReadonlyMap<string, string> = new Map([
+  ['langium@4.4.0', 'MIT'],
+  ['chevrotain-allstar@0.5.0', 'MIT'],
+  ['vscode-jsonrpc@9.0.3', 'MIT'],
+  ['vscode-languageserver-protocol@3.18.4', 'MIT'],
+  ['vscode-languageserver-types@3.18.4', 'MIT'],
+  ['vscode-languageserver-textdocument@1.0.15', 'MIT'],
+  ['vscode-uri@3.1.0', 'MIT'],
+  ['path-browserify@1.0.1', 'MIT'],
+]);
+
+/**
  * Mermaid's license, its THIRD_PARTY_NOTICES, and the license file of every npm package bundled into the chunks
  * `import('mermaid')` can load (folio-7aq.7, ADR 0295). The closure is read from the bundle itself, so a Mermaid
  * update that pulls in a new package is caught here: the build fails when a package in it has no license file or a
@@ -249,21 +265,35 @@ function mermaidNotices(): Plugin {
         this.emitFile({ type: 'asset', fileName: `licenses/mermaid/packages/${id.replace('/', '+')}.txt`, source: readFileSync(resolve(dir, file), 'utf8') });
       }
 
-      // @mermaid-js/parser 2.0.1 ships its dependencies pre-bundled (they are not installed, so their files cannot be
-      // copied); their names, versions and licenses as recorded in the parser's source maps (THIRD_PARTY_NOTICES.md).
-      this.emitFile({
-        type: 'asset',
-        fileName: 'licenses/mermaid/packages/inlined-in-@mermaid-js+parser.txt',
-        source:
-          '@mermaid-js/parser 2.0.1 (MIT) contains pre-bundled copies of:\n' +
-          '  langium 4.4.0 (MIT), https://github.com/eclipse-langium/langium\n' +
-          '  chevrotain 13.2.0 and @chevrotain/gast, regexp-to-ast, utils 13.2.0 (Apache-2.0; text in chevrotain@13.2.0.txt), https://github.com/Chevrotain/chevrotain\n' +
-          '  chevrotain-allstar 0.5.0 (MIT), https://github.com/TypeFox/chevrotain-allstar\n' +
-          '  lodash-es 4.18.1 (MIT; text in lodash-es@4.18.1.txt), https://github.com/lodash/lodash\n' +
-          '  vscode-jsonrpc 9.0.3, vscode-languageserver-protocol 3.18.4, vscode-languageserver-types 3.18.4,\n' +
-          '  vscode-languageserver-textdocument 1.0.15 (MIT, Microsoft), https://github.com/microsoft/vscode-languageserver-node\n' +
-          '  path-browserify (MIT), https://github.com/browserify/path-browserify\n',
-      });
+      // @mermaid-js/parser ships its dependencies pre-bundled (they are not installed, so their license files cannot be
+      // copied from node_modules). Their full texts are committed in third-party/mermaid-inlined/ (taken from the
+      // published npm tarballs of exactly these versions, folio-7aq.21) and shipped next to the installed packages'.
+      // The parser's source marks every package it inlined with a "// ../../node_modules/.pnpm/<name>@<version>/"
+      // comment; one that is neither installed (shipped above) nor listed in INLINED_IN_PARSER fails the build, and so
+      // does a listed package whose text is missing or empty.
+      const shipped = new Set<string>([...dirs.values()].map((d) => {
+        const p = JSON.parse(readFileSync(resolve(d, 'package.json'), 'utf8')) as { name: string; version: string };
+        return `${p.name}@${p.version}`;
+      }));
+      for (const [id, license] of INLINED_IN_PARSER) {
+        const file = resolve(import.meta.dirname, 'third-party/mermaid-inlined', `${id}.txt`);
+        const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+        if (text.trim().length === 0) this.error(`mermaidNotices: ${id} (${license}) is inlined in @mermaid-js/parser but third-party/mermaid-inlined/${id}.txt is missing or empty.`);
+        this.emitFile({ type: 'asset', fileName: `licenses/mermaid/packages/${id.replace('/', '+')}.txt`, source: text });
+        shipped.add(id);
+      }
+      const unlicensed = new Set<string>();
+      for (const name of seen) {
+        for (const raw of chunks.get(name)?.moduleIds ?? []) {
+          const id = raw.replace(/\0/g, '').replace(/[?#].*$/, '');
+          if (!/[\\/]@mermaid-js[\\/]parser[\\/]/.test(id) || !existsSync(id)) continue;
+          for (const m of readFileSync(id, 'utf8').matchAll(/^\/\/ (?:\.\.\/)+node_modules\/\.pnpm\/([^/\r\n]+)\//gm)) {
+            const pkg = (m[1] ?? '').replace(/_.*$/, '').replace('+', '/');
+            if (!shipped.has(pkg)) unlicensed.add(pkg);
+          }
+        }
+      }
+      if (unlicensed.size > 0) this.error(`mermaidNotices: @mermaid-js/parser inlines ${[...unlicensed].join(', ')} with no license text shipped; add third-party/mermaid-inlined/<name>@<version>.txt and an INLINED_IN_PARSER entry (and THIRD_PARTY_NOTICES.md).`);
     },
   };
 }

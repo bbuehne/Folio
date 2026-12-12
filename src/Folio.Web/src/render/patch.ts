@@ -172,19 +172,222 @@ function delta(next: number | null, current: number | null): number {
   return next === null || current === null ? 0 : next - current;
 }
 
+export interface PatchResult {
+  readonly mounted: MountedBlock[];
+  readonly stats: PatchStats;
+}
+
 /**
  * Makes `root`'s children the blocks `next`, starting from `mounted` (which must be exactly
  * `root`'s current children, in order). Returns the new mounted list. Throws
  * {@link MissingBlockError} before touching the DOM when a block without a node has no copy here.
  */
-export function patchBlocks(
+export function patchBlocks(root: Element, mounted: readonly MountedBlock[], next: readonly Block[], policy: ContentPolicy = NO_CONTENT): PatchResult {
+  const steps = patchSteps(root, mounted, next, policy, { mounted: [], flush: () => undefined });
+  for (;;) {
+    const step = steps.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/**
+ * Time slicing of a patch (folio-8gx.8, ADR 0807). Building a block (inert document, allowlist, DOMPurify, adoption) is
+ * the expensive part of a patch: a 4.8 MiB first render built about 37,000 top-level nodes in one 3.4 s task, during which
+ * the page took no input and did not scroll. A sliced patch works for `budgetMs`, then waits for {@link PatchSlicing.yieldToHost}
+ * before going on, so input, rendering and host messages are served in between.
+ */
+export interface PatchSlicing {
+  /** Work per slice before yielding, in milliseconds. */
+  readonly budgetMs: number;
+  readonly now: () => number;
+  /** Resolves after the page served what was waiting (input, a frame, messages). */
+  readonly yieldToHost: () => Promise<void>;
+}
+
+/**
+ * A slice ends only after this many blocks, so a patch of a typical document (and every unit test's) finishes in its
+ * first slice, synchronously, as an unsliced patch does, however slow the machine.
+ */
+export const MIN_SLICE_BLOCKS = 16;
+
+/** Work per slice by default: half a 60 Hz frame, so a frame's rendering and any input fit beside one. */
+export const SLICE_BUDGET_MS = 8;
+
+/**
+ * A progressive patch inserts what it built at most this often. The frame after an insertion lays out the new blocks
+ * and walks the ones already there, so its cost has a part that grows with the document: inserting after every slice
+ * made a 4.8 MiB first render spend about 1.8 s more in layout and pre-paint than inserting once (Edge trace; 1.7 s
+ * against 0.6 s layout, 0.8 s against 0.1 s pre-paint). Batches of this interval keep that overhead to about 0.4 s while
+ * the document still visibly grows; each batch's frame took 50 to 100 ms at 4.8 MiB.
+ */
+export const FLUSH_INTERVAL_MS = 250;
+
+/** A patch started by {@link startPatch}. */
+export interface PatchTask {
+  /** The result when the patch finished in its first slice (synchronously); undefined while it is sliced. */
+  readonly result: PatchResult | undefined;
+  /** The result, or undefined once cancelled. Rejects when building threw after the first slice. */
+  readonly done: Promise<PatchResult | undefined>;
+  /** True when this patch inserts its blocks as it builds them (`mounted` was empty), top first. */
+  readonly progressive: boolean;
+  /**
+   * Stops the patch at the slice boundary it is waiting at. Returns the blocks `root` holds now, in order: the
+   * original `mounted` (a patch of a non-empty preview changes the DOM only in its last slice) or, for a progressive
+   * patch, the blocks inserted so far. After the patch finished, returns its result's blocks.
+   */
+  cancel(): MountedBlock[];
+}
+
+/**
+ * Starts the same patch as {@link patchBlocks}, with the same final DOM, in slices when `slicing` is given:
+ * - Into an empty preview (a first render) blocks are inserted in build order, top first: the first slice's at once,
+ *   later ones in batches ({@link FLUSH_INTERVAL_MS}), so the top of a long document shows while the rest is built.
+ * - Into a non-empty preview the new blocks are built first, slice by slice, outside the page; removing, inserting and
+ *   re-numbering run together in the last slice, so the preview never mixes the old and the new render.
+ * `beforeApply` runs just before the first DOM change (to read the scroll anchor and focus then, not when the patch
+ * started). Throws {@link MissingBlockError} synchronously, before building or changing anything.
+ */
+export function startPatch(
   root: Element,
   mounted: readonly MountedBlock[],
   next: readonly Block[],
-  policy: ContentPolicy = NO_CONTENT,
-): { mounted: MountedBlock[]; stats: PatchStats } {
+  policy: ContentPolicy,
+  slicing: PatchSlicing | undefined,
+  beforeApply?: () => void,
+): PatchTask {
+  const progress: Progress = { mounted: [], flush: () => undefined };
+  const progressive = mounted.length === 0;
+  const steps = patchSteps(root, mounted, next, policy, progress, beforeApply);
+  let result: PatchResult | undefined;
+  const state = { cancelled: false, flushedAt: Number.NEGATIVE_INFINITY };
+
+  /** Runs one slice; true when the patch is finished. */
+  const slice = (): boolean => {
+    const start = slicing?.now() ?? 0;
+    let blocks = 0;
+    for (;;) {
+      const step = steps.next();
+      if (step.done === true) {
+        result = step.value;
+        return true;
+      }
+
+      blocks++;
+      if (slicing === undefined || blocks < MIN_SLICE_BLOCKS) continue;
+      const now = slicing.now();
+      if (now - start < slicing.budgetMs) continue;
+      if (now - state.flushedAt >= FLUSH_INTERVAL_MS) {
+        // The first slice's blocks show at once; later ones in batches (FLUSH_INTERVAL_MS).
+        progress.flush();
+        state.flushedAt = now;
+      }
+
+      return false;
+    }
+  };
+
+  const cancel = (): MountedBlock[] => {
+    if (result !== undefined) return result.mounted;
+    if (!state.cancelled) {
+      state.cancelled = true;
+      steps.return({ mounted: [], stats: { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 } });
+    }
+
+    return progressive ? [...progress.mounted] : [...mounted];
+  };
+
+  if (slice() || slicing === undefined) return { result, done: Promise.resolve(result), progressive, cancel };
+  const yieldToHost = slicing.yieldToHost;
+  const done = (async (): Promise<PatchResult | undefined> => {
+    for (;;) {
+      await yieldToHost();
+      if (state.cancelled) return undefined;
+      if (slice()) return result;
+    }
+  })();
+  return { result: undefined, done, progressive, cancel };
+}
+
+let channel: { port: MessagePort; waiting: (() => void)[] } | undefined;
+
+/**
+ * Yields to the page's event loop with a task of ordinary priority: `scheduler.postTask` (`user-visible`, Chromium 94
+ * and later), else a `MessageChannel` message, which, unlike `setTimeout`, is not clamped to 4 ms after nesting.
+ * Input is served before either. Not `scheduler.yield()`: its continuations outrank every ordinary task, so the host's
+ * messages (and any other task of the page) waited for the whole patch; measured in Edge, a task queued from outside
+ * waited 1.4 s during a 1.5 MiB first render, against under 100 ms with `postTask` (ADR 0807).
+ */
+export function yieldToHost(): Promise<void> {
+  const scheduler = (globalThis as { scheduler?: { postTask?: (fn: () => void, options?: { priority?: string }) => Promise<void> } }).scheduler;
+  if (typeof scheduler?.postTask === 'function') return scheduler.postTask(() => undefined, { priority: 'user-visible' });
+  if (channel === undefined) {
+    const pair = new MessageChannel();
+    const state = { port: pair.port2, waiting: [] as (() => void)[] };
+    pair.port1.onmessage = (): void => {
+      state.waiting.shift()?.();
+    };
+    channel = state;
+  }
+
+  const state = channel;
+  return new Promise((resolve) => {
+    state.waiting.push(resolve);
+    state.port.postMessage(null);
+  });
+}
+
+/** What a progressive patch (into an empty preview) has put into the page so far. */
+interface Progress {
+  /** The blocks in the page, in order. */
+  readonly mounted: MountedBlock[];
+  /** Inserts the blocks built since the last flush (a no-op for a patch of a non-empty preview). */
+  flush: () => void;
+}
+
+/**
+ * The patch as steps: each `yield` follows one built block, a point where the patch may pause because the DOM is
+ * consistent there (`progress.mounted` is exactly what a progressive patch inserted so far).
+ */
+function* patchSteps(
+  root: Element,
+  mounted: readonly MountedBlock[],
+  next: readonly Block[],
+  policy: ContentPolicy,
+  progress: Progress,
+  beforeApply?: () => void,
+): Generator<void, PatchResult, void> {
   const doc = root.ownerDocument;
   const stats: PatchStats = { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 };
+
+  const anyByKey = new Map<string, MountedBlock>();
+  for (const block of mounted) if (!anyByKey.has(block.key)) anyByKey.set(block.key, block);
+  // Every block is reused, built or cloned from a block with its key: refuse before building or touching anything.
+  for (const block of next) if (block.node === undefined && !anyByKey.has(block.key)) throw new MissingBlockError(block.key);
+
+  if (mounted.length === 0) {
+    // Nothing to keep (a first render): blocks go into the page in build order, top first, in batches (`flush`).
+    beforeApply?.();
+    const before = root.firstChild;
+    const fragment = doc.createDocumentFragment();
+    let batch: MountedBlock[] = [];
+    progress.flush = (): void => {
+      if (batch.length === 0) return;
+      root.insertBefore(fragment, before);
+      for (const block of batch) progress.mounted.push(block);
+      batch = [];
+    };
+    for (const block of next) {
+      if (block.node === undefined) continue; // unreachable: refused above
+      const built: MountedBlock = { key: block.key, node: buildNode(doc, block.node, policy), line: block.line, offset: block.offset };
+      fragment.appendChild(built.node);
+      batch.push(built);
+      stats.created++;
+      yield;
+    }
+
+    progress.flush();
+    return { mounted: progress.mounted, stats };
+  }
 
   let prefix = 0;
   while (prefix < mounted.length && prefix < next.length && mounted[prefix]?.key === next[prefix]?.key) prefix++;
@@ -205,11 +408,10 @@ export function patchBlocks(
     else list.push(block);
   }
 
-  const anyByKey = new Map<string, MountedBlock>();
-  for (const block of mounted) if (!anyByKey.has(block.key)) anyByKey.set(block.key, block);
-
-  // Resolve every new middle block first: nothing in the DOM changes if one is missing.
+  // Resolve every new middle block first, building outside the page (a sliced patch pauses after each build); the DOM
+  // changes only after the last one. Copies are made then too, so they copy the source as it is when inserted.
   const resolved: MountedBlock[] = [];
+  const copies: { index: number; source: MountedBlock }[] = [];
   const reusedSet = new Set<MountedBlock>();
   for (const block of next.slice(prefix, next.length - suffix)) {
     const reuse = pool.get(block.key)?.shift();
@@ -220,13 +422,18 @@ export function patchBlocks(
     } else if (block.node !== undefined) {
       resolved.push({ key: block.key, node: buildNode(doc, block.node, policy), line: block.line, offset: block.offset });
       stats.created++;
+      yield;
     } else {
       const source = anyByKey.get(block.key);
-      if (source === undefined) throw new MissingBlockError(block.key);
-      resolved.push({ key: block.key, node: source.node.cloneNode(true), line: source.line, offset: source.offset });
+      if (source === undefined) throw new MissingBlockError(block.key); // unreachable: refused above
+      copies.push({ index: resolved.length, source });
+      resolved.push(source); // replaced by its copy below
       stats.cloned++;
     }
   }
+
+  beforeApply?.();
+  for (const { index, source } of copies) resolved[index] = { key: source.key, node: source.node.cloneNode(true), line: source.line, offset: source.offset };
 
   for (const block of oldMiddle) {
     if (reusedSet.has(block)) continue;

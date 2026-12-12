@@ -4,8 +4,21 @@
 // tests run on jsdom.
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Block, LightNode } from '../../../src/render/blocks';
-import { buildNode, currentInertDocumentForTest, INERT_DOCUMENT_BLOCKS, MissingBlockError, type MountedBlock, patchBlocks } from '../../../src/render/patch';
+import {
+  buildNode,
+  currentInertDocumentForTest,
+  FLUSH_INTERVAL_MS,
+  INERT_DOCUMENT_BLOCKS,
+  MIN_SLICE_BLOCKS,
+  MissingBlockError,
+  type MountedBlock,
+  patchBlocks,
+  type PatchSlicing,
+  type PatchTask,
+  startPatch,
+} from '../../../src/render/patch';
 import { MarkdownRenderer } from '../../../src/render/renderer';
+import { NO_CONTENT } from '../../../src/render/urlPolicy';
 
 let root: HTMLElement;
 let renderer: MarkdownRenderer;
@@ -125,6 +138,154 @@ describe('patchBlocks', () => {
       for (const b of fresh.blocks) if (b.node !== undefined) expected.append(buildNode(document, b.node));
       expect(root.innerHTML).toBe(expected.innerHTML);
     }
+  });
+});
+
+describe('startPatch: time slicing (folio-8gx.8, ADR 0807)', () => {
+  /** A manual event loop: each slice waits for `release()`; the clock advances 1 ms per reading. */
+  function slicer(budgetMs = 4): { slicing: PatchSlicing; waiting: () => number; release: () => Promise<void>; drain: (task: PatchTask) => Promise<number> } {
+    let clock = 0;
+    const queue: (() => void)[] = [];
+    const release = async (): Promise<void> => {
+      const next = queue.shift();
+      if (next === undefined) throw new Error('nothing is waiting');
+      next();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    };
+    return {
+      slicing: { budgetMs, now: () => clock++, yieldToHost: () => new Promise<void>((resolve) => queue.push(resolve)) },
+      waiting: () => queue.length,
+      release,
+      drain: async (task) => {
+        let slices = 1;
+        const run = { finished: false };
+        void task.done.then(() => (run.finished = true));
+        while (!run.finished) {
+          await release();
+          slices++;
+        }
+
+        return slices;
+      },
+    };
+  }
+
+  const long = Array.from({ length: 150 }, (_, i) => (i % 10 === 0 ? `## Part ${String(i)}\n` : i % 7 === 0 ? `- item ${String(i)}\n- more\n` : `Paragraph ${String(i)} with *emphasis* and \`code\`.\n`)).join('\n');
+  const unsliced = (text: string): string => {
+    const other = document.createElement('article');
+    patchBlocks(other, [], new MarkdownRenderer().render({ id: 1, text, baseId: null }).blocks);
+    return other.innerHTML;
+  };
+
+  it('finishes a small patch in its first slice, synchronously, even with a zero budget', () => {
+    const { slicing, waiting } = slicer(0);
+    const blocks = renderer.render({ id: 1, text: doc, baseId: null }).blocks;
+    expect(blocks.length).toBeLessThan(MIN_SLICE_BLOCKS);
+    const task = startPatch(root, [], blocks, NO_CONTENT, slicing);
+    expect(task.result).toBeDefined();
+    expect(waiting()).toBe(0);
+    expect(root.innerHTML).toBe(unsliced(doc));
+  });
+
+  it('inserts a first render top first across slices and ends with the unsliced DOM', async () => {
+    const { slicing, waiting, drain } = slicer();
+    const blocks = renderer.render({ id: 1, text: long, baseId: null }).blocks;
+    const task = startPatch(root, [], blocks, NO_CONTENT, slicing);
+    expect(task.result).toBeUndefined();
+    expect(task.progressive).toBe(true);
+    expect(waiting()).toBe(1);
+    // The first slice's blocks show at once, in order, and are exactly the first blocks of the render.
+    const shown = root.childNodes.length;
+    expect(shown).toBeGreaterThanOrEqual(MIN_SLICE_BLOCKS);
+    expect(shown).toBeLessThan(blocks.length);
+    expect(root.firstElementChild?.textContent).toBe('Part 0');
+    const slices = await drain(task);
+    expect(slices).toBeGreaterThan(3);
+    const result = await task.done;
+    expect(result?.stats.created).toBe(blocks.length);
+    expect(result?.mounted.map((b) => b.node)).toEqual([...root.childNodes]);
+    expect(root.innerHTML).toBe(unsliced(long));
+  });
+
+  it('inserts the blocks of later slices in batches, not after every slice', async () => {
+    const { slicing, release } = slicer();
+    const blocks = renderer.render({ id: 1, text: long, baseId: null }).blocks;
+    const task = startPatch(root, [], blocks, NO_CONTENT, slicing);
+    const counts = [root.childNodes.length];
+    const run = { finished: false };
+    void task.done.then(() => (run.finished = true));
+    while (!run.finished) {
+      await release();
+      counts.push(root.childNodes.length);
+    }
+
+    const changes = counts.filter((n, i) => i > 0 && n !== counts[i - 1]).length;
+    expect(changes).toBeGreaterThan(0);
+    expect(changes).toBeLessThan(counts.length - 1); // some slices inserted nothing
+    expect(FLUSH_INTERVAL_MS).toBeGreaterThan(slicing.budgetMs);
+  });
+
+  it('changes a non-empty preview only in the last slice, with the same result as an unsliced patch', async () => {
+    render(long);
+    const before = root.innerHTML;
+    const edited = long.replaceAll('Paragraph', 'Line');
+    const { slicing, release } = slicer();
+    let applied = 0;
+    const r = renderer.render({ id: nextId++, text: edited, baseId: lastId });
+    const task = startPatch(root, mounted, r.blocks, NO_CONTENT, slicing, () => {
+      applied++;
+      expect(root.innerHTML).toBe(before); // read before anything changes
+    });
+    expect(task.progressive).toBe(false);
+    const run = { finished: false };
+    void task.done.then(() => (run.finished = true));
+    while (!run.finished) {
+      expect(root.innerHTML).toBe(before);
+      expect(applied).toBe(0);
+      await release();
+    }
+
+    expect(applied).toBe(1);
+    const result = await task.done;
+    expect(result?.mounted.map((b) => b.node)).toEqual([...root.childNodes]);
+    expect(root.innerHTML).toBe(unsliced(edited));
+  });
+
+  it('cancelled during a first render: stops, and reports exactly the blocks it inserted', async () => {
+    const { slicing, release, waiting } = slicer();
+    const blocks = renderer.render({ id: 1, text: long, baseId: null }).blocks;
+    const task = startPatch(root, [], blocks, NO_CONTENT, slicing);
+    await release();
+    await release();
+    const kept = task.cancel();
+    expect(kept.map((b) => b.node)).toEqual([...root.childNodes]);
+    expect(kept.map((b) => b.key)).toEqual(blocks.slice(0, kept.length).map((b) => b.key));
+    const html = root.innerHTML;
+    await release(); // the slice that was waiting resumes and does nothing
+    expect(await task.done).toBeUndefined();
+    expect(waiting()).toBe(0);
+    expect(root.innerHTML).toBe(html);
+  });
+
+  it('cancelled while building for a non-empty preview: the DOM is untouched', async () => {
+    render(long);
+    const before = root.innerHTML;
+    const original = [...mounted];
+    const { slicing, release } = slicer();
+    const r = renderer.render({ id: nextId++, text: long.replaceAll('Paragraph', 'Line'), baseId: lastId });
+    const task = startPatch(root, mounted, r.blocks, NO_CONTENT, slicing);
+    await release();
+    expect(task.cancel()).toEqual(original);
+    await release();
+    expect(await task.done).toBeUndefined();
+    expect(root.innerHTML).toBe(before);
+  });
+
+  it('refuses a missing block synchronously, before building or inserting anything', () => {
+    const { slicing } = slicer(0);
+    const blocks: Block[] = [...renderer.render({ id: 1, text: long, baseId: null }).blocks, { key: 'nope', line: 1, offset: 0 }];
+    expect(() => startPatch(root, [], blocks, NO_CONTENT, slicing)).toThrow(MissingBlockError);
+    expect(root.childNodes).toHaveLength(0);
   });
 });
 

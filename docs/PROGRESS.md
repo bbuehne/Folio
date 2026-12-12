@@ -1362,7 +1362,8 @@ Built (ADR 0801 to 0804, all Accepted (revisit); numbers and how to rerun in `do
   blocked more than 121 ms in any measurement.
 
 Known issues (with follow-ups):
-- The first rendered patch of a multi-MB Markdown file is one long page task (3.4 s at 4.8 MiB); folio-8gx.8.
+- The first rendered patch of a multi-MB Markdown file is one long page task (3.4 s at 4.8 MiB); folio-8gx.8 (done: see
+  "Time-sliced first render" below).
 - Split-view updates above about 1 MiB lag by the full parse (0.7 s per MiB); SPEC's 150 ms is met at 100 KiB (82 ms).
 - The HTML view's live reload has no size gate; folio-8gx.9.
 - Large page->host strings still go through pooled deserialization buffers; folio-8gx.10.
@@ -1434,3 +1435,46 @@ Not verified:
 - whether an activation started by another process (the WebView2 browser process, UI Automation) can still take the
   foreground: the choke point cannot stop it, the new diagnostic only logs it, and the guard and the watcher would still
   fail the test.
+
+### Time-sliced first render (folio-8gx.8)
+The first preview patch of a multi-MB Markdown file was one page task (3.4 s at 4.8 MiB): the page took no input, did not
+scroll and handled no host message meanwhile.
+
+Built (ADR 0807, Accepted (revisit); numbered 0807 because main has 0805 and 0806, renumber on merge if needed):
+- `patch.ts`: a patch is a generator that can pause after each built block. `startPatch` runs slices of 8 ms, at least 16
+  blocks (so typical documents still patch synchronously); `patchBlocks` (HTML export) runs the same steps without pausing.
+  - Into an empty preview: blocks go in in build order, top first; the first slice's at once, later ones in batches every
+    250 ms (per-slice insertion cost 1.8 s more layout and pre-paint at 4.8 MiB).
+  - Into a shown preview: new blocks are built off the page in slices; copies, removals, insertions and re-numbering run
+    together in the last slice (no mix of old and new). Scroll anchor and focus are read just before that.
+  - Yields with `scheduler.postTask` (`user-visible`), else `MessageChannel`. `scheduler.yield()` was tried and rejected:
+    it starved ordinary tasks (a queued task waited 1.4 s, standing in for host messages).
+- `preview.ts`: a sliced patch keeps the render in flight and the page pending until its last slice (ADR 0214's coalescing
+  unchanged: edits fold into one render after it, from its result as the worker base; only the newest version completes).
+  Another document, close, content clear or dispose cancels it. The saved top line is not restored over scrolling done
+  during the render; an outline pick of a heading not yet inserted is revealed when the render finished.
+- Numbers (Edge, `pnpm run test:perf`, same machine as M8's other numbers; docs/PERFORMANCE.md): longest page task during a
+  first render 1 / 2 / 4.8 MiB: 602-617 / 1362-1401 / 2969-3044 ms -> 59-85 / 68-87 / 131-191 ms. Render-complete
+  15 to 30 percent later (4.8 MiB 6.6-6.8 s -> 8.1-8.9 s; about 1 s of it is layout the old path did after reporting
+  complete).
+- Tests: `patch.test.ts` +7 (synchronous small patch with zero budget, progressive top-first and final DOM equal to the
+  unsliced patch, batching, non-empty preview changes only in the last slice with equal final DOM, cancellation of both
+  shapes, missing block refused synchronously); `preview.test.ts` +5 (pending until the last slice and one completion with
+  the unsliced DOM, a newer version mid-slicing waits and renders incrementally from the sliced result with only the newest
+  completed, another document cancels, close cancels, deferred outline reveal); `tests/e2e/slicedRender.spec.ts` (1.5 MiB:
+  longest task < 400 ms, queued-task wait < 600 ms, key input delay < 400 ms, top shown while pending, blocks in source
+  order, same DOM as the non-progressive path; fails with slicing disabled). Vitest 1785, Playwright e2e 258, all pass.
+
+Known issues / follow-ups:
+- A patch of an already shown large document (an agent rewriting all of it) changes the DOM in one step: its last slice and
+  the following layout are one longer task.
+- The frames after a batch still take 50 to 150 ms at 4.8 MiB (layout of a flat article with tens of thousands of children);
+  reducing that needs a DOM or CSS change (wrappers, `content-visibility`), not done.
+- The worker answer's deserialization (about 80 ms at 4.8 MiB) is not split.
+- Found while working: a language or threshold change made while any render is in flight is lost (pre-existing; the sliced
+  render keeps renders in flight longer); folio-8gx.13.
+
+Not verified: `tools/Folio.Perf` and every window test (Folio launches; another agent owned the desktop), so nothing was
+measured inside Folio's WebView2. That `postTask` keeps WebView2 host `message` events flowing is inferred from Edge (a CDP
+evaluate stood in for them). A hidden page (minimized window) was not tested; ARCHITECTURE 10.1 already notes a hidden
+WebView2 does not reach complete until shown.

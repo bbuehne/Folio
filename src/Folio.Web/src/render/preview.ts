@@ -10,6 +10,9 @@
  *   result for an older version is applied (it is newer than what the pane shows) and the newest
  *   version is rendered right after it. Only the newest (seq, version) completes the render state
  *   and is reported with `render.completed`.
+ * - A large patch is applied in time slices (folio-8gx.8, ADR 0807): a first render shows its top while the rest is
+ *   built, a patch of shown content changes the DOM only in its last slice. The render stays in flight (edits fold into
+ *   one later render) and pending until the last slice; another document, a close or dispose cancels it.
  * - The DOM is patched per block (`patch.ts`), never rebuilt on a keystroke. Scroll position is kept
  *   across re-renders (anchored on the first visible block), and across a page reload or a reopen
  *   of the same document through `sessionStorage` (the source line at the top of the pane).
@@ -29,7 +32,7 @@ import { CHANGE_HIGHLIGHT_MS, intersectsLines, type LineRange } from '../editor/
 import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
-import { MissingBlockError, type MountedBlock, patchBlocks, type PatchStats } from './patch';
+import { MissingBlockError, type MountedBlock, type PatchResult, type PatchSlicing, type PatchStats, type PatchTask, SLICE_BUDGET_MS, startPatch, yieldToHost } from './patch';
 import { whenImagesSettled } from './imageSettle';
 import type { RenderRequest, RenderResponse } from './renderer';
 import { TableView } from '../csv/tableView';
@@ -112,6 +115,12 @@ export interface PreviewOptions {
    * says where it stopped. Absent: nothing is reported.
    */
   readonly reportTaskClick?: (message: string) => void;
+  /**
+   * Time slicing of large patches (folio-8gx.8, ADR 0807). Defaults: {@link SLICE_BUDGET_MS} of work per slice,
+   * `performance.now`, and {@link yieldToHost} (an ordinary-priority task) between slices. `false` patches in one task,
+   * as before folio-8gx.8.
+   */
+  readonly slicing?: Partial<PatchSlicing> | false;
 }
 
 /** Statistics of the last applied render, for tests and diagnostics. */
@@ -135,6 +144,12 @@ interface InFlight extends Shown {
   readonly policy: ContentPolicy;
   /** The table view options this request was made with (`#tableEpoch`). */
   readonly epoch: number;
+}
+
+/** A patch being applied in slices (folio-8gx.8): the render stays in flight until its last slice. */
+interface Applying {
+  readonly request: InFlight;
+  readonly task: PatchTask;
 }
 
 interface ScrollAnchor {
@@ -246,6 +261,11 @@ export class LivePreview {
   #lineCount = 1;
   #map: ScrollMap | undefined;
   #inFlight: InFlight | undefined;
+  readonly #slicing: PatchSlicing | undefined;
+  /** The sliced patch running now; `#inFlight` is its request meanwhile, so edits fold into one later render. */
+  #applying: Applying | undefined;
+  /** A heading the outline asked for that the sliced patch had not inserted yet; revealed when it finished. */
+  #pendingReveal: number | undefined;
   #dirtySince: number | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #nextId = 0;
@@ -283,6 +303,15 @@ export class LivePreview {
     this.#asyncBlocks = options.asyncBlocks;
     this.#toggleTask = options.toggleTask;
     this.#reportTaskClick = options.reportTaskClick;
+    const slicing = options.slicing;
+    this.#slicing =
+      slicing === false
+        ? undefined
+        : {
+            budgetMs: slicing?.budgetMs ?? SLICE_BUDGET_MS,
+            now: slicing?.now ?? ((): number => performance.now()),
+            yieldToHost: slicing?.yieldToHost ?? yieldToHost,
+          };
 
     const doc = this.#root.ownerDocument;
     // The remote-content bar (ADR 0234): app UI, outside the document's content and painted above it
@@ -468,6 +497,7 @@ export class LivePreview {
     this.#pendingHighlight = undefined;
     this.#clearHighlight();
     this.#doc = undefined;
+    this.#cancelApplying();
     this.#inFlight = undefined;
     this.#cancelTimer();
     this.#update();
@@ -502,10 +532,12 @@ export class LivePreview {
    * Scrolls the Markdown preview so source line `line` (a heading's, from the outline, folio-y2u.2, ADR 0531) is at the
    * top. The element is the heading whose `data-source-start` is that line; when the shown render has none (the text
    * changed since, or a table is shown) the scroll map places the line. Returns false when nothing is shown to scroll.
-   * The scroll counts as programmatic, so Split-mode sync does not treat it as the user's.
+   * The scroll counts as programmatic, so Split-mode sync does not treat it as the user's. While a sliced first render is
+   * still inserting blocks (folio-8gx.8) a heading not inserted yet is revealed when the render finished.
    */
   revealLine(line: number): boolean {
-    if (!this.#visible() || this.#kind !== 'markdown' || this.#mounted.length === 0) return false;
+    const applying = this.#applying !== undefined;
+    if (!this.#visible() || this.#kind !== 'markdown' || (this.#mounted.length === 0 && !applying)) return false;
     const rootBox = this.#root.getBoundingClientRect();
     const base = rootBox.top - this.#root.scrollTop;
     let target: number | undefined;
@@ -515,6 +547,8 @@ export class LivePreview {
       break;
     }
 
+    this.#pendingReveal = target === undefined && applying ? line : undefined;
+    if (this.#pendingReveal !== undefined) return true;
     target ??= yForLine(this.#scrollMap(), line);
     if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', target);
     else this.#root.scrollTop = target;
@@ -605,6 +639,7 @@ export class LivePreview {
 
   dispose(): void {
     this.#disposed = true;
+    this.#cancelApplying();
     this.#clearHighlight();
     this.#cancelTimer();
     for (const d of this.#disposers) d();
@@ -714,50 +749,109 @@ export class LivePreview {
       return;
     }
 
-    let blockErrors: number;
-    let stats: PatchStats = { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 };
-    let blocks: BlockRunResult | Promise<BlockRunResult> | undefined;
     if (response.error !== undefined) {
-      blockErrors = 1;
-      this.#clearContent();
-      this.#renderFailure = response.error;
-      this.#setNotice(`The preview could not be rendered: ${response.error}`);
-      this.#setRemoteBlocked(0, request.policy);
-    } else {
-      this.#renderFailure = undefined;
-      if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
-      const anchor = this.#captureAnchor();
-      const focusedTask = this.#focusedTaskMarker();
-      try {
-        const result = patchBlocks(this.#content, this.#mounted, response.blocks, request.policy);
-        this.#mounted = result.mounted;
-        stats = result.stats;
-      } catch (e) {
-        if (!(e instanceof MissingBlockError)) throw e;
-        // The worker assumed blocks this page no longer has: render everything again.
-        this.#clearContent();
-        this.#mountedDocId = request.docId;
-        this.#refresh(0);
-        return;
-      }
-
-      this.#setNotice(undefined);
-      this.#setRemoteBlocked(response.remoteBlocked, request.policy);
-      this.#showKind('markdown');
-      this.#syncTasks();
-      this.#refocusTask(focusedTask);
-      this.#mountedId = response.id;
-      this.#mountedDocId = request.docId;
-      this.#mountedText = { docId: request.docId, seq: request.seq, version: request.version };
-      this.#lineCount = response.lineCount;
-      this.#map = undefined;
-      this.#restoreScroll(anchor, request.docId);
-      this.#applyPendingHighlight(request);
-      blockErrors = response.blockErrors ?? 0;
-      blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
+      this.#failed(request, response.error);
+      return;
     }
 
-    this.#finish(request, stats, blockErrors, blocks);
+    this.#renderFailure = undefined;
+    if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
+    let anchor: ScrollAnchor | undefined;
+    let focusedTask: string | undefined;
+    const capture = (): void => {
+      anchor = this.#captureAnchor();
+      focusedTask = this.#focusedTaskMarker();
+    };
+    // Read before the patch inserts anything: reading it after would force a layout of what the first slice inserted.
+    const scrollTop = this.#root.scrollTop;
+    let task: PatchTask;
+    try {
+      task = startPatch(this.#content, this.#mounted, response.blocks, request.policy, this.#slicing, capture);
+    } catch (e) {
+      if (!(e instanceof MissingBlockError)) throw e;
+      // The worker assumed blocks this page no longer has: render everything again.
+      this.#clearContent();
+      this.#mountedDocId = request.docId;
+      this.#refresh(0);
+      return;
+    }
+
+    if (task.result !== undefined) {
+      this.#patched(request, response, task.result, anchor, focusedTask, false);
+      return;
+    }
+
+    // Sliced (folio-8gx.8, ADR 0807): the render stays in flight until the last slice, so an edit made meanwhile is
+    // folded into one render after this one (ADR 0214) and the page stays pending; nothing else patches the content.
+    this.#inFlight = request;
+    this.#applying = { request, task };
+    if (task.progressive) {
+      // The top of a first render shows while the rest is built.
+      this.#setNotice(undefined);
+      this.#showKind('markdown');
+    }
+
+    const settled = (): boolean => {
+      if (this.#applying?.task !== task) return false; // cancelled
+      this.#applying = undefined;
+      this.#inFlight = undefined;
+      return !this.#disposed;
+    };
+    task.done.then(
+      (result) => {
+        if (!settled() || result === undefined) return;
+        this.#patched(request, response, result, anchor, focusedTask, this.#root.scrollTop !== scrollTop);
+      },
+      (e: unknown) => {
+        if (!settled()) return;
+        this.#failed(request, e instanceof Error ? e.message : String(e));
+      },
+    );
+  }
+
+  /** A render that failed as a whole: a notice instead of content. */
+  #failed(request: InFlight, error: string): void {
+    this.#clearContent();
+    this.#renderFailure = error;
+    this.#setNotice(`The preview could not be rendered: ${error}`);
+    this.#setRemoteBlocked(0, request.policy);
+    this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, 1);
+  }
+
+  /**
+   * The patch of `response` is in the DOM. `userScrolled`: the pane was scrolled while a sliced patch ran, so the
+   * position saved for a reopened document is not restored over the user's scrolling.
+   */
+  #patched(request: InFlight, response: RenderResponse, result: PatchResult, anchor: ScrollAnchor | undefined, focusedTask: string | undefined, userScrolled: boolean): void {
+    this.#mounted = result.mounted;
+    this.#setNotice(undefined);
+    this.#setRemoteBlocked(response.remoteBlocked, request.policy);
+    this.#showKind('markdown');
+    this.#syncTasks();
+    this.#refocusTask(focusedTask);
+    this.#mountedId = response.id;
+    this.#mountedDocId = request.docId;
+    this.#mountedText = { docId: request.docId, seq: request.seq, version: request.version };
+    this.#lineCount = response.lineCount;
+    this.#map = undefined;
+    this.#restoreScroll(anchor, request.docId, userScrolled);
+    const reveal = this.#pendingReveal;
+    this.#pendingReveal = undefined;
+    if (reveal !== undefined) this.revealLine(reveal);
+    this.#applyPendingHighlight(request);
+    const blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
+    this.#finish(request, result.stats, response.blockErrors ?? 0, blocks);
+  }
+
+  /** Stops a sliced patch (another document, close, dispose); the DOM keeps what it inserted so far. */
+  #cancelApplying(): void {
+    const applying = this.#applying;
+    if (applying === undefined) return;
+    this.#applying = undefined;
+    this.#pendingReveal = undefined;
+    this.#mounted = applying.task.cancel();
+    this.#mountedId = null; // the worker cannot know which of its blocks the page holds now
+    if (this.#inFlight?.id === applying.request.id) this.#inFlight = undefined;
   }
 
   // ---- CSV / TSV -------------------------------------------------------------------------------
@@ -1003,6 +1097,7 @@ export class LivePreview {
   }
 
   #clearContent(): void {
+    this.#cancelApplying();
     this.#pendingHighlight = undefined;
     this.#clearHighlight();
     this.#settling = undefined;
@@ -1054,7 +1149,7 @@ export class LivePreview {
     return { node: undefined, offsetWithin: 0, line: lineForY(this.#scrollMap(), top), atTop: false };
   }
 
-  #restoreScroll(anchor: ScrollAnchor | undefined, docId: string): void {
+  #restoreScroll(anchor: ScrollAnchor | undefined, docId: string, userScrolled = false): void {
     const set = (top: number): void => {
       if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', top);
       else this.#root.scrollTop = top;
@@ -1068,6 +1163,7 @@ export class LivePreview {
         return;
       }
 
+      if (userScrolled) return; // scrolled (or an outline pick) while a sliced first render ran: keep that place
       const line = this.#topLines.get(docId) ?? Number(this.#storage?.getItem(STORAGE_PREFIX + docId) ?? 'NaN');
       if (Number.isFinite(line) && line > 1) set(yForLine(this.#scrollMap(), line));
       return;

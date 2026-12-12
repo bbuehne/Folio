@@ -109,6 +109,21 @@ function prefixIds(svg: Element, prefix: string): void {
   }
 }
 
+/**
+ * Takes the `graphics-symbol` role (and its role description) off chart elements that have no name: an
+ * `aria-label` or a `<title>` child. Vega marks a mark container without a description as a named symbol, so a
+ * screen reader announced "rect mark container" with nothing else (axe `svg-img-alt`, folio-8gx.2, ADR 0815). A
+ * symbol the spec describes keeps its role and label; the chart root keeps its own role and name.
+ */
+function dropUnnamedSymbolRoles(svg: Element): void {
+  for (const el of svg.querySelectorAll('[role="graphics-symbol"]')) {
+    const named = (el.getAttribute('aria-label') ?? '').trim().length > 0 || [...el.children].some((c) => c.localName === 'title');
+    if (named) continue;
+    el.removeAttribute('role');
+    el.removeAttribute('aria-roledescription');
+  }
+}
+
 let placed = 0;
 
 /**
@@ -135,6 +150,7 @@ export function sanitizeChartSvg(doc: Document, svgText: string): Element {
   const clean = scope.firstElementChild;
   if (clean?.localName !== 'svg') throw new Error('The chart had nothing left to draw after sanitizing.');
   prefixIds(clean, `fv${String(++placed)}-`);
+  dropUnnamedSymbolRoles(clean);
   return doc.importNode(clean, true);
 }
 

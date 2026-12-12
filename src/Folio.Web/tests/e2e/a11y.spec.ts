@@ -1,0 +1,215 @@
+/**
+ * Accessibility audit of Folio's own pages with axe-core (folio-8gx.2, ADR 0815), in Edge against the fake host of
+ * harness.ts: every rendered Markdown fixture and the CSV/TSV samples in light, dark and high contrast, Split view
+ * (editor and preview), the outline, the diff view, the What changed bar, and the Explorer preview page; forced colours
+ * (Windows high contrast) are emulated with `emulateMedia`, never switched on in Windows.
+ *
+ * A test fails on any violation of the WCAG 2.x A/AA rules and axe's best practices, except the rules in
+ * DISABLED_RULES (each with its reason) and the user-authored content regions excluded per case. Folio must not
+ * rewrite what the author wrote, so an author's missing alt text or skipped heading level is the document's
+ * problem, not Folio's; Folio's own markup (wrappers, buttons, landmarks, colours) must pass.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import type { DocOpenPayload, ThemeMode, ViewMode } from '../../src/bridge/protocol';
+import { openEditorPage, openExplorerPreviewPage, waitRendered, type ServedResource } from './harness';
+
+const FIXTURES = resolve(import.meta.dirname, '../../../../fixtures');
+const MARKDOWN = resolve(FIXTURES, 'markdown');
+const FOLDER = 'https://doc-0123456789abcdef.folio.invalid/';
+const DATA_FILES: Record<string, string> = Object.fromEntries(
+  readdirSync(resolve(MARKDOWN, 'data'))
+    .filter((f) => /\.(csv|tsv|json|geojson|topojson)$/i.test(f))
+    .map((f) => [`data/${f}`, readFileSync(resolve(MARKDOWN, 'data', f), 'utf8')]),
+);
+const CONTENT_TYPES: Record<string, string> = { '.png': 'image/png', '.csv': 'text/csv', '.json': 'application/json' };
+
+const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
+
+/**
+ * Rules switched off for every page, with the reason (ADR 0815). None today: Monaco's DOM (editor, diff editor)
+ * passes these rules as it is, so nothing is excluded for it either.
+ */
+const DISABLED_RULES: Record<string, string> = {};
+
+/**
+ * `color-contrast` findings on an element whose colour the author set inline (`<span style="color: red">` in raw
+ * HTML). Folio keeps the author's colour (ADR 0231 filters `style` for safety, not for taste), so a low contrast
+ * there is the document's, not Folio's. Only that rule, and only an element carrying its own `style` with a colour.
+ */
+const AUTHOR_COLOUR = /^<[a-z][a-z0-9]*\s[^>]*\bstyle="[^"]*\bcolor\s*:/i;
+
+const MARKDOWN_FIXTURES = readdirSync(MARKDOWN).filter((f) => f.endsWith('.md') && f !== 'long-document.md').map((f) => f.slice(0, -3));
+const THEMES: ThemeMode[] = ['light', 'dark', 'highContrast'];
+
+function serveFolder(url: URL): ServedResource | undefined {
+  if (url.origin + '/' !== FOLDER) return undefined;
+  const file = resolve(MARKDOWN, `.${decodeURIComponent(url.pathname)}`);
+  if (!file.startsWith(MARKDOWN + sep)) return undefined;
+  try {
+    return { body: readFileSync(file), contentType: CONTENT_TYPES[extname(file)] ?? 'application/octet-stream' };
+  } catch {
+    return undefined;
+  }
+}
+
+async function setTheme(page: Page, mode: ThemeMode): Promise<void> {
+  await page.evaluate((m) => window.__folioHost.emit('theme.changed', { mode: m, accent: '#0078d4', reducedMotion: true }), mode);
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset['folioTheme'])).toBe(mode);
+}
+
+async function openDocument(page: Page, content: string, languageId: string, displayName: string, mode: ViewMode): Promise<void> {
+  const payload: DocOpenPayload = {
+    docId: 'd1', displayName, languageId, newLineEol: 'lf', content, version: 1, readOnly: false,
+    contentPolicy: { resourceBase: FOLDER, remoteAllowed: false },
+  };
+  await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+  await page.evaluate((m) => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: m }), mode);
+  await waitRendered(page, 1);
+}
+
+interface Finding {
+  rule: string;
+  impact: string | null | undefined;
+  help: string;
+  targets: string[];
+}
+
+/** Runs axe on the whole page; `disable` adds rules switched off for this case only (each caller says why). */
+async function audit(page: Page, disable: string[] = []): Promise<Finding[]> {
+  let builder = new AxeBuilder({ page }).withTags(TAGS);
+  const disabled = [...Object.keys(DISABLED_RULES), ...disable];
+  if (disabled.length > 0) builder = builder.disableRules(disabled);
+  const results = await builder.analyze();
+  const findings: Finding[] = [];
+  for (const v of results.violations) {
+    const nodes = v.id === 'color-contrast' ? v.nodes.filter((n) => !AUTHOR_COLOUR.test(n.html)) : v.nodes;
+    if (nodes.length === 0) continue;
+    findings.push({
+      rule: v.id,
+      impact: v.impact,
+      help: v.help,
+      targets: nodes.slice(0, 5).map((n) => `${n.target.join(' ')} :: ${n.html.slice(0, 200)} :: ${n.failureSummary?.split('\n').slice(0, 2).join(' ') ?? ''}`),
+    });
+  }
+
+  return findings;
+}
+
+/**
+ * Under forced colours the engine paints with the Windows palette, so the check is that Folio did not opt anything
+ * out of it with a fixed colour: every link, button, alert title and code token is painted with a system colour
+ * that has at least 4.5:1 against the preview's canvas.
+ */
+async function forcedColourContrasts(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const rgb = (s: string): number[] => (s.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+    const lum = (c: number[]): number => {
+      const [r = 0, g = 0, b = 0] = c.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a: number[], b: number[]): number => {
+      const [x, y] = [lum(a), lum(b)];
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    };
+    const pane = document.getElementById('folio-preview');
+    if (pane === null) return ['no preview pane'];
+    const canvas = rgb(getComputedStyle(pane).backgroundColor);
+    const bad: string[] = [];
+    for (const el of pane.querySelectorAll<HTMLElement>('a, button, .markdown-alert-title, pre code span')) {
+      if (el.offsetParent === null) continue;
+      const style = getComputedStyle(el);
+      const r = ratio(rgb(style.color), canvas);
+      if (r < 4.5) bad.push(`${el.tagName.toLowerCase()}.${el.className} ${style.color} on ${String(canvas)}: ${r.toFixed(2)}`);
+    }
+
+    return bad;
+  });
+}
+
+test.describe('accessibility audit (axe-core)', () => {
+  for (const theme of THEMES) {
+    for (const name of MARKDOWN_FIXTURES) {
+      test(`rendered ${name}.md in ${theme}`, async ({ page }) => {
+        await openEditorPage(page, { serve: serveFolder, dataFiles: DATA_FILES });
+        await setTheme(page, theme);
+        await openDocument(page, readFileSync(resolve(MARKDOWN, `${name}.md`), 'utf8'), 'markdown', `${name}.md`, 'rendered');
+        expect(await audit(page)).toEqual([]);
+      });
+    }
+
+    for (const [file, languageId] of [['sample.csv', 'csv'], ['sample.tsv', 'tsv']] as const) {
+      test(`${file} table in ${theme}`, async ({ page }) => {
+        await openEditorPage(page);
+        await setTheme(page, theme);
+        await openDocument(page, readFileSync(resolve(FIXTURES, 'data', file), 'utf8'), languageId, file, 'rendered');
+        await expect(page.locator('#folio-preview table')).toBeVisible();
+        expect(await audit(page)).toEqual([]);
+      });
+    }
+
+    test(`split view with the outline open in ${theme}`, async ({ page }) => {
+      await openEditorPage(page, { serve: serveFolder, dataFiles: DATA_FILES });
+      await setTheme(page, theme);
+      await openDocument(page, readFileSync(resolve(MARKDOWN, 'headings-outline.md'), 'utf8'), 'markdown', 'headings-outline.md', 'split');
+      await page.locator('#folio-outline-toggle').click();
+      await expect(page.locator('#folio-outline')).toBeVisible();
+      await expect(page.locator('.folio-outline-item').first()).toBeVisible();
+      expect(await audit(page)).toEqual([]);
+    });
+
+    test(`diff view and the What changed bar in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      const text = ['# Notes', '', 'one', 'two', 'three', ''].join('\n');
+      await openDocument(page, text, 'markdown', 'notes.md', 'raw');
+      const version = ((await page.evaluate(() => window.__folioHost.request('doc.getText', { docId: 'd1' }))).payload as { version: number }).version;
+      await page.evaluate(
+        (v) => window.__folioHost.request('doc.applyEdits', {
+          docId: 'd1', baseVersion: v, reason: 'reload', highlight: true, keepScroll: true,
+          edits: [{ range: { startLine: 4, startColumn: 1, endLine: 4, endColumn: 4 }, text: 'TWO' }],
+        }),
+        version,
+      );
+      await expect(page.locator('.folio-whatchanged')).toBeVisible();
+      expect(await audit(page)).toEqual([]);
+
+      await page.evaluate(() => window.__folioHost.request('diff.open', { docId: 'd1', diskText: '# Notes\n\nzero\ntwo\nthree\n', diskLabel: 'On disk' }));
+      await expect(page.locator('#folio-diff')).toHaveAttribute('data-folio-diff-hunks', /\d+/);
+      expect(await audit(page)).toEqual([]);
+      // Each side's text box is named for what it holds (Monaco left both empty).
+      await expect(page.locator('#folio-diff .original-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', 'On disk (left, read-only)');
+      await expect(page.locator('#folio-diff .modified-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', 'Your buffer (right)');
+    });
+
+    test(`Explorer preview page in ${theme}`, async ({ page }) => {
+      await openExplorerPreviewPage(page);
+      const text = readFileSync(resolve(MARKDOWN, 'kitchen-sink.md'), 'utf8');
+      await page.evaluate(([t, th]) => {
+        window.__folioExplorer.send({ type: 'show', seq: 1, theme: th, text: t });
+      }, [text, theme] as const);
+      await waitRendered(page, 1);
+      expect(await audit(page)).toEqual([]);
+    });
+  }
+
+  test('rendered kitchen-sink.md under forced colours (Windows high contrast, emulated)', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await openEditorPage(page, { serve: serveFolder, dataFiles: DATA_FILES });
+    await setTheme(page, 'highContrast');
+    await openDocument(page, readFileSync(resolve(MARKDOWN, 'kitchen-sink.md'), 'utf8'), 'markdown', 'kitchen-sink.md', 'rendered');
+    // color-contrast is checked by forcedColourContrasts instead: axe-core 4.14 reports the author colour here (a
+    // #ffff00 link on the forced #ffffff canvas) while getComputedStyle, which is what is painted, gives the system
+    // LinkText colour. The palette is Windows', so only "nothing opted out of it" is Folio's to check.
+    expect(await audit(page, ['color-contrast'])).toEqual([]);
+    expect(await forcedColourContrasts(page)).toEqual([]);
+  });
+
+  test('the empty editor page (no document yet)', async ({ page }) => {
+    await openEditorPage(page);
+    await waitRendered(page, 0);
+    expect(await audit(page)).toEqual([]);
+  });
+});

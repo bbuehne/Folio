@@ -82,6 +82,8 @@ export class DiffView {
   #currentDecoration: MonacoEditor.IEditorDecorationsCollection | undefined;
   #closing = false;
   #kind: DiffKind = 'disk';
+  /** The accessible names of the two sides (see #keepAriaLabel). */
+  #ariaLabels = { left: `${DEFAULT_DISK_LABEL} (left, read-only)`, right: `${BUFFER_LABEL} (right)` };
 
   constructor(options: DiffViewOptions) {
     this.#monaco = options.monaco;
@@ -220,6 +222,8 @@ export class DiffView {
     this.#kind = kind;
     this.#applyKindText();
     this.#sides.textContent = `Left: ${leftLabel}   Right: ${BUFFER_LABEL}`;
+    this.#ariaLabels.left = `${leftLabel} (left, read-only)`;
+    this.#diffEditor?.getOriginalEditor().updateOptions({ ariaLabel: this.#ariaLabels.left });
     if (!first) this.#original?.setValue(leftText);
     this.#stale = true;
     this.#layout.setDiffOpen(true);
@@ -348,6 +352,8 @@ export class DiffView {
       model.onDidChangeLanguage((e) => {
         if (this.#original !== undefined) monaco.editor.setModelLanguage(this.#original, e.newLanguage);
       }),
+      this.#keepAriaLabel(diffEditor.getOriginalEditor(), () => this.#ariaLabels.left),
+      this.#keepAriaLabel(diffEditor.getModifiedEditor(), () => this.#ariaLabels.right),
       diffEditor.getModifiedEditor().onDidChangeCursorPosition((e) => {
         const at = hunkAtLine(this.#changes, e.position.lineNumber);
         if (at !== this.#current && this.#changes.length > 0) {
@@ -356,6 +362,19 @@ export class DiffView {
         }
       }),
     ];
+  }
+
+  /**
+   * Gives one side's text box its name and keeps it. Monaco 0.58's diff editor re-applies the sub-editor options
+   * whenever its layout changes and passes an empty ariaLabel each time (diffEditorEditors.js `_updateAriaLabel`), so
+   * both boxes ended up nameless; `originalAriaLabel` is lost the same way (axe aria-input-field-name, folio-8gx.2).
+   */
+  #keepAriaLabel(editor: MonacoEditor.ICodeEditor, name: () => string): IDisposable {
+    const option = this.#monaco.editor.EditorOption.ariaLabel;
+    editor.updateOptions({ ariaLabel: name() });
+    return editor.onDidChangeConfiguration((e) => {
+      if (e.hasChanged(option) && editor.getOption(option) !== name()) editor.updateOptions({ ariaLabel: name() });
+    });
   }
 
   #onDiffUpdated(): void {

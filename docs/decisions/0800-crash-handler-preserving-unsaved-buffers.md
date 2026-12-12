@@ -139,3 +139,89 @@ is byte-identical.
 - A crash during a normal session write waits for that write; if it is stuck, the flush reports `TimedOut`, and the previous
   session and buffers remain.
 - The notice is shown in every window that the restore opens.
+
+## Amendment 1 (2026-12-12, folio-8gx.12): buffers get their final name only after the session commit
+
+### What went wrong
+
+CI (4 cores, Release) failed `A_hard_kill_after_the_background_write_loses_nothing...`: the test kills Folio as soon as a
+`.fhx` file exists, and the next restore reported the tab `Clean`, not `DirtyRestored`. The write order was buffer files
+first, then `session.json`. On a slow machine the kill landed between the two, so `session.json` still described the tab
+as clean. Reproduced in Core with fault injection (a kill at `BeforeSessionCommit` after a clean session): the buffer file
+was on disk, the tab outcome was `Clean`, and the text was only in `RecoveredBuffers`.
+
+The text was not necessarily lost in the app: `RecoveredBuffers` offered unreferenced buffers whose file time was not
+older than `session.json`, and `SessionCoordinator` put such a buffer back into its tab. But that rested on comparing file
+times. A tie (same timestamp tick) or a reused buffer file with an old time could bring back stale text or skip newer text.
+Also, the per-tab outcome that Core reports, and that tests and the shell read, was wrong.
+
+### Decision
+
+A write now runs in four steps (`SessionStore.Write`):
+
+1. **Pending.** Each new buffer is written to `HotExit\<sha256>.pending`. `AtomicFile` writes it to a temp file, flushes
+   it to disk and renames it. The name deliberately does not start with `.fhx`.
+2. **Commit.** `session.json` is replaced atomically. It references each buffer by final name, SHA-256 and length, and it
+   carries `"bufferCommit": "afterSession"`.
+3. **Promote.** Each pending file is renamed to `<sha256>.fhx`, an atomic rename in the same folder.
+4. **Cleanup.** Buffer, pending and temp files that are no longer referenced are deleted. The crash flush still skips this
+   step.
+
+Restore rules:
+
+- A referenced buffer whose `.fhx` file is missing is read from its `.pending` file. It must pass the reference's hash and
+  length checks, and it is then renamed into place. This is the interrupted step 3.
+- A `.pending` file that no session references is never offered. It is text that no committed session describes, the same
+  as text typed after the last write. It is protected until `CompleteRestore`, then cleaned like any leftover.
+- With a session carrying the marker, no unreferenced `.fhx` file is offered as `RecoveredBuffers`. By construction it is
+  older than the session (a leftover of an interrupted cleanup). No clock is compared.
+- Sessions without the marker (written by older builds, buffers before session) keep the old file-time rule, so an upgrade
+  that follows a crash still recovers. A missing or unusable session still offers every valid `.fhx` file, as before.
+- **Saved-file rule.** A referenced buffer whose file changed on disk is restored `Clean` when the file now holds exactly
+  the bytes the buffer would be saved as (same length and SHA-256 of `DocumentCodec.Encode`). This covers the case where
+  the user saved, then Folio died before the session marking the tab clean was written. Read-only or unencodable buffers
+  never match. If the file differs in any byte, the buffer is restored unsaved with the existing "changed on disk" handling.
+
+If a promotion fails (for example, another process holds the pending file open), the write still succeeds and reports
+`BufferWriteFailed`. Cleanup keeps the pending name of every referenced buffer. Restore reads it, and the next write
+promotes it again.
+
+**Transient holds.** The `session.json` replace and the pending rename are retried twice (50 ms, then 100 ms) when
+another process briefly holds the file: a sharing or lock violation, or "unable to remove the file to be replaced". This
+is typically an antivirus scan of a file that was just written. The kill-point suite does hundreds of back-to-back writes
+and hit this about once per run before the retry, while the old suite showed 0 failures in 12 runs. Any other failure,
+or the third one, is reported as before (`SessionWriteFailed`, or `BufferWriteFailed` for a rename).
+
+### What each kill point now restores (proven by `SessionStoreKillPointTests`)
+
+The test kills the write at every step, with both `FlushAsync` and `FlushForCrash`. Each restore must give exactly the
+state before the change or exactly the state after it, then survive a second start that writes and cleans up.
+
+| Kill lands | Restores |
+|---|---|
+| During or after step 1, before step 2 | The previous committed state. Only `.pending` or `.tmp` files are new, and no new `.fhx` file is visible |
+| After step 2, before or during step 3 | The new state: missing `.fhx` files are read from `.pending` |
+| During step 4 | The new state |
+
+The scenarios are: clean to dirty (the CI case), further edits, saving the buffer, saving newer text than the buffer, closing
+a dirty tab with discard, "Don't save" at exit, Save As of a file tab, Save As of an untitled tab, and two tabs edited in one
+write (both old or both new). Separate tests cover a crash flush that times out behind a background write, a crash flush
+that waits and then dies at each of its own steps, a failed promotion, a session from an older build, and an unreferenced
+buffer with a tying file time. The process test
+`A_hard_kill_the_moment_a_buffer_file_appears_in_a_slowed_write_still_restores_the_unsaved_text` slows each write step by
+1.5 s (`FOLIO_TEST_SESSION_STEP_PAUSE_MS`, overridden data dir only). It failed on the old order and passes on the new one.
+
+### Limits that stay (inherent to a debounced write)
+
+- Anything since the last commit (at most about 5 s) is lost on a hard kill. That includes a pending file written just
+  before the kill.
+- A save, discard or Save As that happened after the last commit is not known to the session. A kill before the next commit
+  restores the last committed state:
+  - the discarded text comes back unsaved;
+  - after Save As, the old tab comes back with its unsaved text, which is also in the new file (a duplicate, not a loss);
+  - after saving newer text than the committed buffer, the older buffer comes back flagged "changed on disk", and saving
+    asks before overwriting.
+
+  Saving exactly the committed text is covered by the saved-file rule above.
+- Power loss is still only approximated. Each file is flushed before its rename, but rename ordering across a power cut on
+  NTFS was not tested.

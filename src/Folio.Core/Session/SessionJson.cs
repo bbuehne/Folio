@@ -11,6 +11,9 @@ namespace Folio.Core.Session;
 /// </summary>
 internal static class SessionJson
 {
+    /// <summary>Value of <c>bufferCommit</c> for <see cref="SessionModel.BuffersCommittedAfterSession"/>.</summary>
+    private const string BufferCommitAfterSession = "afterSession";
+
     private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
 
     public static byte[] Write(SessionModel model)
@@ -37,6 +40,7 @@ internal static class SessionJson
             ["schemaVersion"] = SessionModel.CurrentSchemaVersion,
             ["savedAtUtc"] = model.SavedAtUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture),
             ["hotExit"] = model.HotExitEnabled,
+            ["bufferCommit"] = model.BuffersCommittedAfterSession ? BufferCommitAfterSession : null,
             ["activeWindow"] = model.ActiveWindowIndex,
             ["windows"] = windows,
         };
@@ -109,7 +113,10 @@ internal static class SessionJson
         }
 
         int activeWindow = ClampIndex(Int(obj["activeWindow"]) ?? 0, windows.Count);
-        return new SessionModel(schema, savedAt, hotExit, windows, activeWindow);
+        return new SessionModel(schema, savedAt, hotExit, windows, activeWindow)
+        {
+            BuffersCommittedAfterSession = string.Equals(Str(obj["bufferCommit"]), BufferCommitAfterSession, StringComparison.Ordinal),
+        };
     }
 
     private static SessionWindow ReadWindow(JsonObject json, List<SessionDiagnostic> diagnostics)

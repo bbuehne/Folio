@@ -150,6 +150,34 @@ public class CrashRecoveryTests
         await AssertRelaunchShowsRestoredAsync(workspace, "Show log");
     }
 
+    /// <summary>
+    /// folio-8gx.12: the same hard kill, with every session write step slowed down (<c>FOLIO_TEST_SESSION_STEP_PAUSE_MS</c>), so
+    /// the kill lands as soon as an unsaved buffer file is visible, with the rest of the write still to come. Before the fix a
+    /// buffer file was visible before the session that references it was written, and this failed every time (restored clean).
+    /// </summary>
+    [Fact]
+    public async Task A_hard_kill_the_moment_a_buffer_file_appears_in_a_slowed_write_still_restores_the_unsaved_text()
+    {
+        using var workspace = new TestWorkspace();
+        string file = await WriteFileAsync(workspace);
+
+        using (FolioApp app = FolioApp.Launch(workspace.Args("--line", "5", file), new Dictionary<string, string> { ["FOLIO_TEST_SESSION_STEP_PAUSE_MS"] = "1500" }))
+        {
+            await MakeDirtyAsync(app);
+            Assert.True(
+                Retry.WhileFalse(() => BufferFiles(workspace).Length == 1, TimeSpan.FromSeconds(60), TimeSpan.FromMilliseconds(20)).Result,
+                "the session write never wrote the unsaved buffer");
+
+            using Process process = Process.GetProcessById(app.Application.ProcessId);
+            process.Kill();
+            Assert.True(process.WaitForExit(FolioApp.Timeout));
+        }
+
+        Assert.Empty(CrashReports(workspace));
+        await AssertRestoredDirtyAsync(workspace, file);
+        await AssertRelaunchShowsRestoredAsync(workspace, "Show log");
+    }
+
     [Fact]
     public async Task Killing_the_WebView2_browser_process_rebuilds_the_editor_from_Folio_s_copy_and_says_so()
     {

@@ -19,10 +19,18 @@ namespace Folio.Core.Session;
 /// background write. On exit call <see cref="ExitAsync"/> with the final snapshot.
 /// </para>
 /// <para>
-/// <b>Crash safety.</b> A write first puts every needed buffer file on disk (content-addressed names, each written
-/// atomically with <see cref="AtomicFile"/>; an existing file is never rewritten in place), then atomically replaces
-/// session.json, and only then deletes buffer files no longer referenced. A crash at any point leaves the previous
-/// session and every buffer it references intact.
+/// <b>Crash safety</b> (ADR 0080, amended by ADR 0800 for folio-8gx.12). A write:
+/// <list type="number">
+/// <item>puts every new buffer on disk under its <i>pending</i> name (<c>&lt;sha&gt;.pending</c>, written atomically and
+/// flushed with <see cref="AtomicFile"/>; an existing file is never rewritten in place);</item>
+/// <item>atomically replaces session.json, which references each buffer by its final name, SHA-256 and length;</item>
+/// <item>renames each pending file to its final name <c>&lt;sha&gt;.fhx</c>;</item>
+/// <item>deletes buffer and pending files no longer referenced.</item>
+/// </list>
+/// A crash before step 2 leaves the previous session and every buffer it references intact. A crash after it leaves
+/// the new session, each of whose buffers exists under its final or its pending name; restore reads (and renames) the
+/// pending one, checked against the hash in the reference. So a final <c>.fhx</c> file is never newer than the session
+/// on disk, and restore needs no clock to decide which text is the newest.
 /// </para>
 /// <para>
 /// <b>Threading.</b> All members are thread safe. <see cref="Update"/> and <see cref="HotExitEnabled"/> never block on
@@ -466,6 +474,9 @@ public sealed class SessionStore : IDisposable
     {
         var diagnostics = new List<SessionDiagnostic>();
         var unprotected = new List<string>();
+
+        // Buffers this write left under their pending name; each is moved to its final name after the session commit.
+        var pending = new List<string>();
         var references = new Dictionary<string, HotExitReference>(StringComparer.Ordinal);
         var counters = new WriteCounters();
 
@@ -477,7 +488,7 @@ public sealed class SessionStore : IDisposable
             for (int i = 0; i < window.Tabs.Count; i++)
             {
                 TabSnapshot tab = window.Tabs[i];
-                SessionTab? persisted = PersistTab(tab, hotExit, exiting, references, unprotected, diagnostics, counters);
+                SessionTab? persisted = PersistTab(tab, hotExit, exiting, references, unprotected, diagnostics, counters, pending);
                 if (persisted is null)
                 {
                     continue;
@@ -497,18 +508,22 @@ public sealed class SessionStore : IDisposable
                 SessionJson.ClampIndex(active, tabs.Count)));
         }
 
-        _options.StepHook?.Invoke(SessionWriteStep.BeforeSessionCommit);
+        Step(SessionWriteStep.BeforeSessionCommit);
 
         var model = new SessionModel(
             SessionModel.CurrentSchemaVersion,
             _time.GetUtcNow(),
             hotExit,
             windows,
-            SessionJson.ClampIndex(snapshot.ActiveWindowIndex, windows.Count));
+            SessionJson.ClampIndex(snapshot.ActiveWindowIndex, windows.Count))
+        {
+            BuffersCommittedAfterSession = true,
+        };
         try
         {
             Directory.CreateDirectory(_stateDirectory);
-            AtomicFile.WriteAllBytes(_sessionFile, SessionJson.Write(model));
+            byte[] json = SessionJson.Write(model);
+            RetryTransient(() => AtomicFile.WriteAllBytes(_sessionFile, json));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -517,9 +532,22 @@ public sealed class SessionStore : IDisposable
         }
 
         _lastReferences = references;
-        _options.StepHook?.Invoke(SessionWriteStep.BeforeCleanup);
+        Step(SessionWriteStep.SessionCommitted);
 
-        var keep = new HashSet<string>(references.Values.Select(r => r.FileName), StringComparer.OrdinalIgnoreCase);
+        // The session that references them is on disk: give the new buffers their final names. A crash before or during
+        // this loop leaves pending files that restore reads (and promotes) in place of the missing final names.
+        foreach (string name in pending)
+        {
+            Promote(name, diagnostics);
+            Step(SessionWriteStep.BufferPromoted);
+        }
+
+        Step(SessionWriteStep.BeforeCleanup);
+
+        // A referenced buffer whose promotion failed lives on as its pending file: keep both names.
+        var keep = new HashSet<string>(
+            references.Values.SelectMany(r => new[] { r.FileName, HotExitBufferFormat.PendingName(r.FileName) }),
+            StringComparer.OrdinalIgnoreCase);
         if (protectedBuffers is not null)
         {
             keep.UnionWith(protectedBuffers);
@@ -536,7 +564,8 @@ public sealed class SessionStore : IDisposable
         Dictionary<string, HotExitReference> references,
         List<string> unprotected,
         List<SessionDiagnostic> diagnostics,
-        WriteCounters counters)
+        WriteCounters counters,
+        List<string> pending)
     {
         string? path = tab.Path is { } p && Path.IsPathFullyQualified(p) ? p : null;
         HotExitReference? buffer = null;
@@ -544,7 +573,7 @@ public sealed class SessionStore : IDisposable
         {
             if (hotExit)
             {
-                buffer = WriteBuffer(tab, references, diagnostics, counters);
+                buffer = WriteBuffer(tab, references, diagnostics, counters, pending);
             }
 
             if (buffer is null)
@@ -585,7 +614,8 @@ public sealed class SessionStore : IDisposable
         TabSnapshot tab,
         Dictionary<string, HotExitReference> references,
         List<SessionDiagnostic> diagnostics,
-        WriteCounters counters)
+        WriteCounters counters,
+        List<string> pending)
     {
         TextDocument document = tab.Document;
         if (HotExitBufferFormat.EstimateMinimumBytes(document) > _options.MaxBufferBytes)
@@ -597,17 +627,26 @@ public sealed class SessionStore : IDisposable
         try
         {
             if (_bufferCache.TryGetValue(document, out CachedBuffer? cached)
-                && string.Equals(cached.TabId, tab.TabId, StringComparison.Ordinal)
-                && File.Exists(BufferPath(cached.Reference.FileName)))
+                && string.Equals(cached.TabId, tab.TabId, StringComparison.Ordinal))
             {
-                if (!WithinTotal(cached.Reference, tab.TabId, references, diagnostics))
+                bool final = File.Exists(BufferPath(cached.Reference.FileName));
+                bool stillPending = !final && File.Exists(BufferPath(HotExitBufferFormat.PendingName(cached.Reference.FileName)));
+                if (final || stillPending)
                 {
-                    return null;
-                }
+                    if (!WithinTotal(cached.Reference, tab.TabId, references, diagnostics))
+                    {
+                        return null;
+                    }
 
-                counters.Reused++;
-                _options.StepHook?.Invoke(SessionWriteStep.BufferWritten);
-                return cached.Reference;
+                    if (stillPending)
+                    {
+                        pending.Add(cached.Reference.FileName); // an earlier promotion failed: retry it after this commit
+                    }
+
+                    counters.Reused++;
+                    Step(SessionWriteStep.BufferWritten);
+                    return cached.Reference;
+                }
             }
 
             byte[] bytes = HotExitBufferFormat.Serialize(document, tab.TabId);
@@ -624,20 +663,29 @@ public sealed class SessionStore : IDisposable
                 return null;
             }
 
+            // A new buffer is written under its pending name only: it gets its final name after the session that
+            // references it is on disk (ADR 0800 amendment), so a final .fhx file is never newer than the session.
             string target = BufferPath(reference.FileName);
+            string pendingPath = BufferPath(HotExitBufferFormat.PendingName(reference.FileName));
             if (ExistingFileMatches(target, reference))
             {
                 counters.Reused++;
             }
+            else if (ExistingFileMatches(pendingPath, reference))
+            {
+                counters.Reused++;
+                pending.Add(reference.FileName);
+            }
             else
             {
                 Directory.CreateDirectory(_bufferDirectory);
-                AtomicFile.WriteAllBytes(target, bytes);
+                AtomicFile.WriteAllBytes(pendingPath, bytes);
                 counters.Written++;
+                pending.Add(reference.FileName);
             }
 
             _bufferCache.AddOrUpdate(document, new CachedBuffer(tab.TabId, reference));
-            _options.StepHook?.Invoke(SessionWriteStep.BufferWritten);
+            Step(SessionWriteStep.BufferWritten);
             return reference;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -682,6 +730,67 @@ public sealed class SessionStore : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Runs a replace or rename of one of the store's own files, retrying twice (about 0.15 s in all) when another
+    /// process briefly holds the file, typically an antivirus scan of a file that was just written (sharing or lock
+    /// violation, or "unable to remove the file to be replaced"). Any other failure, or the last one, is thrown as before.
+    /// </summary>
+    private static void RetryTransient(Action action)
+    {
+        const int Attempts = 3;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                action();
+                return;
+            }
+            catch (Exception ex) when (attempt < Attempts && IsTransientHold(ex))
+            {
+                Thread.Sleep(50 * attempt);
+            }
+        }
+    }
+
+    private static bool IsTransientHold(Exception ex) =>
+        ex is UnauthorizedAccessException
+        || (ex is IOException and not FileNotFoundException and not DirectoryNotFoundException
+            && (ex.HResult & 0xFFFF) is 32 /* sharing violation */ or 33 /* lock violation */ or 1175 /* unable to remove replaced */);
+
+    /// <summary>One step of a write: the test pause and hook (both off in normal use).</summary>
+    private void Step(SessionWriteStep step)
+    {
+        if (_options.TestStepPause is { } pause && pause > TimeSpan.Zero)
+        {
+            Thread.Sleep(pause);
+        }
+
+        _options.StepHook?.Invoke(step);
+    }
+
+    /// <summary>
+    /// Moves the pending file of <paramref name="fileName"/> to its final name (an atomic rename in the same folder). A
+    /// failure leaves the pending file, which the session still covers: restore reads it, the next write retries.
+    /// </summary>
+    private void Promote(string fileName, List<SessionDiagnostic> diagnostics)
+    {
+        string pendingPath = BufferPath(HotExitBufferFormat.PendingName(fileName));
+        try
+        {
+            if (File.Exists(pendingPath))
+            {
+                // Overwrite only replaces a file with the same content-addressed name (identical or damaged); the
+                // pending file was hash-checked or just written from the hashed bytes.
+                RetryTransient(() => File.Move(pendingPath, BufferPath(fileName), overwrite: true));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            diagnostics.Add(new SessionDiagnostic(SessionDiagnosticCode.BufferWriteFailed,
+                $"A hot-exit buffer could not be moved to its final name; it is kept as a pending file, which restore reads: {ex.Message}"));
         }
     }
 
@@ -733,12 +842,11 @@ public sealed class SessionStore : IDisposable
         {
             string name = Path.GetFileName(file);
 
-            // Only our own files: buffers, and temp files left by an interrupted AtomicFile write (only this store
-            // writes here, and it holds the write gate, so no temp file is in use).
-            bool ours = HotExitBufferFormat.IsBufferFileName(name)
-                || (name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase)
-                    && HotExitBufferFormat.IsBufferFileName(name[..Math.Min(name.Length, 64 + HotExitBufferFormat.Extension.Length)]));
-            if (!ours || keep.Contains(name))
+            // Only our own files: buffers, pending buffers, and temp files left by an interrupted AtomicFile write (only
+            // this store writes here, and it holds the write gate, so no temp file is in use). An unreferenced pending
+            // file holds text that no committed session describes (a crash before the commit): it was never part of a
+            // session, exactly like text typed after the last write, and is removed like any leftover.
+            if (!IsOwnFile(name) || keep.Contains(name))
             {
                 continue;
             }
@@ -754,6 +862,26 @@ public sealed class SessionStore : IDisposable
         }
 
         return deleted;
+    }
+
+    private static bool IsOwnFile(string name)
+    {
+        if (HotExitBufferFormat.IsBufferFileName(name) || HotExitBufferFormat.IsPendingFileName(name))
+        {
+            return true;
+        }
+
+        if (!name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // AtomicFile temp names: "<target>.<32 hex>.tmp".
+        const int GuidSuffix = 1 + 32 + 4;
+        string? stem = name.Length > GuidSuffix && name[^GuidSuffix] == '.' ? name[..^GuidSuffix] : null;
+        return HotExitBufferFormat.IsBufferFileName(stem)
+            || HotExitBufferFormat.IsPendingFileName(stem)
+            || HotExitBufferFormat.IsBufferFileName(name[..Math.Min(name.Length, 64 + HotExitBufferFormat.Extension.Length)]);
     }
 
     private string BufferPath(string fileName) => Path.Combine(_bufferDirectory, fileName);
@@ -796,7 +924,12 @@ public sealed class SessionStore : IDisposable
         }
 
         List<RecoveredBuffer> recovered = FindRecoverableBuffers(
-            model is null ? null : sessionWrittenAt, referenced, out HashSet<string> existing, diagnostics, cancellationToken);
+            model is null ? null : sessionWrittenAt,
+            model?.BuffersCommittedAfterSession ?? false,
+            referenced,
+            out HashSet<string> existing,
+            diagnostics,
+            cancellationToken);
 
         lock (_gate)
         {
@@ -846,7 +979,7 @@ public sealed class SessionStore : IDisposable
     {
         if (tab.Buffer is { } reference)
         {
-            if (!TryLoadBuffer(reference, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
+            if (!TryLoadBuffer(reference, allowPending: true, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
             {
                 diagnostics.Add(new SessionDiagnostic(code, $"The unsaved changes of a tab could not be restored: {reason}", tab.TabId));
                 return new TabRestoreOutcome.BufferUnavailable(tab.Path, reason);
@@ -862,6 +995,15 @@ public sealed class SessionStore : IDisposable
 
             DiskState? original = document!.Disk;
             DiskChange change = original is null ? DiskChange.NotApplicable : ProbeDisk(original, cancellationToken);
+
+            // The file already holds exactly this text (typically: the user saved, then Folio died before the session
+            // that marks the tab clean was written). Nothing is unsaved; restoring it as unsaved would only bring back
+            // a stale baseline and a false "changed on disk" notice (ADR 0800 amendment, folio-8gx.12).
+            if (change is DiskChange.Changed && FileHoldsExactly(original!.Path, document, cancellationToken))
+            {
+                return new TabRestoreOutcome.Clean(original.Path);
+            }
+
             return new TabRestoreOutcome.DirtyRestored(document, original, change);
         }
 
@@ -879,8 +1021,14 @@ public sealed class SessionStore : IDisposable
         return exists ? new TabRestoreOutcome.Clean(path) : new TabRestoreOutcome.Missing(path);
     }
 
+    /// <param name="allowPending">
+    /// When the final file is missing, read the buffer's pending file instead and move it to its final name: the session
+    /// was committed but Folio died before the pending file was renamed (ADR 0800 amendment). Only for buffers a session
+    /// references; the hash in the reference proves the pending file is the very buffer the session meant.
+    /// </param>
     private bool TryLoadBuffer(
         HotExitReference reference,
+        bool allowPending,
         out string tabId,
         out TextDocument? document,
         out SessionDiagnosticCode code,
@@ -897,10 +1045,22 @@ public sealed class SessionStore : IDisposable
         }
 
         byte[] bytes;
+        bool fromPending = false;
         try
         {
             string path = BufferPath(reference.FileName);
             var info = new FileInfo(path);
+            if (!info.Exists && allowPending)
+            {
+                var pendingInfo = new FileInfo(BufferPath(HotExitBufferFormat.PendingName(reference.FileName)));
+                if (pendingInfo.Exists)
+                {
+                    info = pendingInfo;
+                    path = pendingInfo.FullName;
+                    fromPending = true;
+                }
+            }
+
             if (!info.Exists)
             {
                 code = SessionDiagnosticCode.BufferMissing;
@@ -940,8 +1100,50 @@ public sealed class SessionStore : IDisposable
             return false;
         }
 
+        if (fromPending)
+        {
+            // Finish the interrupted commit. A failure is harmless: the pending file stays protected until
+            // CompleteRestore, and the next write writes or promotes the buffer again.
+            try
+            {
+                File.Move(BufferPath(HotExitBufferFormat.PendingName(reference.FileName)), BufferPath(reference.FileName), overwrite: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
         reason = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// True when the file at <paramref name="path"/> has exactly the bytes <paramref name="document"/> would be saved as.
+    /// False when it cannot tell (read-only document, unencodable text, unreadable file).
+    /// </summary>
+    private static bool FileHoldsExactly(string path, TextDocument document, CancellationToken cancellationToken)
+    {
+        if (document.IsReadOnly)
+        {
+            return false;
+        }
+
+        try
+        {
+            EncodedDocument encoded = DocumentCodec.Encode(document);
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length != encoded.Bytes.Length)
+            {
+                return false;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            return string.Equals(ContentHash.Compute(SharedFile.ReadAllBytes(path)), encoded.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DocumentEncodingException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private static DiskChange ProbeDisk(DiskState original, CancellationToken cancellationToken)
@@ -976,8 +1178,14 @@ public sealed class SessionStore : IDisposable
     }
 
     /// <param name="sessionWrittenAt">Last write time of a usable session file, or null when there is none (then every valid buffer is offered).</param>
+    /// <param name="buffersCommittedAfterSession">
+    /// The usable session was written by a build that gives buffers their final name only after the session commit: no
+    /// unreferenced buffer can be newer than it, so none is offered (no clock comparison, no tie to guess about).
+    /// </param>
+    /// <param name="existing">Every buffer and pending buffer file found: none is deleted before CompleteRestore.</param>
     private List<RecoveredBuffer> FindRecoverableBuffers(
         DateTime? sessionWrittenAt,
+        bool buffersCommittedAfterSession,
         HashSet<string> referenced,
         out HashSet<string> existing,
         List<SessionDiagnostic> diagnostics,
@@ -988,7 +1196,7 @@ public sealed class SessionStore : IDisposable
         string[] files;
         try
         {
-            files = Directory.Exists(_bufferDirectory) ? Directory.GetFiles(_bufferDirectory, "*" + HotExitBufferFormat.Extension) : [];
+            files = Directory.Exists(_bufferDirectory) ? Directory.GetFiles(_bufferDirectory) : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1000,13 +1208,21 @@ public sealed class SessionStore : IDisposable
         {
             cancellationToken.ThrowIfCancellationRequested();
             string name = Path.GetFileName(file);
+            if (HotExitBufferFormat.IsPendingFileName(name))
+            {
+                // Never offered: an unreferenced pending file is text no committed session describes. Protected all the
+                // same until CompleteRestore, like every buffer found at startup.
+                existing.Add(name);
+                continue;
+            }
+
             if (!HotExitBufferFormat.IsBufferFileName(name))
             {
                 continue;
             }
 
             existing.Add(name);
-            if (referenced.Contains(name))
+            if (referenced.Contains(name) || (sessionWrittenAt is not null && buffersCommittedAfterSession))
             {
                 continue;
             }
@@ -1024,16 +1240,17 @@ public sealed class SessionStore : IDisposable
                 continue;
             }
 
-            // With a usable session, older unreferenced buffers are leftovers of an interrupted cleanup: the session
-            // already holds newer text for those tabs. Only buffers written after it can hold work it missed. Both
-            // times come from the file system, so they share a clock and a granularity; a tie is offered (ADR 0080).
+            // Older builds only (buffers committed before the session): with a usable session, older unreferenced
+            // buffers are leftovers of an interrupted cleanup, and only buffers written after it can hold work it
+            // missed. Both times come from the file system, so they share a clock and a granularity; a tie is offered
+            // (ADR 0080).
             if (sessionWrittenAt is { } sessionTime && writtenAt < sessionTime)
             {
                 continue;
             }
 
             var reference = new HotExitReference(name, name[..64], length);
-            if (TryLoadBuffer(reference, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
+            if (TryLoadBuffer(reference, allowPending: false, out string tabId, out TextDocument? document, out SessionDiagnosticCode code, out string reason))
             {
                 recovered.Add(new RecoveredBuffer(name, tabId, document!, writtenAt));
             }

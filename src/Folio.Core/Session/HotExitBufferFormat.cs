@@ -53,6 +53,23 @@ internal static class HotExitBufferFormat
         return true;
     }
 
+    /// <summary>
+    /// Suffix of a buffer that is fully written and flushed but not yet committed under its final name: the session that
+    /// references it may or may not be on disk yet (ADR 0800 amendment). Deliberately not starting with <c>.fhx</c>, so
+    /// no <c>*.fhx</c> pattern ever matches it.
+    /// </summary>
+    public const string PendingExtension = ".pending";
+
+    /// <summary>The pending name of the buffer file <paramref name="bufferFileName"/>.</summary>
+    public static string PendingName(string bufferFileName) => bufferFileName[..64] + PendingExtension;
+
+    /// <summary>True when <paramref name="fileName"/> looks like a pending buffer name (64 lowercase hex + <see cref="PendingExtension"/>).</summary>
+    public static bool IsPendingFileName(string? fileName) =>
+        fileName is not null
+        && fileName.Length == 64 + PendingExtension.Length
+        && fileName.EndsWith(PendingExtension, StringComparison.Ordinal)
+        && IsBufferFileName(fileName[..64] + Extension);
+
     /// <summary>Lower bound of the serialized size (at least one byte per character), cheap to compute: refuses huge buffers before allocating.</summary>
     public static long EstimateMinimumBytes(TextDocument document) => document.Text.Length;
 

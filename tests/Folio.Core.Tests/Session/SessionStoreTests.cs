@@ -366,9 +366,12 @@ public sealed class SessionStoreTests
 
         var dirty = Assert.IsType<TabRestoreOutcome.DirtyRestored>(SingleTab(result).Outcome);
         SameDocument(v1, dirty.Buffer);
-        RecoveredBuffer recovered = Assert.Single(result.RecoveredBuffers);
-        Assert.Equal("t", recovered.TabId);
-        SameDocument(v2, recovered.Document);
+
+        // v2 never got past its pending name (folio-8gx.12): no committed session describes it, so it is not offered
+        // (the session is the single source of truth; before the amendment it was offered by a file-time comparison).
+        Assert.Empty(result.RecoveredBuffers);
+        Assert.Single(dir.BufferFiles(), f => f.EndsWith(".fhx", StringComparison.Ordinal));
+        Assert.Single(dir.BufferFiles(), f => f.EndsWith(".pending", StringComparison.Ordinal));
     }
 
     [Fact]

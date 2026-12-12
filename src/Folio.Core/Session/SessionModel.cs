@@ -21,6 +21,14 @@ public sealed record SessionModel(
 {
     /// <summary>The schema this build writes.</summary>
     public const int CurrentSchemaVersion = 1;
+
+    /// <summary>
+    /// True when the writer gave new buffers their final <c>.fhx</c> name only after this session was on disk
+    /// (<c>"bufferCommit": "afterSession"</c>, ADR 0800 amendment, folio-8gx.12). Then every buffer newer than the
+    /// session is referenced by it, and an unreferenced buffer is a leftover that must not be offered as recovered work.
+    /// False for files written by older builds (buffers first, then the session).
+    /// </summary>
+    public bool BuffersCommittedAfterSession { get; init; }
 }
 
 /// <summary>One window of a persisted session.</summary>

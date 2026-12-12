@@ -80,7 +80,7 @@ public sealed class SettingsNavigationTests
     {
         Assert.Equal("System", SettingsCatalog.Row("theme").Format!(FolioSettings.Defaults));
         Assert.Equal("100%", SettingsCatalog.Row("editor.zoom").Format!(FolioSettings.Defaults));
-        Assert.Equal("1 seconds", SettingsCatalog.Row("autosave.delayMs").Format!(FolioSettings.Defaults));
+        Assert.Equal("1 second", SettingsCatalog.Row("autosave.delayMs").Format!(FolioSettings.Defaults));
         Assert.Equal("Off", SettingsCatalog.Row("editor.minimap").Format!(FolioSettings.Defaults));
         Assert.Equal("14 pt", SettingsCatalog.Row("editor.fontSize").Format!(FolioSettings.Defaults));
         Assert.Equal("5 MiB", SettingsCatalog.Row("largeFile.previewThresholdBytes").Format!(FolioSettings.Defaults));
@@ -152,6 +152,54 @@ public sealed class SettingsNavigationTests
         Assert.True(vm.Pages.Single(p => p.Id == "files").IsAdvancedExpanded); // the match is in Advanced
         Assert.False(vm.Groups["files.saving"].IsVisible);
         Assert.True(vm.Groups["files.advanced"].IsVisible);
+    }
+
+    [Fact]
+    public void Search_does_not_count_the_pointer_to_another_page_as_a_setting()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.SearchText = "remote";
+
+        string[] hits = Visible(vm);
+        Assert.Contains("#privacyPointer", hits); // still listed, so the way to Privacy and security stays visible
+        Assert.Contains("markdown.allowRemoteContent", hits);
+        Assert.Contains("html.allowRemoteContent", hits);
+        int settings = hits.Count(id => !SettingsCatalog.Row(id).IsPointer);
+        Assert.Equal(hits.Length - 1, settings);
+        Assert.Equal($"{settings} settings match \"remote\"", vm.ResultSummary);
+        Assert.Equal(settings, vm.Pages.Sum(p => p.MatchCount));
+        Assert.True(vm.Pages.Single(p => p.Id == "preview").IsShown); // the pointer's page keeps showing it
+    }
+
+    [Theory]
+    [InlineData(1.0, "1 second")]
+    [InlineData(0.5, "0.5 seconds")]
+    [InlineData(2.0, "2 seconds")]
+    [InlineData(0.0, "0 seconds")]
+    [InlineData(30.0, "30 seconds")]
+    public void Units_are_singular_only_for_exactly_one(double value, string expected) =>
+        Assert.Equal(expected, SettingsCatalog.Quantity(value, "second", "seconds"));
+
+    [Theory]
+    [InlineData(1000, "1 second")]
+    [InlineData(500, "0.5 seconds")]
+    [InlineData(2000, "2 seconds")]
+    public void The_autosave_delay_row_says_its_value_with_the_right_unit(int delayMs, string expected)
+    {
+        FolioSettings settings = new() { Autosave = new AutosaveSettings { DelayMs = delayMs } };
+        Assert.Equal(expected, SettingsCatalog.Row("autosave.delayMs").Format!(settings));
+    }
+
+    [Fact]
+    public void The_paper_size_labels_are_short_enough_for_the_combo_and_the_stored_values_are_unchanged()
+    {
+        Assert.All(SettingsCatalog.PrintPageSizeChoices, c => Assert.True(c.Label.Length <= 12, c.Label));
+        Assert.Equal(
+            [PrintPageSize.Auto, PrintPageSize.Letter, PrintPageSize.A4, PrintPageSize.Legal, PrintPageSize.A3, PrintPageSize.A5],
+            SettingsCatalog.PrintPageSizeChoices.Select(c => c.Value));
+        Assert.Contains("Letter or A4", SettingsCatalog.Row("print.pageSize").Description, StringComparison.Ordinal);
     }
 
     [Theory]

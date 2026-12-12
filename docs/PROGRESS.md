@@ -1271,6 +1271,8 @@ Run on 2026-12-11 on merged main (`031c2d4` plus the gate commit), Windows 11 bu
 Owner request: "The settings page needs a redesign. It feels disorganized rather than planned." Proposal and mock-up in
 `docs/design/settings-redesign.md` (owner decisions q18 to q22). ADR 0808, Accepted (revisit).
 
+Polish after the first screenshots (folio-5l5): the paper size combo shows "Automatic" (the Letter-or-A4 detail moved to the row description; stored values unchanged); number units are singular for exactly 1 ("1 second"; NumberField.SingularUnit, SettingsCatalog.UnitFor/Quantity; the old test that asserted "1 seconds" was wrong and was corrected); child rows no longer indent their text 4 px more than icon rows; the three settings combos are 160 wide, share one border stroke and the number fields are 160 min wide, so chevrons line up; the search count and per-page badges ignore the cross-page pointer card (SettingInfo.IsPointer) while the card is still listed.
+
 Built:
 - **Core:** `SettingsStore.ResetToDefault(keys)` (removes keys, prunes emptied parents, atomic write, refused on an unusable
   file, no write when nothing to remove), `IsDefault`, `Keys`; unit tests.

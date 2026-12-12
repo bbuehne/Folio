@@ -124,7 +124,7 @@ public sealed partial class SettingsViewModel
                 return string.Empty;
             }
 
-            int count = _rows.Count(r => r.IsVisible);
+            int count = _rows.Count(r => r.IsVisible && !r.Info.IsPointer); // a pointer to another page is not a setting
             string query = _searchText.Trim();
             string what = count == 1 ? "1 setting" : count.ToString(CultureInfo.CurrentCulture) + " settings";
             return query.Length == 0
@@ -277,10 +277,11 @@ public sealed partial class SettingsViewModel
 
         foreach (SettingsPageViewModel page in _pages)
         {
-            int matches = filtering ? _rows.Count(r => r.Info.PageId == page.Id && r.IsVisible) : 0;
+            int matches = filtering ? _rows.Count(r => r.Info.PageId == page.Id && r.IsVisible && !r.Info.IsPointer) : 0;
+            bool anyVisible = filtering && _rows.Any(r => r.Info.PageId == page.Id && r.IsVisible);
             page.IsFiltering = filtering;
             page.MatchCount = matches;
-            page.IsShown = filtering ? matches > 0 : ReferenceEquals(page, _currentPage);
+            page.IsShown = filtering ? anyVisible : ReferenceEquals(page, _currentPage);
             if (filtering && _rows.Any(r => r.Info.PageId == page.Id && r.Info.Advanced && r.IsVisible))
             {
                 page.IsAdvancedExpanded = true; // a match in "Advanced" opens it

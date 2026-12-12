@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+PackageIdentifier: bbuehne.Folio
+PackageVersion: 0.9.0
+PackageLocale: en-US
+Publisher: Folio contributors
+PublisherUrl: https://github.com/bbuehne
+PublisherSupportUrl: https://github.com/bbuehne/Folio/issues
+PackageName: Folio
+PackageUrl: https://github.com/bbuehne/Folio
+License: MIT
+LicenseUrl: https://github.com/bbuehne/Folio/blob/main/LICENSE
+ShortDescription: A Windows app for reading and editing Markdown and HTML, built to watch files that AI agents rewrite.
+Moniker: folio
+Tags:
+- ai-agents
+- editor
+- html
+- markdown
+- markdown-editor
+- markdown-viewer
+- viewer
+ReleaseNotesUrl: https://github.com/bbuehne/Folio/releases/tag/v0.9.0
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

@@ -117,8 +117,10 @@ test.describe('content zoom', () => {
   test('the editor font and the diff view follow the zoom', async ({ page }) => {
     await openEditorPage(page);
     await open(page, DOC, 'raw');
-    await expect.poll(() => heightOrZero(page, '#folio-editor .view-line')).toBeGreaterThan(0); // Monaco lays out its lines after open
-    const base = await height(page, '#folio-editor .view-line');
+    // Monaco lays out its lines after open and may re-render them at any time, so the height is taken from the poll that saw
+    // a laid-out line rather than measured again (a second lookup could land between two renders and find no line).
+    let base = 0;
+    await expect.poll(async () => (base = await heightOrZero(page, '#folio-editor .view-line'))).toBeGreaterThan(0);
     await setZoom(page, 2);
     await expect.poll(async () => (await heightOrZero(page, '#folio-editor .view-line')) / base).toBeGreaterThan(1.8);
 

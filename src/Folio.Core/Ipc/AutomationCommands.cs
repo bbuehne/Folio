@@ -104,6 +104,27 @@ public sealed class AutomationException : IpcException
     public string Code { get; }
 }
 
+/// <summary>The pipe at the automation address was refused by the identity check (<see cref="CurrentUserPipe"/>): it belongs to
+/// another user or lets others in, so nothing was sent to it (folio-lt8). Replaces the raw <see cref="UnauthorizedAccessException"/>
+/// of the connect; the original is the inner exception.</summary>
+public sealed class AutomationConnectionRefusedException : IpcException
+{
+    public AutomationConnectionRefusedException()
+        : base("The pipe is not Folio's: it does not belong only to the current user, so it was not used.")
+    {
+    }
+
+    public AutomationConnectionRefusedException(string message)
+        : base(message)
+    {
+    }
+
+    public AutomationConnectionRefusedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
 /// <summary>The primary does not accept automation commands (it was not started with <c>--automation</c>, or is
 /// an older build): <c>welcome.capabilities</c> lacks <see cref="AutomationProtocol.Capability"/>.</summary>
 public sealed class AutomationUnavailableException : IpcException

@@ -1586,3 +1586,23 @@ epoch differs. The content policy already worked (`#isCurrent` compares `#shownP
 version changes do not alter what a render shows or are caught by `#isCurrent`. Tests: one per trigger during a render and
 during a sliced render in `tests/unit/render/preview.test.ts` (each failed on the old code first). Unverified: no desktop or
 WebView2 run (web layer only).
+
+### Read-only files in Save All (folio-6ef)
+Bug: Save All, close-with-Save and exit stopped silently at a dirty tab whose file is read-only. ADR 0809: new
+`SaveBatch` (ViewModels) used by `WindowViewModel.SaveAllAsync` and `CloseGuard` (so close tab, close window and both exit
+paths). Writable tabs are saved first; read-only ones get one message naming the files with Save As / Skip / Cancel (Skip
+only in Save All; close and exit offer Save As / Cancel so text is never lost). Skipped or cancelled tabs stay dirty; nothing
+is written to a read-only file. Single-tab Save unchanged (command disabled, banner explains, ADR 0180). Tests:
+`ReadOnlySaveTests` (Save All skip / Save As / cancel, close tab, close window, exit, Don't save). Unverified: the real
+WPF choice dialog (`PickChoiceAsync` with two buttons and its Cancel) was not looked at; only the fake dialog was used.
+Content-read-only (ADR 0016) dirty tabs cannot occur today, so that path is not exercised.
+
+### Launch failure message (folio-lt8)
+A GUI-subsystem launch that cannot reach or become the primary (exit 3; also 4 and 5) now shows one error when its stderr
+reaches nobody (Explorer, shortcut, file association), through `ShellActivation.ShowError`; with a console, pipe or file it
+writes stderr only, so scripts and tests never wait on a dialog (ADR 0810, amends 0041). `LaunchFailure` (App.Wpf) holds the
+decision and text, `ConsoleOutput.ReachesUser` the check. `AutomationClient` maps `UnauthorizedAccessException` to the new
+`AutomationConnectionRefusedException`. Tests: `LaunchFailureTests` (App.Wpf.Tests, pure), a Core test with a squatter pipe, and
+`ForeignPipeLaunchTests` (UiTests, written, NOT run). Unverified: the no-output branch itself (dialog before any WPF
+Application exists, shell dialog unthemed then) has never been seen on a desktop; no FlaUI test can start Folio without
+inherited output handles, so none exists for it.

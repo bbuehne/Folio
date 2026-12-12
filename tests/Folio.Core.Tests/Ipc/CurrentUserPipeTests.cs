@@ -76,6 +76,25 @@ public sealed class CurrentUserPipeTests
     }
 
     [Fact]
+    public async Task Automation_client_maps_a_refused_pipe_to_a_defined_error_and_keeps_the_cause()
+    {
+        string name = NewIdentity().PipeName;
+        PipeSecurity open = CurrentUserPipe.CreateSecurity(User);
+        open.AddAccessRule(new PipeAccessRule(Everyone, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        await using NamedPipeServerStream squatter = NamedPipeServerStreamAcl.Create(
+            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, open);
+        Task connected = squatter.WaitForConnectionAsync(Ct);
+
+        var client = new AutomationClient(name, Guard, Guard);
+        AutomationConnectionRefusedException refused = await Assert.ThrowsAsync<AutomationConnectionRefusedException>(() => client.QuitAsync(Ct));
+
+        Assert.IsType<UnauthorizedAccessException>(refused.InnerException);
+        Assert.IsAssignableFrom<IpcException>(refused); // tools that catch IpcException (Snap, Perf) report it
+        await connected;
+        Assert.Equal(0, await squatter.ReadAsync(new byte[16], Ct)); // nothing was sent
+    }
+
+    [Fact]
     public async Task Server_identifies_a_client_of_this_user_and_elevation()
     {
         string name = NewIdentity().PipeName;

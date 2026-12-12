@@ -1351,3 +1351,14 @@ Known issues (with follow-ups):
 Not verified: anything but this one machine (Ryzen 9 9900X, 24 logical processors, 94 GiB, NVMe). `--cores 2` does not
 simulate a slower clock, cache, memory, disk, GPU or low RAM; a real low-end PC, a cold boot, an installed Velopack build and
 the spare's real memory-pressure path were not measured (docs/PERFORMANCE.md, "What can and cannot be simulated").
+
+### Tab tooltip (folio-8gx.6)
+Owner request: hovering a tab shows where the file is.
+
+Built:
+- `DocumentTabViewModel.TabToolTip`: the full file path, or "Unsaved document" for an untitled tab. It is raised with `FilePath` on Save As and on a move/rename done through Folio (`FollowMove`), so the tooltip updates live.
+- `DocumentTabControl` binds each tab item's `ToolTip` and `AutomationProperties.HelpText` to `TabToolTip` (before, both bound `FilePath`, which gave no tooltip on an untitled tab). The close button keeps its own tooltip; the tab uses the default Windows ToolTipService delays. The tooltip is part of the window content, so it scales with the interface size.
+- Tests: two ViewModels tests (path, untitled, Save As and move updates with PropertyChanged), one App.Wpf test (container ToolTip and HelpText for an untitled tab), and the FlaUI smoke tests read the tab's HelpText (file path in `ShellTests` open test, "Unsaved document" in the File > New test).
+
+Deferred: a Folio.Snap screenshot of the tooltip popup. Snap captures with PrintWindow, which leaves popup windows out, and neither Snap nor the UI tests use real mouse input (ADR 0072, 0376), so the popup cannot be shown today. Tracked as folio-r16 (discovered-from folio-8gx.6). Nothing was masked: the text is verified through UIA HelpText and in-process tests, not by eye.
+Not verified: the popup's look at 175% interface size and in dark mode (no capture); a rename of the file on disk by another program does not change the tab's path (the tab follows only moves done by Folio), which is existing behaviour.

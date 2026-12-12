@@ -35,6 +35,7 @@ public sealed partial class DocumentTabViewModel
 
         _title = ComputeTitle();
         OnPropertyChanged(nameof(FilePath));
+        OnPropertyChanged(nameof(TabToolTip));
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Format));
         OnPropertyChanged(nameof(AvailableViewModes));

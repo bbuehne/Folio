@@ -455,20 +455,11 @@ public sealed class WindowViewModel : ObservableObject
 
     /// <summary>
     /// Saves every dirty tab in order. Untitled tabs ask for a path. Stops at the first tab that does not
-    /// save (error or cancelled dialog) and returns false; tabs before it stay saved.
+    /// save (error or cancelled dialog) and returns false; tabs before it stay saved. Tabs whose file is read-only are
+    /// reported in one message (Save As / Skip / Cancel, ADR 0809); skipped ones stay dirty and the result is false.
     /// </summary>
-    public async Task<bool> SaveAllAsync(CancellationToken cancellationToken = default)
-    {
-        foreach (DocumentTabViewModel tab in _tabs.Where(t => t.IsDirty).ToArray())
-        {
-            if (!await tab.SaveAsync(cancellationToken).ConfigureAwait(true))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    public async Task<bool> SaveAllAsync(CancellationToken cancellationToken = default) =>
+        await SaveBatch.SaveAsync([.. _tabs.Where(t => t.IsDirty)], _app.Dialogs, allowSkip: true, cancellationToken).ConfigureAwait(true);
 
     /// <summary>Moves a tab to <paramref name="newIndex"/> within this window (tab reorder).</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="newIndex"/> is outside 0..Tabs.Count-1.</exception>

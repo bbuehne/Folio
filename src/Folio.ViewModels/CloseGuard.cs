@@ -11,7 +11,8 @@ internal static class CloseGuard
     /// <summary>
     /// Returns true when it is fine to discard <paramref name="tabs"/>' open state. Clean tabs are ignored;
     /// if any are dirty, ONE prompt lists them all. Save saves them in order and stops at the first one that
-    /// does not save (failure or a cancelled Save As), returning false and leaving every tab as it is;
+    /// does not save (failure or a cancelled Save As), returning false and leaving every tab as it is; read-only files get
+    /// one message offering Save As or Cancel (ADR 0809);
     /// tabs saved before the stop stay saved. Don't save returns true. Cancel returns false.
     /// </summary>
     public static async Task<bool> ConfirmAsync(
@@ -34,15 +35,7 @@ internal static class CloseGuard
             case UnsavedChangesChoice.DontSave:
                 return true;
             case UnsavedChangesChoice.Save:
-                foreach (DocumentTabViewModel tab in dirty)
-                {
-                    if (!await tab.SaveAsync(cancellationToken).ConfigureAwait(true))
-                    {
-                        return false;
-                    }
-                }
-
-                return true;
+                return await SaveBatch.SaveAsync(dirty, dialogs, allowSkip: false, cancellationToken).ConfigureAwait(true);
             default:
                 return false;
         }

@@ -54,7 +54,7 @@ interface Setup {
   storage: Map<string, string>;
 }
 
-function setup(extra: Partial<Pick<PreviewOptions, 'openLink' | 'requestRemote'>> = {}): Setup {
+function setup(extra: Partial<Pick<PreviewOptions, 'openLink' | 'requestRemote' | 'toggleTask'>> = {}): Setup {
   document.body.replaceChildren();
   const root = document.createElement('div');
   document.body.append(root);
@@ -398,53 +398,54 @@ describe('LivePreview', () => {
   });
 });
 
+/** Slices of MIN_SLICE_BLOCKS blocks (the clock advances 1 ms per reading), each waiting for `release()`. */
+function slicedSetup(extra: Partial<Pick<PreviewOptions, 'toggleTask'>> = {}): Setup & { waiting: () => number; release: () => Promise<void>; drain: () => Promise<number>; states: string[] } {
+  document.body.replaceChildren();
+  const root = document.createElement('div');
+  document.body.append(root);
+  const backend = new ManualBackend();
+  const completed: RenderCompletedPayload[] = [];
+  const pending: boolean[] = [];
+  const storage = new Map<string, string>();
+  const states: string[] = [];
+  const tracker = new PageRenderTracker((state, seq) => states.push(`${state}:${String(seq)}`));
+  tracker.editor('complete', 1);
+  let clock = 0;
+  const queue: (() => void)[] = [];
+  const preview = new LivePreview({
+    root,
+    backend,
+    emit: (p) => completed.push(p),
+    setPending: (p) => {
+      pending.push(p);
+      tracker.preview(p);
+    },
+    storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    schedule: (fn) => {
+      fn();
+    },
+    slicing: { budgetMs: 4, now: () => clock++, yieldToHost: () => new Promise<void>((resolve) => queue.push(resolve)) },
+    ...extra,
+  });
+  const release = async (): Promise<void> => {
+    const next = queue.shift();
+    if (next === undefined) throw new Error('nothing is waiting');
+    next();
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+  };
+  const drain = async (): Promise<number> => {
+    let slices = 0;
+    while (queue.length > 0) {
+      await release();
+      slices++;
+    }
+
+    return slices;
+  };
+  return { root, backend, preview, completed, pending, storage, waiting: () => queue.length, release, drain, states };
+}
+
 describe('LivePreview: time-sliced patches (folio-8gx.8, ADR 0807)', () => {
-  /** Slices of MIN_SLICE_BLOCKS blocks (the clock advances 1 ms per reading), each waiting for `release()`. */
-  function slicedSetup(): Setup & { waiting: () => number; release: () => Promise<void>; drain: () => Promise<number>; states: string[] } {
-    document.body.replaceChildren();
-    const root = document.createElement('div');
-    document.body.append(root);
-    const backend = new ManualBackend();
-    const completed: RenderCompletedPayload[] = [];
-    const pending: boolean[] = [];
-    const storage = new Map<string, string>();
-    const states: string[] = [];
-    const tracker = new PageRenderTracker((state, seq) => states.push(`${state}:${String(seq)}`));
-    tracker.editor('complete', 1);
-    let clock = 0;
-    const queue: (() => void)[] = [];
-    const preview = new LivePreview({
-      root,
-      backend,
-      emit: (p) => completed.push(p),
-      setPending: (p) => {
-        pending.push(p);
-        tracker.preview(p);
-      },
-      storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
-      schedule: (fn) => {
-        fn();
-      },
-      slicing: { budgetMs: 4, now: () => clock++, yieldToHost: () => new Promise<void>((resolve) => queue.push(resolve)) },
-    });
-    const release = async (): Promise<void> => {
-      const next = queue.shift();
-      if (next === undefined) throw new Error('nothing is waiting');
-      next();
-      for (let i = 0; i < 6; i++) await Promise.resolve();
-    };
-    const drain = async (): Promise<number> => {
-      let slices = 0;
-      while (queue.length > 0) {
-        await release();
-        slices++;
-      }
-
-      return slices;
-    };
-    return { root, backend, preview, completed, pending, storage, waiting: () => queue.length, release, drain, states };
-  }
-
   const long = (word: string, n = 120): string => Array.from({ length: n }, (_, i) => (i % 15 === 0 ? `# ${word} heading ${String(i)}\n` : `${word} paragraph ${String(i)}.\n`)).join('\n');
 
   /** The DOM an unsliced preview shows for `text`. */
@@ -558,6 +559,151 @@ describe('LivePreview: time-sliced patches (folio-8gx.8, ADR 0807)', () => {
     await drain();
     expect(content(root).querySelector(`h1[data-source-start="${String(lastHeading)}"]`)).not.toBeNull();
     expect(top).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('LivePreview: option changes during a render (folio-8gx.13)', () => {
+  const text = '# Title\n\n- [ ] one\n\nbody\n';
+  const withTasks = (version: number, languageId = 'markdown'): PreviewDocument => ({ ...doc(text, version, 1, 'd1', languageId), readOnly: false });
+  const refuse = { toggleTask: () => ({ toggled: false, reason: 'stale-preview' }) as const };
+  const base = 'https://doc-0123456789abcdef.folio.invalid/';
+
+  /** A shown, completed first render; then version 2 renders (its request in flight, unanswered). */
+  async function renderingV2(s: Setup): Promise<void> {
+    s.preview.setMode('rendered');
+    s.preview.open(withTasks(1));
+    await vi.runAllTimersAsync();
+    await s.backend.answer();
+    expect(s.completed.map((c) => c.version)).toEqual([1]);
+    s.preview.changed(withTasks(2));
+    await vi.runAllTimersAsync();
+    expect(s.backend.inFlight).toBe(1);
+  }
+
+  it('a language change during a render shows the notice and completes only for it', async () => {
+    const s = setup();
+    await renderingV2(s);
+    s.preview.languageChanged(withTasks(2, 'plaintext'));
+    await s.backend.answer();
+    expect(s.completed.map((c) => c.version)).toEqual([1]); // the Markdown render is not the current options
+    await vi.runAllTimersAsync();
+    expect(notice(s.root).hidden).toBe(false);
+    expect(notice(s.root).textContent).toContain('no preview for this file type');
+    expect(s.completed.map((c) => c.version)).toEqual([1, 2]);
+    expect(s.root.querySelector('.folio-markdown h1')).toBeNull();
+    expect(s.root.dataset['folioPreviewVersion']).toBe('2');
+  });
+
+  it('a threshold change during a render shows the size notice and completes only for it', async () => {
+    const s = setup();
+    await renderingV2(s);
+    s.preview.setThresholdBytes(8);
+    await s.backend.answer();
+    expect(s.completed.map((c) => c.version)).toEqual([1]);
+    await vi.runAllTimersAsync();
+    expect(notice(s.root).textContent).toContain('Live preview is off');
+    expect(s.completed.map((c) => c.version)).toEqual([1, 2]);
+    expect(s.backend.requests).toHaveLength(2); // no third render: the notice replaced it
+  });
+
+  it('a threshold raised during a render of a notice renders it', async () => {
+    const s = setup();
+    s.preview.setThresholdBytes(8);
+    s.preview.setMode('rendered');
+    s.preview.open(withTasks(1));
+    await vi.runAllTimersAsync();
+    expect(notice(s.root).textContent).toContain('Live preview is off');
+    s.preview.setThresholdBytes(1024);
+    await vi.runAllTimersAsync();
+    expect(s.backend.inFlight).toBe(1);
+    s.preview.setThresholdBytes(8); // back again while that render runs
+    await s.backend.answer();
+    await vi.runAllTimersAsync();
+    expect(notice(s.root).textContent).toContain('Live preview is off');
+    expect(s.completed.map((c) => c.version)).toEqual([1, 1]);
+    expect(s.root.querySelector('.folio-markdown h1')).toBeNull();
+  });
+
+  it('a task toggle the editor refused during a render draws the preview again before completing', async () => {
+    const s = setup(refuse);
+    s.preview.setMode('rendered');
+    s.preview.open(withTasks(1));
+    await vi.runAllTimersAsync();
+    await s.backend.answer();
+    s.preview.setContentPolicy('d1', { resourceBase: base, remoteAllowed: false }); // a render of the same text
+    await vi.runAllTimersAsync();
+    expect(s.backend.inFlight).toBe(1);
+    s.root.querySelector<HTMLInputElement>('input[data-task-marker]')?.click();
+    await s.backend.answer();
+    expect(s.completed).toHaveLength(1); // that render predates the refusal
+    await vi.runAllTimersAsync();
+    expect(s.backend.requests).toHaveLength(3);
+    await s.backend.answer();
+    expect(s.completed).toHaveLength(2);
+  });
+
+  describe('during a sliced render', () => {
+    const long = (word: string, n = 120): string => Array.from({ length: n }, (_, i) => (i % 15 === 0 ? `# ${word} heading ${String(i)}\n` : `${word} paragraph ${String(i)}.\n`)).join('\n');
+    const big = (version: number, languageId = 'markdown'): PreviewDocument => ({ ...doc(`- [ ] one\n\n${long('Alpha')}`, version, 1, 'd1', languageId), readOnly: false });
+
+    /** A first render, sliced and not finished. */
+    async function slicing(s: ReturnType<typeof slicedSetup>): Promise<void> {
+      s.preview.setMode('rendered');
+      s.preview.open(big(1));
+      await vi.runAllTimersAsync();
+      await s.backend.answer();
+      await s.release();
+      expect(s.waiting()).toBe(1);
+    }
+
+    it('a language change shows the notice, and only that render completes', async () => {
+      const s = slicedSetup();
+      await slicing(s);
+      s.preview.languageChanged(big(1, 'plaintext'));
+      await s.drain();
+      expect(s.completed).toEqual([]); // the Markdown render is complete but out of date
+      await vi.runAllTimersAsync();
+      expect(notice(s.root).textContent).toContain('no preview for this file type');
+      expect(s.completed).toHaveLength(1);
+      expect(s.states.at(-1)).toBe('complete:1');
+      expect(s.root.querySelector('.folio-markdown h1')).toBeNull();
+    });
+
+    it('a threshold change shows the size notice, and only that render completes', async () => {
+      const s = slicedSetup();
+      await slicing(s);
+      s.preview.setThresholdBytes(64);
+      await s.drain();
+      expect(s.completed).toEqual([]);
+      await vi.runAllTimersAsync();
+      expect(notice(s.root).textContent).toContain('Live preview is off');
+      expect(s.completed).toHaveLength(1);
+      expect(s.root.querySelector('.folio-markdown h1')).toBeNull();
+    });
+
+    it('a refused toggle during a sliced render of shown content draws the preview again before completing', async () => {
+      const s = slicedSetup(refuse);
+      // Every paragraph holds an image, whose source depends on the content policy: a new policy rebuilds all blocks.
+      const pictured: PreviewDocument = { ...big(1), getText: () => `- [ ] one\n\n${long('Alpha').replace(/paragraph (\d+)\./g, 'paragraph $1 ![a](images/a.png)')}` };
+      s.preview.setMode('rendered');
+      s.preview.open(pictured);
+      await vi.runAllTimersAsync();
+      await s.backend.answer();
+      await s.drain();
+      expect(s.completed).toHaveLength(1);
+      s.preview.setContentPolicy('d1', { resourceBase: base, remoteAllowed: false });
+      await vi.runAllTimersAsync();
+      await s.backend.answer();
+      expect(s.waiting()).toBe(1); // a patch of shown content: sliced, the old DOM (and its enabled boxes) stays
+      s.root.querySelector<HTMLInputElement>('input[data-task-marker]')?.click();
+      await s.drain();
+      expect(s.completed).toHaveLength(1); // the sliced render predates the refusal
+      await vi.runAllTimersAsync();
+      expect(s.backend.requests).toHaveLength(3);
+      await s.backend.answer();
+      await s.drain();
+      expect(s.completed).toHaveLength(2);
+    });
   });
 });
 

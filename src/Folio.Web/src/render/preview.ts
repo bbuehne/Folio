@@ -142,7 +142,7 @@ interface InFlight extends Shown {
   readonly id: number;
   readonly startedAt: number;
   readonly policy: ContentPolicy;
-  /** The table view options this request was made with (`#tableEpoch`). */
+  /** The render options this request was made with (`#optionsEpoch`). */
   readonly epoch: number;
 }
 
@@ -257,7 +257,12 @@ export class LivePreview {
   #mountedText: Shown | undefined;
   /** What the pane shows: Markdown blocks or the CSV/TSV table. */
   #kind: 'markdown' | 'table' | undefined;
-  #tableEpoch = 0;
+  /**
+   * Bumped by every change that alters what a render of the same text shows: the table view options, the document's
+   * language, the preview threshold, a refused task toggle (folio-8gx.13). A render that started under an older epoch
+   * is shown but never reported complete: `#finish` renders again.
+   */
+  #optionsEpoch = 0;
   #lineCount = 1;
   #map: ScrollMap | undefined;
   #inFlight: InFlight | undefined;
@@ -487,7 +492,7 @@ export class LivePreview {
   languageChanged(doc: PreviewDocument): void {
     if (this.#doc?.docId !== doc.docId) return;
     this.#doc = doc;
-    this.#shown = undefined; // markdown <-> notice: render again
+    this.#renderOptionsChanged(); // markdown <-> notice: render again, also after a render in flight
     this.#dirtySince ??= this.#now();
     this.#refresh(0);
   }
@@ -565,7 +570,7 @@ export class LivePreview {
     const next = bytes !== undefined && Number.isFinite(bytes) && bytes > 0 ? bytes : DEFAULT_PREVIEW_THRESHOLD_BYTES;
     if (next === this.#threshold) return;
     this.#threshold = next;
-    this.#shown = undefined; // a notice may become a rendering or the other way round
+    this.#renderOptionsChanged(); // a notice may become a rendering or the other way round, also after a render in flight
     if (this.#doc !== undefined) {
       this.#dirtySince ??= this.#now();
       this.#refresh(0);
@@ -719,7 +724,7 @@ export class LivePreview {
     }
 
     const policy = this.contentPolicy(doc.docId);
-    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now(), policy, epoch: this.#tableEpoch };
+    const request: InFlight = { id: ++this.#nextId, docId: doc.docId, seq: doc.seq, version: doc.version, startedAt: this.#now(), policy, epoch: this.#optionsEpoch };
     this.#inFlight = request;
     if (tabular) {
       this.#startTable(request, text, language === 'tsv' ? 'tsv' : 'csv');
@@ -911,10 +916,15 @@ export class LivePreview {
   /** The table's header toggle, a header click or "Show more": render the same text again with the new options. */
   #tableOptionsChanged(): void {
     this.#clearHighlight(); // sorting or paging moves rows under the mark
-    this.#tableEpoch++;
-    this.#shown = undefined;
+    this.#renderOptionsChanged();
     this.#dirtySince ??= this.#now();
     this.#refresh(0);
+  }
+
+  /** A render-affecting option changed: show nothing as current, also for a render in flight (`#optionsEpoch`). */
+  #renderOptionsChanged(): void {
+    this.#optionsEpoch++;
+    this.#shown = undefined;
   }
 
   #showKind(kind: 'markdown' | 'table'): void {
@@ -943,8 +953,8 @@ export class LivePreview {
       errors += blocks.errors;
     }
 
-    if (request.epoch !== this.#tableEpoch) {
-      // The table options changed while this render ran: it shows the old options, so render again.
+    if (request.epoch !== this.#optionsEpoch) {
+      // A render option changed while this render ran: it shows the old options, so render again.
       this.#shown = undefined;
       this.#refresh(0);
       return;
@@ -1278,7 +1288,7 @@ export class LivePreview {
     if (!outcome.toggled) this.#reportTaskClick?.(`Task checkbox click refused by the editor: ${outcome.reason} (version ${String(doc.version)}, offset ${marker})`);
     if (!outcome.toggled && outcome.reason !== 'read-only') {
       // The buffer and the preview disagree: draw the preview again from the buffer.
-      this.#shown = undefined;
+      this.#renderOptionsChanged();
       this.#dirtySince ??= this.#now();
       this.#refresh(0);
     }

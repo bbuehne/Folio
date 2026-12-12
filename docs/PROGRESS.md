@@ -1529,3 +1529,15 @@ Not verified: `tools/Folio.Perf` and every window test (Folio launches; another 
 measured inside Folio's WebView2. That `postTask` keeps WebView2 host `message` events flowing is inferred from Edge (a CDP
 evaluate stood in for them). A hidden page (minimized window) was not tested; ARCHITECTURE 10.1 already notes a hidden
 WebView2 does not reach complete until shown.
+
+### Option changes during a render (folio-8gx.13)
+Bug: `LivePreview.languageChanged`, `setThresholdBytes` and a task toggle the editor refused forced a re-render by clearing
+`#shown`, but while a render was in flight `#refresh` does nothing and `#finish` then marked that (older-options) render as
+shown and current, so the change was never rendered and `render.completed` was sent for it (e.g. a switch to plaintext
+mid-render left the Markdown on screen). The sliced render (ADR 0807) keeps renders in flight longer, so the window grew.
+Fix: `#tableEpoch` became `#optionsEpoch`, bumped through one helper (`#renderOptionsChanged`) by the table options, the
+language change, the threshold change and the refused toggle; `#finish` renders again, without completing, when the request's
+epoch differs. The content policy already worked (`#isCurrent` compares `#shownPolicy`). `setMode`, `readOnlyChanged` and
+version changes do not alter what a render shows or are caught by `#isCurrent`. Tests: one per trigger during a render and
+during a sliced render in `tests/unit/render/preview.test.ts` (each failed on the old code first). Unverified: no desktop or
+WebView2 run (web layer only).

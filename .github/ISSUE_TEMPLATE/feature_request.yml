@@ -1,0 +1,49 @@
+name: Feature request
+description: Suggest something Folio should do.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Folio's main job is to be a live, safe window onto files that AI agents rewrite. Ideas that fit that job are easiest to take on. If you are not sure it is an issue, start a discussion instead.
+        Please check the known limits in the README and [docs/PROGRESS.md](https://github.com/bbuehne/Folio/blob/main/docs/PROGRESS.md) first. Your idea may already be planned or deferred.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe your situation, not only the feature. What were you doing and what got in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Folio to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do now, or what else did you consider?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area is it about?
+      options:
+        - Live reload and change detection
+        - Markdown rendering
+        - HTML view
+        - Editor
+        - Folders, Quick Open, Find in Files
+        - Export and print
+        - Windows integration, installer, command line
+        - MCP server (folio mcp)
+        - Accessibility
+        - Settings
+        - Something else
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: File safety
+      options:
+        - label: This idea would not make Folio change a file without an explicit save.

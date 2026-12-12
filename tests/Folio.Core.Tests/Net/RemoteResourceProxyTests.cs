@@ -204,6 +204,39 @@ public sealed class RemoteResourceProxyTests
     }
 
     [Fact]
+    public async Task An_answer_that_completes_after_the_deadline_is_a_timeout_even_if_the_timer_never_fired()
+    {
+        // folio-7v2: on a starved pool the cancel timer can run after the answer is complete; the limit is judged by the clock too.
+        var clock = new StalledTimerClock();
+        using var server = new LoopbackHttpServer(_ =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            return LoopbackHttpServer.Response(200, "late");
+        });
+        var options = RemoteProxyOptions.Pages with { Timeout = TimeSpan.FromMilliseconds(500) };
+        using var proxy = new RemoteResourceProxy(options, LoopbackOnly(), clock);
+        RemoteFetchResponse response = await proxy.FetchAsync(Get($"http://127.0.0.1:{server.Port}/a"), TestContext.Current.CancellationToken);
+        Assert.Equal(RemoteFetchOutcome.TimedOut, response.Outcome);
+        Assert.Equal(504, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task An_answer_within_the_deadline_is_fetched_on_the_same_stalled_clock()
+    {
+        var clock = new StalledTimerClock();
+        using var server = new LoopbackHttpServer(_ =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            return LoopbackHttpServer.Response(200, "in time");
+        });
+        var options = RemoteProxyOptions.Pages with { Timeout = TimeSpan.FromMilliseconds(500) };
+        using var proxy = new RemoteResourceProxy(options, LoopbackOnly(), clock);
+        RemoteFetchResponse response = await proxy.FetchAsync(Get($"http://127.0.0.1:{server.Port}/a"), TestContext.Current.CancellationToken);
+        Assert.Equal(RemoteFetchOutcome.Fetched, response.Outcome);
+        Assert.Equal("in time", Encoding.UTF8.GetString(response.Body!));
+    }
+
+    [Fact]
     public async Task A_head_request_has_no_body()
     {
         using var server = new LoopbackHttpServer(_ => "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -218,6 +251,31 @@ public sealed class RemoteResourceProxyTests
 
     /// <summary>A guard that allows only 127.0.0.1, so loopback test servers stand in for public ones and ::1 for a private one.</summary>
     private static RemoteAddressGuard LoopbackOnly() => new(a => a.Equals(IPAddress.Loopback));
+
+    /// <summary>A manual clock whose timers never fire: a pool too starved to run a timer callback, made exact.</summary>
+    private sealed class StalledTimerClock : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new NeverTimer();
+
+        private sealed class NeverTimer : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
 
     private static LoopbackHttpServer? TryListen(IPAddress address, int port, Func<string, string> answer)
     {

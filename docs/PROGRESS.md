@@ -1692,3 +1692,16 @@ block it as intended). `RichClipboardPasteTests` intermittency: same root cause 
 worked around it in the test); its remaining WPF reads (`RichTextBox.Paste`, the restore of the previous text) still go
 through WPF and can still be hit; the test was not changed. Unverified: real-clipboard behaviour, the 400 ms budget against
 real clipboard history, alpha in CF_DIB-only images (not kept, as before).
+
+### Remote proxy timeout (folio-7v2)
+CI run 48739472900 saw `A_slow_server_times_out_as_504` answer Fetched after 3 s with a 500 ms timeout. Findings: the proxy
+applied its limit to the whole request (one linked CTS over slot wait, headers and body, `HttpClient.Timeout` infinite), so there was no
+unlinked token or headers-only gap. The limit rested only on the `CancelAfter` timer, whose callback needs a free pool thread;
+on a starved pool it runs late, and a finished answer can win the race. Evidence: real-time loops before the fix (400 runs across thread-pool
+caps of 2..4, with and without 24 busy-spin threads) never produced a wrong outcome, but the time to
+the 504 reached 2.5-2.7 s (timer ran when the sleeping server's thread freed), so the timer is not a reliable bound. After the fix, 300 more runs (3 configs) gave 0 wrong. The
+wrong outcome is made exact by a manual clock whose timers never fire: before the fix the new test got Fetched. Fix: `RemoteResourceProxy` takes
+an optional `TimeProvider` (default system), and an answer that completes at or after the deadline by that clock is TimedOut
+(504), whatever the timer did. The original test is unchanged; added
+`An_answer_that_completes_after_the_deadline_is_a_timeout_even_if_the_timer_never_fired` and its in-time control. Not fixed (by
+design): a starved pool can still delay the 504 itself past the limit. Unverified: that CI's failure was this exact race.

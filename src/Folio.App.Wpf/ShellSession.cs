@@ -29,13 +29,26 @@ internal sealed class ShellSession : IDisposable
         _settings = settings;
         _log = loggers.CreateLogger("Folio.Session");
         bool hotExit = settings.Current.HotExit;
+        TimeSpan? testDebounce = TestDebounce(paths);
         _persistence = new SessionStorePersistence(
-            enabled => new SessionStore(paths, new SessionStoreOptions
-            {
-                HotExitEnabled = enabled,
-                BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
-            }),
+            enabled => testDebounce is { } debounce
+                ? new SessionStore(paths, new SessionStoreOptions
+                {
+                    HotExitEnabled = enabled,
+                    BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
+                    Debounce = debounce,
+                    MaxDelay = debounce,
+                })
+                : new SessionStore(paths, new SessionStoreOptions
+                {
+                    HotExitEnabled = enabled,
+                    BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
+                }),
             hotExit);
+        if (testDebounce is { } shown)
+        {
+            _log.LogWarning("Test session debounce {Debounce} ({Variable}, overridden data directory only)", shown, TestDebounceVariable);
+        }
         _persistence.WriteCompleted += OnWriteCompleted;
         settings.Changed += OnSettingsChanged;
         _log.LogInformation("Session store at {Path}; hot exit {HotExit}", _persistence.Store.SessionFilePath, hotExit);
@@ -43,6 +56,20 @@ internal sealed class ShellSession : IDisposable
         // Reading starts now, on the thread pool, while the WPF application is being built.
         _restore = _persistence.RestoreAsync();
     }
+
+    /// <summary>
+    /// Test hook (ADR 0800): seconds of quiet before a background session write, instead of 1 s (at most 5 s). Honoured only
+    /// with an overridden data directory, like every <c>FOLIO_TEST_*</c> hook. A long value proves that only the crash path
+    /// wrote the unsaved buffers.
+    /// </summary>
+    internal const string TestDebounceVariable = "FOLIO_TEST_SESSION_DEBOUNCE_SECONDS";
+
+    private static TimeSpan? TestDebounce(AppPaths paths) =>
+        paths.IsOverridden
+        && int.TryParse(Environment.GetEnvironmentVariable(TestDebounceVariable), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int seconds)
+        && seconds is > 0 and <= 86_400
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
 
     /// <summary>Creates the view-model coordinator for <paramref name="app"/>. Call once, on the UI thread.</summary>
     public SessionCoordinator Attach(AppViewModel app, IUiDispatcher dispatcher)
@@ -76,6 +103,69 @@ internal sealed class ShellSession : IDisposable
     /// <summary>Shows the restore notices (files gone, buffers lost, files changed), if any.</summary>
     public Task ShowNoticesAsync(SessionRestoreReport report) =>
         _coordinator?.ShowNoticesAsync(report) ?? Task.CompletedTask;
+
+    /// <summary>
+    /// The crash path (ADR 0800), any thread: gives the store a snapshot of this moment (directly on the UI thread; from
+    /// another thread only if the UI thread takes it within half a second), then writes it within what is left of
+    /// <paramref name="timeout"/>. Returns one line for the log and the crash report. Never throws.
+    /// </summary>
+    public string FlushForCrash(TimeSpan timeout, System.Windows.Threading.Dispatcher? ui)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool fresh = false;
+        try
+        {
+            if (_coordinator is { } coordinator && ui is not null && !ui.HasShutdownFinished)
+            {
+                if (ui.CheckAccess())
+                {
+                    fresh = coordinator.PushNow();
+                }
+                else
+                {
+                    // Invoke's timeout bounds only the wait to start; PushNow itself only builds an immutable snapshot.
+                    object? result = ui.Invoke(
+                        System.Windows.Threading.DispatcherPriority.Send,
+                        TimeSpan.FromMilliseconds(500),
+                        new Func<bool>(coordinator.PushNow));
+                    fresh = result is true;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // The UI state may be what failed: the store still has the snapshot of the previous dispatcher turn.
+        }
+
+        TimeSpan left = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        CrashFlushResult result2 = _persistence.Store.FlushForCrash(left < TimeSpan.Zero ? TimeSpan.Zero : left);
+        string counts = result2.Write is { } w
+            ? $", buffers written {w.BuffersWritten}, reused {w.BuffersReused}, unprotected tabs {w.UnprotectedTabIds.Count}"
+            : string.Empty;
+        return $"{result2.Outcome} in {result2.Elapsed.TotalMilliseconds:F0} ms{counts}; snapshot of this moment {(fresh ? "yes" : "no (previous turn's)")}; hot exit {(_persistence.HotExitEnabled ? "on" : "off")}"
+            + (result2.Error is { } error ? "; " + error : string.Empty);
+    }
+
+    /// <summary>
+    /// After a non-fatal UI-thread exception (ADR 0800): snapshot now and write it in the background, so the unsaved
+    /// buffers are on disk before anything else can fail. UI thread; never throws.
+    /// </summary>
+    public void FlushAfterUiException()
+    {
+        try
+        {
+            _coordinator?.PushNow();
+            _ = _persistence.FlushAsync().ContinueWith(
+                t => _log.LogError(t.Exception, "Session flush after a UI exception failed"),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Session flush after a UI exception could not start");
+        }
+    }
 
     public void Dispose()
     {

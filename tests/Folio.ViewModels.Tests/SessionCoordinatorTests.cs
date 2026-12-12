@@ -164,6 +164,33 @@ public sealed class SessionCoordinatorTests
     }
 
     [Fact]
+    public void PushNow_hands_the_store_the_edit_of_this_turn_without_waiting_for_the_dispatcher()
+    {
+        using var t = new TestApp();
+        var store = new FakePersistence();
+        using var session = new SessionCoordinator(t.App, store, t.Dispatcher);
+        WindowViewModel w = t.App.NewWindow();
+        Assert.False(session.PushNow()); // not tracking yet (before restore)
+        session.Start();
+        DocumentTabViewModel tab = w.NewDocument();
+
+        // The crash comes in the same dispatcher turn as the edit (ADR 0800).
+        t.Dispatcher.Deferred = true;
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 1, "typed just now")]);
+        int before = store.Updates.Count;
+
+        Assert.True(session.PushNow());
+
+        Assert.Equal(before + 1, store.Updates.Count);
+        TabSnapshot pushed = store.Updates[^1].Windows.SelectMany(x => x.Tabs).Single(x => x.TabId == tab.Id.ToString("N"));
+        Assert.True(pushed.IsDirty);
+        Assert.Equal("typed just now", pushed.Document.Text);
+
+        session.Dispose();
+        Assert.False(session.PushNow());
+    }
+
+    [Fact]
     public async Task A_closed_tab_is_no_longer_observed()
     {
         using var t = new TestApp();

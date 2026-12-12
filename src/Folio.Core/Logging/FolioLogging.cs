@@ -57,6 +57,25 @@ public sealed class FolioLogging : IDisposable
     /// <summary>Completes when every event queued before this call has been written and flushed to the file.</summary>
     public Task FlushAsync() => _provider.FlushAsync();
 
+    /// <summary>
+    /// The crash path (ADR 0800): waits at most <paramref name="timeout"/> for queued events to reach the file. True when
+    /// they did. Never throws.
+    /// </summary>
+    public bool TryFlush(TimeSpan timeout)
+    {
+        try
+        {
+            return _provider.FlushAsync().Wait(timeout);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The latest log lines of this process (the same text the log file gets), oldest first; for crash reports (ADR 0800).</summary>
+    public IReadOnlyList<string> RecentLines() => _provider.RecentLines();
+
     /// <summary>Flushes queued events (waiting up to <see cref="FolioLogOptions.DisposeTimeout"/>) and closes the file.</summary>
     public void Dispose() => _factory.Dispose();
 }

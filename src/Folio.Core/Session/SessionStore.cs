@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Folio.Core.Documents;
 using Folio.Core.IO;
@@ -56,6 +57,9 @@ public sealed class SessionStore : IDisposable
 
     // Buffer files that existed at restore: never deleted before CompleteRestore. Guarded by _gate.
     private HashSet<string>? _protectedBuffers;
+
+    // 1 while a crash flush runs (FlushForCrash is never re-entrant).
+    private int _crashFlushing;
 
     // Tab id -> buffer referenced by the last session written or restored. Only touched under _writeGate.
     private Dictionary<string, HotExitReference> _lastReferences = new(StringComparer.Ordinal);
@@ -170,6 +174,131 @@ public sealed class SessionStore : IDisposable
     /// <summary>Writes the latest snapshot now if it has not been written. Runs the work on the thread pool.</summary>
     public Task<SessionFlushResult> FlushAsync(CancellationToken cancellationToken = default) =>
         WriteLatestAsync(exiting: false, cancellationToken);
+
+    /// <summary>
+    /// The crash path (ADR 0800): writes the latest snapshot now, blocking for at most <paramref name="timeout"/>, from
+    /// any thread, while the process may be about to die. Differences from <see cref="FlushAsync"/>:
+    /// <list type="bullet">
+    /// <item>never re-entrant: a call while another crash flush of this store runs returns
+    /// <see cref="CrashFlushOutcome.AlreadyRunning"/> at once (a crash inside the crash handler cannot loop);</item>
+    /// <item>time-boxed: waits for a running background write and for its own write only until the deadline; a write
+    /// still running then goes on (every file is replaced atomically, so nothing is torn if the process dies);</item>
+    /// <item>never makes the session on disk worse: a snapshot with no tab at all is not written
+    /// (<see cref="CrashFlushOutcome.SkippedEmpty"/>), an older snapshot is never written over a newer one (versions),
+    /// and no buffer file is deleted (unreferenced buffers are cleaned by the next normal write after restore);</item>
+    /// <item>raises no <see cref="WriteCompleted"/> and never throws.</item>
+    /// </list>
+    /// Follows the <c>hotExit</c> setting like every other write: with it off no buffer is written (ADR 0082).
+    /// Writes only under the app-data folders; never a user's file.
+    /// </summary>
+    public CrashFlushResult FlushForCrash(TimeSpan timeout)
+    {
+        long started = Stopwatch.GetTimestamp();
+        if (Interlocked.Exchange(ref _crashFlushing, 1) != 0)
+        {
+            return new CrashFlushResult(CrashFlushOutcome.AlreadyRunning, null, Stopwatch.GetElapsedTime(started));
+        }
+
+        bool releaseFlag = true;
+        try
+        {
+            if (!_writeGate.Wait(Remaining(started, timeout)))
+            {
+                return new CrashFlushResult(CrashFlushOutcome.TimedOut, null, Stopwatch.GetElapsedTime(started));
+            }
+
+            bool releaseGate = true;
+            try
+            {
+                SessionSnapshot snapshot;
+                long version;
+                bool hotExit;
+                lock (_gate)
+                {
+                    if (_pending is null || _pendingVersion == _writtenVersion)
+                    {
+                        return new CrashFlushResult(CrashFlushOutcome.NothingToWrite, null, Stopwatch.GetElapsedTime(started));
+                    }
+
+                    snapshot = _pending;
+                    version = _pendingVersion;
+                    hotExit = _hotExitEnabled;
+                }
+
+                if (!snapshot.Windows.Any(w => w.Tabs.Count > 0))
+                {
+                    return new CrashFlushResult(CrashFlushOutcome.SkippedEmpty, null, Stopwatch.GetElapsedTime(started));
+                }
+
+                // The write owns the gate and the flag from here; it releases both when it ends, even after the time box.
+                releaseGate = false;
+                releaseFlag = false;
+                Task<SessionFlushResult> work = Task.Run(() =>
+                {
+                    try
+                    {
+                        SessionFlushResult result = Write(snapshot, hotExit, exiting: false, protectedBuffers: null, cleanup: false);
+                        lock (_gate)
+                        {
+                            if (result.Succeeded && version > _writtenVersion)
+                            {
+                                _writtenVersion = version;
+                                _firstPendingAt = null;
+                            }
+                        }
+
+                        return result;
+                    }
+                    finally
+                    {
+                        _writeGate.Release();
+                        Volatile.Write(ref _crashFlushing, 0);
+                    }
+                });
+
+                try
+                {
+                    if (!work.Wait(Remaining(started, timeout)))
+                    {
+                        return new CrashFlushResult(CrashFlushOutcome.TimedOut, null, Stopwatch.GetElapsedTime(started));
+                    }
+                }
+                catch (AggregateException ex)
+                {
+                    Exception inner = ex.InnerException ?? ex;
+                    return new CrashFlushResult(CrashFlushOutcome.Failed, null, Stopwatch.GetElapsedTime(started), $"{inner.GetType().Name}: {inner.Message}");
+                }
+
+                SessionFlushResult written = work.Result;
+                return new CrashFlushResult(
+                    written.Succeeded ? CrashFlushOutcome.Written : CrashFlushOutcome.Failed, written, Stopwatch.GetElapsedTime(started));
+            }
+            finally
+            {
+                if (releaseGate)
+                {
+                    _writeGate.Release();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            return new CrashFlushResult(CrashFlushOutcome.Failed, null, Stopwatch.GetElapsedTime(started), $"{ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            if (releaseFlag)
+            {
+                Volatile.Write(ref _crashFlushing, 0);
+            }
+        }
+    }
+
+    private static TimeSpan Remaining(long started, TimeSpan timeout)
+    {
+        TimeSpan left = timeout - Stopwatch.GetElapsedTime(started);
+        return left < TimeSpan.Zero ? TimeSpan.Zero : left;
+    }
 
     /// <summary>
     /// Writes <paramref name="finalSnapshot"/> as the session to restore next time and stops accepting updates.
@@ -333,7 +462,7 @@ public sealed class SessionStore : IDisposable
 
     // ---- writing ----
 
-    private SessionFlushResult Write(SessionSnapshot snapshot, bool hotExit, bool exiting, HashSet<string>? protectedBuffers)
+    private SessionFlushResult Write(SessionSnapshot snapshot, bool hotExit, bool exiting, HashSet<string>? protectedBuffers, bool cleanup = true)
     {
         var diagnostics = new List<SessionDiagnostic>();
         var unprotected = new List<string>();
@@ -396,7 +525,7 @@ public sealed class SessionStore : IDisposable
             keep.UnionWith(protectedBuffers);
         }
 
-        int deleted = DeleteUnreferenced(keep, diagnostics);
+        int deleted = cleanup ? DeleteUnreferenced(keep, diagnostics) : 0; // the crash path never deletes (ADR 0800)
         return new SessionFlushResult(true, true, unprotected, counters.Written, counters.Reused, deleted, diagnostics);
     }
 

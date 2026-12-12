@@ -91,6 +91,9 @@
         <!-- "Make Folio the default for Markdown files?" (ADR 0735): offered at most once per run; null model = collapsed. -->
         <controls:DefaultAppBanner DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
 
+        <!-- "Folio closed unexpectedly. Your unsaved changes were restored." / editor restarted (ADR 0800); null model = collapsed. -->
+        <controls:RecoveryBanner DockPanel.Dock="Top" DataContext="{Binding App.RecoveryNotice}" />
+
         <!-- View-mode toolbar (SPEC 5.2, ADR 0170). The buttons are the same registry commands as the View menu
              (Tag = command id, wired in code-behind); a mode the active format does not offer is disabled. -->
         <controls:Region DockPanel.Dock="Top"

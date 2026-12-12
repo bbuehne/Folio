@@ -87,8 +87,39 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider
         }
     }
 
+    /// <summary>How many of the latest lines <see cref="RecentLines"/> keeps in memory (for crash reports, ADR 0800).</summary>
+    internal const int RecentCapacity = 200;
+
+    private readonly string[] _recent = new string[RecentCapacity];
+    private readonly Lock _recentGate = new();
+    private int _recentNext;
+    private int _recentCount;
+
+    /// <summary>The latest lines this provider accepted, oldest first (at most <see cref="RecentCapacity"/>). Any thread.</summary>
+    public IReadOnlyList<string> RecentLines()
+    {
+        lock (_recentGate)
+        {
+            var lines = new string[_recentCount];
+            int start = (_recentNext - _recentCount + RecentCapacity) % RecentCapacity;
+            for (int i = 0; i < _recentCount; i++)
+            {
+                lines[i] = _recent[(start + i) % RecentCapacity];
+            }
+
+            return lines;
+        }
+    }
+
     private void Enqueue(DateTimeOffset timestamp, string line)
     {
+        lock (_recentGate)
+        {
+            _recent[_recentNext] = line;
+            _recentNext = (_recentNext + 1) % RecentCapacity;
+            _recentCount = Math.Min(_recentCount + 1, RecentCapacity);
+        }
+
         if (!_channel.Writer.TryWrite(new Item(timestamp, line, null)))
         {
             Interlocked.Increment(ref _dropped);

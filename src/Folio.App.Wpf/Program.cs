@@ -73,15 +73,23 @@ internal static class Program
 
         using FolioLogging logging = FolioLogging.Create(paths);
         ILogger log = logging.LoggerFactory.CreateLogger("Folio.App");
+        // The crash handler (ADR 0800): from here on, an unhandled exception on any thread is logged and reported, and once
+        // the primary's session exists its unsaved buffers are written first.
+        var crash = new CrashHandler(paths, logging, log, Version, DateTimeOffset.Now);
+        crash.InstallProcessHandlers();
         try
         {
-            return Run(options, paths, logging, log);
+            return Run(options, paths, logging, log, crash);
         }
         catch (Exception ex)
         {
-            log.LogCritical(ex, "Unhandled exception during startup or shutdown");
+            crash.HandleFatal("Program.Main (startup or shutdown)", ex);
             ConsoleOutput.WriteError($"folio: unexpected error: {ex.Message}");
             return ExitCodes.InternalError;
+        }
+        finally
+        {
+            crash.UninstallProcessHandlers(); // before logging is disposed
         }
     }
 
@@ -91,7 +99,7 @@ internal static class Program
         ?? typeof(Program).Assembly.GetName().Version?.ToString()
         ?? "unknown";
 
-    private static int Run(LaunchOptions options, AppPaths paths, FolioLogging logging, ILogger log)
+    private static int Run(LaunchOptions options, AppPaths paths, FolioLogging logging, ILogger log, CrashHandler crash)
     {
         log.LogInformation(
             "Folio {Version} starting (pid {Pid}, targets {Count}, newWindow {NewWindow}, wait {Wait}, background {Background}, dataDirOverride {Overridden})",
@@ -112,7 +120,7 @@ internal static class Program
 
         // The handler exists before the election so the server can be started by StartAsync; it waits until
         // the shell is ready before touching any UI. It is only ever called when this process is the primary.
-        var shell = new PrimaryShell(paths, logging, log);
+        var shell = new PrimaryShell(paths, logging, log, crash);
         // Folio.Snap's channel (ADR 0110); null unless --automation with an overridden data directory (checked in Main).
         AutomationHost? automation = options.Automation ? new AutomationHost(paths, logging.LoggerFactory.CreateLogger("Folio.Automation")) : null;
         // The display commands of folio mcp (ADR 0711); always offered by a primary.
@@ -191,6 +199,7 @@ internal static class Program
             options.BackgroundPrimary);
         log.LogInformation("Velopack first run {FirstRun}; Welcome available {Available}, shown at start {Shown}", VelopackStartup.IsFirstRun, welcome is not null, showWelcome);
         int exitCode = shell.Run(launch, options, updates, automation, display, welcome, showWelcome);
+        shell.CompleteCleanExit(); // every store is written: this run ended cleanly (ADR 0800)
         // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
         updates.ApplyScheduledUpdate();
         return exitCode;

@@ -245,3 +245,38 @@ internal enum SessionWriteStep
     /// <summary>session.json was replaced; unreferenced buffers are about to be deleted.</summary>
     BeforeCleanup,
 }
+
+/// <summary>What <see cref="SessionStore.FlushForCrash"/> did (ADR 0800).</summary>
+public enum CrashFlushOutcome
+{
+    /// <summary>The latest snapshot was written (buffers first, then session.json); see <see cref="CrashFlushResult.Write"/>.</summary>
+    Written,
+
+    /// <summary>The latest snapshot was already on disk, or there never was one.</summary>
+    NothingToWrite,
+
+    /// <summary>
+    /// The latest snapshot has no tab at all; the session on disk is kept because it cannot be worse (a crash during
+    /// shutdown or with every window gone must not replace a session that still holds unsaved text).
+    /// </summary>
+    SkippedEmpty,
+
+    /// <summary>The write did not finish within the time box. Nothing is torn: every file is replaced atomically.</summary>
+    TimedOut,
+
+    /// <summary>The write failed (see <see cref="CrashFlushResult.Write"/> diagnostics or <see cref="CrashFlushResult.Error"/>).</summary>
+    Failed,
+
+    /// <summary>Another crash flush of this store is running (never re-entrant); this call did nothing.</summary>
+    AlreadyRunning,
+}
+
+/// <param name="Outcome">What happened.</param>
+/// <param name="Write">The write's result when one ran to completion; otherwise null.</param>
+/// <param name="Elapsed">How long the call took.</param>
+/// <param name="Error">The exception type and message when the write threw; never document text.</param>
+public sealed record CrashFlushResult(CrashFlushOutcome Outcome, SessionFlushResult? Write, TimeSpan Elapsed, string? Error = null)
+{
+    /// <summary>True when the session on disk now holds the latest state the store had (written or already there).</summary>
+    public bool IsCurrent => Outcome is CrashFlushOutcome.Written or CrashFlushOutcome.NothingToWrite;
+}

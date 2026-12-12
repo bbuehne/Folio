@@ -13,10 +13,10 @@ namespace Folio.App.Wpf.Tests;
 
 /// <summary>
 /// <see cref="WpfClipboard"/> reads against the REAL clipboard (folio-9om, ADR 0812): text and images round trip, a clipboard
-/// held open by another thread for less than the budget is waited for, and one held past it fails with
+/// held open by another window for less than the budget is waited for, and one held past it fails with
 /// <see cref="ClipboardUnavailableException"/> (busy, HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED)) instead of reading as empty.
 /// These tests replace the user's clipboard while they run; plain text on it is put back afterwards. They need an interactive
-/// desktop session; run them by hand (not run by the agent that wrote them).
+/// desktop session (no visible window).
 /// </summary>
 public sealed class WpfClipboardReadTests
 {
@@ -44,35 +44,97 @@ public sealed class WpfClipboardReadTests
         }
     });
 
-    /// <summary>Opens the clipboard on another thread, keeps it open for <paramref name="hold"/>, then closes it.</summary>
-    private static (Task Released, ManualResetEventSlim Opened) HoldClipboard(TimeSpan hold)
+    /// <summary>
+    /// Holds the clipboard open from another thread the way another program does: through its own window (a message-only
+    /// window), not <c>OpenClipboard(NULL)</c>. Measured on Windows 11 (2026-12-12, folio-9om): a holder that opened with a
+    /// NULL owner does NOT stop another <c>OpenClipboard(NULL)</c>, in the same process or another one, so the first version
+    /// of these tests held nothing (CI: no exception in 9 ms); a holder with a window makes every other open fail with
+    /// ERROR_ACCESS_DENIED, from this process or another, which is what Folio meets when clipboard history holds it.
+    /// </summary>
+    private sealed class ClipboardHolder : IDisposable
     {
-        var opened = new ManualResetEventSlim();
-        Task released = Task.Factory.StartNew(() =>
+        private readonly ManualResetEventSlim _opened = new();
+        private readonly Stopwatch _clock;
+        private readonly Thread _thread;
+        private Exception? _failure;
+
+        public ClipboardHolder(TimeSpan hold, Stopwatch clock)
         {
-            for (int i = 0; !OpenClipboard(0); i++)
+            _clock = clock;
+            _thread = new Thread(() => Run(hold)) { IsBackground = true, Name = "clipboard holder" };
+            _thread.Start();
+            if (!_opened.Wait(TimeSpan.FromSeconds(5)) || _failure is not null)
             {
-                if (i == 100)
-                {
-                    throw new InvalidOperationException("The test could not open the clipboard to hold it.");
-                }
-
-                Thread.Sleep(10);
+                throw new InvalidOperationException("The test could not open the clipboard to hold it.", _failure);
             }
+        }
 
+        /// <summary>When (on the shared clock) the holder began closing the clipboard; nobody else could open it before.</summary>
+        public TimeSpan ClosingAt { get; private set; } = TimeSpan.MaxValue;
+
+        private void Run(TimeSpan hold)
+        {
+            nint window = CreateWindowExW(0, "STATIC", string.Empty, 0, 0, 0, 0, 0, HwndMessage, 0, 0, 0);
             try
             {
-                opened.Set();
+                if (window == 0)
+                {
+                    throw new InvalidOperationException($"CreateWindowEx failed: {Marshal.GetLastPInvokeError()}");
+                }
+
+                bool open = false;
+                for (int i = 0; i < 100 && !(open = OpenClipboard(window)); i++)
+                {
+                    Thread.Sleep(10);
+                }
+
+                if (!open)
+                {
+                    throw new InvalidOperationException($"OpenClipboard failed: {Marshal.GetLastPInvokeError()}");
+                }
+
+                _opened.Set();
                 Thread.Sleep(hold);
+                ClosingAt = _clock.Elapsed;
+                CloseClipboard();
+            }
+            catch (Exception e)
+            {
+                _failure = e;
+                _opened.Set();
             }
             finally
             {
-                CloseClipboard();
+                if (window != 0)
+                {
+                    DestroyWindow(window);
+                }
             }
-        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        return (released, opened);
+        }
+
+        /// <summary>Waits for the holder to release the clipboard and rethrows its failure.</summary>
+        public void Dispose()
+        {
+            _thread.Join(TimeSpan.FromSeconds(10));
+            _opened.Dispose();
+            if (_failure is not null)
+            {
+                throw new InvalidOperationException("The clipboard holder failed.", _failure);
+            }
+        }
     }
 
+    /// <summary>Precondition: an <c>OpenClipboard(NULL)</c>, as Folio's reader does it, really fails now.</summary>
+    private static void AssertClipboardIsHeld()
+    {
+        if (OpenClipboard(0))
+        {
+            CloseClipboard();
+            Assert.Fail("The clipboard was meant to be held by the test's holder, but this thread could open it.");
+        }
+
+        Assert.Equal(5, Marshal.GetLastPInvokeError()); // ERROR_ACCESS_DENIED
+    }
     [Fact]
     public void Text_written_is_read_back()
     {
@@ -140,11 +202,20 @@ public sealed class WpfClipboardReadTests
         {
             var clipboard = new WpfClipboard();
             clipboard.SetTextAsync("after the hold").GetAwaiter().GetResult();
-            (Task released, ManualResetEventSlim opened) = HoldClipboard(TimeSpan.FromMilliseconds(120));
-            Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+            Stopwatch clock = Stopwatch.StartNew();
+            string? text;
+            TimeSpan readAt;
+            ClipboardHolder holder = new(TimeSpan.FromMilliseconds(150), clock);
+            using (holder)
+            {
+                AssertClipboardIsHeld();
+                text = clipboard.GetTextAsync().GetAwaiter().GetResult();
+                readAt = clock.Elapsed;
+            }
 
-            Assert.Equal("after the hold", clipboard.GetTextAsync().GetAwaiter().GetResult());
-            released.GetAwaiter().GetResult();
+            Assert.Equal("after the hold", text);
+            // The read can only have succeeded after the holder let go: proof that it waited rather than raced past.
+            Assert.True(readAt >= holder.ClosingAt, $"read at {readAt.TotalMilliseconds} ms, the holder closed at {holder.ClosingAt.TotalMilliseconds} ms");
         });
     }
 
@@ -155,25 +226,32 @@ public sealed class WpfClipboardReadTests
         {
             var clipboard = new WpfClipboard();
             clipboard.SetTextAsync("held").GetAwaiter().GetResult();
-            (Task released, ManualResetEventSlim opened) = HoldClipboard(TimeSpan.FromMilliseconds(1500));
-            Assert.True(opened.Wait(TimeSpan.FromSeconds(5)));
+            Stopwatch clock = Stopwatch.StartNew();
+            ClipboardUnavailableException text;
+            ClipboardUnavailableException image;
+            TimeSpan waited;
+            TimeSpan failedAt;
+            ClipboardHolder holder = new(TimeSpan.FromMilliseconds(2000), clock);
+            using (holder)
+            {
+                AssertClipboardIsHeld();
+                var stopwatch = Stopwatch.StartNew();
+                text = Assert.Throws<ClipboardUnavailableException>(() => clipboard.GetTextAsync().GetAwaiter().GetResult());
+                waited = stopwatch.Elapsed;
+                image = Assert.Throws<ClipboardUnavailableException>(() => clipboard.GetImageAsync().GetAwaiter().GetResult());
+                failedAt = clock.Elapsed;
+            }
 
-            var stopwatch = Stopwatch.StartNew();
-            ClipboardUnavailableException text = Assert.Throws<ClipboardUnavailableException>(() => clipboard.GetTextAsync().GetAwaiter().GetResult());
-            TimeSpan waited = stopwatch.Elapsed;
-            ClipboardUnavailableException image = Assert.Throws<ClipboardUnavailableException>(() => clipboard.GetImageAsync().GetAwaiter().GetResult());
-
+            Assert.True(failedAt < holder.ClosingAt, $"both reads should have failed while the clipboard was held (failed at {failedAt.TotalMilliseconds} ms, closed at {holder.ClosingAt.TotalMilliseconds} ms)");
             Assert.True(text.Busy);
             Assert.Equal(ClipboardRetry.AccessDenied, text.HResult);
             Assert.True(text.Attempts > 1);
             Assert.InRange(waited, ClipboardRetryOptions.Default.Budget - TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(1200));
             Assert.True(image.Busy);
-            released.GetAwaiter().GetResult();
 
             Assert.Equal("held", clipboard.GetTextAsync().GetAwaiter().GetResult());
         });
     }
-
     private static byte[] SolidPng(int width, int height)
     {
         byte[] pixels = Enumerable.Repeat((byte)0x40, width * height * 4).ToArray();
@@ -185,11 +263,20 @@ public sealed class WpfClipboardReadTests
         return stream.ToArray();
     }
 
+    private const nint HwndMessage = -3;
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool OpenClipboard(IntPtr owner);
+    private static extern bool OpenClipboard(nint owner);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseClipboard();
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(int exStyle, string className, string windowName, int style, int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyWindow(nint window);
 }

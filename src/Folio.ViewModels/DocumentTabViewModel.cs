@@ -326,6 +326,12 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// <summary>Full path, or null for an untitled tab.</summary>
     public string? FilePath => _filePath;
 
+    /// <summary>
+    /// The text shown when the pointer rests on the tab (folio-8gx.6): the full path, or "Unsaved document" for a tab that
+    /// has never been saved. Also the tab's UI Automation help text. Raised with <see cref="FilePath"/>.
+    /// </summary>
+    public string TabToolTip => _filePath ?? "Unsaved document";
+
     /// <summary>True for a tab that has never been saved.</summary>
     public bool IsUntitled => _filePath is null;
 
@@ -894,6 +900,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
             _title = ComputeTitle();
             OnPropertyChanged(nameof(FilePath));
+            OnPropertyChanged(nameof(TabToolTip));
             OnPropertyChanged(nameof(IsUntitled));
             OnPropertyChanged(nameof(UntitledNumber));
             OnPropertyChanged(nameof(Title));

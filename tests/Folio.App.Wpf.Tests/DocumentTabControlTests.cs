@@ -62,6 +62,33 @@ public sealed class DocumentTabControlTests
         });
     }
 
+    [Fact]
+    public void A_tab_shows_its_full_path_as_tool_tip_and_help_text_and_unsaved_document_when_untitled()
+    {
+        Sta.Run(() =>
+        {
+            using var t = new TestAppViewModel();
+            WindowViewModel window = t.App.NewWindow();
+            DocumentTabViewModel untitled = window.NewDocument();
+
+            var control = new DocumentTabControl { ItemsSource = window.Tabs };
+            var host = TestWindows.MakeNonActivating(new Window { Content = control, Width = 400, Height = 200 });
+            host.Show();
+            try
+            {
+                control.UpdateLayout();
+                var item = (TabItem)control.ItemContainerGenerator.ContainerFromItem(untitled);
+
+                Assert.Equal("Unsaved document", item.ToolTip);
+                Assert.Equal("Unsaved document", AutomationProperties.GetHelpText(item));
+            }
+            finally
+            {
+                host.Close();
+            }
+        });
+    }
+
     private static void RaiseMouseUp(UIElement target, MouseButton button) =>
         target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, button)
         {

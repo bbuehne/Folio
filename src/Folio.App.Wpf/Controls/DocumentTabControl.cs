@@ -184,8 +184,8 @@ public sealed class DocumentTabControl : TabControl
 
         AutomationProperties.SetAutomationId(tabItem, "DocumentTab");
         tabItem.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(DocumentTabViewModel.Title)));
-        tabItem.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(DocumentTabViewModel.FilePath)));
-        tabItem.SetBinding(ToolTipProperty, new Binding(nameof(DocumentTabViewModel.FilePath)));
+        tabItem.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(DocumentTabViewModel.TabToolTip)));
+        tabItem.SetBinding(ToolTipProperty, new Binding(nameof(DocumentTabViewModel.TabToolTip)));
         tabItem.MouseUp -= OnTabMouseUp;
         tabItem.MouseUp += OnTabMouseUp;
     }

@@ -789,4 +789,41 @@ public sealed class DocumentTabViewModelTests
         Assert.True(tab.IsDirty);
         Assert.Equal("one", await File.ReadAllTextAsync(target, Ct));
     }
+
+    [Fact]
+    public async Task Tab_tool_tip_is_the_full_path_and_unsaved_document_for_an_untitled_tab()
+    {
+        using var dir = new TempDir();
+        string path = dir.CopyFixture("markdown", "alerts.md");
+        DocumentTabViewModel tab = await OpenTabAsync(path, new FakeDialogs());
+        Assert.Equal(path, tab.TabToolTip);
+
+        var untitled = DocumentTabViewModel.CreateUntitled(1, new FakeDialogs());
+        Assert.Equal("Unsaved document", untitled.TabToolTip);
+    }
+
+    [Fact]
+    public async Task Tab_tool_tip_follows_save_as_and_a_move_and_raises_property_changed()
+    {
+        using var dir = new TempDir();
+        var dialogs = new FakeDialogs();
+        var tab = DocumentTabViewModel.CreateUntitled(1, dialogs);
+        tab.ApplyEdits([Insert("# new\n")]);
+        string target = dir.File("saved.md");
+        dialogs.SaveAsAnswers.Enqueue(target);
+        var changed = new List<string?>();
+        tab.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        Assert.Equal(target, tab.TabToolTip);
+        Assert.Contains(nameof(DocumentTabViewModel.TabToolTip), changed);
+
+        string moved = dir.File("moved.md");
+        changed.Clear();
+        tab.FollowMove(moved);
+
+        Assert.Equal(Path.GetFullPath(moved), tab.TabToolTip);
+        Assert.Contains(nameof(DocumentTabViewModel.TabToolTip), changed);
+    }
 }

@@ -10,6 +10,21 @@
 /** The preview theme the file is written in (ADR 0602: the app's theme at export time). */
 export type ExportTheme = 'light' | 'dark' | 'highContrast';
 
+/**
+ * The sheet colour of a themed file when it is printed (folio-eat, ADR 0811). The page margins are outside the root
+ * element's box, so `html { background }` (export.css) does not reach them: Chromium paints them with the colour scheme's
+ * own canvas (#121212 for a dark scheme), a darker band around the page. `@page { background }` paints the whole sheet.
+ * The values are the themes' `--folio-md-bg` (preview.css). The light theme is white already and gets no rule, so light
+ * printing is exactly as before. `@page` cannot read the page's custom properties or selectors, so the file states it.
+ */
+const PAGE_BACKGROUND: Readonly<Record<ExportTheme, string | null>> = { light: null, dark: '#1e1e1e', highContrast: '#000000' };
+
+/** The `<style>` element that paints the printed sheet for `theme`, or nothing for the light theme. */
+export function pageStyle(theme: ExportTheme): string {
+  const colour = PAGE_BACKGROUND[theme];
+  return colour === null ? '' : `<style>\n@page { background: ${colour}; }\n</style>\n`;
+}
+
 /** The file's Content Security Policy. */
 export const EXPORT_CSP = "default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
@@ -53,6 +68,7 @@ export function buildExportDocument(parts: ExportDocumentParts): string {
     `<title>${escapeHtml(parts.title)}</title>\n` +
     notice +
     `<style>\n${parts.css}\n</style>\n` +
+    pageStyle(parts.theme) +
     '</head>\n' +
     `<body class="folio-pane-preview folio-export">\n${parts.content}\n</body>\n` +
     '</html>\n'

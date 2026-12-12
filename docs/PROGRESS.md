@@ -1606,3 +1606,14 @@ decision and text, `ConsoleOutput.ReachesUser` the check. `AutomationClient` map
 `ForeignPipeLaunchTests` (UiTests, written, NOT run). Unverified: the no-output branch itself (dialog before any WPF
 Application exists, shell dialog unthemed then) has never been seen on a desktop; no FlaUI test can start Folio without
 inherited output handles, so none exists for it.
+
+### Dark PDF page colour (folio-eat)
+Bug: a PDF/print made in a dark theme (`print.theme` "document") had margins darker (#121212) than the page (#1e1e1e).
+Cause (reproduced with Edge's `page.pdf`, reading the PDF content streams): `html { background }` paints only inside the
+page margins; the margin area gets the canvas colour of the document's dark `color-scheme`. Fix (ADR 0811):
+`buildExportDocument` writes `@page { background: <theme bg> }` for dark and high-contrast files (new `pageStyle`); light
+gets no rule so light output is unchanged; margins stay the host's. Tests: `tests/e2e/exportPrintPage.spec.ts` (dark sheet
+fill equals page colour on every page and reaches the bottom margin; control without the rule shows #121212; light has no
+dark fill and no `@page`), unit test in `tests/unit/export/css.test.ts`. The "content box stops at 85%" was not
+reproduced separately: the page fill covers the whole box inside the margins on every sheet, and with the sheet painted the
+same colour any short body is invisible. Unverified: the real WebView2 `PrintToPdf` path (run ExportPdfTests by hand).

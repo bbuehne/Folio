@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { blobToDataUrl, buildStylesheet, escapeStyleText, externalUrls, inlineFonts, neutralizeUserCss } from '../../../src/export/css';
-import { buildExportDocument, escapeHtml } from '../../../src/export/document';
+import { buildExportDocument, escapeHtml, pageStyle } from '../../../src/export/document';
 
 const WOFF2 = 'data:font/woff2;base64,d09GMgABAAAAA==';
 
@@ -84,6 +84,17 @@ describe('buildExportDocument', () => {
     expect(html).toContain("default-src 'none'");
     expect(html).not.toContain('<!-- This file embeds the KaTeX fonts');
     expect(escapeHtml('a<b')).toBe('a&lt;b');
+  });
+});
+
+describe('pageStyle', () => {
+  it('paints the printed sheet in a dark theme and leaves the light theme alone (folio-eat, ADR 0811)', () => {
+    expect(pageStyle('light')).toBe('');
+    expect(pageStyle('dark')).toContain('@page { background: #1e1e1e; }');
+    expect(pageStyle('highContrast')).toContain('@page { background: #000000; }');
+    const parts = { title: 't', css: 'a{}', content: '', embedsKatexFonts: false };
+    expect(buildExportDocument({ ...parts, theme: 'dark' })).toContain('@page { background: #1e1e1e; }');
+    expect(buildExportDocument({ ...parts, theme: 'light' })).not.toContain('@page');
   });
 });
 

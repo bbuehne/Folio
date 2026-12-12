@@ -292,12 +292,18 @@ public sealed class SettingsViewModelTests
     {
         using var h = new SettingsHarness(watch: true);
         using SettingsViewModel vm = Create(h);
-        var changes = new List<string?>();
-        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        // The store raises its change on the watcher's thread-pool thread and the test dispatcher runs the reload inline there,
+        // so PropertyChanged arrives off the test thread and the window is refreshed key by key: FontSizeText is set before
+        // Theme's notification and the whole reload is not finished when FontSizeText first reads "22". Collect the names in
+        // a thread-safe queue and wait for the complete refreshed state, then assert (folio-8gx.15).
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        vm.PropertyChanged += (_, e) => changes.Enqueue(e.PropertyName);
 
         h.WriteFile("""{ "theme": "light", "editor": { "fontSize": 22, "minimap": true } }""");
 
-        await WaitUntilAsync(() => vm.FontSizeText == "22", "the window to show the edited font size");
+        await WaitUntilAsync(
+            () => vm.FontSizeText == "22" && vm.Theme == ThemeMode.Light && vm.Minimap && changes.Contains(nameof(SettingsViewModel.FontSizeText)),
+            "the window to show the edited font size, theme and minimap");
         Assert.Equal(ThemeMode.Light, vm.Theme);
         Assert.True(vm.Minimap);
         Assert.Contains(nameof(SettingsViewModel.FontSizeText), changes);

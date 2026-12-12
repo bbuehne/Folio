@@ -141,6 +141,150 @@ public sealed class HtmlPreviewSessionTests : IDisposable
         Assert.Equal("<p>changed on disk</p>"u8.ToArray(), Session.GetDocumentContent());
     }
 
+    // ---- Size gate for live reloads (folio-8gx.9) -------------------------------------------------------------------------
+
+    private const long SmallLimit = LargeFileSettings.MinPreviewThresholdBytes; // 64 KiB
+
+    private static FolioSettings WithLimit(long bytes) =>
+        FolioSettings.Defaults with { LargeFile = FolioSettings.Defaults.LargeFile with { PreviewThresholdBytes = bytes } };
+
+    private static string Big => "<p>" + new string('x', (int)SmallLimit) + "</p>"; // above 64 KiB
+
+    private async Task<DocumentTabViewModel> ReloadFromDiskAsync(DocumentTabViewModel tab, string text)
+    {
+        await File.WriteAllBytesAsync(tab.FilePath!, Encoding.UTF8.GetBytes(text), TestContext.Current.CancellationToken);
+        DocumentLoadResult load = await DocumentFile.LoadAsync(tab.FilePath!, cancellationToken: TestContext.Current.CancellationToken);
+        tab.ApplyReload(load.Document!);
+        return tab;
+    }
+
+    [Fact]
+    public async Task Typing_past_the_limit_pauses_live_reload_with_a_notice_and_shrinking_resumes_it()
+    {
+        DocumentTabViewModel tab = await StartAsync(settings: WithLimit(SmallLimit));
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        Assert.Null(Session.Notice);
+
+        tab.ApplyEdits([new TextEdit(1, 4, 1, 7, new string('y', (int)SmallLimit))]);
+        _time.Advance(TimeSpan.FromMilliseconds(700));
+        Assert.Equal(1, Session.State.Revision); // not reloaded
+        Assert.True(Session.State.LiveReloadPaused);
+        Assert.Equal("<p>one</p>"u8.ToArray(), Session.GetDocumentContent()); // the page keeps the text it showed
+        Assert.Equal(
+            "Live reload is paused: this document is larger than 64 KB (setting largeFile.previewThresholdBytes). The view shows an earlier version; Reload shows the current text.",
+            Session.Notice);
+        Assert.Equal(1, _states[^1].Revision); // the paused state was announced without a new revision
+
+        // More typing while paused: still no reload.
+        tab.ApplyEdits([new TextEdit(1, 4, 1, 4, "z")]);
+        _time.Advance(TimeSpan.FromMilliseconds(700));
+        Assert.Equal(1, Session.State.Revision);
+
+        // Back at or below the limit: reloads by itself, as the Markdown preview comes back.
+        tab.ApplyEdits([new TextEdit(1, 4, 1, 4 + 1 + (int)SmallLimit, "two")]);
+        _time.Advance(TimeSpan.FromMilliseconds(700));
+        Assert.Equal(2, Session.State.Revision);
+        Assert.False(Session.State.LiveReloadPaused);
+        Assert.Null(Session.Notice);
+        Assert.Equal("<p>two</p>"u8.ToArray(), Session.GetDocumentContent());
+    }
+
+    [Fact]
+    public async Task A_change_from_disk_past_the_limit_pauses_and_reload_shows_the_current_text()
+    {
+        DocumentTabViewModel tab = await StartAsync(settings: WithLimit(SmallLimit));
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split;
+        string big = Big;
+        await ReloadFromDiskAsync(tab, big);
+        Assert.Equal(1, Session.State.Revision);
+        Assert.True(Session.State.LiveReloadPaused);
+        Assert.Equal("<p>one</p>"u8.ToArray(), Session.GetDocumentContent());
+
+        Session.ReloadCommand.Execute(null); // explicit: draws the large page
+        Assert.Equal(2, Session.State.Revision);
+        Assert.False(Session.State.LiveReloadPaused);
+        Assert.Null(Session.Notice);
+        Assert.Equal(Encoding.UTF8.GetBytes(big), Session.GetDocumentContent());
+
+        // The page now shows the large text; the next large change pauses again.
+        await ReloadFromDiskAsync(tab, big + "<p>more</p>");
+        Assert.Equal(2, Session.State.Revision);
+        Assert.True(Session.State.LiveReloadPaused);
+    }
+
+    [Fact]
+    public async Task The_limit_is_measured_in_utf8_bytes_like_the_page()
+    {
+        // 30,000 U+00E9 characters are 60,000 bytes (under 64 KiB); 33,000 are 66,000 (over). Lengths in UTF-16 are both under.
+        DocumentTabViewModel tab = await StartAsync(settings: WithLimit(SmallLimit));
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        await ReloadFromDiskAsync(tab, new string('é', 30_000));
+        Assert.Equal(2, Session.State.Revision);
+        Assert.False(Session.State.LiveReloadPaused);
+        await ReloadFromDiskAsync(tab, new string('é', 33_000));
+        Assert.Equal(2, Session.State.Revision);
+        Assert.True(Session.State.LiveReloadPaused);
+    }
+
+    [Fact]
+    public async Task The_raw_view_is_not_gated_and_showing_the_view_again_loads_the_current_text()
+    {
+        DocumentTabViewModel tab = await StartAsync(settings: WithLimit(SmallLimit)); // tabs start Raw
+        string big = Big;
+        await ReloadFromDiskAsync(tab, big);
+        Assert.Equal(2, Session.State.Revision); // hidden view: no load happens until it is shown, so nothing to spare
+        Assert.False(Session.State.LiveReloadPaused);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        await ReloadFromDiskAsync(tab, big + "<p>a</p>");
+        Assert.Equal(2, Session.State.Revision);
+        Assert.True(Session.State.LiveReloadPaused);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Split; // shown both before and after: no load
+        Assert.Equal(2, Session.State.Revision);
+        Assert.True(Session.State.LiveReloadPaused);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered; // choosing the view again asks for the current text
+        Assert.Equal(3, Session.State.Revision);
+        Assert.False(Session.State.LiveReloadPaused);
+        Assert.Equal(Encoding.UTF8.GetBytes(big + "<p>a</p>"), Session.GetDocumentContent());
+    }
+
+    [Fact]
+    public async Task Raising_the_limit_resumes_and_a_scripts_toggle_loads_the_current_text()
+    {
+        DocumentTabViewModel tab = await StartAsync(settings: WithLimit(SmallLimit));
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        string big = Big;
+        await ReloadFromDiskAsync(tab, big);
+        Assert.True(Session.State.LiveReloadPaused);
+
+        _context!.UpdateSettings(WithLimit(SmallLimit * 2)); // unrelated to html.*: still re-evaluated
+        Assert.Equal(2, Session.State.Revision);
+        Assert.False(Session.State.LiveReloadPaused);
+        Assert.Equal(Encoding.UTF8.GetBytes(big), Session.GetDocumentContent());
+
+        _context.UpdateSettings(WithLimit(SmallLimit));
+        await ReloadFromDiskAsync(tab, big + "<p>b</p>");
+        Assert.True(Session.State.LiveReloadPaused);
+        Session.ScriptsDisabled = true; // a user action that reloads anyway: loads what the buffer holds now
+        Assert.Equal(3, Session.State.Revision);
+        Assert.False(Session.State.LiveReloadPaused);
+        Assert.Equal(Encoding.UTF8.GetBytes(big + "<p>b</p>"), Session.GetDocumentContent());
+    }
+
+    [Theory]
+    [InlineData(65536L, "64 KB")]
+    [InlineData(5L * 1024 * 1024, "5 MB")]
+    [InlineData(1572864L, "1.5 MB")]
+    [InlineData(1101005L, "1.1 MB")]
+    [InlineData(1L << 40, "1048576 MB")]
+    public void The_limit_is_formatted_like_the_markdown_preview_notice(long bytes, string expected)
+    {
+        Assert.Equal(expected, HtmlPreviewSession.FormatLimit(bytes));
+    }
+
     [Fact]
     public async Task Disable_scripts_is_per_document_and_stores_only_a_difference_from_the_default()
     {

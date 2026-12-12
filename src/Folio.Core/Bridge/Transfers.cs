@@ -51,7 +51,7 @@ public enum TransferStatus
     /// <summary>More chunks are needed.</summary>
     Pending,
 
-    /// <summary>All chunks arrived and length and SHA-256 match; <see cref="TransferUpdate.PayloadJson"/> is set.</summary>
+    /// <summary>All chunks arrived and length and SHA-256 match; <see cref="TransferUpdate.PayloadUtf8"/> is set.</summary>
     Completed,
 
     /// <summary>The transfer is dropped; <see cref="TransferUpdate.Error"/> says why.</summary>
@@ -61,7 +61,22 @@ public enum TransferStatus
     Ignored,
 }
 
-public sealed record TransferUpdate(TransferStatus Status, string TransferId, string? PayloadJson = null, BridgeError? Error = null);
+/// <summary>The state of a transfer after <see cref="TransferAssembler.Add"/> or <see cref="TransferAssembler.Expire"/>.</summary>
+/// <param name="Status">What happened.</param>
+/// <param name="TransferId">The transfer.</param>
+/// <param name="PayloadUtf8">
+/// <see cref="TransferStatus.Completed"/>: the reassembled JSON text as UTF-8, in one exactly sized array of its own (not
+/// pooled, folio-8gx.10). These are the bytes the SHA-256 was checked against.
+/// </param>
+/// <param name="Error">Why the transfer failed.</param>
+public sealed record TransferUpdate(TransferStatus Status, string TransferId, byte[]? PayloadUtf8 = null, BridgeError? Error = null)
+{
+    /// <summary>
+    /// The reassembled JSON text as a string (decoded from <see cref="PayloadUtf8"/> on every call; for tests and diagnostics, the
+    /// endpoint parses the bytes).
+    /// </summary>
+    public string? PayloadJson => PayloadUtf8 is null ? null : Encoding.UTF8.GetString(PayloadUtf8);
+}
 
 /// <summary>
 /// Reassembles incoming chunked payloads. Not thread-safe: the endpoint uses it from its single
@@ -153,27 +168,127 @@ public sealed class TransferAssembler
             return new TransferUpdate(TransferStatus.Pending, chunk.TransferId);
         }
 
-        var builder = new StringBuilder((int)reference.TotalLength);
-        for (int i = 0; i < reference.ChunkCount; i++)
-        {
-            builder.Append(incoming.Chunks[i]);
-        }
-
-        string payload = builder.ToString();
         Close(chunk.TransferId);
-        if (payload.Length != reference.TotalLength)
+        if (incoming.ReceivedChars != reference.TotalLength)
         {
             return new TransferUpdate(TransferStatus.Failed, chunk.TransferId, Error: Error(
-                ErrorCode.BadRequest, $"Reassembled length {payload.Length} differs from totalLength {reference.TotalLength}."));
+                ErrorCode.BadRequest, $"Reassembled length {incoming.ReceivedChars} differs from totalLength {reference.TotalLength}."));
         }
 
-        if (!string.Equals(TransferSplitter.Sha256Hex(payload), reference.Sha256, StringComparison.Ordinal))
+        // Straight from the chunks to one exactly sized UTF-8 array (folio-8gx.10): no joined string, no second UTF-8 copy for the
+        // hash, nothing rented. A stateful encoder gives exactly Encoding.UTF8.GetBytes of the joined text, also when a pair spans
+        // two chunks or a surrogate is unpaired (replaced by U+FFFD, as the page's TextEncoder does for its hash).
+        string[] parts = new string[reference.ChunkCount];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            parts[i] = incoming.Chunks[i];
+        }
+
+        incoming.Chunks.Clear();
+        byte[] utf8 = Utf8Join(parts);
+        if (!string.Equals(ContentHash.Compute(utf8), reference.Sha256, StringComparison.Ordinal))
         {
             return new TransferUpdate(TransferStatus.Failed, chunk.TransferId, Error: Error(
                 ErrorCode.BadRequest, "Reassembled payload does not match its SHA-256."));
         }
 
-        return new TransferUpdate(TransferStatus.Completed, chunk.TransferId, payload);
+        if (HasUnpairedSurrogate(parts))
+        {
+            // The page's JSON.stringify escapes lone surrogates, so raw ones mean a frame not built by Folio's client. The joined
+            // string could not be parsed before either (System.Text.Json refuses invalid UTF-16); now it is refused here.
+            return new TransferUpdate(TransferStatus.Failed, chunk.TransferId, Error: Error(
+                ErrorCode.BadRequest, "Reassembled payload is not valid UTF-16 text (unpaired surrogate)."));
+        }
+
+        return new TransferUpdate(TransferStatus.Completed, chunk.TransferId, utf8);
+    }
+
+    /// <summary>The UTF-8 bytes of the concatenation of <paramref name="parts"/>, exactly as <c>Encoding.UTF8.GetBytes(string.Concat(parts))</c>.</summary>
+    internal static byte[] Utf8Join(IReadOnlyList<string> parts)
+    {
+        // Encoder.GetByteCount does not carry a high surrogate over to the next call, so the size is counted here: a pair is 4
+        // bytes wherever it is split, an unpaired surrogate becomes U+FFFD (3 bytes), as the encoder below writes them.
+        long count = 0;
+        bool pendingHigh = false;
+        foreach (string part in parts)
+        {
+            foreach (char c in part)
+            {
+                if (pendingHigh)
+                {
+                    pendingHigh = false;
+                    if (char.IsLowSurrogate(c))
+                    {
+                        count += 4;
+                        continue;
+                    }
+
+                    count += 3;
+                }
+
+                if (char.IsHighSurrogate(c))
+                {
+                    pendingHigh = true;
+                }
+                else
+                {
+                    count += c < 0x80 ? 1 : c < 0x800 ? 2 : 3; // a lone low surrogate is U+FFFD, 3 bytes
+                }
+            }
+        }
+
+        if (pendingHigh)
+        {
+            count += 3;
+        }
+
+        if (count > Array.MaxLength)
+        {
+            throw new InvalidOperationException("The reassembled payload is too long.");
+        }
+
+        Encoder encoder = Encoding.UTF8.GetEncoder();
+        byte[] bytes = GC.AllocateUninitializedArray<byte>((int)count);
+        int at = 0;
+        for (int i = 0; i < parts.Count; i++)
+        {
+            at += encoder.GetBytes(parts[i], bytes.AsSpan(at), flush: i == parts.Count - 1);
+        }
+
+        return at == bytes.Length ? bytes : throw new InvalidOperationException("UTF-8 length mismatch while reassembling.");
+    }
+
+    /// <summary>True when the concatenation of <paramref name="parts"/> has a surrogate without its partner.</summary>
+    internal static bool HasUnpairedSurrogate(IReadOnlyList<string> parts)
+    {
+        bool pendingHigh = false;
+        foreach (string part in parts)
+        {
+            foreach (char c in part)
+            {
+                if (pendingHigh)
+                {
+                    pendingHigh = false;
+                    if (char.IsLowSurrogate(c))
+                    {
+                        continue;
+                    }
+
+                    return true;
+                }
+
+                if (char.IsHighSurrogate(c))
+                {
+                    pendingHigh = true;
+                }
+                else if (char.IsLowSurrogate(c))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return pendingHigh;
     }
 
     /// <summary>Fails an open transfer because no chunk arrived in time. Returns null if it is not open.</summary>

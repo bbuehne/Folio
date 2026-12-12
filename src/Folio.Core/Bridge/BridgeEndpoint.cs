@@ -321,14 +321,17 @@ public sealed class BridgeEndpoint : IAsyncDisposable
             return;
         }
 
-        try
+        // The bytes are kept as they are and deserialized from directly when the message is dispatched (folio-8gx.10): no
+        // JsonDocument (which rents a metadata buffer the shared pool would keep) and no clone of the text. They are checked here,
+        // as JsonDocument.Parse checked them, so a malformed payload still fails the carrier before it is dispatched.
+        byte[] utf8 = update.PayloadUtf8!;
+        if (PayloadJson.TryValidate(utf8, out bool isObject, out string? problem))
         {
-            using JsonDocument document = JsonDocument.Parse(update.PayloadJson!);
-            held.Payload = document.RootElement.Clone();
+            held.Payload = new IncomingPayload(null, utf8, isObject);
         }
-        catch (JsonException e)
+        else
         {
-            held.Error = new BridgeError { Code = ErrorCode.BadRequest, Message = $"Reassembled payload is not JSON: {e.Message}" };
+            held.Error = new BridgeError { Code = ErrorCode.BadRequest, Message = $"Reassembled payload is not JSON: {problem}" };
         }
     }
 
@@ -363,7 +366,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         }
     }
 
-    private void Dispatch(Envelope envelope, JsonElement? payload)
+    private void Dispatch(Envelope envelope, IncomingPayload payload)
     {
         switch (envelope.Kind)
         {
@@ -382,7 +385,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         }
     }
 
-    private void DispatchResponse(Envelope envelope, JsonElement? payload)
+    private void DispatchResponse(Envelope envelope, IncomingPayload payload)
     {
         string correlationId = envelope.CorrelationId!;
         if (!_pending.TryGetValue(correlationId, out PendingRequest? pending))
@@ -404,10 +407,11 @@ public sealed class BridgeEndpoint : IAsyncDisposable
             return;
         }
 
-        Complete(correlationId, p => p.SetResult(payload));
+        IncomingPayload result = payload;
+        Complete(correlationId, p => p.SetResult(result));
     }
 
-    private void DispatchHello(Envelope envelope, JsonElement? payload)
+    private void DispatchHello(Envelope envelope, IncomingPayload payload)
     {
         var replyTo = new RequestIdentity(envelope.Id, envelope.Type);
         HelloPayload? hello = TryDeserialize(payload, BridgeMessages.BridgeHello.Payload, out string? problem);
@@ -498,7 +502,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         }
     }
 
-    private void DispatchRequest(Envelope envelope, JsonElement? payload)
+    private void DispatchRequest(Envelope envelope, IncomingPayload payload)
     {
         var replyTo = new RequestIdentity(envelope.Id, envelope.Type);
         if (!_ready)
@@ -561,7 +565,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         }
     }
 
-    private void DispatchEvent(Envelope envelope, JsonElement? payload)
+    private void DispatchEvent(Envelope envelope, IncomingPayload payload)
     {
         if (!_ready)
         {
@@ -736,7 +740,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
         protected CancellationToken CancellationToken { get; private set; }
 
-        public abstract void SetResult(JsonElement? payload);
+        public abstract void SetResult(IncomingPayload payload);
 
         public abstract void Fail(Exception error);
 
@@ -762,7 +766,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
         public Task<TResult> Task => _completion.Task;
 
-        public override void SetResult(JsonElement? payload)
+        public override void SetResult(IncomingPayload payload)
         {
             TResult? result = TryDeserialize(payload, resultInfo, out string? problem);
             if (result is null)
@@ -784,13 +788,13 @@ public sealed class BridgeEndpoint : IAsyncDisposable
     private abstract class RequestHandler
     {
         /// <summary>Deserializes the payload (throws <see cref="JsonException"/>) and returns the call.</summary>
-        public abstract Func<CancellationToken, Task<string>> Bind(JsonElement? payload);
+        public abstract Func<CancellationToken, Task<string>> Bind(IncomingPayload payload);
     }
 
     private sealed class RequestHandler<TPayload, TResult>(
         BridgeRequestType<TPayload, TResult> type, Func<TPayload, CancellationToken, ValueTask<TResult>> handler) : RequestHandler
     {
-        public override Func<CancellationToken, Task<string>> Bind(JsonElement? payload)
+        public override Func<CancellationToken, Task<string>> Bind(IncomingPayload payload)
         {
             TPayload value = TryDeserialize(payload, type.Payload, out string? problem) ?? throw new JsonException(problem);
             return async cancellationToken =>
@@ -803,12 +807,12 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
     private abstract class EventSubscription
     {
-        public abstract void Invoke(JsonElement? payload);
+        public abstract void Invoke(IncomingPayload payload);
     }
 
     private sealed class EventSubscription<TPayload>(BridgeEventType<TPayload> type, Action<TPayload> handler) : EventSubscription
     {
-        public override void Invoke(JsonElement? payload)
+        public override void Invoke(IncomingPayload payload)
         {
             TPayload value = TryDeserialize(payload, type.Payload, out string? problem) ?? throw new JsonException(problem);
             handler(value);
@@ -817,10 +821,10 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
     // ---- Helpers -----------------------------------------------------------------------------
 
-    private static T? TryDeserialize<T>(JsonElement? payload, JsonTypeInfo<T> typeInfo, out string? problem)
+    private static T? TryDeserialize<T>(IncomingPayload payload, JsonTypeInfo<T> typeInfo, out string? problem)
     {
         problem = null;
-        if (payload is not { ValueKind: JsonValueKind.Object } element)
+        if (!payload.IsObject)
         {
             problem = "payload must be a JSON object.";
             return default;
@@ -828,7 +832,8 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
         try
         {
-            T? value = element.Deserialize(typeInfo);
+            // Long strings are read by PayloadJson's converter, which unescapes them without a pooled buffer (folio-8gx.10).
+            T? value = payload.Utf8 is { } utf8 ? PayloadJson.Deserialize(utf8, typeInfo) : PayloadJson.Deserialize(payload.Element!.Value, typeInfo);
             if (value is null) problem = "payload is null.";
             return value;
         }
@@ -891,8 +896,19 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
         public bool Pending { get; set; }
 
-        public JsonElement? Payload { get; set; }
+        public IncomingPayload Payload { get; set; }
 
         public BridgeError? Error { get; set; }
+    }
+
+    /// <summary>
+    /// A received payload: the envelope's own element (messages up to <c>maxMessageBytes</c>), or the UTF-8 text of a reassembled
+    /// transfer (folio-8gx.10), already checked to be one JSON value.
+    /// </summary>
+    private readonly record struct IncomingPayload(JsonElement? Element, byte[]? Utf8, bool Utf8IsObject)
+    {
+        public bool IsObject => Utf8 is not null ? Utf8IsObject : Element is { ValueKind: JsonValueKind.Object };
+
+        public static implicit operator IncomingPayload(JsonElement? element) => new(element, null, false);
     }
 }

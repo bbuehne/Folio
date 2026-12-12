@@ -171,6 +171,25 @@ Budgets: key event 50 ms, scroll p95 33 ms; both met. In the real app the 50 MB 
 
 The preview threshold stays 5 MiB (ADR 0802) and the large-file notice is unchanged.
 
+### Host receive path (folio-8gx.10, ADR 0806)
+
+In-process, no WebView2: `tests/Folio.Core.Tests/Bridge/BridgeReceiveMemoryTests` feeds a `doc.getText` response through the
+real `BridgeEndpoint` as the page's carrier plus `transfer.chunk` frames (131,072 characters each). The text is 52,000,000
+characters with astral pairs, NUL, C0 controls, CR, LF, CRLF, quotes, backslashes, BOM and U+2028; the payload JSON is
+72,000,026 characters. "Allocated" is `GC.GetTotalAllocatedBytes(precise: true)` across feeding the frames and awaiting the
+result (the endpoint's loop runs on thread-pool threads, so the per-thread counter would miss it); "retained" is
+`GC.GetTotalMemory(forceFullCollection: true)` after minus before, less the result string (99 MiB), with the frames alive
+both times. Same machine as above, Debug build of the test project, 2026-12-12, three runs each (identical to within 2 MiB):
+
+| | Before | After |
+|---|---|---|
+| Allocated while receiving | 1,090 MiB | 474 MiB |
+| Left on the heap after a full GC (pooled arrays) | 260 MiB | 4 to 6 MiB |
+
+Rerun: `FOLIO_MEASURE_OUT=<file> dotnet test --project tests/Folio.Core.Tests -c Debug -- --filter-class "*BridgeReceiveMemoryTests"`
+appends the numbers to the file. Not measured: the same receive inside Folio with a real WebView2 page (the frames then come
+from `WebMessageAsJson`; the endpoint code is the same), and a Release build.
+
 ## Fewer cores (folio-fh3)
 
 Same machine, `--cores 2 --warm-runs 1` (affinity 0x3 on Folio and every WebView2 process, `DOTNET_PROCESSOR_COUNT=2`):
@@ -219,6 +238,9 @@ without starving the owner's own programs, so the rule is covered only by `Spare
   scroll or respond during it, though Folio's window does. Time-slicing it is follow-up work (folio-8gx.8).
 - Live split-view updates above about 1 MiB lag by the full parse (0.7 s per MiB); the 150 ms target is for typical
   documents.
-- The HTML view's 700 ms live reload (ADR 0402) has no size gate (folio-8gx.9).
-- Receiving large text from the page (`doc.getText`) still uses System.Text.Json's pooled buffers (ADR 0803, folio-8gx.10).
+- ~~The HTML view's 700 ms live reload (ADR 0402) has no size gate (folio-8gx.9).~~ Fixed by ADR 0805: above the preview limit
+  automatic reloads pause with a notice; Reload or switching to the rendered view draws the current text (not re-measured
+  end to end, the cost of one explicit load is the HTML row above).
+- ~~Receiving large text from the page (`doc.getText`) still uses System.Text.Json's pooled buffers (ADR 0803, folio-8gx.10).~~
+  Fixed by ADR 0806 (see "Host receive path" above).
 - About 150 MiB per rendered tab in WebView2; bounded by the 8-editor cap, not reduced.

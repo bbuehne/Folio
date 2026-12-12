@@ -1434,3 +1434,54 @@ Not verified:
 - whether an activation started by another process (the WebView2 browser process, UI Automation) can still take the
   foreground: the choke point cannot stop it, the new diagnostic only logs it, and the guard and the watcher would still
   fail the test.
+
+### HTML live reload size gate (folio-8gx.9)
+ADR 0804 opens HTML above `largeFile.previewThresholdBytes` raw, but a page that grew past the limit while its rendered view
+was shown still reloaded after every change from disk and every typing pause (56 MiB: 21.5 s and about 4 GB per load).
+
+Built (ADR 0805, amends 0402 and 0804; renumber if another 0805 lands first):
+- `HtmlPreviewSession.Recompute`: when only the text changed, the rendered view is shown (Rendered or Split) and the new
+  text's UTF-8 size is above the limit, the view is not reloaded. The state keeps its revision and served text and sets
+  `HtmlViewState.LiveReloadPaused`; `Notice` (already shown in the view's bar next to Reload) says "Live reload is paused:
+  this document is larger than 5 MB (setting largeFile.previewThresholdBytes). The view shows an earlier version; Reload
+  shows the current text." The size is formatted like the Markdown preview's notice.
+- Follows the Markdown rule (preview.ts): checked on every update, comes back by itself when the text is at or below the
+  limit or the limit is raised (the session now also listens to `EditorHostContext.SettingsChanged`). The tab's view mode is
+  never changed on an update, as for Markdown; only the open path picks Raw.
+- Explicit requests draw the current text at any size: Reload/F5, Raw to Rendered/Split, scripts toggle, load remote,
+  `html.*` settings, Save As to another folder. Raw is not gated (the view loads only when shown).
+- Tests: 5 new facts and a 5-case theory in `Folio.ViewModels.Tests/Editor/HtmlPreviewSessionTests` (23 in the class, all
+  pass).
+
+Not verified: no window test (Folio.App.Wpf.Tests `HtmlPreviewTests`, FlaUI) was run or added for this change; the WPF view
+is unchanged and relies on its existing `Notice` binding and same-revision no-reload rule. No Folio.Snap capture of the
+paused notice. Not re-measured end to end.
+
+### Pooled host receive path (folio-8gx.10)
+ADR 0803 fixed host-to-page serialization; a large page-to-host payload (`doc.getText` before a save, page-side paste) was
+still joined, re-encoded, parsed into a rented `JsonDocument`, cloned and unescaped through rented arrays.
+
+Built (ADR 0806; renumber if another 0806 lands first):
+- `TransferAssembler` writes the chunks into one exactly sized, unpooled UTF-8 array (stateful encoder: the same bytes as
+  `Encoding.UTF8.GetBytes` of the joined text, pairs across chunks included) and hashes that; `TransferUpdate.PayloadUtf8`
+  replaces the string (`PayloadJson` is now a decoding convenience property).
+- `BridgeEndpoint` validates the bytes with a `Utf8JsonReader` pass (`PayloadJson.TryValidate`, JsonDocument's default
+  rules) and deserializes from them (`PayloadJson.Deserialize`); no `JsonDocument`, no clone.
+- `PayloadJson.LargeStringConverter` reads escaped strings of 32 KiB or more with its own unescaper (count, then
+  `string.Create`); surrogate `\u` escapes, short or unescaped values use `GetString` as before. It now also handles
+  dictionary keys (found by `Events_are_dispatched_in_order...`: the converter refused `command.invoke` args keys once used
+  for reading).
+- A raw unpaired surrogate in a reassembled payload fails the transfer with `bad_request` (the old path threw an
+  `ArgumentException` while parsing; JSON.stringify never produces one).
+- Numbers (in-process, 52M-character text, 72M-character JSON, Debug, the docs/PERFORMANCE.md machine): allocated
+  1,090 -> 474 MiB, left after a full GC 260 -> 4 to 6 MiB.
+- Tests: `PayloadJsonReadTests` (new, 20 cases: exact reads against System.Text.Json for every BMP character, astral raw and
+  escaped, CR/LF/CRLF/NUL mixes, escapes only, threshold edges, lone surrogate escape, dictionary keys, validation rules,
+  depth), `TransferUtf8Tests` (8: joins across chunk boundaries, split pair, raw lone surrogate), 4 new endpoint cases,
+  `BridgeReceiveMemoryTests` (exact 52M round trip; fails at 640 MiB allocated or 64 MiB retained). Core 2434 pass,
+  ViewModels 743, Architecture 7.
+
+Not verified: the receive inside Folio with a real WebView2 page and the window/FlaUI save paths (not run here: another
+agent owns the desktop; the endpoint code is shared, so `Folio.App.Wpf.Tests` editor/save/large-document tests and the FlaUI
+save smoke tests must be rerun on merge); a Release-build measurement. The wire format and the web layer are unchanged
+(no TS changes, `pnpm ci` not needed).

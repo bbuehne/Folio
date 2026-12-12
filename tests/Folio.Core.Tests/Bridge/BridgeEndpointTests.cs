@@ -478,7 +478,7 @@ public sealed class BridgeEndpointTests : IAsyncLifetime
     }
 
     /// <summary>Builds page-side frames for a chunked message, as the page's client would.</summary>
-    private static List<string> ChunkedFrames(string envelopeHead, string payloadJson, int chunkChars, string transferId = "wt-1", int firstId = 100)
+    internal static List<string> ChunkedFrames(string envelopeHead, string payloadJson, int chunkChars, string transferId = "wt-1", int firstId = 100)
     {
         (TransferRef reference, IReadOnlyList<TransferChunk> chunks) = TransferSplitter.Split(payloadJson, transferId, chunkChars);
         var frames = new List<string>
@@ -546,6 +546,40 @@ public sealed class BridgeEndpointTests : IAsyncLifetime
         BridgeException error = await Assert.ThrowsAsync<BridgeException>(() => getText);
         Assert.Equal(ErrorCode.BadRequest, error.Code);
         Assert.Contains("SHA-256", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{\"version\":5,\"content\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"", "Reassembled payload is not JSON")] // truncated
+    [InlineData("{\"version\":5,\"content\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"} {}", "Reassembled payload is not JSON")] // two values
+    [InlineData("[\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"]", "payload must be a JSON object")]
+    public async Task A_chunked_response_that_is_not_one_JSON_object_fails_the_request(string payloadJson, string expected)
+    {
+        // folio-8gx.10: the reassembled bytes are checked without JsonDocument; the outcomes are those of the old path.
+        BridgeEndpoint endpoint = await Ready(chunkChars: SmallChunk, maxMessageBytes: SmallMax);
+        Task<DocGetTextResult> getText = endpoint.RequestAsync(BridgeMessages.DocGetText, new DocGetTextPayload { DocId = "d" }, Ct);
+        JsonObject request = await _transport.WaitForTypeAsync("doc.getText", "request");
+        string head = $$"""{"v":1,"id":"w-95","kind":"response","type":"doc.getText","correlationId":"{{(string)request["id"]!}}" """.TrimEnd();
+        foreach (string frame in ChunkedFrames(head, payloadJson, SmallChunk)) await endpoint.ReceiveAsync(Source, frame);
+
+        BridgeException error = await Assert.ThrowsAsync<BridgeException>(() => getText);
+        Assert.Equal(ErrorCode.BadRequest, error.Code);
+        Assert.Contains(expected, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_chunked_response_with_a_long_escaped_text_reads_back_exactly()
+    {
+        // Long enough for the long-string reader at the default chunk size, with every escape JSON.stringify writes.
+        BridgeEndpoint endpoint = await Ready();
+        Task<DocGetTextResult> getText = endpoint.RequestAsync(BridgeMessages.DocGetText, new DocGetTextPayload { DocId = "d" }, Ct);
+        JsonObject request = await _transport.WaitForTypeAsync("doc.getText", "request");
+        string text = BridgeReceiveMemoryTests.Repeat(BridgeReceiveMemoryTests.Pattern, 3_000_000);
+        string payloadJson = PayloadJson.Serialize(new DocGetTextResult { Version = 5, Content = text }, BridgeJsonContext.Default.DocGetTextResult);
+        string head = $$"""{"v":1,"id":"w-95","kind":"response","type":"doc.getText","correlationId":"{{(string)request["id"]!}}" """.TrimEnd();
+        foreach (string frame in ChunkedFrames(head, payloadJson, (int)ProtocolConstants.ChunkChars)) await endpoint.ReceiveAsync(Source, frame);
+
+        DocGetTextResult result = await getText;
+        Assert.True(string.Equals(text, result.Content, StringComparison.Ordinal), "content differs");
     }
 
     [Fact]

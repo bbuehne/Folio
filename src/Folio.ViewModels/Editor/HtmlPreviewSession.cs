@@ -35,6 +35,13 @@ public sealed record HtmlViewState(
 {
     /// <summary>Before the first update.</summary>
     public static HtmlViewState Empty { get; } = new(null, null, null, true, false, 0, null);
+
+    /// <summary>
+    /// True while automatic reloads are paused because the buffer grew above the preview limit (folio-8gx.9): the view keeps
+    /// the page of <see cref="Revision"/>, which shows an earlier text, until the text is at or below the limit again or the
+    /// user asks for it (Reload, switching to the rendered view, scripts or remote toggles).
+    /// </summary>
+    public bool LiveReloadPaused { get; init; }
 }
 
 /// <summary>What happened to a link the page asked to follow (for the log and tests).</summary>
@@ -91,6 +98,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
     private ITimer? _editTimer;
     private int _blockedRemote;
     private double _zoom;
+    private TabViewMode _lastViewMode;
     private bool _disposed;
 
     public HtmlPreviewSession(
@@ -108,6 +116,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _links = new ExternalLinkGate(_options.TimeProvider);
         _served = tab.Document;
         _zoom = tab.EffectiveZoom;
+        _lastViewMode = tab.ViewMode;
         ToggleScriptsCommand = new RelayCommand(() => ScriptsDisabled = !ScriptsDisabled);
         LoadRemoteCommand = new RelayCommand(AllowRemoteForDocument);
         ReloadCommand = new RelayCommand(Reload);
@@ -115,6 +124,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.DocumentChanged += OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested += OnPreviewHeadingRevealRequested;
         _context.HtmlSettingsChanged += OnHtmlSettingsChanged;
+        _context.SettingsChanged += OnHtmlSettingsChanged; // largeFile.previewThresholdBytes (folio-8gx.9)
         Recompute(reload: true, why: "opened");
     }
 
@@ -202,8 +212,39 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         ? "Remote content is blocked (1 request)."
         : $"Remote content is blocked ({_blockedRemote} requests).";
 
-    /// <summary>Why the view shows nothing (untitled document, folder that cannot be served), or null.</summary>
-    public string? Notice => State.Notice;
+    /// <summary>
+    /// Why the view shows nothing (untitled document, folder that cannot be served), why it shows an earlier text (live reload
+    /// paused above the preview limit, folio-8gx.9), or null.
+    /// </summary>
+    public string? Notice
+    {
+        get
+        {
+            HtmlViewState state = State;
+            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null);
+        }
+    }
+
+    /// <summary>
+    /// The notice while live reload is paused. Worded like the Markdown preview's large-file notice (preview.ts), with the
+    /// limit formatted the same way, so both views name the same setting and size.
+    /// </summary>
+    internal static string PausedNotice(long thresholdBytes) =>
+        $"Live reload is paused: this document is larger than {FormatLimit(thresholdBytes)} (setting largeFile.previewThresholdBytes). "
+        + "The view shows an earlier version; Reload shows the current text.";
+
+    /// <summary>The page's <c>formatBytes</c> (preview.ts): MB with one decimal at or above 1 MiB, else whole KB.</summary>
+    internal static string FormatLimit(long bytes)
+    {
+        const double Mib = 1024 * 1024;
+        return bytes >= Mib
+            ? (Math.Round(bytes / Mib * 10, MidpointRounding.AwayFromZero) / 10).ToString(System.Globalization.CultureInfo.InvariantCulture) + " MB"
+            : Math.Round(bytes / 1024.0, MidpointRounding.AwayFromZero).ToString(System.Globalization.CultureInfo.InvariantCulture) + " KB";
+    }
+
+    /// <summary><c>largeFile.previewThresholdBytes</c> as the editor pages get it (Core's default until settings arrive).</summary>
+    private long PreviewThresholdBytes =>
+        _context.Settings.PreviewThresholdBytes ?? FolioSettings.Defaults.LargeFile.PreviewThresholdBytes;
 
     /// <summary>
     /// The bytes served for the document URL of <paramref name="revision"/> (ADR 0402): the buffer as UTF-8 (the response says
@@ -304,6 +345,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;
         _context.HtmlSettingsChanged -= OnHtmlSettingsChanged;
+        _context.SettingsChanged -= OnHtmlSettingsChanged;
     }
 
     private void OnPreviewHeadingRevealRequested(object? sender, PreviewHeadingRevealEventArgs e)
@@ -341,6 +383,18 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
             case nameof(DocumentTabViewModel.HtmlScriptsOverride):
             case nameof(DocumentTabViewModel.RemoteContentAllowed):
                 Recompute(reload: false, why: e.PropertyName);
+                break;
+            case nameof(DocumentTabViewModel.ViewMode):
+                // Choosing to see the view again (Raw to Rendered or Split) is a request for the current text, as the open path's
+                // "choosing Rendered still draws it" (ADR 0804): a paused view loads it (folio-8gx.9).
+                TabViewMode mode = _tab.ViewMode;
+                bool shown = _lastViewMode == TabViewMode.Raw && mode != TabViewMode.Raw;
+                _lastViewMode = mode;
+                if (shown && State.LiveReloadPaused)
+                {
+                    Recompute(reload: true, why: "view shown while live reload was paused");
+                }
+
                 break;
             case nameof(DocumentTabViewModel.EffectiveZoom):
                 Volatile.Write(ref _zoom, _tab.EffectiveZoom);
@@ -388,7 +442,14 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
     }
 
     /// <summary>Builds the state from the tab, the settings and the buffer; raises <see cref="StateChanged"/> if anything changed.</summary>
-    /// <param name="reload">Load again even if nothing changed.</param>
+    /// <param name="reload">Load again even if nothing changed; an explicit request, so it loads the current text at any size.</param>
+    /// <remarks>
+    /// Size gate (folio-8gx.9): when only the text changed (typing, a change from disk, Revert), the rendered view is shown (not
+    /// Raw) and the new text is above <c>largeFile.previewThresholdBytes</c>, the view is not reloaded. The state keeps its
+    /// revision and served text and sets <see cref="HtmlViewState.LiveReloadPaused"/>, and <see cref="Notice"/> says so. The
+    /// Markdown preview's rule (preview.ts) is the model: the limit is checked on every update and the view comes back by itself
+    /// once the text is at or below it. A hidden view (Raw) costs nothing to keep current, so it is not gated.
+    /// </remarks>
     private void Recompute(bool reload, string why)
     {
         HtmlViewState previous = State;
@@ -402,20 +463,45 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         bool scripts = _tab.HtmlScriptsEnabled(_context.Html.ScriptsEnabledByDefault);
         bool remote = _tab.HtmlRemoteAllowed(_context.Html.AllowRemoteContent);
         TextDocument current = _tab.Document;
+        bool otherChanged = previous == HtmlViewState.Empty
+            || !string.Equals(folder, previous.Folder, StringComparison.Ordinal) || documentUri != previous.DocumentUri
+            || scripts != previous.ScriptsEnabled || remote != previous.RemoteAllowed || notice != previous.Notice;
         bool contentChanged;
         lock (_contentGate)
         {
             contentChanged = !string.Equals(current.Text, _served.Text, StringComparison.Ordinal);
-            if (contentChanged)
+        }
+
+        if (contentChanged && !reload && !otherChanged && documentUri is not null && _tab.ViewMode != TabViewMode.Raw
+            && Folio.ViewModels.Documents.OpenViewMode.ExceedsPreviewLimit(current.Text, PreviewThresholdBytes))
+        {
+            if (!previous.LiveReloadPaused)
+            {
+                _log.LogInformation("HTML view of {Title}: live reload paused ({Why}): the text is above the preview limit of {Limit} bytes",
+                    _tab.Title, why, PreviewThresholdBytes);
+                var paused = previous with { LiveReloadPaused = true };
+                Volatile.Write(ref _state, paused);
+                OnPropertyChanged(nameof(Notice));
+                StateChanged?.Invoke(this, paused); // same revision: the view does not load
+            }
+            else
+            {
+                OnPropertyChanged(nameof(Notice)); // the limit may have changed
+            }
+
+            return;
+        }
+
+        if (contentChanged)
+        {
+            lock (_contentGate)
             {
                 _served = current;
                 _servedBytes = null;
             }
         }
 
-        bool changed = reload || contentChanged || previous == HtmlViewState.Empty
-            || !string.Equals(folder, previous.Folder, StringComparison.Ordinal) || documentUri != previous.DocumentUri
-            || scripts != previous.ScriptsEnabled || remote != previous.RemoteAllowed || notice != previous.Notice;
+        bool changed = reload || contentChanged || otherChanged;
         if (!changed)
         {
             return;
@@ -430,7 +516,8 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
             OnPropertyChanged(nameof(RemoteBarText));
         }
 
-        _log.LogDebug("HTML view of {Title}: revision {Revision} ({Why}; scripts {Scripts}, remote {Remote})", _tab.Title, next.Revision, why, scripts, remote);
+        _log.LogDebug("HTML view of {Title}: revision {Revision} ({Why}; scripts {Scripts}, remote {Remote}{Resumed})", _tab.Title, next.Revision, why, scripts, remote,
+            previous.LiveReloadPaused ? "; live reload resumed" : "");
         OnPropertyChanged(nameof(ScriptsDisabled));
         OnPropertyChanged(nameof(IsRemoteBarVisible));
         OnPropertyChanged(nameof(Notice));

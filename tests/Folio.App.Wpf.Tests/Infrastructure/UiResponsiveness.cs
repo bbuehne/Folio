@@ -16,6 +16,8 @@ internal sealed class UiResponsiveness
     private readonly GcPauseRecorder _gc;
     private readonly ThreadCpuClock _uiCpu = ThreadCpuClock.ForCurrentThread();
     private readonly UiStallSampler _stalls;
+    private readonly uint? _hardFaultsAtStart = UiStallSampler.QueryOwnHardFaults();
+    private uint? _hardFaultsAtStop;
 
     /// <summary>Starts measuring. Call on the dispatcher's thread.</summary>
     public UiResponsiveness(Dispatcher dispatcher)
@@ -35,6 +37,7 @@ internal sealed class UiResponsiveness
     public async Task StopAsync()
     {
         await Probe.StopAsync();
+        _hardFaultsAtStop = UiStallSampler.QueryOwnHardFaults();
         _monitor.Dispose();
         await _gc.StopAsync();
         _gc.Dispose();
@@ -42,6 +45,7 @@ internal sealed class UiResponsiveness
     }
 
     public override string ToString() =>
-        $"{Probe}; {_stalls}; {_monitor}; {_gc}; {Environment.ProcessorCount} logical processors, server GC {System.Runtime.GCSettings.IsServerGC}, " +
+        $"{Probe}; {_stalls}; {_monitor}; {_gc}; hard page faults of this process in the window " +
+        $"{(_hardFaultsAtStart is uint a && _hardFaultsAtStop is uint b ? (b - a).ToString(System.Globalization.CultureInfo.InvariantCulture) : "?")}; {Environment.ProcessorCount} logical processors, server GC {System.Runtime.GCSettings.IsServerGC}, " +
         $"GC latency mode {System.Runtime.GCSettings.LatencyMode}";
 }

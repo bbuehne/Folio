@@ -70,7 +70,9 @@ public sealed class FindInFilesPanelTests(WpfUiThread ui) : IDisposable
         try
         {
             var probe = new UiResponsiveness(ui.Dispatcher);
+            long openStart = System.Diagnostics.Stopwatch.GetTimestamp();
             vm.Open("hit");
+            double openMs = System.Diagnostics.Stopwatch.GetElapsedTime(openStart).TotalMilliseconds;
             DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(60);
             while (vm.IsSearching || vm.LastSummary is null)
             {
@@ -80,7 +82,9 @@ public sealed class FindInFilesPanelTests(WpfUiThread ui) : IDisposable
 
             await probe.StopAsync();
             TestContext.Current.TestOutputHelper?.WriteLine(
-                $"10,000 matches in {vm.Files.Count} files, search {vm.LastSummary.Elapsed.TotalMilliseconds:0} ms; {probe}");
+                $"10,000 matches in {vm.Files.Count} files, search {vm.LastSummary.Elapsed.TotalMilliseconds:0} ms, Open on the UI thread {openMs:0} ms; " +
+                $"startup warm-up {ui.Warmup.Modules.Count} framework images, {ui.Warmup.Bytes / (1024 * 1024)} MB, " +
+                $"{ui.Warmup.Elapsed.TotalMilliseconds:0} ms; {probe}");
 
             Assert.Equal(10_000, vm.MatchCount);
             Assert.True(vm.LastSummary.Truncated);

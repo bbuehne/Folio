@@ -1858,3 +1858,33 @@ untouched. Unverified: the 64 MiB-cap boundary on the export read (the cap is a 
 - The theme and colour changes were checked against the snapshot baselines (`snapshots.spec`), which still pass within
   tolerance. They were not regenerated.
 - The rich-copy golden (`tests/bridge-contract/clipboard/rich-selection.json`) was regenerated for the new code colours.
+
+### Find in Files first-layout stall (folio-8gx.11)
+**Cause (evidence, not a trace of the runner).** CI run 48926255877 failed `FindInFilesPanelTests` with the UI thread
+unavailable for 273 ms (limit 250). The sampler saw the UI thread in `Waiting/Executive` the whole time, about 17.5 ms of
+CPU across it, no lock and no GC, still inside the test's synchronous `vm.Open("hit")` (the first use of the Fluent
+`TextBox`, text and `TreeView` code in the process). Both captured stacks have their innermost frame at a method's first
+instruction inside `PresentationFramework.dll`. A kernel wait entered from ordinary code, not a system call stub, is a page
+fault: the code pages of the framework image were read from the runner's cold disk on the UI thread. Locally the same
+pages are in memory. Reproduced locally with a never-mapped copy of the runtime (`DOTNET_ROOT`, unbuffered copy): the
+test window took 372-422 hard page faults instead of 29. On NVMe that costs only a few ms, so the stall's length itself
+did not reproduce. ADR 0816.
+
+**Built.**
+- `Services/FrameworkImageWarmup` (App.Wpf): once after the first window painted (ApplicationIdle, next to the recent-list
+  prune), a background-mode thread touches every readable page of the .NET and WPF framework images, about 67-82 MB.
+  The disk reads then happen off the UI thread. With it first, the cold-copy test window took 105 hard faults, all in
+  images loaded later. The app logs "Framework images warmed: N images, M MB in T ms" (74 images, 82 MB, 26 ms warm here).
+- `WpfUiThread` (test fixture) runs the same warm-up before the first test, as the app does at startup.
+- `PrefetchVirtualMemory` was tried first and dropped: measured, it did not reduce the hard faults of touching the images.
+- Diagnostics: `NativeStack` says whether the innermost instruction's page was resident ("page fault in progress");
+  `UiStallSampler` reports the process's hard faults across the longest stall; `UiResponsiveness` reports them for the
+  window; `FindInFilesPanelTests` logs `Open`'s time and the warm-up's size.
+- Tests: new `FrameworkImageWarmupTests` (2). The 250 ms bound is unchanged.
+- Runs: Core 2546 (1 failure, `HtmlExportFileTests.Replaces_an_existing_file_whole` in `File.Replace`, untouched code,
+  passed 3 of 3 reruns), ViewModels 803, Architecture 10, App.Wpf 428, all passing. FlaUI `FindInFilesTests` passing.
+
+**Known issues and limits.**
+- Not proven on CI that the stall was page faults, nor that the warm-up removes it there. The next CI run's log has the
+  answer: if the test logs a stall, look for "ip page NOT resident" and the hard-fault counts.
+- Images loaded after the warm-up (a feature's first assembly) are not covered.

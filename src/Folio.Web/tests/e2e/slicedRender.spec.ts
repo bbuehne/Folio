@@ -1,0 +1,108 @@
+/**
+ * Time-sliced first render of a large Markdown document (folio-8gx.8, ADR 0807), in Edge against the fake host.
+ *
+ * Before folio-8gx.8 the first patch of a 1.5 MiB document was one main-thread task of about a second: the page took
+ * no input and could not scroll until it ended. Now the patch yields between slices, so the page answers within the
+ * frame it is laying out. This spec measures that (Long Tasks API, and how long a task queued from outside waits),
+ * checks that the top of the document shows while the page is still pending, and that the result is the DOM the other,
+ * non-progressive patch path builds for the same document. That the sliced DOM equals an unsliced patch exactly is
+ * asserted in Vitest (patch.test.ts, preview.test.ts), where both run side by side.
+ *
+ * The limits are several times the measured values (docs/PERFORMANCE.md) and far below the unsliced task.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { generateMarkdown } from '../perf/perfSupport';
+import { openEditorPage, waitRendered } from './harness';
+
+const SIZE = 1536 * 1024;
+
+function payload(content: string, docId: string, version = 1): Record<string, unknown> {
+  return { docId, displayName: 'big.md', languageId: 'markdown', newLineEol: 'lf', content, version, readOnly: false };
+}
+
+interface Article {
+  html: string;
+  blocks: number;
+  starts: number[];
+}
+
+async function article(page: Page): Promise<Article> {
+  return page.evaluate(() => {
+    const el = document.querySelector('#folio-preview .folio-markdown');
+    if (el === null) throw new Error('no preview article');
+    const starts = [...el.children].map((c) => Number(c.getAttribute('data-source-start'))).filter((n) => Number.isFinite(n) && n > 0);
+    return { html: el.innerHTML, blocks: el.childNodes.length, starts };
+  });
+}
+
+test('a large first render keeps the page responsive, shows the top first and ends complete', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openEditorPage(page);
+  const content = generateMarkdown(SIZE);
+  await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload(content, 'big'));
+  await page.evaluate(() => {
+    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number };
+    w.__longest = 0;
+    w.__inputDelay = 0;
+    w.__inputs = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.__longest = Math.max(w.__longest, e.duration);
+    }).observe({ type: 'longtask', buffered: false });
+    // Event Timing: only events of 16 ms or more are reported; none means every key was handled within a frame.
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as PerformanceEventTiming[]) w.__inputDelay = Math.max(w.__inputDelay, e.processingStart - e.startTime);
+    }).observe({ type: 'event', durationThreshold: 16, buffered: false } as PerformanceObserverInit);
+    document.addEventListener('keydown', () => w.__inputs++, true);
+  });
+  await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'big', mode: 'rendered' }));
+
+  // While it renders: how long does a task queued from outside (a Playwright evaluate) wait for the main thread, and is
+  // the top of the document shown before the page reports complete?
+  let longestWait = 0;
+  let partial: { blocks: number; state: string | undefined } | undefined;
+  for (;;) {
+    const t0 = Date.now();
+    const probe = await page.evaluate(() => ({
+      state: document.documentElement.dataset['folioRenderState'],
+      seq: document.documentElement.dataset['folioRenderSeq'],
+      blocks: document.querySelector('#folio-preview .folio-markdown')?.childNodes.length ?? 0,
+    }));
+    longestWait = Math.max(longestWait, Date.now() - t0);
+    if (probe.state === 'complete' && probe.seq === '1') break;
+    if (partial === undefined && probe.blocks > 0) partial = { blocks: probe.blocks, state: probe.state };
+    if (probe.blocks > 0) await page.keyboard.press('Shift'); // real input while the blocks go in
+  }
+
+  await waitRendered(page, 1);
+  const timing = await page.evaluate(() => {
+    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number };
+    return { longestTask: w.__longest, inputDelay: w.__inputDelay, inputs: w.__inputs };
+  });
+  const sliced = await article(page);
+  console.log(
+    `[sliced] ${String(SIZE / 1024)} KiB: longest task ${String(Math.round(timing.longestTask))} ms, longest wait for a queued task ${String(longestWait)} ms, ` +
+      `${String(timing.inputs)} keys, longest input delay ${String(Math.round(timing.inputDelay))} ms, first shown ${String(partial?.blocks)} of ${String(sliced.blocks)} nodes`,
+  );
+
+  expect(partial?.state).toBe('pending');
+  expect(partial?.blocks ?? 0).toBeLessThan(sliced.blocks);
+  expect(timing.longestTask).toBeLessThan(400); // unsliced: about 1,000 ms for this document
+  expect(longestWait).toBeLessThan(600);
+  expect(timing.inputs).toBeGreaterThan(0);
+  expect(timing.inputDelay).toBeLessThan(400);
+
+  // Every block, in source order: no batch lost, repeated or reordered.
+  expect(sliced.starts.length).toBeGreaterThan(1000);
+  for (let i = 1; i < sliced.starts.length; i++) expect(sliced.starts[i]).toBeGreaterThan(sliced.starts[i - 1] ?? 0);
+  expect(await page.evaluate(() => window.__folioHost.events('render.completed').length)).toBe(1);
+
+  // The same document reached through the other patch path (a non-empty preview: every block built off the page, then
+  // inserted at once) gives the same DOM.
+  await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload('Short.\n', 'other'));
+  await waitRendered(page, 2);
+  await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload(content, 'other', 2));
+  await waitRendered(page, 3);
+  const other = await article(page);
+  expect(other.blocks).toBe(sliced.blocks);
+  expect(other.html === sliced.html).toBe(true); // not toBe on 5 MB strings: the diff would be unreadable
+});

@@ -145,6 +145,40 @@ API):
 Split view, keystroke to updated preview (median of 3): 100 KiB 82 ms (SPEC 5.2 target 150 ms), 1 MiB 678 ms, 2 MiB
 1486 ms. The worker's parse is linear at about 1.2 to 1.5 s per MiB.
 
+#### Time-sliced first render (folio-8gx.8, ADR 0807)
+
+Same machine, 2026-12-12, `pnpm run test:perf` (`preview.spec.ts`), Edge (msedge channel) with the fake host. "Before" is
+commit acc3cf5 rebuilt and measured in the same session (2 runs), "after" is folio-8gx.8 (3 to 5 runs); ranges are over
+the runs. Another agent was using the desktop at the same time, so single runs varied by up to 25 percent.
+
+| Size | Rendered, before | Rendered, after | Longest task, before | Longest task, after |
+|---|---|---|---|---|
+| 256 KiB | 0.49 to 0.51 s | 0.60 to 0.70 s | 164 to 165 ms | 0 to 57 ms |
+| 1 MiB | 1.24 to 1.26 s | 1.43 to 1.78 s | 602 to 617 ms | 59 to 85 ms |
+| 2 MiB | 2.86 to 2.92 s | 3.26 to 4.12 s | 1362 to 1401 ms | 68 to 87 ms |
+| 4.77 MiB | 6.60 to 6.80 s | 8.13 to 8.92 s | 2969 to 3044 ms | 131 to 191 ms |
+
+("0 ms": no task reached the Long Tasks API's 50 ms threshold.) Split view, keystroke to preview, after: 100 KiB 81 to 82 ms,
+1 MiB 635 to 763 ms, 2 MiB 1194 to 1875 ms (before, same session: 80 to 81, 633 to 646, 1447 to 1451 ms); a keystroke
+patch builds one block and finishes in its first slice, so these differ only by noise.
+
+What the numbers mean:
+- **Responsiveness.** The first patch no longer blocks: it builds for 8 ms, then yields with an ordinary-priority task
+  (`scheduler.postTask`). In `tests/e2e/slicedRender.spec.ts` (1.5 MiB, 11,535 top-level nodes) a task queued from outside
+  waited at most 86 to 90 ms and real key presses during the render had an input delay of 57 to 70 ms (with the slice
+  budget set to 10^9 ms, i.e. one task as before: the queued task waited 1,464 ms, the longest task was 1,073 ms, and the
+  spec failed). The longest tasks left at 4.8 MiB are the frames after
+  a batch of blocks is inserted (layout and pre-paint, 50 to 150 ms, growing with the document) and the worker answer's
+  deserialization (about 80 ms); the Monaco `doc.open` task of the editor (about 140 ms) comes before the render.
+- **Total time.** Render-complete comes 15 to 30 percent later. About 1 s of that at 4.8 MiB is layout the unsliced path
+  also did, in one task right after it had reported complete (trace: 977 ms, layout 609 ms). The rest: the frames after
+  each 250 ms batch (layout plus pre-paint 1.2 s against 0.74 s in one go), slices running somewhat slower than one long
+  loop (3.1 to 3.5 s of slice time against about 2.8 s), and other tasks (Monaco's background tokenization of the hidden
+  editor) getting their turn between slices.
+- **Top first.** The first slice's blocks are in the page within the worker answer's task; later ones arrive every 250 ms.
+- **Not measured in Folio.** `tools/Folio.Perf` launches Folio windows and was not run for this change (another agent
+  owned the desktop); the Folio-side open times above (Markdown 1 MiB 2185 ms, 4.8 MiB 7467 ms) are from before it.
+
 Monaco large-file mode (folio-3ep): Folio creates models with Monaco's defaults, so above 20 MB or 300,000 lines Monaco
 stops tokenizing and above 50 MiB stops syncing the model to workers; nothing had to be tuned.
 
@@ -234,8 +268,10 @@ without starving the owner's own programs, so the rule is covered only by `Spare
 
 ## Known issues and follow-ups
 
-- The first rendered patch of a multi-megabyte Markdown file is one main-thread task (3.4 s at 4.8 MiB): the page does not
-  scroll or respond during it, though Folio's window does. Time-slicing it is follow-up work (folio-8gx.8).
+- ~~The first rendered patch of a multi-megabyte Markdown file is one main-thread task (3.4 s at 4.8 MiB).~~ Time-sliced
+  (folio-8gx.8, ADR 0807): longest task 131 to 191 ms at 4.8 MiB, render-complete 15 to 30 percent later. A patch of an
+  already shown document (an agent rewriting all of a large file) builds in slices but changes the DOM, and lays it out, in
+  one step.
 - Live split-view updates above about 1 MiB lag by the full parse (0.7 s per MiB); the 150 ms target is for typical
   documents.
 - ~~The HTML view's 700 ms live reload (ADR 0402) has no size gate (folio-8gx.9).~~ Fixed by ADR 0805: above the preview limit

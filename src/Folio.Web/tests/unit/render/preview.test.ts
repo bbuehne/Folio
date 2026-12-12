@@ -398,6 +398,169 @@ describe('LivePreview', () => {
   });
 });
 
+describe('LivePreview: time-sliced patches (folio-8gx.8, ADR 0807)', () => {
+  /** Slices of MIN_SLICE_BLOCKS blocks (the clock advances 1 ms per reading), each waiting for `release()`. */
+  function slicedSetup(): Setup & { waiting: () => number; release: () => Promise<void>; drain: () => Promise<number>; states: string[] } {
+    document.body.replaceChildren();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const backend = new ManualBackend();
+    const completed: RenderCompletedPayload[] = [];
+    const pending: boolean[] = [];
+    const storage = new Map<string, string>();
+    const states: string[] = [];
+    const tracker = new PageRenderTracker((state, seq) => states.push(`${state}:${String(seq)}`));
+    tracker.editor('complete', 1);
+    let clock = 0;
+    const queue: (() => void)[] = [];
+    const preview = new LivePreview({
+      root,
+      backend,
+      emit: (p) => completed.push(p),
+      setPending: (p) => {
+        pending.push(p);
+        tracker.preview(p);
+      },
+      storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+      schedule: (fn) => {
+        fn();
+      },
+      slicing: { budgetMs: 4, now: () => clock++, yieldToHost: () => new Promise<void>((resolve) => queue.push(resolve)) },
+    });
+    const release = async (): Promise<void> => {
+      const next = queue.shift();
+      if (next === undefined) throw new Error('nothing is waiting');
+      next();
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+    const drain = async (): Promise<number> => {
+      let slices = 0;
+      while (queue.length > 0) {
+        await release();
+        slices++;
+      }
+
+      return slices;
+    };
+    return { root, backend, preview, completed, pending, storage, waiting: () => queue.length, release, drain, states };
+  }
+
+  const long = (word: string, n = 120): string => Array.from({ length: n }, (_, i) => (i % 15 === 0 ? `# ${word} heading ${String(i)}\n` : `${word} paragraph ${String(i)}.\n`)).join('\n');
+
+  /** The DOM an unsliced preview shows for `text`. */
+  async function unsliced(text: string): Promise<string> {
+    const { root, backend, preview } = setup();
+    preview.setMode('rendered');
+    preview.open(doc(text));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    const html = content(root).innerHTML;
+    preview.dispose();
+    return html;
+  }
+
+  it('shows the top first, stays pending until the last slice, then completes once with the unsliced DOM', async () => {
+    const text = long('Alpha');
+    const expected = await unsliced(text);
+    const { root, backend, preview, completed, states, waiting, drain } = slicedSetup();
+    preview.setMode('rendered');
+    preview.open(doc(text, 3));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    expect(waiting()).toBe(1); // sliced
+    expect(content(root).childNodes.length).toBeGreaterThan(0); // the top shows already
+    expect(content(root).querySelector('h1')?.textContent).toBe('Alpha heading 0');
+    expect(content(root).innerHTML).not.toBe(expected);
+    expect(completed).toEqual([]);
+    expect(states.at(-1)).toBe('pending:1');
+    expect(root.dataset['folioPreviewVersion']).toBeUndefined();
+
+    expect(await drain()).toBeGreaterThan(2);
+    expect(content(root).innerHTML).toBe(expected);
+    expect(completed).toEqual([expect.objectContaining({ docId: 'd1', version: 3, blockErrors: 0 })]);
+    // The editor's own completion, then pending for the whole sliced render, then complete once after the last slice.
+    expect(states).toEqual(['complete:1', 'pending:1', 'complete:1']);
+    expect(preview.lastRender?.stats.created).toBeGreaterThan(100);
+  });
+
+  it('a newer version mid-slicing: no interleaving, one render after it from that base, only the newest completes', async () => {
+    const v1 = long('Alpha');
+    const v2 = v1.replace('Alpha paragraph 1.', 'Edited paragraph 1.');
+    const expected = await unsliced(v2);
+    const { root, backend, preview, completed, release, drain } = slicedSetup();
+    preview.setMode('split');
+    preview.open(doc(v1, 1));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    await release();
+    preview.changed(doc(v2, 2));
+    await vi.runAllTimersAsync();
+    expect(backend.requests).toHaveLength(1); // the sliced render is still in flight: the edit waits for it
+    await drain();
+    expect(completed).toEqual([]); // version 1 is shown but superseded: never completed
+    await vi.runAllTimersAsync();
+    expect(backend.requests).toHaveLength(2);
+    expect(backend.requests[1]?.baseId).toBe(backend.requests[0]?.id);
+    await backend.answer();
+    await drain();
+    expect(content(root).innerHTML).toBe(expected);
+    expect(completed.map((c) => c.version)).toEqual([2]);
+    expect(preview.lastRender?.stats.created).toBeLessThan(5); // incremental against the sliced render
+  });
+
+  it('another document opened mid-slicing cancels the sliced render: none of its blocks are added afterwards', async () => {
+    const { root, backend, preview, completed, release, drain } = slicedSetup();
+    preview.setMode('rendered');
+    preview.open(doc(long('Alpha'), 1, 1, 'a'));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    await release();
+    preview.open(doc(long('Beta'), 1, 2, 'b'));
+    expect(content(root).childNodes).toHaveLength(0);
+    await vi.runAllTimersAsync();
+    expect(backend.requests.map((r) => r.baseId)).toEqual([null, null]);
+    await drain(); // the cancelled render's waiting slice resumes and stops
+    expect(content(root).childNodes).toHaveLength(0);
+    await backend.answer();
+    await drain();
+    expect(content(root).textContent).not.toContain('Alpha');
+    expect(content(root).innerHTML).toBe(await unsliced(long('Beta')));
+    expect(completed.map((c) => c.docId)).toEqual(['b']);
+  });
+
+  it('closing the document mid-slicing stops the sliced render and completes nothing', async () => {
+    const { root, backend, preview, completed, release, drain } = slicedSetup();
+    preview.setMode('rendered');
+    preview.open(doc(long('Alpha')));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    await release();
+    preview.closed();
+    const count = content(root).childNodes.length;
+    await drain();
+    expect(content(root).childNodes).toHaveLength(count);
+    expect(completed).toEqual([]);
+  });
+
+  it('a heading picked in the outline before its block was inserted is revealed when the render finished', async () => {
+    const text = long('Alpha');
+    const { root, backend, preview, drain } = slicedSetup();
+    preview.setMode('rendered');
+    preview.open(doc(text));
+    await vi.runAllTimersAsync();
+    await backend.answer();
+    const lastHeading = text.split('\n').findLastIndex((l) => l.startsWith('# ')) + 1;
+    expect(content(root).querySelector(`h1[data-source-start="${String(lastHeading)}"]`)).toBeNull();
+    const top = vi.fn();
+    Object.defineProperty(root, 'scrollTop', { configurable: true, get: () => 0, set: top });
+    expect(preview.revealLine(lastHeading)).toBe(true);
+    expect(top).not.toHaveBeenCalled();
+    await drain();
+    expect(content(root).querySelector(`h1[data-source-start="${String(lastHeading)}"]`)).not.toBeNull();
+    expect(top).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('exceedsUtf8Bytes', () => {
   it('counts UTF-8 bytes exactly', () => {
     expect(exceedsUtf8Bytes('abc', 3)).toBe(false);

@@ -1293,10 +1293,8 @@ Built:
   (one page at a time, search then toggle from results, switch writes settings.json and its reset removes the key).
 
 Deviations from the design (each with a Beads issue, discovered-from folio-5l5):
+- The window did not remember its size and position; built later in folio-5vt (see "Settings window placement").
 - The Welcome window read its own strings; fixed in folio-096 (see "Welcome uses the Settings wording" below).
-
-- The window does not remember its size and position (built later: folio-5vt, see "Settings window placement").
-- The Welcome window does not read its labels from `SettingsCatalog` yet (folio-096).
 - No zoom preview sample (a mock-up embellishment) and no highlighting of search terms in results.
 - Keyboard shortcuts: a button that opens the Command Palette (owner decision q21; an editable page is folio-cb6).
 

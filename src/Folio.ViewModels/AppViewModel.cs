@@ -48,6 +48,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private bool _disposed;
     private SettingsStore? _settingsStore;
     private ISettingsPresenter? _settingsPresenter;
+    private SettingsWindowInfo _settingsWindowInfo = new(false, null, null);
     private IWelcomePresenter? _welcomePresenter;
     private Folio.Core.Integration.WelcomeInstallInfo? _welcomeInstall;
     private WelcomeViewModel? _welcomeModel;
@@ -526,6 +527,15 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             (path, ex) => Dialogs.ShowErrorAsync(path.Length > 0 ? $"Could not open {Path.GetFileName(path)}" : "Open Folder failed", ex.Message)));
     }
 
+    /// <summary>
+    /// What the settings window says about this copy (ADR 0808): whether the Windows integration switches reach Windows (an
+    /// installed copy run normally, ADR 0724), the version, and the path of the preview stylesheet. Call once at startup.
+    /// </summary>
+    public void DescribeSettingsWindow(bool windowsIntegrationApplies, string? version, string? stylesheetPath) =>
+        _settingsWindowInfo = new SettingsWindowInfo(windowsIntegrationApplies, version, stylesheetPath);
+
+    private sealed record SettingsWindowInfo(bool WindowsIntegrationApplies, string? Version, string? StylesheetPath);
+
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>
     public void ShowSettings()
     {
@@ -543,7 +553,17 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 Dialogs,
                 path => OpenPathsAsync([path], newWindow: false),
                 DisplayScale,
-                DefaultApp);
+                DefaultApp,
+                new SettingsWindowServices
+                {
+                    WindowsIntegrationApplies = _settingsWindowInfo.WindowsIntegrationApplies,
+                    Version = _settingsWindowInfo.Version,
+                    StylesheetPath = _settingsWindowInfo.StylesheetPath,
+                    RevealInExplorer = _workspaceShell is { } shell ? path => Task.FromResult(shell.RevealInExplorer(path)) : null,
+                    CheckForUpdates = _updates is null ? null : () => _commands.ExecuteAsync(CommandIds.AppCheckForUpdates),
+                    CanCheckForUpdates = () => CanCheckForUpdates,
+                    ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.AppCommandPalette),
+                });
             model.Disposed += (_, _) =>
             {
                 if (ReferenceEquals(_settingsViewModel, model))

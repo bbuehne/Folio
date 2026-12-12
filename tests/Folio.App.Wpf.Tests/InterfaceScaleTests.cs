@@ -106,7 +106,8 @@ public sealed class InterfaceScaleTests
                     var window = new SettingsWindow(model);
                     Assert.Equal(1.25, InterfaceScaling.ScaleOf(window));
                     Rect work = SystemParameters.WorkArea;
-                    Assert.Equal(Math.Min(620 * 1.25, Math.Max(620, work.Width * 0.95)), window.Width);
+                    // 920 is the redesigned window's design width (SettingsWindow.xaml, folio-5l5; it was 620).
+                    Assert.Equal(Math.Min(920 * 1.25, Math.Max(920, work.Width * 0.95)), window.Width);
                 }
                 finally
                 {

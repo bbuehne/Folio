@@ -1,0 +1,242 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using Folio.App.Wpf.Settings;
+using Folio.Core.Paths;
+using Folio.Core.Settings;
+using Folio.ViewModels.Settings;
+
+namespace Folio.App.Wpf.Tests;
+
+/// <summary>
+/// The redesigned settings window's structure (folio-5l5, ADR 0808), checked without showing it: every catalogue row has
+/// exactly one card, every binding resolves (including the <c>Rows[key]</c> lookups), only the current page is shown, a
+/// search shows the matching pages, and the narrow layout swaps the page list for a picker.
+/// </summary>
+public sealed class SettingsWindowStructureTests
+{
+    private static void WithWindow(Action<SettingsViewModel, SettingsWindow> test)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "folio-wpf-tests", Guid.NewGuid().ToString("N"));
+        AppPaths paths = AppPaths.Resolve(dir, _ => null, _ => dir);
+        try
+        {
+            Sta.Run(() =>
+            {
+                using var store = new SettingsStore(paths);
+                using var model = new SettingsViewModel(store, new InlineDispatcher(), new NoDialogs());
+                var window = new SettingsWindow(model);
+                Lay(window);
+                test(model, window);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) { Directory.Delete(dir, recursive: true); }
+        }
+    }
+
+    /// <summary>Measures and arranges the content (templates apply, bindings run) without creating a window handle.</summary>
+    private static void Lay(SettingsWindow window, double width = 900, double height = 640)
+    {
+        var root = (FrameworkElement)window.Content;
+        root.Measure(new Size(width, height));
+        root.Arrange(new Rect(0, 0, width, height));
+        root.UpdateLayout();
+    }
+
+    private static IEnumerable<DependencyObject> Logical(DependencyObject root)
+    {
+        yield return root;
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is DependencyObject d)
+            {
+                foreach (DependencyObject x in Logical(d))
+                {
+                    yield return x;
+                }
+            }
+        }
+    }
+
+    private static T ById<T>(DependencyObject root, string id)
+        where T : DependencyObject =>
+        Logical(root).OfType<T>().First(e => AutomationProperties.GetAutomationId(e) == id);
+
+    [Fact]
+    public void Every_catalogue_row_has_exactly_one_card()
+    {
+        WithWindow((model, window) =>
+        {
+            var cards = Logical(window).OfType<SettingCard>().ToList();
+            foreach (SettingRowViewModel row in model.AllRows)
+            {
+                Assert.True(cards.Count(c => ReferenceEquals(c.Row, row)) == 1, $"Row {row.Id} has {cards.Count(c => ReferenceEquals(c.Row, row))} cards");
+            }
+
+            Assert.All(cards, c => Assert.NotNull(c.Row));
+            Assert.Equal(model.AllRows.Count, cards.Count);
+        });
+    }
+
+    [Fact]
+    public void Every_page_has_a_content_section()
+    {
+        WithWindow((model, window) =>
+        {
+            foreach (SettingsPageViewModel page in model.Pages)
+            {
+                ById<StackPanel>(window, "SettingsContent_" + page.Id);
+            }
+        });
+    }
+
+    [Fact]
+    public void Bindings_resolve_with_no_errors()
+    {
+        var errors = new List<string>();
+        var listener = new CollectingListener(errors);
+        PresentationTraceSources.Refresh();
+        PresentationTraceSources.DataBindingSource.Listeners.Add(listener);
+        SourceLevels before = PresentationTraceSources.DataBindingSource.Switch.Level;
+        PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error;
+        try
+        {
+            WithWindow((model, window) =>
+            {
+                // Visit every page so each section's templates apply, then a search and the Changed filter.
+                foreach (SettingsPageViewModel page in model.Pages)
+                {
+                    model.SelectedPage = page;
+                    Lay(window);
+                }
+
+                model.SearchText = "a";
+                Lay(window);
+                model.SearchText = string.Empty;
+                model.ChangedOnly = true;
+                Lay(window);
+                window.ApplyLayoutMode(500);
+                Lay(window, 500, 640);
+
+                // The Rows[key] lookups resolve (keys contain dots): the switch is named by its row's label.
+                Assert.Equal(model.Rows["editor.wordWrap"].Label, AutomationProperties.GetName(ById<CheckBox>(window, "Setting_WordWrap")));
+                Assert.Equal(model.Rows["print.orientation"].Label, AutomationProperties.GetName(ById<ChoiceGroupPanel>(window, "Setting_PrintOrientation")));
+            });
+        }
+        finally
+        {
+            PresentationTraceSources.DataBindingSource.Listeners.Remove(listener);
+            PresentationTraceSources.DataBindingSource.Switch.Level = before;
+        }
+
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void Only_the_current_page_is_shown_and_a_search_shows_matching_pages()
+    {
+        WithWindow((model, window) =>
+        {
+            UIElement Section(string id) => ById<StackPanel>(window, "SettingsContent_" + id);
+
+            Assert.Equal("appearance", model.CurrentPage.Id);
+            Assert.Equal(Visibility.Visible, Section("appearance").Visibility);
+            Assert.All(model.Pages.Skip(1), p => Assert.Equal(Visibility.Collapsed, Section(p.Id).Visibility));
+
+            model.ShowPage("print");
+            Assert.Equal(Visibility.Visible, Section("print").Visibility);
+            Assert.Equal(Visibility.Collapsed, Section("appearance").Visibility);
+
+            model.SearchText = "word wrap";
+            Lay(window);
+            Assert.Equal(Visibility.Visible, Section("editor").Visibility);
+            Assert.Equal(Visibility.Collapsed, Section("print").Visibility);
+            SettingCard wrap = Logical(window).OfType<SettingCard>().Single(c => c.Row!.Id == "editor.wordWrap");
+            SettingCard minimap = Logical(window).OfType<SettingCard>().Single(c => c.Row!.Id == "editor.minimap");
+            Assert.Equal(Visibility.Visible, wrap.Visibility);
+            Assert.Equal(Visibility.Collapsed, minimap.Visibility);
+        });
+    }
+
+    [Fact]
+    public void The_narrow_layout_replaces_the_page_list_with_a_picker()
+    {
+        WithWindow((model, window) =>
+        {
+            window.ApplyLayoutMode(900);
+            Assert.False(window.IsNarrowLayout);
+            Assert.Equal(Visibility.Visible, window.NavPane.Visibility);
+            Assert.Equal(Visibility.Collapsed, window.TopBar.Visibility);
+
+            window.ApplyLayoutMode(SettingsLayout.NarrowWidth - 1);
+            Assert.True(window.IsNarrowLayout);
+            Assert.Equal(Visibility.Collapsed, window.NavPane.Visibility);
+            Assert.Equal(Visibility.Visible, window.TopBar.Visibility);
+            Assert.Same(window.NarrowSearchBox, window.ActiveSearchBox);
+            Assert.True(SettingCard.GetIsNarrow(Logical(window).OfType<SettingCard>().First()));
+
+            window.ApplyLayoutMode(SettingsLayout.NarrowWidth);
+            Assert.False(window.IsNarrowLayout);
+            Assert.False(SettingCard.GetIsNarrow(Logical(window).OfType<SettingCard>().First()));
+        });
+    }
+
+    [Fact]
+    public void At_175_percent_the_minimum_window_is_narrow_and_the_default_one_is_not()
+    {
+        // The width comes from the window (not its content, which can be wider than the window it is in).
+        Assert.False(SettingsLayout.IsNarrow(SettingsLayout.EffectiveWidth(920 * 1.75, 1.75)));
+        Assert.True(SettingsLayout.IsNarrow(SettingsLayout.EffectiveWidth(560 * 1.75, 1.75)));
+        Assert.True(SettingsLayout.IsNarrow(SettingsLayout.EffectiveWidth(1100, 2.0)));
+        Assert.Equal(900, SettingsLayout.EffectiveWidth(900, 0));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(500, true)]
+    [InlineData(719.9, true)]
+    [InlineData(720, false)]
+    [InlineData(1200, false)]
+    public void The_layout_is_narrow_below_720_effective_pixels(double width, bool narrow) =>
+        Assert.Equal(narrow, SettingsLayout.IsNarrow(width));
+
+    [Fact]
+    public void A_number_field_steps_within_its_range_and_leaves_bad_text_alone()
+    {
+        Sta.Run(() =>
+        {
+            var field = new NumberField { Step = 1, Minimum = 6, Maximum = 72, Text = "71" };
+            Assert.True(field.StepBy(+1));
+            Assert.Equal("72", field.Text);
+            Assert.True(field.StepBy(+1));
+            Assert.Equal("72", field.Text);
+            field.Text = "6.5";
+            Assert.True(field.StepBy(-1));
+            Assert.Equal("6", field.Text);
+            field.Text = "abc";
+            Assert.False(field.StepBy(+1));
+            Assert.Equal("abc", field.Text);
+        });
+    }
+
+    private sealed class CollectingListener(List<string> errors) : TraceListener
+    {
+        public override void Write(string? message)
+        {
+        }
+
+        public override void WriteLine(string? message)
+        {
+            if (message is not null)
+            {
+                lock (errors)
+                {
+                    errors.Add(message);
+                }
+            }
+        }
+    }
+}

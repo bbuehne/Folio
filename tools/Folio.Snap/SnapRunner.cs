@@ -399,6 +399,14 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                         await StepAsync(label, ct => uia.ScrollIntoViewAsync(scroll.Element, scroll.Timeout ?? _timeouts.Step, ct), Bound(scroll.Timeout), cancellationToken)
                             .ConfigureAwait(false);
                         break;
+                    case SelectStep select:
+                        await StepAsync(label, ct => uia.SelectAsync(select.Element, select.Timeout ?? _timeouts.Step, ct), Bound(select.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case ToggleStep toggle:
+                        await StepAsync(label, ct => uia.ToggleAsync(toggle.Element, toggle.Timeout ?? _timeouts.Step, ct), Bound(toggle.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
                     case CommandStep command:
                         await StepAsync(label, ct => client.RunCommandAsync(window.WindowId, command.CommandId, ct), _timeouts.Step, cancellationToken)
                             .ConfigureAwait(false);

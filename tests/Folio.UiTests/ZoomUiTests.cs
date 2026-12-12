@@ -77,8 +77,8 @@ public class ZoomUiTests
         Assert.True(Near(HeightOf(FolioApp.WaitForRegion(main, "StatusBar")), status * 1.5), "The status bar did not grow with the interface.");
         Assert.True(Near(HeightOf(FolioApp.Find(settings, "Setting_InterfaceScale")), settingsCombo * 1.5), "The settings window did not grow with the interface.");
 
-        // UI Automation still finds and drives the scaled controls.
-        foreach (string id in new[] { "Setting_Theme", "Setting_Zoom", "Setting_FollowWindowsTextSize", "Settings_Close" })
+        // UI Automation still finds and drives the scaled controls. (The search box replaced the Close button in folio-5l5.)
+        foreach (string id in new[] { "Setting_Theme", "Setting_Zoom", "Setting_FollowWindowsTextSize", "Settings_Search" })
         {
             Assert.False(string.IsNullOrWhiteSpace(FolioApp.Find(settings, id).Name), $"{id} has no accessible name at 150%");
         }

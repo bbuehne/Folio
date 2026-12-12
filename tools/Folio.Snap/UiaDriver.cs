@@ -161,6 +161,44 @@ internal sealed class UiaDriver : IDisposable
             },
             cancellationToken);
 
+    /// <summary>Waits for the element as <see cref="WaitForElementAsync"/>, then selects it with the UIA SelectionItem pattern.</summary>
+    public Task SelectAsync(SnapElement element, TimeSpan timeout, CancellationToken cancellationToken) =>
+        Task.Run(
+            () =>
+            {
+                AutomationElement found = FindWithin(element, timeout, cancellationToken);
+                try
+                {
+                    var pattern = found.Patterns.SelectionItem.PatternOrDefault
+                        ?? throw new SnapException($"The element ({element}) does not support selection.");
+                    pattern.Select();
+                }
+                catch (Exception ex) when (ex is COMException or FlaUI.Core.Exceptions.FlaUIException)
+                {
+                    throw new SnapException($"Selecting the element ({element}) failed: {ex.Message}");
+                }
+            },
+            cancellationToken);
+
+    /// <summary>Waits for the element as <see cref="WaitForElementAsync"/>, then toggles it once with the UIA Toggle pattern.</summary>
+    public Task ToggleAsync(SnapElement element, TimeSpan timeout, CancellationToken cancellationToken) =>
+        Task.Run(
+            () =>
+            {
+                AutomationElement found = FindWithin(element, timeout, cancellationToken);
+                try
+                {
+                    var pattern = found.Patterns.Toggle.PatternOrDefault
+                        ?? throw new SnapException($"The element ({element}) does not support Toggle.");
+                    pattern.Toggle();
+                }
+                catch (Exception ex) when (ex is COMException or FlaUI.Core.Exceptions.FlaUIException)
+                {
+                    throw new SnapException($"Toggling the element ({element}) failed: {ex.Message}");
+                }
+            },
+            cancellationToken);
+
     /// <summary>Waits for the document tab with the title and selects it (UIA SelectionItem pattern).</summary>
     public Task SelectTabAsync(string title, TimeSpan timeout, CancellationToken cancellationToken) =>
         Task.Run(

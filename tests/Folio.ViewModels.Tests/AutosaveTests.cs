@@ -299,8 +299,8 @@ public sealed class AutosaveTests : IDisposable
         (_, DocumentTabViewModel tab, string path) = await OpenAsync();
         using var vm = new SettingsViewModel(_settings.Store, _t.Dispatcher, _t.Dialogs);
 
-        vm.AutosaveMode = AutosaveMode.AfterDelay;
-        vm.AutosaveDelayText = "400";
+        vm.AutosaveEnabled = true;
+        vm.AutosaveDelayText = "0.4"; // seconds (folio-5l5)
         Type(tab, "x");
         _time.Advance(TimeSpan.FromMilliseconds(400));
 

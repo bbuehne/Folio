@@ -207,6 +207,37 @@ internal static class SettingsSchema
         current[segments[^1]] = value;
     }
 
+    /// <summary>
+    /// Removes the value at <paramref name="segments"/> if it is there; an object left empty by the removal is removed too
+    /// (up to, not including, the root). Junk on the path (a parent that is not an object) is left alone. True when something
+    /// was removed.
+    /// </summary>
+    public static bool RemoveValue(JsonObject root, string[] segments)
+    {
+        var chain = new List<JsonObject>(segments.Length) { root };
+        for (int i = 0; i < segments.Length - 1; i++)
+        {
+            if (chain[^1][segments[i]] is not JsonObject child)
+            {
+                return false;
+            }
+
+            chain.Add(child);
+        }
+
+        if (!chain[^1].Remove(segments[^1]))
+        {
+            return false;
+        }
+
+        for (int i = chain.Count - 1; i > 0 && chain[i].Count == 0; i--)
+        {
+            chain[i - 1].Remove(segments[i - 1]);
+        }
+
+        return true;
+    }
+
     internal static JsonElement NodeToElement(JsonNode node) => JsonSerializer.SerializeToElement(node);
 
     private static TreeResult Fail(SettingsDiagnosticCode code, string message, List<SettingsDiagnostic> notes) =>

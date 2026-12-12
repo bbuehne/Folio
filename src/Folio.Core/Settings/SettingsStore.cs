@@ -140,6 +140,47 @@ public sealed class SettingsStore : IDisposable
         return result;
     }
 
+    /// <summary>Every settings key (a dotted JSON path such as <c>editor.fontSize</c>), in schema order. <c>schemaVersion</c> is not a setting.</summary>
+    public static IReadOnlyList<string> Keys { get; } = [.. SettingsSchema.All.Select(d => d.Path)];
+
+    /// <summary>
+    /// True when <paramref name="settings"/> holds the default value for <paramref name="key"/> (the value <see cref="FolioSettings.Defaults"/>
+    /// has), whether or not the file names the key. Used by the settings window's "changed from default" marker (ADR 0805).
+    /// </summary>
+    public static bool IsDefault(FolioSettings settings, string key)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return !Descriptor(key).Differs(settings, FolioSettings.Defaults);
+    }
+
+    /// <summary>
+    /// Puts <paramref name="keys"/> back to their defaults by removing them from the settings file (ADR 0805), so the file stays
+    /// minimal (ADR 0050) instead of holding default values. Every other key, known or unknown, is kept in order, as
+    /// <see cref="Update"/> keeps them; an object that only held removed keys is removed too, and <c>schemaVersion</c> is
+    /// stamped as <see cref="Update"/> stamps it. The write is atomic with the same optimistic check as <see cref="Update"/>.
+    /// Nothing is written when none of the keys is in the file (a missing file stays missing). An unusable file is never
+    /// written (ADR 0052): the result says why. Unknown keys throw <see cref="ArgumentException"/> before anything is read.
+    /// </summary>
+    public SettingsUpdateResult ResetToDefault(params string[] keys)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        SettingDescriptor[] descriptors = [.. keys.Distinct(StringComparer.Ordinal).Select(Descriptor)];
+        List<Action> pending = [];
+        SettingsUpdateResult result;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            result = ResetLocked(descriptors, pending);
+        }
+
+        RaiseAll(pending, onWatcherThread: false);
+        return result;
+    }
+
+    private static SettingDescriptor Descriptor(string key) =>
+        SettingsSchema.All.FirstOrDefault(d => d.Path == key)
+            ?? throw new ArgumentException($"'{key}' is not a settings key.", nameof(key));
+
     /// <summary>
     /// Whether the settings file on disk holds <paramref name="key"/> (a schema key such as <c>shell.folioOnPath</c>), with
     /// any value: true means the user (or Folio on their behalf) wrote it; false means the file is missing or does not
@@ -148,8 +189,7 @@ public sealed class SettingsStore : IDisposable
     /// </summary>
     public bool? IsSetInFile(string key)
     {
-        SettingDescriptor descriptor = SettingsSchema.All.FirstOrDefault(d => d.Path == key)
-            ?? throw new ArgumentException($"'{key}' is not a settings key.", nameof(key));
+        SettingDescriptor descriptor = Descriptor(key);
         FileRead read;
         try
         {
@@ -258,38 +298,96 @@ public sealed class SettingsStore : IDisposable
                 SettingsSchema.SetValue(root, d.Segments, d.ToJson(after));
             }
 
-            if (!(root[SettingsSchema.SchemaVersionKey] is JsonValue v && v.TryGetValue(out int existing) && existing > FolioSettings.CurrentSchemaVersion))
+            if (Commit(root, read, pending) is { } done)
             {
-                root[SettingsSchema.SchemaVersionKey] = FolioSettings.CurrentSchemaVersion;
+                return done;
             }
-
-            byte[] data = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
-                .GetBytes(root.ToJsonString(WriteOptions) + Environment.NewLine);
-
-            Directory.CreateDirectory(_directory);
-            bool committed;
-            try
-            {
-                // Optimistic check: another program may have saved since we merged into its content.
-                committed = AtomicFile.WriteAllBytes(_filePath, data, beforeCommit: () => ReadFile().Hash == read.Hash);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return SettingsUpdateResult.Fail($"The settings file could not be written: {ex.Message}");
-            }
-
-            if (!committed)
-            {
-                continue;
-            }
-
-            _lastHash = ContentHash.Compute(data);
-            SettingsSchema.ParseResult parsed = SettingsSchema.Parse(data, exists: true, _migrations);
-            Apply(parsed, SettingsChangeSource.Update, pending);
-            return SettingsUpdateResult.Ok(written: true);
         }
 
         return SettingsUpdateResult.Fail("The settings file kept changing while it was being updated; try again.");
+    }
+
+    private SettingsUpdateResult ResetLocked(SettingDescriptor[] descriptors, List<Action> pending)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            FileRead read;
+            try
+            {
+                read = ReadFile();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return SettingsUpdateResult.Fail($"The settings file could not be read: {ex.Message}");
+            }
+
+            if (!read.Exists)
+            {
+                return SettingsUpdateResult.Ok(written: false); // no file: every key already has its default
+            }
+
+            SettingsSchema.TreeResult tree = SettingsSchema.LoadTree(read.Bytes, _migrations);
+            if (tree.Root is null)
+            {
+                return SettingsUpdateResult.Fail(
+                    $"The settings file was left untouched because it cannot be used: {tree.Fatal!.Message} Fix or delete it, then try again.");
+            }
+
+            bool removed = false;
+            foreach (SettingDescriptor d in descriptors)
+            {
+                removed |= SettingsSchema.RemoveValue(tree.Root, d.Segments);
+            }
+
+            if (!removed)
+            {
+                return SettingsUpdateResult.Ok(written: false);
+            }
+
+            if (Commit(tree.Root, read, pending) is { } done)
+            {
+                return done;
+            }
+        }
+
+        return SettingsUpdateResult.Fail("The settings file kept changing while it was being updated; try again.");
+    }
+
+    /// <summary>
+    /// Stamps the schema version, writes <paramref name="root"/> atomically if the file still is what <paramref name="read"/>
+    /// saw, and applies it. Null when another program saved in between (the caller merges again).
+    /// </summary>
+    private SettingsUpdateResult? Commit(JsonObject root, FileRead read, List<Action> pending)
+    {
+        if (!(root[SettingsSchema.SchemaVersionKey] is JsonValue v && v.TryGetValue(out int existing) && existing > FolioSettings.CurrentSchemaVersion))
+        {
+            root[SettingsSchema.SchemaVersionKey] = FolioSettings.CurrentSchemaVersion;
+        }
+
+        byte[] data = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+            .GetBytes(root.ToJsonString(WriteOptions) + Environment.NewLine);
+
+        Directory.CreateDirectory(_directory);
+        bool committed;
+        try
+        {
+            // Optimistic check: another program may have saved since we merged into its content.
+            committed = AtomicFile.WriteAllBytes(_filePath, data, beforeCommit: () => ReadFile().Hash == read.Hash);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return SettingsUpdateResult.Fail($"The settings file could not be written: {ex.Message}");
+        }
+
+        if (!committed)
+        {
+            return null;
+        }
+
+        _lastHash = ContentHash.Compute(data);
+        SettingsSchema.ParseResult parsed = SettingsSchema.Parse(data, exists: true, _migrations);
+        Apply(parsed, SettingsChangeSource.Update, pending);
+        return SettingsUpdateResult.Ok(written: true);
     }
 
     // ---- reading ----

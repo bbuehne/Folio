@@ -237,3 +237,58 @@ jobs:
           path: logs
           if-no-files-found: warn
           retention-days: 14
+
+  # Diagnostic (folio-a5p): runs 49029735745 and 49032881006 hung in Folio-Setup.exe --silent under winget before
+  # %LOCALAPPDATA%\FolioApp was created. This job runs the same installer directly, with Velopack's log, and records the
+  # process tree every 10 s, so a hang shows which process is waiting. It runs on its own runner beside the winget job.
+  direct-install-probe:
+    name: direct Folio-Setup.exe --silent probe (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Download the release installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path probe | Out-Null
+          Invoke-WebRequest -Uri https://github.com/bbuehne/Folio/releases/download/v0.9.0/Folio-Setup.exe -OutFile probe/Folio-Setup.exe
+          (Get-FileHash probe/Folio-Setup.exe -Algorithm SHA256).Hash | Tee-Object -FilePath probe/sha256.txt
+
+      - name: Run Folio-Setup.exe --silent and watch it for 6 minutes
+        shell: pwsh
+        run: |
+          $log = Join-Path (Resolve-Path probe) 'velopack-setup.log'
+          $p = Start-Process -FilePath probe/Folio-Setup.exe -ArgumentList '--silent', '--log', "`"$log`"" -PassThru
+          $deadline = (Get-Date).AddMinutes(6)
+          $n = 0
+          while (-not $p.HasExited -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 10
+            $n++
+            $all = Get-CimInstance Win32_Process
+            $ids = @($p.Id)
+            do { $more = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId } | ForEach-Object ProcessId); $ids += $more } while ($more.Count -gt 0)
+            $tree = $all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object { "  $($_.ProcessId) <- $($_.ParentProcessId) $($_.Name) $($_.CommandLine)" }
+            $root = Test-Path "$env:LOCALAPPDATA\FolioApp"
+            (@("t+$($n*10)s FolioApp exists: $root") + $tree) | Tee-Object -FilePath probe/tree.txt -Append
+          }
+          if ($p.HasExited) {
+            "Folio-Setup exited with $($p.ExitCode)" | Tee-Object -FilePath probe/result.txt
+          } else {
+            "Folio-Setup still running after 6 minutes" | Tee-Object -FilePath probe/result.txt
+            Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object Id, Name, MainWindowTitle | Format-Table -AutoSize | Out-String -Width 300 | Tee-Object -FilePath probe/windows.txt
+          }
+          Get-ChildItem "$env:LOCALAPPDATA\FolioApp" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 60 FullName | Out-String -Width 300 | Tee-Object -FilePath probe/folioapp-tree.txt
+          $since = (Get-Date).AddHours(-1)
+          Get-ChildItem -Path $env:TEMP, "$env:LOCALAPPDATA\FolioApp" -Recurse -Include *.log -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -gt $since -and $_.Length -lt 5MB } | Select-Object -First 30 |
+            ForEach-Object { Copy-Item $_.FullName (Join-Path probe ($_.Directory.Name + '_' + $_.Name)) -Force -ErrorAction SilentlyContinue }
+          if (-not $p.HasExited) { throw "Folio-Setup.exe --silent did not finish in 6 minutes (see probe/tree.txt)" }
+          if ($p.ExitCode -ne 0) { throw "Folio-Setup.exe --silent exited with $($p.ExitCode)" }
+
+      - name: Upload probe logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: direct-install-probe
+          path: probe/
+          if-no-files-found: warn
+          retention-days: 14

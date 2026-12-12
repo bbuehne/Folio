@@ -3,6 +3,7 @@ using Folio.Core.Bridge.Protocol;
 using Folio.Core.Export;
 using Folio.Core.Net;
 using Folio.Core.Preview;
+using Folio.Core.Tests.Watching;
 using Xunit;
 
 namespace Folio.Core.Tests.Export;
@@ -54,6 +55,75 @@ public sealed class HtmlExportImagesTests : IDisposable
 
     private static RemoteFetchResponse Answer(int status, string? type, byte[]? body, RemoteFetchOutcome outcome = RemoteFetchOutcome.Fetched) =>
         new(outcome, status, "x", type is null ? [] : [new("Content-Type", type)], body, outcome == RemoteFetchOutcome.Fetched ? null : "refused: private address");
+
+    /// <summary>
+    /// ADR 0813 amendment (folio-kmr): while the image is read in a loop, a writer that renames a new file over it and a deleter
+    /// that removes and recreates it are never refused (the read opens with FileShare.ReadWrite | Delete and closes before it
+    /// returns). A refused in-place write or delete throws on the writer task; the rename-over is retried for 5 s per attempt
+    /// (Windows refuses a replace while any handle is open, see AgentWrites), so a handle the read leaked would exhaust that.
+    /// </summary>
+    /// <summary>
+    /// A file deleted while a reader still holds its (delete-sharing) handle stays "delete pending" until that handle closes, and
+    /// refuses a new file of the same name until then (Windows semantics, not a refused delete). Only this step waits for it.
+    /// </summary>
+    private static void RecreateAfterDelete(string image, byte[] content)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.WriteAllBytes(image, content);
+                return;
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException && attempt < 500)
+            {
+                Thread.Sleep(10);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task During_reads_writers_and_deleters_are_never_refused()
+    {
+        string image = Path.Combine(_folder, "images", "big.png");
+        byte[] big = Png.Concat(new byte[4 * 1024 * 1024]).ToArray();
+        await File.WriteAllBytesAsync(image, big, TestContext.Current.CancellationToken);
+        using var stop = new CancellationTokenSource();
+
+        Task writer = Task.Run(() =>
+        {
+            for (int i = 0; i < 150 && !stop.IsCancellationRequested; i++)
+            {
+                string temp = image + ".tmp";
+                File.WriteAllBytes(image, big);          // an in-place write: strict, the read must share Write
+                File.WriteAllBytes(temp, big);
+                AgentWrites.ReplaceByRename(temp, image); // an atomic replace: Windows refuses it while ANY handle is open, so it is retried (5 s)
+                File.Delete(image);                      // and a delete: strict, the read must share Delete
+                RecreateAfterDelete(image, big);
+            }
+        }, CancellationToken.None);
+
+        try
+        {
+            while (!writer.IsCompleted)
+            {
+                await ReadOnceAsync(image);
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync();
+        }
+
+        await writer; // rethrows a refused write or delete
+    }
+
+    private async Task ReadOnceAsync(string image)
+    {
+        ExportImage[] images = [new() { Token = Token(0), Url = Local("images/big.png") }];
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(Page(1), images, Sources(), TestContext.Current.CancellationToken);
+        Assert.Equal(1, result.Embedded + result.Missing); // read, or gone for the moment; never an exception
+    }
 
     [Fact]
     public async Task Folder_images_become_data_urls_with_the_preview_content_type()

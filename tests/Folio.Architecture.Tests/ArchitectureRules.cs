@@ -33,7 +33,7 @@ internal static class ArchitectureRules
         return Assembly.LoadFrom(newest);
     }
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         for (DirectoryInfo? dir = new(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {

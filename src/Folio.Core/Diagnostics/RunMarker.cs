@@ -90,7 +90,7 @@ public sealed class RunMarker
                 return null;
             }
 
-            bytes = File.ReadAllBytes(path);
+            bytes = SharedFile.ReadAllBytes(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

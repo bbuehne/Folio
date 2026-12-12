@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.IO;
 using Folio.Core.Preview;
 
 namespace Folio.Core.Export;
@@ -219,7 +220,8 @@ public static partial class RichClipboard
                 return (null, "the copy's picture size limit was reached");
             }
 
-            byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            // Shared with writers and deleters, closed before it returns (ADR 0813, 0375); one byte past the budget shows growth.
+            byte[] bytes = await SharedFile.ReadUpToAsync(path, budget + 1, cancellationToken).ConfigureAwait(false);
             return bytes.LongLength > budget ? (null, "the copy's picture size limit was reached") : (bytes, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

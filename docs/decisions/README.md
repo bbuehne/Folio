@@ -281,6 +281,7 @@ Status meanings:
 | [0811](0811-dark-print-sheet-colour.md) | A dark document prints one colour edge to edge: `@page { background }` | Accepted (revisit) | 2026-12-12 |
 | [0812](0812-clipboard-reads-through-win32-with-a-bounded-retry.md) | Clipboard reads go through Win32 with a bounded retry; a clipboard that cannot be read is reported | Accepted (revisit) | 2026-12-12 |
 | [0813](0813-document-folder-images-read-into-memory.md) | Document-folder images are read into memory and closed before the response is set | Accepted (revisit) | 2026-12-12 |
+| [0814](0814-every-read-of-a-user-file-is-shared.md) | Every read of a user file is shared with writers and deleters (amends 0813) | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

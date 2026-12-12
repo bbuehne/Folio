@@ -1,0 +1,231 @@
+# Test the winget manifest in packaging/winget (folio-a5p, ADR 0819). Manual only.
+# Validates the manifest, installs Folio from it silently, checks the install, starts Folio for about
+# ten seconds, uninstalls through winget and checks that everything is gone. Nothing is published
+# and nothing is submitted to microsoft/winget-pkgs (the owner does that).
+#
+# Limits, stated plainly: a hosted runner is not an end user's PC. SmartScreen probably does not run
+# there (no interactive desktop, no Reputation-based protection prompt), so a green run does NOT
+# show what a user sees when winget starts the unsigned Folio-Setup.exe. The "environment" step
+# records what the runner has (Defender state, SmartScreen policy) and the install step keeps
+# winget's logs, so the artifact says what happened, not what we hope happened.
+#
+# Pin policy: every action is pinned to a full commit SHA (same pins as ci.yml).
+name: winget manifest test
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest-path:
+        description: Folder with the three manifest files, relative to the repository root
+        required: false
+        default: packaging/winget/manifests/b/bbuehne/Folio/0.9.0
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  winget:
+    name: validate, install, launch, uninstall (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      MANIFEST_DIR: ${{ inputs.manifest-path }}
+      PACKAGE_ID: bbuehne.Folio
+      ARP_KEY: HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FolioApp
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          lfs: false
+          persist-credentials: false
+
+      - name: Environment (what this runner is, and what it is not)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path logs | Out-Null
+          $lines = @()
+          $lines += "OS: $([System.Environment]::OSVersion.VersionString)"
+          $lines += "User: $env:USERNAME, elevated: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+          $lines += "Interactive session: $([Environment]::UserInteractive)"
+          $wg = Get-Command winget -ErrorAction SilentlyContinue
+          $lines += "winget: $(if ($wg) { & winget --version } else { 'not found' })"
+          $smart = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -ErrorAction SilentlyContinue
+          $lines += "SmartScreen policy EnableSmartScreen: $(if ($smart -and $null -ne $smart.EnableSmartScreen) { $smart.EnableSmartScreen } else { '(not set)' })"
+          $explorer = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue
+          $lines += "Explorer SmartScreenEnabled: $(if ($explorer) { $explorer.SmartScreenEnabled } else { '(not set)' })"
+          $defender = Get-Service WinDefend -ErrorAction SilentlyContinue
+          $lines += "Defender service: $(if ($defender) { $defender.Status } else { 'not present' })"
+          $lines | Tee-Object -FilePath logs/environment.txt
+          "- SmartScreen / Mark-of-the-Web: this runner is non-interactive and no SmartScreen prompt can be shown or answered; a pass proves nothing about what an end user sees." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      # winget ships with the Windows Server 2025 images, but the manifest uses schema 1.28.0, so the
+      # client must be at least 1.28. If it is missing or older, install the current release with the
+      # supported Microsoft.WinGet.Client module (Repair-WinGetPackageManager), which also installs
+      # the dependencies. This is the documented route for "winget not installed" (Microsoft Learn,
+      # "Use WinGet to install and configure apps"; CI/CD section).
+      - name: Make sure winget is 1.28 or newer
+        shell: pwsh
+        run: |
+          function Get-WingetVersion {
+            $wg = Get-Command winget -ErrorAction SilentlyContinue
+            if (-not $wg) { return $null }
+            $text = (& winget --version) -replace '^v', ''
+            return [version]($text -replace '-.*$', '')
+          }
+          $have = Get-WingetVersion
+          Write-Host "winget version before: $have"
+          if ($null -eq $have -or $have -lt [version]'1.28.0') {
+            Install-PackageProvider -Name NuGet -Force | Out-Null
+            Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+            Repair-WinGetPackageManager -AllUsers -Latest
+            # Repair installs the package for the user; make sure this session sees it.
+            $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
+            $have = Get-WingetVersion
+            Write-Host "winget version after: $have"
+          }
+          if ($null -eq $have -or $have -lt [version]'1.28.0') {
+            throw "winget 1.28 or newer is required for manifest schema 1.28.0 (found: $have)."
+          }
+          "winget $have" | Add-Content -Path logs/environment.txt
+
+      - name: Validate the manifest
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path -LiteralPath $env:MANIFEST_DIR).Path
+          Write-Host "Manifest folder: $dir"
+          Get-ChildItem $dir | ForEach-Object { Write-Host "  $($_.Name)" }
+          winget validate --manifest $dir 2>&1 | Tee-Object -FilePath logs/validate.txt
+          if ($LASTEXITCODE -ne 0) { throw "winget validate failed with exit code $LASTEXITCODE" }
+
+      - name: Enable local manifests
+        shell: pwsh
+        run: |
+          # Needs an administrator; hosted runners run as one. Changes the runner's winget settings only.
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE -ne 0) { throw "winget settings --enable LocalManifestFiles failed with exit code $LASTEXITCODE" }
+
+      - name: Install from the manifest (silent)
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path -LiteralPath $env:MANIFEST_DIR).Path
+          if (Test-Path $env:ARP_KEY) { throw "Folio is already installed on this runner; the test needs a clean machine." }
+          $started = Get-Date
+          winget install --manifest $dir --silent --accept-package-agreements --accept-source-agreements --disable-interactivity --verbose-logs 2>&1 | Tee-Object -FilePath logs/install.txt
+          $code = $LASTEXITCODE
+          "install exit code: $code, took $([int]((Get-Date) - $started).TotalSeconds) s" | Tee-Object -FilePath logs/install-result.txt -Append
+          if ($code -ne 0) { throw "winget install failed with exit code $code" }
+
+      - name: Check what the install left behind
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Raw (Join-Path $env:MANIFEST_DIR 'bbuehne.Folio.installer.yaml')
+          $expectedVersion = [regex]::Match($manifest, '(?m)^PackageVersion:\s*(\S+)').Groups[1].Value
+          Write-Host "Expected version (from the manifest): $expectedVersion"
+
+          $root = Join-Path $env:LOCALAPPDATA 'FolioApp'
+          $exe = Join-Path $root 'current\Folio.exe'
+          if (-not (Test-Path $exe)) {
+            Get-ChildItem $root -ErrorAction SilentlyContinue | Out-String | Write-Host
+            throw "Missing $exe"
+          }
+          Write-Host "Found $exe (file version $((Get-Item $exe).VersionInfo.FileVersion))"
+          if (-not (Test-Path (Join-Path $root 'Update.exe'))) { throw "Missing Update.exe in $root" }
+
+          if (-not (Test-Path $env:ARP_KEY)) { throw "Missing the Uninstall entry $env:ARP_KEY" }
+          $arp = Get-ItemProperty $env:ARP_KEY
+          $arp | Select-Object DisplayName, DisplayVersion, Publisher, InstallLocation, QuietUninstallString | Format-List | Out-String | Tee-Object -FilePath logs/arp.txt
+          if ($arp.DisplayVersion -ne $expectedVersion) { throw "DisplayVersion is '$($arp.DisplayVersion)', the manifest says '$expectedVersion'" }
+          if ($arp.DisplayName -ne 'Folio') { throw "DisplayName is '$($arp.DisplayName)', expected 'Folio'" }
+          if ($arp.Publisher -ne 'Folio contributors') { throw "Publisher is '$($arp.Publisher)', expected 'Folio contributors'" }
+
+          # The Start menu shortcut Velopack makes (ADR 0731: Start menu only).
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Folio.lnk'
+          if (-not (Test-Path $lnk)) { throw "Missing the Start menu shortcut $lnk" }
+
+          # Silent install must not have started Folio.
+          $running = Get-Process -Name Folio -ErrorAction SilentlyContinue
+          if ($running) { throw "Folio was started by the silent install (pid $($running.Id -join ','))" }
+
+          winget list --id $env:PACKAGE_ID --accept-source-agreements --disable-interactivity 2>&1 | Tee-Object -FilePath logs/list-by-id.txt
+          $byId = $LASTEXITCODE
+          winget list --name Folio --accept-source-agreements --disable-interactivity 2>&1 | Tee-Object -FilePath logs/list-by-name.txt
+          $byName = $LASTEXITCODE
+          $text = (Get-Content logs/list-by-id.txt, logs/list-by-name.txt) -join "`n"
+          Write-Host "winget list exit codes: by id $byId, by name $byName"
+          if (($text -notmatch [regex]::Escape($expectedVersion)) -or ($text -notmatch 'Folio')) {
+            throw "winget list does not show Folio $expectedVersion"
+          }
+          if ($byId -ne 0) {
+            Write-Warning "winget list --id $env:PACKAGE_ID found nothing; Folio was matched by its Uninstall entry name only (a locally installed manifest is not in a source, so this is expected)."
+          }
+
+      - name: Start Folio for ten seconds
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA 'FolioApp\current\Folio.exe'
+          $data = Join-Path $env:RUNNER_TEMP 'folio-data'
+          New-Item -ItemType Directory -Force -Path $data | Out-Null
+          $env:FOLIO_DATA_DIR = $data
+          $env:FOLIO_NO_ACTIVATE = '1'
+          $proc = Start-Process -FilePath $exe -PassThru
+          try {
+            Start-Sleep -Seconds 10
+            $alive = Get-Process -Name Folio -ErrorAction SilentlyContinue
+            $lines = @("started pid $($proc.Id); still running after 10 s: $([bool]$alive)")
+            foreach ($p in $alive) { $lines += "pid $($p.Id): responding=$($p.Responding), main window handle=$($p.MainWindowHandle), title='$($p.MainWindowTitle)'" }
+            $lines += "data dir entries: $((Get-ChildItem $data -Recurse -ErrorAction SilentlyContinue | Measure-Object).Count)"
+            $lines | Tee-Object -FilePath logs/launch.txt
+            if (-not $alive) { throw "Folio exited within 10 seconds (exit code $($proc.ExitCode))" }
+          }
+          finally {
+            Get-Process -Name Folio -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
+          Start-Sleep -Seconds 2
+          if (Get-Process -Name Folio -ErrorAction SilentlyContinue) { throw "Folio is still running after Stop-Process" }
+
+      - name: Uninstall through winget (silent)
+        shell: pwsh
+        run: |
+          $dir = (Resolve-Path -LiteralPath $env:MANIFEST_DIR).Path
+          winget uninstall --manifest $dir --silent --accept-source-agreements --disable-interactivity --verbose-logs 2>&1 | Tee-Object -FilePath logs/uninstall.txt
+          $code = $LASTEXITCODE
+          "uninstall exit code: $code" | Tee-Object -FilePath logs/uninstall-result.txt
+          if ($code -ne 0) { throw "winget uninstall failed with exit code $code" }
+
+      - name: Check that the uninstall removed everything
+        shell: pwsh
+        run: |
+          # Velopack's Update.exe deletes its own folder after it exits, so give it a moment.
+          $root = Join-Path $env:LOCALAPPDATA 'FolioApp'
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Folio.lnk'
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $root) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          $problems = @()
+          if (Test-Path $root) { $problems += "Install folder still exists: $root" }
+          if (Test-Path $env:ARP_KEY) { $problems += "Uninstall entry still exists: $env:ARP_KEY" }
+          if (Test-Path $lnk) { $problems += "Start menu shortcut still exists: $lnk" }
+          if ($problems) {
+            if (Test-Path $root) { Get-ChildItem $root -Recurse | Select-Object -First 50 FullName | Out-String | Write-Host }
+            throw ($problems -join '; ')
+          }
+          "Install folder, Uninstall entry and Start menu shortcut are gone." | Tee-Object -FilePath logs/uninstall-check.txt
+
+      - name: Collect winget's own logs
+        if: always()
+        shell: pwsh
+        run: |
+          $diag = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
+          if (Test-Path $diag) { Copy-Item -Path $diag -Destination logs/winget-diag -Recurse -Force }
+          Get-ChildItem -Path $env:TEMP -Filter 'Velopack*' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { Copy-Item $_.FullName logs -Force -ErrorAction SilentlyContinue }
+          Get-ChildItem logs -Recurse | Select-Object FullName, Length | Out-String | Write-Host
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-test-logs
+          path: logs
+          if-no-files-found: warn
+          retention-days: 14

@@ -286,6 +286,7 @@ Status meanings:
 | [0816](0816-framework-images-paged-in-after-startup.md) | Framework images are paged in off the UI thread after startup | Accepted (revisit) | 2026-12-12 |
 | [0817](0817-snap-runs-under-a-temporary-drive-letter.md) | Snap runs under a temporary drive letter | Accepted (revisit) | 2026-12-12 |
 | [0818](0818-free-code-signing-through-signpath.md) | Free code signing through the SignPath Foundation | Accepted (revisit) | 2026-12-12 |
+| [0819](0819-folio-on-winget.md) | Folio on winget | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

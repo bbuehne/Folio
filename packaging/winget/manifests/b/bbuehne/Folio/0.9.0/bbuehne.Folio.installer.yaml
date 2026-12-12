@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+PackageIdentifier: bbuehne.Folio
+PackageVersion: 0.9.0
+InstallerType: exe
+Scope: user
+MinimumOSVersion: 10.0.22000.0
+InstallModes:
+- interactive
+- silent
+- silentWithProgress
+InstallerSwitches:
+  Silent: --silent
+  SilentWithProgress: --yes
+ExpectedReturnCodes:
+- InstallerReturnCode: 1602
+  ReturnResponse: cancelledByUser
+- InstallerReturnCode: 1603
+  ReturnResponse: contactSupport
+- InstallerReturnCode: 87
+  ReturnResponse: invalidParameter
+UpgradeBehavior: install
+ProductCode: FolioApp
+AppsAndFeaturesEntries:
+- DisplayName: Folio
+  Publisher: Folio contributors
+  DisplayVersion: 0.9.0
+  ProductCode: FolioApp
+  InstallerType: exe
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/bbuehne/Folio/releases/download/v0.9.0/Folio-Setup.exe
+  InstallerSha256: 9519D58D034661CC9226AF2F72D124CE98A7B2982C69459AA8829010C1ADA389
+ManifestType: installer
+ManifestVersion: 1.28.0

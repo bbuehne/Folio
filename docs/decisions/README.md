@@ -275,6 +275,7 @@ Status meanings:
 | [0805](0805-html-live-reload-pauses-above-the-preview-limit.md) | The HTML view's live reload pauses above the preview limit; Reload or showing the view draws the current text | Accepted (revisit) | 2026-12-12 |
 | [0806](0806-host-receive-path-reads-transfers-as-utf8.md) | The host reads chunked page payloads as UTF-8 without pooled buffers | Accepted (revisit) | 2026-12-12 |
 | [0807](0807-time-sliced-preview-patches.md) | Large preview patches run in time slices; a first render shows its top while the rest is built | Accepted (revisit) | 2026-12-12 |
+| [0808](0808-settings-window-redesign.md) | Settings window: pages, search, Changed filter and reset to default | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

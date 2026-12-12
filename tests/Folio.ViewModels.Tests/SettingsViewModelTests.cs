@@ -27,14 +27,14 @@ public sealed class SettingsViewModelTests
         Assert.Equal([DefaultViewMode.Rendered, DefaultViewMode.Split, DefaultViewMode.Raw], vm.DefaultViewModeChoices.Select(c => c.Value));
         Assert.True(vm.AutoReloadWhenClean);
         Assert.True(vm.HotExit);
-        Assert.Equal(AutosaveMode.Off, vm.AutosaveMode);
+        Assert.False(vm.AutosaveEnabled);
         Assert.False(vm.IsAutosaveDelayEnabled);
-        Assert.Equal("1000", vm.AutosaveDelayText);
+        Assert.Equal("1", vm.AutosaveDelayText); // seconds (folio-5l5); stored as 1000 ms
         Assert.True(vm.WordWrap);
         Assert.False(vm.Minimap);
         Assert.True(vm.LineNumbers);
         Assert.Equal("14", vm.FontSizeText);
-        Assert.Equal("100", vm.ZoomPercentText);
+        Assert.Equal("100%", vm.ZoomPercentText);
         Assert.False(vm.AllowRemoteContent);
         Assert.True(vm.CustomCss);
         Assert.True(vm.ScriptsEnabledByDefault);
@@ -63,11 +63,11 @@ public sealed class SettingsViewModelTests
 
         Assert.Equal(ThemeMode.Dark, vm.Theme);
         Assert.False(vm.HotExit);
-        Assert.Equal(AutosaveMode.AfterDelay, vm.AutosaveMode);
+        Assert.True(vm.AutosaveEnabled);
         Assert.True(vm.IsAutosaveDelayEnabled);
-        Assert.Equal("2500", vm.AutosaveDelayText);
+        Assert.Equal("2.5", vm.AutosaveDelayText);
         Assert.Equal("18", vm.FontSizeText);
-        Assert.Equal("125", vm.ZoomPercentText);
+        Assert.Equal("125%", vm.ZoomPercentText);
         Assert.True(vm.Minimap);
         Assert.Equal("1", vm.PreviewThresholdMibText);
     }
@@ -102,8 +102,8 @@ public sealed class SettingsViewModelTests
         vm.DefaultViewMode = DefaultViewMode.Split;
         vm.AutoReloadWhenClean = false;
         vm.HotExit = false;
-        vm.AutosaveMode = AutosaveMode.AfterDelay;
-        vm.AutosaveDelayText = "3000";
+        vm.AutosaveEnabled = true;
+        vm.AutosaveDelayText = "3";
         vm.WordWrap = false;
         vm.Minimap = true;
         vm.LineNumbers = false;
@@ -214,8 +214,10 @@ public sealed class SettingsViewModelTests
     [Theory]
     [InlineData("ZoomPercentText", "24")]
     [InlineData("ZoomPercentText", "501")]
-    [InlineData("AutosaveDelayText", "249")]
-    [InlineData("AutosaveDelayText", "600001")]
+    [InlineData("AutosaveDelayText", "0.249")]
+    [InlineData("AutosaveDelayText", "600.001")]
+    [InlineData("ZoomPercentText", "24%")]
+    [InlineData("ZoomPercentText", "%")]
     [InlineData("PreviewThresholdMibText", "0.01")]
     [InlineData("PreviewThresholdMibText", "9999999")]
     [InlineData("PreviewThresholdMibText", "nope")]
@@ -244,7 +246,7 @@ public sealed class SettingsViewModelTests
 
         vm.FontSizeText = "6";
         vm.ZoomPercentText = "500";
-        vm.AutosaveDelayText = "250";
+        vm.AutosaveDelayText = "0.25";
         vm.PreviewThresholdMibText = "0.0625";
 
         Assert.Null(vm.FontSizeError);

@@ -21,8 +21,24 @@ public sealed class SettingsWindowLoadTests
         "Setting_InterfaceScale", "Setting_FollowWindowsTextSize",
         "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
         "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AskToMakeDefault", "Setting_MakeDefault", "Setting_DefaultCheckAgain", "Setting_FolioOnPath",
-        "Setting_ExplorerPreview",
-        "Settings_OpenFile", "Settings_Close", "Settings_FilePath", "Settings_ResetFile",
+        "Setting_ExplorerPreview", "Setting_CheckForUpdatesOnStartup", "Setting_CustomCss", "Setting_HtmlRemoteContent",
+        "Setting_PrintPageSize", "Setting_PrintOrientation", "Setting_PrintTheme", "Setting_PrintMargin", "Setting_PrintBackgrounds", "Setting_PrintHeaderFooter",
+        "Setting_Theme_System", "Setting_Theme_Light", "Setting_Theme_Dark",
+        "Setting_DefaultViewMode_Rendered", "Setting_DefaultViewMode_Split", "Setting_DefaultViewMode_Raw",
+        "Setting_PrintOrientation_Portrait", "Setting_PrintOrientation_Landscape", "Setting_PrintTheme_Light", "Setting_PrintTheme_Document",
+        "Setting_OpenStylesheet",
+        "Settings_OpenFile", "Settings_FilePath", "Settings_ResetFile",
+        "Settings_Search", "Settings_Pages", "Settings_PagePicker", "Settings_ResetPage", "Settings_ChangedOnly", "Settings_GoToPrivacy",
+        "Settings_CheckForUpdates", "Settings_ShowShortcuts", "Settings_OpenFolder", "Settings_OpenFileAbout",
+    ];
+
+    // Texts and status lines the UI tests and Snap read (not controls, so no accessible name is required of them).
+    private static readonly string[] TextIds =
+    [
+        "Setting_Zoom_Error", "Setting_AutosaveDelay_Error", "Setting_FontSize_Error", "Setting_PrintMargin_Error", "Setting_LargeFileThreshold_Error",
+        "Setting_InterfaceScaleSummary", "Setting_DefaultMarkdownStatus", "Setting_DefaultHtmlStatus", "Setting_MakeDefaultHint", "Setting_DefaultAppSection",
+        "Settings_DiagnosticsBanner", "Settings_DiagnosticsTitle", "Settings_BlockedNote", "Settings_Diagnostics", "Settings_SaveError", "Settings_Form",
+        "Settings_PageTitle", "Settings_ResultSummary", "Settings_NoResults", "Settings_Version",
     ];
 
     private static Dictionary<string, DependencyObject> Index(DependencyObject root)
@@ -80,12 +96,18 @@ public sealed class SettingsWindowLoadTests
                     Assert.True(ids.ContainsKey(id), $"No element with AutomationId {id}");
                     if (id != "Settings_FilePath")
                     {
-                        // A button is named by its text; every other control by an explicit AutomationProperties.Name.
-                        string name = ids[id] is System.Windows.Controls.Button button
-                            ? button.Content as string ?? string.Empty
-                            : AutomationProperties.GetName(ids[id]);
+                        // A button is named by its text (or, when its content is an icon and text, by AutomationProperties.Name);
+                        // a radio button by its text; every other control by an explicit AutomationProperties.Name.
+                        string name = AutomationProperties.GetName(ids[id]) is { Length: > 0 } explicitName
+                            ? explicitName
+                            : ids[id] is System.Windows.Controls.ContentControl control ? control.Content as string ?? string.Empty : string.Empty;
                         Assert.False(string.IsNullOrWhiteSpace(name), $"{id} has no accessible name");
                     }
+                }
+
+                foreach (string id in TextIds)
+                {
+                    Assert.True(ids.ContainsKey(id), $"No element with AutomationId {id}");
                 }
 
                 Assert.Equal("SettingsWindow", AutomationProperties.GetAutomationId(window));

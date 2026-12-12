@@ -31,6 +31,21 @@ public class SettingsWindowTests
             timeout,
             TimeSpan.FromMilliseconds(100)).Result;
 
+    /// <summary>
+    /// Shows a page of the settings window (folio-5l5, ADR 0808): selects its entry in the page list (UIA SelectionItem) and
+    /// waits for the page title. Only the current page is in the UI Automation tree.
+    /// </summary>
+    internal static void ShowPage(Window settings, string pageId, string title)
+    {
+        FolioApp.Find(settings, "SettingsPage_" + pageId).Patterns.SelectionItem.Pattern.Select();
+        Assert.True(
+            Retry.WhileFalse(() => FolioApp.Find(settings, "Settings_PageTitle").Name == title, FolioApp.Timeout).Result,
+            $"The settings window did not show the page '{title}'.");
+    }
+
+    private static JsonNode? ReadSettings(TestWorkspace workspace) =>
+        File.Exists(workspace.SettingsFile) ? JsonNode.Parse(File.ReadAllText(workspace.SettingsFile)) : null;
+
     private static string? ReadTheme(TestWorkspace workspace) =>
         File.Exists(workspace.SettingsFile) ? (string?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["theme"] : null;
 
@@ -77,17 +92,17 @@ public class SettingsWindowTests
 
         Window settings = OpenSettings(app, main);
         WaitForPaintedWindow(settings, light: true);
-        ComboBox theme = FolioApp.Find(settings, "Setting_Theme").AsComboBox();
-        Assert.Equal("Light", theme.SelectedItem?.Text);
+        // The colour theme is a group of radio buttons since the redesign (folio-5l5): select one with SelectionItem.
+        Assert.True(FolioApp.Find(settings, "Setting_Theme_Light").Patterns.SelectionItem.Pattern.IsSelected.Value);
 
-        theme.Select("Dark");
+        FolioApp.Find(settings, "Setting_Theme_Dark").Patterns.SelectionItem.Pattern.Select();
 
         ShellTests.WaitForTheme(main, "Dark", light: false);
         WaitForPaintedWindow(settings, light: false);
         Assert.True(Retry.WhileFalse(() => ReadTheme(workspace) == "dark", FolioApp.Timeout).Result, "settings.json never got theme dark");
         Assert.Equal(7, (int?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))!["futureKey"]); // other keys survive
 
-        theme.Select("Light");
+        FolioApp.Find(settings, "Setting_Theme_Light").Patterns.SelectionItem.Pattern.Select();
         ShellTests.WaitForTheme(main, "Light", light: true);
         WaitForPaintedWindow(settings, light: true);
     }
@@ -100,20 +115,33 @@ public class SettingsWindowTests
         Window main = app.WaitForWindow();
         Window settings = OpenSettings(app, main);
 
-        string[] ids =
+        // One page at a time is in the UI Automation tree (folio-5l5): visit each page and find its controls there.
+        (string Page, string Title, string[] Ids)[] pages =
         [
-            "Setting_Theme", "Setting_AutoReload", "Setting_HotExit", "Setting_AutosaveMode", "Setting_AutosaveDelay",
-            "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom", "Setting_InterfaceScale", "Setting_FollowWindowsTextSize",
-            "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
-            "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociationsHint",
-            "Setting_FolioOnPath", "Setting_FolioOnPathHint",
-            "Setting_ExplorerPreview", "Setting_ExplorerPreviewHint",
-            "Settings_OpenFile", "Settings_Close", "Settings_FilePath",
+            ("appearance", "Appearance", ["Setting_Theme", "Setting_Theme_System", "Setting_Theme_Light", "Setting_Theme_Dark", "Setting_Zoom", "Setting_ZoomHint", "Setting_InterfaceScale", "Setting_FollowWindowsTextSize"]),
+            ("files", "Files", ["Setting_AutoReload", "Setting_AutosaveMode", "Setting_AutosaveDelay", "Setting_HotExit", "Setting_DefaultViewMode", "Setting_DefaultViewMode_Split", "Settings_Advanced_files"]),
+            ("editor", "Editor", ["Setting_WordWrap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Minimap"]),
+            ("preview", "Preview", ["Setting_CustomCss", "Settings_GoToPrivacy"]),
+            ("privacy", "Privacy and security", ["Setting_RemoteContent", "Setting_HtmlScripts", "Setting_HtmlRemoteContent"]),
+            ("print", "Print and PDF", ["Setting_PrintPageSize", "Setting_PrintOrientation", "Setting_PrintMargin", "Setting_PrintTheme", "Setting_PrintBackgrounds", "Setting_PrintHeaderFooter"]),
+            ("integration", "Windows integration", ["Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociationsHint", "Setting_AskToMakeDefault", "Setting_FolioOnPath", "Setting_FolioOnPathHint", "Setting_ExplorerPreview", "Setting_ExplorerPreviewHint"]),
+            ("about", "Updates and about", ["Setting_CheckForUpdatesOnStartup", "Settings_CheckForUpdates", "Settings_FilePath", "Settings_OpenFileAbout", "Settings_ShowShortcuts"]),
         ];
-        foreach (string id in ids)
+        foreach ((string page, string title, string[] ids) in pages)
         {
-            AutomationElement element = FolioApp.Find(settings, id);
-            Assert.False(string.IsNullOrWhiteSpace(element.Name), $"{id} has no accessible name");
+            ShowPage(settings, page, title);
+            foreach (string id in ids.Append("Settings_OpenFile").Append("Settings_Search"))
+            {
+                AutomationElement element = FolioApp.Find(settings, id);
+                Assert.False(string.IsNullOrWhiteSpace(element.Name), $"{id} has no accessible name");
+            }
+
+            if (page == "files")
+            {
+                // The large file limit is in the collapsed Advanced section.
+                FolioApp.Find(settings, "Settings_Advanced_files").Patterns.ExpandCollapse.Pattern.Expand();
+                Assert.False(string.IsNullOrWhiteSpace(FolioApp.WaitForElement(settings, "Setting_LargeFileThreshold").Name));
+            }
         }
 
         // The reset button only exists while the file is unusable (collapsed elements are not in the UIA tree).
@@ -135,13 +163,15 @@ public class SettingsWindowTests
         AutomationElement line = FolioApp.WaitForElement(settings, "Settings_DiagnosticLine");
         Assert.StartsWith("Error", line.Name, StringComparison.Ordinal);
         Assert.False(FolioApp.Find(settings, "Setting_Theme").IsEnabled);
+        ShowPage(settings, "editor", "Editor");
         Assert.False(FolioApp.Find(settings, "Setting_FontSize").IsEnabled);
         AutomationElement reset = FolioApp.Find(settings, "Settings_ResetFile");
         Assert.False(reset.IsOffscreen);
         Assert.True(reset.IsEnabled);
         Assert.True(FolioApp.Find(settings, "Settings_OpenFile").IsEnabled);
 
-        FolioApp.Find(settings, "Settings_Close").AsButton().Invoke();
+        // No Close button since the redesign (folio-5l5): close through the title bar (UIA Window pattern).
+        settings.Patterns.Window.Pattern.Close();
         Assert.True(Retry.WhileFalse(
             () => FindSettingsWindow(app, main, TimeSpan.Zero) is null,
             FolioApp.Timeout).Result);
@@ -155,6 +185,7 @@ public class SettingsWindowTests
         using FolioApp app = FolioApp.Launch(workspace.Args());
         Window main = app.WaitForWindow();
         Window settings = OpenSettings(app, main);
+        ShowPage(settings, "editor", "Editor");
         AutomationElement fontSize = FolioApp.Find(settings, "Setting_FontSize");
         Assert.Equal("14", fontSize.Patterns.Value.Pattern.Value.Value);
 
@@ -172,6 +203,7 @@ public class SettingsWindowTests
         using FolioApp app = FolioApp.Launch(workspace.Args());
         Window main = app.WaitForWindow();
         Window settings = OpenSettings(app, main);
+        ShowPage(settings, "editor", "Editor");
         AutomationElement fontSize = FolioApp.Find(settings, "Setting_FontSize");
 
         fontSize.Patterns.Value.Pattern.SetValue("99"); // out of range
@@ -183,5 +215,76 @@ public class SettingsWindowTests
         Assert.True(Retry.WhileFalse(
             () => File.Exists(workspace.SettingsFile) && (int?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["editor"]?["fontSize"] == 20,
             FolioApp.Timeout).Result, "settings.json never got fontSize 20");
+    }
+
+    [Fact]
+    public void The_page_list_shows_one_page_at_a_time()
+    {
+        using var workspace = new TestWorkspace();
+        using FolioApp app = FolioApp.Launch(workspace.Args());
+        Window main = app.WaitForWindow();
+        Window settings = OpenSettings(app, main);
+
+        Assert.Equal("Appearance", FolioApp.Find(settings, "Settings_PageTitle").Name);
+        Assert.NotNull(settings.FindFirstDescendant(cf => cf.ByAutomationId("Setting_Theme")));
+        Assert.Null(settings.FindFirstDescendant(cf => cf.ByAutomationId("Setting_PrintMargin")));
+
+        ShowPage(settings, "print", "Print and PDF");
+        Assert.NotNull(FolioApp.WaitForElement(settings, "Setting_PrintMargin"));
+        Assert.True(Retry.WhileFalse(() => settings.FindFirstDescendant(cf => cf.ByAutomationId("Setting_Theme")) is null, FolioApp.Timeout).Result);
+        Assert.True(FolioApp.Find(settings, "SettingsPage_print").Patterns.SelectionItem.Pattern.IsSelected.Value);
+    }
+
+    [Fact]
+    public void Search_finds_a_setting_on_another_page_and_it_works_from_the_results()
+    {
+        using var workspace = new TestWorkspace();
+        using FolioApp app = FolioApp.Launch(workspace.Args());
+        Window main = app.WaitForWindow();
+        Window settings = OpenSettings(app, main);
+
+        FolioApp.Find(settings, "Settings_Search").Patterns.Value.Pattern.SetValue("minimap");
+
+        Assert.True(Retry.WhileFalse(() => FolioApp.Find(settings, "Settings_PageTitle").Name == "Search results", FolioApp.Timeout).Result);
+        Assert.EndsWith("match \"minimap\"", FolioApp.WaitForElement(settings, "Settings_ResultSummary").Name.Replace("matches", "match", StringComparison.Ordinal), StringComparison.Ordinal);
+        AutomationElement minimap = FolioApp.WaitForElement(settings, "Setting_Minimap");
+        Assert.Null(settings.FindFirstDescendant(cf => cf.ByAutomationId("Setting_WordWrap")));
+
+        minimap.Patterns.Toggle.Pattern.Toggle();
+        Assert.True(Retry.WhileFalse(() => (bool?)ReadSettings(workspace)?["editor"]?["minimap"] == true, FolioApp.Timeout).Result,
+            "settings.json never got editor.minimap true");
+
+        FolioApp.Find(settings, "Settings_Search").Patterns.Value.Pattern.SetValue(string.Empty);
+        Assert.True(Retry.WhileFalse(() => FolioApp.Find(settings, "Settings_PageTitle").Name == "Appearance", FolioApp.Timeout).Result);
+    }
+
+    [Fact]
+    public void A_switch_writes_the_file_and_its_reset_button_removes_the_key_again()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "futureKey": 7 }""");
+        using FolioApp app = FolioApp.Launch(workspace.Args());
+        Window main = app.WaitForWindow();
+        Window settings = OpenSettings(app, main);
+        ShowPage(settings, "editor", "Editor");
+
+        AutomationElement wordWrap = FolioApp.Find(settings, "Setting_WordWrap");
+        Assert.Equal(FlaUI.Core.Definitions.ToggleState.On, wordWrap.Patterns.Toggle.Pattern.ToggleState.Value);
+        Assert.Null(settings.FindFirstDescendant(cf => cf.ByAutomationId("SettingReset_editor.wordWrap"))); // default: no reset
+
+        wordWrap.Patterns.Toggle.Pattern.Toggle();
+        Assert.True(Retry.WhileFalse(() => (bool?)ReadSettings(workspace)?["editor"]?["wordWrap"] == false, FolioApp.Timeout).Result,
+            "settings.json never got editor.wordWrap false");
+
+        AutomationElement reset = FolioApp.WaitForElement(settings, "SettingReset_editor.wordWrap");
+        Assert.Contains("Word wrap", reset.Name, StringComparison.Ordinal);
+        reset.Patterns.Invoke.Pattern.Invoke();
+
+        Assert.True(Retry.WhileFalse(() => ReadSettings(workspace)?["editor"]?["wordWrap"] is null, FolioApp.Timeout).Result,
+            "The reset did not remove editor.wordWrap from settings.json");
+        Assert.Equal(7, (int?)ReadSettings(workspace)!["futureKey"]); // the rest of the file is kept
+        Assert.True(Retry.WhileFalse(
+            () => FolioApp.Find(settings, "Setting_WordWrap").Patterns.Toggle.Pattern.ToggleState.Value == FlaUI.Core.Definitions.ToggleState.On,
+            FolioApp.Timeout).Result);
     }
 }

@@ -7,16 +7,6 @@ using Folio.ViewModels.Shell;
 
 namespace Folio.ViewModels.Settings;
 
-/// <summary>How autosave is offered in the settings window (ADR 0161).</summary>
-public enum AutosaveMode
-{
-    /// <summary>Folio writes a file only on an explicit save (the default).</summary>
-    Off = 0,
-
-    /// <summary>A dirty file is saved after the configured quiet delay.</summary>
-    AfterDelay,
-}
-
 /// <summary>One entry of a choice list: the value and its label.</summary>
 public sealed record SettingsChoice<T>(T Value, string Label)
 {
@@ -41,7 +31,7 @@ public sealed record SettingsChoice<T>(T Value, string Label)
 /// the broken file aside to a backup next to it.
 /// </para>
 /// </summary>
-public sealed class SettingsViewModel : ObservableObject, IDisposable
+public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 {
     private static readonly CultureInfo Culture = CultureInfo.CurrentCulture;
     private const double BytesPerMib = 1024 * 1024;
@@ -54,6 +44,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, NumericField> _numeric;
     private readonly AsyncRelayCommand _openFileCommand;
     private readonly AsyncRelayCommand _resetFileCommand;
+    private readonly SettingsWindowServices _services;
     private FolioSettings _shown;
     private IReadOnlyList<string> _diagnosticLines = [];
     private bool _hasBlockingProblem;
@@ -67,10 +58,12 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <param name="openFile">Opens a path for editing (the app opens it in a tab); null disables "Open settings.json".</param>
     /// <param name="display">The effective interface scale and the Windows text size, for the Accessibility section's summary
     /// (ADR 0734); null shows the setting alone.</param>
-    /// <param name="defaultApp">"Make Folio the default" (ADR 0735) for the File associations section; null hides it (dev and test builds).</param>
-    public SettingsViewModel(SettingsStore store, IUiDispatcher dispatcher, IDialogService dialogs, Func<string, Task>? openFile = null, DisplayScale? display = null, Integration.DefaultAppViewModel? defaultApp = null)
+    /// <param name="defaultApp">"Make Folio the default" (ADR 0735) for the Windows integration page; null hides it (dev and test builds).</param>
+    /// <param name="services">Version, updates, the Command Palette, the stylesheet and File Explorer (ADR 0808); null for none.</param>
+    public SettingsViewModel(SettingsStore store, IUiDispatcher dispatcher, IDialogService dialogs, Func<string, Task>? openFile = null, DisplayScale? display = null, Integration.DefaultAppViewModel? defaultApp = null, SettingsWindowServices? services = null)
     {
         DefaultApp = defaultApp;
+        _services = services ?? new SettingsWindowServices();
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
@@ -85,13 +78,13 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
                 text => ParseInt(text, EditorSettings.MinFontSize, EditorSettings.MaxFontSize, "Font size", "points",
                     v => s => s with { Editor = s.Editor with { FontSize = v } })),
             [nameof(ZoomPercentText)] = new(
-                s => FormatNumber(s.Editor.Zoom * 100),
-                text => ParseDouble(text, EditorSettings.MinZoom * 100, EditorSettings.MaxZoom * 100, "Zoom", "percent",
+                s => FormatNumber(s.Editor.Zoom * 100) + "%",
+                text => ParseDouble(StripPercent(text), EditorSettings.MinZoom * 100, EditorSettings.MaxZoom * 100, "Document zoom", "percent",
                     v => s => s with { Editor = s.Editor with { Zoom = Math.Round(v / 100, 4) } })),
             [nameof(AutosaveDelayText)] = new(
-                s => s.Autosave.DelayMs.ToString(Culture),
-                text => ParseInt(text, AutosaveSettings.MinDelayMs, AutosaveSettings.MaxDelayMs, "Autosave delay", "milliseconds",
-                    v => s => s with { Autosave = s.Autosave with { DelayMs = v } })),
+                s => FormatNumber(s.Autosave.DelayMs / 1000.0),
+                text => ParseDouble(text, AutosaveSettings.MinDelayMs / 1000.0, AutosaveSettings.MaxDelayMs / 1000.0, "Autosave delay", "seconds",
+                    v => s => s with { Autosave = s.Autosave with { DelayMs = (int)Math.Round(v * 1000, MidpointRounding.AwayFromZero) } })),
             [nameof(PrintMarginMmText)] = new(
                 s => s.Print.MarginMm.ToString(Culture),
                 text => ParseInt(text, PrintSettings.MinMarginMm, PrintSettings.MaxMarginMm, "Print margin", "millimetres",
@@ -110,6 +103,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
 
         RefreshDiagnostics();
+        InitializeNavigation();
         _store.Changed += OnStoreChanged;
         _store.DiagnosticsChanged += OnStoreDiagnosticsChanged;
         if (_display is not null)
@@ -132,52 +126,22 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     public event EventHandler? Disposed;
 
     /// <summary>The choices for <see cref="Theme"/>.</summary>
-    public IReadOnlyList<SettingsChoice<ThemeMode>> ThemeChoices { get; } =
-    [
-        new(ThemeMode.System, "Follow Windows"),
-        new(ThemeMode.Light, "Light"),
-        new(ThemeMode.Dark, "Dark"),
-    ];
+    public IReadOnlyList<SettingsChoice<ThemeMode>> ThemeChoices => SettingsCatalog.ThemeChoices;
 
     /// <summary>The choices for <see cref="DefaultViewMode"/> (ADR 0733).</summary>
-    public IReadOnlyList<SettingsChoice<DefaultViewMode>> DefaultViewModeChoices { get; } =
-    [
-        new(DefaultViewMode.Rendered, "Rendered"),
-        new(DefaultViewMode.Split, "Split (editor and rendered side by side)"),
-        new(DefaultViewMode.Raw, "Raw (editor only)"),
-    ];
-
-    /// <summary>The choices for <see cref="AutosaveMode"/>.</summary>
-    public IReadOnlyList<SettingsChoice<AutosaveMode>> AutosaveChoices { get; } =
-    [
-        new(AutosaveMode.Off, "Off (save only when I save)"),
-        new(AutosaveMode.AfterDelay, "After a delay"),
-    ];
+    public IReadOnlyList<SettingsChoice<DefaultViewMode>> DefaultViewModeChoices => SettingsCatalog.DefaultViewModeChoices;
 
     /// <summary>The choices for <see cref="PrintPageSize"/> (ADR 0610).</summary>
-    public IReadOnlyList<SettingsChoice<PrintPageSize>> PrintPageSizeChoices { get; } =
-    [
-        new(PrintPageSize.Auto, "Automatic (Letter or A4 from the Windows region)"),
-        new(PrintPageSize.Letter, "Letter"),
-        new(PrintPageSize.A4, "A4"),
-        new(PrintPageSize.Legal, "Legal"),
-        new(PrintPageSize.A3, "A3"),
-        new(PrintPageSize.A5, "A5"),
-    ];
+    public IReadOnlyList<SettingsChoice<PrintPageSize>> PrintPageSizeChoices => SettingsCatalog.PrintPageSizeChoices;
 
     /// <summary>The choices for <see cref="PrintOrientation"/>.</summary>
-    public IReadOnlyList<SettingsChoice<PrintOrientation>> PrintOrientationChoices { get; } =
-    [
-        new(PrintOrientation.Portrait, "Portrait"),
-        new(PrintOrientation.Landscape, "Landscape"),
-    ];
+    public IReadOnlyList<SettingsChoice<PrintOrientation>> PrintOrientationChoices => SettingsCatalog.PrintOrientationChoices;
 
     /// <summary>The choices for <see cref="PrintTheme"/>.</summary>
-    public IReadOnlyList<SettingsChoice<PrintTheme>> PrintThemeChoices { get; } =
-    [
-        new(PrintTheme.Light, "Always light"),
-        new(PrintTheme.Document, "As shown on screen"),
-    ];
+    public IReadOnlyList<SettingsChoice<PrintTheme>> PrintThemeChoices => SettingsCatalog.PrintThemeChoices;
+
+    /// <summary>The Document zoom steps Ctrl+= and Ctrl+- move through (<see cref="ZoomLevels.Steps"/>), as the editable list offers them.</summary>
+    public IReadOnlyList<string> ZoomChoices { get; } = [.. ZoomLevels.Steps.Select(ZoomLevels.Percent)];
 
     /// <summary>Full path of the settings file.</summary>
     public string SettingsFilePath => _store.FilePath;
@@ -255,17 +219,17 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
 
     // ---- autosave ----
 
-    /// <summary>Off, or after a delay.</summary>
-    public AutosaveMode AutosaveMode
+    /// <summary>Save a changed file automatically after <see cref="AutosaveDelayText"/> without typing (<c>autosave.enabled</c>).</summary>
+    public bool AutosaveEnabled
     {
-        get => _shown.Autosave.Enabled ? AutosaveMode.AfterDelay : AutosaveMode.Off;
-        set => Commit(AutosaveMode == value, s => s with { Autosave = s.Autosave with { Enabled = value == AutosaveMode.AfterDelay } }, nameof(AutosaveMode));
+        get => _shown.Autosave.Enabled;
+        set => Commit(_shown.Autosave.Enabled == value, s => s with { Autosave = s.Autosave with { Enabled = value } }, nameof(AutosaveEnabled));
     }
 
     /// <summary>True when the delay applies (autosave on and the file editable).</summary>
     public bool IsAutosaveDelayEnabled => _shown.Autosave.Enabled && IsEditable;
 
-    /// <summary>Autosave quiet delay in milliseconds, as typed.</summary>
+    /// <summary>Autosave quiet delay in seconds, as typed (stored in milliseconds, <c>autosave.delayMs</c>).</summary>
     public string AutosaveDelayText
     {
         get => _numeric[nameof(AutosaveDelayText)].Text;
@@ -308,7 +272,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>Why <see cref="FontSizeText"/> cannot be used, or null.</summary>
     public string? FontSizeError => _numeric[nameof(FontSizeText)].Error;
 
-    /// <summary>Zoom in percent, as typed.</summary>
+    /// <summary>Document zoom in percent, as typed ("125" or "125%"); shown as "125%".</summary>
     public string ZoomPercentText
     {
         get => _numeric[nameof(ZoomPercentText)].Text;
@@ -598,6 +562,7 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
         }
 
         RefreshDiagnostics();
+        RefreshRows();
         OnPropertyChanged(string.Empty);
     }
 
@@ -762,4 +727,10 @@ public sealed class SettingsViewModel : ObservableObject, IDisposable
     }
 
     private static string FormatNumber(double value) => value.ToString("0.######", Culture);
+
+    private static string StripPercent(string text)
+    {
+        string trimmed = text.Trim();
+        return trimmed.EndsWith('%') ? trimmed[..^1].TrimEnd() : trimmed;
+    }
 }

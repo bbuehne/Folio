@@ -73,6 +73,7 @@ public class WelcomeWindowTests
         // The same choice is the Settings window's toggle.
         FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
         Window settings = FindWindow(app, main, "SettingsWindow", FolioApp.Timeout) ?? throw new TimeoutException("The settings window did not appear.");
+        SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5
         Assert.True(FolioApp.Find(settings, "Setting_FolioOnPath").AsCheckBox().IsChecked);
     }
 

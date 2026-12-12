@@ -15,6 +15,8 @@
       "captureWindow": "SettingsWindow",
       "afterLoad": [
         { "step": "command", "id": "app.settings" },
+        // The redesigned window (folio-5l5) shows one page at a time: open Print and PDF first.
+        { "step": "select", "id": "SettingsPage_print", "timeoutSeconds": 20 },
         { "step": "waitElement", "id": "Setting_PrintTheme", "timeoutSeconds": 20 },
         // The section is below the window's first screen: scroll until its last control is shown.
         { "step": "scrollIntoView", "id": "Setting_PrintHeaderFooter", "timeoutSeconds": 20 }

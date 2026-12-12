@@ -160,6 +160,7 @@ public sealed class SnapManifestTests : IDisposable
         SnapShot settings = Assert.Single(parsed.Shots, s => s.Name == "settings-print");
         Assert.Equal("SettingsWindow", settings.CaptureWindow);
         Assert.Equal("Setting_PrintHeaderFooter", Assert.IsType<ScrollIntoViewStep>(settings.AfterLoad[^1]).Element.Id);
+        Assert.Equal("SettingsPage_print", Assert.Single(settings.AfterLoad.OfType<SelectStep>()).Element.Id); // one page at a time since folio-5l5
         Assert.All(parsed.Shots.SelectMany(s => s.Inputs.Concat(s.SupportFiles)), i => Assert.True(File.Exists(i.SourcePath)));
     }
 
@@ -255,6 +256,26 @@ public sealed class SnapManifestTests : IDisposable
         SnapShot shot = Assert.Single(parsed.Shots, s => s.Name == "crash-recovery-notice");
         Assert.Equal("task-lists.md", Assert.Single(shot.CrashedRunUnsaved!).FileName);
         Assert.True(shot.NeedsOwnProcess);
+    }
+
+    [Fact]
+    public void M8Manifest_ShotsEverySettingsPage_ASearch_TheChangedFilter_And175Percent()
+    {
+        SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m8.snap.json"));
+        string[] pages = ["appearance", "files", "editor", "preview", "privacy", "print", "integration", "about"];
+        foreach (string page in pages)
+        {
+            SnapShot shot = Assert.Single(parsed.Shots, s => s.Name == "settings-" + page);
+            Assert.Equal("SettingsWindow", shot.CaptureWindow);
+            Assert.Equal("SettingsPage_" + page, Assert.Single(shot.AfterLoad.OfType<SelectStep>()).Element.Id);
+            Assert.Equal([AutomationTheme.Light, AutomationTheme.Dark], shot.Themes);
+        }
+
+        Assert.Equal("remote", Assert.Single(Assert.Single(parsed.Shots, s => s.Name == "settings-search").AfterLoad.OfType<SetValueStep>()).Value);
+        Assert.Equal("Settings_ChangedOnly", Assert.Single(Assert.Single(parsed.Shots, s => s.Name == "settings-changed-only").AfterLoad.OfType<ToggleStep>()).Element.Id);
+        SnapShot large = Assert.Single(parsed.Shots, s => s.Name == "settings-175");
+        Assert.Equal(1.75, large.Settings.Single(p => p.Key == "display.interfaceScale").Value.GetDouble());
+        Assert.All(parsed.Shots.SelectMany(s => s.Inputs), i => Assert.True(File.Exists(i.SourcePath)));
     }
 
     [Theory]

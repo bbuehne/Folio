@@ -104,6 +104,8 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 | `setValue` | as `waitElement` (no `inPage`), `text` | Waits for the element, then sets its value (UIA Value pattern; a text box such as the Find in Files query) |
 | `command` | `id` | Runs the command with that id from Folio's command registry (the one the menus and the palette use; `view.toggleOutline`, `app.quickOpen`) through the automation pipe (ADR 0378). For UI Snap cannot reach: a button inside the page (the outline's toggle has no UIA Invoke), a submenu item. The shell answers when it has run; an unknown or disabled command fails the step with the shell's message. Commands act on the most recently used window, which is the shot's own |
 | `selectTab` | `name`, `timeoutSeconds` | Selects the document tab with that title (UIA SelectionItem) |
+| `select` | `id` and/or `name` / `nameContains`, `timeoutSeconds` | Waits for the element, then selects it (UIA SelectionItem): a page in the Settings page list (`SettingsPage_print`), a radio button |
+| `toggle` | as `select` | Waits for the element, then toggles it once (UIA Toggle): a switch, a check box, the Settings "Changed only" chip |
 | `waitRendered` | `timeoutSeconds` | Waits for the page render-complete signal again (`data-folio-render-state="complete"`, ARCHITECTURE 10.1) |
 
 `file` of `editFile`/`deleteFile` must be one of the shot's `files`. Timeouts default to `--step-timeout` (render waits:
@@ -141,8 +143,9 @@ A shot can name an owned window by its AutomationId and capture that instead of 
 
 The shot needs `afterLoad` steps (something has to open the window). Folio waits, bounded by the step timeout, for a loaded window owned by
 the shot's window with that AutomationId, waits for it to render, and captures it the same way as the main window (`PrintWindow`, two
-identical frames). UIA steps (`waitElement`, `invoke`, `setValue`) also search the `QuickOpen` window. Quick Open is the only owned window
-used so far; the PNG is just that window (no title bar: the app draws it without one).
+identical frames). UIA steps (`waitElement`, `invoke`, `setValue`, `select`, `toggle`) also search the `QuickOpen` and shell dialog windows,
+and windows UI Automation lists under the main window (`WelcomeWindow`, `SettingsWindow`; the Settings shots in
+`m8.snap.json` open a page with `select`). The PNG is just that window.
 
 ## A simulated install (`simulatedInstallRoot`, ADR 0731)
 

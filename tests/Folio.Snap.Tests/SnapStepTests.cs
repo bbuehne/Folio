@@ -68,6 +68,23 @@ public sealed class SnapStepTests : IDisposable
     }
 
     [Fact]
+    public void SelectAndToggle_AreParsed()
+    {
+        SnapShot shot = Assert.Single(Parse(Shot(
+            """
+            "afterLoad": [
+              { "step": "select", "id": "SettingsPage_print", "timeoutSeconds": 20 },
+              { "step": "toggle", "id": "Settings_ChangedOnly" }
+            ]
+            """)).Shots);
+
+        var select = Assert.IsType<SelectStep>(shot.AfterLoad[0]);
+        Assert.Equal(("SettingsPage_print", TimeSpan.FromSeconds(20)), (select.Element.Id, select.Timeout));
+        Assert.Equal("Settings_ChangedOnly", Assert.IsType<ToggleStep>(shot.AfterLoad[1]).Element.Id);
+        Assert.Equal("toggle id=Settings_ChangedOnly", shot.AfterLoad[1].Describe());
+    }
+
+    [Fact]
     public void AnElementCanBeFoundByNameAloneAndInsideThePage()
     {
         SnapShot shot = Assert.Single(Parse(Shot(
@@ -154,6 +171,9 @@ public sealed class SnapStepTests : IDisposable
     [InlineData("\"afterLoad\": [ { \"step\": \"selectTab\", \"name\": \"a.md\", \"inPage\": true } ]", "'inPage' is not used")]
     [InlineData("\"afterLoad\": [ { \"step\": \"invoke\", \"inPage\": true } ]", "needs 'id'")]
     [InlineData("\"afterLoad\": [ { \"step\": \"selectTab\" } ]", "needs 'name'")]
+    [InlineData("\"afterLoad\": [ { \"step\": \"select\" } ]", "needs 'id'")]
+    [InlineData("\"afterLoad\": [ { \"step\": \"select\", \"id\": \"X\", \"inPage\": true } ]", "'inPage' is not used")]
+    [InlineData("\"afterLoad\": [ { \"step\": \"toggle\", \"id\": \"X\", \"text\": \"on\" } ]", "'text' is not used")]
     public void InvalidSettingsAndSteps_AreRejectedWithAClearMessage(string extra, string expected)
     {
         string message = Fails(Shot(extra));

@@ -1,6 +1,6 @@
 # Settings redesign: proposal for owner approval
 
-- **Beads:** folio-5l5 (M8). **Status:** Proposal. Nothing in the app has changed. Building starts only after the owner approves.
+- **Beads:** folio-5l5 (M8). **Status:** Approved by the owner (decisions q18 to q22 below) and built in folio-5l5: ADR 0808, PROGRESS M8 "Settings redesign". Sections 1 and 2 describe the window as it was before.
 - **Owner feedback (2026-12-11):** "The settings page needs a redesign. It feels disorganized rather than planned."
 - **Mock-up:** `settings-redesign-mockup.html` in this folder. It is one file with no external resources: open it in any browser and use the theme button at the top right. Rendered images: `settings-redesign-light.png`, `settings-redesign-dark.png`, `settings-redesign-integration-light.png`, `settings-redesign-integration-dark.png`, `settings-redesign-search-light.png`, `settings-redesign-175-light.png`.
 - **Sources read:** `SettingsSchema.cs` and `FolioSettings.cs` (Core), `SettingsViewModel.cs`, `SettingsWindow.xaml`, the Welcome window, ADRs 0050, 0161, 0164, 0071, 0025, 0058, 0271, 0610, 0614, 0702, 0720 to 0736, SPEC 5.9 and 5.10, and the screenshots `docs/screenshots/m1/settings-*.png`, `m6/settings-print-*.png` and `m7/settings-*.png`.

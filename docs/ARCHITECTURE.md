@@ -111,7 +111,7 @@ Rule: anything that would be rewritten for a WinUI 3 shell lives only in `Folio.
 | `IShellIntegration` | ViewModels | reveal in Explorer, open with default app, delete to Recycle Bin, open URL in system browser, jump list update, foreground activation | **Not built as one interface (M5/M7).** In M1 the shell-only pieces are separate: `ShellActivation` (foreground, ADR 0114), and the jump list through `IJumpListSink` in App.Wpf (`JumpListService`, `WpfJumpListSink`, ADR 0184) |
 | `IWebSurfaceFactory` / `IWebSurface` | ViewModels | create the per-tab web surface, navigate, post a message, receive messages (with source URI), print to PDF, capture | **Not built as interfaces.** ViewModels never see a web control: `BridgeSession` (`Folio.ViewModels/Editor`) talks to the page through `IBridgeTransport` (next row), and `EditorHostService` / `WindowEditorHost` / `EditorWebView` (App.Wpf `WebHost/`) own the WebView2 controls. Print and capture (M6) will need a seam |
 | `IBridgeTransport` (planned name `IBridgeChannel`) | Core | raw string transport the `BridgeEndpoint` sends through; the host feeds received messages to `BridgeEndpoint.ReceiveAsync(sourceUri, json)` | `WebViewBridgeTransport` (App.Wpf), which posts on the WebView2 thread without the dispatcher lock (ADR 0134, 0135) |
-| `ISessionPersistence`, `ISettingsPresenter`, `ICommandPalettePresenter` | ViewModels | session store behind the view models (ADR 0100 to 0103), the Settings window (ADR 0161), the command palette window (ADR 0165) | `SessionStorePersistence` (ViewModels, over Core), `Settings/` and `CommandPalette/` windows in App.Wpf |
+| `ISessionPersistence`, `ISettingsPresenter`, `ICommandPalettePresenter` | ViewModels | session store behind the view models (ADR 0100 to 0103), the Settings window (ADR 0161; pages, search, Changed filter and reset from the `SettingsCatalog` table, ADR 0808), the command palette window (ADR 0165) | `SessionStorePersistence` (ViewModels, over Core), `Settings/` and `CommandPalette/` windows in App.Wpf |
 
 Things that are allowed only in `Folio.App.Wpf`: XAML, `System.Windows.*`, `Microsoft.Web.WebView2.Wpf`/`.Core`, Win32 interop for windows/jump lists/DPI, tab drag adorners and hit testing, WPF converters and styles. ViewModels expose plain properties, `ICommand`s and events; no `Visibility`, `Brush` or `DependencyObject` types.
 
@@ -774,7 +774,7 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 
 **[implemented and tested against a test pane through COM; not yet run in Explorer: RELEASING.md 8.1, folio-4x5.8]**
 
-- **Opt-in, per user.** The setting is `shell.explorerPreview` (default off), shown in Settings > File Explorer.
+- **Opt-in, per user.** The setting is `shell.explorerPreview` (default off), shown in Settings > Windows integration (ADR 0808).
   - Core `Integration/ExplorerPreviewRegistration` writes, through `IRegistryAccess` (section 8.3):
     - `HKCU\Software\Classes\CLSID\{7AC1DBD7-76AA-48FB-9CFD-C90B0A6ED294}`: name, `DisplayName`, and `LocalServer32` =
       the quoted `<root>\current\Folio.PreviewHandler.exe`.

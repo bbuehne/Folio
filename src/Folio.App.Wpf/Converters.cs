@@ -66,12 +66,17 @@ public sealed class OffersActionConverter : IValueConverter
         throw new NotSupportedException();
 }
 
-/// <summary>True when the bound enum value's name equals ConverterParameter (menu check marks for the view mode).</summary>
+/// <summary>
+/// True when the bound enum value's name equals ConverterParameter (menu check marks for the view mode, the settings window's
+/// radio buttons). Back: a radio button turned on gives that enum value; turned off gives nothing (the one turned on writes).
+/// </summary>
 public sealed class EnumEqualsConverter : IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
         value is not null && parameter is string name && string.Equals(value.ToString(), name, StringComparison.Ordinal);
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
+        value is true && parameter is string name && targetType.IsEnum
+            ? Enum.Parse(targetType, name, ignoreCase: false)
+            : Binding.DoNothing;
 }

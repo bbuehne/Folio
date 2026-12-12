@@ -57,7 +57,8 @@ internal static class AppPageLockdown
 /// Two exceptions follow the tab's content policy (folio-7aq.5):
 /// <list type="bullet">
 /// <item>Image requests to the document's folder host (<c>doc-&lt;hash&gt;.folio.invalid</c>) are answered here with the
-/// file, read-only, after <see cref="DocumentFolderFiles.Resolve"/> refused every way out of the folder (ADR 0233).
+/// file, read-only, after <see cref="DocumentFolderFiles.Resolve"/> refused every way out of the folder (ADR 0233). The file
+/// is read into memory and closed before the response is set (<see cref="DocumentFolderFiles.Load"/>, folio-64r).
 /// Any other request to that host gets 403; a refused file gets 404.</item>
 /// <item>Image requests to a remote http(s) host, when the policy allows remote content (ADR 0234), are fetched by the host
 /// (<see cref="RemoteContentProxies.Images"/>, ADR 0407) and answered with its result: the host resolves the name, refuses
@@ -156,35 +157,52 @@ internal sealed class RequestBlocker : IDisposable
         }
     }
 
-    private void ServeDocumentFile(CoreWebView2WebResourceRequestedEventArgs e, string folder, string host, string uri)
+    /// <summary>
+    /// Answers an image request to the document's folder host (ADR 0233). The file is resolved and read whole into memory on
+    /// the thread pool, closed, and served from a <see cref="MemoryStream"/> (folio-64r): WebView2 reads a response stream
+    /// later and never disposes it, so a file stream would keep the image open for an unknown time and make an agent's rename
+    /// over it fail (ADR 0375). The answer is set back on this WebView2 thread before the deferral completes.
+    /// </summary>
+    private async void ServeDocumentFile(CoreWebView2WebResourceRequestedEventArgs e, string folder, string host, string uri)
     {
-        DocumentFileResult file = DocumentFolderFiles.Resolve(folder, host, uri);
-        Stream? content = null;
-        string? failure = file.Reason;
-        if (file.IsServed)
+        // Every path sets a response: a deferral completed without one would let WebView2 fetch the request itself.
+        CoreWebView2Deferral deferral = e.GetDeferral();
+        try
+        {
+            CancellationToken stop = _disposed.Token;
+            DocumentFileContent file = await Task.Run(() => DocumentFolderFiles.Load(folder, host, uri), stop).ConfigureAwait(true);
+            if (file is not { Bytes: { } bytes, ContentType: { } type })
+            {
+                e.Response = _environment.CreateWebResourceResponse(null, 404, "Not Found", ForbiddenHeaders);
+                _report(new WebHostActivity(WebHostActivityKind.DocumentFileRefused, uri, file.Reason));
+                return;
+            }
+
+            e.Response = _environment.CreateWebResourceResponse(
+                new MemoryStream(bytes, writable: false), 200, "OK", DocumentFolderFiles.ResponseHeaders(type));
+            _report(new WebHostActivity(WebHostActivityKind.DocumentFileServed, uri, file.Path));
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+        {
+            // The blocker was disposed or the view closed while the image was read: refuse if the request still exists.
+            try
+            {
+                e.Response = _environment.CreateWebResourceResponse(null, 404, "Not Found", ForbiddenHeaders);
+            }
+            catch (Exception gone) when (gone is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+            {
+            }
+        }
+        finally
         {
             try
             {
-                // Shared with writers and deleters: an agent rewriting the image must never be blocked by the preview.
-                content = new FileStream(file.Path!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
+                deferral.Complete();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
             {
-                failure = ex.Message;
             }
         }
-
-        if (content is null)
-        {
-            e.Response = _environment.CreateWebResourceResponse(null, 404, "Not Found", ForbiddenHeaders);
-            _report(new WebHostActivity(WebHostActivityKind.DocumentFileRefused, uri, failure));
-            return;
-        }
-
-        // no-store: the preview is a live view of files agents rewrite; nosniff: the type is the extension's image type.
-        e.Response = _environment.CreateWebResourceResponse(
-            content, 200, "OK", $"Content-Type: {file.ContentType}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff");
-        _report(new WebHostActivity(WebHostActivityKind.DocumentFileServed, uri, file.Path));
     }
 
     public void Dispose()

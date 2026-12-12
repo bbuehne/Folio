@@ -250,18 +250,18 @@ internal sealed class PreviewWebView : IDisposable
 
     private CoreWebView2WebResourceResponse DocumentImage(string folder, string host, string uri)
     {
-        DocumentFileResult file = DocumentFolderFiles.Resolve(folder, host, uri);
-        if (file is { Path: { } path, ContentType: { } type })
+        // Read whole and closed before answering (folio-64r): WebView2 never disposes a response stream, so a file stream
+        // would keep the image open and make an agent's rename over it fail (ADR 0375). Synchronous on this thread: the
+        // response must be set here, and the preview thread is not known to have a context to come back to after a wait.
+        DocumentFileContent file = DocumentFolderFiles.Load(folder, host, uri);
+        if (file is { Bytes: { } bytes, ContentType: { } type })
         {
-            try
-            {
-                var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                return _environment.CreateWebResourceResponse(stream, 200, "OK", "Content-Type: " + type);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _log.LogDebug(ex, "Document image unreadable");
-            }
+            return _environment.CreateWebResourceResponse(new MemoryStream(bytes, writable: false), 200, "OK", "Content-Type: " + type);
+        }
+
+        if (file.Path is not null)
+        {
+            _log.LogDebug("Document image unreadable: {Reason}", file.Reason);
         }
 
         return _environment.CreateWebResourceResponse(null, 404, "Not Found", ForbiddenHeaders);

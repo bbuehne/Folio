@@ -1692,3 +1692,19 @@ block it as intended). `RichClipboardPasteTests` intermittency: same root cause 
 worked around it in the test); its remaining WPF reads (`RichTextBox.Paste`, the restore of the previous text) still go
 through WPF and can still be hit; the test was not changed. Unverified: real-clipboard behaviour, the 400 ms budget against
 real clipboard history, alpha in CF_DIB-only images (not kept, as before).
+
+### Image files are not held open (folio-64r)
+Bug: the WPF image request filter (`RequestBlocker.ServeDocumentFile`) and the Explorer preview handler
+(`PreviewWebView.DocumentImage`) answered document-folder image requests with an open `FileStream`. WebView2 reads a
+response stream later and never disposes it (Microsoft's local-content docs, WebView2Feedback 2513), so the image stayed
+open for an unbounded time and an agent's rename over it (atomic save) failed on Windows (ADR 0375). Fix (ADR 0813, amends
+0233 and 0375): Core `DocumentFolderFiles.Load` resolves with the unchanged rules, reads the file whole with
+`SharedFile.ReadUpTo(path, MaxFileBytes + 1)` (`FileShare.ReadWrite | Delete`, closed before returning) and refuses one
+that grew past the 64 MiB cap; the app serves a `MemoryStream`, reading on the thread pool behind a deferral (like the
+remote-image path); the preview handler reads synchronously. Headers (`DocumentFolderFiles.ResponseHeaders`), content types
+and the 404 answer are unchanged; range requests were not and are not handled. Tests: Core `DocumentFolderFilesLoadTests`
+(12, run 4 times, pass: bytes, types, headers, refused, missing, too large, 50 renames over the image right after a served
+request, rewrite/rename away/delete right after, the premise that a held stream does block the rename, writers and deleters
+never refused while 32 MiB reads loop). Written, not run (no desktop, folio-8gx.14): App.Wpf
+`ContentPolicyTests.A_served_image_is_not_held_open_so_an_agent_can_rename_over_it`. Unverified: the real-WebView2 path of
+the change in both hosts. Found on the way: HTML export and rich copy read images with `FileShare.Read` (folio-kmr).

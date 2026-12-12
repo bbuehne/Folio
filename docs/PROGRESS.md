@@ -1456,3 +1456,32 @@ Built (ADR 0805, amends 0402 and 0804; renumber if another 0805 lands first):
 Not verified: no window test (Folio.App.Wpf.Tests `HtmlPreviewTests`, FlaUI) was run or added for this change; the WPF view
 is unchanged and relies on its existing `Notice` binding and same-revision no-reload rule. No Folio.Snap capture of the
 paused notice. Not re-measured end to end.
+
+### Pooled host receive path (folio-8gx.10)
+ADR 0803 fixed host-to-page serialization; a large page-to-host payload (`doc.getText` before a save, page-side paste) was
+still joined, re-encoded, parsed into a rented `JsonDocument`, cloned and unescaped through rented arrays.
+
+Built (ADR 0806; renumber if another 0806 lands first):
+- `TransferAssembler` writes the chunks into one exactly sized, unpooled UTF-8 array (stateful encoder: the same bytes as
+  `Encoding.UTF8.GetBytes` of the joined text, pairs across chunks included) and hashes that; `TransferUpdate.PayloadUtf8`
+  replaces the string (`PayloadJson` is now a decoding convenience property).
+- `BridgeEndpoint` validates the bytes with a `Utf8JsonReader` pass (`PayloadJson.TryValidate`, JsonDocument's default
+  rules) and deserializes from them (`PayloadJson.Deserialize`); no `JsonDocument`, no clone.
+- `PayloadJson.LargeStringConverter` reads escaped strings of 32 KiB or more with its own unescaper (count, then
+  `string.Create`); surrogate `\u` escapes, short or unescaped values use `GetString` as before. It now also handles
+  dictionary keys (found by `Events_are_dispatched_in_order...`: the converter refused `command.invoke` args keys once used
+  for reading).
+- A raw unpaired surrogate in a reassembled payload fails the transfer with `bad_request` (the old path threw an
+  `ArgumentException` while parsing; JSON.stringify never produces one).
+- Numbers (in-process, 52M-character text, 72M-character JSON, Debug, the docs/PERFORMANCE.md machine): allocated
+  1,090 -> 474 MiB, left after a full GC 260 -> 4 to 6 MiB.
+- Tests: `PayloadJsonReadTests` (new, 20 cases: exact reads against System.Text.Json for every BMP character, astral raw and
+  escaped, CR/LF/CRLF/NUL mixes, escapes only, threshold edges, lone surrogate escape, dictionary keys, validation rules,
+  depth), `TransferUtf8Tests` (8: joins across chunk boundaries, split pair, raw lone surrogate), 4 new endpoint cases,
+  `BridgeReceiveMemoryTests` (exact 52M round trip; fails at 640 MiB allocated or 64 MiB retained). Core 2434 pass,
+  ViewModels 743, Architecture 7.
+
+Not verified: the receive inside Folio with a real WebView2 page and the window/FlaUI save paths (not run here: another
+agent owns the desktop; the endpoint code is shared, so `Folio.App.Wpf.Tests` editor/save/large-document tests and the FlaUI
+save smoke tests must be rerun on merge); a Release-build measurement. The wire format and the web layer are unchanged
+(no TS changes, `pnpm ci` not needed).

@@ -273,6 +273,7 @@ Status meanings:
 | [0803](0803-host-bridge-payloads-without-pooled-buffers.md) | Host bridge payloads serialized without pooled buffers; long strings escaped by Folio | Accepted (revisit) | 2026-12-11 |
 | [0804](0804-large-html-files-open-raw.md) | HTML files above the preview limit open in the raw view | Accepted (revisit) | 2026-12-11 |
 | [0805](0805-html-live-reload-pauses-above-the-preview-limit.md) | The HTML view's live reload pauses above the preview limit; Reload or showing the view draws the current text | Accepted (revisit) | 2026-12-12 |
+| [0806](0806-host-receive-path-reads-transfers-as-utf8.md) | The host reads chunked page payloads as UTF-8 without pooled buffers | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

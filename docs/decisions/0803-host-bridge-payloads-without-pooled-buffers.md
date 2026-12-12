@@ -42,4 +42,4 @@ Result in the same probe: 688 MiB allocated, 102 MiB in use after a full GC (the
   without parallel tests fails if serializing a 20-million-character payload leaves 120 MiB or more on the heap (the old
   path left 613 MiB).
 - Receiving large text (`doc.getText`, a page-side paste) still goes through `System.Text.Json`'s reader and its pooled
-  buffers; it is rare on the host and was not changed (folio-8gx.10).
+  buffers; it is rare on the host and was not changed (folio-8gx.10). Done in ADR 0806.

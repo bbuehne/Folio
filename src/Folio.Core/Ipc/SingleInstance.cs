@@ -164,6 +164,16 @@ public static class SingleInstance
                     InstanceServer server = InstanceServer.Start(identity.PipeName, handler, options.Server);
                     return InstanceLaunch.Primary(mutex, server, options);
                 }
+                catch (PipeIntegrityException ex)
+                {
+                    // An elevated process that cannot label its pipe High (folio-sp0): not a passing state, and an
+                    // unlabelled pipe would be refused by every elevated client. Fail closed now.
+                    mutex.Dispose();
+                    throw new InstanceUnavailableException(
+                        $@"Folio could not create its instance pipe (\\.\pipe\{identity.PipeName}) with the integrity label " +
+                        "an elevated Folio requires, so it did not start.",
+                        ex);
+                }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // The pipe still exists without a mutex owner: a previous primary is between
@@ -205,7 +215,13 @@ public static class SingleInstance
     }
 
     private static InstanceUnavailableException ForeignPipe(InstanceIdentity identity, UnauthorizedAccessException ex) =>
-        new(
+        ex is PipeIntegrityException
+            ? new(
+                $@"Folio's instance pipe (\\.\pipe\{identity.PipeName}) exists but lacks the High integrity label of an " +
+                "elevated Folio, so this elevated Folio did not use it. A program running without elevation may have " +
+                "created it. Close that program and try again.",
+                ex)
+            : new(
             $@"Folio's instance pipe (\\.\pipe\{identity.PipeName}) exists but does not belong to the current user alone, " +
             "so Folio did not use it. It may belong to another user, to a Folio of an older version, or to another " +
             "program. Close that program (or sign out the other user) and try again.",

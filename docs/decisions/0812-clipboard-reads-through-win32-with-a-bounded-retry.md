@@ -38,7 +38,7 @@ Text paste into Monaco is Chromium reading the clipboard itself and is not affec
   shows the existing error dialog ("Cannot paste the image": another program is using the clipboard, often Windows clipboard
   history; try again, or the code for other failures) and answers `internal`; the page's existing handling stays silent for
   host-explained errors.
-- **Writes keep WPF.** `SetDataObject(copy: true)` already retries the OLE set and flush (about 1 s) and *throws* when it still
+- **Writes keep WPF.** *(Superseded by the folio-264 amendment below: writes now go through Win32 too.)* `SetDataObject(copy: true)` already retries the OLE set and flush (about 1 s) and *throws* when it still
   fails, so a write is never silent: Copy as Rich Text shows its error (ADR 0620), Copy Path is reported by the command's
   failure reporter. `SetTextAsync` now wraps that `ExternalException` in an `IOException` like `SetRichTextAsync`.
 
@@ -76,3 +76,56 @@ Text paste into Monaco is Chromium reading the clipboard itself and is not affec
 - That 400 ms covers clipboard history on every machine. How long the service holds the clipboard was not measured; the
   assumption is tens of milliseconds (the rich-paste test's own 20 x 50 ms native retry has been enough since commit 5053774).
 - WPF's write retry may block the UI thread for up to about 1 s when the clipboard stays held; not measured (folio-264).
+  Measured since and fixed: see the amendment below.
+
+## Amendment (folio-264, 2026-12-12): writes go through Win32 with the same bounded retry
+
+**Measured** (`WpfClipboardWriteTests`, a WPF UI thread probed by `UiLatencyProbe` while a message-only window in another
+thread holds the clipboard, Windows 11, before the change): with WPF `Clipboard.SetDataObject(copy: true)` the whole write
+was one block of the UI thread. Clipboard held 150 ms: text write blocked it 114 ms in one go, rich write 219 ms. Clipboard
+held 2 s: the write did **not** fail; it returned only after the holder let go, so the UI thread was blocked for about 2 s
+(the probe got no sample inside the call; the class's run took 2.97 s in all, the other three tests about 0.5 s). Over the
+250 ms freeze limit of ADR 0801.
+
+WPF offers no way to turn its retry off: `System.Windows.Clipboard.SetDataObject(object, bool)` is the only write entry and
+calls `ClipboardCore.SetData(dataObject, copy)` (System.Private.Windows, internal) with its own retry count and delay
+(dotnet/wpf `clipboard.cs`, read through Context7 2026-12-12). The WinForms `SetDataObject(data, copy, retryTimes,
+retryDelay)` overload does not exist in WPF.
+
+**Decision.**
+- `WpfClipboard.SetTextAsync`/`SetRichTextAsync` write through `Win32ClipboardWriter` (App.Wpf) under Core
+  `ClipboardRetry.RunAsync`, the same policy as reads (400 ms budget, async waits 10..100 ms, only CLIPBRD_E_CANT_OPEN and
+  HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED) retried). One attempt: create a message-only window on the calling thread,
+  `OpenClipboard(window)` (a NULL owner would make `SetClipboardData` fail after `EmptyClipboard`), `EmptyClipboard`, place
+  each format with `GlobalAlloc(GMEM_MOVEABLE)` + `SetClipboardData`, `CloseClipboard`, destroy the window. Nothing waits
+  inside an attempt; the waits between attempts are awaited, so the UI thread keeps pumping.
+- **Formats and bytes** (Core `ClipboardEncoding`, pure, unit tested): text is CF_UNICODETEXT, UTF-16 + NUL (Windows
+  synthesizes CF_TEXT, CF_OEMTEXT and CF_LOCALE from it, as it did for WPF's write). Rich copy places, in this order,
+  "HTML Format" (the CF_HTML bytes exactly as built + one NUL), "Rich Text Format" (ASCII + NUL; a character outside
+  ASCII, which the writers never emit, becomes `\uN?` rather than being lost) and CF_UNICODETEXT. WPF's extra
+  `System.String` (.NET serialized) format is no longer placed; WPF's `GetText` and every native reader use CF_UNICODETEXT.
+- **Kept after Folio exits.** The formats are placed as memory blocks, not by delayed rendering, so there is nothing to
+  flush: the system owns them once `SetClipboardData` succeeds, as after WPF's `OleFlushClipboard`. Destroying the owner
+  window right after `CloseClipboard` does not remove them (the system sends `WM_RENDERALLFORMATS` only for delayed formats).
+  Tested by writing from a thread that then ends and reading from another.
+- **Failure is reported** as before, now as `ClipboardUnavailableException` (an `IOException`, `Busy`, `HResult`,
+  `Attempts`; message "Another program is using the clipboard ... Try again." or "could not be written (error 0x...)").
+  Copy as Rich Text shows it in its error dialog (it catches `IOException`, ADR 0620); Copy Path and Copy Path of Selected
+  Item go to the command failure reporter's error dialog. A write that could not open the clipboard leaves it unchanged
+  (tested); one that fails after `EmptyClipboard` (out of memory, a refused format) may leave only the formats placed before.
+- **Writes run one at a time** (a `SemaphoreSlim` in `WpfClipboard`), so two copies in quick succession while the clipboard
+  is held land in the order asked for.
+- No OLE is used for writes any more, so they no longer need an STA thread; the UI thread is still where they are called.
+
+**Measured after** (same tests, 2026-12-12): held 150 ms, text written 41 ms after the holder let go, longest UI-thread
+block 3.9 ms (posted message) / 5.8 ms (Input priority); rich write 2.9 / 15.9 ms. Held 2 s: busy exception after 420 ms
+(text) and both writes failed by 848 ms, while the clipboard was still held; longest block 6.9 / 14.1 ms over 28 + 27 samples.
+A second run: 3.8 / 0.9, 3.6 / 19.9 and 4.3 / 15.7 ms, busy after 412 ms.
+
+**Consequences.** A copy while clipboard history holds the clipboard waits up to 400 ms without freezing the window, then
+says so. EmptyClipboard sends `WM_DESTROYCLIPBOARD` to the previous owner; a hung previous owner can still stall it, as it
+could stall OLE's `OleSetClipboard` before (not measured).
+
+**Not verified.** Pasting the Win32-written formats into Word and Outlook (not automated; the CF_HTML bytes, the RTF and the
+text are checked byte for byte, and a WPF RichTextBox pastes the RTF in `RichClipboardPasteTests`); behaviour against real
+clipboard history rather than the test's holder window.

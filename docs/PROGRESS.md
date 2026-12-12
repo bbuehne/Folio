@@ -1692,3 +1692,24 @@ block it as intended). `RichClipboardPasteTests` intermittency: same root cause 
 worked around it in the test); its remaining WPF reads (`RichTextBox.Paste`, the restore of the previous text) still go
 through WPF and can still be hit; the test was not changed. Unverified: real-clipboard behaviour, the 400 ms budget against
 real clipboard history, alpha in CF_DIB-only images (not kept, as before).
+
+### Clipboard writes without a freeze (folio-264)
+Measured first (`Folio.App.Wpf.Tests.WpfClipboardWriteTests`, new: a WPF UI thread probed by `UiLatencyProbe` while a
+message-only window on another thread holds the clipboard): with WPF `Clipboard.SetDataObject(copy: true)` every write was one
+UI-thread block, 114 ms (text) and 219 ms (rich) with the clipboard held 150 ms; held 2 s, the write did not fail but returned
+only when the holder let go, about 2 s of frozen UI thread (inferred from run time; the probe had no sample inside the call).
+WPF has no overload without its internal retry (only `SetDataObject(object, bool)`; checked in the dotnet/wpf source via
+Context7). Fix (ADR 0812 amendment, ADR 0620 note): writes go through Win32 (`Win32ClipboardWriter`: per attempt a message-only
+window, `OpenClipboard(window)`, `EmptyClipboard`, `GlobalAlloc` + `SetClipboardData` per format, close, destroy the window)
+under Core `ClipboardRetry` like reads; bytes from Core `ClipboardEncoding` (CF_UNICODETEXT UTF-16 + NUL; "HTML Format" exact
+CF_HTML + NUL; "Rich Text Format" ASCII + NUL). Formats are memory blocks, not delayed rendering, so they survive Folio exiting
+with nothing to flush (tested from a thread that ends). Final failure: `ClipboardUnavailableException(..., writing: true)`
+(busy message, or "could not be written (error 0x...)"); rich copy shows it in its dialog, Copy Path through the command
+failure reporter. Writes are serialized by a `SemaphoreSlim`. After (2 runs): longest UI-thread block 2.9 to 6.9 ms
+for a posted message and 0.9 to 19.9 ms at Input priority across all held-clipboard tests; held 2 s, busy after 412 to 420 ms
+and the clipboard unchanged. Tests: Core `ClipboardEncodingTests` (6, new); App.Wpf `WpfClipboardWriteTests` (4, new; real clipboard; before
+the fix 3 of 4 failed, after it 4/4 in each run); `ClipboardHolder` moved out of `WpfClipboardReadTests` into its own file
+(shared, unchanged). Runs (FOLIO_NO_ACTIVATE=1, temp data dir): write tests 1 before + 2 after, `WpfClipboardReadTests` and
+`RichClipboardPasteTests` 2 after (7 passed each). Core 2525 passed / 5 skipped (elevated), ViewModels 791, Architecture 7.
+Unverified: Word/Outlook paste of the Win32-written formats (bytes are checked; a RichTextBox pastes the RTF); real clipboard
+history as the holder; a hung previous clipboard owner stalling `EmptyClipboard` (as it could stall OLE before).

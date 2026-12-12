@@ -9,15 +9,22 @@ using Folio.ViewModels.Shell;
 namespace Folio.App.Wpf.Services;
 
 /// <summary>
-/// <see cref="IClipboard"/> for the shell. Writes go through WPF's <see cref="Clipboard"/>; reads go through Win32 with a
-/// bounded retry (<see cref="ClipboardRetry"/>, folio-9om, ADR 0812). Call on the UI thread: the retry's waits are
-/// asynchronous, so they do not freeze it.
+/// <see cref="IClipboard"/> for the shell. Reads (folio-9om) and writes (folio-264) go through Win32 with a bounded retry
+/// (<see cref="ClipboardRetry"/>, ADR 0812); WPF's <c>Clipboard</c> is not used (its write retry slept on the calling thread).
+/// Call on the UI thread: the retry's waits are asynchronous, so they do not freeze it.
 /// </summary>
 internal sealed class WpfClipboard : IClipboard
 {
     /// <summary>The registered clipboard format most image tools (browsers, Snipping Tool, Paint) add next to the bitmap; it keeps alpha.</summary>
     private const string PngFormat = "PNG";
 
+    /// <summary>The registered CF_HTML format name.</summary>
+    private const string HtmlFormat = "HTML Format";
+
+    /// <summary>The registered RTF format name.</summary>
+    private const string RtfFormat = "Rich Text Format";
+
+    private readonly SemaphoreSlim _writes = new(1, 1);
     private readonly ClipboardRetryOptions _retry;
     private readonly TimeProvider _time;
 
@@ -27,52 +34,52 @@ internal sealed class WpfClipboard : IClipboard
         _time = time ?? TimeProvider.System;
     }
 
+    /// <summary>Unicode text, kept after Folio exits (Windows offers it as ANSI and OEM text too).</summary>
     public Task SetTextAsync(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        try
-        {
-            // SetDataObject with copy=true keeps the text after Folio exits; WPF retries the OLE set and flush (10 times,
-            // 100 ms apart) when another process holds the clipboard open, and fails only if that persists. A write that
-            // fails throws (the command reports it), so it is never silent; see ADR 0812.
-            Clipboard.SetDataObject(text, copy: true);
-        }
-        catch (ExternalException e)
-        {
-            throw new IOException("Another program is using the clipboard.", e);
-        }
-
-        return Task.CompletedTask;
+        return WriteAsync([new ClipboardBlock(Win32ClipboardWriter.UnicodeText, ClipboardEncoding.UnicodeText(text))]);
     }
 
     /// <summary>
-    /// One <see cref="DataObject"/> with "HTML Format" (the CF_HTML bytes as a stream, so they are placed exactly as built,
-    /// offsets intact), "Rich Text Format" (ASCII: the writers escape everything else) and Unicode text; kept after Folio exits.
-    /// Programs pick the richest format they read: Word and Outlook the HTML, a WPF RichTextBox or WordPad the RTF (WPF pastes
-    /// XAML, RTF and text only), Notepad the text.
+    /// "HTML Format" (the CF_HTML bytes exactly as built, offsets intact), "Rich Text Format" (ASCII: the writers escape
+    /// everything else) and Unicode text, in that order, kept after Folio exits. Programs pick the richest format they read:
+    /// Word and Outlook the HTML, a WPF RichTextBox or WordPad the RTF (WPF pastes XAML, RTF and text only), Notepad the text.
     /// </summary>
     public Task SetRichTextAsync(ClipboardRichText content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var data = new DataObject();
-        data.SetData(DataFormats.Html, new MemoryStream(content.CfHtml, writable: false), autoConvert: false);
+        var blocks = new List<ClipboardBlock>(3) { new(Win32ClipboardWriter.RegisterFormat(HtmlFormat), ClipboardEncoding.CfHtml(content.CfHtml)) };
         if (content.Rtf is { } rtf)
         {
-            data.SetData(DataFormats.Rtf, rtf, autoConvert: false);
+            blocks.Add(new(Win32ClipboardWriter.RegisterFormat(RtfFormat), ClipboardEncoding.Rtf(rtf)));
         }
 
-        data.SetData(DataFormats.UnicodeText, content.Text, autoConvert: true);
+        blocks.Add(new(Win32ClipboardWriter.UnicodeText, ClipboardEncoding.UnicodeText(content.Text)));
+        return WriteAsync(blocks);
+    }
+
+    /// <summary>
+    /// Writes through Win32 under <see cref="ClipboardRetry"/> (folio-264, ADR 0812 amendment): each attempt opens, fills
+    /// and closes the clipboard in one go without waiting; the waits between attempts are awaited, so the UI thread stays
+    /// responsive while another program holds the clipboard. Writes run one after another, so the last copy asked for is
+    /// the one left on the clipboard.
+    /// </summary>
+    private async Task WriteAsync(IReadOnlyList<ClipboardBlock> blocks)
+    {
+        await _writes.WaitAsync().ConfigureAwait(true);
         try
         {
-            Clipboard.SetDataObject(data, copy: true);
+            ClipboardReadResult<bool> result = await ClipboardRetry.RunAsync(() => Win32ClipboardWriter.Write(blocks), _retry, _time).ConfigureAwait(true);
+            if (result.Status != ClipboardReadStatus.Read)
+            {
+                throw new ClipboardUnavailableException(result.Status == ClipboardReadStatus.Busy, result.HResult, result.Attempts, result.Elapsed, writing: true);
+            }
         }
-        catch (ExternalException e)
+        finally
         {
-            // CLIPBRD_E_CANT_OPEN after WPF's own retries: another program holds the clipboard.
-            throw new IOException("Another program is using the clipboard.", e);
+            _writes.Release();
         }
-
-        return Task.CompletedTask;
     }
 
     public async Task<string?> GetTextAsync()

@@ -39,7 +39,9 @@ and text only (checked in the WPF source through Context7, `/dotnet/wpf`).
   containing a marker comment is refused. Text gets CRLF line ends.
 - **Clipboard seam.** `IClipboard.SetRichTextAsync(ClipboardRichText(CfHtml bytes, Rtf?, Text))`. WPF `WpfClipboard` puts
   one `DataObject` with "HTML Format" (a `MemoryStream` of the exact bytes, so WPF does not re-encode), "Rich Text Format"
-  and Unicode text, `SetDataObject(..., copy: true)`; a held clipboard becomes `IOException`.
+  and Unicode text, `SetDataObject(..., copy: true)`; a held clipboard becomes `IOException`. *(Amended by ADR 0812,
+  folio-264: the same three formats with the same content are now placed through Win32 with a bounded async retry, and a held
+  clipboard becomes `ClipboardUnavailableException`, still an `IOException`.)*
 - **Feedback.** Nothing selected: "Nothing to copy" dialog, clipboard unchanged. Page or clipboard failure: an error
   dialog, clipboard unchanged (the page's synchronous `text/plain` from Ctrl+C remains). Missing images are logged, not
   shown: the copy still succeeds with their alt text.

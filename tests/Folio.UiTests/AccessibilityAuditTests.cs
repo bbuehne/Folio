@@ -24,7 +24,7 @@ public class AccessibilityAuditTests
 
     private static void AssertClean(string what, UiaAudit.Report report)
     {
-        string line = $"{what}: walked {report.Walked} elements, {report.Unnamed.Count} unnamed, {report.DuplicateIds.Count} duplicate ids";
+        string line = $"{what}: walked {report.Walked} elements, {report.Unnamed.Count} unnamed, {report.DuplicateIds.Count} duplicate ids, {report.NotFocusable.Count} not reachable by keyboard";
         TestContext.Current.TestOutputHelper?.WriteLine(line);
         // FOLIO_A11Y_REPORT=<file> appends one line per walk, for the coverage numbers in PROGRESS.
         if (Environment.GetEnvironmentVariable("FOLIO_A11Y_REPORT") is { Length: > 0 } reportFile)
@@ -101,6 +101,37 @@ public class AccessibilityAuditTests
 
     private static readonly string[] TopMenus = ["Menu_File", "Menu_View", "Menu_Window"];
 
+    /// <summary>
+    /// Every item of an open menu (and of its open submenus) has an access key, unique among its siblings, so the whole
+    /// menu can be worked from the keyboard (Alt, the letter, the letter). The top-level menus are checked as siblings too.
+    /// </summary>
+    private static List<string> AccessKeyProblems(AutomationElement menu)
+    {
+        var problems = new List<string>();
+        AutomationElement[] items = menu.FindAllChildren(cf => cf.ByControlType(ControlType.MenuItem));
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (AutomationElement item in items)
+        {
+            string name = item.Name;
+            string key = item.Properties.AccessKey.ValueOrDefault ?? string.Empty;
+            if (key.Length == 0)
+            {
+                problems.Add($"'{name}' under '{menu.Name}' has no access key");
+            }
+            else if (!seen.TryAdd(key, name))
+            {
+                problems.Add($"'{name}' and '{seen[key]}' under '{menu.Name}' share the access key {key}");
+            }
+
+            if (item.Patterns.ExpandCollapse.PatternOrDefault?.ExpandCollapseState.ValueOrDefault == ExpandCollapseState.Expanded)
+            {
+                problems.AddRange(AccessKeyProblems(item));
+            }
+        }
+
+        return problems;
+    }
+
     [Fact]
     public async Task The_main_window_its_menus_and_the_Find_in_Files_panel_have_named_controls_and_unique_ids()
     {
@@ -127,12 +158,14 @@ public class AccessibilityAuditTests
 
         AssertClean("main window (folder tree, Split, banner)", UiaAudit.Walk(main));
 
+        Assert.Empty(AccessKeyProblems(FolioApp.TopMenu(main, TopMenus[0]).Parent));
         foreach (string menuId in TopMenus)
         {
             MenuItem menu = FolioApp.TopMenu(main, menuId);
             List<(string Id, AutomationElement Item)> items = MenuItems(menu);
             Assert.NotEmpty(items);
             AssertClean($"menu {menuId}", UiaAudit.Walk(menu));
+            Assert.Empty(AccessKeyProblems(menu));
             menu.Collapse();
         }
 

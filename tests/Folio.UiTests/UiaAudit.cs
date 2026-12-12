@@ -32,14 +32,34 @@ internal static class UiaAudit
 
     private const int MaxElements = 4000;
 
-    public sealed record Report(IReadOnlyList<string> Unnamed, IReadOnlyList<string> DuplicateIds, int Walked)
+    public sealed record Report(IReadOnlyList<string> Unnamed, IReadOnlyList<string> DuplicateIds, IReadOnlyList<string> NotFocusable, int Walked)
     {
-        public IEnumerable<string> All => Unnamed.Select(u => "unnamed: " + u).Concat(DuplicateIds.Select(d => "duplicate id: " + d));
+        public IEnumerable<string> All =>
+            Unnamed.Select(u => "unnamed: " + u)
+                .Concat(DuplicateIds.Select(d => "duplicate id: " + d))
+                .Concat(NotFocusable.Select(f => "not reachable by keyboard: " + f));
     }
+
+    /// <summary>
+    /// Interactive elements that are rightly not tab stops, because the keyboard reaches what they do another way:
+    /// the scroll bar's buttons (the arrow and page keys scroll the focused view), a tree item's expander (Left/Right
+    /// and +/- on the focused item), the window's caption buttons (Alt+Space opens the system menu) and a tab's close button
+    /// (Ctrl+W, File > Close Tab), and a Settings number field's spin buttons (Up/Down in the field step it). Matched on
+    /// AutomationId.
+    /// </summary>
+    private static readonly HashSet<string> KeyboardByOtherMeans = new(StringComparer.Ordinal)
+    {
+        "PageUp", "PageDown", "PageLeft", "PageRight", "LineUp", "LineDown", "LineLeft", "LineRight",
+        "PART_LineUpButton", "PART_LineDownButton", "PART_LineLeftButton", "PART_LineRightButton",
+        "PART_ButtonScrollUp", "PART_ButtonScrollDown", "PART_ButtonScrollLeft", "PART_ButtonScrollRight",
+        "Expander", "Minimize", "Maximize", "Restore", "Close", "Minimize-Restore", "Maximize-Restore", "Close-Restore",
+        "CloseTabButton", "IncreaseCommand", "DecreaseCommand",
+    };
 
     public static Report Walk(AutomationElement root)
     {
         var unnamed = new List<string>();
+        var notFocusable = new List<string>();
         var idsByScope = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         var walker = root.Automation.TreeWalkerFactory.GetControlViewWalker();
         int walked = 0;
@@ -72,6 +92,11 @@ internal static class UiaAudit
             if (Interactive.Contains(type) && string.IsNullOrWhiteSpace(name))
             {
                 unnamed.Add($"{path} ({type}, id '{id}', class '{className}')");
+            }
+
+            if (Interactive.Contains(type) && !KeyboardByOtherMeans.Contains(id) && IsUsable(element) && !IsFocusable(element))
+            {
+                notFocusable.Add($"{path} ({type}, id '{id}', class '{className}')");
             }
 
             // A repeated item (a tab, a row) opens its own scope and is counted in it: the items of one list share an id
@@ -111,7 +136,32 @@ internal static class UiaAudit
         var duplicates = idsByScope
             .SelectMany(s => s.Value.Where(kv => kv.Value > 1).Select(kv => $"'{kv.Key}' x{kv.Value} in {s.Key}"))
             .ToList();
-        return new Report(unnamed, duplicates, walked);
+        return new Report(unnamed, duplicates, notFocusable, walked);
+    }
+
+    /// <summary>Enabled and on screen: a control the person could use right now.</summary>
+    private static bool IsUsable(AutomationElement element)
+    {
+        try
+        {
+            return element.Properties.IsEnabled.ValueOrDefault && !element.Properties.IsOffscreen.ValueOrDefault;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsFocusable(AutomationElement element)
+    {
+        try
+        {
+            return element.Properties.IsKeyboardFocusable.ValueOrDefault;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or TimeoutException)
+        {
+            return true; // gone: nothing to report
+        }
     }
 
     private static string Describe(AutomationElement element)

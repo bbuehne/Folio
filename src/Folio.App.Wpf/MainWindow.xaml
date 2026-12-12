@@ -23,7 +23,7 @@
                 <MenuItem x:Name="OpenRecentMenu" Header="Open _Recent" AutomationProperties.AutomationId="Menu_File_OpenRecent" />
                 <Separator />
                 <MenuItem Header="Open _Folder..." Tag="workspace.openFolder" />
-                <MenuItem Header="Close F_older" Tag="workspace.closeFolder" />
+                <MenuItem Header="Close Fol_der" Tag="workspace.closeFolder" />
                 <MenuItem Header="F_ind in Files..." Tag="search.findInFiles" />
                 <Separator />
                 <MenuItem Header="_Save" Tag="file.save" />
@@ -37,11 +37,11 @@
                 </MenuItem>
                 <MenuItem Header="_Print..." Tag="file.print" />
                 <Separator />
-                <MenuItem Header="Copy _Path" Tag="file.copyPath" />
+                <MenuItem Header="Cop_y Path" Tag="file.copyPath" />
                 <MenuItem Header="Copy as Ric_h Text" Tag="markdown.copyRichText" />
                 <Separator />
-                <MenuItem Header="_Close Tab" Tag="file.close" />
-                <MenuItem Header="Close Win_dow" Tag="file.closeWindow" />
+                <MenuItem Header="Close Ta_b" Tag="file.close" />
+                <MenuItem Header="_Close Window" Tag="file.closeWindow" />
                 <Separator />
                 <MenuItem Header="Se_ttings..." Tag="app.settings" />
                 <MenuItem Header="Check for _Updates..." Tag="app.checkForUpdates" />
@@ -69,9 +69,9 @@
                           IsChecked="{Binding Window.IsSidebarVisible, Mode=OneWay}" />
                 <MenuItem Header="Show _Hidden Files" Tag="workspace.toggleHidden"
                           IsChecked="{Binding Window.Workspace.ShowHidden, Mode=OneWay, FallbackValue=False}" />
-                <MenuItem Header="Show _Ignored Files" Tag="workspace.toggleIgnored"
+                <MenuItem Header="Show Ignor_ed Files" Tag="workspace.toggleIgnored"
                           IsChecked="{Binding Window.Workspace.ShowIgnored, Mode=OneWay, FallbackValue=False}" />
-                <MenuItem Header="Show Only S_upported Files" Tag="workspace.toggleSupportedOnly"
+                <MenuItem Header="Show Onl_y Supported Files" Tag="workspace.toggleSupportedOnly"
                           IsChecked="{Binding Window.Workspace.ShowSupportedOnly, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
                 <MenuItem Header="_Go to File..." Tag="app.quickOpen" />
@@ -276,7 +276,7 @@
                                 <MenuItem Header="Reveal in File _Explorer" Tag="workspace.revealInExplorer" />
                                 <MenuItem Header="Copy _Path" Tag="workspace.copyPath" />
                                 <Separator />
-                                <MenuItem Header="Re_fresh" Tag="workspace.refresh" />
+                                <MenuItem Header="Refres_h" Tag="workspace.refresh" />
                             </ContextMenu>
                         </TreeView.ContextMenu>
                     </controls:WorkspaceTreeView>

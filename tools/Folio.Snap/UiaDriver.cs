@@ -199,6 +199,44 @@ internal sealed class UiaDriver : IDisposable
             },
             cancellationToken);
 
+    /// <summary>A window of Folio with the AutomationId: UI Automation lists an owned window (Settings) under its owner, as a modal
+    /// window or a child, and not always among the desktop's windows, so all three are looked in (as the UI tests do).</summary>
+    private Window? FindWindow(string automationId) =>
+        MainWindow() is { } main
+            ? main.ModalWindows.FirstOrDefault(w => w.AutomationId == automationId)
+                ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)).FirstOrDefault(w => w.AutomationId == automationId)?.AsWindow()
+                ?? _application.GetAllTopLevelWindows(_automation).FirstOrDefault(w => w.AutomationId == automationId)
+            : _application.GetAllTopLevelWindows(_automation).FirstOrDefault(w => w.AutomationId == automationId);
+
+    /// <summary>Waits for the window of Folio with the AutomationId and resizes it to <paramref name="width"/> x
+    /// <paramref name="height"/> DIPs (<see cref="WindowSizing"/>), the following
+    /// waitElement step waits for the layout that follows.</summary>
+    public Task ResizeWindowAsync(string windowAutomationId, int width, int height, TimeSpan timeout, CancellationToken cancellationToken) =>
+        Task.Run(
+            () =>
+            {
+                Window window = (Window)WaitFor(
+                    () => FindWindow(windowAutomationId),
+                    timeout,
+                    $"a window with AutomationId '{windowAutomationId}'",
+                    cancellationToken);
+                try
+                {
+                    var transform = window.Patterns.Transform.PatternOrDefault;
+                    if (transform is null || !transform.CanResize.Value)
+                    {
+                        throw new SnapException($"The window '{windowAutomationId}' cannot be resized through UI Automation.");
+                    }
+
+                    WindowSizing.ResizeInDips(window, width, height);
+                }
+                catch (Exception ex) when (ex is COMException or FlaUI.Core.Exceptions.FlaUIException)
+                {
+                    throw new SnapException($"Resizing the window '{windowAutomationId}' failed: {ex.Message}");
+                }
+            },
+            cancellationToken);
+
     /// <summary>Waits for the document tab with the title and selects it (UIA SelectionItem pattern).</summary>
     public Task SelectTabAsync(string title, TimeSpan timeout, CancellationToken cancellationToken) =>
         Task.Run(

@@ -1,10 +1,12 @@
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 
-namespace Folio.UiTests;
+namespace Folio.Snap;
 
 /// <summary>
-/// Resizes a Folio window through UI Automation by a size in Folio's DIPs, correct on a scaled monitor (folio-npm).
+/// Resizes a Folio window through UI Automation by a size in Folio's DIPs, correct on a scaled monitor (folio-npm, folio-77u).
+/// One source for Folio.Snap (<c>resizeWindow</c> step) and the UI tests, which compile this file into Folio.UiTests (a UI test
+/// project cannot reference the Snap assembly: it only guarantees it is built).
 /// <para>The test process is not DPI aware. When a DPI-unaware client calls TransformPattern.Resize on a PerMonitorV2
 /// window on a 150% monitor, the request is clamped to the window's minimum track size read in device pixels but applied
 /// as 96-DPI logical pixels: the minimum is scaled twice. Measured on the owner's machine (all monitors 150%): the main

@@ -22,6 +22,11 @@
     <ProjectReference Include="..\..\tools\Folio.Snap\Folio.Snap.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- One implementation of the DIP-correct UIA resize (folio-npm, folio-77u) shared with Folio.Snap's resizeWindow step. -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\Folio.Snap\WindowSizing.cs" Link="WindowSizing.cs" />
+  </ItemGroup>
+
   <!-- Core's public session API seeds and reads session/hot-exit state in the test's private data dir (folio-72m.20). -->
   <ItemGroup>
     <ProjectReference Include="..\..\src\Folio.Core\Folio.Core.csproj" />

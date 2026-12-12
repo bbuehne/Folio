@@ -11,6 +11,8 @@
     <RootNamespace>Folio.Snap</RootNamespace>
     <!-- WPF only for decoding the PNGs of the blank-chrome check (ChromeCheck, folio-b21); no window is ever created. -->
     <UseWPF>true</UseWPF>
+    <!-- LibraryImport (WindowSizing) emits unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

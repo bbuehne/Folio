@@ -147,6 +147,33 @@
         { "step": "command", "id": "app.settings" },
         { "step": "waitElement", "id": "Settings_PageTitle", "name": "Appearance", "timeoutSeconds": 20 }
       ]
+    },
+    {
+      // The narrow layout (folio-77u): the window is made 600 DIPs wide (under the 720 DIP breakpoint, above its 560 DIP minimum),
+      // so the page list becomes a picker and each card puts its control under the text. The resize is a UI Automation resize that is
+      // per-monitor DPI aware (WindowSizing): an unaware one clamps to twice the minimum on a scaled monitor and never gets here.
+      // Waiting for Settings_PagePicker proves the narrow layout is on screen before the capture.
+      "name": "settings-narrow",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "display.followWindowsTextSize": false, "editor.zoom": 1.25 },
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Appearance", "timeoutSeconds": 20 },
+        { "step": "resizeWindow", "id": "SettingsWindow", "width": 600, "height": 760 },
+        { "step": "waitElement", "id": "Settings_PagePicker", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // A tab's tooltip (folio-8gx.6, folio-r16): the full path of the file, shown below the tab. PrintWindow leaves popups out, so the
+      // shell composes the open popup over the capture; showToolTip opens it without the mouse or the focus. The folder is the
+      // run's temporary input folder, so the path differs from run to run.
+      "name": "tab-tooltip",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "showToolTip", "id": "DocumentTab", "name": "alerts.md" }
+      ]
     }
   ]
 }

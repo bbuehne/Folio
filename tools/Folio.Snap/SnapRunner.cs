@@ -126,11 +126,15 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             string themeLabel = $"{label} ({theme.ToString().ToLowerInvariant()})";
             await StepAsync($"{themeLabel}: set theme", ct => client.SetThemeAsync(theme, ct), _timeouts.Step, cancellationToken)
                 .ConfigureAwait(false);
-            AutomationCaptured captured = await StepAsync(
-                $"{themeLabel}: capture the restore notice",
-                ct => client.CaptureDialogAsync(_timeouts.Render, ct),
-                _timeouts.Render + TimeSpan.FromSeconds(30),
-                cancellationToken).ConfigureAwait(false);
+            AutomationCaptured captured = await TakeContentCheckedAsync(
+                themeLabel,
+                shot.Name,
+                () => StepAsync(
+                    $"{themeLabel}: capture the restore notice",
+                    ct => client.CaptureDialogAsync(_timeouts.Render, ct),
+                    _timeouts.Render + TimeSpan.FromSeconds(30),
+                    cancellationToken),
+                () => Task.CompletedTask).ConfigureAwait(false); // CaptureDialog itself waits for the dialog to render
 
             string target = Path.Combine(options.OutputDirectory, SnapManifest.OutputFileName(shot.Name, theme));
             File.Move(captured.Path, target, overwrite: true);
@@ -300,6 +304,24 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         return target;
     }
 
+    /// <summary>Takes a capture of a window without a menu bar (an owned window or a dialog) and rejects a blank or uniform
+    /// image (<see cref="ChromeCheck.InspectWhole"/>, folio-77u): one retry, then a <see cref="SnapException"/>.</summary>
+    private Task<AutomationCaptured> TakeContentCheckedAsync(
+        string label, string shotName, Func<Task<AutomationCaptured>> capture, Func<Task> beforeRetry) =>
+        ChromeGuard.TakeAsync(
+            label,
+            capture,
+            captured => ChromeCheck.InspectWholeFile(captured.Path),
+            (captured, attempt) =>
+            {
+                string rejected = Path.Combine(Path.GetDirectoryName(captured.Path)!, $"rejected-{shotName}-{attempt}.png");
+                File.Move(captured.Path, rejected, overwrite: true);
+                return rejected;
+            },
+            beforeRetry,
+            output.WriteLine,
+            "content");
+
     /// <summary>
     /// Takes the capture of a shot: the owned window the shot names (<c>captureWindow</c>), else the main window. A main-window
     /// capture whose WPF chrome band is flat (folio-b21, <see cref="ChromeCheck"/>) is not used: it is kept in the temporary folder,
@@ -310,12 +332,17 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
     {
         if (shot.CaptureWindow is { } automationId)
         {
-            // An owned window (Quick Open) has no menu bar or toolbar, so the chrome band does not apply to it.
-            return await StepAsync(
-                $"{themeLabel}: capture the window '{automationId}'",
-                ct => client.CaptureOwnedWindowAsync(window.WindowId, automationId, _timeouts.Step, ct),
-                _timeouts.Step + TimeSpan.FromSeconds(30),
-                cancellationToken).ConfigureAwait(false);
+            // An owned window (Quick Open, Settings) has no menu bar or toolbar, so the chrome band does not apply to it; the
+            // whole image is checked instead (folio-77u): a flat capture is retried once and then fails, never saved.
+            return await TakeContentCheckedAsync(
+                themeLabel,
+                shot.Name,
+                () => StepAsync(
+                    $"{themeLabel}: capture the window '{automationId}'",
+                    ct => client.CaptureOwnedWindowAsync(window.WindowId, automationId, _timeouts.Step, ct),
+                    _timeouts.Step + TimeSpan.FromSeconds(30),
+                    cancellationToken),
+                () => WaitRenderedAsync(client, window, $"{themeLabel}: wait before the capture retry", _timeouts.Render, cancellationToken)).ConfigureAwait(false);
         }
 
         return await ChromeGuard.TakeAsync(
@@ -409,6 +436,14 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                         break;
                     case CommandStep command:
                         await StepAsync(label, ct => client.RunCommandAsync(window.WindowId, command.CommandId, ct), _timeouts.Step, cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case ResizeWindowStep resize:
+                        await StepAsync(label, ct => uia.ResizeWindowAsync(resize.WindowId, resize.Width, resize.Height, resize.Timeout ?? _timeouts.Step, ct), Bound(resize.Timeout), cancellationToken)
+                            .ConfigureAwait(false);
+                        break;
+                    case ShowToolTipStep tip:
+                        await StepAsync(label, ct => client.ShowToolTipAsync(window.WindowId, tip.ElementId, tip.ElementName, ct), _timeouts.Step, cancellationToken)
                             .ConfigureAwait(false);
                         break;
                     case SelectTabStep select:

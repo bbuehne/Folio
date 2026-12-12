@@ -83,6 +83,12 @@ internal sealed class SnapStepSpec
     /// <summary>waitElement, invoke: look inside the web page (the editor, diff view and "What changed" bar) instead of the WPF shell.</summary>
     public bool? InPage { get; init; }
 
+    /// <summary>resizeWindow: the new width in DIPs (Folio's device-independent pixels, not screen pixels).</summary>
+    public int? Width { get; init; }
+
+    /// <summary>resizeWindow: the new height in DIPs.</summary>
+    public int? Height { get; init; }
+
     /// <summary>waitElement, invoke, selectTab, waitRendered: seconds to wait (default: the run's step timeout).</summary>
     public int? TimeoutSeconds { get; init; }
 }
@@ -257,6 +263,21 @@ internal sealed record ToggleStep(int Number, SnapElement Element, TimeSpan? Tim
 internal sealed record CommandStep(int Number, string CommandId) : SnapStep(Number)
 {
     public override string Describe() => $"command {CommandId}";
+}
+
+/// <summary>Resizes an owned window (id: its AutomationId, <c>SettingsWindow</c>) to a size in DIPs through UI Automation, for
+/// layouts that depend on the window's width (folio-77u). Per-monitor DPI aware (<see cref="WindowSizing"/>), so a scaled monitor
+/// does not double-apply the window's minimum size.</summary>
+internal sealed record ResizeWindowStep(int Number, string WindowId, int Width, int Height, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"resizeWindow {WindowId} {Width}x{Height}";
+}
+
+/// <summary>Opens the tooltip of an element of the shot's window and leaves it open (folio-r16): the capture shows it composed over
+/// the window. The element is found by AutomationId and name, like <see cref="WaitElementStep"/>, but by the shell (no mouse).</summary>
+internal sealed record ShowToolTipStep(int Number, string ElementId, string? ElementName) : SnapStep(Number)
+{
+    public override string Describe() => $"showToolTip {ElementId}{(ElementName is null ? string.Empty : $" '{ElementName}'")}";
 }
 
 internal sealed record SelectTabStep(int Number, string TabName, TimeSpan? Timeout) : SnapStep(Number)
@@ -676,6 +697,7 @@ internal sealed partial class SnapManifest
                 ("path", spec.Path is not null), ("find", spec.Find is not null), ("replaceWith", spec.ReplaceWith is not null),
                 ("id", spec.Id is not null), ("name", spec.Name is not null), ("nameContains", spec.NameContains is not null),
                 ("inPage", spec.InPage is not null), ("timeoutSeconds", spec.TimeoutSeconds is not null),
+                ("width", spec.Width is not null), ("height", spec.Height is not null),
             ];
 
             void Allow(params string[] allowed)
@@ -821,6 +843,35 @@ internal sealed partial class SnapManifest
                     steps.Add(new CommandStep(number, spec.Id));
                     break;
 
+                case "resizeWindow":
+                {
+                    Allow("id", "width", "height", "timeoutSeconds");
+                    if (!AutomationProtocol.IsValidIdentifier(spec.Id))
+                    {
+                        throw new SnapException($"{at}: needs 'id', the AutomationId of the owned window (SettingsWindow).");
+                    }
+
+                    int width = spec.Width ?? 0;
+                    int height = spec.Height ?? 0;
+                    if (width is < 200 or > 7680 || height is < 200 or > 4320)
+                    {
+                        throw new SnapException($"{at}: needs 'width' (200 to 7680) and 'height' (200 to 4320), in DIPs.");
+                    }
+
+                    steps.Add(new ResizeWindowStep(number, spec.Id, width, height, Timeout()));
+                    break;
+                }
+
+                case "showToolTip":
+                    Allow("id", "name");
+                    if (!AutomationProtocol.IsValidIdentifier(spec.Id) || spec.Name is { Length: 0 or > AutomationProtocol.MaxNameLength })
+                    {
+                        throw new SnapException($"{at}: needs 'id' (the element's AutomationId, such as DocumentTab) and optionally 'name' (its accessible name; a tab's title).");
+                    }
+
+                    steps.Add(new ShowToolTipStep(number, spec.Id, spec.Name));
+                    break;
+
                 case "selectTab":
                     Allow("name", "timeoutSeconds");
                     steps.Add(new SelectTabStep(number, string.IsNullOrEmpty(spec.Name) ? throw new SnapException($"{at}: needs 'name' (the tab title).") : spec.Name, Timeout()));
@@ -833,7 +884,7 @@ internal sealed partial class SnapManifest
 
                 default:
                     throw new SnapException(
-                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, scrollIntoView, select, toggle, command, selectTab or waitRendered.");
+                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, scrollIntoView, select, toggle, command, selectTab, resizeWindow, showToolTip or waitRendered.");
             }
         }
 

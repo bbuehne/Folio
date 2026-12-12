@@ -104,6 +104,8 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 | `setValue` | as `waitElement` (no `inPage`), `text` | Waits for the element, then sets its value (UIA Value pattern; a text box such as the Find in Files query) |
 | `command` | `id` | Runs the command with that id from Folio's command registry (the one the menus and the palette use; `view.toggleOutline`, `app.quickOpen`) through the automation pipe (ADR 0378). For UI Snap cannot reach: a button inside the page (the outline's toggle has no UIA Invoke), a submenu item. The shell answers when it has run; an unknown or disabled command fails the step with the shell's message. Commands act on the most recently used window, which is the shot's own |
 | `selectTab` | `name`, `timeoutSeconds` | Selects the document tab with that title (UIA SelectionItem) |
+| `resizeWindow` | `id` (the owned window's AutomationId, `SettingsWindow`), `width`, `height` (DIPs), `timeoutSeconds` | Resizes the window through UIA, per-monitor DPI aware (`WindowSizing`), so a scaled monitor does not double the window's minimum size; follow it with a `waitElement` for what the new layout shows |
+| `showToolTip` | `id` (AutomationId, e.g. `DocumentTab`), `name` (optional) | Opens that element's tooltip below it, without the mouse or the focus (`automationShowToolTip`); the capture shows it, because open popups of the window are composed over the PrintWindow image |
 | `select` | `id` and/or `name` / `nameContains`, `timeoutSeconds` | Waits for the element, then selects it (UIA SelectionItem): a page in the Settings page list (`SettingsPage_print`), a radio button |
 | `toggle` | as `select` | Waits for the element, then toggles it once (UIA Toggle): a switch, a check box, the Settings "Changed only" chip |
 | `waitRendered` | `timeoutSeconds` | Waits for the page render-complete signal again (`data-folio-render-state="complete"`, ARCHITECTURE 10.1) |
@@ -186,3 +188,6 @@ tasks register their surfaces, no web content is waited for or shown.
 
 Design: ADR 0110 (protocol), 0111 (capture), 0112 (render-complete), 0113 (this tool),
 0114 (no-activate).
+
+
+A capture of an owned window or dialog whose image is flat (fewer than 40 distinct colours over the whole image, `ChromeCheck.InspectWhole`) is retried once and then fails the run without saving it (folio-77u), as a main-window capture with no WPF chrome does.

@@ -1,5 +1,6 @@
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
+using Folio.Snap;
 using Xunit;
 
 namespace Folio.UiTests;

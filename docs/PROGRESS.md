@@ -1586,3 +1586,15 @@ epoch differs. The content policy already worked (`#isCurrent` compares `#shownP
 version changes do not alter what a render shows or are caught by `#isCurrent`. Tests: one per trigger during a render and
 during a sliced render in `tests/unit/render/preview.test.ts` (each failed on the old code first). Unverified: no desktop or
 WebView2 run (web layer only).
+
+### Final docs (folio-8gx.4)
+Text drafted, not closed: `README.md` (rewritten for v1) and `docs/USER_GUIDE.md` (new). Every claim was taken from SPEC,
+this file, the ADRs, `docs/RELEASING.md`, `docs/MCP.md`, the CLI help text and `SettingsCatalog`; none of it was run against a
+live app. A small script checked that every relative link, image path and in-page anchor resolves.
+- Screenshots referenced are existing ones from m2, m3, m5 and m7, plus the m8 crash recovery notice. Some (m2, m5) predate the
+  M7 and M8 chrome and should be replaced if retaken at the gate.
+- **To add at the M8 gate:** `docs/screenshots/m8/settings-appearance-light.png` (placeholder comment in `USER_GUIDE.md`,
+  Accessibility section; consider also showing it in the README). Re-take, look at and reference current rendered, split and
+  banner shots if the chrome changed.
+- Stated in the README as unverified: Windows 10, real screen reader, real high contrast, uninstall on a real profile,
+  physical printers.

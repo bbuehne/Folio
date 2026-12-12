@@ -1,0 +1,157 @@
+# Folio user guide
+
+This guide explains how to use Folio. For what Folio is and how to install it, see the [README](../README.md).
+
+Contents: [Open files](#open-files) · [Views](#views) · [Live reload and change banners](#live-reload-and-change-banners) · [Diff view](#diff-view) · [Folders, Quick Open, Find in Files and outline](#folders-quick-open-find-in-files-and-outline) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [File Explorer preview pane](#file-explorer-preview-pane) · [Make Folio the default app](#make-folio-the-default-app) · [Accessibility](#accessibility) · [Where Folio keeps its files](#where-folio-keeps-its-files)
+
+A note on words: a **tab** is one open file. A **workspace** is a folder you opened, shown as a tree on the left. The **Command Palette** (Ctrl+Shift+P) lists every command and its shortcut, so you can find anything by typing part of its name.
+
+## Open files
+
+- File > Open File (Ctrl+O), or File > Open Folder.
+- In Windows: double-click a file if Folio is the default app (see below), or right-click it and choose Open with Folio.
+- From a terminal: `folio notes.md`, `folio --line 40 notes.md`. See the README for all options.
+- If Folio is already running, the file opens as a new tab in the most recent window. Opening a file that is already open selects its tab.
+- Folio opens text, Markdown, HTML, CSV, TSV, and code and data files. For a binary file it says so and offers to open it with the default app.
+- Recent files are in the File menu and the Windows jump list.
+
+Each tab shows a dot when it has unsaved changes. Drag a tab out to make a new window, or drag it into another window. The commands Move Tab to New Window and Merge All Windows (Command Palette) do the same without the mouse. Closing a tab or window with unsaved changes asks whether to save.
+
+When you start Folio again it reopens your windows, tabs, views and scroll positions. Unsaved edits come back too (see "Hot exit" in the README).
+
+## Views
+
+Each tab has three views. Switch with the Raw, Rendered and Split buttons, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.
+
+- **Raw** is a text editor (Monaco). It has find and replace with regular expressions, multiple cursors, word wrap, line numbers and a minimap. Change those in Settings > Editor.
+- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table.
+- **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
+
+Markdown and HTML files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
+
+In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only.
+
+Markdown editing helpers: Ctrl+B for bold, Ctrl+I for italic, Ctrl+K for a link, pasting a URL over selected text makes a link, pasting an image from the clipboard saves it in an `assets` folder next to the document and inserts the link, and the command Format Markdown Table tidies a table.
+
+Zoom a tab with Ctrl+Plus, Ctrl+Minus or Ctrl+mouse wheel. Ctrl+0 returns to the zoom set in Settings. The zoom applies to every view of that tab.
+
+Status bar: line and column, the view, the language, a word count, the encoding and the line ending. Use the encoding and line-ending commands (Command Palette) to reopen or save with a different one. Folio never changes them unless you ask.
+
+## Live reload and change banners
+
+Folio watches every open file. When another program (often an AI agent) changes one, a banner appears under the tab bar. The banner never takes the keyboard focus. A tab in the background gets a marker, and its banner appears when you select it.
+
+**If you have no unsaved edits**, by default Folio reloads the file by itself, keeps your place, and briefly highlights the changed lines in both views. A **What changed** button opens a diff of the previous text. If you turn off Settings > Files > Reload automatically, the banner says "Changed on disk" and offers Reload and Show changes.
+
+**If you have unsaved edits**, Folio never reloads on its own. The banner offers:
+- **Show changes**: a diff of the file on disk against your text.
+- **Reload**: take the disk version and discard your edits. Folio asks you to confirm.
+- **Keep mine**: keep your text. The tab then says it differs from disk, and saving asks before it overwrites.
+
+**If the file is deleted or renamed**, the banner offers to keep the tab open as unsaved text or to close it. A file that disappears and comes back within a few seconds (a common way to save) counts as a change, not a deletion.
+
+When an agent writes many changes in a row, Folio reloads at most a few times a second and always ends on the final content.
+
+![A banner for a file that changed on disk](screenshots/m3/external-changed-banner-light.png)
+
+## Diff view
+
+**Show changes** opens a side-by-side diff (Monaco's diff editor): the disk version against your text. You can take a single change, or all of them. Each is an edit you can undo. Close the diff to go back to the document.
+
+![The diff view](screenshots/m3/external-diff-view-light.png)
+
+## Folders, Quick Open, Find in Files and outline
+
+**Open a folder** with File > Open Folder, or `folio C:\path\to\folder`. A tree appears on the left. You can create files and folders, rename, move to the Recycle Bin, reveal in File Explorer, and filter to supported file types. The tree updates when files are created or deleted outside Folio. View > Toggle Sidebar hides it.
+
+![The workspace tree](screenshots/m5/workspace-tree-expanded-light.png)
+
+**Quick Open** (Ctrl+P) finds a file in the workspace by typing part of its name.
+
+![Quick Open](screenshots/m5/quick-open-light.png)
+
+**Find in Files** (Ctrl+Shift+F) searches the text of every file in the folder. It supports plain text and regular expressions, include and exclude patterns, and groups results by file. Click a result to open the file at that line. It skips `node_modules`, `.git`, `bin` and `obj`, and follows `.gitignore`. Esc cancels a search, then closes the panel.
+
+![Find in Files](screenshots/m5/find-in-files-light.png)
+
+**Outline** (View > Toggle Outline) lists the headings of the active Markdown or HTML document. Click one to move both views there.
+
+![The outline of a Markdown document](screenshots/m5/outline-markdown-light.png)
+
+## Export, print and copy
+
+- **File > Export to PDF**: choose paper size, orientation and margins in Settings > Print and PDF. A print style sheet applies.
+- **File > Export to HTML**: one self-contained file. Styles, fonts, images, math, diagrams and charts are inside it, so it opens anywhere without a network.
+- **File > Print** (Ctrl+Alt+P) opens the Windows print dialog.
+- **Copy as Rich Text** copies the selected part of a rendered Markdown page so it pastes with its formatting into email or Word. Formulas, diagrams, charts and maps do not copy as pictures yet.
+
+Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. Printed HTML pages do not include what their scripts draw.
+
+## Settings
+
+Open Settings with Ctrl+Comma or File > Settings. Pages are on the left. The search box (Ctrl+F or Ctrl+E) finds a setting by name or description and shows matches from every page. Each changed setting has a mark and a reset button. "Changed only" lists settings that differ from the default. "Reset this page" restores a whole page after it shows you what will change. Esc clears the search, then closes the window. Settings apply at once. Folio stores them in `settings.json`; the link "Open settings.json" opens it. Edits you make to that file apply while Folio runs.
+
+There are eight pages.
+
+| Page | What is on it |
+|---|---|
+| **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
+| **Files** | Reload automatically when a file changes and has no unsaved edits. Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. |
+| **Editor** | Word wrap, line numbers, font size, minimap. |
+| **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
+| **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content. |
+| **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
+| **Windows integration** | Make Folio the default for Markdown and HTML files, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
+| **Updates and about** | The version, Check for updates now, check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
+
+**Your own preview stylesheet.** Put CSS in a file named `preview.css` in `%APPDATA%\Folio`, then turn on Settings > Preview > Use my preview stylesheet. It applies to rendered Markdown.
+
+**Remote content.** Markdown and HTML pages do not load images or other content from the web unless you allow it. If you do not allow it globally, a bar on the page lets you allow it for that one document. HTML scripts run by default, and a document can turn them off. That choice is not remembered after you close the tab.
+
+## File Explorer preview pane
+
+Folio can show rendered Markdown in File Explorer's preview pane. It is off by default. Turn it on in Settings > Windows integration > Preview Markdown in the preview pane. In File Explorer press Alt+P to show the pane, then select an `.md` file. The preview is read-only. It follows Windows' light or dark mode (not Folio's theme), does not load remote content, and shows a message for very large or binary files. The preview runs in its own process. A pane that is already on screen does not change colour when Windows changes mode. Select another file to refresh it.
+
+![The Explorer preview pane](screenshots/m7/explorer-preview-light.png)
+
+## Make Folio the default app
+
+Folio never changes your default apps without you asking.
+
+1. Open Settings > Windows integration, or use the Welcome window (File > Welcome to Folio).
+2. Turn on Markdown files, HTML files, or both. This registers Folio so Windows lists it. It also adds an Open with Folio entry to the right-click menu for files. On Windows 11 the entry is under "Show more options".
+3. Windows decides the default. Press the "Default app" button. Windows Settings opens on Folio's page, where you choose Folio for each file type.
+
+Folio can remind you, once per start, when Markdown files open in another app. Turn that off with "Remind me when Folio is not the default". Uninstalling removes Folio's registrations.
+
+![The default-app settings](screenshots/m7/settings-default-app-light.png)
+
+## Accessibility
+
+Folio has these controls for people who need larger text or other settings:
+
+- **Interface size** (Settings > Appearance, 100% to 200%) scales menus, tabs, the sidebar and Folio's own windows.
+- **Follow the Windows text size** (on by default) multiplies the interface size by the text size set in Windows Settings > Accessibility.
+- **Document zoom** (also under Appearance) sets the size of documents in every view. Ctrl+Plus and Ctrl+Minus change one tab. Ctrl+0 resets it.
+- **High contrast.** With the System theme, Folio follows Windows high contrast themes.
+- **Reduced motion.** The highlight after a reload fades out. If Windows has animation turned off, the highlight appears without the fade.
+- **Keyboard.** Every common command has a shortcut, and the Command Palette finds the rest. Controls have UI Automation names, and the change banners announce themselves to screen readers without taking focus.
+
+![The interface at 175%](screenshots/m7/interface-size-175-light.png)
+
+What has not been checked: no one has run Folio with a real screen reader, under a real Windows high contrast theme, or tabbed through every screen with a keyboard only. Automated tests cover the structure (names, roles, high contrast colours in the rendered page). If you find a barrier, please report it.
+
+<!-- screenshot: docs/screenshots/m8/settings-appearance-light.png (taken at the M8 gate) -->
+
+## Where Folio keeps its files
+
+| What | Where |
+|---|---|
+| Program (installed copy) | `%LOCALAPPDATA%\FolioApp` |
+| Settings and `preview.css` | `%APPDATA%\Folio` |
+| Session, recent files, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
+| Web view cache | `%LOCALAPPDATA%\Folio\Cache` |
+
+Folio writes your documents only when you save. If it crashes, a notice at the next start explains what was recovered. The notice can open the crash report or the log.
+
+![The recovery notice after a crash](screenshots/m8/crash-recovery-notice-light.png)

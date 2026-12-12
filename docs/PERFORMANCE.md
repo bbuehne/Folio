@@ -1,0 +1,224 @@
+# Performance
+
+How fast Folio is, how it was measured, and how to measure it again. Budgets: ADR 0801. All numbers here come from **one
+machine**; they show where time goes and catch regressions, they do not predict a slower PC.
+
+## Machine and build
+
+| | |
+|---|---|
+| CPU | AMD Ryzen 9 9900X, 12 cores / 24 logical processors |
+| Memory | 94 GiB |
+| OS | Windows 11 Pro 10.0.26200 |
+| WebView2 Runtime | 158.0.4370.61 |
+| .NET SDK | 10.0.302 |
+| Node | 24.18.0 |
+| Build | `dotnet build Folio.slnx -c Release` (framework-dependent, JIT with tiered compilation; no ReadyToRun) |
+| Date | 2026-12-11, M8 (folio-8gx.1, folio-3ep, folio-fh3) |
+
+The disk is a local NVMe SSD and every input file was just written, so file reads are from the OS cache: "cold" below means
+a new data folder (new WebView2 profile, no settings, no session), not a cold disk.
+
+## How to rerun
+
+**Folio, end to end** (`tools/Folio.Perf`; launches Release `Folio.exe` with `--automation`, `FOLIO_NO_ACTIVATE=1` and
+temporary data folders, so it does not take focus or touch your app data):
+
+```bash
+dotnet build Folio.slnx -c Release
+dotnet tools/Folio.Perf/bin/Release/net10.0-windows/Folio.Perf.dll \
+  --exe src/Folio.App.Wpf/bin/Release/net10.0-windows/Folio.exe --out perf.md
+# options: --cores N (pin to N logical processors), --warm-runs N (default 3), --quick (no 50 MB files),
+#          --no-spare-run (skip the pass with the spare editor off), --keep-temp
+```
+
+A full run launches Folio **19 times** (4 startups, 1 open-set process, 6 forwarded opens, 1 spare-off process with 6
+forwarded opens, 1 memory process) and takes several minutes (most of it the 50 MB files); `--cores 2 --warm-runs 1` launches it 17
+times. Inputs are generated into a temporary folder with `tools/largefile/generate-large.mjs`; nothing under `fixtures/` is
+read. The report is Markdown; the console shows the same lines as they are measured.
+
+What it measures and how:
+
+- **Times** come from Folio's own log (`Editor of {Title} rendered {Ms} ms after creation`, written when the page reports
+  render-complete) and from the automation channel (`openWindow` then `waitRendered`, which waits on the same signal). No
+  fixed sleeps, except a 1.5 s pause before each forwarded new tab so the pre-warmed spare can be created, as it would be
+  between a user's clicks.
+- **Freezes** are measured from outside: a thread sends `WM_NULL` to Folio's window with `SendMessageTimeout` every 10 ms
+  and records how long each round trip took ("UI max").
+- **Memory** is private bytes of `Folio.exe` plus every `msedgewebview2.exe` below it in the process tree, after 3 s of
+  settling.
+- **`--cores N`** sets the harness's processor affinity before launching Folio (children inherit it, and the report
+  shows the WebView2 processes' affinity mask) and sets `DOTNET_PROCESSOR_COUNT=N`.
+
+**The web layer in Edge** (Playwright, `msedge` channel, the fake host; Edge is the engine WebView2 embeds):
+
+```bash
+pnpm --dir src/Folio.Web run build
+pnpm --dir src/Folio.Web run test:perf    # tests/perf/*.spec.ts, about 3 minutes
+```
+
+Neither is part of `ci`, the Playwright e2e run or a milestone gate. Their assertions are about ten times the measured
+values and exist to catch a regression of the size fixed below.
+
+## Budgets and results (Release, all 24 logical processors)
+
+"Before" is the start of M8 (commit ec9d0a7 plus the harness); "after" is after ADR 0802, 0803 and 0804. Where a row has one
+number it did not change.
+
+### Startup (process start, one 4 KiB Markdown file on the command line)
+
+| | Budget | Before | After |
+|---|---|---|---|
+| Cold (new data folder): first window | | 974 ms | 980 ms |
+| Cold: first render | 2.5 s | 1707 ms | 1861 ms |
+| Warm: first window | 1.0 s | 713 ms (1 run) | 756 to 820 ms (3 runs) |
+| Warm: first render | 2.0 s | 1454 ms | 1486 to 1615 ms |
+| Editor creation to render (first editor, new WebView) | | | 600 to 760 ms |
+| UI thread, longest message during startup | 250 ms | | 88 to 102 ms |
+
+Startup did not change with the fixes; the differences are run-to-run noise (the before run had one warm start).
+
+### Opening a file in a new window (open request to render-complete)
+
+A new window has no spare editor, so every row includes creating a WebView2 (editor creation to render of a small file is about 600 ms of that).
+
+| File | View | Budget | Before | After | UI max (after) |
+|---|---|---|---|---|---|
+| Markdown 4 KiB | Rendered | 1.0 s | 592 ms | 629 ms | 85 ms |
+| Markdown 100 KiB | Rendered | 1.0 s | 794 ms | 795 ms | 87 ms |
+| Markdown 1 MiB | Rendered | 2.5 s | 2937 ms | 2185 ms | 39 ms |
+| Markdown 4.8 MiB | Rendered | 10 s | **59539 ms** | 7467 ms | 42 ms |
+| CSV 1 MiB | Rendered (2,000-row table) | | 638 ms | 672 ms | 84 ms |
+| CSV 4.8 MiB | Rendered | | 878 ms | 938 ms | 44 ms |
+| HTML 5 KiB | Rendered | 1.0 s | 480 ms | 596 ms | 90 ms |
+| HTML 1.1 MiB | Rendered | | 534 ms | 774 ms | 91 ms |
+| HTML 5.3 MiB (above 5 MiB) | before: Rendered; after: Raw | | 1040 ms | 848 ms | 57 ms |
+| Markdown 50 MiB | Raw (above the limit) | 5 s | 2151 ms | 1901 ms | 55 ms |
+| CSV 50 MiB | Raw | 5 s | 1926 ms | 1865 ms | 53 ms |
+| HTML 55.8 MiB | before: Rendered; after: Raw | 5 s | **21520 ms** | 2226 ms | 46 ms |
+
+The 50 MB "before" values are from the run after ADR 0802 (the first run used `--quick`). In every run the longest UI
+message stayed under 110 ms: Folio's window never froze, even during the 60 s render; the editor page was busy, not the
+shell.
+
+### New tabs and tab switches (one window, a second launch forwards a 4 KiB or 100 KiB file)
+
+| | Budget | Spare on (default) | Spare off |
+|---|---|---|---|
+| Launch to rendered, median / max of 6 | 600 ms median | 400 / 486 ms | 637 / 722 ms |
+| Editor creation to render, median | | 256 ms (6 of 6 from the spare) | 499 ms |
+| Switch to a live tab, median / max of 7 | 100 / 250 ms | 48 / 63 ms | 47 / 61 ms |
+
+The forwarded open includes starting a second `Folio.exe` that hands the path to the running one. The spare saves about
+240 ms per new tab in Release (folio-fh3); the Debug measurement in ARCHITECTURE 4.5 was 336 to 447 ms without it and 53 to
+194 ms with it, from a tab click rather than a second launch.
+
+### Memory (private bytes; Folio plus its WebView2 processes)
+
+| State | Budget | Before | After | Folio | WebView2 |
+|---|---|---|---|---|---|
+| Idle, one empty window | 250 MiB | 146 MiB | 146 MiB | 146 MiB | 0 |
+| 1 rendered tab (100 KiB Markdown) | 700 MiB | 600 MiB | 600 MiB | 168 MiB | 432 MiB |
+| 8 tabs, each shown once | 2 GiB | 1765 MiB | 1749 MiB | 177 MiB | 1573 MiB |
+| 20 tabs, each shown once (8 live editors) | 2.5 GiB | 2034 MiB | 1953 MiB | 211 MiB | 1742 MiB |
+| 1 tab, 50 MiB Markdown (raw) | Folio 1.5 GiB | 3333 MiB (Folio 2439) | 1749 MiB (Folio 1039) | 1039 MiB | 710 MiB |
+
+Per rendered tab the WebView2 renderer costs about 150 MiB; the live-editor cap (8) is what stops 20 tabs from costing
+3 GiB. The Folio process's own growth for a 50 MB file is the text in Core (100 MB as UTF-16), the editor's copy sent to the
+page, and garbage that the GC has not collected yet: in the in-process probe a full GC brought the managed heap back to
+102 MiB after `doc.open` (ADR 0803). Folio's private bytes stay high for a while after large documents are closed (1.7 GiB
+after the three 50 MB windows had closed) because nothing forces a gen-2 collection in an idle process; this is not a leak
+(the next large allocation reuses it) but it is visible in Task Manager. Not changed.
+
+### The web layer in Edge (`pnpm run test:perf`)
+
+Rendered first open of generated Markdown (fake host, so no WebView2 creation; longest main-thread task from the Long Tasks
+API):
+
+| Size | Before | After | Longest task (after) |
+|---|---|---|---|
+| 256 KiB | | 0.55 s | 184 ms |
+| 1 MiB | | 1.4 s | 732 ms |
+| 2 MiB | 23.8 s | 2.9 s | 1354 ms |
+| 4.77 MiB | | 7.4 s | 3434 ms |
+
+Split view, keystroke to updated preview (median of 3): 100 KiB 82 ms (SPEC 5.2 target 150 ms), 1 MiB 678 ms, 2 MiB
+1486 ms. The worker's parse is linear at about 1.2 to 1.5 s per MiB.
+
+Monaco large-file mode (folio-3ep): Folio creates models with Monaco's defaults, so above 20 MB or 300,000 lines Monaco
+stops tokenizing and above 50 MiB stops syncing the model to workers; nothing had to be tuned.
+
+| Document | Open (doc.open to editor ready) | Key event, longest | Frame gaps while typing, p95 | Scroll frame gaps p95 / max | Ctrl+End then Ctrl+Home |
+|---|---|---|---|---|---|
+| 5 MB Markdown | 371 ms | 32 ms | 17 ms | 17 / 17 ms | 67 ms |
+| 50 MB Markdown | 3761 ms | 32 ms | 17 ms | 17 / 33 ms | 66 ms |
+| 50 MB CSV | 3399 ms | 48 ms | 17 ms | 17 / 50 ms | 67 ms |
+
+Budgets: key event 50 ms, scroll p95 33 ms; both met. In the real app the 50 MB raw open takes 1.9 s end to end
+(above). Why the Playwright open is slower was not investigated (the fake host's transfer is the likely difference).
+
+## What was fixed
+
+1. **Rendered Markdown was quadratic in blocks** (ADR 0802). One inert document for all block builds left every DOMPurify
+   `NodeIterator` registered on it, and each adopted node walked all of them. A new inert document every 64 blocks:
+   4.8 MiB went from 59.5 s to 7.5 s in Folio, 2 MiB from 23.8 s to 2.9 s in Edge.
+2. **Host payloads kept 1.5 GB in the array pool** (ADR 0803). `JsonSerializer.Serialize` of a 50 MB string rented
+   buffers up to 6x its size that `ArrayPool.Shared` kept. `PayloadJson` writes long strings itself into unpooled buffers:
+   in-process `doc.open` of 50 MB allocates 688 MiB instead of 2,295 MiB and keeps 102 MiB instead of 1,638 MiB after a GC;
+   Folio's private bytes with one 50 MB file went from 2.4 to 1.0 GiB.
+3. **Large HTML opened Rendered** (ADR 0804): a 56 MiB page took 21.5 s and about 4 GB in WebView2. HTML above the preview
+   limit now opens raw like Markdown and CSV (1.9 to 2.2 s).
+
+The preview threshold stays 5 MiB (ADR 0802) and the large-file notice is unchanged.
+
+## Fewer cores (folio-fh3)
+
+Same machine, `--cores 2 --warm-runs 1` (affinity 0x3 on Folio and every WebView2 process, `DOTNET_PROCESSOR_COUNT=2`):
+
+| | 24 processors | 2 processors | Budget at 2 (ADR 0801: doubled) |
+|---|---|---|---|
+| Cold start: first window / first render | 980 / 1861 ms | 831 / 2225 ms | 5.0 s render |
+| Warm start: first window / first render | 756 to 820 / 1486 to 1615 ms | 875 / 2275 ms (1 run) | 2.0 / 4.0 s |
+| First editor, creation to render (new WebView) | 600 to 760 ms | 1228 to 1236 ms | |
+| Open in new window: Markdown 4 KiB / 100 KiB | 629 / 795 ms | 923 / 1573 ms | 2.0 s |
+| Markdown 1 MiB / 4.8 MiB rendered | 2185 / 7467 ms | 4614 / 11358 ms | 5 / 20 s |
+| CSV 1 MiB / 4.8 MiB rendered | 672 / 938 ms | 1079 / 1519 ms | |
+| HTML 5 KiB / 1.1 MiB rendered | 596 / 774 ms | 1240 / 2023 ms | |
+| 50 MiB Markdown / CSV / HTML (raw) | 1901 / 1865 / 2226 ms | 2429 / 2224 / 2640 ms | 10 s |
+| New tab, spare on: launch to rendered, median / max | 400 / 486 ms | 635 / 896 ms | 1.2 s median |
+| New tab, spare off | 637 / 722 ms | 968 / 1448 ms | |
+| Editor creation to render, spare on / off (median) | 256 / 499 ms | 480 / 820 ms | |
+| Tab switch, median / max | 48 / 63 ms | 63 / 64 ms | 200 / 500 ms |
+| Longest UI message, any phase | 102 ms | 121 ms | 250 ms |
+| Memory: idle / 1 / 8 / 20 tabs | 146 / 600 / 1749 / 1953 MiB | 145 / 598 / 1863 / 2021 MiB | |
+| Memory: one 50 MiB file (Folio process) | 1039 MiB | 1043 MiB | 1.5 GiB |
+
+Every budget holds on two processors. The spare matters more with fewer cores: it saves about 240 ms per new tab on 24
+processors and about 330 ms on 2 (median launch to rendered), so it stays on by default (folio-fh3). The memory thresholds
+for disposing the spare (90 percent load or under 1 GiB free, ARCHITECTURE 4.5) were not changed: the spare's cost (one
+idle renderer, about 60 MiB) is the same at any core count, and memory pressure could not be produced on a 94 GiB machine
+without starving the owner's own programs, so the rule is covered only by `SpareEditorTests`, which inject the low-memory signal
+(`SystemMemory.IsLow`'s real `GlobalMemoryStatusEx` reading was not exercised under pressure).
+
+### What can and cannot be simulated
+
+- **Simulated:** fewer logical processors for Folio and its WebView2 processes (affinity, inherited by the children and
+  checked in the report), and .NET's view of the processor count (thread pool size, GC heap count).
+- **Not simulated:** a slower clock or smaller caches (the pinned cores are still Zen 5 at full speed), slower memory, a
+  slower or cold disk (inputs are in the file cache), a weaker or absent GPU (WebView2 composites on this GPU), less RAM
+  (94 GiB here; the spare's memory-pressure rule, 90 percent load or under 1 GiB free, never fired), other programs
+  competing for the two cores, and Windows' efficiency-core scheduling. Whether Chromium sizes its own thread pools from the
+  affinity mask was not checked.
+- **Not measured at all:** a real low-end PC, a cold boot (no WebView2 Runtime in the file cache), an installed (Velopack)
+  build rather than `bin/Release`, high-DPI scaling cost, network drives, and files opened while an agent rewrites them
+  (the change monitor's cost under heavy write load).
+
+## Known issues and follow-ups
+
+- The first rendered patch of a multi-megabyte Markdown file is one main-thread task (3.4 s at 4.8 MiB): the page does not
+  scroll or respond during it, though Folio's window does. Time-slicing it is follow-up work (folio-8gx.8).
+- Live split-view updates above about 1 MiB lag by the full parse (0.7 s per MiB); the 150 ms target is for typical
+  documents.
+- The HTML view's 700 ms live reload (ADR 0402) has no size gate (folio-8gx.9).
+- Receiving large text from the page (`doc.getText`) still uses System.Text.Json's pooled buffers (ADR 0803, folio-8gx.10).
+- About 150 MiB per rendered tab in WebView2; bounded by the 8-editor cap, not reduced.

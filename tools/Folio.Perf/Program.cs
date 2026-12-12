@@ -509,7 +509,7 @@ internal sealed class Report(string exe, int cores)
         sb.AppendLine(CultureInfo.InvariantCulture, $"# Folio.Perf results {DateTime.Now:yyyy-MM-dd HH:mm}");
         sb.AppendLine();
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Folio.exe: `{exe}`");
-        sb.AppendLine(CultureInfo.InvariantCulture, $"- Machine: {Environment.MachineName.Length} chars name hidden; {Environment.ProcessorCount} logical processors; {Environment.OSVersion}");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"- Machine: {Environment.ProcessorCount} logical processors; {Environment.OSVersion}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Cores given to Folio: {(cores > 0 ? $"{cores} (affinity + DOTNET_PROCESSOR_COUNT)" : "all")}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Folio launches: {Launches}");
         foreach (IGrouping<string, (string Section, string Item, string Metric, string Value)> section in _rows.GroupBy(r => r.Section))

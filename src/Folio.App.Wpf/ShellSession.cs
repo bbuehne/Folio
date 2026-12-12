@@ -30,6 +30,7 @@ internal sealed class ShellSession : IDisposable
         _log = loggers.CreateLogger("Folio.Session");
         bool hotExit = settings.Current.HotExit;
         TimeSpan? testDebounce = TestDebounce(paths);
+        TimeSpan? testStepPause = TestStepPause(paths);
         _persistence = new SessionStorePersistence(
             enabled => testDebounce is { } debounce
                 ? new SessionStore(paths, new SessionStoreOptions
@@ -38,16 +39,23 @@ internal sealed class ShellSession : IDisposable
                     BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
                     Debounce = debounce,
                     MaxDelay = debounce,
+                    TestStepPause = testStepPause,
                 })
                 : new SessionStore(paths, new SessionStoreOptions
                 {
                     HotExitEnabled = enabled,
                     BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
+                    TestStepPause = testStepPause,
                 }),
             hotExit);
         if (testDebounce is { } shown)
         {
             _log.LogWarning("Test session debounce {Debounce} ({Variable}, overridden data directory only)", shown, TestDebounceVariable);
+        }
+
+        if (testStepPause is { } pause)
+        {
+            _log.LogWarning("Test pause of {Pause} at every session write step ({Variable}, overridden data directory only)", pause, TestStepPauseVariable);
         }
         _persistence.WriteCompleted += OnWriteCompleted;
         settings.Changed += OnSettingsChanged;
@@ -69,6 +77,19 @@ internal sealed class ShellSession : IDisposable
         && int.TryParse(Environment.GetEnvironmentVariable(TestDebounceVariable), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int seconds)
         && seconds is > 0 and <= 86_400
             ? TimeSpan.FromSeconds(seconds)
+            : null;
+
+    /// <summary>
+    /// Test hook (folio-8gx.12): milliseconds to pause at every step of every session write, so a process test can kill
+    /// Folio between any two steps. Honoured only with an overridden data directory.
+    /// </summary>
+    internal const string TestStepPauseVariable = "FOLIO_TEST_SESSION_STEP_PAUSE_MS";
+
+    private static TimeSpan? TestStepPause(AppPaths paths) =>
+        paths.IsOverridden
+        && int.TryParse(Environment.GetEnvironmentVariable(TestStepPauseVariable), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int ms)
+        && ms is > 0 and <= 60_000
+            ? TimeSpan.FromMilliseconds(ms)
             : null;
 
     /// <summary>Creates the view-model coordinator for <paramref name="app"/>. Call once, on the UI thread.</summary>

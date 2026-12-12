@@ -1313,6 +1313,27 @@ Verification (2026-12-11, worktree branch, Windows 11 build 26200, window tests 
 - `dotnet test --solution Folio.slnx -c Debug --no-build`: 3826 passed, 0 failed, 0 skipped. That covers Core, ViewModels, Architecture, Snap (119), Cli, Setup, PreviewHandler, App.Wpf and UiTests, including the 5 CrashRecoveryTests.
 - Web layer unchanged, so pnpm ci and e2e were not rerun.
 
+#### Fix: hard kill between the buffer write and the session write (folio-8gx.12, ADR 0800 amendment 1)
+- **Cause (confirmed):** main CI failed `A_hard_kill_after_the_background_write...` with "Expected DirtyRestored, Actual Clean"; the buffer reached disk 1202 ms after the edit. `SessionStore` wrote the `.fhx` buffer first and `session.json` second, and the test's kill landed between the two. A Core fault-injection test reproduced it on the old code: the buffer was on disk, the tab outcome was `Clean`, and the text was only in `RecoveredBuffers`.
+  - The app itself would probably have shown the text: `SessionCoordinator` adopts `RecoveredBuffers` newer than the session, by file time. But that rule needs the file times to compare correctly: a timestamp tie, or an old reused file, could bring back stale text or skip newer text. And Core's per-tab outcome was wrong.
+- **Fix:** each write now runs pending, commit, promote, cleanup:
+  - new buffers are written as `<sha>.pending`;
+  - `session.json` is committed with `"bufferCommit": "afterSession"`;
+  - pending files are renamed to `.fhx`;
+  - leftovers are cleaned up.
+
+  Restore reads a referenced buffer from its hash-checked `.pending` file when the `.fhx` file is missing. With a marked session it never offers unreferenced buffers, and it compares no file times. Sessions from older builds keep the old rule. A dirty buffer whose file now holds exactly its encoded bytes restores `Clean`: the user saved before the clean session was written. A failed rename keeps the pending file, which is protected and retried.
+- **Transient holds:** the `session.json` replace and the pending rename retry twice, about 0.15 s in all, on sharing or lock violations (antivirus). The new suite exposed this; before the retry it failed about once per 114-test run with "Unable to remove the file to be replaced". After the retry: 12 of 12 Release runs clean.
+- **New test hook:** `FOLIO_TEST_SESSION_STEP_PAUSE_MS` (overridden data dir only) pauses at every write step.
+- **Tests:**
+  - `SessionStoreKillPointTests` (27). The write is killed at every step, through both `FlushAsync` and `FlushForCrash`, in 9 scenarios: clean to dirty, further edits, save, save of newer text, close with discard, "Don't save" at exit, Save As, untitled Save As, and two tabs at once. Each restore must give exactly the before or the after state, and must survive a second start that writes and cleans up. Separate cases cover a crash flush timing out behind a background write, a crash flush dying at each of its own steps, a failed promotion, a legacy session and a tying file time.
+  - `CrashBeforeSessionCommit_RestoreSeesPreviousState` was updated: the uncommitted text is no longer offered as recovered.
+  - New process test `A_hard_kill_the_moment_a_buffer_file_appears_in_a_slowed_write...` (1.5 s pause per step). It failed on the old write order with the CI error, checked by building the old `SessionStore` plus the pause hook, and it passes on the new order. The original UI test is unchanged.
+- **Still not covered (inherent to the debounce, ADR 0800 amendment):**
+  - Edits since the last commit (at most about 5 s) are lost on a hard kill.
+  - A save, discard or Save As that happened after the last commit is undone by a kill before the next commit. The exception is saving exactly the committed text, which restores `Clean`.
+  - Real power loss is not tested.
+
 ### Performance and large files (folio-8gx.1, folio-3ep, folio-fh3)
 Built (ADR 0801 to 0804, all Accepted (revisit); numbers and how to rerun in `docs/PERFORMANCE.md`):
 - **Budgets** (ADR 0801): SPEC only fixes the 150 ms live preview and "50 MB without freezing"; startup, open, new tab,

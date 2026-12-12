@@ -49,8 +49,11 @@ public sealed record TabSnapshot(string TabId, TextDocument Document, bool IsDir
 /// <param name="ActiveWindowIndex">Index into <paramref name="Windows"/> of the window to activate last.</param>
 /// <param name="RecoveredBuffers">
 /// Valid hot-exit buffers the session does not reference but that may hold work the session missed: all of them
-/// when the session file is missing or unusable, otherwise only those written after the session (a crash between
-/// writing a buffer and writing the session that references it). The shell should open each as a dirty tab.
+/// when the session file is missing or unusable. For a session written by an older Folio (buffers committed before the
+/// session, ADR 0080), also those written after the session. A session written by this build never has such buffers:
+/// a buffer gets its final name only after the session that references it is on disk (ADR 0800 amendment,
+/// folio-8gx.12), so an unreferenced buffer is always older than the session and is not offered. The shell should open
+/// each as a dirty tab.
 /// </param>
 /// <param name="Diagnostics">Problems found; empty when all is well.</param>
 public sealed record SessionRestoreResult(
@@ -231,18 +234,34 @@ public sealed class SessionStoreOptions
 
     /// <summary>Test seam: called at each step of a write. Throwing simulates a crash at that point.</summary>
     internal Action<SessionWriteStep>? StepHook { get; init; }
+
+    /// <summary>
+    /// Test seam for process tests (folio-8gx.12): a pause at every step of every write, so a test can kill the process
+    /// between any two steps. Null or zero (the default) means no pause. The shell sets it only from a <c>FOLIO_TEST_*</c>
+    /// variable with an overridden data directory; never in normal use.
+    /// </summary>
+    public TimeSpan? TestStepPause { get; init; }
 }
 
 /// <summary>The points of a session write where <see cref="SessionStoreOptions.StepHook"/> is called.</summary>
 internal enum SessionWriteStep
 {
-    /// <summary>One buffer file was just written (or found already present).</summary>
+    /// <summary>
+    /// One buffer is on disk: a new one as its <c>.pending</c> file (not yet under its final name), or one that was
+    /// already present under its final name or as a pending file.
+    /// </summary>
     BufferWritten,
 
     /// <summary>All buffers are on disk; session.json is about to be replaced.</summary>
     BeforeSessionCommit,
 
-    /// <summary>session.json was replaced; unreferenced buffers are about to be deleted.</summary>
+    /// <summary>session.json was replaced; no pending buffer has been moved to its final name yet.</summary>
+    SessionCommitted,
+
+    /// <summary>One pending buffer was just moved to its final <c>.fhx</c> name.</summary>
+    BufferPromoted,
+
+    /// <summary>Every pending buffer was moved; unreferenced buffers are about to be deleted.</summary>
     BeforeCleanup,
 }
 

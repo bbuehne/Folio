@@ -632,14 +632,8 @@ internal sealed class PrimaryShell
         {
             string message = "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
                 "Folio is still running and your unsaved changes are kept. Details were written to the log in " + _paths.LogsDirectory + ".";
-            if (Services.ShellActivation.IsQuiet)
-            {
-                // MessageBox always activates (ADR 0114; quiet start, folio-cat).
-                Dialogs.ShellDialog.Show(null, "Folio", message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
-                return;
-            }
-
-            MessageBox.Show(message, "Folio", MessageBoxButton.OK, MessageBoxImage.Error);
+            // No MessageBox in no-activate mode or a quiet start: it always activates (ADR 0114, folio-cat, folio-8gx.7).
+            Services.ShellActivation.ShowError(null, "Folio", message);
         }
         finally
         {

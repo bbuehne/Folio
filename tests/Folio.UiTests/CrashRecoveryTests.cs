@@ -38,11 +38,15 @@ public class CrashRecoveryTests
     {
         using var workspace = new TestWorkspace();
         string file = await WriteFileAsync(workspace);
+        // folio-8gx.7: this test once saw a Folio window take the foreground. The watcher also catches an activation the
+        // foreground lock refused (a window becoming active in Folio's own UI thread), through the crash and the relaunch.
+        using var watcher = FolioActivationWatcher.Start();
 
         using (FolioApp app = FolioApp.Launch(workspace.Args("--line", "5", file), CrashCommandsNoBackgroundWrites))
         {
             Window main = await MakeDirtyAsync(app);
             Assert.Empty(BufferFiles(workspace)); // nothing written yet: background writes are an hour away
+            FolioApp.AssertNoActivateStyle(main);
 
             RunPaletteCommand(main, "Test: Crash on a Background Thread", "test.crashBackgroundThread");
 
@@ -59,6 +63,10 @@ public class CrashRecoveryTests
         Assert.DoesNotContain("apple", text, StringComparison.Ordinal); // never document text
         await AssertRestoredDirtyAsync(workspace, file);
         await AssertRelaunchShowsRestoredAsync(workspace, "Show crash report");
+
+        string[] violations = watcher.Stop();
+        TestContext.Current.SendDiagnosticMessage($"[folio-8gx.7] {watcher.Describe()}");
+        Assert.True(violations.Length == 0, "A Folio window was activated:" + Environment.NewLine + string.Join(Environment.NewLine, violations));
     }
 
     [Fact]

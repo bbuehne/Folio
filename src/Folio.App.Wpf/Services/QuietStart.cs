@@ -136,7 +136,7 @@ internal sealed class QuietStart
                     {
                         if (window.IsVisible && window.IsEnabled)
                         {
-                            window.Activate();
+                            _ = ShellActivation.TryActivate(window); // the quiet start has ended, so this activates
                         }
                     });
                 }

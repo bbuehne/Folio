@@ -73,6 +73,14 @@ internal static class Program
 
         using FolioLogging logging = FolioLogging.Create(paths);
         ILogger log = logging.LoggerFactory.CreateLogger("Folio.App");
+        if (Services.ShellActivation.NoActivate)
+        {
+            // A no-activate window that is activated anyway is logged with its stack (folio-8gx.7): the UI tests' foreground
+            // guard then has a cause to point at in the test Folio's log.
+            ILogger activationLog = logging.LoggerFactory.CreateLogger("Folio.Activation");
+            Services.ShellActivation.ReportActivationsTo(report => activationLog.LogWarning("{Report}", report));
+        }
+
         // The crash handler (ADR 0800): from here on, an unhandled exception on any thread is logged and reported, and once
         // the primary's session exists its unsaved buffers are written first.
         var crash = new CrashHandler(paths, logging, log, Version, DateTimeOffset.Now);
@@ -258,7 +266,7 @@ internal static class Program
             // Lets the primary bring its window to the front (Windows only allows the foreground process to do so).
             // Not in no-activate mode (ADR 0114): the primary will not take the foreground anyway.
             InstanceClient client = launch.Client!;
-            if (!Services.ShellActivation.NoActivate && !NativeMethods.AllowSetForegroundWindow(client.ServerProcessId))
+            if (Services.ShellActivation.AllowForegroundFor(client.ServerProcessId) == Services.ShellActivation.ForegroundGrant.Failed)
             {
                 log.LogDebug("AllowSetForegroundWindow failed for pid {Pid}", client.ServerProcessId);
             }

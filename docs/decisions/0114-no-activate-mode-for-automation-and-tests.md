@@ -75,3 +75,56 @@ Maximizing a restored window after showing it with `WindowState = Maximized` act
 `WS_EX_NOACTIVATE`; the foreground lock kept the foreground, so the foreground guard never saw it. Such windows are now maximized
 with `ShellActivation.MaximizeWithoutActivation` (ADR 0714 amendment). The same quiet behaviour is used by the quiet start of a
 primary started by `folio mcp`, on the real profile.
+
+## Amendment (2026-12-11, folio-8gx.7): one choke point for activation
+
+**Why.** ForegroundGuard saw a test Folio take the foreground twice in no-activate mode:
+- once in the CrashRecoveryTests background-thread crash test;
+- once in `ShellTests.A_waiting_second_launch_exits_0_when_its_tab_is_closed` (window `alerts.md - Folio`).
+
+The cause was **not confirmed**. Each test was run 5 times alone with temporary logging of `WM_ACTIVATE`,
+`WM_ACTIVATEAPP`, `WM_NCACTIVATE` and `WM_SETFOCUS` on every no-activate window. No run reproduced it, and Folio never
+activated a window, not even inside its own UI thread. The foreground stayed with the owner's window throughout. In those
+runs the owner was at the machine, so the foreground lock (200 s on this machine) was in force.
+
+The likely condition is one where Windows lets a background process take the foreground: no input for longer than the lock
+timeout (the second failure happened late at night, during an unattended full run), or a foreground right inherited from
+the process that started the run. Then any activation request succeeds, including one that is normally refused without a
+trace. The activating paths in the code were all guarded, but each one was guarded separately, and some checked
+`NoActivate` instead of `IsQuiet`.
+
+**Decision.**
+- **One choke point.** Every shell call that can give a Folio window the foreground now goes through
+  `Services.ShellActivation`, which skips it while `IsQuiet` is true (no-activate mode or a quiet start):
+  - `TryActivate(window)` replaces `Window.Activate()` in `MainWindow.BringToFront`, in the presenters of the command
+    palette, Quick Open, Settings and the Welcome, and in `QuietStart`'s click hand-over;
+  - `AllowForegroundFor(pid)` replaces the second launch's `AllowSetForegroundWindow`;
+  - `ShowError(owner, title, message)` replaces `MessageBox.Show` in `DialogService` and `PrimaryShell`;
+  - `RestoreToNormal(window)` replaces `WindowState = Normal` in `WindowManager.MoveWindow`. Setting `WindowState`
+    activates the window; when quiet, `RestoreToNormal` uses `SetWindowPlacement` with `SW_SHOWNOACTIVATE` instead.
+- **A source check keeps it that way.** `ActivationChokePointTests` fails if code in `src/Folio.App.Wpf` other than
+  `ShellActivation.cs` and `NativeMethods.cs` calls `Activate()`, `AllowSetForegroundWindow`, `SetForegroundWindow` or
+  `MessageBox.Show`.
+- **A permanent diagnostic.** In no-activate mode every window prepared by `PrepareToShow` is watched. If it gets
+  `WM_ACTIVATE` (active) or `WM_ACTIVATEAPP` (true), Folio logs a warning in category `Folio.Activation` with the
+  foreground window and the managed stack. If a stack holds only the message loop, another process did the activating.
+  The next ForegroundGuard failure therefore has a cause to read in that test's Folio log (`<data-dir>\local\Logs`).
+- **Stronger checks in the two affected tests.** Both now run `FolioActivationWatcher` (from `QuietStartFocusTests`),
+  which also fails on activation inside Folio's own UI thread, so a regression shows even while the owner is typing. Both
+  also assert that the main window still carries `WS_EX_NOACTIVATE` (`FolioApp.AssertNoActivateStyle`). ForegroundGuard
+  is unchanged.
+
+**Normal mode is unchanged.**
+- A second launch from Explorer or a terminal still calls `AllowSetForegroundWindow` for the primary, and the primary
+  still brings its window forward.
+- The palette, Quick Open, Settings and the Welcome are still activated.
+- Errors still use a MessageBox.
+
+The only behaviour change is during a quiet start (`folio mcp`, folio-cat). There the four presenters checked `NoActivate`
+and could activate; they now follow `IsQuiet`, as the rest of the shell already did.
+
+**Still open.**
+- The cause itself is unconfirmed.
+- An activation started by another process (for example the WebView2 browser process, or UI Automation) is not stopped by
+  this choke point. It is only logged, and the guard and the watcher still catch it.
+- Running test windows on a separate desktop remains the complete answer for unattended runs (Alternatives).

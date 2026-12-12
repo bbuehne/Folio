@@ -128,6 +128,157 @@ internal static class ShellActivation
     {
         long style = NativeMethods.GetWindowLongPtr(hwnd, NativeMethods.GwlExStyle);
         NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlExStyle, (nint)(style | NativeMethods.WsExNoActivate));
+        WatchActivation(hwnd);
+    }
+
+    // ---- The single choke point for activation (folio-8gx.7) ----------------------------------------------------------
+    // Every call in the shell that could give a Folio window the foreground goes through here, so no-activate mode (ADR 0114)
+    // and a quiet start (folio-cat) are honoured in one place. Code outside this class must not call Window.Activate,
+    // AllowSetForegroundWindow or MessageBox.Show directly (checked by ActivationChokePointTests).
+
+    /// <summary>Whether <see cref="AllowForegroundFor(int, bool, Func{int, bool})"/> let the other process take the foreground.</summary>
+    internal enum ForegroundGrant
+    {
+        /// <summary>Not asked: nothing may take the foreground (no-activate mode, a quiet start).</summary>
+        Skipped,
+        Granted,
+        Failed,
+    }
+
+    /// <summary>
+    /// Activates <paramref name="window"/> (brings it to the foreground) unless nothing may take the foreground
+    /// (<see cref="IsQuiet"/>). Returns whether it was activated; a caller that keeps track of the window in use records it
+    /// itself when this returns false. UI thread.
+    /// </summary>
+    public static bool TryActivate(Window window) => TryActivate(window, IsQuiet, static w => w.Activate());
+
+    /// <summary>The decision behind <see cref="TryActivate(Window)"/>, with the activation passed in (tests). Pure apart from <paramref name="activate"/>.</summary>
+    internal static bool TryActivate(Window window, bool quiet, Action<Window> activate)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(activate);
+        if (quiet)
+        {
+            return false;
+        }
+
+        activate(window);
+        return true;
+    }
+
+    /// <summary>
+    /// A second launch handing its request to the primary lets the primary bring its window forward (Windows lets only the
+    /// foreground process do that, ADR 0041); never in no-activate mode, where the primary must not take the foreground either.
+    /// </summary>
+    public static ForegroundGrant AllowForegroundFor(int processId) =>
+        AllowForegroundFor(processId, IsQuiet, NativeMethods.AllowSetForegroundWindow);
+
+    /// <summary>The decision behind <see cref="AllowForegroundFor(int)"/>, with the Win32 call passed in (tests).</summary>
+    internal static ForegroundGrant AllowForegroundFor(int processId, bool quiet, Func<int, bool> allow)
+    {
+        ArgumentNullException.ThrowIfNull(allow);
+        if (quiet)
+        {
+            return ForegroundGrant.Skipped;
+        }
+
+        return allow(processId) ? ForegroundGrant.Granted : ForegroundGrant.Failed;
+    }
+
+    /// <summary>
+    /// Shows an error message. A MessageBox always activates, so when nothing may take the foreground (<see cref="IsQuiet"/>)
+    /// the shell's own dialog (shown without activation, with an <c>OkButton</c> UI tests can press) is used instead.
+    /// <paramref name="owner"/> is used only when it is loaded. UI thread.
+    /// </summary>
+    public static void ShowError(Window? owner, string title, string message)
+    {
+        if (IsQuiet)
+        {
+            Dialogs.ShellDialog.Show(owner, title, message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
+            return;
+        }
+
+        if (owner is { IsLoaded: true })
+        {
+            MessageBox.Show(owner, message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        else
+        {
+            MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>
+    /// Puts a maximized or minimized window back to its normal size (a tab move placing a window, ADR 0140). Setting
+    /// <see cref="Window.WindowState"/> (SW_RESTORE) activates the window; when nothing may take the foreground the
+    /// placement is changed with SW_SHOWNOACTIVATE instead, which restores without activating. UI thread.
+    /// </summary>
+    public static void RestoreToNormal(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        if (window.WindowState == WindowState.Normal)
+        {
+            return;
+        }
+
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        if (IsQuiet && hwnd != 0)
+        {
+            var placement = new NativeMethods.WindowPlacementInfo { Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.WindowPlacementInfo>() };
+            if (NativeMethods.GetWindowPlacement(hwnd, ref placement))
+            {
+                placement.Flags &= ~NativeMethods.WpfRestoreToMaximized;
+                placement.ShowCmd = NativeMethods.SwShowNoActivate;
+                if (NativeMethods.SetWindowPlacement(hwnd, placement))
+                {
+                    return;
+                }
+            }
+        }
+
+        window.WindowState = WindowState.Normal;
+    }
+
+    // ---- Diagnostics: a no-activate window that is activated anyway (folio-8gx.7) ---------------------------------------
+
+    internal const int WmActivateMessage = 0x0006;
+    internal const int WmActivateAppMessage = 0x001C;
+
+    private static Action<string>? _activationReport;
+
+    /// <summary>
+    /// Where a no-activate window's activation is reported (Program: a warning in Folio's log). In no-activate mode every
+    /// window prepared by <see cref="PrepareToShow"/> is watched: if it is activated anyway, the report names the message,
+    /// the foreground window and the managed stack, so the cause of a foreground theft the UI tests' ForegroundGuard sees
+    /// can be read from the test Folio's log (a stack of only the message loop means another process activated it).
+    /// </summary>
+    public static void ReportActivationsTo(Action<string> report) => _activationReport = report;
+
+    /// <summary>What an activation message means for a no-activate window, or null when it is not an activation. Pure.</summary>
+    internal static string? DescribeActivation(int message, nint wParam) => message switch
+    {
+        WmActivateAppMessage when wParam != 0 => "WM_ACTIVATEAPP (Folio became the foreground application)",
+        WmActivateMessage when (wParam & 0xFFFF) == 2 => "WM_ACTIVATE (WA_CLICKACTIVE)",
+        WmActivateMessage when (wParam & 0xFFFF) != 0 => "WM_ACTIVATE (WA_ACTIVE)",
+        _ => null,
+    };
+
+    private static void WatchActivation(nint hwnd)
+    {
+        if (hwnd == 0)
+        {
+            return;
+        }
+
+        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr h, int message, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+        {
+            if (_activationReport is { } report && DescribeActivation(message, wParam) is { } what)
+            {
+                report($"No-activate mode, yet window 0x{h:X} got {what}; foreground window 0x{NativeMethods.GetForegroundWindow():X}. Stack:{Environment.NewLine}{Environment.StackTrace}");
+            }
+
+            return IntPtr.Zero;
+        });
     }
 
     /// <summary>

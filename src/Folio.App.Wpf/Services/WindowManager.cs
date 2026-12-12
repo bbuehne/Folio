@@ -183,10 +183,7 @@ internal sealed class WindowManager(ILogger log) : IWindowManager, ITabStripLoca
     {
         if (_windows.TryGetValue(window, out MainWindow? view))
         {
-            if (view.WindowState != WindowState.Normal)
-            {
-                view.WindowState = WindowState.Normal;
-            }
+            ShellActivation.RestoreToNormal(view); // never activates in no-activate mode or a quiet start (folio-8gx.7)
 
             view.Left = placement.Bounds.Left;
             view.Top = placement.Bounds.Top;

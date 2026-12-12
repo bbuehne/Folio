@@ -26,10 +26,7 @@ internal sealed class CommandPaletteWindowPresenter(Func<Window?> owner, ILogger
             // Already open: bring it forward and start from a clean list (the new model is simply dropped).
             existing.Model.Query = string.Empty;
             existing.Model.Refresh();
-            if (!ShellActivation.NoActivate)
-            {
-                existing.Activate();
-            }
+            _ = ShellActivation.TryActivate(existing); // never in no-activate mode or a quiet start (ADR 0114, folio-8gx.7)
 
             return;
         }
@@ -49,9 +46,6 @@ internal sealed class CommandPaletteWindowPresenter(Func<Window?> owner, ILogger
         };
         _window = window;
         ShellActivation.Show(window);
-        if (!ShellActivation.NoActivate)
-        {
-            window.Activate();
-        }
+        _ = ShellActivation.TryActivate(window); // never in no-activate mode or a quiet start (ADR 0114, folio-8gx.7)
     }
 }

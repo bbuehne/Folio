@@ -649,7 +649,30 @@ Run on 2026-12-10 on merged main (`b549a62` plus the gate commit), Windows 11 bu
 
 ---
 
-## M7 Windows integration and installer  (status: in progress)
+## M7 Windows integration and installer  (status: gate passed, tag m7, 2026-12-11; sections below the gate entry are per task)
+
+### Gate M7 results
+Run on 2026-12-11 on merged main (`031c2d4` plus the gate commit), Windows 11 build 26200, window tests with FOLIO_NO_ACTIVATE=1 on the owner's third monitor:
+- `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors (warnings as errors).
+- Full run: Core 2340, ViewModels 725, Architecture 7, Snap 114, Cli 16, Setup 75, PreviewHandler 49, App.Wpf 357, UiTests 103 all passed; Vitest 1772 (70 files, typecheck and lint clean), Playwright 257, tools (node) passed.
+- Folio.Snap: `tools/Folio.Snap/m7.snap.json`, 10 shots retaken in light and dark (20 images) plus the 2 Explorer preview captures from `PreviewHandlerProcessTests` (`FOLIO_PREVIEW_SHOTS`), 22 images in `docs/screenshots/m7/`. Looked at by eye: title-bar icon, default rendered view, Welcome (fresh and with Markdown associated), the make-default notice, Settings > File associations, interface size 100% and 175% (chrome sharp, no clipping; content not scaled by interface size), content zoom 200% (document doubled, chrome not), Settings Accessibility at 150%, Explorer preview light and dark. The unticked "Offer to make Folio the default" box in `settings-default-app` is set by the manifest to keep the notice out of the shot.
+- Owner tests on the real profile (RELEASING 8.1 to 8.4), installing 0.0.3 then updating through 0.0.10: confirm screen, Cancel and Install, first-run Welcome, PATH migration and `folio --version` (t5); default rendered view (t6); zoom, interface size and the make-default flow through Windows Default apps (t9); Explorer preview pane renders in real Explorer, resizes, stays stable, and is removed when turned off (t11, after the Low-integrity fix folio-4x5.18); the preview follows Windows' light/dark mode (t12, owner decision q17).
+- CI: checked on every pushed commit, and on the gate commit before the tag.
+
+### Deferred (each item: what, why, Beads id)
+- Uninstall on the owner's real profile not yet tested (install and update were): `folio-4x5.8` stays open for it.
+- Download progress for Check for Updates: `folio-4x5.7`. Open with Folio for folders: `folio-4x5.9`. MCP screenshot and wait_for_close tools: `folio-2wu`. Not needed for the M7 scope the owner tested; left for later.
+- Settings window redesign (owner feedback at the gate: "feels disorganized rather than planned"): `folio-5l5`, M8, mock-up first.
+
+### Known issues
+- An Explorer preview already on screen does not switch theme when Windows' mode changes; the next selected file uses the new mode (ADR 0736 amendment 2).
+- Intermittent tests: `folio-9u6` (HtmlPreviewTests click via CDP, local only, passed in the gate run), `folio-7v2` (RemoteResourceProxyTests 504 timing, once on CI), `folio-8t9` (Find in Files stall probe), `folio-6ef`, `folio-0rg`.
+- Real Ctrl+mouse-wheel zoom and a live Windows text-size change are tested only through their code paths; the owner's t9 covered Ctrl+wheel by hand.
+
+### Decisions (ADR links, owner decisions)
+- ADRs 0700 to 0706, 0710 to 0715, 0720 to 0724, 0730 to 0736; all Accepted (revisit).
+- Owner decisions: q14 update check on startup on by default; q15 a confirm screen before install plus a first-run Welcome with opt-in PATH and associations; q16 the owner tests installs on the real profile; q17 the Explorer preview follows Windows' light/dark mode, not Folio's theme. Requests during M7: rendered view by default, zoom and interface size for readability, offer to become the default Markdown app.
+
 
 ### Velopack packaging (folio-4x5.1)
 #### Built

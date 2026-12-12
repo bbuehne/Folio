@@ -29,13 +29,26 @@ internal sealed class ShellSession : IDisposable
         _settings = settings;
         _log = loggers.CreateLogger("Folio.Session");
         bool hotExit = settings.Current.HotExit;
+        TimeSpan? testDebounce = TestDebounce(paths);
         _persistence = new SessionStorePersistence(
-            enabled => new SessionStore(paths, new SessionStoreOptions
-            {
-                HotExitEnabled = enabled,
-                BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
-            }),
+            enabled => testDebounce is { } debounce
+                ? new SessionStore(paths, new SessionStoreOptions
+                {
+                    HotExitEnabled = enabled,
+                    BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
+                    Debounce = debounce,
+                    MaxDelay = debounce,
+                })
+                : new SessionStore(paths, new SessionStoreOptions
+                {
+                    HotExitEnabled = enabled,
+                    BackgroundFailure = ex => _log.LogError(ex, "Session background write failed"),
+                }),
             hotExit);
+        if (testDebounce is { } shown)
+        {
+            _log.LogWarning("Test session debounce {Debounce} ({Variable}, overridden data directory only)", shown, TestDebounceVariable);
+        }
         _persistence.WriteCompleted += OnWriteCompleted;
         settings.Changed += OnSettingsChanged;
         _log.LogInformation("Session store at {Path}; hot exit {HotExit}", _persistence.Store.SessionFilePath, hotExit);
@@ -43,6 +56,20 @@ internal sealed class ShellSession : IDisposable
         // Reading starts now, on the thread pool, while the WPF application is being built.
         _restore = _persistence.RestoreAsync();
     }
+
+    /// <summary>
+    /// Test hook (ADR 0800): seconds of quiet before a background session write, instead of 1 s (at most 5 s). Honoured only
+    /// with an overridden data directory, like every <c>FOLIO_TEST_*</c> hook. A long value proves that only the crash path
+    /// wrote the unsaved buffers.
+    /// </summary>
+    internal const string TestDebounceVariable = "FOLIO_TEST_SESSION_DEBOUNCE_SECONDS";
+
+    private static TimeSpan? TestDebounce(AppPaths paths) =>
+        paths.IsOverridden
+        && int.TryParse(Environment.GetEnvironmentVariable(TestDebounceVariable), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int seconds)
+        && seconds is > 0 and <= 86_400
+            ? TimeSpan.FromSeconds(seconds)
+            : null;
 
     /// <summary>Creates the view-model coordinator for <paramref name="app"/>. Call once, on the UI thread.</summary>
     public SessionCoordinator Attach(AppViewModel app, IUiDispatcher dispatcher)

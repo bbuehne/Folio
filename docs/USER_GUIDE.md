@@ -27,6 +27,12 @@ Each tab has three views. Switch with the Raw, Rendered and Split buttons, Ctrl+
 - **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table.
 - **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
 
+![Rendered Markdown with a Mermaid diagram](screenshots/guide/markdown-mermaid-light.png)
+
+![A sortable CSV table](screenshots/guide/csv-table-light.png)
+
+![An HTML file in Split view: the source on the left, the page with its scripts run on the right](screenshots/guide/html-split-scripted-light.png)
+
 Markdown and HTML files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
 
 In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only.
@@ -52,31 +58,43 @@ Folio watches every open file. When another program (often an AI agent) changes 
 
 When an agent writes many changes in a row, Folio reloads at most a few times a second and always ends on the final content.
 
-![A banner for a file that changed on disk](screenshots/m3/external-changed-banner-light.png)
+![The banner when a file changed on disk and automatic reload is off](screenshots/guide/changed-banner-light.png)
+
+After an automatic reload, the changed lines are tinted for a moment and a **What changed** bar appears at the top of the rendered page:
+
+![Split view just after an agent rewrote three lines](screenshots/guide/agent-reload-highlight-light.png)
+
+When you have unsaved edits and the file changes too, the banner is yellow and offers Reload, Show diff and Keep mine:
+
+![The banner for a file that changed on disk while you have unsaved edits](screenshots/guide/diverged-banner-light.png)
+
+When the file is deleted, the banner is red:
+
+![The banner for a deleted file](screenshots/guide/deleted-banner-light.png)
 
 ## Diff view
 
 **Show changes** opens a side-by-side diff (Monaco's diff editor): the disk version against your text. You can take a single change, or all of them. Each is an edit you can undo. Close the diff to go back to the document.
 
-![The diff view](screenshots/m3/external-diff-view-light.png)
+![The diff view: the file on disk on the left, your text on the right](screenshots/guide/diff-view-light.png)
 
 ## Folders, Quick Open, Find in Files and outline
 
 **Open a folder** with File > Open Folder, or `folio C:\path\to\folder`. A tree appears on the left. You can create files and folders, rename, move to the Recycle Bin, reveal in File Explorer, and filter to supported file types. The tree updates when files are created or deleted outside Folio. View > Toggle Sidebar hides it.
 
-![The workspace tree](screenshots/m5/workspace-tree-expanded-light.png)
+![The workspace tree](screenshots/guide/workspace-tree-light.png)
 
 **Quick Open** (Ctrl+P) finds a file in the workspace by typing part of its name.
 
-![Quick Open](screenshots/m5/quick-open-light.png)
+![Quick Open](screenshots/guide/quick-open-light.png)
 
 **Find in Files** (Ctrl+Shift+F) searches the text of every file in the folder. It supports plain text and regular expressions, include and exclude patterns, and groups results by file. Click a result to open the file at that line. It skips `node_modules`, `.git`, `bin` and `obj`, and follows `.gitignore`. Esc cancels a search, then closes the panel.
 
-![Find in Files](screenshots/m5/find-in-files-light.png)
+![Find in Files](screenshots/guide/find-in-files-light.png)
 
 **Outline** (View > Toggle Outline) lists the headings of the active Markdown or HTML document. Click one to move both views there.
 
-![The outline of a Markdown document](screenshots/m5/outline-markdown-light.png)
+![The outline of a Markdown document](screenshots/guide/outline-markdown-light.png)
 
 ## Export, print and copy
 
@@ -91,7 +109,9 @@ Print and PDF use a light theme by default, even when the document is shown dark
 
 Open Settings with Ctrl+Comma or File > Settings. Pages are on the left. The search box (Ctrl+F or Ctrl+E) finds a setting by name or description and shows matches from every page. Each changed setting has a mark and a reset button. "Changed only" lists settings that differ from the default. "Reset this page" restores a whole page after it shows you what will change. Esc clears the search, then closes the window. Settings apply at once. Folio stores them in `settings.json`; the link "Open settings.json" opens it. Edits you make to that file apply while Folio runs.
 
-There are eight pages.
+There are eight pages. This is the Appearance page:
+
+![The Appearance page of the Settings window](screenshots/m8/settings-appearance-light.png)
 
 | Page | What is on it |
 |---|---|
@@ -103,6 +123,16 @@ There are eight pages.
 | **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
 | **Windows integration** | Make Folio the default for Markdown and HTML files, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
 | **Updates and about** | The version, Check for updates now, check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
+
+The search box finds settings from every page. "Changed only" lists what differs from the default:
+
+![Searching the Settings window](screenshots/m8/settings-search-light.png)
+
+![Settings, changed only](screenshots/m8/settings-changed-only-light.png)
+
+In a narrow window the page list becomes a drop-down:
+
+![The Settings window when it is narrow](screenshots/m8/settings-narrow-light.png)
 
 **Your own preview stylesheet.** Put CSS in a file named `preview.css` in `%APPDATA%\Folio`, then turn on Settings > Preview > Use my preview stylesheet. It applies to rendered Markdown.
 
@@ -124,7 +154,7 @@ Folio never changes your default apps without you asking.
 
 Folio can remind you, once per start, when Markdown files open in another app. Turn that off with "Remind me when Folio is not the default". Uninstalling removes Folio's registrations.
 
-![The default-app settings](screenshots/m7/settings-default-app-light.png)
+![The Windows integration page of Settings](screenshots/m8/settings-integration-light.png)
 
 ## Accessibility
 
@@ -137,11 +167,9 @@ Folio has these controls for people who need larger text or other settings:
 - **Reduced motion.** The highlight after a reload fades out. If Windows has animation turned off, the highlight appears without the fade.
 - **Keyboard.** Every common command has a shortcut, and the Command Palette finds the rest. Controls have UI Automation names, and the change banners announce themselves to screen readers without taking focus.
 
-![The interface at 175%](screenshots/m7/interface-size-175-light.png)
+![The interface at 175%](screenshots/guide/interface-size-175-light.png)
 
 What has not been checked: no one has run Folio with a real screen reader, under a real Windows high contrast theme, or tabbed through every screen with a keyboard only. Automated tests cover the structure (names, roles, high contrast colours in the rendered page). If you find a barrier, please report it.
-
-<!-- screenshot: docs/screenshots/m8/settings-appearance-light.png (taken at the M8 gate) -->
 
 ## Where Folio keeps its files
 

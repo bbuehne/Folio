@@ -1,73 +1,120 @@
 # Folio
 
+[![CI](https://github.com/bbuehne/Folio/actions/workflows/ci.yml/badge.svg)](https://github.com/bbuehne/Folio/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Windows 11](https://img.shields.io/badge/Windows-11-0078D4)
+![Status: 0.9.0 beta](https://img.shields.io/badge/status-0.9.0%20beta-orange)
+
 ![Folio](assets/brand/readme-banner.png)
 
-Folio is a Windows app for reading and editing Markdown and HTML files. It also opens plain text, CSV and TSV files, and common code and data files.
+**A Windows app for reading and editing Markdown and HTML, built to watch files that AI agents rewrite.**
 
-Its main job is to be a live, safe window onto files that AI agents rewrite. When an agent changes a file you have open, Folio notices, tells you, and shows you what changed. It never overwrites your unsaved edits, and it never changes a file unless you save.
+When an agent changes a file you have open, Folio notices, reloads it, keeps your place, and shows you what changed. It never overwrites your unsaved edits. It never changes a file unless you save.
 
-Folio is built with .NET 10, WPF and WebView2. It works offline.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/guide/agent-reload-highlight-dark.png">
+  <img alt="Folio in split view. An agent has rewritten three lines of the open Markdown file. Folio reloaded it and tinted the changed lines in the editor and in the rendered page." src="docs/screenshots/guide/agent-reload-highlight-light.png">
+</picture>
 
-![Folio in split view: Markdown source on the left, the rendered page on the right](docs/screenshots/m2/preview-split-light.png)
+*An agent rewrote three lines while the file was open. Folio reloaded it, kept the scroll position and tinted what changed.*
 
-**Status.** This README describes version 1.0. Everything listed under "What Folio does" is built and has automated tests. Things that are not in 1.0, or that no one has checked on real hardware, are listed under "Known limitations".
+**This is a beta (0.9.0).** It is built and tested, but it is new and few people have used it. Please read [Known limits](#known-limits) before you rely on it. Bug reports are welcome.
 
-## What Folio does
+## What it is for
 
-**Three views.** Each tab shows a file as Raw (a text editor), Rendered, or Split (both side by side, with scrolling kept in step). Markdown and HTML files open in the rendered view by default; you can change that in Settings.
+You ask an agent (Claude Code, for example) to write or revise a document. You want to watch it happen, in a nicely rendered page, without your editor fighting the agent for the file.
 
-**Live changes from disk.** Folio watches every open file and open folder.
-- If you have no unsaved edits, Folio can reload the file for you, keep your place, and highlight the lines that changed. A "What changed" button opens a diff.
-- If you have unsaved edits, Folio never reloads on its own. It offers to show a diff (you can accept changes one by one), to reload and discard your edits, or to keep your version.
-- If the file is deleted or renamed away, Folio offers to keep it open as unsaved or to close it.
+Most editors handle that badly. They ask "file changed, reload?" and lose your cursor, or they overwrite the agent's work when you save. Folio is made for this one job:
 
-![The "Changed on disk" banner](docs/screenshots/m3/external-changed-banner-light.png)
+- **A live view.** Every open file and folder is watched. Changes show up as the agent writes them.
+- **Safe by design.** Your unsaved edits are never discarded and the file on disk is never touched until you press save. If both you and an agent change a file, Folio shows a diff and lets you choose.
+- **Exact saves.** Saving keeps the file's encoding, byte order mark, line endings (even mixed ones) and trailing newline. A save does not produce noise in your Git diff.
 
-![The diff view, disk against your buffer](docs/screenshots/m3/external-diff-view-light.png)
+## What it does
 
-**Markdown rendering.** CommonMark and GitHub-flavored Markdown (tables, task lists you can click, footnotes), GitHub alerts, front matter in a collapsible panel, math (KaTeX), Mermaid diagrams, Vega and Vega-Lite charts, GeoJSON and TopoJSON maps, syntax-highlighted code (Shiki), emoji shortcodes, and sanitized inline HTML. A diagram or formula that fails shows an error box in place. It does not break the page. Remote images are blocked until you allow them.
+**Three views.** Each tab shows a file as Raw (a text editor), Rendered, or Split (both, with scrolling kept in step).
 
-**HTML.** HTML files render in a separate, isolated WebView2 that has no connection to Folio. Scripts run by default, and you can turn them off per document or globally.
+**Live changes from disk.**
+- No unsaved edits: Folio reloads for you, keeps your place and highlights the changed lines. A **What changed** button opens a diff.
+- Unsaved edits: Folio never reloads on its own. It offers a diff (take changes one at a time or all at once), a reload that discards your edits, or keeping yours.
+- File deleted or renamed: Folio offers to keep it open as unsaved text, or to close it.
 
-**Editing.** Monaco (the editor from VS Code): find and replace with regular expressions, multiple cursors, word wrap, minimap, line numbers. Markdown helpers include Ctrl+B, Ctrl+I and Ctrl+K, pasting an image from the clipboard, and a table formatter.
+![The "Changed on disk" banner](docs/screenshots/guide/diverged-banner-light.png)
 
-**Workspace.** Open a folder to get a file tree that updates when files appear or disappear. Quick Open (Ctrl+P) finds files by name. Find in Files (Ctrl+Shift+F) searches text or regular expressions across the folder. An outline panel lists headings.
+**Markdown.** CommonMark and GitHub-flavored Markdown (tables, clickable task lists, footnotes), GitHub alerts, front matter, math (KaTeX), Mermaid diagrams, Vega and Vega-Lite charts, GeoJSON and TopoJSON maps, syntax-highlighted code, emoji shortcodes and sanitized inline HTML. A diagram or formula that fails shows an error box in place. It does not break the page.
 
-![The workspace tree](docs/screenshots/m5/workspace-tree-expanded-light.png)
+![A Mermaid diagram in the rendered view](docs/screenshots/guide/markdown-mermaid-light.png)
 
-![Find in Files](docs/screenshots/m5/find-in-files-light.png)
+**HTML.** HTML files render in a separate, isolated WebView2 that has no connection to Folio. Scripts run by default. You can turn them off per document or for everything.
 
-**Export and print.** Export to PDF, export to a self-contained HTML file, print, and copy the rendered selection as rich text.
+**CSV and TSV** open as a sortable table. **Text, code and data files** open in the editor.
 
-**Windows integration.** One running Folio per user: opening a file again adds a tab. A `folio` command for your terminal. Optional file associations, an "Open with Folio" right-click entry for files, and a preview in File Explorer's preview pane for `.md` files.
+**Editing.** The Monaco editor (the one in VS Code): find and replace with regular expressions, multiple cursors, word wrap, minimap. For Markdown: Ctrl+B, Ctrl+I, Ctrl+K, paste an image from the clipboard, and a table formatter.
 
-**For AI agents.** `folio mcp` is a small MCP server that lets Claude Code (or another MCP client) show files in Folio and read back what failed to render. See [docs/MCP.md](docs/MCP.md).
+**Folders.** Open a folder for a file tree that updates as files change. Quick Open (Ctrl+P) finds files by name. Find in Files (Ctrl+Shift+F) searches text or regular expressions. An outline panel lists headings.
 
-**Accessibility.** A setting for the size of the interface, a separate zoom for documents, the option to follow the Windows text size, and Windows high contrast themes. See the [user guide](docs/USER_GUIDE.md#accessibility) for what has and has not been checked.
+![Find in Files](docs/screenshots/guide/find-in-files-light.png)
 
-**Light and dark.** Folio follows the Windows theme, or you can pick one.
+**Export and print.** Export to PDF, export to one self-contained HTML file, print, and copy a rendered selection as rich text.
 
-## Install
+**Windows integration.** One running Folio per user: opening a file again adds a tab. A `folio` command for your terminal (also works as `git config core.editor "folio --wait"`). Optional file associations, an "Open with Folio" entry, and a preview in File Explorer's preview pane for `.md` files.
 
-Requirements:
-- Windows 11 (the version this release was built and tested on). Windows 10 has not been tested.
-- 64-bit Windows.
-- The WebView2 runtime. Windows 11 has it. On other systems the installer adds it for you if it is missing.
+**For agents.** `folio mcp` is a small MCP server. See [Use Folio with Claude Code](#use-folio-with-claude-code).
+
+**Your settings your way.** Light, dark or follow Windows. Interface size and a separate document zoom. Windows high contrast themes. A searchable Settings window.
+
+Everything works offline. The web parts are bundled. Nothing loads from a CDN.
+
+## Download
+
+Get the installer from the **[Releases page](https://github.com/bbuehne/Folio/releases)**. Download `Folio-Setup.exe` from the latest release.
+
+### Windows will warn you. Here is why.
+
+The installer is **not code-signed**. A code-signing certificate costs money and needs identity checks, and this project does not have one yet. So Windows SmartScreen shows a blue box that says **"Windows protected your PC"** and calls Folio an "unrecognized app".
+
+To go ahead:
+1. Choose **More info**.
+2. Choose **Run anyway**.
+
+That is expected for an unsigned program. It does not mean the file is damaged. You do not have to take this on trust:
+- The source is in this repository, and the release is built by the [release workflow](.github/workflows/release.yml) in public.
+- Some managed or locked-down PCs block unsigned installers completely (Smart App Control, AppLocker and similar). If yours does, Folio will not install there until it is signed.
+
+What the installer does:
+- It describes what it will do and asks you to choose Install or Cancel.
+- It needs **no administrator rights**. It installs for your account only, in `%LOCALAPPDATA%\FolioApp`, and adds a Start menu shortcut.
+- On first start, a **Welcome** window offers (all off until you tick them) to add `folio` to your PATH and to make Folio the default app for Markdown and HTML. Nothing changes until you press Done.
+
+**Uninstall:** Windows Settings, Apps, Installed apps, Folio, Uninstall. Your documents are never touched. Folio leaves its settings and logs in `%APPDATA%\Folio` and `%LOCALAPPDATA%\Folio`. Delete those by hand to remove everything.
+
+More detail for people who publish releases: [docs/RELEASING.md](docs/RELEASING.md).
+
+## Requirements
+
+- **Windows 11, 64-bit.** This is the only version Folio has been built and tested on. Windows 10 has not been tested and may or may not work.
+- The WebView2 runtime. Windows 11 includes it. The installer adds it if it is missing.
 - You do not need to install .NET. It comes with Folio.
 
-Steps:
-1. Download `Folio-Setup.exe` from the [Releases page](https://github.com/bbuehne/Folio/releases).
-2. Run it. The installer is **not code-signed**, so Windows SmartScreen shows "Windows protected your PC". Choose **More info**, then **Run anyway**. Some managed PCs block unsigned installers.
-3. A small window describes what the installer will do and asks you to choose Install or Cancel. It needs no administrator rights. It installs Folio for your account only, in `%LOCALAPPDATA%\FolioApp`, and adds a Start menu shortcut named Folio.
-4. The first time Folio starts it opens a **Welcome** window. It shows where Folio is installed and where updates come from. It offers three choices, all off until you tick them: add `folio` to your PATH, make Folio the default app for Markdown files, and make it the default for HTML files. It also shows the box for the update check (see Privacy). Nothing changes until you press Done. You can reopen it later from File > Welcome to Folio. The same choices are in Settings.
+## Known limits
 
-**Uninstall.** Open Windows Settings, then Apps, then Installed apps, find Folio, and choose Uninstall. This removes the program, its cache, its file associations, its right-click entry and its PATH entry. It leaves your settings and logs (`%APPDATA%\Folio` and the rest of `%LOCALAPPDATA%\Folio`). Delete those two folders by hand to remove everything. Your documents are never touched.
+Folio is a beta. These are the things you should know.
 
-Details for people who publish releases: [docs/RELEASING.md](docs/RELEASING.md).
+- **Windows 11 only.** Windows 10 is untested. So are mixed-DPI multi-monitor setups, network shares and WSL paths.
+- **No screen reader check yet.** Folio has accessibility controls and automated checks, but nobody has run it with Narrator or NVDA, tested a real Windows high contrast theme, or tabbed through every screen by keyboard alone. Tracked as `folio-t6l`. If you hit a barrier, please [open an issue](https://github.com/bbuehne/Folio/issues/new/choose).
+- **Unsigned installer.** SmartScreen warns, as described above.
+- **LaTeX is text only.** `.tex` files open in the editor with syntax highlighting. Folio does not compile them or show a rendered page. Math inside Markdown does work.
+- **No WYSIWYG editing** in the rendered view. You edit in Raw or Split. The one exception is clicking a Markdown task-list checkbox.
+- **Maps** are static shapes. There is no pan, zoom or map background.
+- **Large files.** Files over 5 MiB open without live preview. Rendered Markdown above about 1 MiB updates more slowly in split view. Files up to 50 MB open in the editor without freezing, measured on one fast machine. Numbers: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+- **Printing** to a physical printer has not been driven by any test. Scripted HTML pages print without what their scripts draw.
+- **Uninstall** on a real profile had little testing. Install and update were tested by the owner.
+- A "write a temp file, then rename it" save by another program can occasionally fail on Windows while Folio reads the file. Folio keeps its reads short to reduce this.
+- Some timing-based tests are flaky on a busy machine. They are tracked in [docs/PROGRESS.md](docs/PROGRESS.md).
+
+The full list of what was deferred, and why, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Command line
-
-Folio puts a `folio` command on your PATH if you ask for it (Welcome window, or Settings > Windows integration > Add folio to my PATH). Open a new terminal afterwards.
 
 ```
 folio notes.md                  open a file (a tab in the running Folio, or start Folio)
@@ -79,15 +126,11 @@ folio --wait notes.md           wait until the tab is closed, then exit
 folio --help                    show all options
 ```
 
-`--wait` makes Folio usable as an editor for other tools. For Git:
+Turn on "Add folio to my PATH" in the Welcome window or in Settings, then open a new terminal. `--wait` makes Folio usable as an editor for other tools:
 
 ```
 git config --global core.editor "folio --wait"
 ```
-
-Folio keeps running after `--wait` returns. Press Ctrl+C in the terminal to stop waiting; the file stays open in Folio. Exit codes: 0 success, 2 bad command line, 3 Folio could not be reached or started, 4 the running Folio refused the request, 5 Folio exited before the file was closed, 6 you stopped waiting.
-
-`--data-dir PATH` keeps all of Folio's settings and state under one folder.
 
 ## Use Folio with Claude Code
 
@@ -95,24 +138,23 @@ Folio keeps running after `--wait` returns. Press Ctrl+C in the terminal to stop
 claude mcp add folio -- folio mcp
 ```
 
-The agent can open a file in Folio, ask which parts of a rendered page failed (diagrams, math, charts, blocked images), list open tabs, jump to a line and close a tab. It cannot edit or save files, and it never takes the keyboard focus. Full details: [docs/MCP.md](docs/MCP.md).
+Then Claude Code (or another MCP client) can open a file in Folio, ask which parts of a rendered page failed (diagrams, math, charts, blocked images), list your open tabs, jump to a line and close a tab. It cannot edit or save files, and it never takes your keyboard focus. The agent edits the file on disk and Folio shows the change live.
+
+Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 
 ## Privacy
 
-- Folio has no analytics and no accounts, and sends no usage data. The specification and decision records contain no telemetry. This is the project's own statement, not an outside audit.
-- **Update check.** By default Folio asks GitHub once when it starts whether a newer release exists (a request to the GitHub Releases of `bbuehne/Folio`, without a token). GitHub can see your IP address and that a request was made. Folio shows a message only if there is an update, and it downloads nothing until you choose to. You can turn the check off in Settings > Updates and about, or in the Welcome window. File > Check for Updates runs the same check on request. Copies that are not installed (for example a portable or development build) do not check.
-- **Remote content.** Markdown pages do not load remote images until you allow it for one document, or turn it on in Settings > Privacy and security. HTML pages have their own switch for remote content. When remote content is allowed, Folio fetches it itself and only from public addresses. It refuses local and private network addresses.
-- **HTML documents** run in an isolated view with no connection to Folio itself. Links to the web open in your browser.
-- **The MCP server** talks to the agent on standard input and output only. It opens no network port.
-- Everything else works offline. The web layer is bundled. Nothing loads from a CDN.
+- No analytics, no accounts, no usage data. This is the project's own statement, not an outside audit.
+- **Update check.** By default Folio asks GitHub once at start-up whether a newer release exists. GitHub can see your IP address and that a request was made. Nothing is downloaded until you choose. Turn it off in Settings or in the Welcome window. Copies that are not installed (a portable or development build) do not check.
+- **Remote content.** Markdown pages do not load remote images until you allow it. HTML pages have their own switch. When allowed, Folio fetches the content itself, from public addresses only.
+- **The MCP server** talks to the agent over standard input and output. It opens no network port.
 
 ## Your files are safe
 
 - Folio changes a file only when you save. Opening, viewing and reloading never write to it.
-- Saving keeps the file's encoding (UTF-8 with or without a BOM, UTF-16), its line endings (CRLF or LF, including mixed endings line by line), and whether it ends with a newline. Folio shows the encoding and line ending in the status bar. You can change them with commands, and only on purpose.
-- **Hot exit.** Unsaved edits are kept when Folio closes and come back the next time, as unsaved tabs. You can turn this off.
-- **Crash recovery.** If Folio crashes, it tries to write your unsaved buffers to its own recovery store first. At the next start a notice says so and offers the crash report. Restored text comes back as unsaved edits. Nothing is saved to your files. A crash report holds an exception, version numbers and recent log lines, and no document text.
-- Autosave is available and is off by default.
+- **Hot exit.** Unsaved edits are kept when Folio closes and come back next time. You can turn this off.
+- **Crash recovery.** If Folio crashes, it first tries to write your unsaved text to its own recovery store, and tells you at the next start. A crash report holds an exception, version numbers and recent log lines. It holds no document text.
+- Autosave exists and is off by default.
 
 ## Keyboard shortcuts
 
@@ -122,34 +164,11 @@ The agent can open a file in Folio, ask which parts of a rendered page failed (d
 | Ctrl+P | Go to File (Quick Open) |
 | Ctrl+Shift+F | Find in Files |
 | Ctrl+O, Ctrl+N, Ctrl+S | Open, new, save |
-| Ctrl+Shift+S, Ctrl+Alt+S | Save As, Save All |
-| Ctrl+W, Ctrl+Shift+W | Close tab, close window |
-| Ctrl+Shift+N | New window |
-| Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Raw, Rendered, Split |
-| Ctrl+Shift+V | Cycle the view |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom in, out, reset |
-| Ctrl+Alt+P | Print |
 | Ctrl+Comma | Settings |
 
-Other commands, such as Export to PDF and the encoding commands, are in the menus and the Command Palette. You cannot yet change the shortcuts.
-
-## Known limitations
-
-- **LaTeX is not in 1.0.** Math inside Markdown works (KaTeX). Compiling `.tex` documents is planned for a later release.
-- **Not tested on Windows 10**, on mixed-DPI multi-monitor setups, on network shares or WSL paths, or with a real screen reader. Windows high contrast has been checked in automated tests of the page only, not by running Folio under a Windows contrast theme.
-- **Unsigned installer.** SmartScreen warns, as described above.
-- **Uninstall.** Install and update were tested by the owner on a real profile. Uninstall on a real profile had not been tested when this was written. "Open with Folio" for folders is not built.
-- **No WYSIWYG editing** in the rendered view. You edit in Raw or Split. The rendered view only changes a Markdown task-list checkbox when you click it.
-- **Maps** are static shapes. There is no pan or zoom and no map background.
-- A changed chart data file does not redraw its chart until the page re-renders.
-- **Large files.** Files over 5 MiB open without live preview. Rendered Markdown above about 1 MiB updates more slowly in split view, and a first render of several megabytes takes a few seconds. Files up to 50 MB open in the raw editor without freezing, as measured on one fast machine. Slower machines were not measured. Numbers: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-- **Printing** to a physical printer has not been driven by any test. Scripted HTML pages print without the output of their scripts.
-- Another program's "write temp file, then rename" save can occasionally fail on Windows while Folio reads the file. Folio keeps reads short to reduce this. See [docs/PROGRESS.md](docs/PROGRESS.md), M3.
-- The Explorer preview pane does not change theme while it is on screen when Windows changes between light and dark. The next file you select uses the new mode.
-- Some tests that depend on timing are flaky on a busy machine. They are tracked in `docs/PROGRESS.md`.
-
-The full list of what was deferred, and why, is in [docs/PROGRESS.md](docs/PROGRESS.md).
+The [user guide](docs/USER_GUIDE.md) has the rest. You cannot change the shortcuts yet.
 
 ## Documentation
 
@@ -161,10 +180,19 @@ The full list of what was deferred, and why, is in [docs/PROGRESS.md](docs/PROGR
 - [Releasing](docs/RELEASING.md)
 - [Decision records](docs/decisions/)
 - [Progress and known issues](docs/PROGRESS.md)
+- [Changelog](CHANGELOG.md)
 
-## Building from source
+## Questions, bugs and ideas
 
-You need the .NET SDK version in `global.json`, Node.js and pnpm. Folio runs on Windows only.
+- A question or an idea to talk about: use **Discussions**.
+- A bug or a missing feature: [open an issue](https://github.com/bbuehne/Folio/issues/new/choose). The templates ask for your Folio version and Windows build.
+- A security problem: please do **not** open a public issue. See [SECURITY.md](SECURITY.md).
+
+Pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: tests are required and CI must pass.
+
+## Build from source
+
+You need Windows 11, the .NET SDK version in `global.json`, Node.js and pnpm.
 
 ```
 dotnet build Folio.slnx -c Debug
@@ -175,10 +203,30 @@ pnpm --dir src/Folio.Web run test:e2e
 node --test "tools/**/*.test.mjs"
 ```
 
-`TreatWarningsAsErrors` is on. UI tests need an interactive desktop session. Tests and automation use a temporary data folder (`--data-dir` or `FOLIO_DATA_DIR`), never your real settings. Contributors, including AI agents, should read [CLAUDE.md](CLAUDE.md) first.
+Warnings are errors. UI tests need an interactive desktop session. Tests and automation use a temporary data folder (`--data-dir` or `FOLIO_DATA_DIR`), never your real settings. To build an installer package, see [docs/RELEASING.md](docs/RELEASING.md).
 
-To build an installer package, see [docs/RELEASING.md](docs/RELEASING.md).
+## How this was built
+
+Folio was built by AI coding agents (Claude Code), working under a written specification and a fixed set of rules. A person set the direction, made the product decisions and reviewed the results. The agents wrote the code, the tests and the docs.
+
+How it worked:
+- **One specification.** [SPEC.md](SPEC.md) says what Folio is and the rules the work followed. It wins over everything else.
+- **An orchestrator and sub-agents.** One main agent picked the next task, wrote a brief, handed it to sub-agents, read their diffs, reran the build and tests itself, and only then closed the task. It did not take a sub-agent's word that something worked.
+- **Beads for tracking.** Every task, dependency and follow-up lives in [Beads](https://github.com/gastownhall/beads) (the `.beads/` folder), not in loose to-do lists.
+- **Tests and gates.** Each milestone (M0 to M8) ended with a gate: zero-warning build, all test suites passing, screenshots taken and looked at, progress written down. A milestone did not close until the gate passed. Tests may not be weakened or skipped to pass a gate.
+- **Layers that are checked.** The code is split into layers (core logic, view models, a thin WPF shell, the web layer). An architecture test fails the build if a layer reaches where it should not.
+- **Decisions are written down.** Choices made without the owner are recorded as numbered decision records, marked "Accepted (revisit)" so a person can overrule them.
+- **Honesty rules.** No "done" without a passing run. Anything mocked, unverified or deferred is listed, not hidden.
+
+Where to look:
+- [CLAUDE.md](CLAUDE.md) and [AGENTS.md](AGENTS.md): the standing rules every agent reads first.
+- [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md): how the task queue is worked.
+- [docs/PROGRESS.md](docs/PROGRESS.md): what was built, deferred and found broken, per milestone.
+- [docs/decisions/](docs/decisions/): the decision records.
+- `.beads/` and `graphify-out/`: the issue history and the code knowledge graph, left in the repo on purpose.
+
+This is a description, not a guarantee of quality. Read the code, run the tests, and tell us what you find.
 
 ## License
 
-Folio is released under the [MIT License](LICENSE). Folio bundles third-party software under permissive licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Folio is released under the [MIT License](LICENSE). It bundles third-party software under permissive licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

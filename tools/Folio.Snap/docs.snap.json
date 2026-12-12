@@ -1,0 +1,166 @@
+// Folio.Snap manifest for the screenshots in README.md and docs/USER_GUIDE.md (folio-i1i.2). Run from the repo root:
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/guide --manifest tools/Folio.Snap/docs.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+// Most shots are light only; the README hero (agent-reload-highlight) also comes in dark. The Settings pictures in the
+// guide are the M8 shots (docs/screenshots/m8), made by m8.snap.json.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light"] },
+  "shots": [
+    {
+      // README and guide: an agent rewrote the open file; Folio reloaded it, kept the place and tinted the changed lines.
+      // TIMING-DEPENDENT (the tint fades after 1.8 s): look at the picture.
+      "name": "agent-reload-highlight",
+      "width": 1280, "height": 900,
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "themes": ["light", "dark"],
+      "afterLoad": [
+        { "step": "editFile", "file": "alerts.md",
+          "find": "> Helpful advice for doing things better or more easily.\n\n> [!IMPORTANT]\n> Key information users need to know to achieve their goal.\n\n> [!WARNING]\n> Urgent info that needs immediate user attention to avoid problems.",
+          "replaceWith": "> Helpful advice, reworded by an agent while this file was open.\n\n> [!IMPORTANT]\n> Key information users need to know, rewritten by the agent.\n\n> [!WARNING]\n> Urgent: the build is failing, read the log first." },
+        { "step": "waitElement", "name": "File reloaded", "inPage": true },
+        { "step": "waitRendered" }
+      ]
+    },
+    { "name": "markdown-mermaid", "files": [ { "path": "../../fixtures/markdown/mermaid.md" } ], "viewMode": "rendered" },
+    { "name": "markdown-math", "files": [ { "path": "../../fixtures/markdown/math.md" } ], "viewMode": "rendered" },
+    { "name": "markdown-vega-lite", "files": [ { "path": "../../fixtures/markdown/vega-lite.md" } ], "viewMode": "rendered",
+      "supportFiles": [ { "path": "../../fixtures/markdown/data/cars.csv", "name": "data/cars.csv" }, { "path": "../../fixtures/markdown/data/cars.json", "name": "data/cars.json" } ] },
+    { "name": "csv-table", "files": [ { "path": "../../fixtures/data/sample.csv" } ], "viewMode": "rendered" },
+    { "name": "html-split-scripted", "files": [ { "path": "../../fixtures/html/scripted.html" } ], "viewMode": "split" },
+    {
+      "name": "changed-banner",
+      "width": 1280, "height": 900,
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "settings": { "autoReloadWhenClean": false },
+      "afterLoad": [
+        { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "changed on disk" },
+        { "step": "waitElement", "id": "ChangedOnDiskMarker" }
+      ]
+    },
+    {
+      "name": "diverged-banner",
+      "width": 1280, "height": 900,
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "invoke", "id": "StatusLineEnding" },
+        { "step": "invoke", "id": "Choice_crlf" },
+        { "step": "waitElement", "id": "DirtyMarker" },
+        { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" }
+      ]
+    },
+    {
+      "name": "deleted-banner",
+      "width": 1280, "height": 900,
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "deleteFile", "file": "alerts.md" },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "deleted", "timeoutSeconds": 30 }
+      ]
+    },
+    {
+      "name": "diff-view",
+      "width": 1280, "height": 900,
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "invoke", "id": "StatusLineEnding" },
+        { "step": "invoke", "id": "Choice_crlf" },
+        { "step": "waitElement", "id": "DirtyMarker" },
+        { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
+        { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "not saved" },
+        { "step": "invoke", "id": "ExternalChange_ShowChanges" },
+        { "step": "waitElement", "nameContains": "compared with your buffer", "inPage": true },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      "name": "workspace-tree",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/workspace/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/workspace/index.html", "name": "index.html" },
+        { "path": "../../fixtures/workspace/server.log", "name": "server.log" },
+        { "path": "../../fixtures/workspace/build/output.txt", "name": "build/output.txt" },
+        { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" },
+        { "path": "../../fixtures/workspace/docs/paper.tex", "name": "docs/paper.tex" },
+        { "path": "../../fixtures/workspace/docs/guides/install.md", "name": "docs/guides/install.md" },
+        { "path": "../../fixtures/workspace/notes/todo.md", "name": "notes/todo.md" },
+        { "path": "../../fixtures/workspace/notes/data.csv", "name": "notes/data.csv" }
+      ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "invoke", "name": "docs" },
+        { "step": "invoke", "name": "guides", "timeoutSeconds": 20 },
+        { "step": "invoke", "name": "notes" },
+        { "step": "waitElement", "name": "install.md", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      "name": "quick-open",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/workspace/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/workspace/index.html", "name": "index.html" },
+        { "path": "../../fixtures/workspace/server.log", "name": "server.log" },
+        { "path": "../../fixtures/workspace/build/output.txt", "name": "build/output.txt" },
+        { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" },
+        { "path": "../../fixtures/workspace/docs/paper.tex", "name": "docs/paper.tex" },
+        { "path": "../../fixtures/workspace/docs/guides/install.md", "name": "docs/guides/install.md" },
+        { "path": "../../fixtures/workspace/notes/todo.md", "name": "notes/todo.md" },
+        { "path": "../../fixtures/workspace/notes/data.csv", "name": "notes/data.csv" }
+      ],
+      "viewMode": "raw",
+      "captureWindow": "QuickOpen",
+      "afterLoad": [
+        { "step": "command", "id": "app.quickOpen" },
+        { "step": "setValue", "id": "QuickOpenQuery", "text": "guide" },
+        { "step": "waitElement", "id": "QuickOpen_guide.md", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      "name": "find-in-files",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/find-in-files/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/find-in-files/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/find-in-files/index.html", "name": "index.html" },
+        { "path": "../../fixtures/find-in-files/build/out.md", "name": "build/out.md" },
+        { "path": "../../fixtures/find-in-files/docs/agents.md", "name": "docs/agents.md" },
+        { "path": "../../fixtures/find-in-files/notes/log.md", "name": "notes/log.md" }
+      ],
+      "viewMode": "raw",
+      "afterLoad": [
+        { "step": "invoke", "id": "Toolbar_search.findInFiles" },
+        { "step": "setValue", "id": "FindQuery", "text": "agent" },
+        { "step": "waitElement", "id": "FindStatus", "nameContains": "matches in 4 files", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      "name": "outline-markdown",
+      "files": [ { "path": "../../fixtures/markdown/headings-outline.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "command", "id": "view.toggleOutline" },
+        { "step": "waitElement", "id": "folio-outline", "inPage": true, "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      "name": "interface-size-175",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "split",
+      "settings": { "display.interfaceScale": 1.75, "display.followWindowsTextSize": false }
+    }
+  ]
+}

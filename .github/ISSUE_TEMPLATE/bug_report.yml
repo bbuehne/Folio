@@ -1,0 +1,82 @@
+name: Bug report
+description: Something in Folio does not work, looks wrong or loses data.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Folio is a beta, so reports like this matter.
+
+        **If Folio changed or lost a file you did not save, say so at the top.** That is the most serious kind of bug.
+        For a security problem, do not use this form. See the security policy.
+  - type: input
+    id: folio-version
+    attributes:
+      label: Folio version
+      description: Settings, Updates and about. Or run `folio --version`.
+      placeholder: "0.9.0"
+    validations:
+      required: true
+  - type: input
+    id: windows-build
+    attributes:
+      label: Windows version and build
+      description: Press Win+R, type `winver`, press Enter. Copy the version and the OS build.
+      placeholder: "Windows 11 24H2, OS build 26100.xxxx"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install Folio?
+      options:
+        - Folio-Setup.exe from a GitHub release
+        - Built from source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps, starting from opening Folio. Say which view you were in (Raw, Rendered or Split).
+      placeholder: |
+        1. Open the file report.md
+        2. Switch to Split view
+        3. Let an agent rewrite the file
+        4. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead
+      description: Include any error text. Drag a screenshot into this box if it helps.
+    validations:
+      required: true
+  - type: textarea
+    id: file-sample
+    attributes:
+      label: Sample file
+      description: |
+        If the problem depends on a file, attach the smallest file that shows it, or paste the relevant part. Do not share anything private.
+        Say what wrote the file (an AI agent, an editor, a script) and how it saved it. Say if it has a byte order mark, Windows (CRLF) or Unix (LF) line endings, or an unusual encoding.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or crash report
+      description: |
+        If Folio crashed, the recovery notice has a Show crash report button. Logs are in `%LOCALAPPDATA%\Folio`. A crash report holds an exception, version numbers and recent log lines, and no document text, but please read it before you share it.
+      render: text
+  - type: textarea
+    id: environment
+    attributes:
+      label: Anything else about your setup
+      description: Several monitors or a high DPI setting, high contrast, a screen reader, network drive or WSL path, antivirus, and so on.

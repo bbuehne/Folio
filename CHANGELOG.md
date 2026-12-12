@@ -1,0 +1,76 @@
+# Changelog
+
+All notable changes to Folio are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [Semantic Versioning](https://semver.org/).
+
+Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up. For the detail of each one (what was built, deferred and found broken, with the reasons) see [docs/PROGRESS.md](docs/PROGRESS.md).
+
+## [0.9.0] - Unreleased
+
+The first public beta. It runs on Windows 11 (64-bit). The installer is not code-signed, so Windows SmartScreen warns when you run it. See the [README](README.md) for what that means and for the known limits.
+
+### Added
+
+**Opening, saving and keeping files safe (M1)**
+- Open and save text files with byte-exact preservation of encoding, byte order mark (UTF-8, UTF-16), per-line line endings and trailing-newline state. A file that does not round-trip exactly opens read-only. Binary files are refused with an offer to open them in the default app.
+- Windows with tabs. Drag a tab out to make a window, or into another window. Move Tab to New Window and Merge All Windows commands.
+- One running Folio per user. Opening a file again adds a tab. A named pipe with same-user and same-elevation checks.
+- A `folio` command line: several files, a folder, `--line`, `--new-window`, `--wait` (so Folio can be a Git editor), `--data-dir`.
+- Session restore and hot exit: windows, tabs, views and scroll positions come back, with unsaved edits as unsaved tabs.
+- Settings stored in a JSON file that applies live. Optional autosave (off by default). Recent files and folders, and a taskbar jump list.
+- A Command Palette (Ctrl+Shift+P) over every command.
+- The Monaco editor in WebView2 behind a versioned, origin-checked bridge. Light and dark themes.
+- `.tex` files open as text with syntax highlighting.
+
+**Markdown and rendering (M2)**
+- Raw, Rendered and Split views with scrolling kept in step.
+- CommonMark and GitHub-flavored Markdown: tables, clickable task lists, footnotes, GitHub alerts, front matter, emoji shortcodes, definition lists, sub and superscript, abbreviations.
+- Math (KaTeX), Mermaid diagrams, Vega and Vega-Lite charts (data files next to the document), GeoJSON and TopoJSON maps, syntax-highlighted code (Shiki). A block that fails shows an error box in place.
+- Two-layer sanitization and a strict content security policy. Remote images are blocked until you allow them.
+- GitHub-like light, dark and high contrast preview themes, and your own `preview.css`.
+- Markdown editing helpers (bold, italic, link, paste a URL over a selection, paste an image, format a table). Encoding and line-ending commands.
+- CSV and TSV as a sortable table.
+
+**Live change detection (M3)** (the main feature)
+- Every open file is watched. Atomic "temp file and rename" saves, bursts and Folio's own saves are handled.
+- No unsaved edits: automatic reload that keeps your place, highlights the changed lines, and offers a **What changed** diff.
+- Unsaved edits: never reloaded on its own. A banner offers Show diff, Reload (asks first) and Keep mine. A diff view takes changes one at a time or all at once, each one undoable.
+- Deleted or renamed files: keep open as unsaved, or close. A file that disappears and returns within seconds counts as a change.
+- A marker on background tabs. Change banners never take the keyboard focus.
+
+**HTML (M4)**
+- HTML files render in a separate, isolated WebView2 with no bridge and no connection to Folio. Scripts run by default and can be turned off per document or globally. Remote content is off by default, with a bar to allow it for one document.
+
+**Folders and search (M5)**
+- A folder tree that updates as files change, with create, rename, move to the Recycle Bin and reveal in File Explorer. It follows `.gitignore`.
+- Quick Open (Ctrl+P), Find in Files (Ctrl+Shift+F, with regular expressions and include and exclude patterns) and an outline panel for Markdown and HTML.
+
+**Export and print (M6)**
+- Export to PDF, export to a self-contained HTML file, print, and copy a rendered selection as rich text. A light print theme by default, and print settings.
+
+**Windows integration and installer (M7)**
+- A per-user installer (`Folio-Setup.exe`, no administrator rights) built with Velopack, with a confirm screen. Unsigned. First-run Welcome window with opt-in PATH and default-app choices.
+- Optional file associations and an "Open with Folio" entry. A File Explorer preview pane for `.md` files.
+- An update check against GitHub Releases (on by default, easy to turn off). No analytics, no accounts.
+- `folio mcp`, an MCP server that lets an agent open a file in Folio, read what failed to render, list tabs, jump to a line and close a tab. It cannot edit or save files and never takes the keyboard focus.
+- App icons, interface size and a separate document zoom.
+
+**Hardening (M8)**
+- A redesigned Settings window: eight pages, search, "Changed only", per-setting reset, a narrow layout, and it remembers its place.
+- A crash handler that writes unsaved buffers to a recovery store, a notice at the next start and a crash report with no document text.
+- Performance work for large files (live preview off above 5 MiB, time-sliced first render, pooled message handling) and fewer held-open files.
+- An accessibility pass: names and roles for UI Automation, keyboard access keys, change banners announced without taking focus, reduced motion respected.
+- A tab tooltip with the full path. Clearer messages when a launch fails, for read-only files in Save All, and for a busy clipboard.
+- A dark PDF page colour fix and a time-out for the remote-content proxy.
+
+### Known issues
+
+- Windows 11 only. Windows 10, mixed-DPI multi-monitor setups, network shares and WSL paths are untested.
+- No check with a real screen reader or a real Windows high contrast theme yet (folio-t6l).
+- The installer is unsigned (SmartScreen warns).
+- LaTeX files are text only: no compile and no rendered view.
+- Printing to a physical printer has not been tested by a test.
+- Some timing-dependent tests are flaky on a busy machine.
+
+The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
+
+[0.9.0]: https://github.com/bbuehne/Folio/releases/tag/v0.9.0

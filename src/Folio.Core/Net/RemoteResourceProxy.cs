@@ -124,13 +124,16 @@ public sealed class RemoteResourceProxy : IDisposable
     private readonly RemoteAddressGuard _guard;
     private readonly HttpClient _client;
     private readonly SemaphoreSlim _slots;
+    private readonly TimeProvider _time;
 
     /// <param name="guard">Default: a guard with the public-address rule. Tests pass one that lets a loopback server through.</param>
-    public RemoteResourceProxy(RemoteProxyOptions options, RemoteAddressGuard? guard = null)
+    /// <param name="time">Default: the system clock. Tests pass one whose timers never fire, to check the clock-based limit.</param>
+    public RemoteResourceProxy(RemoteProxyOptions options, RemoteAddressGuard? guard = null, TimeProvider? time = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConcurrentRequests, 1);
         _guard = guard ?? new RemoteAddressGuard();
+        _time = time ?? TimeProvider.System;
         _client = new HttpClient(_guard.CreateHandler(options.MaxRedirects), disposeHandler: true) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         _slots = new SemaphoreSlim(options.MaxConcurrentRequests);
     }
@@ -163,8 +166,9 @@ public sealed class RemoteResourceProxy : IDisposable
             return Fail(RemoteFetchOutcome.TooLarge, "the request body is too large", 413, "Content Too Large");
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(_options.Timeout);
+        long started = _time.GetTimestamp();
+        using var deadline = new CancellationTokenSource(_options.Timeout, _time);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         bool slot = false;
         try
         {
@@ -187,6 +191,13 @@ public sealed class RemoteResourceProxy : IDisposable
                 {
                     return Fail(RemoteFetchOutcome.TooLarge, "the answer is larger than " + Mib(_options.MaxResponseBytes));
                 }
+            }
+
+            // The cancel timer needs a free pool thread; on a starved pool it can run after the answer is already complete, and a
+            // finished read then wins the race. The time limit is a property of the answer, not of the timer: judge it by the clock.
+            if (_time.GetElapsedTime(started) >= _options.Timeout)
+            {
+                return Fail(RemoteFetchOutcome.TimedOut, $"no answer within {_options.Timeout.TotalSeconds:0} s");
             }
 
             return new RemoteFetchResponse(RemoteFetchOutcome.Fetched, status, ReasonOf(response), ResponseHeaders(response), body, null);

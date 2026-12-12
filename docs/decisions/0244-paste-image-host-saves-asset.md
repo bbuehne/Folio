@@ -14,4 +14,5 @@
 - The host answers `{relativePath}` with forward slashes; the page inserts `![alt](assets/name.png)`, alt being the selected text.
 - Untitled documents are refused ("save first", Forbidden) and read-only documents are refused (Forbidden), each with an error dialog. No image on the clipboard
   answers NotFound silently and the page falls back to a normal paste. Only the new image file is ever written; the document is untouched.
-- `WpfClipboard` reads the `PNG` clipboard format, falling back to `GetImage()` encoded as PNG.
+- `WpfClipboard` reads the `PNG` clipboard format, falling back to `GetImage()` encoded as PNG. Amended by ADR 0812: reads go
+  through Win32 (PNG, else CF_DIB) with a bounded retry, and a clipboard that cannot be read shows an error instead of NotFound.

@@ -1067,7 +1067,24 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
                 read.TrySetException(e);
             }
         });
-        (string? documentPath, bool isReadOnly, string title, ClipboardImage? image) = await read.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? documentPath;
+        bool isReadOnly;
+        string title;
+        ClipboardImage? image;
+        try
+        {
+            (documentPath, isReadOnly, title, image) = await read.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (ClipboardUnavailableException e)
+        {
+            // The page has already cancelled the browser's own paste, so silence here would be a paste that does nothing
+            // (folio-9om, ADR 0812): say why.
+            _log.LogWarning(
+                "Paste image into document {DocId}: the clipboard could not be read (HRESULT 0x{HResult:X8}, busy {Busy}, {Attempts} attempt(s) in {Elapsed} ms)",
+                DocId, e.HResult, e.Busy, e.Attempts, (long)e.Elapsed.TotalMilliseconds);
+            ShowPasteImageError("Cannot paste the image", e.Message);
+            throw new BridgeException(ErrorCode.Internal, "The clipboard could not be read: " + e.Message);
+        }
 
         if (isReadOnly)
         {

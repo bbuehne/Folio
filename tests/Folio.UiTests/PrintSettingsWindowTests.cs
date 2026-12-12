@@ -30,6 +30,7 @@ public class PrintSettingsWindowTests
         using FolioApp app = FolioApp.Launch(workspace.Args());
         Window main = app.WaitForWindow();
         Window settings = OpenSettings(app, main);
+        SettingsWindowTests.ShowPage(settings, "print", "Print and PDF"); // one page at a time since folio-5l5
 
         foreach (string id in new[] { "Setting_PrintPageSize", "Setting_PrintOrientation", "Setting_PrintMargin", "Setting_PrintBackgrounds", "Setting_PrintHeaderFooter" })
         {

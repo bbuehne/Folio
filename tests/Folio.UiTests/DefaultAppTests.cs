@@ -90,6 +90,7 @@ public class DefaultAppTests
         FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
         Window settings = Retry.WhileNull(() => FindWindowNow(app, main, "SettingsWindow"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The settings window did not appear.");
+        SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5
         Assert.False(FolioApp.Find(settings, "Setting_AskToMakeDefault").AsCheckBox().IsChecked);
     }
 
@@ -103,6 +104,7 @@ public class DefaultAppTests
         FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
         Window settings = Retry.WhileNull(() => FindWindowNow(app, main, "SettingsWindow"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The settings window did not appear.");
+        SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5
         Assert.False(BannerShown(main), "HTML only: the notice is about Markdown and must not show.");
 
         Assert.Contains("HTML files (.html and .htm) with another app", FolioApp.Find(settings, "Setting_DefaultHtmlStatus").Name, StringComparison.Ordinal);
@@ -126,6 +128,7 @@ public class DefaultAppTests
         FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
         Window settings = Retry.WhileNull(() => FindWindowNow(app, main, "SettingsWindow"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The settings window did not appear.");
+        SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5
 
         Assert.False(IsShown(settings, "Setting_MakeDefault"));
         Assert.False(BannerShown(main));

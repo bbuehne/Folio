@@ -642,6 +642,33 @@ public sealed class SessionCoordinator : IDisposable
         }
     }
 
+    /// <summary>
+    /// The crash path (ADR 0800): hands the store a snapshot of the current state now, without waiting for the next
+    /// dispatcher turn, so a crash flush right after it writes the very latest edits. UI thread only. Returns false when
+    /// the coordinator is not tracking (before restore, during exit, disposed) or the snapshot could not be built; the
+    /// store then still has the snapshot of the previous turn.
+    /// </summary>
+    public bool PushNow()
+    {
+        if (!_started || _exiting || _disposed)
+        {
+            return false;
+        }
+
+        try
+        {
+            _persistence.Update(BuildSnapshot());
+            UpdatesSent++;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // Called while something already failed: never add a second failure.
+            _log.LogError(ex, "Session snapshot for the crash flush failed");
+            return false;
+        }
+    }
+
     // ---- observing ----
 
     private void Schedule()

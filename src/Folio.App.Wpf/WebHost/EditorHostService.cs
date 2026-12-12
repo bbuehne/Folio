@@ -135,6 +135,12 @@ internal sealed class EditorHostService : IAsyncDisposable
     /// <summary>Raised when an editor first reports render-complete: the tab and the time from creation.</summary>
     public event EventHandler<(DocumentTabViewModel Tab, TimeSpan Elapsed)>? EditorRendered;
 
+    /// <summary>
+    /// Raised when an editor came back after its WebView2 render or browser process failed (ADR 0800): the page was
+    /// reloaded or the WebView recreated, and re-seeded with Core's text. On the app's WebView2 thread.
+    /// </summary>
+    public event EventHandler<string>? EditorRecovered;
+
     /// <summary>The pre-warmed spare (no document, collapsed), or null.</summary>
     public EditorWebView? Spare => _spare?.View;
 
@@ -382,15 +388,23 @@ internal sealed class EditorHostService : IAsyncDisposable
                 },
                 "Bridge ({Type}) of {DocId}: {Message}", d.MessageType, label.Value, d.Message),
         });
-        view.Activity += (_, activity) => _log.Log(
-            activity.Kind switch
+        view.Activity += (_, activity) =>
+        {
+            _log.Log(
+                activity.Kind switch
+                {
+                    WebHostActivityKind.ProcessFailed or WebHostActivityKind.PageLoadFailed => LogLevel.Error,
+                    // Normal traffic of a document with images (folio-7aq.5): one line per image request would flood the log.
+                    WebHostActivityKind.DocumentFileServed or WebHostActivityKind.RemoteImageAllowed => LogLevel.Debug,
+                    _ => LogLevel.Warning,
+                },
+                "Editor web host of {DocId}: {Kind} {Uri} {Detail}", label.Value, activity.Kind, activity.Uri, activity.Detail);
+            if (activity.Kind == WebHostActivityKind.Recovered)
             {
-                WebHostActivityKind.ProcessFailed or WebHostActivityKind.PageLoadFailed => LogLevel.Error,
-                // Normal traffic of a document with images (folio-7aq.5): one line per image request would flood the log.
-                WebHostActivityKind.DocumentFileServed or WebHostActivityKind.RemoteImageAllowed => LogLevel.Debug,
-                _ => LogLevel.Warning,
-            },
-            "Editor web host of {DocId}: {Kind} {Uri} {Detail}", label.Value, activity.Kind, activity.Uri, activity.Detail);
+                // Only reported after a process failure (EditorWebView.OnProcessFailed): tell the user (ADR 0800).
+                EditorRecovered?.Invoke(this, activity.Detail ?? string.Empty);
+            }
+        };
         return view;
     }
 

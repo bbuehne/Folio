@@ -46,6 +46,10 @@ internal sealed class PrimaryShell
     private UpdateCoordinator? _startupUpdateCheck;
     private SettingsStore? _settings;
     private bool _showWelcomeAtStart;
+    private readonly CrashHandler _crash;
+    private readonly Folio.Core.Diagnostics.RunMarker _runMarker;
+    private Folio.Core.Diagnostics.UncleanExit? _previousRun;
+    private bool _showingUiError;
 
     /// <summary>
     /// How long a background primary (<c>--background-primary</c>, ADR 0150) waits for its first window before it
@@ -54,11 +58,13 @@ internal sealed class PrimaryShell
     /// </summary>
     internal static TimeSpan BackgroundIdleTimeout { get; } = TimeSpan.FromSeconds(60);
 
-    public PrimaryShell(AppPaths paths, FolioLogging logging, ILogger log)
+    public PrimaryShell(AppPaths paths, FolioLogging logging, ILogger log, CrashHandler crash)
     {
         _paths = paths;
         _logging = logging;
         _log = log;
+        _crash = crash;
+        _runMarker = new Folio.Core.Diagnostics.RunMarker(paths);
     }
 
     /// <summary>
@@ -152,6 +158,22 @@ internal sealed class PrimaryShell
         using var session = new ShellSession(_paths, settings, _logging.LoggerFactory);
         _session = session;
 
+        // Crash handling (ADR 0800): did the previous primary of this data directory end without exiting? Then mark this run.
+        _previousRun = _runMarker.Begin(Environment.ProcessId, Program.Version, DateTimeOffset.Now);
+        if (_runMarker.WriteProblem is { } markerProblem)
+        {
+            _log.LogWarning("The run marker could not be written; a crash of this run will not be noticed at the next start: {Problem}", markerProblem);
+        }
+
+        if (_previousRun is { } previous)
+        {
+            _log.LogWarning(
+                "The previous Folio (pid {Pid}, {Version}, started {Started}) did not exit cleanly; crash report {HasReport}",
+                previous.ProcessId, previous.Version, previous.StartedAt, previous.CrashReportPath is not null);
+        }
+
+        _crash.SessionFlush = timeout => session.FlushForCrash(timeout, _application?.Dispatcher);
+
         // A primary folio mcp started for a display command (folio-cat, ADR 0714 amendment): nothing it shows takes the
         // foreground until the person activates Folio. Begun before any window exists. No-activate mode is stricter already.
         if (options.QuietStart && !Services.ShellActivation.NoActivate)
@@ -213,8 +235,15 @@ internal sealed class PrimaryShell
             appViewModel.AttachWelcome(welcome, new Welcome.WelcomeWindowPresenter(() => windowManager.MostRecentWindow));
         }
         appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
-        appViewModel.AttachWorkspaceServices(
-            new Services.WorkspaceShellService(() => windowManager.MostRecentWindow), Folio.Core.Workspace.ShellRecycleBin.Instance);
+        var workspaceShell = new Services.WorkspaceShellService(() => windowManager.MostRecentWindow);
+        appViewModel.AttachWorkspaceServices(workspaceShell, Folio.Core.Workspace.ShellRecycleBin.Instance);
+        // The notice after a crash or an editor restart (ADR 0800); shows the crash report or the log in File Explorer.
+        appViewModel.AttachRecoveryNotice(new RecoveryNoticeViewModel(workspaceShell.RevealInExplorer, _paths.LogsDirectory));
+        if (_paths.IsOverridden && Environment.GetEnvironmentVariable(Services.TestCrashCommands.EnvironmentVariable) == "1")
+        {
+            // Test-only crash triggers (ADR 0800): never with the real data directory.
+            Services.TestCrashCommands.Register(appViewModel, application.Dispatcher, _log);
+        }
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.CommandPalette")));
         appViewModel.AttachQuickOpen(new QuickOpen.QuickOpenWindowPresenter(
@@ -266,6 +295,11 @@ internal sealed class PrimaryShell
                 PrewarmSpare = EditorHostOptions.PrewarmSpareFromEnvironment(Environment.GetEnvironmentVariable),
             },
             userContentEnvironment);
+        // Crash handling (ADR 0800): the WebView2 version for crash reports, and a notice when an editor came back after its
+        // WebView2 process failed (EditorWebView rebuilds it from Core's text).
+        _crash.WebView2Version = () => webEnvironment.LastCreation?.BrowserVersion;
+        windowManager.Editors!.EditorRecovered += (_, _) => _dispatcher.Post(
+            () => appViewModel.RecoveryNotice?.ShowEditorRestarted(_logging.CurrentLogFile));
         session.Attach(appViewModel, _dispatcher);
         UpdateCoordinator updateCoordinator = appViewModel.AttachUpdates(updates, _logging.LoggerFactory.CreateLogger("Folio.Updates"));
         // The opt-in check after startup (ADR 0702): off by default, never for a --wait background primary.
@@ -403,6 +437,13 @@ internal sealed class PrimaryShell
             // The previous session first: its windows exist before any command-line file opens, so those files go
             // into the restored most recent window (ADR 0100). Open requests from other launches wait on _ready.
             SessionRestoreReport restored = await _session!.RestoreAsync().ConfigureAwait(true);
+            if (_previousRun is { } previous)
+            {
+                // ADR 0800: a calm notice in the windows, not a dialog; the restored text stays unsaved (never written to files).
+                app.RecoveryNotice?.ShowUncleanExit(previous, restored.DirtyTabsRestored);
+                _log.LogInformation("Recovery after an unclean exit: {Dirty} tabs restored with unsaved changes ({Tabs} tabs in all)", restored.DirtyTabsRestored, restored.TabsRestored);
+            }
+
             if (options.Targets.Count == 0)
             {
                 if (options.BackgroundPrimary)
@@ -568,18 +609,53 @@ internal sealed class PrimaryShell
 
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        // Keep the app (and the user's unsaved buffers) alive; the crash handler with hot-exit preservation is M8.
-        _log.LogError(e.Exception, "Unhandled exception on the UI thread");
+        // ADR 0800: one failed action keeps Folio (and the user's unsaved buffers) alive; a storm of them is fatal.
         e.Handled = true;
-        string message = "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
-            "Folio is still running. Details were written to the log in " + _paths.LogsDirectory + ".";
-        if (Services.ShellActivation.IsQuiet)
+        if (_crash.RecordUiException(e.Exception))
         {
-            // MessageBox always activates (ADR 0114; quiet start, folio-cat).
-            Dialogs.ShellDialog.Show(null, "Folio", message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
+            _crash.HandleFatal("Dispatcher.UnhandledException (repeated)", e.Exception);
+            _crash.UninstallProcessHandlers();
+            // The run marker stays, so the next start restores the buffers just written and says Folio closed unexpectedly.
+            Environment.Exit(Folio.Core.CommandLine.ExitCodes.InternalError);
             return;
         }
 
-        MessageBox.Show(message, "Folio", MessageBoxButton.OK, MessageBoxImage.Error);
+        // The buffers go to disk now, before anything else can fail.
+        _session?.FlushAfterUiException();
+        if (_showingUiError)
+        {
+            return; // one message at a time: an exception while the message is open is only logged
+        }
+
+        _showingUiError = true;
+        try
+        {
+            string message = "Something went wrong: " + e.Exception.Message + Environment.NewLine + Environment.NewLine +
+                "Folio is still running and your unsaved changes are kept. Details were written to the log in " + _paths.LogsDirectory + ".";
+            if (Services.ShellActivation.IsQuiet)
+            {
+                // MessageBox always activates (ADR 0114; quiet start, folio-cat).
+                Dialogs.ShellDialog.Show(null, "Folio", message, null, [new Dialogs.DialogButton("OK", "OkButton", true, IsDefault: true, IsCancel: true)]);
+                return;
+            }
+
+            MessageBox.Show(message, "Folio", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _showingUiError = false;
+        }
+    }
+
+    /// <summary>
+    /// Called by <see cref="Program"/> after <see cref="Run"/> returned normally and every store was written: removes the run
+    /// marker, so the next start does not report a crash (ADR 0800).
+    /// </summary>
+    public void CompleteCleanExit()
+    {
+        if (!_runMarker.EndClean())
+        {
+            _log.LogWarning("The run marker could not be removed; the next start will report an unexpected close");
+        }
     }
 }

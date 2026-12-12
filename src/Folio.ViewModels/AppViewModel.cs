@@ -381,6 +381,28 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         OnPropertyChanged(nameof(DefaultApp));
     }
 
+    /// <summary>
+    /// Adds a command the shell provides (for example the crash test hooks of ADR 0800, registered only in test runs with
+    /// an overridden data directory). Call at startup, before the first window.
+    /// </summary>
+    public void RegisterShellCommand(Commands.FolioCommand command) => _commands.Register(command);
+
+    /// <summary>The notice after a crash or an editor restart (ADR 0800); null until attached.</summary>
+    public Session.RecoveryNoticeViewModel? RecoveryNotice { get; private set; }
+
+    /// <summary>Connects the recovery notice (ADR 0800). Call once at startup, before the first window.</summary>
+    public void AttachRecoveryNotice(Session.RecoveryNoticeViewModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        if (RecoveryNotice is not null)
+        {
+            throw new InvalidOperationException("The recovery notice is already attached.");
+        }
+
+        RecoveryNotice = model;
+        OnPropertyChanged(nameof(RecoveryNotice));
+    }
+
     /// <summary>True when "Welcome to Folio" can run: an installed copy (or the test hook's simulated install) with settings attached.</summary>
     public bool CanShowWelcome => _welcomePresenter is not null && _settingsStore is not null && !_disposed;
 

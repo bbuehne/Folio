@@ -77,6 +77,69 @@ internal sealed class ShellSession : IDisposable
     public Task ShowNoticesAsync(SessionRestoreReport report) =>
         _coordinator?.ShowNoticesAsync(report) ?? Task.CompletedTask;
 
+    /// <summary>
+    /// The crash path (ADR 0800), any thread: gives the store a snapshot of this moment (directly on the UI thread; from
+    /// another thread only if the UI thread takes it within half a second), then writes it within what is left of
+    /// <paramref name="timeout"/>. Returns one line for the log and the crash report. Never throws.
+    /// </summary>
+    public string FlushForCrash(TimeSpan timeout, System.Windows.Threading.Dispatcher? ui)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        bool fresh = false;
+        try
+        {
+            if (_coordinator is { } coordinator && ui is not null && !ui.HasShutdownFinished)
+            {
+                if (ui.CheckAccess())
+                {
+                    fresh = coordinator.PushNow();
+                }
+                else
+                {
+                    // Invoke's timeout bounds only the wait to start; PushNow itself only builds an immutable snapshot.
+                    object? result = ui.Invoke(
+                        System.Windows.Threading.DispatcherPriority.Send,
+                        TimeSpan.FromMilliseconds(500),
+                        new Func<bool>(coordinator.PushNow));
+                    fresh = result is true;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // The UI state may be what failed: the store still has the snapshot of the previous dispatcher turn.
+        }
+
+        TimeSpan left = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(started);
+        CrashFlushResult result2 = _persistence.Store.FlushForCrash(left < TimeSpan.Zero ? TimeSpan.Zero : left);
+        string counts = result2.Write is { } w
+            ? $", buffers written {w.BuffersWritten}, reused {w.BuffersReused}, unprotected tabs {w.UnprotectedTabIds.Count}"
+            : string.Empty;
+        return $"{result2.Outcome} in {result2.Elapsed.TotalMilliseconds:F0} ms{counts}; snapshot of this moment {(fresh ? "yes" : "no (previous turn's)")}; hot exit {(_persistence.HotExitEnabled ? "on" : "off")}"
+            + (result2.Error is { } error ? "; " + error : string.Empty);
+    }
+
+    /// <summary>
+    /// After a non-fatal UI-thread exception (ADR 0800): snapshot now and write it in the background, so the unsaved
+    /// buffers are on disk before anything else can fail. UI thread; never throws.
+    /// </summary>
+    public void FlushAfterUiException()
+    {
+        try
+        {
+            _coordinator?.PushNow();
+            _ = _persistence.FlushAsync().ContinueWith(
+                t => _log.LogError(t.Exception, "Session flush after a UI exception failed"),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Session flush after a UI exception could not start");
+        }
+    }
+
     public void Dispose()
     {
         _settings.Changed -= OnSettingsChanged;

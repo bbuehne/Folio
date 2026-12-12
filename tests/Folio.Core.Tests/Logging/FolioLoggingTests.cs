@@ -36,6 +36,30 @@ public sealed class FolioLoggingTests : IDisposable
         Directory.GetFiles(LogsDir, "*.log").SelectMany(ReadAllLines).ToArray();
 
     [Fact]
+    public async Task Recent_lines_hold_the_latest_accepted_lines_oldest_first_and_match_the_file()
+    {
+        using var logging = FolioLogging.Create(LogsDir, new FolioLogOptions { MinimumLevel = LogLevel.Information });
+        ILogger log = logging.LoggerFactory.CreateLogger("Crash.Test");
+        Assert.Empty(logging.RecentLines());
+
+        log.LogDebug("below the level: not kept");
+        for (int i = 0; i < 250; i++)
+        {
+            log.LogInformation("line {Number}", i);
+        }
+
+        Assert.True(logging.TryFlush(TimeSpan.FromSeconds(10)));
+        IReadOnlyList<string> recent = logging.RecentLines();
+
+        Assert.Equal(200, recent.Count);
+        Assert.EndsWith("line 50", recent[0], StringComparison.Ordinal);
+        Assert.EndsWith("line 249", recent[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain(recent, l => l.Contains("below the level", StringComparison.Ordinal));
+        Assert.Equal(AllLines()[^200..], recent); // exactly the text the file got
+        await Task.CompletedTask;
+    }
+
+    [Fact]
     public async Task Writes_to_the_overridden_logs_directory_of_AppPaths()
     {
         string dataDir = Path.Combine(_root, "data");

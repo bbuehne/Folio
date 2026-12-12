@@ -41,7 +41,7 @@ public class EncodingStatusTests
         string body = Encoding.UTF8.GetString(original, 3, original.Length - 3).Replace("\r\n", "\n", StringComparison.Ordinal);
         byte[] expected = [.. original.Take(3), .. Encoding.UTF8.GetBytes(body)];
         Assert.True(
-            Retry.WhileFalse(() => File.ReadAllBytes(file).SequenceEqual(expected), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            Retry.WhileFalse(() => PolledFile.TryReadAllBytes(file)?.SequenceEqual(expected) == true, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
             "Save must write LF endings with the BOM kept");
         FolioApp.WaitForStatus(window, "StatusEncoding", e => e.Name == "Encoding: UTF-8 with BOM");
     }

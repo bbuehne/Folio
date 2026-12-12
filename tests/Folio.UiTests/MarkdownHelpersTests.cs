@@ -51,7 +51,7 @@ public class MarkdownHelpersTests
         FolioApp.InvokeMenu(main, "Menu_File", "file.save");
 
         Assert.True(
-            Retry.WhileFalse(() => Encoding.UTF8.GetString(File.ReadAllBytes(file)) == After, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            Retry.WhileFalse(() => PolledFile.TryReadAllText(file) == After, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
             "Save must write the formatted table, CRLF kept, the rest of the file untouched");
     }
 }

@@ -68,7 +68,7 @@ public class ZoomUiTests
         size.Select("150%");
 
         Assert.True(
-            Retry.WhileFalse(() => (double?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["display"]?["interfaceScale"] == 1.5, FolioApp.Timeout).Result,
+            Retry.WhileFalse(() => PolledFile.TryReadText(workspace.SettingsFile) is { } json && (double?)JsonNode.Parse(json)?["display"]?["interfaceScale"] == 1.5, FolioApp.Timeout).Result,
             "settings.json never got display.interfaceScale 1.5");
         double scaledMenu = 0;
         Assert.True(

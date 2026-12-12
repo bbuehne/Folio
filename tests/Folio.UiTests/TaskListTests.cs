@@ -57,7 +57,7 @@ public class TaskListTests
 
         string expected = Before.Replace("- [ ] first", "- [x] first", StringComparison.Ordinal);
         Assert.True(
-            Retry.WhileFalse(() => Encoding.UTF8.GetString(File.ReadAllBytes(file)) == expected, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            Retry.WhileFalse(() => PolledFile.TryReadAllText(file) == expected, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
             "Save must write the file with only the marker character changed, every CRLF kept");
     }
 

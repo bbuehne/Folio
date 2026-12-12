@@ -238,6 +238,20 @@ internal sealed record ScrollIntoViewStep(int Number, SnapElement Element, TimeS
     public override string Describe() => $"scrollIntoView {Element}";
 }
 
+/// <summary>Wait for the element as <see cref="WaitElementStep"/>, then select it (UIA SelectionItem pattern: a list item such
+/// as a settings page, or a radio button).</summary>
+internal sealed record SelectStep(int Number, SnapElement Element, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"select {Element}";
+}
+
+/// <summary>Wait for the element as <see cref="WaitElementStep"/>, then toggle it once (UIA Toggle pattern: a check box, switch
+/// or toggle button such as the settings window's "Changed only").</summary>
+internal sealed record ToggleStep(int Number, SnapElement Element, TimeSpan? Timeout) : SnapStep(Number)
+{
+    public override string Describe() => $"toggle {Element}";
+}
+
 /// <summary>Runs a command from Folio's command registry by id over the automation pipe (folio-wju): what a menu item or the
 /// command palette would run, for UI Snap cannot reach (a submenu item, a button inside the page).</summary>
 internal sealed record CommandStep(int Number, string CommandId) : SnapStep(Number)
@@ -787,6 +801,16 @@ internal sealed partial class SnapManifest
                     steps.Add(new ScrollIntoViewStep(number, RequireElement(), Timeout()));
                     break;
 
+                case "select":
+                    Allow("id", "name", "nameContains", "timeoutSeconds");
+                    steps.Add(new SelectStep(number, RequireElement(), Timeout()));
+                    break;
+
+                case "toggle":
+                    Allow("id", "name", "nameContains", "timeoutSeconds");
+                    steps.Add(new ToggleStep(number, RequireElement(), Timeout()));
+                    break;
+
                 case "command":
                     Allow("id");
                     if (!AutomationProtocol.IsValidIdentifier(spec.Id))
@@ -809,7 +833,7 @@ internal sealed partial class SnapManifest
 
                 default:
                     throw new SnapException(
-                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, scrollIntoView, command, selectTab or waitRendered.");
+                        $"{at}: unknown step. Use writeFile, editFile, deleteFile, waitElement, invoke, setValue, scrollIntoView, select, toggle, command, selectTab or waitRendered.");
             }
         }
 

@@ -15,7 +15,6 @@
     <!-- comctl32 v6 (TaskDialogIndirect), asInvoker (never asks for administrator rights), per-monitor DPI awareness. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\Folio.App.Wpf\Assets\Folio.ico</ApplicationIcon>
-    <Product>Folio</Product>
     <AssemblyTitle>Folio Setup</AssemblyTitle>
     <!-- The confirm screen shows this version: keep it exactly as Pack-Folio.ps1 passed it (no "+<commit>" suffix). -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>

@@ -1991,3 +1991,9 @@ show no path); its output differed from the committed files only in a "changed 1
 **Not regenerated.** Other m1 shots and all m3 shots were rerun, differed from the committed ones in unrelated rendering drift, and were
 reverted. m2 and m4 to m7 were not rerun and not inspected for paths; history keeps older images anyway. The pixels were checked by eye only, not by OCR.
 **Known limits.** A hard kill of Snap can leave the letter mapped until `subst S: /d`. Snap's own console output still prints real temp paths.
+
+### Code signing preparation (folio-uuf)
+Owner decision 2026-12-12: no paid signing; apply to the SignPath Foundation's free OSS program (ADR 0818).
+- Built: docs/CODE_SIGNING_POLICY.md (status: not signed yet; roles, signing steps, privacy), linked from the README Download section and Documentation list; README Privacy now also says crash reports and logs stay local and that WebView2 is part of Windows; RELEASING.md notes the attribution line for signed releases.
+- Found and fixed: shipped files carried three product names (Folio, folio, Folio.PreviewHandler) and per-file company names. src/Directory.Build.props now sets Product = Folio, Company = Folio contributors and the copyright for every src/ project, with a file description per program. FileMetadataTests (7 cases) reads the built files; shown failing with a wrong product name, passing after. Architecture tests 17/17, build 0 warnings.
+- Not done: the application (owner), wiring SignPath into release.yml (after acceptance; signing order with Velopack not designed or tested), GitHub MFA not verified by me (the API did not report it).

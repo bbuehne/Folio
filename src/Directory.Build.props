@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- Shared settings for everything Folio ships (src/). The repository-wide props come first. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <!-- File metadata of every shipped file (shown in Properties > Details and by code signing): one product name and
+       publisher for all of them, so a signing service can require Product = Folio (SignPath's metadata restrictions,
+       docs/CODE_SIGNING_POLICY.md). A project may set its own AssemblyTitle (the file description). -->
+  <PropertyGroup>
+    <Product>Folio</Product>
+    <Company>Folio contributors</Company>
+    <Copyright>Copyright (c) 2026 bbuehne. MIT License.</Copyright>
+  </PropertyGroup>
+
+</Project>

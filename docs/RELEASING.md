@@ -73,7 +73,9 @@ and you want a delta).
 Publishing is a public action; only the owner does it.
 
 1. Make sure `main` is green in CI (its `package` job also proves the package builds).
-2. Optional: write `docs/release-notes/<version>.md` (Markdown; shown in the release and stored in the package).
+2. Optional: write `docs/release-notes/<version>.md` (Markdown; shown in the release and stored in the package). Once
+   releases are signed through SignPath, the notes must end with the "Code signing policy" link and the SignPath
+   attribution line ([CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)).
 3. GitHub > Actions > **Release** > Run workflow, on `main`, enter the version (no leading `v`). Tick "prerelease" only
    for a test release: copies on the stable feed ignore pre-releases.
 4. The workflow checks the version is new, builds, runs the Core, ViewModels and Architecture tests, downloads the

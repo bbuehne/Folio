@@ -6,6 +6,7 @@
        document folder policy); never Folio.App.Wpf or Folio.ViewModels (tests/Folio.Architecture.Tests). Published
        self-contained into the app's publish folder by tools/packaging/Pack-Folio.ps1. -->
   <PropertyGroup>
+    <AssemblyTitle>Folio Explorer preview handler</AssemblyTitle>
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <AssemblyName>Folio.PreviewHandler</AssemblyName>

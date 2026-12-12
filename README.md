@@ -80,6 +80,7 @@ To go ahead:
 That is expected for an unsigned program. It does not mean the file is damaged. You do not have to take this on trust:
 - The source is in this repository, and the release is built by the [release workflow](.github/workflows/release.yml) in public.
 - Some managed or locked-down PCs block unsigned installers completely (Smart App Control, AppLocker and similar). If yours does, Folio will not install there until it is signed.
+- Folio plans to apply for free code signing for open-source projects. See the [Code signing policy](docs/CODE_SIGNING_POLICY.md).
 
 What the installer does:
 - It describes what it will do and asks you to choose Install or Cancel.
@@ -148,6 +149,8 @@ Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 - **Update check.** By default Folio asks GitHub once at start-up whether a newer release exists. GitHub can see your IP address and that a request was made. Nothing is downloaded until you choose. Turn it off in Settings or in the Welcome window. Copies that are not installed (a portable or development build) do not check.
 - **Remote content.** Markdown pages do not load remote images until you allow it. HTML pages have their own switch. When allowed, Folio fetches the content itself, from public addresses only.
 - **The MCP server** talks to the agent over standard input and output. It opens no network port.
+- Crash reports and logs stay on your computer. Links you click open in your web browser.
+- Folio shows documents with the Microsoft Edge WebView2 Runtime, which is part of Windows. Microsoft's privacy statement covers it.
 
 ## Your files are safe
 
@@ -178,6 +181,7 @@ The [user guide](docs/USER_GUIDE.md) has the rest. You cannot change the shortcu
 - [Architecture](docs/ARCHITECTURE.md)
 - [Performance](docs/PERFORMANCE.md)
 - [Releasing](docs/RELEASING.md)
+- [Code signing policy](docs/CODE_SIGNING_POLICY.md)
 - [Decision records](docs/decisions/)
 - [Progress and known issues](docs/PROGRESS.md)
 - [Changelog](CHANGELOG.md)

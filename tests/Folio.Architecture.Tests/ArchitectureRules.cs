@@ -14,9 +14,7 @@ internal static class ArchitectureRules
     /// <summary>As <see cref="LoadFolioAssembly(string)"/> for a project whose assembly name differs from its folder name.</summary>
     public static Assembly LoadFolioAssembly(string name, string assemblyFileName)
     {
-        string configuration = typeof(ArchitectureRules).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .Single(a => a.Key == "BuildConfiguration").Value!;
+        string configuration = BuildConfiguration;
 
         string binDir = Path.Combine(FindRepoRoot(), "src", name, "bin", configuration);
         string[] candidates = Directory.Exists(binDir)
@@ -32,6 +30,11 @@ internal static class ArchitectureRules
         string newest = candidates.OrderByDescending(File.GetLastWriteTimeUtc).First();
         return Assembly.LoadFrom(newest);
     }
+
+    /// <summary>The configuration this test assembly was built with (Debug or Release), to find sibling build output.</summary>
+    internal static string BuildConfiguration => typeof(ArchitectureRules).Assembly
+        .GetCustomAttributes<AssemblyMetadataAttribute>()
+        .Single(a => a.Key == "BuildConfiguration").Value!;
 
     internal static string FindRepoRoot()
     {

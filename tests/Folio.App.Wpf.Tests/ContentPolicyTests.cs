@@ -76,6 +76,31 @@ public sealed class ContentPolicyTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task A_served_image_is_not_held_open_so_an_agent_can_rename_over_it() => ui.RunAsync(async () =>
+    {
+        // folio-64r: the response is an in-memory copy, so the file is closed before WebView2 even reads the answer.
+        await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "x");
+        await h.WaitForOpenAsync(1);
+        PreviewContentPolicy policy = FolderPolicy();
+        await h.Editor.ApplyContentPolicyAsync(policy);
+        string image = Path.Combine(DocumentFolder, "images", "sample.png");
+        byte[] original = File.ReadAllBytes(image);
+
+        for (int i = 0; i < 5; i++)
+        {
+            Assert.Equal("loaded", (await h.EvaluateAsync(LoadImage($"https://{policy.HostName}/images/sample.png?{i}"))).GetString());
+
+            // An agent's atomic save right after the image loaded: write a temp file, rename it over the image (ADR 0375).
+            string temp = image + ".tmp";
+            File.WriteAllBytes(temp, original);
+            File.Move(temp, image, overwrite: true);
+        }
+
+        File.Delete(image);
+        Assert.False(File.Exists(image));
+    });
+
+    [Fact]
     public Task Traversal_and_absolute_path_tricks_never_leave_the_folder() => ui.RunAsync(async () =>
     {
         await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "x");

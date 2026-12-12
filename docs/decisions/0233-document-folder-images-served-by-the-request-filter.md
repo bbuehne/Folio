@@ -63,3 +63,9 @@ need a page reload, which costs the Monaco view state and a re-handshake.
 "An agent rewriting the image is never blocked" is not true: the response is an open `FileStream` that WebView2 reads and
 disposes later, and while it is open another program's rename over the image fails on Windows (ADR 0375). The fix (read
 the bytes and close, serve a `MemoryStream`) is folio-64r.
+
+## Amendment 2026-12-12 (folio-64r)
+
+Fixed by ADR 0813: the image is read whole into memory with `FileShare.ReadWrite | Delete` (`DocumentFolderFiles.Load`,
+same rules and 64 MiB cap), closed, and served from a `MemoryStream`, off the WebView2 thread with a deferral. Headers,
+types and the 404 answer are unchanged. The Explorer preview handler does the same.

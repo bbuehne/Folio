@@ -1725,3 +1725,19 @@ the fix 3 of 4 failed, after it 4/4 in each run); `ClipboardHolder` moved out of
 `RichClipboardPasteTests` 2 after (7 passed each). Core 2525 passed / 5 skipped (elevated), ViewModels 791, Architecture 7.
 Unverified: Word/Outlook paste of the Win32-written formats (bytes are checked; a RichTextBox pastes the RTF); real clipboard
 history as the holder; a hung previous clipboard owner stalling `EmptyClipboard` (as it could stall OLE before).
+
+### Image files are not held open (folio-64r)
+Bug: the WPF image request filter (`RequestBlocker.ServeDocumentFile`) and the Explorer preview handler
+(`PreviewWebView.DocumentImage`) answered document-folder image requests with an open `FileStream`. WebView2 reads a
+response stream later and never disposes it (Microsoft's local-content docs, WebView2Feedback 2513), so the image stayed
+open for an unbounded time and an agent's rename over it (atomic save) failed on Windows (ADR 0375). Fix (ADR 0813, amends
+0233 and 0375): Core `DocumentFolderFiles.Load` resolves with the unchanged rules, reads the file whole with
+`SharedFile.ReadUpTo(path, MaxFileBytes + 1)` (`FileShare.ReadWrite | Delete`, closed before returning) and refuses one
+that grew past the 64 MiB cap; the app serves a `MemoryStream`, reading on the thread pool behind a deferral (like the
+remote-image path); the preview handler reads synchronously. Headers (`DocumentFolderFiles.ResponseHeaders`), content types
+and the 404 answer are unchanged; range requests were not and are not handled. Tests: Core `DocumentFolderFilesLoadTests`
+(12, run 4 times, pass: bytes, types, headers, refused, missing, too large, 50 renames over the image right after a served
+request, rewrite/rename away/delete right after, the premise that a held stream does block the rename, writers and deleters
+never refused while 32 MiB reads loop). Written, not run (no desktop, folio-8gx.14): App.Wpf
+`ContentPolicyTests.A_served_image_is_not_held_open_so_an_agent_can_rename_over_it`. Unverified: the real-WebView2 path of
+the change in both hosts. Found on the way: HTML export and rich copy read images with `FileShare.Read` (folio-kmr).

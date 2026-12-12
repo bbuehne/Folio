@@ -1,3 +1,5 @@
+using Folio.Core.IO;
+
 namespace Folio.Core.Preview;
 
 /// <summary>The answer to a request for a file of a document's folder (<see cref="DocumentFolderFiles.Resolve"/>).</summary>
@@ -12,6 +14,22 @@ public sealed record DocumentFileResult(string? Path, string? ContentType, strin
     public DocumentFileProblem Problem { get; init; }
 
     public static DocumentFileResult Refuse(string reason, DocumentFileProblem problem = DocumentFileProblem.Refused) => new(null, null, reason) { Problem = problem };
+}
+
+/// <summary>
+/// A document-folder image read into memory (<see cref="DocumentFolderFiles.Load"/>): the file is already closed, so the
+/// response handed to the web view never holds it open (folio-64r).
+/// </summary>
+/// <param name="Bytes">The whole file; null when refused or unreadable.</param>
+/// <param name="ContentType">The image MIME type to answer with.</param>
+/// <param name="Path">The full path that was read (or resolved, when the read failed); null when refused before that.</param>
+/// <param name="Reason">Why it is not served, for the log.</param>
+public sealed record DocumentFileContent(byte[]? Bytes, string? ContentType, string? Path, string? Reason)
+{
+    public bool IsServed => Bytes is not null;
+
+    /// <summary>Why the file is not served; <see cref="DocumentFileProblem.None"/> when it is.</summary>
+    public DocumentFileProblem Problem { get; init; }
 }
 
 /// <summary>Why <see cref="DocumentFileResult"/> refused a file.</summary>
@@ -91,6 +109,55 @@ public static class DocumentFolderFiles
 
         // AbsolutePath is still percent-encoded, with the parser's dot segments already resolved inside the host.
         return ResolveEncodedPath(root, uri.AbsolutePath.TrimStart('/'), ImageTypes, MaxFileBytes, "not an image file");
+    }
+
+    /// <summary>
+    /// The response headers of a served image (ADR 0233): the extension's type, <c>no-store</c> (the preview is a live view of
+    /// files agents rewrite) and <c>nosniff</c> (the type is the extension's image type, never guessed from the bytes).
+    /// </summary>
+    public static string ResponseHeaders(string contentType)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(contentType);
+        return $"Content-Type: {contentType}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff";
+    }
+
+    /// <summary>
+    /// <see cref="Resolve"/>, then reads the whole file into memory and closes it before returning (folio-64r). For the web
+    /// hosts' request filters: WebView2 reads a response stream later, on its own schedule, and never disposes it, so a file
+    /// stream handed to it stays open for an unknown time; on Windows any open handle makes another program's rename over the
+    /// file (the usual atomic save) fail (ADR 0375). The read opens the file once with <see cref="SharedFile.Sharing"/>
+    /// (writers and deleters are never refused while it runs) and asks for one byte more than <see cref="MaxFileBytes"/>: a
+    /// file that grew past the cap after <see cref="Resolve"/> measured it is refused as <see cref="DocumentFileProblem.TooLarge"/>.
+    /// Blocking; call it off the UI thread.
+    /// </summary>
+    public static DocumentFileContent Load(string folder, string host, string requestUri)
+    {
+        DocumentFileResult file = Resolve(folder, host, requestUri);
+        if (!file.IsServed)
+        {
+            return new DocumentFileContent(null, null, null, file.Reason) { Problem = file.Problem };
+        }
+
+        byte[] bytes;
+        try
+        {
+            bytes = SharedFile.ReadUpTo(file.Path!, MaxFileBytes + 1);
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new DocumentFileContent(null, file.ContentType, file.Path, "no such file") { Problem = DocumentFileProblem.NotFound };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return new DocumentFileContent(null, file.ContentType, file.Path, e.Message) { Problem = DocumentFileProblem.Refused };
+        }
+
+        if (bytes.LongLength > MaxFileBytes)
+        {
+            return new DocumentFileContent(null, file.ContentType, file.Path, "file too large") { Problem = DocumentFileProblem.TooLarge };
+        }
+
+        return new DocumentFileContent(bytes, file.ContentType, file.Path, null);
     }
 
     /// <summary>

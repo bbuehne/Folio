@@ -120,3 +120,8 @@ the per-run numbers are noisy; ranges over the runs made.
   systems, file attribute information may not be current at the time this function is called").
 - `RandomAccess.Read`, `File.OpenHandle`, `File.GetLastWriteTimeUtc(SafeFileHandle)`: .NET 10 BCL, already used in Core
   (`DocumentFile`).
+
+## Amendment 2026-12-12 (folio-64r)
+
+The WPF image request filter item under Consequences is fixed (ADR 0813): document-folder images are read and closed
+before the response is set, in the app and in the Explorer preview handler.

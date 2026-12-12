@@ -1267,6 +1267,51 @@ Run on 2026-12-11 on merged main (`031c2d4` plus the gate commit), Windows 11 bu
 
 ## M8 Hardening  (status: in progress; sections below are per task)
 
+### Settings redesign (folio-5l5)
+Owner request: "The settings page needs a redesign. It feels disorganized rather than planned." Proposal and mock-up in
+`docs/design/settings-redesign.md` (owner decisions q18 to q22). ADR 0805, Accepted (revisit).
+
+Built:
+- **Core:** `SettingsStore.ResetToDefault(keys)` (removes keys, prunes emptied parents, atomic write, refused on an unusable
+  file, no write when nothing to remove), `IsDefault`, `Keys`; unit tests.
+- **ViewModels:** `SettingsCatalog` (8 pages, groups, labels, descriptions, keywords, tags for all 30 keys; a test checks each
+  key appears once), pages and current page, search on label/description/group/page/JSON key/keywords/tag, "Changed only"
+  filter, per-setting `ResetCommand`, per-page reset with a confirmation listing each change, integration rows disabled with
+  the reason in a dev build; VM tests.
+- **Window:** two panes (search + page list + "Open settings.json"; title, "Reset this page...", "Changed only", grouped
+  cards). Toggle switches are a CheckBox style; radio groups for 2-3 options; editable zoom combo; `NumberField` with unit and
+  +/- (Up/Down keys). Cards: changed bar, tag ("Changes Windows", "Uses the internet", "Installed Folio only"), reset button
+  `SettingReset_<key>`, automation peer Group (name = label, help = description, ItemStatus "Changed from default"). Ctrl+F/E
+  search, Esc clears then closes, Ctrl+Tab / Ctrl+PgDn page change, arrow keys in the list. Narrow layout (picker + search on
+  top, controls under text) below 720 effective DIPs. Every `Setting_*` AutomationId kept; `Settings_Close` removed (no
+  footer in the design).
+- **Folio.Snap:** `select` and `toggle` steps; m6/m7 manifests select the page first; m8 has one shot per page, search,
+  "Changed only" and 175%.
+- **Tests:** App.Wpf `SettingsWindowStructureTests` (one card per catalogue row, one section per page, zero binding errors
+  across pages/search/filter/narrow, page visibility, narrow layout, 175% sizing, NumberField stepping) and updated
+  `SettingsWindowLoadTests`; FlaUI tests updated for pages (theme radios, close through the Window pattern) plus new smoke tests
+  (one page at a time, search then toggle from results, switch writes settings.json and its reset removes the key).
+
+Deviations from the design (each with a Beads issue, discovered-from folio-5l5):
+- The window does not remember its size and position (folio-5vt).
+- The Welcome window does not read its labels from `SettingsCatalog` yet (folio-096).
+- No zoom preview sample (a mock-up embellishment) and no highlighting of search terms in results.
+- Keyboard shortcuts: a button that opens the Command Palette (owner decision q21; an editable page is folio-cb6).
+
+Known issues / not verified:
+- **Screenshots.** Earlier in the session the 100% Snap shots of the pages, search and Changed filter rendered and were looked
+  at (they led to fixes: radio widths, accent tags, no group headings in results). Later runs, and every run at 125% or more,
+  produced blank owned-window captures (title bar only), and a Quick Open capture (code not touched here) came out all black
+  at the same time, so the cause looks environmental (display or session state) but is **not confirmed**. The final m8
+  settings shots were not taken into `docs/screenshots/m8/` and not looked at; the 175% and narrow layouts were never seen in a
+  capture. folio-77u tracks rerunning `m8.snap.json` with the display on and checking every image, plus the mixed-DPI min-size
+  clamp that stopped a resize-based narrow shot.
+- **FlaUI.** The last run of the settings-related UI classes (18 tests) failed 16 at `FolioApp.InvokeMenu` ("Menu item
+  'app.settings' did not appear under 'Menu_File'"), including `ZoomUiTests` zoom-in which never opens Settings: menu popups
+  did not open in the session at that time. The updated and new UI tests have therefore **not** passed yet; rerun
+  SettingsWindowTests, PrintSettingsWindowTests, ZoomUiTests, DefaultAppTests and WelcomeWindowTests in a working desktop.
+- Windows high contrast was not captured (Snap cannot switch it).
+
 ### Crash handler (folio-8gx.3)
 Built (ADR 0800, Accepted (revisit)):
 - **What existed before:** hot exit with a 1 s / 5 s debounce (ADR 0080, 0103); editor WebView2 `ProcessFailed` recovery that re-seeds from Core (tested in `RecoveryTests`, but the user was not told); a `Dispatcher.UnhandledException` message box. There was no AppDomain or unobserved-task handler, no crash report and no crash detection at the next start.

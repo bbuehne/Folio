@@ -163,6 +163,22 @@ public sealed class AutomationEndpoint
                     break;
                 }
 
+                case AutomationProtocol.MessageTypes.ShowToolTip:
+                {
+                    (string windowId, string automationId, string? name) = ValidateShowToolTip(
+                        IpcChannel.ParsePayload(message, IpcJsonContext.Default.AutomationShowToolTipPayload));
+                    await RunAsync(
+                        async ct =>
+                        {
+                            await Handler.ShowToolTipAsync(windowId, automationId, name, ct).ConfigureAwait(false);
+                            return true;
+                        },
+                        AutomationProtocol.CommandTimeout,
+                        shutdown).ConfigureAwait(false);
+                    await ReplyDoneAsync(channel).ConfigureAwait(false);
+                    break;
+                }
+
                 case AutomationProtocol.MessageTypes.CaptureOwned:
                 {
                     (string windowId, string automationId, TimeSpan timeout) = ValidateCaptureOwned(
@@ -311,6 +327,16 @@ public sealed class AutomationEndpoint
 
     internal static (string WindowId, string CommandId) ValidateRunCommand(AutomationRunCommandPayload payload) =>
         (ValidateWindowId(payload.WindowId), ValidateIdentifier(payload.CommandId, "commandId"));
+
+    internal static (string WindowId, string AutomationId, string? Name) ValidateShowToolTip(AutomationShowToolTipPayload payload)
+    {
+        if (payload.Name is { Length: 0 or > AutomationProtocol.MaxNameLength })
+        {
+            throw Invalid($"name must be 1 to {AutomationProtocol.MaxNameLength} characters when given.");
+        }
+
+        return (ValidateWindowId(payload.WindowId), ValidateIdentifier(payload.AutomationId, "automationId"), payload.Name);
+    }
 
     internal static (string WindowId, string AutomationId, TimeSpan Timeout) ValidateCaptureOwned(AutomationCaptureOwnedPayload payload) =>
         (ValidateWindowId(payload.WindowId), ValidateIdentifier(payload.AutomationId, "automationId"), ValidateTimeout(payload.TimeoutMs));

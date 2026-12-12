@@ -151,7 +151,9 @@ internal static class WindowCapture
         var target = new WriteableBitmap(frame.Format == PixelFormats.Bgr32 ? frame : new FormatConvertedBitmap(frame, PixelFormats.Bgr32, null, 0));
         foreach (CaptureOverlay overlay in overlays)
         {
-            BitmapSource image = overlay.Image.Format == PixelFormats.Bgr32
+            // A premultiplied-alpha overlay (a popup with a soft edge or shadow) is blended over what is there; an opaque one replaces it.
+            bool blend = overlay.Image.Format == PixelFormats.Pbgra32;
+            BitmapSource image = blend || overlay.Image.Format == PixelFormats.Bgr32
                 ? overlay.Image
                 : new FormatConvertedBitmap(overlay.Image, PixelFormats.Bgr32, null, 0);
             int x0 = Math.Max(overlay.X, 0);
@@ -167,11 +169,34 @@ internal static class WindowCapture
             int stride = source.Width * 4;
             byte[] pixels = new byte[stride * source.Height];
             image.CopyPixels(source, pixels, stride, 0);
+            if (blend)
+            {
+                byte[] below = new byte[pixels.Length];
+                target.CopyPixels(new Int32Rect(x0, y0, source.Width, source.Height), below, stride, 0);
+                BlendOver(pixels, below);
+            }
+
             target.WritePixels(new Int32Rect(x0, y0, source.Width, source.Height), pixels, stride, 0);
         }
 
         target.Freeze();
         return target;
+    }
+
+    /// <summary>Source-over for premultiplied BGRA <paramref name="over"/> on opaque <paramref name="below"/>; the result replaces
+    /// <paramref name="over"/> and is opaque.</summary>
+    internal static void BlendOver(byte[] over, byte[] below)
+    {
+        for (int i = 0; i < over.Length; i += 4)
+        {
+            int inverse = 255 - over[i + 3];
+            for (int c = 0; c < 3; c++)
+            {
+                over[i + c] = (byte)Math.Min(255, over[i + c] + ((below[i + c] * inverse) + 127) / 255);
+            }
+
+            over[i + 3] = 255;
+        }
     }
 
     /// <summary>True when both bitmaps have the same size, format and identical pixels.</summary>

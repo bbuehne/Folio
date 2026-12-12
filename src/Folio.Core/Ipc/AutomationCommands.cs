@@ -64,6 +64,11 @@ public interface IAutomationHandler
     /// <see cref="IpcProtocol.ErrorCodes.InvalidRequest"/> for an unknown or disabled command or a window that is not current.</summary>
     Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken);
 
+    /// <summary>Opens the tooltip of the first element of the window with the AutomationId (and, when given, the exact accessible
+    /// name) and leaves it open below the element. Throw <see cref="AutomationException"/> with
+    /// <see cref="IpcProtocol.ErrorCodes.InvalidRequest"/> when there is no such element or it has no tooltip.</summary>
+    Task ShowToolTipAsync(string windowId, string automationId, string? name, CancellationToken cancellationToken);
+
     /// <summary>Waits up to <paramref name="timeout"/> for a window owned by the window with the given AutomationId (Quick Open:
     /// <c>QuickOpen</c>) and captures it. Throw <see cref="AutomationException"/> with <see cref="IpcProtocol.ErrorCodes.Timeout"/>
     /// when none appears.</summary>

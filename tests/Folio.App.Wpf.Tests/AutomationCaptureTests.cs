@@ -68,6 +68,26 @@ public sealed class AutomationCaptureTests
     }
 
     [Fact]
+    public void Compose_BlendsAPremultipliedAlphaOverlayOverTheFrame()
+    {
+        Sta.Run(() =>
+        {
+            BitmapSource frame = Solid(4, 1, Colors.White);
+            // Premultiplied BGRA: pixel 0 opaque blue, pixel 1 half-transparent black (alpha 128), pixel 2 fully transparent.
+            byte[] pixels = [255, 0, 0, 255, 0, 0, 0, 128, 0, 0, 0, 0];
+            BitmapSource overlay = BitmapSource.Create(3, 1, 96, 96, PixelFormats.Pbgra32, null, pixels, 12);
+
+            BitmapSource composed = WindowCapture.Compose(frame, [new CaptureOverlay(overlay, 0, 0)]);
+
+            Assert.Equal(Colors.Blue, PixelAt(composed, 0, 0));
+            Color half = PixelAt(composed, 1, 0);
+            Assert.InRange(half.R, 126, 128); // white under 50 % black
+            Assert.Equal(Colors.White, PixelAt(composed, 2, 0)); // transparent: the frame shows through
+            Assert.Equal(Colors.White, PixelAt(composed, 3, 0)); // outside the overlay
+        });
+    }
+
+    [Fact]
     public void SamePixels_ComparesSizeAndContent()
     {
         Sta.Run(() =>

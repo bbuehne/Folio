@@ -143,6 +143,15 @@ internal sealed class AutomationRunCommandPayload
     public required string CommandId { get; init; }
 }
 
+internal sealed class AutomationShowToolTipPayload
+{
+    public required string WindowId { get; init; }
+
+    public required string AutomationId { get; init; }
+
+    public string? Name { get; init; }
+}
+
 internal sealed class AutomationCaptureOwnedPayload
 {
     public required string WindowId { get; init; }
@@ -288,6 +297,7 @@ internal sealed class DisplayRevealedPayload
 [JsonSerializable(typeof(AutomationCapturedPayload))]
 [JsonSerializable(typeof(AutomationDialogPayload))]
 [JsonSerializable(typeof(AutomationRunCommandPayload))]
+[JsonSerializable(typeof(AutomationShowToolTipPayload))]
 [JsonSerializable(typeof(AutomationCaptureOwnedPayload))]
 [JsonSerializable(typeof(AutomationEmptyPayload))]
 [JsonSerializable(typeof(DisplayOpenPayload))]

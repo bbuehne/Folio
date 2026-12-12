@@ -56,6 +56,11 @@ jobs:
           $explorer = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -Name SmartScreenEnabled -ErrorAction SilentlyContinue
           $lines += "Explorer SmartScreenEnabled: $(if ($explorer) { $explorer.SmartScreenEnabled } else { '(not set)' })"
           $defender = Get-Service WinDefend -ErrorAction SilentlyContinue
+          # WebView2 Evergreen Runtime (client id from Microsoft's WebView2 distribution docs), per machine or per user.
+          $wv2 = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+                   'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') |
+            ForEach-Object { Get-ItemProperty $_ -ErrorAction SilentlyContinue } | Where-Object { $_.pv } | ForEach-Object { $_.pv }
+          $lines += "WebView2 Runtime: $(if ($wv2) { $wv2 -join ', ' } else { 'not found' })"
           $lines += "Defender service: $(if ($defender) { $defender.Status } else { 'not present' })"
           $lines | Tee-Object -FilePath logs/environment.txt
           "- SmartScreen / Mark-of-the-Web: this runner is non-interactive and no SmartScreen prompt can be shown or answered; a pass proves nothing about what an end user sees." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
@@ -91,6 +96,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "winget settings --enable LocalManifestFiles failed with exit code $LASTEXITCODE" }
 
       - name: Install from the manifest (silent)
+        # Run 49029735745 hung here for the whole job (winget's log ends at "Starting Folio-Setup.exe --silent"): give it
+        # 10 minutes, then the next step records what was still running.
+        timeout-minutes: 10
         shell: pwsh
         run: |
           $dir = (Resolve-Path -LiteralPath $env:MANIFEST_DIR).Path
@@ -100,6 +108,16 @@ jobs:
           $code = $LASTEXITCODE
           "install exit code: $code, took $([int]((Get-Date) - $started).TotalSeconds) s" | Tee-Object -FilePath logs/install-result.txt -Append
           if ($code -ne 0) { throw "winget install failed with exit code $code" }
+
+      - name: Diagnose a failed or stuck install
+        if: failure() || cancelled()
+        shell: pwsh
+        run: |
+          $names = 'Folio-Setup', 'Setup', 'Update', 'Folio', 'MicrosoftEdgeWebview2Setup', 'MicrosoftEdgeUpdate', 'msedgewebview2', 'winget', 'WindowsPackageManagerServer'
+          Get-CimInstance Win32_Process | Where-Object { $names -contains [IO.Path]::GetFileNameWithoutExtension($_.Name) -or $_.CommandLine -match 'Velopack|FolioApp|WinGet\\bbuehne' } |
+            Select-Object ProcessId, ParentProcessId, Name, CreationDate, CommandLine | Format-List | Out-String -Width 400 | Tee-Object -FilePath logs/stuck-processes.txt
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object Id, Name, MainWindowTitle | Format-Table -AutoSize | Out-String -Width 300 | Tee-Object -FilePath logs/windows.txt
+          Get-ChildItem $env:LOCALAPPDATA\FolioApp -Recurse -ErrorAction SilentlyContinue | Select-Object -First 80 FullName, Length | Out-String -Width 300 | Tee-Object -FilePath logs/folioapp-tree.txt
 
       - name: Check what the install left behind
         shell: pwsh
@@ -203,6 +221,12 @@ jobs:
           $diag = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
           if (Test-Path $diag) { Copy-Item -Path $diag -Destination logs/winget-diag -Recurse -Force }
           Get-ChildItem -Path $env:TEMP -Filter 'Velopack*' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 20 | ForEach-Object { Copy-Item $_.FullName logs -Force -ErrorAction SilentlyContinue }
+          # Any log written during the run under the install root or the temp folder (Velopack's Setup and Update logs).
+          New-Item -ItemType Directory -Force -Path logs/recent | Out-Null
+          $since = (Get-Date).AddHours(-1)
+          Get-ChildItem -Path "$env:LOCALAPPDATA\FolioApp", $env:TEMP -Recurse -Include *.log, *.txt -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -gt $since -and $_.Length -lt 5MB } | Select-Object -First 40 |
+            ForEach-Object { Copy-Item $_.FullName (Join-Path logs/recent ($_.Directory.Name + '_' + $_.Name)) -Force -ErrorAction SilentlyContinue }
           Get-ChildItem logs -Recurse | Select-Object FullName, Length | Out-String | Write-Host
 
       - name: Upload logs

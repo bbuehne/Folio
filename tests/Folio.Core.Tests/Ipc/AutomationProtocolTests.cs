@@ -138,6 +138,38 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ShowToolTip_PassesTheWindowElementAndName()
+    {
+        await Client.ShowToolTipAsync(WindowId, "DocumentTab", "notes.md", Ct);
+        await Client.ShowToolTipAsync(WindowId, "SomeButton", null, Ct);
+
+        Assert.Equal(
+            [(WindowId, "DocumentTab", (string?)"notes.md"), (WindowId, "SomeButton", null)],
+            _automation.ToolTips.ToArray());
+    }
+
+    [Fact]
+    public async Task ShowToolTip_HandlerRefusal_KeepsItsCode()
+    {
+        _automation.Failure = new AutomationException(IpcProtocol.ErrorCodes.InvalidRequest, "No tooltip.");
+
+        IpcRemoteErrorException ex = await Assert.ThrowsAsync<IpcRemoteErrorException>(() => Client.ShowToolTipAsync(WindowId, "x", null, Ct));
+
+        Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, ex.Code);
+    }
+
+    [Theory]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"","name":"a"}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"Doc Tab"}""")]
+    [InlineData("""{"windowId":"0123456789abcdef0123456789abcdef","automationId":"DocumentTab","name":""}""")]
+    [InlineData("""{"windowId":"short","automationId":"DocumentTab"}""")]
+    public async Task ShowToolTip_InvalidArguments_AreRejectedBeforeTheShellSeesThem(string payload)
+    {
+        Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await RawErrorCodeAsync(Request(AutomationProtocol.MessageTypes.ShowToolTip, payload)));
+        Assert.Equal(0, _automation.CallCount);
+    }
+
+    [Fact]
     public async Task CaptureOwnedWindow_PassesTheAutomationIdAndTimeout_AndReturnsTheCapture()
     {
         AutomationCaptured captured = await Client.CaptureOwnedWindowAsync(WindowId, "QuickOpen", TimeSpan.FromMilliseconds(3500), Ct);
@@ -385,6 +417,14 @@ public sealed class AutomationProtocolTests : IAsyncLifetime
             Commands.Enqueue((windowId, commandId));
         }
 
+        public ConcurrentQueue<(string, string, string?)> ToolTips { get; } = new();
+
+        public async Task ShowToolTipAsync(string windowId, string automationId, string? name, CancellationToken cancellationToken)
+        {
+            await EnterAsync(cancellationToken);
+            ToolTips.Enqueue((windowId, automationId, name));
+        }
+
         public async Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken)
         {
             await EnterAsync(cancellationToken);
@@ -565,6 +605,8 @@ public sealed class AutomationPolicyTests
         public Task DismissDialogAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task RunCommandAsync(string windowId, string commandId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task ShowToolTipAsync(string windowId, string automationId, string? name, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken) => throw new NotSupportedException();
 

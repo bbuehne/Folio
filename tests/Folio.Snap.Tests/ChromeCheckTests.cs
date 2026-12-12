@@ -204,6 +204,71 @@ public sealed class ChromeCheckTests
         }
     }
 
+    [Fact]
+    public void WholeImage_AllWhiteAndAllBlack_AreBlank_AndTheThresholdDecides()
+    {
+        Assert.True(ChromeCheck.InspectWhole(Solid(255, 255, 255), Width, Height).IsBlank);
+        Assert.True(ChromeCheck.InspectWhole(Solid(0, 0, 0), Width, Height).IsBlank);
+
+        foreach ((int colours, bool blank) in new[] { (ChromeCheck.MinDistinctColours - 1, true), (ChromeCheck.MinDistinctColours, false) })
+        {
+            byte[] pixels = Solid(255, 255, 255);
+            // Content anywhere (here the bottom row, where the main-window band would not look) counts.
+            for (int k = 0; k < colours - 1; k++)
+            {
+                int i = ((Height - 1) * Width + 5 + k) * 4;
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = ((byte)k, 10, 20);
+            }
+
+            Assert.Equal(blank, ChromeCheck.InspectWhole(pixels, Width, Height).IsBlank);
+        }
+    }
+
+    [Fact]
+    public void WholeImage_WithContent_IsNotBlank_AndABadBufferIsRejected()
+    {
+        byte[] pixels = Solid(250, 250, 250);
+        AddChrome(pixels);
+
+        Assert.False(ChromeCheck.InspectWhole(pixels, Width, Height).IsBlank);
+        Assert.Throws<ArgumentException>(() => ChromeCheck.InspectWhole(new byte[10], Width, Height));
+    }
+
+    [Fact]
+    public void WholeImage_PngOnDisk_IsDecodedAndJudged()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "folio-snap-chrome-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string blank = Path.Combine(dir, "blank.png");
+            WritePng(blank, Solid(255, 255, 255));
+
+            Assert.True(ChromeCheck.InspectWholeFile(blank).IsBlank);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void EveryCommittedOwnedWindowScreenshot_IsNotBlank()
+    {
+        string shots = Path.Combine(RepoRoot(), "docs", "screenshots");
+        string[] files = [.. Directory.EnumerateFiles(shots, "*.png", SearchOption.AllDirectories)
+            .Where(f => Path.GetFileName(f).StartsWith("restore-notice", StringComparison.Ordinal)
+                || Path.GetFileName(f).StartsWith("settings", StringComparison.Ordinal)
+                || Path.GetFileName(f).StartsWith("quick-open", StringComparison.Ordinal))];
+        Assert.NotEmpty(files);
+
+        foreach (string file in files)
+        {
+            ChromeVerdict verdict = ChromeCheck.InspectWholeFile(file);
+            Assert.False(verdict.IsBlank, $"{file}: {verdict.Description}");
+        }
+    }
+
     private static void WritePng(string path, byte[] bgra)
     {
         BitmapSource source = BitmapSource.Create(Width, Height, 96, 96, PixelFormats.Bgra32, null, bgra, Width * 4);

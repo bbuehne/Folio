@@ -299,6 +299,19 @@ internal sealed class AutomationHost : IAutomationHandler
             },
             cancellationToken);
 
+    public Task ShowToolTipAsync(string windowId, string automationId, string? name, CancellationToken cancellationToken) =>
+        OnUiThreadAsync(
+            async shell =>
+            {
+                MainWindow view = FindView(shell, windowId);
+                AutomationPopups.Show(view, automationId, name);
+                _log.LogInformation("Automation: opened the tooltip of {AutomationId} {Name} in {WindowId}", automationId, name, windowId);
+                // The popup is a window of its own: let it be created, laid out and drawn before a capture.
+                await RenderWait.FramesAsync(3, cancellationToken).ConfigureAwait(true);
+                return true;
+            },
+            cancellationToken);
+
     public Task<AutomationCaptured> CaptureOwnedWindowAsync(string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken) =>
         OnUiThreadAsync(
             async shell =>
@@ -401,11 +414,6 @@ internal sealed class AutomationHost : IAutomationHandler
     private static BitmapSource CaptureComposed(Window view, List<(IAutomationSurface Surface, BitmapSource Image)> surfaces)
     {
         BitmapSource frame = WindowCapture.CaptureFrame(view, out Int32Rect frameOnScreen);
-        if (surfaces.Count == 0)
-        {
-            return frame;
-        }
-
         var overlays = new List<CaptureOverlay>(surfaces.Count);
         foreach ((IAutomationSurface surface, BitmapSource image) in surfaces)
         {
@@ -415,7 +423,9 @@ internal sealed class AutomationHost : IAutomationHandler
                 image, (int)Math.Round(origin.X) - frameOnScreen.X, (int)Math.Round(origin.Y) - frameOnScreen.Y));
         }
 
-        return WindowCapture.Compose(frame, overlays);
+        // PrintWindow leaves out the popups the window owns (tab tooltip, menus): paint them over the image last (folio-r16).
+        overlays.AddRange(AutomationPopups.Overlays(view, frameOnScreen));
+        return overlays.Count == 0 ? frame : WindowCapture.Compose(frame, overlays);
     }
 
     private static WindowViewModel FindWindow(Shell shell, string windowId) =>

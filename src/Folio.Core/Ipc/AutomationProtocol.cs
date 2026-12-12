@@ -35,6 +35,9 @@ public static class AutomationProtocol
     /// <summary>Longest accepted command id or AutomationId (<c>automationRunCommand</c>, <c>automationCaptureOwned</c>).</summary>
     public const int MaxIdLength = 128;
 
+    /// <summary>Longest accepted accessible name (<c>automationShowToolTip</c>: a tab's title).</summary>
+    public const int MaxNameLength = 512;
+
     /// <summary>True for a command id (<c>view.toggleOutline</c>) or an AutomationId (<c>QuickOpen</c>): an ASCII letter, then
     /// ASCII letters, digits, <c>.</c>, <c>_</c> and <c>-</c>, at most <see cref="MaxIdLength"/> characters. The server applies the
     /// same rule to <c>automationRunCommand</c> and <c>automationCaptureOwned</c>; Folio.Snap checks its manifest with it.</summary>
@@ -91,6 +94,13 @@ public static class AutomationProtocol
         /// window must be the most recently used one (commands act on it). Folio.Snap's <c>command</c> step (folio-wju).</summary>
         public const string RunCommand = "automationRunCommand";
 
+        /// <summary><c>{windowId, automationId, name?}</c> -> <see cref="Done"/>. Opens the tooltip of the first element of that
+        /// window with that AutomationId (and, when given, that exact AutomationProperties.Name; the tabs all share the id
+        /// <c>DocumentTab</c> and differ by name) and leaves it open below the element, as a hover would, without moving the
+        /// mouse or taking the focus. Later captures of the window show it (popups are composed over the window image). An element
+        /// without a tooltip is <c>error invalidRequest</c>. Folio.Snap's <c>showToolTip</c> step (folio-r16).</summary>
+        public const string ShowToolTip = "automationShowToolTip";
+
         /// <summary><c>{windowId, automationId, timeoutMs}</c> -> <see cref="Captured"/>. Waits (up to <c>timeoutMs</c>) for a
         /// window owned by that window with that AutomationId (Quick Open: <c>QuickOpen</c>), then captures it like
         /// <see cref="Capture"/>. Folio.Snap's <c>captureWindow</c> shot option (folio-wju).</summary>
@@ -103,7 +113,7 @@ public static class AutomationProtocol
         public const string Done = "automationDone";
 
         internal static bool IsRequest(string type) =>
-            type is OpenWindow or SetTheme or WaitRendered or Capture or CaptureDialog or DismissDialog or RunCommand or CaptureOwned or CloseWindow or Quit;
+            type is OpenWindow or SetTheme or WaitRendered or Capture or CaptureDialog or DismissDialog or RunCommand or ShowToolTip or CaptureOwned or CloseWindow or Quit;
 
         internal static bool IsKnown(string type) =>
             IsRequest(type) || type is WindowOpened or Rendered or Captured or Done;

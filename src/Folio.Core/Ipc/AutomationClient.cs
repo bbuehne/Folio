@@ -98,6 +98,16 @@ public sealed class AutomationClient(string pipeName, TimeSpan connectTimeout, T
             commandTimeout,
             cancellationToken).ConfigureAwait(false);
 
+    /// <summary>Opens the tooltip of an element of the window (see <see cref="AutomationProtocol.MessageTypes.ShowToolTip"/>).</summary>
+    public async Task ShowToolTipAsync(string windowId, string automationId, string? name, CancellationToken cancellationToken) =>
+        await RequestAsync(
+            AutomationProtocol.MessageTypes.ShowToolTip,
+            new AutomationShowToolTipPayload { WindowId = windowId, AutomationId = automationId, Name = name },
+            IpcJsonContext.Default.AutomationShowToolTipPayload,
+            AutomationProtocol.MessageTypes.Done,
+            commandTimeout,
+            cancellationToken).ConfigureAwait(false);
+
     /// <param name="timeout">How long the shell waits for the owned window to appear (sent as <c>timeoutMs</c>).</param>
     public async Task<AutomationCaptured> CaptureOwnedWindowAsync(
         string windowId, string automationId, TimeSpan timeout, CancellationToken cancellationToken)

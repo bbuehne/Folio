@@ -81,12 +81,57 @@ internal static class ChromeCheck
     /// <summary>Loads a PNG and inspects it. <paramref name="scale"/> as in <see cref="Inspect"/>.</summary>
     public static ChromeVerdict InspectFile(string pngPath, double scale)
     {
+        (byte[] pixels, int width, int height) = Decode(pngPath);
+        return Inspect(pixels, width, height, scale);
+    }
+
+    /// <summary>
+    /// Inspects a whole image of an owned window or dialog (folio-77u: Settings and Quick Open captures once came back flat while the
+    /// displays slept). These windows have no menu bar band, so the test is the whole image: real content (text, icons, borders)
+    /// has hundreds of distinct colours, a failed capture one or two. Same threshold as <see cref="Inspect"/>.
+    /// </summary>
+    /// <param name="pixels">As in <see cref="Inspect"/>.</param>
+    public static ChromeVerdict InspectWhole(ReadOnlySpan<byte> pixels, int width, int height)
+    {
+        if (width <= 0 || height <= 0 || pixels.Length < (long)width * height * 4)
+        {
+            throw new ArgumentException("The pixel buffer does not match the image size.", nameof(pixels));
+        }
+
+        var seen = new HashSet<uint>();
+        for (int y = 0; y < height && seen.Count < MinDistinctColours; y++)
+        {
+            ReadOnlySpan<byte> row = pixels.Slice(y * width * 4, width * 4);
+            for (int x = 0; x < width && seen.Count < MinDistinctColours; x++)
+            {
+                seen.Add((uint)(row[x * 4] | (row[x * 4 + 1] << 8) | (row[x * 4 + 2] << 16)));
+            }
+        }
+
+        bool blank = seen.Count < MinDistinctColours;
+        return new ChromeVerdict(
+            blank,
+            seen.Count,
+            blank
+                ? $"the whole {width}x{height} image has only {seen.Count} distinct colours; real content has at least {MinDistinctColours}"
+                : $"the whole {width}x{height} image has at least {MinDistinctColours} distinct colours");
+    }
+
+    /// <summary>Loads a PNG and inspects all of it as <see cref="InspectWhole"/>.</summary>
+    public static ChromeVerdict InspectWholeFile(string pngPath)
+    {
+        (byte[] pixels, int width, int height) = Decode(pngPath);
+        return InspectWhole(pixels, width, height);
+    }
+
+    private static (byte[] Pixels, int Width, int Height) Decode(string pngPath)
+    {
         var decoder = new PngBitmapDecoder(new Uri(Path.GetFullPath(pngPath)), BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
         BitmapSource frame = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
         int width = frame.PixelWidth;
         int height = frame.PixelHeight;
         byte[] pixels = new byte[width * height * 4];
         frame.CopyPixels(pixels, width * 4, 0);
-        return Inspect(pixels, width, height, scale);
+        return (pixels, width, height);
     }
 }

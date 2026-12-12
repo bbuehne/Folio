@@ -85,6 +85,38 @@ public sealed class SnapStepTests : IDisposable
     }
 
     [Fact]
+    public void ResizeWindowAndShowToolTip_AreParsed()
+    {
+        SnapShot shot = Assert.Single(Parse(Shot(
+            """
+            "afterLoad": [
+              { "step": "resizeWindow", "id": "SettingsWindow", "width": 640, "height": 800 },
+              { "step": "showToolTip", "id": "DocumentTab", "name": "a.md" },
+              { "step": "showToolTip", "id": "SomeButton" }
+            ]
+            """)).Shots);
+
+        var resize = Assert.IsType<ResizeWindowStep>(shot.AfterLoad[0]);
+        Assert.Equal(("SettingsWindow", 640, 800), (resize.WindowId, resize.Width, resize.Height));
+        Assert.Equal("resizeWindow SettingsWindow 640x800", resize.Describe());
+        var tip = Assert.IsType<ShowToolTipStep>(shot.AfterLoad[1]);
+        Assert.Equal(("DocumentTab", "a.md"), (tip.ElementId, tip.ElementName));
+        Assert.Null(Assert.IsType<ShowToolTipStep>(shot.AfterLoad[2]).ElementName);
+    }
+
+    [Theory]
+    [InlineData("""{ "step": "resizeWindow", "id": "SettingsWindow", "width": 640 }""", "needs 'width'")]
+    [InlineData("""{ "step": "resizeWindow", "id": "SettingsWindow", "width": 100, "height": 800 }""", "needs 'width'")]
+    [InlineData("""{ "step": "resizeWindow", "width": 640, "height": 800 }""", "needs 'id'")]
+    [InlineData("""{ "step": "resizeWindow", "id": "SettingsWindow", "width": 640, "height": 800, "name": "x" }""", "'name' is not used")]
+    [InlineData("""{ "step": "showToolTip", "name": "a.md" }""", "needs 'id'")]
+    [InlineData("""{ "step": "showToolTip", "id": "DocumentTab", "width": 5 }""", "'width' is not used")]
+    public void ResizeWindowAndShowToolTip_ReportBadProperties(string step, string expected)
+    {
+        Assert.Contains(expected, Fails(Shot("\"afterLoad\": [ " + step + " ]")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnElementCanBeFoundByNameAloneAndInsideThePage()
     {
         SnapShot shot = Assert.Single(Parse(Shot(

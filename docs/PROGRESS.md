@@ -1858,3 +1858,27 @@ untouched. Unverified: the 64 MiB-cap boundary on the export read (the cap is a 
 - The theme and colour changes were checked against the snapshot baselines (`snapshots.spec`), which still pass within
   tolerance. They were not regenerated.
 - The rich-copy golden (`tests/bridge-contract/clipboard/rich-selection.json`) was regenerated for the new code colours.
+
+### Snap fixes (folio-77u, folio-r16)
+**Built.**
+- *Narrow Settings shot (folio-77u).* Cause: the Snap process is DPI unaware, and a UIA `TransformPattern.Resize` from an unaware
+  thread on a 150 % monitor applies the window's minimum size twice (folio-npm), so the window could never get below 840 DIPs, above
+  the 720 DIP narrow breakpoint. Fix: `WindowSizing.ResizeInDips` (per-monitor aware for the calling thread, device pixels for the
+  window's DPI) moved from the UI tests to `tools/Folio.Snap/WindowSizing.cs` and is compiled into `Folio.UiTests` as a link, one
+  implementation for both. New Snap step `resizeWindow`; new shots `settings-narrow-{light,dark}` (600 DIPs wide; it waits for
+  `Settings_PagePicker`, which only exists in the narrow layout).
+- *Blank owned-window captures (folio-77u).* With the displays awake the Settings capture was fine (re-shot and looked at), so the
+  overnight blank captures stay explained by the displays sleeping (folio-8gx.14) and were not reproduced. Snap now refuses them:
+  `ChromeCheck.InspectWhole` (under 40 distinct colours over the whole image) is applied through `ChromeGuard` to owned-window
+  and restore-notice captures: one retry, then a non-zero exit naming both rejected images, nothing saved. Unit tests on synthetic
+  images, on a PNG, and over every committed owned-window screenshot.
+- *Tab tooltip shot (folio-r16).* Cause: `PrintWindow` leaves out popup windows. WPF popups are unowned top-level windows whose root
+  is a `PopupRoot`, so they are found through the popup's placement target. `AutomationPopups.Overlays` renders each popup of the
+  captured window from its WPF visual (alpha kept) and `WindowCapture.Compose` now blends premultiplied-alpha overlays; this applies
+  to every automation capture (menus, drop-downs too). New automation message `automationShowToolTip` (Core protocol, client, endpoint,
+  handler; validated) opens an element's tooltip below it with no mouse or focus, and the Snap step `showToolTip` uses it. Shots
+  `tab-tooltip-{light,dark}` show the full path tooltip of folio-8gx.6 (the path is the run's temp folder, so it differs per run).
+**Not verified / limits.** The shown tooltip is placed below the tab, not at the mouse as a hover would place it, and is built from the
+tab's own ToolTip value. The blank-capture check is only verified on synthetic and committed images, not on a real flat capture. The
+other 24 m8 screenshots were re-taken by the full manifest run and not committed (no meaningful change intended by this work).
+

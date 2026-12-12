@@ -12,6 +12,19 @@ internal static partial class CaptureNativeMethods
     /// <summary>DWMWA_EXTENDED_FRAME_BOUNDS: the visible window bounds without the invisible resize borders.</summary>
     public const int DwmwaExtendedFrameBounds = 9;
 
+    /// <summary>GetWindow: the next window down the z-order.</summary>
+    public const uint GwHwndNext = 2;
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetTopWindow(nint hwnd);
+
+    [LibraryImport("user32.dll")]
+    public static partial nint GetWindow(nint hwnd, uint command);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindowVisible(nint hwnd);
+
     [StructLayout(LayoutKind.Sequential)]
     public struct NativePoint
     {

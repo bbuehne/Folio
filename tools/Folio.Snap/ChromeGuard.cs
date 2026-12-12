@@ -15,6 +15,7 @@ internal static class ChromeGuard
     /// the second argument is the attempt number, 1 or 2.</param>
     /// <param name="beforeRetry">Runs once between the two attempts (the caller waits for the shell to finish drawing).</param>
     /// <param name="log">Progress lines.</param>
+    /// <param name="what">Names what a blank capture lacks, for messages: the main window's WPF chrome, or (owned windows and dialogs) content.</param>
     /// <exception cref="SnapException">Both captures had no chrome.</exception>
     public static async Task<AutomationCaptured> TakeAsync(
         string label,
@@ -22,7 +23,8 @@ internal static class ChromeGuard
         Func<AutomationCaptured, ChromeVerdict> inspect,
         Func<AutomationCaptured, int, string> reject,
         Func<Task> beforeRetry,
-        Action<string> log)
+        Action<string> log,
+        string what = "WPF chrome")
     {
         string? firstRejected = null;
         for (int attempt = 1; ; attempt++)
@@ -40,11 +42,11 @@ internal static class ChromeGuard
             }
 
             string kept = reject(captured, attempt);
-            log($"Folio.Snap: {label}: capture {attempt} has no WPF chrome ({verdict.Description}); kept at {kept}");
+            log($"Folio.Snap: {label}: capture {attempt} has no {what} ({verdict.Description}); kept at {kept}");
             if (attempt >= 2)
             {
                 throw new SnapException(
-                    $"{label}: both captures show no WPF chrome (the menu, toolbar and tabs are missing; see folio-b21): {verdict.Description}. " +
+                    $"{label}: both captures show no {what} (blank or uniform image; see folio-b21, folio-77u): {verdict.Description}. " +
                     $"Nothing was saved. The rejected images are {firstRejected} and {kept}. " +
                     "Check that the monitor Folio was placed on (FOLIO_TEST_MONITOR) is on and not asleep, then run again.");
             }

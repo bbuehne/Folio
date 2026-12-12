@@ -1,6 +1,6 @@
 # 0818. Free code signing through the SignPath Foundation
 
-- Status: Accepted (revisit)
+- Status: On hold (owner, 2026-12-12: stay unsigned)
 - Date: 2026-12-12
 - Beads: folio-uuf
 - Amends: ADR 0704 (launch unsigned)
@@ -26,3 +26,7 @@ The policy page says plainly that releases are not signed yet; it gets updated t
 - The release workflow must be changed after acceptance. Velopack signs files during `vpk pack` with a sign command, while SignPath signs asynchronously through its own service with origin verification. The likely order is: sign the published files, pack without signing, then sign Folio-Setup.exe. This is not designed or tested yet.
 - SignPath may in future require that signed packages contain only signed files; Velopack's own parts are not signed by their authors.
 - Revisit if SignPath declines, or if its terms (marked draft) change.
+
+## Update 2026-12-12
+
+After the winget findings (ADR 0819: winget marks downloads, so it does not avoid SmartScreen), the owner decided to stay unsigned and not apply to SignPath for now. The preparation stays: the policy page (status changed to say so) and the single product name on every shipped file. Revisit if users report the warning as a real obstacle.

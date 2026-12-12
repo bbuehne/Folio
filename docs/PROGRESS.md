@@ -2015,3 +2015,5 @@ Owner decision 2026-12-12: publish on winget. Steps 1 and 2 only; submitting to 
 - Direct probe without the mark (run 49034071658): installed in about 10 s, exit 0, Velopack log "Installation completed successfully!". The silent install itself works.
 - Same probe with the Internet mark added (run 49035294624): Start-Process never returned for 20 minutes, so the installer never started; the only change was the Zone.Identifier stream. This points to a SmartScreen prompt blocking the launch (not seen directly: the watch loop never ran, so smartscreen.exe was not recorded).
 - Consequences: through winget, an unsigned Folio would most likely show the same SmartScreen warning interactively and hang unattended, and winget-pkgs' validation (which installs unattended) would probably fail. winget is not a substitute for signing; it becomes useful after signing. Manifest and workflow are kept for that day; nothing was submitted.
+
+- Owner decision 2026-12-12: stay unsigned; SignPath not applied for; winget on hold (ADR 0818, 0819 updated; policy page and README say so).

@@ -80,7 +80,7 @@ To go ahead:
 That is expected for an unsigned program. It does not mean the file is damaged. You do not have to take this on trust:
 - The source is in this repository, and the release is built by the [release workflow](.github/workflows/release.yml) in public.
 - Some managed or locked-down PCs block unsigned installers completely (Smart App Control, AppLocker and similar). If yours does, Folio will not install there until it is signed.
-- Folio plans to apply for free code signing for open-source projects. See the [Code signing policy](docs/CODE_SIGNING_POLICY.md).
+- Folio stays unsigned for now. Installing through winget does not avoid the warning either: winget marks its downloads the same way a browser does. See the [Code signing policy](docs/CODE_SIGNING_POLICY.md).
 
 What the installer does:
 - It describes what it will do and asks you to choose Install or Cancel.

@@ -1,6 +1,6 @@
 # Code signing policy
 
-**Status: Folio releases are not code-signed yet.** Folio 0.9.0 and earlier are unsigned, so Windows SmartScreen warns when you run the installer (see the [README](../README.md#windows-will-warn-you-here-is-why)). Folio is preparing to apply to the free [SignPath Foundation](https://signpath.org) program for open-source projects. This page is the policy that will apply once it is accepted. It will be updated on the day signing starts.
+**Status: Folio releases are not code-signed yet.** Folio 0.9.0 and earlier are unsigned, so Windows SmartScreen warns when you run the installer (see the [README](../README.md#windows-will-warn-you-here-is-why)). The maintainer decided on 2026-12-12 to stay unsigned for now ([ADR 0818](decisions/0818-free-code-signing-through-signpath.md)). If Folio is ever signed through the free [SignPath Foundation](https://signpath.org) program for open-source projects, this page is the policy that will apply, and it will be updated on the day signing starts.
 
 When signing is active, every signed release page will say:
 

@@ -352,6 +352,16 @@ internal sealed class FolioApp : IDisposable
     /// True when a direct child of <paramref name="parent"/> with <paramref name="automationId"/> is on screen. For a
     /// tab's markers: a collapsed marker is not exposed, so a shown one is a child of the tab item.
     /// </summary>
+    /// <summary>
+    /// Fails unless <paramref name="window"/> carries WS_EX_NOACTIVATE, which no-activate mode puts on every Folio window
+    /// (ADR 0114) so that neither showing it nor a WebView2 editor focusing itself can activate it (folio-8gx.7).
+    /// </summary>
+    public static void AssertNoActivateStyle(Window window)
+    {
+        long style = FolioActivationWatcher.ExStyle(window.Properties.NativeWindowHandle.Value);
+        Xunit.Assert.True((style & 0x08000000) != 0, $"'{window.Title}' lacks WS_EX_NOACTIVATE (extended style 0x{style:X})");
+    }
+
     public static bool HasVisibleChild(AutomationElement parent, string automationId) =>
         parent.FindAllChildren(cf => cf.ByAutomationId(automationId)).Any(m => !m.IsOffscreen);
 

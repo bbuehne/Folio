@@ -26,10 +26,7 @@ internal sealed class SettingsWindowPresenter(Func<Window?> owner) : ISettingsPr
                 ShellActivation.Restore(existing);
             }
 
-            if (!ShellActivation.NoActivate)
-            {
-                existing.Activate();
-            }
+            _ = ShellActivation.TryActivate(existing); // never in no-activate mode or a quiet start (ADR 0114, folio-8gx.7)
 
             return;
         }

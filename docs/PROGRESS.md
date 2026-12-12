@@ -1383,3 +1383,54 @@ Built:
 
 Deferred: a Folio.Snap screenshot of the tooltip popup. Snap captures with PrintWindow, which leaves popup windows out, and neither Snap nor the UI tests use real mouse input (ADR 0072, 0376), so the popup cannot be shown today. Tracked as folio-r16 (discovered-from folio-8gx.6). Nothing was masked: the text is verified through UIA HelpText and in-process tests, not by eye.
 Not verified: the popup's look at 175% interface size and in dark mode (no capture); a rename of the file on disk by another program does not change the tab's path (the tab follows only moves done by Folio), which is existing behaviour.
+
+### Test focus theft (folio-8gx.7)
+ForegroundGuard reported twice that a Folio window launched by the tests (no-activate mode, `FOLIO_NO_ACTIVATE=1`) took
+the foreground:
+- once in the CrashRecoveryTests background-thread crash test;
+- once in `ShellTests.A_waiting_second_launch_exits_0_when_its_tab_is_closed` (window `alerts.md - Folio`).
+
+**Investigation.** Each test was run 5 times, alone and one run at a time, with temporary logging of every activation
+message (`WM_ACTIVATE`, `WM_ACTIVATEAPP`, `WM_NCACTIVATE`, `WM_SETFOCUS`) and its managed stack on each no-activate
+window. Results:
+- No run reproduced the failure.
+- No Folio window was activated, not even inside its own UI thread.
+- The foreground stayed with the owner's window throughout.
+
+**Cause: not confirmed.** The most likely explanation is a moment when Windows lets a background process take the
+foreground, so that an activation request normally refused without a trace succeeds. Two such moments are known:
+- the owner gives no input for longer than the foreground lock timeout (200 s on this machine); the second failure came
+  in an unattended late-night full run;
+- the test run inherits a foreground right from the process that started it.
+
+The instrumentation was removed.
+
+Built (ADR 0114 amendment):
+- **One choke point** in `Services.ShellActivation`. While `IsQuiet` is true (no-activate mode or a quiet start) it skips
+  every activating call:
+  - `TryActivate` is used by `MainWindow.BringToFront`, the palette, Quick Open, Settings and Welcome presenters, and
+    `QuietStart`;
+  - `AllowForegroundFor` is used by the second launch (instead of a direct `AllowSetForegroundWindow`);
+  - `ShowError` is used by `DialogService` and `PrimaryShell` (instead of `MessageBox`);
+  - `RestoreToNormal` is used by `WindowManager.MoveWindow` (instead of `WindowState = Normal`, which activates).
+- **Normal mode is unchanged:** a second launch still lets the primary come forward, and dialogs still activate. The four
+  presenters used to check only `NoActivate`; during a `folio mcp` quiet start they now stay quiet as well.
+- **Permanent diagnostic:** if a no-activate window gets `WM_ACTIVATE` or `WM_ACTIVATEAPP` anyway, Folio logs a warning in
+  category `Folio.Activation` with the foreground window and the stack. A recurrence will then name its cause in the test
+  Folio's log.
+
+Tests:
+- `Folio.App.Wpf.Tests/ActivationChokePointTests` (19 cases):
+  - quiet mode never activates or grants the foreground, and normal mode still does;
+  - activation messages are described correctly for the log;
+  - a source check fails if `src/Folio.App.Wpf` calls `Activate()`, `AllowSetForegroundWindow`, `SetForegroundWindow` or
+    `MessageBox.Show` outside `ShellActivation` and `NativeMethods`.
+- The two affected UI tests now also run `FolioActivationWatcher`, which catches an activation the foreground lock
+  refused, and assert that the main window keeps `WS_EX_NOACTIVATE`. ForegroundGuard is unchanged.
+
+Not verified:
+- the cause;
+- the quiet `RestoreToNormal` path (no test moves a maximized window in no-activate mode);
+- whether an activation started by another process (the WebView2 browser process, UI Automation) can still take the
+  foreground: the choke point cannot stop it, the new diagnostic only logs it, and the guard and the watcher would still
+  fail the test.

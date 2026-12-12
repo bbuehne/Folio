@@ -130,6 +130,10 @@ public class ShellTests
         using var workspace = new TestWorkspace();
         string first = workspace.CopyFixture("markdown", "alerts.md");
         string waited = workspace.CopyFixture("data", "sample.json");
+        // folio-8gx.7: this hand-off once gave the primary the foreground. The watcher also catches an activation that the
+        // foreground lock refused (the window becoming active in Folio's own UI thread), so a regression shows up even when
+        // the person at the machine is typing.
+        using var watcher = FolioActivationWatcher.Start();
         using FolioApp app = FolioApp.Launch(workspace.Args(first));
         Window window = app.WaitForWindow();
         FolioApp.WaitForTabs(window, "alerts.md");
@@ -145,6 +149,7 @@ public class ShellTests
             Assert.True(client.WaitForExit(FolioApp.Timeout), "--wait client did not exit after its tab closed");
             Assert.Equal(0, client.ExitCode);
             FolioApp.WaitForTabs(window, "alerts.md");
+            FolioApp.AssertNoActivateStyle(window); // still on after the hand-off and the tab changes
         }
         finally
         {
@@ -153,6 +158,10 @@ public class ShellTests
                 client.Kill();
             }
         }
+
+        string[] violations = watcher.Stop();
+        TestContext.Current.SendDiagnosticMessage($"[folio-8gx.7] {watcher.Describe()}");
+        Assert.True(violations.Length == 0, "A Folio window was activated:" + Environment.NewLine + string.Join(Environment.NewLine, violations));
     }
 
     [Fact]

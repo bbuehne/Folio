@@ -42,9 +42,6 @@ internal sealed class QuickOpenWindowPresenter(Func<Window?> owner, ILogger log)
         };
         _window = window;
         ShellActivation.Show(window);
-        if (!ShellActivation.NoActivate)
-        {
-            window.Activate();
-        }
+        _ = ShellActivation.TryActivate(window); // never in no-activate mode or a quiet start (ADR 0114, folio-8gx.7)
     }
 }

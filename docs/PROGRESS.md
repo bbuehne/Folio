@@ -1932,3 +1932,15 @@ other tests waited the same way after a host edit and now use the same helper: `
 asserts the page text) and `Other_host_edits_are_never_highlighted`. Repetition, no added load: the three tests passed 300 of 300 runs (Debug). The original test was not looped before the fix, because it was not reproduced on an unloaded machine; the gated check above is the evidence instead.
 **Not covered.** The Core change monitor's debounce and auto-reload path (`DocumentTabViewModel.ExternalChanges`,
 `ApplyReloadAsync`) is not exercised by this test, and this work does not re-check it. The CI failure gives no evidence against it.
+
+### Screenshots without the user name (folio-a3w)
+**Built.** Snap maps a free drive letter (S first; ADR 0817) to its run folder with `DefineDosDevice` and gives Folio only paths under it
+(`S:\data-settings-about-dark\roaming\settings.json`, `S:\inputs\alerts.md`); GUIDs no longer appear in any displayed path. The mapping is removed in
+`finally` and a `ProcessExit` backstop, and a failure to map fails the run (no fallback). `PathGuard` fails the run after a capture if
+`Environment.UserName` is in any path handed to Folio. New: `SnapDrive.cs`, `PathGuard.cs`, `PathGuardTests` (7 tests, incl. a real map and unmap).
+**Regenerated and looked at.** `docs/screenshots/m8` (all 28; About page, tab tooltip, crash notice checked: `S:\` paths, no name) and
+`docs/screenshots/m1/restore-notice-*` (checked). The guide manifest was rerun and looked at (workspace tree, find in files, quick open
+show no path); its output differed from the committed files only in a "changed 13:59" clock text, so it was not committed.
+**Not regenerated.** Other m1 shots and all m3 shots were rerun, differed from the committed ones in unrelated rendering drift, and were
+reverted. m2 and m4 to m7 were not rerun and not inspected for paths; history keeps older images anyway. The pixels were checked by eye only, not by OCR.
+**Known limits.** A hard kill of Snap can leave the letter mapped until `subst S: /d`. Snap's own console output still prints real temp paths.

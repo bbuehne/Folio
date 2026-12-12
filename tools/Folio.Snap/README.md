@@ -5,6 +5,12 @@ It starts the real `Folio.exe` with `--automation` and a temporary data director
 opens temporary copies of the manifest's files, waits for render-complete, captures
 each window to PNG and quits Folio. No fixed sleeps; every step has a timeout.
 
+Folio is only ever given paths under a temporary drive letter (`S:\`, else the next free one; ADR 0817), so screenshots do
+not show the Windows user name. The letter is mapped with `DefineDosDevice` at the start of the run and removed in a
+`finally` (also on failure and Ctrl+C). If no mapping can be made the run fails; it never falls back to the user's temp
+path. After each capture a path guard fails the run if the user name appears in any path Snap gave Folio. A hard kill can
+leave the letter mapped: `subst` lists it, `subst S: /d` removes it.
+
 ## Run
 
 Build first (`dotnet build Folio.slnx -c Debug`), then from the repository root:

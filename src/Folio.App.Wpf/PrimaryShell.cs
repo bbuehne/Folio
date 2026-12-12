@@ -346,6 +346,25 @@ internal sealed class PrimaryShell
                 () =>
                 {
                     prune = RecentPruner.StartAsync(recent, _logging.LoggerFactory.CreateLogger("Folio.Recent"), pruneCancel.Token);
+                    // ADR 0816: page the framework images in on a background thread, so a cold machine's first use of a
+                    // panel or dialog does not wait on disk reads of WPF code on the UI thread.
+                    _ = FrameworkImageWarmup.StartAsync().ContinueWith(
+                        t =>
+                        {
+                            if (t.IsFaulted)
+                            {
+                                _log.LogWarning(t.Exception, "Framework image warm-up failed");
+                            }
+                            else
+                            {
+                                _log.LogInformation(
+                                    "Framework images warmed: {Count} images, {Megabytes} MB in {Elapsed} ms",
+                                    t.Result.Modules.Count, t.Result.Bytes / (1024 * 1024), (long)t.Result.Elapsed.TotalMilliseconds);
+                            }
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
                     // ADR 0184: never with an overridden data directory (tests, Folio.Snap, --data-dir): the jump list belongs
                     // to the user's Folio taskbar button, and a run on temporary data must not write into it.
                     if (!_paths.IsOverridden && Environment.ProcessPath is { } exePath)

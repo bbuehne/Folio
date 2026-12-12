@@ -30,6 +30,7 @@ internal sealed class UiStallSampler : IDisposable
     private const int StatusInfoLengthMismatch = unchecked((int)0xC0000004);
     private const int ProcessEntryThreadsOffset = 0x100; // sizeof(SYSTEM_PROCESS_INFORMATION) on x64
     private const int ProcessEntryThreadCountOffset = 0x04;
+    private const int ProcessEntryHardFaultCountOffset = 0x10;
     private const int ProcessEntryImageNameOffset = 0x38;
     private const int ProcessEntryPidOffset = 0x50;
     private const int ProcessEntryParentPidOffset = 0x58;
@@ -108,7 +109,7 @@ internal sealed class UiStallSampler : IDisposable
         (string state, int readyThreads, List<string> competitors) = QueryScheduling();
         string phase = _phase();
         double age = Stopwatch.GetElapsedTime(since).TotalMilliseconds;
-        _current.Add(state, phase, readyThreads, competitors, age);
+        _current.Add(state, phase, readyThreads, competitors, age, _ownHardFaults);
         // One stack per stall step (80, 160, 320 ms ...) while the UI thread is in a kernel wait.
         if (state.StartsWith("Waiting/", StringComparison.Ordinal) && age >= 80 * (1 << _current.Stacks.Count) && _current.Stacks.Count < 4 && _stack is not null)
         {
@@ -158,6 +159,9 @@ internal sealed class UiStallSampler : IDisposable
     /// </summary>
     private readonly List<(uint Tid, string State)> _ownThreads = [];
 
+    /// <summary>This process's hard page faults (reads from disk) so far, from the last snapshot (folio-8gx.11).</summary>
+    private uint _ownHardFaults;
+
     private (string State, int ReadyThreads, List<string> Competitors) QueryScheduling()
     {
         int status;
@@ -193,6 +197,7 @@ internal sealed class UiStallSampler : IDisposable
             int threads = ReadInt(b, process + ProcessEntryThreadCountOffset);
             long pid = ReadLong(b, process + ProcessEntryPidOffset);
             bool inTree = IsInTree(pid, parents);
+            if (pid == _pid) _ownHardFaults = (uint)ReadInt(b, process + ProcessEntryHardFaultCountOffset);
             int thread = process + ProcessEntryThreadsOffset;
             for (int i = 0; i < threads; i++, thread += ThreadEntrySize)
             {
@@ -317,6 +322,7 @@ internal sealed class UiStallSampler : IDisposable
                     $"; longest from +{l.AtMs:0} ms, sampled to {l.LastAgeMs:0} ms: UI thread state {Format(l.States)}, " +
                     $"phase {Format(l.Phases)}, ready threads in the system mean {l.MeanReady:0.0} max {l.MaxReady}, " +
                     $"UI thread CPU across it ~{cpuMs:0.0} ms ({l.EndCycles - l.StartCycles} cycles), " +
+                    $"hard page faults of this process from its first to its last snapshot {l.HardFaults}, " +
                     $"threads of this process tree running or ready at the UI thread's priority or above (count over {l.Count} snapshots): {Format(l.Competitors)}; " +
                     $"UI thread stacks: {(l.Stacks.Count == 0 ? "-" : string.Join(" || ", l.Stacks))}; " +
                     $"other threads: {(l.Others.Count == 0 ? "-" : string.Join(" || ", l.Others))}");
@@ -365,8 +371,16 @@ internal sealed class UiStallSampler : IDisposable
         public int Count => _count;
         public double MeanReady => _count == 0 ? 0 : (double)_readyTotal / _count;
 
-        public void Add(string state, string phase, int ready, List<string> competitors, double ageMs)
+        private uint? _firstHardFaults;
+        private uint _lastHardFaults;
+
+        /// <summary>Hard page faults of the process between the first and the last snapshot of this stall.</summary>
+        public uint HardFaults => _firstHardFaults is uint first ? _lastHardFaults - first : 0;
+
+        public void Add(string state, string phase, int ready, List<string> competitors, double ageMs, uint hardFaults)
         {
+            _firstHardFaults ??= hardFaults;
+            _lastHardFaults = hardFaults;
             foreach (string c in competitors) Bump(Competitors, c);
             Bump(States, state);
             Bump(Phases, phase);
@@ -374,6 +388,27 @@ internal sealed class UiStallSampler : IDisposable
             _count++;
             _readyTotal += ready;
             MaxReady = Math.Max(MaxReady, ready);
+        }
+    }
+
+    /// <summary>This process's hard page faults so far (SYSTEM_PROCESS_INFORMATION.HardFaultCount), or null if the query failed.</summary>
+    public static uint? QueryOwnHardFaults()
+    {
+        byte[] buffer = GC.AllocateArray<byte>(4 << 20, pinned: true);
+        int status;
+        while ((status = NtQuerySystemInformation(SystemProcessInformation, buffer, buffer.Length, out int needed)) == StatusInfoLengthMismatch)
+        {
+            buffer = GC.AllocateArray<byte>(Math.Max(needed, buffer.Length) * 2, pinned: true);
+        }
+
+        if (status != 0) return null;
+        long self = Environment.ProcessId;
+        for (int process = 0; ; )
+        {
+            if (ReadLong(buffer, process + ProcessEntryPidOffset) == self) return (uint)ReadInt(buffer, process + ProcessEntryHardFaultCountOffset);
+            int next = ReadInt(buffer, process);
+            if (next == 0) return null;
+            process += next;
         }
     }
 

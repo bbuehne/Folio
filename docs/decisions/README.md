@@ -283,6 +283,7 @@ Status meanings:
 | [0813](0813-document-folder-images-read-into-memory.md) | Document-folder images are read into memory and closed before the response is set | Accepted (revisit) | 2026-12-12 |
 | [0814](0814-every-read-of-a-user-file-is-shared.md) | Every read of a user file is shared with writers and deleters (amends 0813) | Accepted (revisit) | 2026-12-12 |
 | [0815](0815-accessibility-rules-enforced.md) | Accessibility rules the tests enforce, and what may be exempted (amends 0264) | Accepted (revisit) | 2026-12-12 |
+| [0816](0816-framework-images-paged-in-after-startup.md) | Framework images are paged in off the UI thread after startup | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

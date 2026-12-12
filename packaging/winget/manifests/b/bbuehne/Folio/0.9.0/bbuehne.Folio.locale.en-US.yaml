@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 PackageIdentifier: bbuehne.Folio
 PackageVersion: 0.9.0
 PackageLocale: en-US
@@ -21,4 +21,4 @@ Tags:
 - viewer
 ReleaseNotesUrl: https://github.com/bbuehne/Folio/releases/tag/v0.9.0
 ManifestType: defaultLocale
-ManifestVersion: 1.28.0
+ManifestVersion: 1.10.0

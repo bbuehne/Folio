@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 PackageIdentifier: bbuehne.Folio
 PackageVersion: 0.9.0
 InstallerType: exe
@@ -31,4 +31,4 @@ Installers:
   InstallerUrl: https://github.com/bbuehne/Folio/releases/download/v0.9.0/Folio-Setup.exe
   InstallerSha256: 9519D58D034661CC9226AF2F72D124CE98A7B2982C69459AA8829010C1ADA389
 ManifestType: installer
-ManifestVersion: 1.28.0
+ManifestVersion: 1.10.0

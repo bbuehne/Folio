@@ -60,35 +60,18 @@ jobs:
           $lines | Tee-Object -FilePath logs/environment.txt
           "- SmartScreen / Mark-of-the-Web: this runner is non-interactive and no SmartScreen prompt can be shown or answered; a pass proves nothing about what an end user sees." | Add-Content -Path $env:GITHUB_STEP_SUMMARY
 
-      # winget ships with the Windows Server 2025 images, but the manifest uses schema 1.28.0, so the
-      # client must be at least 1.28. If it is missing or older, install the current release with the
-      # supported Microsoft.WinGet.Client module (Repair-WinGetPackageManager), which also installs
-      # the dependencies. This is the documented route for "winget not installed" (Microsoft Learn,
-      # "Use WinGet to install and configure apps"; CI/CD section).
-      - name: Make sure winget is 1.28 or newer
+      # The manifest uses schema 1.10.0 (supported by winget 1.10 and newer, and accepted by winget-pkgs). The hosted
+      # image ships winget 1.11; updating it in place failed (Add-AppxPackage 0x80073CF1), so the test uses the client
+      # that is there and only checks it is new enough.
+      - name: Check winget is 1.10 or newer
         shell: pwsh
         run: |
-          function Get-WingetVersion {
-            $wg = Get-Command winget -ErrorAction SilentlyContinue
-            if (-not $wg) { return $null }
-            $text = (& winget --version) -replace '^v', ''
-            return [version]($text -replace '-.*$', '')
-          }
-          $have = Get-WingetVersion
-          Write-Host "winget version before: $have"
-          if ($null -eq $have -or $have -lt [version]'1.28.0') {
-            # PowerShell 7 installs from the PowerShell Gallery without a NuGet provider step (Install-PackageProvider fails there).
-            Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-            Install-Module -Name Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser | Out-Null
-            Repair-WinGetPackageManager -AllUsers -Latest
-            # Repair installs the package for the user; make sure this session sees it.
-            $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
-            $have = Get-WingetVersion
-            Write-Host "winget version after: $have"
-          }
-          if ($null -eq $have -or $have -lt [version]'1.28.0') {
-            throw "winget 1.28 or newer is required for manifest schema 1.28.0 (found: $have)."
-          }
+          $wg = Get-Command winget -ErrorAction SilentlyContinue
+          if (-not $wg) { throw "winget is not on this runner image." }
+          $text = (& winget --version) -replace '^v', ''
+          $have = [version]($text -replace '-.*$', '')
+          Write-Host "winget version: $have"
+          if ($have -lt [version]'1.10.0') { throw "winget 1.10 or newer is required for manifest schema 1.10.0 (found: $have)." }
           "winget $have" | Add-Content -Path logs/environment.txt
 
       - name: Validate the manifest

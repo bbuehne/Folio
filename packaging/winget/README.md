@@ -2,7 +2,7 @@
 
 This folder holds the [winget](https://learn.microsoft.com/windows/package-manager/) manifest for Folio, laid out the way
 `microsoft/winget-pkgs` expects it: `manifests/b/bbuehne/Folio/<version>/` with three files
-(`bbuehne.Folio.yaml`, `.installer.yaml`, `.locale.en-US.yaml`). Package identifier `bbuehne.Folio`, schema 1.28.0.
+(`bbuehne.Folio.yaml`, `.installer.yaml`, `.locale.en-US.yaml`). Package identifier `bbuehne.Folio`, schema 1.10.0.
 Decisions and open points: ADR 0819.
 
 The manifest points at the `Folio-Setup.exe` of the GitHub release, so it can only be written after the release exists.

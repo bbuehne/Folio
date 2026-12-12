@@ -2000,7 +2000,7 @@ Owner decision 2026-12-12: no paid signing; apply to the SignPath Foundation's f
 
 ### winget manifest (folio-a5p)
 Owner decision 2026-12-12: publish on winget. Steps 1 and 2 only; submitting to microsoft/winget-pkgs is the owner's (ADR 0819).
-- Built: `packaging/winget/manifests/b/bbuehne/Folio/0.9.0/` (three files, schema 1.28.0, SHA-256 of the published v0.9.0 `Folio-Setup.exe`),
+- Built: `packaging/winget/manifests/b/bbuehne/Folio/0.9.0/` (three files, schema 1.10.0 (first written as 1.28.0; the runner's winget 1.11 could not be updated), SHA-256 of the published v0.9.0 `Folio-Setup.exe`),
   `packaging/winget/README.md` (update per release, submit by hand), `.github/workflows/winget-test.yml` (manual: validate, silent install,
   asserts, ten-second launch, silent uninstall, asserts, log artifact).
 - Checked: `winget validate` on the folder passed locally (winget 1.30.320, validation only); actionlint clean. The Add/Remove Programs key

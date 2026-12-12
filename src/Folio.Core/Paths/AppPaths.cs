@@ -56,6 +56,7 @@ public sealed class AppPaths
     public string StylesDirectory => Path.Combine(RoamingRoot, "styles");
     public string StateDirectory => Path.Combine(LocalRoot, "State");
     public string SessionFile => Path.Combine(StateDirectory, "session.json");
+    public string WindowPlacementsFile => Path.Combine(StateDirectory, "window-placements.json");
     public string RecentFile => Path.Combine(StateDirectory, "recent.json");
     public string HotExitDirectory => Path.Combine(LocalRoot, "HotExit");
     public string LogsDirectory => Path.Combine(LocalRoot, "Logs");

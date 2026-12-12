@@ -318,10 +318,11 @@ public partial class MainWindow : Window
         for (int i = 0; i < recent.Count; i++)
         {
             RecentEntry entry = recent[i];
-            // A TextBlock header so underscores in paths are not taken as access keys.
+            // The first nine are numbered with the number as the access key (folio-8gx.2, ADR 0815); underscores in the
+            // path are doubled so they are not taken as access keys. Later ones are reached with the arrow keys.
             var item = new MenuItem
             {
-                Header = new TextBlock { Text = entry.Path },
+                Header = RecentHeader(i, entry.Path),
                 Command = openRecent,
                 CommandParameter = entry.Path,
             };
@@ -329,5 +330,12 @@ public partial class MainWindow : Window
             AutomationProperties.SetName(item, entry.Path);
             OpenRecentMenu.Items.Add(item);
         }
+    }
+
+    /// <summary>"_1 C:\path" for the first nine recent files (Alt, F, R, 1 opens the newest), the escaped path after that.</summary>
+    internal static string RecentHeader(int index, string path)
+    {
+        string escaped = path.Replace("_", "__", StringComparison.Ordinal);
+        return index < 9 ? $"_{index + 1} {escaped}" : escaped;
     }
 }

@@ -56,6 +56,16 @@ public sealed class MenuAccessKeyTests
         Assert.Empty(problems);
     }
 
+    [Fact]
+    public void Recent_files_are_numbered_with_the_number_as_access_key_and_their_underscores_are_literal()
+    {
+        Assert.Equal(@"_1 C:\my__notes\a.md", MainWindow.RecentHeader(0, @"C:\my_notes\a.md"));
+        Assert.Equal('1', AccessKey(MainWindow.RecentHeader(0, @"C:\my_notes\a.md")));
+        Assert.Equal('9', AccessKey(MainWindow.RecentHeader(8, @"C:\b.md")));
+        Assert.Equal(@"C:\x__y.md", MainWindow.RecentHeader(9, @"C:\x_y.md"));
+        Assert.Null(AccessKey(MainWindow.RecentHeader(9, @"C:\x_y.md")));
+    }
+
     [Theory]
     [InlineData("_File", 'F')]
     [InlineData("Close Fol_der", 'D')]

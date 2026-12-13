@@ -39,6 +39,8 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'view.ready': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'view.revealPreview': { kind: 'event', direction: 'pageToHost', milestone: 'M5' },
   'view.toggleOutline': { kind: 'event', direction: 'hostToPage', milestone: 'M5' },
+  'view.regions': { kind: 'request', direction: 'hostToPage', milestone: 'M8', timeoutMs: 2000 },
+  'view.focusRegion': { kind: 'event', direction: 'hostToPage', milestone: 'M8' },
   'view.setMode': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
   'view.setZoom': { kind: 'event', direction: 'hostToPage', milestone: 'M7' },
   'render.completed': { kind: 'event', direction: 'pageToHost', milestone: 'M2' },

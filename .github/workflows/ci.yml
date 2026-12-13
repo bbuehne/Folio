@@ -157,6 +157,10 @@ jobs:
       - name: .NET - FlaUI UI tests (Folio.UiTests)
         id: dotnet-ui
         if: ${{ !cancelled() && steps.dotnet-build.outcome == 'success' }}
+        # Opts in to the real-focus test (RegionFocusTests: F6 region cycling and the Tab order, folio-1nw, ADR 0821). It takes
+        # the foreground and types, so it runs only here on the hosted runner; locally it is reported as skipped.
+        env:
+          FOLIO_REAL_FOCUS_TESTS: "1"
         run: >
           dotnet test --project tests/Folio.UiTests/Folio.UiTests.csproj -c Release --no-build
           --results-directory "${{ github.workspace }}/TestResults"

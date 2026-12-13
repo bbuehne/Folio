@@ -47,11 +47,22 @@ internal static partial class ForegroundWatcher
     private static nint _lastReported;
     private static Thread? _thread;
     private static int _mark;
+    private static bool _allowed;
+
+    /// <summary>
+    /// The current test gives Folio the foreground on purpose and is opt-in (RegionFocusTests, folio-1nw, ADR 0821: real
+    /// keyboard focus needs an active window). Never call it from a test that runs by default.
+    /// </summary>
+    public static void AllowForegroundForThisTest()
+    {
+        lock (Gate) _allowed = true;
+    }
 
     public static void BeginTest()
     {
         lock (Gate)
         {
+            _allowed = false;
             if (_thread is null)
             {
                 _startedLocal = DateTime.Now;
@@ -68,7 +79,7 @@ internal static partial class ForegroundWatcher
         Thread.Sleep(PollInterval * 2); // let the poller see the final state
         lock (Gate)
         {
-            return [.. Violations.Skip(_mark)];
+            return _allowed ? [] : [.. Violations.Skip(_mark)];
         }
     }
 

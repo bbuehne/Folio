@@ -475,6 +475,67 @@ public sealed class ApplyEditsReasonJsonConverter : JsonConverter<ApplyEditsReas
     }
 }
 
+/// <summary>
+/// A part of the editor page that keyboard focus can be moved to with Focus Next Region / Focus Previous Region (F6, Shift+F6; folio-1nw, ADR 0821), in the page's own order: the What changed bar, the editor (Monaco, or the diff view while it is open), the preview pane and the outline panel.
+/// </summary>
+[JsonConverter(typeof(PageRegionJsonConverter))]
+public enum PageRegion
+{
+    /// <summary>Wire value <c>whatChanged</c>.</summary>
+    WhatChanged,
+    /// <summary>Wire value <c>editor</c>.</summary>
+    Editor,
+    /// <summary>Wire value <c>preview</c>.</summary>
+    Preview,
+    /// <summary>Wire value <c>outline</c>.</summary>
+    Outline,
+}
+
+/// <summary>Wire names of <see cref="PageRegion"/>.</summary>
+public static class PageRegionWire
+{
+    public static string ToWire(this PageRegion value) => value switch
+    {
+        PageRegion.WhatChanged => "whatChanged",
+        PageRegion.Editor => "editor",
+        PageRegion.Preview => "preview",
+        PageRegion.Outline => "outline",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out PageRegion value)
+    {
+        switch (wire)
+        {
+            case "whatChanged": value = PageRegion.WhatChanged; return true;
+            case "editor": value = PageRegion.Editor; return true;
+            case "preview": value = PageRegion.Preview; return true;
+            case "outline": value = PageRegion.Outline; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="PageRegion"/> as its wire string. Unknown values fail.</summary>
+public sealed class PageRegionJsonConverter : JsonConverter<PageRegion>
+{
+    public override PageRegion Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("PageRegion must be a JSON string.");
+        }
+
+        return PageRegionWire.TryParse(reader.GetString(), out PageRegion value) ? value : throw new JsonException("Unknown PageRegion value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, PageRegion value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
 [JsonConverter(typeof(SurfaceJsonConverter))]
 public enum Surface
 {
@@ -938,6 +999,8 @@ public enum Milestone
     M6,
     /// <summary>Wire value <c>M7</c>.</summary>
     M7,
+    /// <summary>Wire value <c>M8</c>.</summary>
+    M8,
 }
 
 /// <summary>Wire names of <see cref="Milestone"/>.</summary>
@@ -951,6 +1014,7 @@ public static class MilestoneWire
         Milestone.M5 => "M5",
         Milestone.M6 => "M6",
         Milestone.M7 => "M7",
+        Milestone.M8 => "M8",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -964,6 +1028,7 @@ public static class MilestoneWire
             case "M5": value = Milestone.M5; return true;
             case "M6": value = Milestone.M6; return true;
             case "M7": value = Milestone.M7; return true;
+            case "M8": value = Milestone.M8; return true;
             default: value = default; return false;
         }
     }

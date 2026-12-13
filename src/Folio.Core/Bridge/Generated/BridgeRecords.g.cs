@@ -636,6 +636,45 @@ public sealed record ViewToggleOutlinePayload
 }
 
 /// <summary>
+/// <c>view.regions</c> (H-&gt;W request, M8, folio-1nw, ADR 0821): which page regions are shown now, and which one has the keyboard.
+/// </summary>
+public sealed record ViewRegionsPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// <c>view.regions</c> result.
+/// </summary>
+public sealed record ViewRegionsResult
+{
+    /// <summary>
+    /// The regions shown now that can take the keyboard, in page order (<c>whatChanged</c>, <c>editor</c>, <c>preview</c>, <c>outline</c>).
+    /// </summary>
+    [JsonPropertyName("regions")]
+    public required IReadOnlyList<PageRegion> Regions { get; init; }
+
+    /// <summary>
+    /// The region of the page's focused element (<c>document.activeElement</c>), when it is in one; whether the page itself has the system focus is the host's to know.
+    /// </summary>
+    [JsonPropertyName("focused")]
+    public PageRegion? Focused { get; init; }
+}
+
+/// <summary>
+/// <c>view.focusRegion</c> (H-&gt;W event, M8, folio-1nw, ADR 0821): give <c>region</c> the keyboard. The host has already given the page itself the focus. A region that is not shown (it closed meanwhile) moves focus nowhere. Ignored for another document.
+/// </summary>
+public sealed record ViewFocusRegionPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("region")]
+    public required PageRegion Region { get; init; }
+}
+
+/// <summary>
 /// <c>view.setMode</c> (H-&gt;W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match.
 /// </summary>
 public sealed record ViewSetModePayload

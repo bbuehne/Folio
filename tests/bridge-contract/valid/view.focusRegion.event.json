@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-82",
+  "kind": "event",
+  "type": "view.focusRegion",
+  "payload": { "docId": "d-7f3a", "region": "outline" }
+}

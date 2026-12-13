@@ -80,6 +80,18 @@ export class WhatChanged implements HostChangeListener {
     return !this.#bar.hidden;
   }
 
+  /** The bar's element (region cycling, ADR 0821: whether focus is inside it). */
+  get element(): HTMLElement {
+    return this.#bar;
+  }
+
+  /** Gives the bar's What changed button the keyboard (region cycling, ADR 0821). False while the bar is hidden. */
+  focus(): boolean {
+    if (this.#bar.hidden) return false;
+    this.#openButton.focus();
+    return true;
+  }
+
   reloaded(info: ReloadInfo): void {
     this.#info = info;
     this.#bar.hidden = false;

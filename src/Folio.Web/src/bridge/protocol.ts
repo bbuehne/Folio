@@ -396,6 +396,35 @@ export interface ViewToggleOutlinePayload {
   open?: boolean;
 }
 
+/**
+ * A part of the editor page that keyboard focus can be moved to with Focus Next Region / Focus Previous Region (F6, Shift+F6;
+ * folio-1nw, ADR 0821), in the page's own order: the What changed bar, the editor (Monaco, or the diff view while it is open),
+ * the preview pane and the outline panel.
+ */
+export type PageRegion = 'whatChanged' | 'editor' | 'preview' | 'outline';
+
+/** `view.regions` (H->W request, M8, folio-1nw, ADR 0821): which page regions are shown now, and which one has the keyboard. */
+export interface ViewRegionsPayload {
+  docId: string;
+}
+
+/** `view.regions` result. */
+export interface ViewRegionsResult {
+  /** The regions shown now that can take the keyboard, in page order (`whatChanged`, `editor`, `preview`, `outline`). */
+  regions: PageRegion[];
+  /** The region of the page's focused element (`document.activeElement`), when it is in one; whether the page itself has the system focus is the host's to know. */
+  focused?: PageRegion;
+}
+
+/**
+ * `view.focusRegion` (H->W event, M8, folio-1nw, ADR 0821): give `region` the keyboard. The host has already given the page
+ * itself the focus. A region that is not shown (it closed meanwhile) moves focus nowhere. Ignored for another document.
+ */
+export interface ViewFocusRegionPayload {
+  docId: string;
+  region: PageRegion;
+}
+
 /** `view.setMode` (H->W event, M2, ADR 0170): the tab's view mode changed; the page lays itself out to match. */
 export interface ViewSetModePayload {
   docId: string;
@@ -751,7 +780,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7';
+export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7' | 'M8';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -852,6 +881,20 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M5';
     payload: ViewToggleOutlinePayload;
+  };
+  'view.regions': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M8';
+    timeoutMs: 2000;
+    payload: ViewRegionsPayload;
+    result: ViewRegionsResult;
+  };
+  'view.focusRegion': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M8';
+    payload: ViewFocusRegionPayload;
   };
   'view.setMode': {
     kind: 'event';

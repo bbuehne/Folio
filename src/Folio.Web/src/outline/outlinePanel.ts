@@ -117,6 +117,28 @@ export class OutlinePanel implements DocumentObserver {
     return this.#entries;
   }
 
+  /** The panel's element (region cycling, ADR 0821: whether focus is inside it). */
+  get element(): HTMLElement {
+    return this.#panel;
+  }
+
+  /** True while the panel is shown: open, for a document with an outline. */
+  get shown(): boolean {
+    return !this.#panel.hidden;
+  }
+
+  /**
+   * Gives the shown panel the keyboard (region cycling, ADR 0821): the current heading (`aria-current`), else the first one,
+   * else the panel's Hide button (no headings yet). False while the panel is hidden.
+   */
+  focus(): boolean {
+    if (this.#panel.hidden) return false;
+    const target =
+      this.#list.querySelector<HTMLButtonElement>('button[aria-current]') ?? this.#list.querySelector<HTMLButtonElement>('button') ?? this.#close;
+    target.focus();
+    return true;
+  }
+
   setOpen(open: boolean): void {
     if (open === this.#open) return;
     this.#open = open;

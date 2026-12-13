@@ -355,12 +355,12 @@ internal sealed class EditorHostService : IAsyncDisposable
         }
     }
 
-    /// <summary>Runs a shell command whose gesture was pressed in an HTML view (ADR 0406).</summary>
-    public async Task ExecuteCommandAsync(string commandId)
+    /// <summary>Runs a shell command whose gesture was pressed in an HTML view (ADR 0406), with <paramref name="argument"/> (region cycling passes where the key was, ADR 0821).</summary>
+    public async Task ExecuteCommandAsync(string commandId, object? argument = null)
     {
         try
         {
-            CommandExecutionResult result = await Commands.ExecuteAsync(commandId).ConfigureAwait(true);
+            CommandExecutionResult result = await Commands.ExecuteAsync(commandId, argument).ConfigureAwait(true);
             _log.LogDebug("Command {Id} from an HTML view: {Result}", commandId, result);
         }
         catch (Exception ex)

@@ -21,6 +21,9 @@ import type {
   RenderReportPayload,
   RenderReportResult,
   HelloResult,
+  ViewFocusRegionPayload,
+  ViewRegionsPayload,
+  ViewRegionsResult,
   ViewToggleOutlinePayload,
 } from '../bridge/protocol';
 import type { EditorSession, EmitFn } from '../editor/session';
@@ -72,6 +75,13 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   client.on('view.toggleOutline', (payload) => {
     options.onToggleOutline?.(payload);
   });
+  const regions = options.regions;
+  if (regions !== undefined) {
+    client.handle('view.regions', (payload) => regions.answer(payload));
+    client.on('view.focusRegion', (payload) => {
+      regions.focus(payload);
+    });
+  }
   const diff = options.diff;
   if (diff !== undefined) {
     client.handle('diff.open', (payload) => diff.open(payload));
@@ -109,7 +119,15 @@ export interface DiffHandlers {
   close(payload: DiffClosePayload): void;
 }
 
+/** The page end of region cycling (folio-1nw, ADR 0821). `answer` throws `BridgeRequestError` (`not_found`) for another document. */
+export interface RegionHandlers {
+  answer(payload: ViewRegionsPayload): ViewRegionsResult;
+  focus(payload: ViewFocusRegionPayload): void;
+}
+
 export interface PageHostOptions {
+  /** Handles `view.regions` and `view.focusRegion`; without it the page does not register them. */
+  regions?: RegionHandlers;
   /** Handles `diff.open` and `diff.close`; without it the page does not register them. */
   diff?: DiffHandlers;
   /** Handles `export.html` (folio-u6y.2, ADR 0600); without it the page does not register it (the host gets `unknown_type`). */

@@ -76,6 +76,22 @@ public sealed class WindowViewModel : ObservableObject
     /// <summary>Raised when anything command enablement depends on changes: tabs added, removed or reordered, the active tab, or a tab's state.</summary>
     public event EventHandler? StateChanged;
 
+    /// <summary>
+    /// Raised by Focus Next Region / Focus Previous Region (F6, Shift+F6; folio-1nw, ADR 0821). The shell finds where the keyboard
+    /// is, asks <see cref="Focus.FocusRegions"/> which region is next and gives it the keyboard.
+    /// </summary>
+    public event EventHandler<Focus.RegionFocusRequest>? RegionFocusRequested;
+
+    /// <summary>The application this window belongs to.</summary>
+    public AppViewModel App => _app;
+
+    /// <summary>Asks the shell to move keyboard focus to the next or previous region of this window (<see cref="RegionFocusRequested"/>).</summary>
+    public void RequestRegionFocus(Focus.RegionFocusRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RegionFocusRequested?.Invoke(this, request);
+    }
+
     /// <summary>Stable identity of the window.</summary>
     public Guid Id { get; } = Guid.NewGuid();
 

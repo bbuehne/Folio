@@ -23,7 +23,7 @@ const openPayload: DocOpenPayload = {
   readOnly: false,
 };
 
-async function connected(diff?: DiffHandlers, extra: Pick<PageHostOptions, 'onToggleOutline'> = {}): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
+async function connected(diff?: DiffHandlers, extra: Pick<PageHostOptions, 'onToggleOutline' | 'regions'> = {}): Promise<{ transport: TestTransport; editor: FakeEditor; session: EditorSession; shortcuts: unknown[]; actions: unknown[]; css: string[] }> {
   const transport = new TestTransport();
   const client = new BridgeClient(transport, { buildId: 'b', onDiagnostic: () => undefined });
   const editor = new FakeEditor();
@@ -116,6 +116,20 @@ describe('page host', () => {
     transport.deliver({ v: 1, id: 'h-9', kind: 'event', type: 'view.toggleOutline', payload: { docId: 'd1' } });
     transport.deliver({ v: 1, id: 'h-10', kind: 'event', type: 'view.toggleOutline', payload: { docId: 'd1', open: true } });
     expect(toggles).toEqual([{ docId: 'd1' }, { docId: 'd1', open: true }]);
+  });
+
+  it('answers view.regions and hands view.focusRegion to the page (folio-1nw)', async () => {
+    const focused: unknown[] = [];
+    const { transport } = await connected(undefined, {
+      regions: {
+        answer: ({ docId }) => (docId === 'd1' ? { regions: ['editor', 'preview'], focused: 'preview' } : { regions: [] }),
+        focus: (payload) => focused.push(payload),
+      },
+    });
+    const reply = await request(transport, 'h-11', 'view.regions', { docId: 'd1' });
+    expect(reply['payload']).toEqual({ regions: ['editor', 'preview'], focused: 'preview' });
+    transport.deliver({ v: 1, id: 'h-12', kind: 'event', type: 'view.focusRegion', payload: { docId: 'd1', region: 'outline' } });
+    expect(focused).toEqual([{ docId: 'd1', region: 'outline' }]);
   });
 
   it('hands editor.action events to the page', async () => {

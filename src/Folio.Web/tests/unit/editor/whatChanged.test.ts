@@ -55,6 +55,15 @@ describe('WhatChanged', () => {
     expect(button(host, 'dismiss').tagName).toBe('BUTTON');
   });
 
+  it('takes the keyboard on its What changed button only while shown (region cycling, ADR 0821)', () => {
+    const { host, bar } = setup();
+    expect(bar.element).toBe(element(host));
+    expect(bar.focus()).toBe(false);
+    bar.reloaded(info(1));
+    expect(bar.focus()).toBe(true);
+    expect(document.activeElement).toBe(button(host, 'open'));
+  });
+
   it('shows with a status text after a reload and offers the text before the reload to the diff, then hides', () => {
     const { host, bar, opened } = setup();
     bar.reloaded(info(2));

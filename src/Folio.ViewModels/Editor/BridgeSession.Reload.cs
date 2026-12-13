@@ -40,6 +40,12 @@ internal interface IEditorPageLink
 
     /// <summary>What the preview shows and its problems (<see cref="BridgeSession.RenderReportAsync"/>, ADR 0713).</summary>
     Task<Folio.Core.Ipc.RenderReport> RenderReportAsync(CancellationToken cancellationToken);
+
+    /// <summary>The page regions shown and the focused one (<see cref="BridgeSession.GetPageRegionsAsync"/>, ADR 0821); null when the page cannot say.</summary>
+    Task<Focus.PageRegionsAnswer?> GetPageRegionsAsync(CancellationToken cancellationToken) => Task.FromResult<Focus.PageRegionsAnswer?>(null);
+
+    /// <summary>Gives a page region the keyboard inside the page (<see cref="BridgeSession.FocusPageRegion"/>, ADR 0821); false when it could not be sent.</summary>
+    bool FocusPageRegion(Focus.FocusRegion region) => false;
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

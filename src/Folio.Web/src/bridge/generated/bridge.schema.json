@@ -850,6 +850,64 @@
       ],
       "description": "`view.toggleOutline` (H->W event, M5, folio-y2u.7, ADR 0534): the View > Outline command. Without `open` the page toggles its outline panel; with it the panel is opened or closed. Ignored for another document or a language without an outline."
     },
+    "PageRegion": {
+      "type": "string",
+      "enum": [
+        "whatChanged",
+        "editor",
+        "preview",
+        "outline"
+      ],
+      "description": "A part of the editor page that keyboard focus can be moved to with Focus Next Region / Focus Previous Region (F6, Shift+F6; folio-1nw, ADR 0821), in the page's own order: the What changed bar, the editor (Monaco, or the diff view while it is open), the preview pane and the outline panel."
+    },
+    "ViewRegionsPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`view.regions` (H->W request, M8, folio-1nw, ADR 0821): which page regions are shown now, and which one has the keyboard."
+    },
+    "ViewRegionsResult": {
+      "type": "object",
+      "properties": {
+        "regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PageRegion"
+          },
+          "description": "The regions shown now that can take the keyboard, in page order (`whatChanged`, `editor`, `preview`, `outline`)."
+        },
+        "focused": {
+          "$ref": "#/definitions/PageRegion",
+          "description": "The region of the page's focused element (`document.activeElement`), when it is in one; whether the page itself has the system focus is the host's to know."
+        }
+      },
+      "required": [
+        "regions"
+      ],
+      "description": "`view.regions` result."
+    },
+    "ViewFocusRegionPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "region": {
+          "$ref": "#/definitions/PageRegion"
+        }
+      },
+      "required": [
+        "docId",
+        "region"
+      ],
+      "description": "`view.focusRegion` (H->W event, M8, folio-1nw, ADR 0821): give `region` the keyboard. The host has already given the page itself the focus. A region that is not shown (it closed meanwhile) moves focus nowhere. Ignored for another document."
+    },
     "ViewSetModePayload": {
       "type": "object",
       "properties": {
@@ -1512,7 +1570,8 @@
         "M3",
         "M5",
         "M6",
-        "M7"
+        "M7",
+        "M8"
       ]
     },
     "ProtocolMap": {
@@ -1918,6 +1977,67 @@
             },
             "payload": {
               "$ref": "#/definitions/ViewToggleOutlinePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "view.regions": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M8"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 2000
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewRegionsPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/ViewRegionsResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "view.focusRegion": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M8"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewFocusRegionPayload"
             }
           },
           "required": [
@@ -2563,6 +2683,8 @@
         "view.ready",
         "view.revealPreview",
         "view.toggleOutline",
+        "view.regions",
+        "view.focusRegion",
         "view.setMode",
         "view.setZoom",
         "render.completed",

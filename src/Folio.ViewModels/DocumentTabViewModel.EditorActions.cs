@@ -42,6 +42,20 @@ public sealed class PreviewHeadingRevealEventArgs(int headingIndex, int line) : 
 
 public sealed partial class DocumentTabViewModel
 {
+    /// <summary>
+    /// Region cycling (folio-1nw, ADR 0821): which regions the editor page shows and which one has its focused element
+    /// (<c>view.regions</c>). Null when no page is attached or it cannot say; the caller then uses
+    /// <see cref="Focus.FocusRegions.DefaultPageRegions"/>.
+    /// </summary>
+    public Task<Focus.PageRegionsAnswer?> GetPageRegionsAsync(CancellationToken cancellationToken = default) =>
+        PageLink is { } page ? page.GetPageRegionsAsync(cancellationToken) : Task.FromResult<Focus.PageRegionsAnswer?>(null);
+
+    /// <summary>
+    /// Region cycling (folio-1nw, ADR 0821): gives a region of the editor page the keyboard inside the page
+    /// (<c>view.focusRegion</c>); the shell gives the page itself the system focus. False when no page is attached.
+    /// </summary>
+    public bool FocusPageRegion(Focus.FocusRegion region) => PageLink is { } page && page.FocusPageRegion(region);
+
     /// <summary>Raised when something asks the page to run an editor action (the command palette's "Format Markdown Table").
     /// <see cref="Editor.BridgeSession"/> forwards it; the page edits like a user, so the change comes back as <c>doc.changed</c>.</summary>
     public event EventHandler<EditorActionEventArgs>? EditorActionRequested;

@@ -70,7 +70,13 @@ public sealed class UpdateCoordinatorTests
             Session.Start();
             Service = new FakeUpdateService(() => (T.App.Windows.Count, Store.Exits.Count));
             Updates = T.App.AttachUpdates(Service);
-            T.App.ShutdownRequested += (_, _) => ShutdownRaised++;
+            // The shell applies the update as the process ends, which can happen as soon as shutdown is requested: what counts
+            // is the restart flag at that moment, not after ExitAsync returned (folio-uls).
+            T.App.ShutdownRequested += (_, _) =>
+            {
+                ShutdownRaised++;
+                RestartAtShutdown = Service.FinalRestart;
+            };
         }
 
         public TestApp T { get; } = new();
@@ -86,6 +92,9 @@ public sealed class UpdateCoordinatorTests
         public UpdateCoordinator Updates { get; }
 
         public int ShutdownRaised { get; private set; }
+
+        /// <summary>The restart flag when shutdown was requested; null when it never was or nothing was scheduled then.</summary>
+        public bool? RestartAtShutdown { get; private set; }
 
         public FakeDialogs Dialogs => T.Dialogs;
 
@@ -239,11 +248,14 @@ public sealed class UpdateCoordinatorTests
         // ...every window closed and shutdown requested...
         Assert.Empty(f.T.App.Windows);
         Assert.Equal(1, f.ShutdownRaised);
-        // ...and the restart flag was set only after that: before the exit only "install, no restart" was scheduled.
+        // ...and the restart flag was set only after the session was written: before the exit only "install, no restart" was
+        // scheduled. It is set before the windows close, because closing the last one ends the process (folio-uls): the flag
+        // must already be true when shutdown is requested.
         Assert.Equal(2, f.Service.Applies.Count);
         Assert.Equal((false, 1, 0), (f.Service.Applies[0].Restart, f.Service.Applies[0].WindowsOpen, f.Service.Applies[0].ExitWrites));
-        Assert.Equal((true, 0, 1), (f.Service.Applies[1].Restart, f.Service.Applies[1].WindowsOpen, f.Service.Applies[1].ExitWrites));
+        Assert.Equal((true, 1, 1), (f.Service.Applies[1].Restart, f.Service.Applies[1].WindowsOpen, f.Service.Applies[1].ExitWrites));
         Assert.True(f.Service.FinalRestart);
+        Assert.True(f.RestartAtShutdown);
     }
 
     [Fact]
@@ -297,7 +309,9 @@ public sealed class UpdateCoordinatorTests
 
         Assert.Single(f.Dialogs.UnsavedPrompts);
         Assert.True(f.Service.FinalRestart);
-        Assert.Equal(0, f.Service.Applies[^1].WindowsOpen);
+        Assert.True(f.RestartAtShutdown);
+        // Set once the exit was confirmed (the prompt answered, the session written) and before the windows close (folio-uls).
+        Assert.Equal((1, 1), (f.Service.Applies[^1].WindowsOpen, f.Service.Applies[^1].ExitWrites));
     }
 
     [Fact]
@@ -315,6 +329,7 @@ public sealed class UpdateCoordinatorTests
         Assert.Equal("Update ready", f.Dialogs.Choices[1].Title);
         Assert.Single(f.Service.Downloads);
         Assert.True(f.Service.FinalRestart);
+        Assert.True(f.RestartAtShutdown);
         Assert.Empty(f.T.App.Windows);
     }
 

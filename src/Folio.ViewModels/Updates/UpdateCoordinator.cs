@@ -255,15 +255,18 @@ public sealed class UpdateCoordinator
     {
         _service.ApplyAfterExit(offer, restart: false);
         Pending = offer;
-        bool exited = await _app.ExitAsync(cancellationToken).ConfigureAwait(true);
+        // The restart flag is set inside the exit flow, once it is certain and before the first window closes: closing the
+        // last window shuts the shell down, and the process can apply the update before ExitAsync's continuation would run.
+        // Setting it after the await (as before) meant the updater always got restart=false (folio-uls).
+        bool exited = await _app.ExitAsync(cancellationToken, onConfirmed: () =>
+        {
+            _service.ApplyAfterExit(offer, restart: true);
+            _log.LogInformation("Exit flow confirmed; update {Version} is applied and Folio restarted after this process exits", offer.Version);
+        }).ConfigureAwait(true);
         if (!exited)
         {
             _log.LogInformation("Restart for update {Version} cancelled at the exit prompt; it is installed when Folio closes", offer.Version);
-            return;
         }
-
-        _service.ApplyAfterExit(offer, restart: true);
-        _log.LogInformation("Exit flow finished; update {Version} is applied and Folio restarted after this process exits", offer.Version);
     }
 
     private static string SizeText(long bytes) =>

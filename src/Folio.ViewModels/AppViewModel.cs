@@ -911,7 +911,13 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// closed and <see cref="ShutdownRequested"/> was raised; false when the user cancelled or a save failed (nothing
     /// is closed).
     /// </summary>
-    public async Task<bool> ExitAsync(CancellationToken cancellationToken = default)
+    /// <param name="cancellationToken">Cancels the prompts and session writes.</param>
+    /// <param name="onConfirmed">
+    /// Runs once the exit is certain (every prompt answered, the session written) and before the first window closes. Closing
+    /// the last window raises <see cref="ShutdownRequested"/>, and the shell may end the process before this method returns,
+    /// so anything that must be in place for the end of the process belongs here, not after the await (folio-uls).
+    /// </param>
+    public async Task<bool> ExitAsync(CancellationToken cancellationToken = default, Action? onConfirmed = null)
     {
         using IDisposable? autosavePause = _autosave?.Pause(); // The prompts decide the fate of dirty tabs; do not race them.
         if (_session is { } session)
@@ -930,6 +936,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             }
         }
 
+        onConfirmed?.Invoke();
         foreach (WindowViewModel window in _windows.ToArray())
         {
             RemoveWindow(window);

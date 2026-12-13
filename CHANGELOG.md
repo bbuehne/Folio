@@ -6,7 +6,10 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
-## [0.9.4] - Unreleased
+### Fixed
+- **Restart and Update now starts Folio again.** Since 0.9.0 the update was installed but Folio stayed closed: the restart was requested only after the exit had already ended the process. Updating from 0.9.4 or earlier still closes Folio once, because the old version runs that step; from the next version on Folio restarts by itself. (folio-uls)
+
+## [0.9.4] - 2026-12-13
 
 A fix for the Tab Color dialog.
 

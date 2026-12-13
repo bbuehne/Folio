@@ -74,6 +74,15 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewToggleOutlinePayload> ViewToggleOutline { get; } = new(
         "view.toggleOutline", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M5, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewToggleOutlinePayload);
 
+    /// <summary><c>view.regions</c>: request, hostToPage, M8.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ViewRegionsPayload, global::Folio.Core.Bridge.Protocol.ViewRegionsResult> ViewRegions { get; } = new(
+        "view.regions", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M8, global::System.TimeSpan.FromMilliseconds(2000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewRegionsPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewRegionsResult);
+
+    /// <summary><c>view.focusRegion</c>: event, hostToPage, M8.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewFocusRegionPayload> ViewFocusRegion { get; } = new(
+        "view.focusRegion", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M8, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewFocusRegionPayload);
+
     /// <summary><c>view.setMode</c>: event, hostToPage, M2.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ViewSetModePayload> ViewSetMode { get; } = new(
         "view.setMode", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ViewSetModePayload);
@@ -183,6 +192,8 @@ public static class BridgeMessages
         ViewReady,
         ViewRevealPreview,
         ViewToggleOutline,
+        ViewRegions,
+        ViewFocusRegion,
         ViewSetMode,
         ViewSetZoom,
         RenderCompleted,

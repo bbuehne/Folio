@@ -268,7 +268,21 @@ internal static class WorkspaceCommands
                 return Task.CompletedTask;
             },
             () => app.Windows.Count > 1));
+
+        // F6 / Shift+F6, the Windows convention for moving between the panes of a window (folio-1nw, ADR 0821). Function keys
+        // are forwarded by the editor page (ADR 0123) and taken by the HTML view (ADR 0406), so they work in every region.
+        RegisterRegionFocus(registry, CommandIds.WindowFocusNextRegion, "Focus Next Region", "F6", forward: true, Window);
+        RegisterRegionFocus(registry, CommandIds.WindowFocusPreviousRegion, "Focus Previous Region", "Shift+F6", forward: false, Window);
     }
+
+    private static void RegisterRegionFocus(CommandRegistry registry, string id, string name, string gesture, bool forward, Func<WindowViewModel?> window) =>
+        registry.Register(new FolioCommand(id, name, WindowCategory, gesture,
+            (arg, _) =>
+            {
+                window()!.RequestRegionFocus(Focus.FocusRegions.RequestFrom(arg, forward));
+                return Task.CompletedTask;
+            },
+            () => window() is not null));
 
     // Encoding and line-ending commands (ADR 0220, 0221). With a string argument they run without a dialog (scripts, tests);
     // without one they ask. They act on the active tab and are enabled from the tab's own Can... properties.

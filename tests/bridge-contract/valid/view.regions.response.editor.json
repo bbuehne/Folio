@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-81",
+  "kind": "response",
+  "type": "view.regions",
+  "correlationId": "h-81",
+  "payload": { "regions": ["editor"] }
+}

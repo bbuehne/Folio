@@ -130,6 +130,23 @@ describe('outline panel', () => {
     expect(panel.isOpen).toBe(false);
   });
 
+  it('takes the keyboard on its current or first heading only while shown (region cycling, ADR 0821)', async () => {
+    make();
+    panel.opened(observed(live));
+    await flush();
+    expect(panel.shown).toBe(false);
+    expect(panel.focus()).toBe(false);
+    panel.setOpen(true);
+    await flush();
+    expect(panel.shown).toBe(true);
+    expect(panel.element).toBe(aside());
+    expect(panel.focus()).toBe(true);
+    expect(document.activeElement).toBe(items()[0]);
+    items()[1]?.click();
+    expect(panel.focus()).toBe(true);
+    expect(document.activeElement).toBe(items()[1]);
+  });
+
   it('remembers the open state in storage and reads it back', () => {
     make();
     panel.opened(observed(live));

@@ -37,6 +37,7 @@ import { outlineKindFor } from './outline/extract';
 import { revealFragment } from './outline/fragment';
 import { navigateToEntry } from './outline/navigate';
 import { OutlinePanel, combineObservers } from './outline/outlinePanel';
+import { focusRegion, forwardedArgs, regionsAnswer, type RegionTargets } from './views/focusRegions';
 import { createViewLayout } from './views/viewLayout';
 
 /** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
@@ -276,9 +277,43 @@ new MutationObserver(() => {
   preview.refreshThemedBlocks();
 }).observe(root, { attributes: true, attributeFilter: ['data-folio-theme'] });
 
+// Region cycling (folio-1nw, ADR 0821): the host owns the order across the window; the page names its regions. The editor
+// pane holds the splitter too (it belongs to the editor's edge), and the diff view stands in for the editor while it is open.
+const regionTargets: RegionTargets = {
+  whatChanged: {
+    isShown: () => changes.whatChanged?.visible === true && !diffView.isOpen, // CSS hides the bar behind a diff (ADR 0356)
+    contains: (element) => changes.whatChanged?.element.contains(element) === true,
+    focus: () => {
+      changes.whatChanged?.focus();
+    },
+  },
+  editor: {
+    isShown: () => diffView.isOpen || !layout.editorPane.hidden,
+    contains: (element) => layout.editorPane.contains(element) || layout.splitter.contains(element) || layout.diffPane.contains(element),
+    focus: () => {
+      if (!diffView.focus()) editorPort.editor.focus();
+    },
+  },
+  preview: {
+    isShown: () => !layout.previewPane.hidden,
+    contains: (element) => layout.previewPane.contains(element),
+    focus: () => {
+      layout.previewPane.focus(); // a tab stop with a focus outline (ADR 0815)
+    },
+  },
+  outline: {
+    isShown: () => outline.shown,
+    contains: (element) => outline.element.contains(element),
+    focus: () => {
+      outline.focus();
+    },
+  },
+};
+
 const keyboard = installKeyboardRouter(window, {
   onCommand: (commandId) => {
-    emit('command.invoke', { commandId });
+    const args = forwardedArgs(commandId, regionTargets, document.activeElement);
+    emit('command.invoke', args === undefined ? { commandId } : { commandId, args });
   },
   onZoom: (key) => {
     session.zoomBy(key);
@@ -361,6 +396,15 @@ async function connectHost(): Promise<void> {
   if (client === undefined) return;
   try {
     await startPageHost(client, session, {
+      regions: {
+        answer: ({ docId }) => {
+          if (session.current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `The document ${docId} is not open in this page.` });
+          return regionsAnswer(regionTargets, document.activeElement);
+        },
+        focus: ({ docId, region }) => {
+          if (session.current?.docId === docId) focusRegion(regionTargets, region);
+        },
+      },
       diff: {
         open: (payload) => diffView.open(payload),
         close: (payload) => {

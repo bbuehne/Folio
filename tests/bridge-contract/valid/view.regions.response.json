@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-80",
+  "kind": "response",
+  "type": "view.regions",
+  "correlationId": "h-80",
+  "payload": { "regions": ["whatChanged", "editor", "preview", "outline"], "focused": "preview" }
+}

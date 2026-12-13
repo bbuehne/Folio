@@ -178,6 +178,14 @@ export class DiffView {
     return this.#diffEditor !== undefined;
   }
 
+  /** Gives the open diff's right side (the buffer) the keyboard (region cycling, ADR 0821). False when no diff is open. */
+  focus(): boolean {
+    const diffEditor = this.#diffEditor;
+    if (diffEditor === undefined) return false;
+    diffEditor.getModifiedEditor().focus();
+    return true;
+  }
+
   /** The editor's font size changed with the content zoom (ADR 0734): an open diff takes it too; a new one reads it at open. */
   setFontSize(fontSize: number | undefined): void {
     if (fontSize === undefined) return;

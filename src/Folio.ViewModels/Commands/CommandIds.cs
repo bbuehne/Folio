@@ -108,6 +108,13 @@ public static class CommandIds
     /// <summary>Move every tab of every window into the most recent window.</summary>
     public const string WindowMergeAll = "window.mergeAll";
 
+    /// <summary>"Focus Next Region" (F6): move the keyboard to the window's next visible region (folio-1nw, ADR 0821).
+    /// The editor page sends it with <c>args.from</c>, the page region that had the keyboard.</summary>
+    public const string WindowFocusNextRegion = "window.focusNextRegion";
+
+    /// <summary>"Focus Previous Region" (Shift+F6): move the keyboard to the window's previous visible region (folio-1nw, ADR 0821).</summary>
+    public const string WindowFocusPreviousRegion = "window.focusPreviousRegion";
+
     /// <summary>Ask whether to reopen the active file with another encoding or save it with another encoding (status bar encoding item, ADR 0220).</summary>
     public const string EncodingChange = "encoding.change";
 

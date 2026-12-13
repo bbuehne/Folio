@@ -110,9 +110,23 @@ repo aren't persistent through restarts?"
   Settings schema stays 1: the key is additive with a default, as earlier additions were; no migration step is needed.
 - While on, each git repository that has open tabs gets a color the first time one of its tabs is resolved
   (`Folio.Core.TabColors.RepositoryColors`, one per app run, inside the app's `TabColorService`, so it is the same in every window).
-  Order: set 1 then set 2, skipping colors already given and colors open tabs show from saved rules or own colors; when every color
-  is taken, the least used is reused (earliest in palette order on a tie). A repository keeps its color for the rest of the run,
+  Order (`TabColorPalette.AutomaticOrder`): Blue, Green, Orange, Pink, Teal, Yellow, Purple, Red, then Lime, Magenta, Cyan, Brown,
+  Indigo, Coral, Slate, Olive. Colors already given and colors open tabs show from saved rules or own colors are skipped; when every
+  color is taken, the least used is reused (earliest in this order on a tie). A repository keeps its color for the rest of the run,
   also when its tabs close and reopen and when the setting is turned off and on again.
+- Why this order (amended after the orchestrator's review, 2026-12-13): the first build gave colors in palette order, so the first
+  two repositories got Red and Orange, which are hard to tell apart on a 3 px stripe (CIEDE2000 10.6 in light). The order is now
+  greedy: start with Blue, then each next color is the one whose smallest CIEDE2000 difference to the colors already given in its
+  set is largest, using the smaller of the light and dark values; set 2 is ordered the same way among itself, starting from the
+  color farthest from Red; Slate was moved behind Coral so it does not follow Indigo (13.4 in dark). Neighbour differences
+  (light / dark): Blue-Green 53.9 / 51.7, Green-Orange 54.8 / 45.7, Orange-Pink 35.5 / 38.0, Pink-Teal 50.9 / 53.3, Teal-Yellow
+  36.1 / 38.2, Yellow-Purple 57.8 / 62.0, Purple-Red 39.4 / 32.5, Red-Lime 57.5 / 57.9, Lime-Magenta 79.1 / 78.2, Magenta-Cyan
+  40.4 / 45.3, Cyan-Brown 42.4 / 40.5, Brown-Indigo 46.5 / 41.2, Indigo-Coral 41.5 / 36.6, Coral-Slate 31.8 / 29.0, Slate-Olive
+  34.3 / 34.8. A Core test holds every neighbour pair to at least 25 in both themes. Known trade-off: Blue, the first color, is
+  close to the default Windows accent used by the selected tab's top bar; the two sit on opposite edges of the tab, and the stripe
+  is no thicker than the bar.
+- Stripe thickness: 3 DIPs (3 solid pixels at 100 % scaling, asserted by an App.Wpf test rendering at 96 DPI; 4 to 5 at 150 %),
+  the same as the selected tab's accent bar, so it reads on unselected tabs without outranking the selection.
 - Never saved: nothing goes to the rule store or the session; the next start assigns afresh.
 - Precedence: any saved rule (file, folder, the repository root, a folder above) beats the automatic color. Files outside every
   repository get none. Untitled tabs get none.

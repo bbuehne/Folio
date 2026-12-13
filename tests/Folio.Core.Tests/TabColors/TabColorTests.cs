@@ -27,6 +27,79 @@ public sealed class TabColorTests
         Assert.All(TabColorPalette.All, e => Assert.Equal(e.Id, e.Name.ToLowerInvariant()));
     }
 
+    [Fact]
+    public void The_automatic_order_gives_set_1_then_set_2_with_clearly_different_neighbours_in_both_themes()
+    {
+        IReadOnlyList<TabColor> order = TabColorPalette.AutomaticOrder;
+        Assert.Equal(Enum.GetValues<TabColor>().Order(), order.Order()); // every color once
+        Assert.All(order.Take(8), c => Assert.Equal(1, TabColorPalette.Get(c).Set));
+        Assert.All(order.Skip(8), c => Assert.Equal(2, TabColorPalette.Get(c).Set));
+
+        // CIEDE2000 between neighbours, light and dark values (ADR 0823). Palette order had Red next to Orange at 10.6 in light.
+        for (int i = 1; i < order.Count; i++)
+        {
+            TabColorInfo a = TabColorPalette.Get(order[i - 1]);
+            TabColorInfo b = TabColorPalette.Get(order[i]);
+            double light = DeltaE2000(a.LightHex, b.LightHex);
+            double dark = DeltaE2000(a.DarkHex, b.DarkHex);
+            Assert.True(light >= 25 && dark >= 25, $"{a.Name} -> {b.Name}: light {light:F1}, dark {dark:F1}");
+        }
+
+        Assert.True(DeltaE2000("#C42B1C", "#B84800") < 25); // the check would have caught Red next to Orange
+    }
+
+    private static (double L, double A, double B) Lab(string hex)
+    {
+        static double Lin(int v)
+        {
+            double c = v / 255.0;
+            return c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+
+        int rgb = Convert.ToInt32(hex[1..], 16);
+        double r = Lin((rgb >> 16) & 0xFF), g = Lin((rgb >> 8) & 0xFF), bl = Lin(rgb & 0xFF);
+        double x = ((r * 0.4124) + (g * 0.3576) + (bl * 0.1805)) / 0.95047;
+        double y = (r * 0.2126) + (g * 0.7152) + (bl * 0.0722);
+        double z = ((r * 0.0193) + (g * 0.1192) + (bl * 0.9505)) / 1.08883;
+        static double F(double t) => t > 0.008856 ? Math.Cbrt(t) : (7.787 * t) + (16.0 / 116);
+        return ((116 * F(y)) - 16, 500 * (F(x) - F(y)), 200 * (F(y) - F(z)));
+    }
+
+    // CIEDE2000 (Sharma, Wu and Dalal 2005), kL = kC = kH = 1.
+    private static double DeltaE2000(string hex1, string hex2)
+    {
+        const double Rad = Math.PI / 180;
+        (double l1, double a1, double b1) = Lab(hex1);
+        (double l2, double a2, double b2) = Lab(hex2);
+        double cBar = (Math.Sqrt((a1 * a1) + (b1 * b1)) + Math.Sqrt((a2 * a2) + (b2 * b2))) / 2;
+        double g = 0.5 * (1 - Math.Sqrt(Math.Pow(cBar, 7) / (Math.Pow(cBar, 7) + Math.Pow(25, 7))));
+        double a1p = a1 * (1 + g), a2p = a2 * (1 + g);
+        double c1p = Math.Sqrt((a1p * a1p) + (b1 * b1)), c2p = Math.Sqrt((a2p * a2p) + (b2 * b2));
+        double h1 = (Math.Atan2(b1, a1p) / Rad + 360) % 360, h2 = (Math.Atan2(b2, a2p) / Rad + 360) % 360;
+        double dh = c1p * c2p == 0 ? 0 : h2 - h1;
+        dh = dh > 180 ? dh - 360 : dh < -180 ? dh + 360 : dh;
+        double dL = l2 - l1, dC = c2p - c1p, dH = 2 * Math.Sqrt(c1p * c2p) * Math.Sin(dh / 2 * Rad);
+        double lBar = (l1 + l2) / 2, cBarP = (c1p + c2p) / 2;
+        double hBar = h1 + h2;
+        if (c1p * c2p != 0)
+        {
+            if (Math.Abs(h1 - h2) > 180)
+            {
+                hBar += hBar < 360 ? 360 : -360;
+            }
+
+            hBar /= 2;
+        }
+
+        double t = 1 - (0.17 * Math.Cos((hBar - 30) * Rad)) + (0.24 * Math.Cos(2 * hBar * Rad)) + (0.32 * Math.Cos(((3 * hBar) + 6) * Rad)) - (0.2 * Math.Cos(((4 * hBar) - 63) * Rad));
+        double dTheta = 30 * Math.Exp(-Math.Pow((hBar - 275) / 25, 2));
+        double rc = 2 * Math.Sqrt(Math.Pow(cBarP, 7) / (Math.Pow(cBarP, 7) + Math.Pow(25, 7)));
+        double sl = 1 + (0.015 * Math.Pow(lBar - 50, 2) / Math.Sqrt(20 + Math.Pow(lBar - 50, 2)));
+        double sc = 1 + (0.045 * cBarP), sh = 1 + (0.015 * cBarP * t);
+        double rt = -Math.Sin(2 * dTheta * Rad) * rc;
+        return Math.Sqrt(Math.Pow(dL / sl, 2) + Math.Pow(dC / sc, 2) + Math.Pow(dH / sh, 2) + (rt * (dC / sc) * (dH / sh)));
+    }
+
     [Theory]
     [InlineData("blue", TabColor.Blue)]
     [InlineData("BLUE", TabColor.Blue)]

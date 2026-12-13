@@ -170,6 +170,16 @@ public sealed class TabColorTests
                     Assert.Null(Stripe(plain).Background);
                     Assert.True(Stripe(blue).ActualHeight > 0);
 
+                    // At 100 % scaling the stripe of an unselected tab is 3 solid pixels, as thick as the selected tab's accent bar
+                    // and no thicker (orchestrator review: it must read clearly without outranking the accent).
+                    var accent = (Border)Item(blue).Template.FindName("SelectedBar", Item(blue));
+                    Assert.Equal(accent.ActualHeight, Stripe(yellow).ActualHeight);
+                    if (!SystemParameters.HighContrast)
+                    {
+                        Color stripeColor = ((SolidColorBrush)TabColorBrushes.For(TabColor.Yellow, darkTheme)).Color;
+                        Assert.Equal(3, SolidRowsAt96Dpi(control, Stripe(yellow), stripeColor));
+                    }
+
                     Assert.Equal("Color: Blue", AutomationProperties.GetItemStatus(Item(blue)));
                     Assert.Equal(string.Empty, AutomationProperties.GetItemStatus(Item(plain)) ?? string.Empty);
                     var peer = UIElementAutomationPeer.CreatePeerForElement(Item(blue));
@@ -335,6 +345,28 @@ public sealed class TabColorTests
             TabContextMenu.Populate(menu, first); // rebuilt on each open
             Assert.Single(menu.Items.Cast<object>());
         });
+    }
+
+    // Renders the control at 96 DPI and counts the pixel rows that are exactly the stripe's color down the middle of the stripe.
+    private static int SolidRowsAt96Dpi(FrameworkElement control, FrameworkElement stripe, Color color)
+    {
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(control.ActualWidth), (int)Math.Ceiling(control.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(control);
+        Point mid = stripe.TranslatePoint(new Point(stripe.ActualWidth / 2, 0), control);
+        int x = (int)mid.X;
+        int height = bitmap.PixelHeight;
+        var pixels = new byte[4 * height];
+        bitmap.CopyPixels(new Int32Rect(x, 0, 1, height), pixels, 4, 0);
+        int rows = 0;
+        for (int y = 0; y < height; y++)
+        {
+            if (pixels[4 * y] == color.B && pixels[(4 * y) + 1] == color.G && pixels[(4 * y) + 2] == color.R && pixels[(4 * y) + 3] == 255)
+            {
+                rows++;
+            }
+        }
+
+        return rows;
     }
 
     private static void Idle() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

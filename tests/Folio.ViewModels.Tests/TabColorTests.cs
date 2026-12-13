@@ -521,16 +521,16 @@ public sealed class TabColorTests
             DocumentTabViewModel loose = await OpenAsync(w2, t.Temp.File(@"loose\c.md"));
             await SettleAsync(t);
 
-            Assert.Equal(new TabColorResolution(TabColor.Red, TabColorSource.Automatic, repoB), b1.ColorResolution); // first seen
-            Assert.Equal(TabColor.Orange, a1.EffectiveColor);
-            Assert.Equal(TabColor.Orange, a2.EffectiveColor); // another window, a subfolder: the same color
+            Assert.Equal(new TabColorResolution(TabColor.Blue, TabColorSource.Automatic, repoB), b1.ColorResolution); // first seen
+            Assert.Equal(TabColor.Green, a1.EffectiveColor);
+            Assert.Equal(TabColor.Green, a2.EffectiveColor); // another window, a subfolder: the same color
             Assert.Null(loose.EffectiveColor); // outside every repository
-            Assert.Equal("Color: Red (automatic, repository beta)", b1.ColorDescription);
+            Assert.Equal("Color: Blue (automatic, repository beta)", b1.ColorDescription);
 
             await w1.CloseTabAsync(b1, Ct);
             DocumentTabViewModel again = await OpenAsync(w2, t.Temp.File(@"beta\b1.md"));
             await SettleAsync(t);
-            Assert.Equal(TabColor.Red, again.EffectiveColor); // stable for the run
+            Assert.Equal(TabColor.Blue, again.EffectiveColor); // stable for the run
 
             Assert.Empty(Rules(t).Rules); // nothing becomes a rule
         }
@@ -551,7 +551,7 @@ public sealed class TabColorTests
             await SettleAsync(t);
             DocumentTabViewModel b = await OpenAsync(w, t.Temp.File(@"beta\b1.md"));
             await SettleAsync(t);
-            Assert.Equal(TabColor.Orange, b.EffectiveColor);
+            Assert.Equal(TabColor.Green, b.EffectiveColor);
             store.Flush();
             Assert.Empty(store.Rules);
             Assert.False(File.Exists(store.FilePath)); // nothing was ever written
@@ -560,7 +560,7 @@ public sealed class TabColorTests
             var next = new TabColorService(TabColorStore.InMemory()) { AutomaticEnabled = true, MarkerExists = t.App.TabColors.MarkerExists };
             Assert.Null(next.Resolve(null, b.FilePath).Color); // the search runs in the background first
             await next.RepositorySearchesIdle();
-            Assert.Equal(new TabColorResolution(TabColor.Red, TabColorSource.Automatic, repoB), next.Resolve(null, b.FilePath));
+            Assert.Equal(new TabColorResolution(TabColor.Blue, TabColorSource.Automatic, repoB), next.Resolve(null, b.FilePath));
         }
     }
 
@@ -573,19 +573,19 @@ public sealed class TabColorTests
             WindowViewModel w = t.App.NewWindow();
             DocumentTabViewModel a1 = await OpenAsync(w, t.Temp.File(@"alpha\a1.md"));
             DocumentTabViewModel a2 = await OpenAsync(w, t.Temp.File(@"alpha\docs\a2.md"));
-            Rules(t).SetRule(t.Temp.File(@"alpha\docs"), TabColor.Red); // explicit, in use by an open tab
+            Rules(t).SetRule(t.Temp.File(@"alpha\docs"), TabColor.Blue); // explicit, in use by an open tab: the first automatic color
             t.Dispatcher.Pump();
             t.App.SetAutomaticTabColors(true);
             await SettleAsync(t);
 
             Assert.Equal(TabColorSource.Folder, a2.ColorResolution.Source); // the rule wins
-            Assert.Equal(TabColor.Red, a2.EffectiveColor);
-            Assert.Equal(TabColor.Orange, a1.EffectiveColor); // Red is in use explicitly: skipped
+            Assert.Equal(TabColor.Blue, a2.EffectiveColor);
+            Assert.Equal(TabColor.Green, a1.EffectiveColor); // Blue is in use explicitly: skipped
             Assert.Equal(TabColorSource.Automatic, a1.ColorResolution.Source);
 
-            Rules(t).SetRule(repoA, TabColor.Blue); // a rule on the repository itself beats its automatic color
+            Rules(t).SetRule(repoA, TabColor.Purple); // a rule on the repository itself beats its automatic color
             t.Dispatcher.Pump();
-            Assert.Equal(new TabColorResolution(TabColor.Blue, TabColorSource.Folder, repoA), a1.ColorResolution);
+            Assert.Equal(new TabColorResolution(TabColor.Purple, TabColorSource.Folder, repoA), a1.ColorResolution);
             _ = repoB;
         }
     }
@@ -595,10 +595,10 @@ public sealed class TabColorTests
     {
         var colors = new RepositoryColors();
         TabColor[] first = [.. Enumerable.Range(0, 16).Select(i => colors.ColorFor($@"C:\r{i}", []))];
-        Assert.Equal(TabColorPalette.All.Select(i => i.Color), first); // set 1, then set 2
-        Assert.Equal(TabColor.Red, colors.ColorFor(@"C:\r16", [])); // all used once: the first in palette order
-        Assert.Equal(TabColor.Yellow, colors.ColorFor(@"C:\r17", [TabColor.Orange])); // Orange is used twice now
-        Assert.Equal(TabColor.Red, colors.ColorFor(@"C:\R16", [])); // known repositories keep theirs, case ignored
+        Assert.Equal(TabColorPalette.AutomaticOrder, first); // set 1, then set 2, in the automatic order
+        Assert.Equal(TabColor.Blue, colors.ColorFor(@"C:\r16", [])); // all used once: the first in the automatic order
+        Assert.Equal(TabColor.Orange, colors.ColorFor(@"C:\r17", [TabColor.Green])); // Blue and Green are used twice now
+        Assert.Equal(TabColor.Blue, colors.ColorFor(@"C:\R16", [])); // known repositories keep theirs, case ignored
         Assert.Null(colors.Peek(@"C:\unknown"));
         Assert.Equal(18, colors.Assigned.Count);
     }
@@ -619,7 +619,7 @@ public sealed class TabColorTests
             settings.Store.Update(s => s with { Display = s.Display with { ColorTabsByRepository = true } });
             t.Dispatcher.Pump();
             await SettleAsync(t);
-            Assert.Equal(TabColor.Red, a.EffectiveColor);
+            Assert.Equal(TabColor.Blue, a.EffectiveColor);
 
             settings.Store.Update(s => s with { Display = s.Display with { ColorTabsByRepository = false } });
             t.Dispatcher.Pump();
@@ -629,8 +629,8 @@ public sealed class TabColorTests
             settings.Store.Update(s => s with { Display = s.Display with { ColorTabsByRepository = true } });
             t.Dispatcher.Pump();
             await SettleAsync(t);
-            Assert.Equal(TabColor.Red, a.EffectiveColor);
-            Assert.Equal(TabColor.Orange, b.EffectiveColor);
+            Assert.Equal(TabColor.Blue, a.EffectiveColor);
+            Assert.Equal(TabColor.Green, b.EffectiveColor);
         }
     }
 
@@ -644,23 +644,23 @@ public sealed class TabColorTests
             WindowViewModel w = t.App.NewWindow();
             DocumentTabViewModel a = await OpenAsync(w, t.Temp.File(@"alpha\docs\a2.md"));
             await SettleAsync(t);
-            Assert.Equal(TabColor.Red, a.EffectiveColor);
+            Assert.Equal(TabColor.Blue, a.EffectiveColor);
 
             TabColorDialogViewModel d = Dialog(t, a);
             TabColorSegmentViewModel root = d.SelectedSegment!;
             Assert.Equal(repoA, root.Path);
-            Assert.Equal(TabColor.Red, root.AutomaticColor);
+            Assert.Equal(TabColor.Blue, root.AutomaticColor);
             Assert.True(root.IsAutomatic);
             Assert.Null(root.RuleColor);
-            Assert.Equal("Red", d.SelectedSwatch.Name);
+            Assert.Equal("Blue", d.SelectedSwatch.Name);
             d.SelectSegment(d.Segments[^1]);
-            Assert.Contains("color Red (automatic, not saved)", root.AccessibleName, StringComparison.Ordinal);
-            Assert.Equal(TabColor.Red, root.DisplayColor);
+            Assert.Contains("color Blue (automatic, not saved)", root.AccessibleName, StringComparison.Ordinal);
+            Assert.Equal(TabColor.Blue, root.DisplayColor);
             d.SelectSegment(root);
 
             d.Apply();
             t.Dispatcher.Pump();
-            Assert.Equal(TabColor.Red, Rules(t).RuleAt(repoA)!.Color);
+            Assert.Equal(TabColor.Blue, Rules(t).RuleAt(repoA)!.Color);
             Assert.Equal(TabColorSource.Folder, a.ColorResolution.Source);
             Assert.False(root.IsAutomatic);
         }

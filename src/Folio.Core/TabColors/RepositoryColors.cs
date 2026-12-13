@@ -2,9 +2,10 @@ namespace Folio.Core.TabColors;
 
 /// <summary>
 /// Automatic tab colors by git repository (folio-7s4, ADR 0823; setting <c>display.colorTabsByRepository</c>). Each repository gets a
-/// color the first time it is asked for, in palette order (set 1, then set 2), skipping colors already in use where possible, and
+/// color the first time it is asked for, in <see cref="TabColorPalette.AutomaticOrder"/> (set 1, then set 2, neighbours far apart),
+/// skipping colors already in use where possible, and
 /// keeps it for the life of this object: one per app run, never saved, so each start of Folio assigns afresh. When every color is
-/// taken, the least used one is reused (the earliest in palette order on a tie). Thread safe.
+/// taken, the least used one is reused (the earliest in that order on a tie). Thread safe.
 /// </summary>
 public sealed class RepositoryColors
 {
@@ -34,8 +35,8 @@ public sealed class RepositoryColors
     }
 
     /// <summary>
-    /// The color of <paramref name="repositoryRoot"/>: the one it was given before, else a new one. A new one is the first palette
-    /// color neither given to another repository nor in <paramref name="explicitInUse"/> (the colors open tabs show from explicit
+    /// The color of <paramref name="repositoryRoot"/>: the one it was given before, else a new one. A new one is the first color of
+    /// <see cref="TabColorPalette.AutomaticOrder"/> neither given to another repository nor in <paramref name="explicitInUse"/> (the colors open tabs show from explicit
     /// rules); when there is none, the color least used by both.
     /// </summary>
     public TabColor ColorFor(string repositoryRoot, IEnumerable<TabColor> explicitInUse)
@@ -60,8 +61,8 @@ public sealed class RepositoryColors
                 uses[color]++;
             }
 
-            // Palette order (set 1, then set 2): the first unused color, else the least used one.
-            TabColor pick = TabColorPalette.All.Select(i => i.Color).MinBy(c => uses[c]);
+            // Automatic order: the first unused color, else the least used one.
+            TabColor pick = TabColorPalette.AutomaticOrder.MinBy(c => uses[c]);
             _assigned[repositoryRoot] = pick;
             return pick;
         }

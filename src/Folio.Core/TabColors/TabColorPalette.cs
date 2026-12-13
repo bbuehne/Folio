@@ -72,6 +72,18 @@ public static class TabColorPalette
     /// <summary>Every color: set 1, then set 2.</summary>
     public static IReadOnlyList<TabColorInfo> All => Entries;
 
+    /// <summary>
+    /// The order automatic repository colors are given out in (ADR 0823): set 1, then set 2, each picked so that a color is as far
+    /// as possible (CIEDE2000, the smaller of the light and dark values) from the colors already given in its set, and clearly
+    /// different from the one given just before it. The smallest difference between neighbours is 29 (Coral, Slate in dark);
+    /// palette order would have put Red next to Orange (10.6 in light), which read as one color on a tab stripe.
+    /// </summary>
+    public static IReadOnlyList<TabColor> AutomaticOrder { get; } =
+    [
+        TabColor.Blue, TabColor.Green, TabColor.Orange, TabColor.Pink, TabColor.Teal, TabColor.Yellow, TabColor.Purple, TabColor.Red,
+        TabColor.Lime, TabColor.Magenta, TabColor.Cyan, TabColor.Brown, TabColor.Indigo, TabColor.Coral, TabColor.Slate, TabColor.Olive,
+    ];
+
     /// <summary>The colors of swatch set <paramref name="set"/> (1 or 2), in order.</summary>
     public static IReadOnlyList<TabColorInfo> InSet(int set) => [.. Entries.Where(e => e.Set == set)];
 

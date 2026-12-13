@@ -95,15 +95,19 @@ public partial class RegionFocusTests
     private static void TabUntil(FolioApp app, string region, int maxPresses = 12)
     {
         string? last = RegionOf(app);
+        var trail = new List<string>();
         for (int i = 0; i < maxPresses; i++)
         {
             Keyboard.Type(VirtualKeyShort.TAB);
             string? now = WaitForChange(app, last);
             if (now == region) return;
+            trail.Add($"{now ?? "no region"} ({Describe(app)})");
             last = now;
         }
 
-        throw new InvalidOperationException($"Tab did not reach {region}; the keyboard is in {RegionOf(app) ?? "no region"}.");
+        // Each press's stop, so a CI failure shows where the Tab order went (CI run 49067452254 ended in "no region").
+        throw new InvalidOperationException(
+            $"Tab did not reach {region}; the keyboard is in {RegionOf(app) ?? "no region"}. Stops: {string.Join(" -> ", trail)}");
     }
 
     private static string? WaitForChange(FolioApp app, string? before)

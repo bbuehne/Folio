@@ -6,10 +6,14 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.4] - Unreleased
+
+A fix for the Tab Color dialog.
+
 ### Fixed
 - The Tab Color dialog's Cancel button and the Escape key did nothing; they now close the dialog without applying. (folio-eef)
 
-## [0.9.3] - Unreleased
+## [0.9.3] - 2026-12-13
 
 Tab colors.
 
@@ -110,6 +114,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.9.4]: https://github.com/bbuehne/Folio/releases/tag/v0.9.4
 [0.9.3]: https://github.com/bbuehne/Folio/releases/tag/v0.9.3
 [0.9.2]: https://github.com/bbuehne/Folio/releases/tag/v0.9.2
 [0.9.1]: https://github.com/bbuehne/Folio/releases/tag/v0.9.1

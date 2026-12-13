@@ -20,6 +20,29 @@ internal static class UserContentLockdown
         "copy", "copyLinkLocation", "copyImage", "copyImageLocation", "selectAll", "cut", "paste", "pasteAndMatchStyle", "undo", "redo",
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Browser arguments of the user-content environment only (folio-qd3, ADR 0820): Chromium itself connects nowhere. Every
+    /// request the view should make raises <c>WebResourceRequested</c> and is answered by the host (the folder, or the host's
+    /// remote fetcher, ADR 0407), so nothing legitimate needs Chromium's own network stack. The paths that never raise that event
+    /// (WebRTC, WebTransport, preconnect, DNS prefetch, speculation-rules prefetch, and anything else the network stack starts by
+    /// itself) are closed here, each covered twice where a second mechanism exists:
+    /// <list type="bullet">
+    /// <item><c>--host-resolver-rules="MAP * ~NOTFOUND"</c>: every host name and IP literal Chromium's resolver is asked for fails,
+    /// so no TCP connect, QUIC handshake or DNS query starts.</item>
+    /// <item><c>--proxy-server=http://folio-no-network.invalid:9</c> with <c>--proxy-bypass-list=&lt;-loopback&gt;</c>: every
+    /// connection goes through a proxy that cannot be resolved (by the rule above) or reached, and loopback is not exempt, as it is
+    /// by default. Also overrides any system or PAC proxy setting.</item>
+    /// <item><c>--webrtc-ip-handling-policy=disable_non_proxied_udp</c>: WebRTC sends no UDP (no STUN, no TURN over UDP, no host
+    /// candidates) and its TCP goes through the proxy above.</item>
+    /// </list>
+    /// Each was checked against a real runtime one at a time (ADR 0820); <c>HtmlNetworkPathTests</c> is the tripwire if a runtime
+    /// ever stops honouring one.
+    /// </summary>
+    public const string BrowserArguments =
+        "--host-resolver-rules=\"MAP * ~NOTFOUND\" " +
+        "--proxy-server=http://folio-no-network.invalid:9 --proxy-bypass-list=<-loopback> " +
+        "--webrtc-ip-handling-policy=disable_non_proxied_udp";
+
     public static void ApplySettings(CoreWebView2Settings settings, bool scriptsEnabled)
     {
         ArgumentNullException.ThrowIfNull(settings);

@@ -95,7 +95,7 @@ Pooled keep-alive connections stay on the address checked when they were opened.
 - Remote requests no longer share Chromium's HTTP cache, cookies or connection pool: every load is a fresh host fetch, and no
   cookie is sent or kept. Remote sites that need cookies or `Authorization` do not work in the HTML view. TLS is .NET's
   (system trust store); certificate errors fail the request (the view could not have overridden them anyway).
-- **Residual risk (folio-qd3):** paths that never raise `WebResourceRequested` are not covered: WebTransport (QUIC; allowed
+- **Residual risk (folio-qd3), closed by [ADR 0820](0820-html-view-chromium-connects-nowhere.md):** paths that never raise `WebResourceRequested` are not covered: WebTransport (QUIC; allowed
   by `connect-src https:`), WebRTC ICE/STUN packets to any host and port, and `<link rel=preconnect>` (a TCP/TLS connect
   with no request). None can carry an HTTP request to a local web service, but they can reach local ports. DNS prefetch
   still leaks names to the resolver.

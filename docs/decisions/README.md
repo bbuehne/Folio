@@ -287,6 +287,7 @@ Status meanings:
 | [0817](0817-snap-runs-under-a-temporary-drive-letter.md) | Snap runs under a temporary drive letter | Accepted (revisit) | 2026-12-12 |
 | [0818](0818-free-code-signing-through-signpath.md) | Free code signing through the SignPath Foundation | On hold (stay unsigned) | 2026-12-12 |
 | [0819](0819-folio-on-winget.md) | Folio on winget | On hold (needs signed releases) | 2026-12-12 |
+| [0820](0820-html-view-chromium-connects-nowhere.md) | HTML view: Chromium itself connects nowhere (browser arguments on the user-content environment) | Accepted (revisit) | 2026-12-12 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

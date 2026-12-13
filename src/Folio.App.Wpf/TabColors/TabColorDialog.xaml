@@ -210,7 +210,7 @@
             <Button x:Name="ApplyButton" Content="Apply" IsDefault="True" MinWidth="80" Margin="0,0,8,0" Click="OnApplyClick"
                     Style="{DynamicResource AccentButtonStyle}"
                     AutomationProperties.AutomationId="TabColorApply" />
-            <Button Content="Cancel" IsCancel="True" MinWidth="80"
+            <Button Content="Cancel" IsCancel="True" MinWidth="80" Click="OnCancelClick"
                     AutomationProperties.AutomationId="TabColorCancel" />
         </StackPanel>
     </StackPanel>

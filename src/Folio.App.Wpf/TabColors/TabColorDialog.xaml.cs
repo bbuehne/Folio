@@ -134,6 +134,10 @@ public partial class TabColorDialog : Window
         Close();
     }
 
+    // IsCancel closes only a window shown with ShowDialog; this dialog is modeless, so Cancel (and Escape, which IsCancel
+    // maps to this button) must close it here (owner report on 0.9.3, folio-7s4 follow-up).
+    private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
+
     private void OnModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TabColorDialogViewModel.ActiveSet))

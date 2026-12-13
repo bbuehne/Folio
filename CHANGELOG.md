@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Fixed
+- The Tab Color dialog's Cancel button and the Escape key did nothing; they now close the dialog without applying. (folio-eef)
+
 ## [0.9.3] - Unreleased
 
 Tab colors.

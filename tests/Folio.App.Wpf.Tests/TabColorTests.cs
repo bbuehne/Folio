@@ -307,6 +307,19 @@ public sealed class TabColorTests
                 Assert.False(applied.IsVisible);
                 Assert.Equal(TabColor.Green, t.App.TabColors.Store.RuleAt(repo)!.Color);
                 Assert.Equal(TabColor.Pink, tab.EffectiveColor); // the file's own rule still wins
+
+                // Cancel closes the modeless dialog without applying (IsCancel alone closes only ShowDialog windows).
+                tab.ShowColorDialog();
+                var cancelled = new Folio.App.Wpf.TabColors.TabColorDialog(presenter.Last!) { Left = -10000, Top = -10000 };
+                TestWindows.MakeNonActivating(cancelled).Show();
+                Idle();
+                RadioButton blue = Descendants<RadioButton>(cancelled).Single(r => AutomationProperties.GetAutomationId(r) == "TabColorSwatch_Blue");
+                ((System.Windows.Automation.Provider.ISelectionItemProvider)UIElementAutomationPeer.CreatePeerForElement(blue)
+                    .GetPattern(PatternInterface.SelectionItem)).Select();
+                Click(Descendants<Button>(cancelled).Single(b => AutomationProperties.GetAutomationId(b) == "TabColorCancel"));
+                Idle();
+                Assert.False(cancelled.IsVisible);
+                Assert.Equal(TabColor.Green, t.App.TabColors.Store.RuleAt(repo)!.Color); // nothing applied
             });
         }
         finally

@@ -118,6 +118,13 @@ internal sealed class SnapShotSpec
     public SnapCrashedRunSpec? CrashedRun { get; init; }
 
     /// <summary>
+    /// Start as the first run after an update (ADR 0822): the path (relative to the manifest) of a Markdown file used as the
+    /// build's bundled release notes, so the "What's new" notice and Settings' button show. The run's last-run version is seeded
+    /// as 0.0.1. The file is copied beside the Folio.exe under test as <c>release-notes.md</c> for the run and removed again.
+    /// </summary>
+    public string? WhatsNewNotes { get; init; }
+
+    /// <summary>
     /// Open the shot's folder (its files and support files) as the window's workspace, so the sidebar tree shows it
     /// (folio-y2u.1). The files are still opened as tabs.
     /// </summary>
@@ -300,6 +307,9 @@ internal sealed record SnapShot(
     /// <summary>Files the previous (crashed) run left unsaved, or null for a normal start (ADR 0800).</summary>
     public IReadOnlyList<SnapInput>? CrashedRunUnsaved { get; init; }
 
+    /// <summary>Full path of the file to use as the build's bundled release notes (the "first start after an update" shot), or null.</summary>
+    public string? WhatsNewNotesPath { get; init; }
+
     /// <summary>Open the shot's folder as the window's workspace (the sidebar tree), before its files.</summary>
     public bool Workspace { get; init; }
 
@@ -316,7 +326,7 @@ internal sealed record SnapShot(
     public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
 
     /// <summary>True for a shot that needs a Folio process of its own per theme: settings to apply, or state its steps change.</summary>
-    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null;
+    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null;
 }
 
 /// <summary>
@@ -553,7 +563,17 @@ internal sealed partial class SnapManifest
                 crashedRun = unsaved;
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
+            string? whatsNewNotes = null;
+            if (shot.WhatsNewNotes is { } notesRelative)
+            {
+                whatsNewNotes = System.IO.Path.GetFullPath(System.IO.Path.Combine(baseDirectory, notesRelative));
+                if (!System.IO.File.Exists(whatsNewNotes))
+                {
+                    throw new SnapException($"{where}: whatsNewNotes '{notesRelative}' does not exist.");
+                }
+            }
+
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
         return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps);

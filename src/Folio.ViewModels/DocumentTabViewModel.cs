@@ -354,11 +354,31 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// </summary>
     public bool IsReadOnlyFile => _fileReadOnly;
 
+    /// <summary>
+    /// Set by the app for a document that is Folio's own copy (the release notes, ADR 0822): its read-only attribute is Folio's
+    /// doing, not the user's, so the notice says that instead of advising to clear the attribute. The editing lock is unchanged.
+    /// Null for every user file (ADR 0180's text applies).
+    /// </summary>
+    public string? AppOwnedReadOnlyMessage
+    {
+        get => _appOwnedReadOnlyMessage;
+        internal set
+        {
+            if (_appOwnedReadOnlyMessage != value)
+            {
+                _appOwnedReadOnlyMessage = value;
+                OnPropertyChanged(nameof(ReadOnlyMessage));
+            }
+        }
+    }
+
+    private string? _appOwnedReadOnlyMessage;
+
     /// <summary>The notice to show for a read-only document, or null.</summary>
     public string? ReadOnlyMessage => _readOnlyReason switch
     {
         ReadOnlyReason.None => _fileReadOnly
-            ? "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy."
+            ? _appOwnedReadOnlyMessage ?? "This file has the read-only attribute set, so editing is disabled. Clear the attribute in the file's properties to edit it, or use Save As to keep a copy."
             : null,
         ReadOnlyReason.InvalidEncodedData => "This file contains bytes Folio cannot read as text; editing is disabled so they are not changed.",
         ReadOnlyReason.NotRoundTrippable => "This file contains bytes Folio cannot preserve; editing is disabled.",

@@ -15,6 +15,34 @@
       "crashedRun": { "unsavedFiles": [ { "path": "../../fixtures/markdown/task-lists.md" } ] }
     },
     {
+      // The first start after an update (folio-bie, ADR 0822): last run 0.0.1, release notes bundled with the build, so the
+      // "What's new" notice shows under the menu (it takes no focus). The shot's own window shows it too.
+      "name": "whats-new-notice",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "whatsNewNotes": "../../docs/release-notes/0.9.1.md"
+    },
+    {
+      // View release notes from the notice: the notes in a read-only tab, rendered, with the Release page link at the end.
+      "name": "whats-new-notes-tab",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "whatsNewNotes": "../../docs/release-notes/0.9.1.md",
+      "afterLoad": [
+        { "step": "invoke", "id": "Recovery_ShowDetails", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Settings > Updates and about with "What's new in this version" beside "Check for updates now".
+      "name": "settings-about-whats-new",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "whatsNewNotes": "../../docs/release-notes/0.9.1.md",
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_about", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_WhatsNew", "timeoutSeconds": 20 }
+      ]
+    },
+    {
       // Settings > Appearance (the page the window opens on): theme, document zoom, interface size (folio-5l5, ADR 0808). Document zoom is 125%, so its row shows the changed bar and its reset button.
       "name": "settings-appearance",
       "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],

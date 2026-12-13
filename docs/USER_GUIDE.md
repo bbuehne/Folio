@@ -122,7 +122,9 @@ There are eight pages. This is the Appearance page:
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content. |
 | **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
 | **Windows integration** | Make Folio the default for Markdown and HTML files, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
-| **Updates and about** | The version, Check for updates now, check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
+| **Updates and about** | The version, Check for updates now, What's new in this version (the release notes in a read-only tab), check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
+
+When an update is offered, Release Notes opens what changed in a read-only tab and Release Page opens the GitHub release in your browser. After an update, Folio shows "What's new" once in a bar under the menu; the same notes are under Settings > Updates and about.
 
 The search box finds settings from every page. "Changed only" lists what differs from the default:
 

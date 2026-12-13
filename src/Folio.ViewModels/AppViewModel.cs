@@ -366,6 +366,48 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         return _updates;
     }
 
+    /// <summary>Shows release notes in a read-only tab (ADR 0822), or null until the shell attaches it.</summary>
+    public ReleaseNotesViewer? ReleaseNotes { get; private set; }
+
+    /// <summary>Opens links of the update flow (the release page) in the system browser, or null.</summary>
+    public IExternalLauncher? ExternalLauncher { get; private set; }
+
+    /// <summary>True when "What's new in this version" has notes to show (an installed or packed build).</summary>
+    public bool CanShowWhatsNew => ReleaseNotes is { HasInstalledNotes: true } && !_disposed;
+
+    /// <summary>Connects the release notes viewer (ADR 0822). Call once at startup.</summary>
+    /// <param name="viewer">Shows the notes of an offered update and of the running version.</param>
+    /// <param name="launcher">Opens the release page in the browser; null leaves out the "Release Page" choice.</param>
+    public void AttachReleaseNotes(ReleaseNotesViewer viewer, IExternalLauncher? launcher)
+    {
+        ArgumentNullException.ThrowIfNull(viewer);
+        if (ReleaseNotes is not null)
+        {
+            throw new InvalidOperationException("Release notes are already attached.");
+        }
+
+        ReleaseNotes = viewer;
+        ExternalLauncher = launcher;
+    }
+
+    /// <summary>
+    /// Opens the release notes of the running version in a read-only tab ("What's new in this version" in Settings, and the
+    /// notice after an update). Explains it when this build has none (a dev or test build). Returns whether a tab was opened.
+    /// </summary>
+    public async Task<bool> ShowWhatsNewAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (ReleaseNotes is { HasInstalledNotes: true } viewer && await viewer.ShowInstalledAsync().ConfigureAwait(true))
+        {
+            return true;
+        }
+
+        await Dialogs.ShowErrorAsync(
+            "Release notes unavailable",
+            "This copy of Folio has no release notes of its own. Installed copies do; the GitHub releases page lists every version.").ConfigureAwait(true);
+        return false;
+    }
+
     /// <summary>"Make Folio the default" (ADR 0735): the notice, and the Settings and Welcome buttons; null until attached (installed copies and the test hook only).</summary>
     public Integration.DefaultAppViewModel? DefaultApp { get; private set; }
 
@@ -562,6 +604,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     RevealInExplorer = _workspaceShell is { } shell ? path => Task.FromResult(shell.RevealInExplorer(path)) : null,
                     CheckForUpdates = _updates is null ? null : () => _commands.ExecuteAsync(CommandIds.AppCheckForUpdates),
                     CanCheckForUpdates = () => CanCheckForUpdates,
+                    ShowWhatsNew = () => ShowWhatsNewAsync(),
+                    CanShowWhatsNew = () => CanShowWhatsNew,
                     ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.AppCommandPalette),
                 });
             model.Disposed += (_, _) =>
@@ -1041,6 +1085,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             {
                 _autosave?.Track(tab);
                 _externalChanges?.Track(tab);
+                if (ReleaseNotes is { } notes && notes.OwnsDocument(tab.FilePath))
+                {
+                    // Folio's own read-only copy of the release notes (ADR 0822), also when restored with the session.
+                    tab.AppOwnedReadOnlyMessage = ReleaseNotesViewer.ReadOnlyNotice;
+                }
             }
         }
     }

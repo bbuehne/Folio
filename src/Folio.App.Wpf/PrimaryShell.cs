@@ -306,6 +306,15 @@ internal sealed class PrimaryShell
             () => appViewModel.RecoveryNotice?.ShowEditorRestarted(_logging.CurrentLogFile));
         session.Attach(appViewModel, _dispatcher);
         UpdateCoordinator updateCoordinator = appViewModel.AttachUpdates(updates, _logging.LoggerFactory.CreateLogger("Folio.Updates"));
+        // Release notes (ADR 0822): shown with the Markdown view in a read-only tab, before an update (from the feed) and after it
+        // (the copy that ships with this build). The release page opens in the system browser.
+        appViewModel.AttachReleaseNotes(
+            new ReleaseNotesViewer(
+                new Folio.Core.Updates.ReleaseNotesFiles(_paths, AppContext.BaseDirectory),
+                async path => await appViewModel.OpenPathsAsync([path], newWindow: false).ConfigureAwait(true),
+                new Uri(Folio.Core.Updates.UpdateFeed.DefaultRepositoryUrl),
+                Program.Version),
+            editorContext.ExternalLauncher);
         // The opt-in check after startup (ADR 0702): off by default, never for a --wait background primary.
         _startupUpdateCheck = options.BackgroundPrimary || !Folio.Core.Updates.UpdatePolicy.ShouldCheckAtStartup(updates.Availability, settings.Current.Updates.CheckOnStartup)
             ? null
@@ -400,6 +409,7 @@ internal sealed class PrimaryShell
     private async Task StartAsync(LaunchOptions options)
     {
         await StartWindowsAsync(options).ConfigureAwait(true);
+        ShowWhatsNewIfUpdated(options);
         if (_showWelcomeAtStart)
         {
             // First run after Setup (ADR 0731): the Welcome comes before the startup update check, which then follows the
@@ -432,6 +442,43 @@ internal sealed class PrimaryShell
             {
                 _log.LogError(ex, "The startup update check failed");
             }
+        }
+    }
+
+    /// <summary>
+    /// The one-time "What's new in Folio {version}" notice on the first start after an update (ADR 0822): a banner under the
+    /// menu that takes no focus and blocks nothing, with a button that opens the notes in a tab. The version is recorded at
+    /// every start, so the notice never repeats; a fresh install, a dev or test build (no bundled notes) and a downgrade show nothing.
+    /// </summary>
+    private void ShowWhatsNewIfUpdated(LaunchOptions options)
+    {
+        try
+        {
+            AppViewModel app = _appViewModel!;
+            var store = new Folio.Core.Updates.LastRunVersionStore(_paths);
+            string running = Program.Version;
+            string? last = store.Read();
+            bool notes = app.CanShowWhatsNew;
+            if (!options.BackgroundPrimary
+                && Folio.Core.Updates.WhatsNewPolicy.ShouldShow(last, running, notes)
+                && app.RecoveryNotice is { } notice
+                && notice.ShowWhatsNew(ReleaseNotesViewer.Display(running), () => app.ShowWhatsNewAsync()))
+            {
+                _log.LogInformation("What's new notice shown: {Last} -> {Running}", last, running);
+            }
+            else
+            {
+                _log.LogInformation("What's new notice not shown (last run {Last}, running {Running}, notes bundled {Notes})", last ?? "none", running, notes);
+            }
+
+            if (!store.Write(running))
+            {
+                _log.LogWarning("The running version could not be recorded; the What's new notice may show again");
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "The What's new check failed");
         }
     }
 

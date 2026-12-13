@@ -23,6 +23,12 @@ public sealed class UpdateCoordinator
     /// <summary>Choice id: do nothing.</summary>
     public const string ChoiceLater = "notNow";
 
+    /// <summary>Choice id: open the offered version's release notes in a read-only tab (ADR 0822); the offer is left for the next check.</summary>
+    public const string ChoiceNotes = "releaseNotes";
+
+    /// <summary>Choice id: open the offered version's GitHub release page in the browser, then ask again.</summary>
+    public const string ChoicePage = "releasePage";
+
     /// <summary>Choice id of the single button of an information message.</summary>
     public const string ChoiceOk = "ok";
 
@@ -147,16 +153,7 @@ public sealed class UpdateCoordinator
         }
 
         _log.LogInformation("Update available: {Version} (running {Current})", offer.Version, _service.CurrentVersion);
-        string? choice = await _app.Dialogs.PickChoiceAsync(new ChoiceRequest(
-            "Update available",
-            $"Folio {offer.Version} is available{SizeText(offer.SizeBytes)}. You have {_service.CurrentVersion}." + Environment.NewLine + Environment.NewLine +
-            "Restart and Update closes Folio the same way Exit does: your open files and unsaved changes are kept for the next start " +
-            "(or you are asked about the ones that cannot be kept), then Folio is updated and started again.",
-            [
-                new ChoiceOption(ChoiceRestart, "Restart and Update"),
-                new ChoiceOption(ChoiceOnClose, "Install When Folio Closes"),
-                new ChoiceOption(ChoiceLater, "Not Now"),
-            ])).ConfigureAwait(true);
+        string? choice = await AskAboutOfferAsync(offer).ConfigureAwait(true);
         if (choice is not (ChoiceRestart or ChoiceOnClose))
         {
             _log.LogInformation("Update {Version} declined for now", offer.Version);
@@ -183,6 +180,70 @@ public sealed class UpdateCoordinator
         }
 
         await RestartAsync(offer, cancellationToken).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The "Update available" question. "Release Page" opens the release in the browser and asks again; "Release Notes" opens
+    /// the notes in a read-only tab and ends the question (a modal prompt would hide the tab), so the user decides at the next
+    /// check, which the tab's first line says. Both only appear when there is something to show.
+    /// </summary>
+    private async Task<string?> AskAboutOfferAsync(UpdateOffer offer)
+    {
+        ReleaseNotesViewer? viewer = _app.ReleaseNotes;
+        IExternalLauncher? launcher = _app.ExternalLauncher;
+        Uri? page = viewer?.PageUrl(offer.Version);
+        bool canShowNotes = viewer is not null && offer.Notes.Count > 0;
+        bool canShowPage = page is not null && launcher is not null;
+        while (true)
+        {
+            List<ChoiceOption> options =
+            [
+                new ChoiceOption(ChoiceRestart, "Restart and Update"),
+                new ChoiceOption(ChoiceOnClose, "Install When Folio Closes"),
+            ];
+            if (canShowNotes)
+            {
+                options.Add(new ChoiceOption(ChoiceNotes, "Release Notes"));
+            }
+
+            if (canShowPage)
+            {
+                options.Add(new ChoiceOption(ChoicePage, "Release Page"));
+            }
+
+            options.Add(new ChoiceOption(ChoiceLater, "Not Now"));
+            string message =
+                $"Folio {offer.Version} is available{SizeText(offer.SizeBytes)}. You have {_service.CurrentVersion}." + Environment.NewLine + Environment.NewLine +
+                "Restart and Update closes Folio the same way Exit does: your open files and unsaved changes are kept for the next start " +
+                "(or you are asked about the ones that cannot be kept), then Folio is updated and started again.";
+            if (page is not null)
+            {
+                message += Environment.NewLine + Environment.NewLine + "Release page: " + page.AbsoluteUri;
+            }
+
+            string? choice = await _app.Dialogs.PickChoiceAsync(new ChoiceRequest("Update available", message, options)).ConfigureAwait(true);
+            switch (choice)
+            {
+                case ChoicePage when canShowPage:
+                    if (!launcher!.TryOpen(page!))
+                    {
+                        _log.LogWarning("The release page {Page} could not be opened", page);
+                    }
+
+                    continue;
+                case ChoiceNotes when canShowNotes:
+                    if (await viewer!.ShowOfferAsync(offer).ConfigureAwait(true))
+                    {
+                        _log.LogInformation("Release notes of {Version} opened; the update is left for the next check", offer.Version);
+                        return ChoiceNotes;
+                    }
+
+                    await _app.Dialogs.ShowErrorAsync("Release notes unavailable", "The release notes could not be opened. The release page has them: " + page!.AbsoluteUri).ConfigureAwait(true);
+                    continue;
+                default:
+                    return choice;
+            }
+        }
     }
 
     /// <summary>

@@ -190,11 +190,17 @@ try {
     }
     Write-Host "Preview handler: added $added files beside $MainExe"
 
+    # The running version's own release notes ship beside Folio.exe (ADR 0822): "What's new" after an update and in Settings reads
+    # this copy, so it always matches the installed version (Folio.Core.Updates.ReleaseNotesFiles.BundledFileName).
+    $bundledNotes = Join-Path $PublishDir 'release-notes.md'
+    if ($ReleaseNotes -ne '') { Copy-Item -LiteralPath (Resolve-Path -LiteralPath $ReleaseNotes).Path -Destination $bundledNotes }
+
     foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'web\editor.html', 'web\explorer-preview.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe', $PreviewHandlerExe, 'Folio.PreviewHandler.dll', 'Folio.PreviewHandler.runtimeconfig.json')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $required))) {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
         }
     }
+    if ($ReleaseNotes -ne '' -and -not (Test-Path -LiteralPath $bundledNotes)) { throw 'The release notes were not copied into the publish folder.' }
     # The bundled runtime must carry the security fix (folio-4x5.10): check the runtime packs the publish actually used, from
     # the app's deps.json (native DLLs report build numbers, not the .NET version).
     # The preview handler shares the folder's runtime files, so its packs are checked the same way.

@@ -16,6 +16,9 @@ public enum RecoveryNoticeKind
 
     /// <summary>An editor's WebView2 process stopped and the editor was rebuilt from Folio's own copy of the text.</summary>
     EditorRestarted,
+
+    /// <summary>Folio was updated since the last start: "What's new in Folio {version}" (ADR 0822).</summary>
+    WhatsNew,
 }
 
 /// <summary>
@@ -28,6 +31,7 @@ public enum RecoveryNoticeKind
 public sealed partial class RecoveryNoticeViewModel : ObservableObject
 {
     private readonly Func<string, bool> _reveal;
+    private Func<Task>? _openWhatsNew;
 
     /// <param name="reveal">Shows a file in File Explorer (selected); false when the shell failed.</param>
     /// <param name="logsDirectory">The log folder, revealed when no crash report or log file of the previous run is known.</param>
@@ -36,7 +40,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         _reveal = reveal ?? throw new ArgumentNullException(nameof(reveal));
         ArgumentException.ThrowIfNullOrWhiteSpace(logsDirectory);
         LogsDirectory = logsDirectory;
-        ShowDetailsCommand = new RelayCommand(ShowDetails, () => DetailsPath is not null);
+        ShowDetailsCommand = new RelayCommand(ShowDetails, () => DetailsPath is not null || Kind == RecoveryNoticeKind.WhatsNew);
         DismissCommand = new RelayCommand(Dismiss);
     }
 
@@ -46,6 +50,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     /// <summary>What the notice shows; <see cref="RecoveryNoticeKind.Hidden"/> when nothing.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNoticeVisible))]
+    [NotifyPropertyChangedFor(nameof(HasDetails))]
     public partial RecoveryNoticeKind Kind { get; private set; }
 
     /// <summary>The first line.</summary>
@@ -73,7 +78,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     public bool IsNoticeVisible => Kind != RecoveryNoticeKind.Hidden;
 
     /// <summary>True when the details button is shown.</summary>
-    public bool HasDetails => DetailsPath is not null;
+    public bool HasDetails => DetailsPath is not null || Kind == RecoveryNoticeKind.WhatsNew;
 
     /// <summary>Reveals <see cref="DetailsPath"/> in File Explorer.</summary>
     public IRelayCommand ShowDetailsCommand { get; }
@@ -129,16 +134,71 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         ShowDetailsCommand.NotifyCanExecuteChanged();
     }
 
+    /// <summary>
+    /// After an update: "What's new in Folio {version}" with a button that opens the release notes in a read-only tab. Nothing
+    /// takes focus: the person decides whether to look. Never replaces a crash or editor notice that is still showing (the
+    /// notes stay reachable from Settings, Updates and about). Returns whether the notice was shown.
+    /// </summary>
+    /// <param name="version">The version now running.</param>
+    /// <param name="openNotes">Opens the notes in a tab.</param>
+    public bool ShowWhatsNew(string version, Func<Task> openNotes)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+        ArgumentNullException.ThrowIfNull(openNotes);
+        if (IsNoticeVisible)
+        {
+            return false;
+        }
+
+        _openWhatsNew = openNotes;
+        Message = "What's new in Folio " + version;
+        Detail = "Folio was updated. The release notes list what changed.";
+        DetailsPath = null;
+        DetailsLabel = "View _release notes";
+        RevealError = null;
+        Kind = RecoveryNoticeKind.WhatsNew;
+        OnPropertyChanged(nameof(HasDetails));
+        ShowDetailsCommand.NotifyCanExecuteChanged();
+        return true;
+    }
+
     private void ShowDetails()
     {
+        if (Kind == RecoveryNoticeKind.WhatsNew)
+        {
+            // The notes open in a tab; the notice goes away because it has done its job (it shows once per version).
+            Func<Task>? open = _openWhatsNew;
+            Dismiss();
+            if (open is not null)
+            {
+                _ = RunAsync(open);
+            }
+
+            return;
+        }
+
         if (DetailsPath is { } path)
         {
             RevealError = _reveal(path) ? null : "File Explorer could not be opened. The file is " + path;
         }
     }
 
+    private static async Task RunAsync(Func<Task> open)
+    {
+        try
+        {
+            await open().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The opener reports its own failures to the person; a notice button must never fault the UI thread.
+            System.Diagnostics.Debug.WriteLine(ex);
+        }
+    }
+
     private void Dismiss()
     {
+        _openWhatsNew = null;
         Kind = RecoveryNoticeKind.Hidden;
         RevealError = null;
     }

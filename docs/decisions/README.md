@@ -289,6 +289,7 @@ Status meanings:
 | [0819](0819-folio-on-winget.md) | Folio on winget | On hold (needs signed releases) | 2026-12-12 |
 | [0820](0820-html-view-chromium-connects-nowhere.md) | HTML view: Chromium itself connects nowhere (browser arguments on the user-content environment) | Accepted (revisit) | 2026-12-12 |
 | [0821](0821-f6-region-cycling-and-tab-order.md) | F6 region cycling and the Tab order | Accepted (revisit) | 2026-12-12 |
+| [0822](0822-release-notes-in-the-update-flow.md) | Release notes in the update flow (before installing, after the update, in Settings) | Accepted (revisit) | 2026-12-13 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

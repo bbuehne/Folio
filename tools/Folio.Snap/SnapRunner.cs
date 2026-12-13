@@ -103,6 +103,18 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             }
 
             _folio?.Dispose();
+            if (_bundledNotesCopy is { } bundledNotes)
+            {
+                try
+                {
+                    File.Delete(bundledNotes);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    output.WriteLine($"Folio.Snap: could not remove {bundledNotes}: {ex.Message}");
+                }
+            }
+
             if (onExit is not null)
             {
                 AppDomain.CurrentDomain.ProcessExit -= onExit;
@@ -120,6 +132,27 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             }
         }
     }
+
+    /// <summary>
+    /// The first start after an update (ADR 0822): the previous run's version is recorded as 0.0.1 and the shot's notes become the
+    /// bundled <c>release-notes.md</c> beside the Folio.exe under test (removed again in <see cref="RunAsync"/>'s cleanup).
+    /// </summary>
+    private void SeedWhatsNew(string notesPath, string shotData)
+    {
+        AppPaths paths = AppPaths.Resolve(shotData, _ => null, _ => shotData);
+        Directory.CreateDirectory(paths.StateDirectory);
+        File.WriteAllText(paths.LastRunVersionFile, "0.0.1");
+        string bundled = Path.Combine(Path.GetDirectoryName(options.FolioExe)!, "release-notes.md");
+        if (File.Exists(bundled) && _bundledNotesCopy is null)
+        {
+            throw new SnapException($"{bundled} already exists; Folio.Snap will not overwrite a build's own release notes.");
+        }
+
+        File.Copy(notesPath, bundled, overwrite: true);
+        _bundledNotesCopy = bundled;
+    }
+
+    private string? _bundledNotesCopy;
 
     private async Task QuitAndWaitAsync(AutomationClient client, CancellationToken cancellationToken)
     {
@@ -406,6 +439,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             await RestoreNoticeSeeder.SeedCrashedRunAsync(shot, shotData, Path.Combine(shotInputs, "previous-run"), cancellationToken).ConfigureAwait(false);
         }
 
+        if (shot.WhatsNewNotesPath is { } notesPath)
+        {
+            SeedWhatsNew(notesPath, shotData);
+        }
+
         string folder = Path.Combine(shotInputs, shot.Name);
         IReadOnlyList<string> paths = PrepareInputs(shotInputs, [shot])[shot];
         _guard.Register(paths);
@@ -647,6 +685,16 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         {
             try
             {
+                // Folio keeps some of its own files read-only (the release notes it shows, ADR 0822).
+                foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    FileAttributes attributes = File.GetAttributes(file);
+                    if ((attributes & FileAttributes.ReadOnly) != 0)
+                    {
+                        File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
+                    }
+                }
+
                 Directory.Delete(root, recursive: true);
                 return;
             }

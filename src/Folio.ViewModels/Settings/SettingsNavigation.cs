@@ -322,6 +322,12 @@ public sealed record SettingsWindowServices
     /// <summary>Whether Check for Updates can run now; null means always when <see cref="CheckForUpdates"/> is set.</summary>
     public Func<bool>? CanCheckForUpdates { get; init; }
 
+    /// <summary>Opens the release notes of the running version in a tab ("What's new in this version", ADR 0822); null hides the button.</summary>
+    public Func<Task>? ShowWhatsNew { get; init; }
+
+    /// <summary>Whether this build has release notes to show; null means always when <see cref="ShowWhatsNew"/> is set.</summary>
+    public Func<bool>? CanShowWhatsNew { get; init; }
+
     /// <summary>Opens the Command Palette, which lists every command with its shortcut; null disables "Show keyboard shortcuts".</summary>
     public Func<Task>? ShowCommandPalette { get; init; }
 }

@@ -6,7 +6,14 @@ namespace Folio.ViewModels.Updates;
 /// <param name="Version">The offered version, for example "1.2.0".</param>
 /// <param name="SizeBytes">Download size of the full package, or 0 when unknown.</param>
 /// <param name="Handle">Passed back to <see cref="IUpdateService"/> unchanged.</param>
-public sealed record UpdateOffer(string Version, long SizeBytes, object Handle);
+public sealed record UpdateOffer(string Version, long SizeBytes, object Handle)
+{
+    /// <summary>
+    /// The release notes the feed carries for this update (<see cref="ReleaseNotes.Select"/>): the target version's, and those of
+    /// versions in between when the update information has them. Empty when the release has no notes.
+    /// </summary>
+    public IReadOnlyList<VersionNotes> Notes { get; init; } = [];
+}
 
 /// <summary>
 /// The shell's updater (ADR 0700, 0703): Velopack in the WPF shell, a fake in tests. The view models decide when to call it;

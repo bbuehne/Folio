@@ -511,8 +511,15 @@
                                                    Visibility="{Binding CheckForUpdatesUnavailableReason, Converter={StaticResource VisibleWhen}}" />
                                     </StackPanel>
                                 </s:SettingCard.Footer>
-                                <Button Content="Check for updates now" Padding="12,4" Command="{Binding CheckForUpdatesCommand}"
-                                        AutomationProperties.AutomationId="Settings_CheckForUpdates" />
+                                <!-- Stacked, so the card keeps the width it had with one button and the version text is not squeezed. -->
+                                <StackPanel>
+                                    <Button Content="Check for updates now" Padding="12,4" Command="{Binding CheckForUpdatesCommand}"
+                                            AutomationProperties.AutomationId="Settings_CheckForUpdates" />
+                                    <!-- The notes of the running version, in a read-only tab (ADR 0822); only in builds that carry them. -->
+                                    <Button Content="What's new in this version" Padding="12,4" Margin="0,8,0,0" Command="{Binding ShowWhatsNewCommand}"
+                                            Visibility="{Binding CanShowWhatsNew, Converter={StaticResource VisibleWhen}}"
+                                            AutomationProperties.AutomationId="Settings_WhatsNew" />
+                                </StackPanel>
                             </s:SettingCard>
                             <s:SettingCard Row="{Binding Rows[updates.checkOnStartup]}">
                                 <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding CheckForUpdatesOnStartup, Mode=TwoWay}"

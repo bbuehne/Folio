@@ -278,6 +278,21 @@ public sealed class SnapManifestTests : IDisposable
         Assert.All(parsed.Shots.SelectMany(s => s.Inputs), i => Assert.True(File.Exists(i.SourcePath)));
     }
 
+    [Fact]
+    public void WhatsNewNotes_ResolveRelativeToTheManifestAndNeedAProcessOfTheirOwn()
+    {
+        File.WriteAllText(Path.Combine(_dir, "notes.md"), "# Folio 0.9.1\n");
+        SnapManifest manifest = Parse("""{ "version": 1, "shots": [ { "name": "n", "files": [ { "path": "a.md" } ], "whatsNewNotes": "notes.md" } ] }""");
+
+        SnapShot shot = Assert.Single(manifest.Shots);
+        Assert.Equal(Path.Combine(_dir, "notes.md"), shot.WhatsNewNotesPath);
+        Assert.True(shot.NeedsOwnProcess);
+    }
+
+    [Fact]
+    public void WhatsNewNotes_ThatDoNotExistAreRejected() =>
+        Assert.Contains("whatsNewNotes", Fails("""{ "version": 1, "shots": [ { "name": "n", "files": [ { "path": "a.md" } ], "whatsNewNotes": "missing.md" } ] }"""), StringComparison.Ordinal);
+
     [Theory]
     [InlineData("""{ "name": "n", "files": [ { "path": "a.md" } ], "crashedRun": {} }""", "needs 1 to")]
     [InlineData("""{ "name": "n", "files": [ { "path": "a.md" } ], "crashedRun": { "unsavedFiles": [ { "path": "a.md" }, { "path": "a.md" } ] } }""", "two crashedRun files")]

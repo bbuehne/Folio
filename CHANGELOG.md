@@ -7,6 +7,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ## [Unreleased]
 
 ### Added
+- **Release notes in the update flow**: the update prompt now has Release Notes (opens the new version's notes in a read-only tab) and Release Page (the GitHub release) next to Restart and Update. On the first start after an update a banner says "What's new in Folio <version>" and opens the notes on request; it never takes focus and shows once. Settings > Updates and about has "What's new in this version". (folio-bie, ADR 0822)
 - **F6 and Shift+F6 move the keyboard between the parts of a window**: the folder tree or Find in Files, the tab bar, banners, the editor, the preview, the outline and the HTML view, in reading order, skipping what is hidden and wrapping around. They work from the editor and the preview too, and are listed in the Command Palette and the Window menu (Focus Next Region, Focus Previous Region). (folio-1nw, ADR 0821)
 
 ### Fixed

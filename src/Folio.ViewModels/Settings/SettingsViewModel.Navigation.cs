@@ -33,6 +33,7 @@ public sealed partial class SettingsViewModel
     private AsyncRelayCommand _openFolderCommand = null!;
     private AsyncRelayCommand _checkForUpdatesCommand = null!;
     private AsyncRelayCommand _showShortcutsCommand = null!;
+    private AsyncRelayCommand _showWhatsNewCommand = null!;
 
     /// <summary>The pages, in list order.</summary>
     public IReadOnlyList<SettingsPageViewModel> Pages => _pages;
@@ -166,6 +167,12 @@ public sealed partial class SettingsViewModel
     /// <summary>Runs Check for Updates (the same command as the File menu).</summary>
     public IAsyncRelayCommand CheckForUpdatesCommand => _checkForUpdatesCommand;
 
+    /// <summary>Opens the release notes of the running version in a read-only tab (ADR 0822).</summary>
+    public IAsyncRelayCommand ShowWhatsNewCommand => _showWhatsNewCommand;
+
+    /// <summary>True when "What's new in this version" is offered at all (installed or packed copies carry notes).</summary>
+    public bool CanShowWhatsNew => _services.ShowWhatsNew is not null && (_services.CanShowWhatsNew?.Invoke() ?? true);
+
     /// <summary>Opens the Command Palette, which lists every command with its shortcut.</summary>
     public IAsyncRelayCommand ShowKeyboardShortcutsCommand => _showShortcutsCommand;
 
@@ -233,6 +240,7 @@ public sealed partial class SettingsViewModel
                 _checkForUpdatesCommand.NotifyCanExecuteChanged();
             },
             () => !_disposed && _services.CheckForUpdates is not null && (_services.CanCheckForUpdates?.Invoke() ?? true));
+        _showWhatsNewCommand = new AsyncRelayCommand(() => _services.ShowWhatsNew!(), () => !_disposed && _services.ShowWhatsNew is not null);
         _showShortcutsCommand = new AsyncRelayCommand(() => _services.ShowCommandPalette!(), () => !_disposed && _services.ShowCommandPalette is not null);
         RefreshRows();
     }

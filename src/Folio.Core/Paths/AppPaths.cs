@@ -58,6 +58,12 @@ public sealed class AppPaths
     public string SessionFile => Path.Combine(StateDirectory, "session.json");
     public string WindowPlacementsFile => Path.Combine(StateDirectory, "window-placements.json");
     public string RecentFile => Path.Combine(StateDirectory, "recent.json");
+
+    /// <summary>The version of the Folio that last started, for the one-time "What's new" (ADR 0822).</summary>
+    public string LastRunVersionFile => Path.Combine(StateDirectory, "last-run-version.txt");
+
+    /// <summary>Where the release notes Folio shows in a read-only tab are written (ADR 0822); Folio's own files, never a user's.</summary>
+    public string ReleaseNotesDirectory => Path.Combine(CacheDirectory, "ReleaseNotes");
     public string HotExitDirectory => Path.Combine(LocalRoot, "HotExit");
     public string LogsDirectory => Path.Combine(LocalRoot, "Logs");
     public string CrashDirectory => Path.Combine(LocalRoot, "Crash");

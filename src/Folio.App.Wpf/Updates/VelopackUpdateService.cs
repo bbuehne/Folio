@@ -72,8 +72,26 @@ internal sealed class VelopackUpdateService : IUpdateService
             return null;
         }
 
+        return BuildOffer(info, CurrentVersion);
+    }
+
+    /// <summary>
+    /// The offer for <paramref name="info"/>, with its release notes (ADR 0822). Velopack's feed entry of each asset carries the
+    /// notes packed with that release (<see cref="VelopackAsset.NotesMarkdown"/>). <see cref="UpdateInfo"/> exposes only the
+    /// target and the delta packages between the installed version and the target, so notes of in-between versions are
+    /// available when those deltas are, and only then; otherwise the target's notes and the release page are all there is.
+    /// </summary>
+    internal static UpdateOffer BuildOffer(UpdateInfo info, string currentVersion)
+    {
         VelopackAsset target = info.TargetFullRelease;
-        return new UpdateOffer(target.Version.ToString(), target.Size, info);
+        string targetVersion = target.Version.ToString();
+        IEnumerable<VersionNotes> candidates = [new VersionNotes(targetVersion, target.NotesMarkdown)];
+        if (info.DeltasToTarget is { Length: > 0 } deltas)
+        {
+            candidates = candidates.Concat(deltas.Select(d => new VersionNotes(d.Version.ToString(), d.NotesMarkdown)));
+        }
+
+        return new UpdateOffer(targetVersion, target.Size, info) { Notes = ReleaseNotes.Select(targetVersion, currentVersion, candidates) };
     }
 
     public Task DownloadAsync(UpdateOffer offer, Action<int>? progress, CancellationToken cancellationToken)

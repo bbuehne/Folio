@@ -183,7 +183,8 @@ public sealed class WorkspaceFileIndexTests
         using var temp = new TempDirectory();
         Write(temp.Path, "a.md");
         var fs = new CountingFileSystem();
-        using var index = new WorkspaceFileIndex(temp.Path, new WorkspaceFileEnumerator(fs), refreshDelay: TimeSpan.FromMilliseconds(150));
+        // The delay must outlast writing the 20 files below: with 150 ms a slow CI runner rebuilt mid-burst (run 49061554662).
+        using var index = new WorkspaceFileIndex(temp.Path, new WorkspaceFileEnumerator(fs), refreshDelay: TimeSpan.FromSeconds(2));
         index.Start();
         await index.WhenIdleAsync(Ct);
         int listedAfterFirst = fs.Listed.Count;

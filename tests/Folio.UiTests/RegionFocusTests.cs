@@ -124,7 +124,9 @@ public partial class RegionFocusTests
     private static string? RegionOf(FolioApp app)
     {
         AutomationElement? element = app.Automation.FocusedElement();
-        var walker = app.Automation.TreeWalkerFactory.GetControlViewWalker();
+        // Raw view: the control view leaves out the page's plain containers (folio-editor, folio-preview, ...), so a walk from
+        // Monaco's text box climbed past them to the TabItem, which in WPF holds the selected content (CI run 49061554662).
+        var walker = app.Automation.TreeWalkerFactory.GetRawViewWalker();
         for (int depth = 0; element is not null && depth < 60; depth++)
         {
             string id = element.Properties.AutomationId.ValueOrDefault ?? string.Empty;
@@ -141,7 +143,8 @@ public partial class RegionFocusTests
             }
 
             if (className == "FindInFilesPanel") return "FindInFiles";
-            if (element.Properties.ControlType.ValueOrDefault == ControlType.TabItem) return "TabStrip";
+            // Only the tab header itself: the TabItem is also an ancestor of everything inside the selected tab.
+            if (depth == 0 && element.Properties.ControlType.ValueOrDefault == ControlType.TabItem) return "TabStrip";
             element = walker.GetParent(element);
         }
 

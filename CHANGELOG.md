@@ -4,6 +4,16 @@ All notable changes to Folio are listed here. The format follows [Keep a Changel
 
 Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up. For the detail of each one (what was built, deferred and found broken, with the reasons) see [docs/PROGRESS.md](docs/PROGRESS.md).
 
+## [0.9.1] - Unreleased
+
+A security update for the HTML view.
+
+### Security
+- **HTML documents can no longer open network connections around Folio's checks.** A script in an HTML document could use WebRTC, WebTransport, preconnect hints or speculative prefetch to reach programs on your own computer or local network, or the internet, without asking. Those paths never pass through Folio's request filter. The HTML view's browser engine now connects nowhere by itself. Everything a document loads goes through Folio, which applies the remote-content setting and refuses local and private addresses. WebRTC no longer works in the HTML view. (folio-qd3, ADR 0820)
+
+### Changed
+- Every file Folio installs now names "Folio" as the product and "Folio contributors" as the publisher in its file details.
+
 ## [0.9.0] - 2026-12-12
 
 The first public beta. It runs on Windows 11 (64-bit). The installer is not code-signed, so Windows SmartScreen warns when you run it. See the [README](README.md) for what that means and for the known limits.
@@ -73,4 +83,5 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.9.1]: https://github.com/bbuehne/Folio/releases/tag/v0.9.1
 [0.9.0]: https://github.com/bbuehne/Folio/releases/tag/v0.9.0

@@ -62,6 +62,9 @@ public partial class FindInFilesPanel : UserControl
             }
         });
 
+    /// <summary>Gives the query box the keyboard (Focus Next/Previous Region, ADR 0821). False while the panel is not shown.</summary>
+    internal bool FocusQuery() => QueryBox.IsVisible && QueryBox.Focus();
+
     private void OnQueryKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.Enter && _model is not null)

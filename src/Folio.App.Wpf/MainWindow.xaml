@@ -80,6 +80,8 @@
             <MenuItem Header="_Window" AutomationProperties.AutomationId="Menu_Window">
                 <MenuItem Header="_Next Tab" Tag="tab.next" />
                 <MenuItem Header="_Previous Tab" Tag="tab.previous" />
+                <MenuItem Header="Focus Next Re_gion" Tag="window.focusNextRegion" />
+                <MenuItem Header="Focus Pre_vious Region" Tag="window.focusPreviousRegion" />
                 <Separator />
                 <MenuItem Header="Move Tab _Left" Tag="tab.moveLeft" />
                 <MenuItem Header="Move Tab _Right" Tag="tab.moveRight" />
@@ -89,10 +91,10 @@
         </Menu>
 
         <!-- "Make Folio the default for Markdown files?" (ADR 0735): offered at most once per run; null model = collapsed. -->
-        <controls:DefaultAppBanner DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
+        <controls:DefaultAppBanner x:Name="DefaultAppNotice" DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
 
         <!-- "Folio closed unexpectedly. Your unsaved changes were restored." / editor restarted (ADR 0800); null model = collapsed. -->
-        <controls:RecoveryBanner DockPanel.Dock="Top" DataContext="{Binding App.RecoveryNotice}" />
+        <controls:RecoveryBanner x:Name="RecoveryNotice" DockPanel.Dock="Top" DataContext="{Binding App.RecoveryNotice}" />
 
         <!-- View-mode toolbar (SPEC 5.2, ADR 0170). The buttons are the same registry commands as the View menu
              (Tag = command id, wired in code-behind); a mode the active format does not offer is disabled. -->
@@ -115,271 +117,279 @@
             </StackPanel>
         </controls:Region>
 
-        <!-- Status bar (SPEC 5.10). Line/column, word count and render status need the editor and renderers
-             (folio-7aq.3 and later); they are not shown until those exist rather than showing invented values. -->
-        <controls:Region DockPanel.Dock="Bottom"
-                x:Name="StatusBarHost"
-                AutomationProperties.AutomationId="StatusBar"
-                AutomationProperties.Name="Status bar"
-                Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
-                BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
-                BorderThickness="0,1,0,0"
-                MinHeight="28"
-                Padding="0,2,12,2">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                        DataContext="{Binding Window.ActiveTab}"
-                        Visibility="{Binding Converter={StaticResource VisibleWhen}}">
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusReadOnly"
-                           Text="Read-only"
-                           ToolTip="{Binding ReadOnlyMessage}"
-                           AutomationProperties.HelpText="{Binding ReadOnlyMessage}"
-                           Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
-                <!-- Why autosave skips this tab (folio-72m.30); collapsed unless autosave is on and the tab is blocked. -->
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusAutosave"
-                           DataContext="{Binding DataContext.Window.AutosaveStatus, RelativeSource={RelativeSource AncestorType=Window}}"
-                           Text="{Binding Text}"
-                           ToolTip="{Binding Detail}"
-                           AutomationProperties.Name="{Binding AccessibleName}"
-                           AutomationProperties.HelpText="{Binding Detail}"
-                           Visibility="{Binding Text, Converter={StaticResource VisibleWhen}}" />
-                <!-- Caret position from the editor's view.state (folio-72m.22); hidden until the editor reported one. -->
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusPosition"
-                           Visibility="{Binding ViewState.CaretLine, Converter={StaticResource VisibleWhen}}">
-                    <TextBlock.Text>
-                        <MultiBinding StringFormat="Ln {0}, Col {1}">
-                            <Binding Path="ViewState.CaretLine" />
-                            <Binding Path="ViewState.CaretColumn" />
-                        </MultiBinding>
-                    </TextBlock.Text>
-                </TextBlock>
-                <!-- Content zoom (ADR 0734): shown while the tab is not at 100%; a click resets it to the setting. -->
-                <Button x:Name="StatusZoomButton" Style="{StaticResource StatusButtonStyle}"
-                        AutomationProperties.AutomationId="StatusZoom"
-                        AutomationProperties.Name="{Binding ZoomDisplay, StringFormat='Zoom: {0}'}"
-                        ToolTip="Reset zoom (Ctrl+0)"
-                        Content="{Binding ZoomDisplay}"
-                        Visibility="{Binding IsZoomed, Converter={StaticResource VisibleWhen}}" />
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusViewMode"
-                           AutomationProperties.Name="{Binding ViewMode, StringFormat='View mode: {0}'}"
-                           Text="{Binding ViewMode}" />
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusLanguage"
-                           AutomationProperties.Name="{Binding Format.DisplayName, StringFormat='Language: {0}'}"
-                           Text="{Binding Format.DisplayName}" />
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusWordCount"
-                           AutomationProperties.Name="{Binding WordCountDisplay, StringFormat='Word count: {0}'}"
-                           Text="{Binding WordCountDisplay}"
-                           Visibility="{Binding WordCountDisplay, Converter={StaticResource VisibleWhen}}" />
-                <!-- Honest render state of the editor surface (folio-7aq.16); empty once rendered, so hidden. -->
-                <TextBlock Style="{StaticResource StatusTextStyle}"
-                           AutomationProperties.AutomationId="StatusRender"
-                           AutomationProperties.Name="{Binding RenderStatusDisplay, StringFormat='Render status: {0}'}"
-                           Text="{Binding RenderStatusDisplay}"
-                           Visibility="{Binding RenderStatusDisplay, Converter={StaticResource VisibleWhen}}" />
-                <!-- Clickable: open the Change Encoding / Change Line Endings commands (wired in code-behind). -->
-                <Button x:Name="StatusEncodingButton" Style="{StaticResource StatusButtonStyle}"
-                        AutomationProperties.AutomationId="StatusEncoding"
-                        AutomationProperties.Name="{Binding EncodingDisplay, StringFormat='Encoding: {0}'}"
-                        ToolTip="Change encoding"
-                        Content="{Binding EncodingDisplay}" />
-                <Button x:Name="StatusLineEndingButton" Style="{StaticResource StatusButtonStyle}"
-                        AutomationProperties.AutomationId="StatusLineEnding"
-                        AutomationProperties.Name="{Binding LineEndingDisplay, StringFormat='Line endings: {0}'}"
-                        ToolTip="Change line endings"
-                        Content="{Binding LineEndingDisplay}" />
-            </StackPanel>
-        </controls:Region>
-
+        <!-- The content above the status bar. The status bar comes after the content in the element tree (folio-1nw, ADR 0821),
+             so Tab reaches it after the sidebar, tabs and editor, as it is drawn: at the bottom. -->
         <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <!-- Workspace sidebar (SPEC 5.7, folio-y2u.1, ADR 0520): the open folder's tree. Shown while a folder is open. -->
-            <controls:Region Grid.Column="0"
-                             x:Name="Sidebar"
-                             AutomationProperties.AutomationId="WorkspaceSidebar"
-                             AutomationProperties.Name="{Binding Window.Workspace.Name, StringFormat='Folder {0}'}"
-                             Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
-                             DataContext="{Binding Window.Workspace}"
-                             Visibility="{Binding DataContext.Window.ShowsWorkspaceTree, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}">
-                <DockPanel>
-                    <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="10,6,4,4">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="search.findInFiles" Content="&#xE721;" />
-                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFile" Content="&#xE8A5;" />
-                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFolder" Content="&#xE8F4;" />
-                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.refresh" Content="&#xE72C;" />
-                            <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.collapseAll" Content="&#xE8C4;" />
-                        </StackPanel>
-                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Root}" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   AutomationProperties.AutomationId="WorkspaceName" />
-                    </DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" TextWrapping="Wrap" Margin="10,0,10,6"
-                               Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                               AutomationProperties.AutomationId="WorkspaceError"
-                               Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
-                    <controls:WorkspaceTreeView x:Name="WorkspaceTree"
-                                                Style="{DynamicResource {x:Type TreeView}}"
-                                                AutomationProperties.AutomationId="WorkspaceTree"
-                                                AutomationProperties.Name="Files"
-                                                BorderThickness="0"
-                                                Background="Transparent"
-                                                ItemsSource="{Binding Items}"
-                                                VirtualizingPanel.IsVirtualizing="True"
-                                                VirtualizingPanel.VirtualizationMode="Recycling">
-                        <TreeView.ItemTemplate>
-                            <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                <StackPanel x:Name="Row" Orientation="Horizontal" ToolTip="{Binding FullPath}">
-                                    <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" FontSize="13"
-                                               VerticalAlignment="Center" Margin="0,0,6,0" />
-                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <HierarchicalDataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding Kind}" Value="Folder">
-                                        <Setter TargetName="Icon" Property="Text" Value="&#xE8B7;" />
-                                        <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Kind}" Value="Loading">
-                                        <Setter TargetName="Icon" Property="Text" Value="&#xE895;" />
-                                        <Setter TargetName="Row" Property="Opacity" Value="0.6" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Kind}" Value="Error">
-                                        <Setter TargetName="Icon" Property="Text" Value="&#xE783;" />
-                                        <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsHidden}" Value="True">
-                                        <Setter TargetName="Row" Property="Opacity" Value="0.6" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsIgnored}" Value="True">
-                                        <Setter TargetName="Row" Property="Opacity" Value="0.5" />
-                                    </DataTrigger>
-                                </HierarchicalDataTemplate.Triggers>
-                            </HierarchicalDataTemplate>
-                        </TreeView.ItemTemplate>
-                        <TreeView.ContextMenu>
-                            <ContextMenu x:Name="WorkspaceContextMenu" AutomationProperties.AutomationId="WorkspaceContextMenu">
-                                <MenuItem Header="_New File..." Tag="workspace.newFile" />
-                                <MenuItem Header="New _Folder..." Tag="workspace.newFolder" />
-                                <Separator />
-                                <MenuItem Header="_Rename..." Tag="workspace.rename" />
-                                <MenuItem Header="_Delete" Tag="workspace.delete" />
-                                <Separator />
-                                <MenuItem Header="Reveal in File _Explorer" Tag="workspace.revealInExplorer" />
-                                <MenuItem Header="Copy _Path" Tag="workspace.copyPath" />
-                                <Separator />
-                                <MenuItem Header="Refres_h" Tag="workspace.refresh" />
-                            </ContextMenu>
-                        </TreeView.ContextMenu>
-                    </controls:WorkspaceTreeView>
-                </DockPanel>
-            </controls:Region>
-            <!-- Find in Files (SPEC 5.7, folio-y2u.6, ADR 0507): takes the left pane while it is open, with or without a folder. -->
-            <controls:FindInFilesPanel Grid.Column="0" x:Name="FindPanel" DataContext="{Binding Window.FindInFiles}"
-                                       Visibility="{Binding IsOpen, Converter={StaticResource VisibleWhen}}" />
-            <GridSplitter Grid.Column="1" x:Name="SidebarSplitter" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
-                          Background="{DynamicResource DividerStrokeColorDefaultBrush}" Focusable="False"
-                          AutomationProperties.AutomationId="SidebarSplitter"
-                          Visibility="{Binding Window.ShowsLeftPane, Converter={StaticResource VisibleWhen}}" />
-
-            <Grid Grid.Column="2">
-            <controls:DocumentTabControl x:Name="TabHost"
-                                         Style="{DynamicResource {x:Type TabControl}}"
-                                         ItemContainerStyle="{StaticResource DocumentTabItemStyle}"
-                                         AutomationProperties.AutomationId="TabHost"
-                                         AutomationProperties.Name="Documents"
-                                         ItemsSource="{Binding Window.Tabs}"
-                                         SelectedItem="{Binding Window.ActiveTab, Mode=TwoWay}"
-                                         CloseTabCommand="{Binding CloseTab}"
-                                         Visibility="{Binding Window.Tabs.Count, Converter={StaticResource VisibleWhen}}">
-                <TabControl.ItemTemplate>
-                    <DataTemplate>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72E;" FontSize="12"
-                                       VerticalAlignment="Center" Margin="0,0,6,0"
-                                       AutomationProperties.AutomationId="ReadOnlyMarker"
-                                       AutomationProperties.Name="Read-only"
-                                       ToolTip="Read-only"
-                                       Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
-                            <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
-                            <!-- The file changed on disk and a notice is waiting (ExternalChangeViewModel.IsMarked, SPEC 5.4,
-                                 ADR 0360). A background tab shows only this; the banner shows when the tab is shown. -->
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="12"
-                                       VerticalAlignment="Center" Margin="6,0,0,0"
-                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                       AutomationProperties.AutomationId="ChangedOnDiskMarker"
-                                       AutomationProperties.Name="Changed on disk"
-                                       AutomationProperties.HelpText="{Binding ExternalChange.Message}"
-                                       ToolTip="{Binding ExternalChange.Message}"
-                                       Visibility="{Binding ExternalChange.IsMarked, Converter={StaticResource VisibleWhen}}" />
-                            <!-- The user's version is kept over a changed file: saving asks before it overwrites it. -->
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="12"
-                                       VerticalAlignment="Center" Margin="6,0,0,0"
-                                       AutomationProperties.AutomationId="ExternallyChangedMarker"
-                                       AutomationProperties.Name="Differs from disk"
-                                       ToolTip="Your version differs from the file on disk. Saving asks before it overwrites the file."
-                                       Visibility="{Binding ExternalChange.ShowsDiffersFromDisk, Converter={StaticResource VisibleWhen}}" />
-                            <TextBlock Text="&#x25CF;" FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0"
-                                       AutomationProperties.AutomationId="DirtyMarker"
-                                       AutomationProperties.Name="Unsaved changes"
-                                       ToolTip="Unsaved changes"
-                                       Visibility="{Binding IsDirty, Converter={StaticResource VisibleWhen}}" />
-                            <Button Style="{StaticResource TabCloseButtonStyle}"
-                                    Content="&#xE711;"
-                                    Command="{Binding DataContext.CloseTab, RelativeSource={RelativeSource AncestorType=TabControl}}"
-                                    CommandParameter="{Binding}"
-                                    AutomationProperties.AutomationId="CloseTabButton"
-                                    AutomationProperties.Name="{Binding Title, StringFormat='Close {0}'}"
-                                    ToolTip="Close tab (Ctrl+W, middle click)" />
-                        </StackPanel>
-                    </DataTemplate>
-                </TabControl.ItemTemplate>
-                <TabControl.ContentTemplate>
-                    <DataTemplate>
-                        <DockPanel>
-                            <!-- The file changed on disk (SPEC 5.4, ADR 0360): shown for the shown tab while it has a notice. -->
-                            <controls:ExternalChangeBanner DockPanel.Dock="Top" DataContext="{Binding ExternalChange}" />
-                            <controls:Region DockPanel.Dock="Top"
-                                    AutomationProperties.AutomationId="ReadOnlyBanner"
-                                    Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
-                                    Padding="12,8"
-                                    Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}">
-                                <TextBlock Text="{Binding ReadOnlyMessage}" TextWrapping="Wrap" />
-                            </controls:Region>
-                            <!-- The editor surface (ADR 0130): the window's WindowEditorHost puts every live editor
-                                 (WebView2 + Monaco) of this window's tabs in this panel and shows the active tab's. -->
-                            <controls:Region AutomationProperties.AutomationId="EditorHost"
-                                    AutomationProperties.Name="Editor"
-                                    Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
-                                <controls:EditorHostPanel />
-                            </controls:Region>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+    
+                <!-- Workspace sidebar (SPEC 5.7, folio-y2u.1, ADR 0520): the open folder's tree. Shown while a folder is open. -->
+                <controls:Region Grid.Column="0"
+                                 x:Name="Sidebar"
+                                 AutomationProperties.AutomationId="WorkspaceSidebar"
+                                 AutomationProperties.Name="{Binding Window.Workspace.Name, StringFormat='Folder {0}'}"
+                                 Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+                                 DataContext="{Binding Window.Workspace}"
+                                 Visibility="{Binding DataContext.Window.ShowsWorkspaceTree, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}">
+                    <DockPanel>
+                        <DockPanel x:Name="SidebarHeader" DockPanel.Dock="Top" Margin="10,6,4,4">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource SidebarButtonStyle}" Tag="search.findInFiles" Content="&#xE721;" />
+                                <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFile" Content="&#xE8A5;" />
+                                <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.newFolder" Content="&#xE8F4;" />
+                                <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.refresh" Content="&#xE72C;" />
+                                <Button Style="{StaticResource SidebarButtonStyle}" Tag="workspace.collapseAll" Content="&#xE8C4;" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Root}" FontWeight="SemiBold"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       AutomationProperties.AutomationId="WorkspaceName" />
                         </DockPanel>
-                    </DataTemplate>
-                </TabControl.ContentTemplate>
-            </controls:DocumentTabControl>
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding Error}" TextWrapping="Wrap" Margin="10,0,10,6"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                   AutomationProperties.AutomationId="WorkspaceError"
+                                   Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}" />
+                        <controls:WorkspaceTreeView x:Name="WorkspaceTree"
+                                                    Style="{DynamicResource {x:Type TreeView}}"
+                                                    AutomationProperties.AutomationId="WorkspaceTree"
+                                                    AutomationProperties.Name="Files"
+                                                    BorderThickness="0"
+                                                    Background="Transparent"
+                                                    ItemsSource="{Binding Items}"
+                                                    VirtualizingPanel.IsVirtualizing="True"
+                                                    VirtualizingPanel.VirtualizationMode="Recycling">
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <StackPanel x:Name="Row" Orientation="Horizontal" ToolTip="{Binding FullPath}">
+                                        <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" FontSize="13"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <HierarchicalDataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Folder">
+                                            <Setter TargetName="Icon" Property="Text" Value="&#xE8B7;" />
+                                            <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Loading">
+                                            <Setter TargetName="Icon" Property="Text" Value="&#xE895;" />
+                                            <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                            <Setter TargetName="Icon" Property="Text" Value="&#xE783;" />
+                                            <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                                            <Setter TargetName="Row" Property="Opacity" Value="0.6" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsIgnored}" Value="True">
+                                            <Setter TargetName="Row" Property="Opacity" Value="0.5" />
+                                        </DataTrigger>
+                                    </HierarchicalDataTemplate.Triggers>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                            <TreeView.ContextMenu>
+                                <ContextMenu x:Name="WorkspaceContextMenu" AutomationProperties.AutomationId="WorkspaceContextMenu">
+                                    <MenuItem Header="_New File..." Tag="workspace.newFile" />
+                                    <MenuItem Header="New _Folder..." Tag="workspace.newFolder" />
+                                    <Separator />
+                                    <MenuItem Header="_Rename..." Tag="workspace.rename" />
+                                    <MenuItem Header="_Delete" Tag="workspace.delete" />
+                                    <Separator />
+                                    <MenuItem Header="Reveal in File _Explorer" Tag="workspace.revealInExplorer" />
+                                    <MenuItem Header="Copy _Path" Tag="workspace.copyPath" />
+                                    <Separator />
+                                    <MenuItem Header="Refres_h" Tag="workspace.refresh" />
+                                </ContextMenu>
+                            </TreeView.ContextMenu>
+                        </controls:WorkspaceTreeView>
+                    </DockPanel>
+                </controls:Region>
+                <!-- Find in Files (SPEC 5.7, folio-y2u.6, ADR 0507): takes the left pane while it is open, with or without a folder. -->
+                <controls:FindInFilesPanel Grid.Column="0" x:Name="FindPanel" DataContext="{Binding Window.FindInFiles}"
+                                           Visibility="{Binding IsOpen, Converter={StaticResource VisibleWhen}}" />
+                <GridSplitter Grid.Column="1" x:Name="SidebarSplitter" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
+                              Background="{DynamicResource DividerStrokeColorDefaultBrush}" Focusable="False"
+                              AutomationProperties.AutomationId="SidebarSplitter"
+                              Visibility="{Binding Window.ShowsLeftPane, Converter={StaticResource VisibleWhen}}" />
+    
+                <Grid Grid.Column="2">
+                <controls:DocumentTabControl x:Name="TabHost"
+                                             Style="{DynamicResource {x:Type TabControl}}"
+                                             ItemContainerStyle="{StaticResource DocumentTabItemStyle}"
+                                             AutomationProperties.AutomationId="TabHost"
+                                             AutomationProperties.Name="Documents"
+                                             ItemsSource="{Binding Window.Tabs}"
+                                             SelectedItem="{Binding Window.ActiveTab, Mode=TwoWay}"
+                                             CloseTabCommand="{Binding CloseTab}"
+                                             Visibility="{Binding Window.Tabs.Count, Converter={StaticResource VisibleWhen}}">
+                    <TabControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72E;" FontSize="12"
+                                           VerticalAlignment="Center" Margin="0,0,6,0"
+                                           AutomationProperties.AutomationId="ReadOnlyMarker"
+                                           AutomationProperties.Name="Read-only"
+                                           ToolTip="Read-only"
+                                           Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
+                                <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                <!-- The file changed on disk and a notice is waiting (ExternalChangeViewModel.IsMarked, SPEC 5.4,
+                                     ADR 0360). A background tab shows only this; the banner shows when the tab is shown. -->
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="12"
+                                           VerticalAlignment="Center" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                           AutomationProperties.AutomationId="ChangedOnDiskMarker"
+                                           AutomationProperties.Name="Changed on disk"
+                                           AutomationProperties.HelpText="{Binding ExternalChange.Message}"
+                                           ToolTip="{Binding ExternalChange.Message}"
+                                           Visibility="{Binding ExternalChange.IsMarked, Converter={StaticResource VisibleWhen}}" />
+                                <!-- The user's version is kept over a changed file: saving asks before it overwrites it. -->
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="12"
+                                           VerticalAlignment="Center" Margin="6,0,0,0"
+                                           AutomationProperties.AutomationId="ExternallyChangedMarker"
+                                           AutomationProperties.Name="Differs from disk"
+                                           ToolTip="Your version differs from the file on disk. Saving asks before it overwrites the file."
+                                           Visibility="{Binding ExternalChange.ShowsDiffersFromDisk, Converter={StaticResource VisibleWhen}}" />
+                                <TextBlock Text="&#x25CF;" FontSize="10" VerticalAlignment="Center" Margin="6,0,0,0"
+                                           AutomationProperties.AutomationId="DirtyMarker"
+                                           AutomationProperties.Name="Unsaved changes"
+                                           ToolTip="Unsaved changes"
+                                           Visibility="{Binding IsDirty, Converter={StaticResource VisibleWhen}}" />
+                                <Button Style="{StaticResource TabCloseButtonStyle}"
+                                        Content="&#xE711;"
+                                        Command="{Binding DataContext.CloseTab, RelativeSource={RelativeSource AncestorType=TabControl}}"
+                                        CommandParameter="{Binding}"
+                                        AutomationProperties.AutomationId="CloseTabButton"
+                                        AutomationProperties.Name="{Binding Title, StringFormat='Close {0}'}"
+                                        ToolTip="Close tab (Ctrl+W, middle click)" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </TabControl.ItemTemplate>
+                    <TabControl.ContentTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <!-- The file changed on disk (SPEC 5.4, ADR 0360): shown for the shown tab while it has a notice. -->
+                                <controls:ExternalChangeBanner DockPanel.Dock="Top" DataContext="{Binding ExternalChange}" />
+                                <controls:Region DockPanel.Dock="Top"
+                                        AutomationProperties.AutomationId="ReadOnlyBanner"
+                                        Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
+                                        Padding="12,8"
+                                        Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}">
+                                    <TextBlock Text="{Binding ReadOnlyMessage}" TextWrapping="Wrap" />
+                                </controls:Region>
+                                <!-- The editor surface (ADR 0130): the window's WindowEditorHost puts every live editor
+                                     (WebView2 + Monaco) of this window's tabs in this panel and shows the active tab's. -->
+                                <controls:Region AutomationProperties.AutomationId="EditorHost"
+                                        AutomationProperties.Name="Editor"
+                                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                                    <controls:EditorHostPanel />
+                                </controls:Region>
+                            </DockPanel>
+                        </DataTemplate>
+                    </TabControl.ContentTemplate>
+                </controls:DocumentTabControl>
+    
+                <!-- Shown when the window has no tabs (ADR 0063: closing the last tab keeps the window). -->
+                <controls:Region AutomationProperties.AutomationId="EmptyState"
+                                 AutomationProperties.Name="No document is open"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Visibility="{Binding Window.Tabs.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}">
+                    <StackPanel>
+                        <TextBlock Text="No document is open" FontSize="20" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                        <TextBlock Text="New file: Ctrl+N     Open file: Ctrl+O     Open folder: File &gt; Open Folder"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </controls:Region>
+                </Grid>
+            </Grid>
 
-            <!-- Shown when the window has no tabs (ADR 0063: closing the last tab keeps the window). -->
-            <controls:Region AutomationProperties.AutomationId="EmptyState"
-                             AutomationProperties.Name="No document is open"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center"
-                             Visibility="{Binding Window.Tabs.Count, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}">
-                <StackPanel>
-                    <TextBlock Text="No document is open" FontSize="20" HorizontalAlignment="Center" Margin="0,0,0,8" />
-                    <TextBlock Text="New file: Ctrl+N     Open file: Ctrl+O     Open folder: File &gt; Open Folder"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               HorizontalAlignment="Center" />
+            <!-- Status bar (SPEC 5.10). Line/column, word count and render status need the editor and renderers
+                 (folio-7aq.3 and later); they are not shown until those exist rather than showing invented values. -->
+            <controls:Region Grid.Row="1"
+                    x:Name="StatusBarHost"
+                    AutomationProperties.AutomationId="StatusBar"
+                    AutomationProperties.Name="Status bar"
+                    Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+                    BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
+                    BorderThickness="0,1,0,0"
+                    MinHeight="28"
+                    Padding="0,2,12,2">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                            DataContext="{Binding Window.ActiveTab}"
+                            Visibility="{Binding Converter={StaticResource VisibleWhen}}">
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusReadOnly"
+                               Text="Read-only"
+                               ToolTip="{Binding ReadOnlyMessage}"
+                               AutomationProperties.HelpText="{Binding ReadOnlyMessage}"
+                               Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
+                    <!-- Why autosave skips this tab (folio-72m.30); collapsed unless autosave is on and the tab is blocked. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusAutosave"
+                               DataContext="{Binding DataContext.Window.AutosaveStatus, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Text="{Binding Text}"
+                               ToolTip="{Binding Detail}"
+                               AutomationProperties.Name="{Binding AccessibleName}"
+                               AutomationProperties.HelpText="{Binding Detail}"
+                               Visibility="{Binding Text, Converter={StaticResource VisibleWhen}}" />
+                    <!-- Caret position from the editor's view.state (folio-72m.22); hidden until the editor reported one. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusPosition"
+                               Visibility="{Binding ViewState.CaretLine, Converter={StaticResource VisibleWhen}}">
+                        <TextBlock.Text>
+                            <MultiBinding StringFormat="Ln {0}, Col {1}">
+                                <Binding Path="ViewState.CaretLine" />
+                                <Binding Path="ViewState.CaretColumn" />
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
+                    <!-- Content zoom (ADR 0734): shown while the tab is not at 100%; a click resets it to the setting. -->
+                    <Button x:Name="StatusZoomButton" Style="{StaticResource StatusButtonStyle}"
+                            AutomationProperties.AutomationId="StatusZoom"
+                            AutomationProperties.Name="{Binding ZoomDisplay, StringFormat='Zoom: {0}'}"
+                            ToolTip="Reset zoom (Ctrl+0)"
+                            Content="{Binding ZoomDisplay}"
+                            Visibility="{Binding IsZoomed, Converter={StaticResource VisibleWhen}}" />
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusViewMode"
+                               AutomationProperties.Name="{Binding ViewMode, StringFormat='View mode: {0}'}"
+                               Text="{Binding ViewMode}" />
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusLanguage"
+                               AutomationProperties.Name="{Binding Format.DisplayName, StringFormat='Language: {0}'}"
+                               Text="{Binding Format.DisplayName}" />
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusWordCount"
+                               AutomationProperties.Name="{Binding WordCountDisplay, StringFormat='Word count: {0}'}"
+                               Text="{Binding WordCountDisplay}"
+                               Visibility="{Binding WordCountDisplay, Converter={StaticResource VisibleWhen}}" />
+                    <!-- Honest render state of the editor surface (folio-7aq.16); empty once rendered, so hidden. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusRender"
+                               AutomationProperties.Name="{Binding RenderStatusDisplay, StringFormat='Render status: {0}'}"
+                               Text="{Binding RenderStatusDisplay}"
+                               Visibility="{Binding RenderStatusDisplay, Converter={StaticResource VisibleWhen}}" />
+                    <!-- Clickable: open the Change Encoding / Change Line Endings commands (wired in code-behind). -->
+                    <Button x:Name="StatusEncodingButton" Style="{StaticResource StatusButtonStyle}"
+                            AutomationProperties.AutomationId="StatusEncoding"
+                            AutomationProperties.Name="{Binding EncodingDisplay, StringFormat='Encoding: {0}'}"
+                            ToolTip="Change encoding"
+                            Content="{Binding EncodingDisplay}" />
+                    <Button x:Name="StatusLineEndingButton" Style="{StaticResource StatusButtonStyle}"
+                            AutomationProperties.AutomationId="StatusLineEnding"
+                            AutomationProperties.Name="{Binding LineEndingDisplay, StringFormat='Line endings: {0}'}"
+                            ToolTip="Change line endings"
+                            Content="{Binding LineEndingDisplay}" />
                 </StackPanel>
             </controls:Region>
-            </Grid>
         </Grid>
     </DockPanel>
 </Window>

@@ -1,0 +1,161 @@
+using System.Runtime.InteropServices;
+using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
+using FlaUI.Core.Input;
+using FlaUI.Core.Tools;
+using FlaUI.Core.WindowsAPI;
+using Xunit;
+
+namespace Folio.UiTests;
+
+/// <summary>
+/// Focus Next Region / Focus Previous Region (F6, Shift+F6) and the Tab order with real keyboard focus (folio-1nw, ADR 0821).
+/// <para><b>Opt-in.</b> Real focus needs an active window and real key presses, which no other UI test uses (ADR 0072, 0114):
+/// this test runs only where <c>FOLIO_REAL_FOCUS_TESTS=1</c> is set, which the CI workflow does for its UI test step on the
+/// hosted runner. Locally it is reported as skipped. Never set the variable on a machine someone is working at: the test
+/// takes the foreground and types.</para>
+/// <para>The Folio under test runs with <c>FOLIO_NO_ACTIVATE=0</c> (no no-activate mode) and the assembly's foreground guard
+/// is told this test takes the foreground on purpose.</para>
+/// </summary>
+public partial class RegionFocusTests
+{
+    /// <summary>The variable that opts in (CI sets it in the ".NET - FlaUI UI tests" step).</summary>
+    public const string OptInVariable = "FOLIO_REAL_FOCUS_TESTS";
+
+    private const string NeedsOptIn = "Takes the foreground and types: runs only with FOLIO_REAL_FOCUS_TESTS=1 (set by CI, never locally).";
+
+    private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>xUnit SkipUnless condition.</summary>
+    public static bool OptedIn => Environment.GetEnvironmentVariable(OptInVariable) == "1";
+
+    [Fact(SkipUnless = nameof(OptedIn), Skip = NeedsOptIn)]
+    public void F6_and_Shift_F6_cycle_through_the_shown_regions_and_Tab_follows_the_reading_order()
+    {
+        ForegroundWatcher.AllowForegroundForThisTest();
+        using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "view": { "defaultMode": "split" } }""");
+        string folder = Path.Combine(workspace.Root, "project");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "notes.md"), "# Region one\n\nSome text.\n\n## Region two\n\nMore text.\n");
+
+        using FolioApp app = FolioApp.Launch(workspace.Args(folder), new Dictionary<string, string> { ["FOLIO_NO_ACTIVATE"] = "0" });
+        Window window = app.WaitForWindow();
+        AutomationElement sidebar = FolioApp.WaitForRegion(window, "WorkspaceSidebar");
+        AutomationElement tree = FolioApp.WaitForElement(sidebar, "WorkspaceTree");
+        AutomationElement row = Retry.WhileNull(
+            () => tree.FindAllChildren(cf => cf.ByControlType(ControlType.TreeItem)).FirstOrDefault(e => e.Name == "notes.md"),
+            FolioApp.Timeout,
+            Poll).Result ?? throw new TimeoutException("notes.md did not appear in the tree.");
+        row.Patterns.Invoke.Pattern.Invoke();
+        FolioApp.WaitForTabs(window, "notes.md");
+        FolioApp.WaitForStatus(window, "StatusViewMode", e => e.Name == "View mode: Split");
+        AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
+        FolioApp.WaitForPageElementText(host, "folio-preview", "Region one");
+        FolioApp.InvokeMenu(window, "Menu_View", "view.toggleOutline");
+
+        window.SetForeground();
+        Assert.True(
+            Retry.WhileFalse(() => GetForegroundWindow() == window.Properties.NativeWindowHandle.Value, FolioApp.Timeout, Poll).Result,
+            "The test could not give the Folio window the foreground.");
+
+        // Start in the folder tree: click its row (a real click gives the window the keyboard there).
+        row.Click();
+        WaitForRegion(app, "FolderTree");
+
+        string[] forward = ["TabStrip", "Editor", "Preview", "Outline", "FolderTree"];
+        foreach (string expected in forward)
+        {
+            Keyboard.Press(VirtualKeyShort.F6);
+            Keyboard.Release(VirtualKeyShort.F6);
+            WaitForRegion(app, expected);
+        }
+
+        string[] backward = ["Outline", "Preview", "Editor", "TabStrip", "FolderTree"];
+        foreach (string expected in backward)
+        {
+            Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.F6);
+            WaitForRegion(app, expected);
+        }
+
+        // Tab order: tree, tab header, editor; Ctrl+M (Monaco's tab-focus mode) lets Tab leave the editor to the splitter and
+        // preview, then the outline, then the status bar (after the content: it is drawn at the bottom). Tabbing into the
+        // page gives back the page element that had the keyboard last (ADR 0136): the editor, the last page region the
+        // Shift+F6 round above visited.
+        Keyboard.Type(VirtualKeyShort.TAB);
+        WaitForRegion(app, "TabStrip");
+        TabUntil(app, "Editor");
+        Keyboard.TypeSimultaneously(VirtualKeyShort.CONTROL, VirtualKeyShort.KEY_M);
+        TabUntil(app, "Preview");
+        TabUntil(app, "Outline");
+        TabUntil(app, "StatusBar");
+    }
+
+    /// <summary>Presses Tab until the keyboard is in <paramref name="region"/>; fails if it reaches a region out of order.</summary>
+    private static void TabUntil(FolioApp app, string region, int maxPresses = 12)
+    {
+        string? last = RegionOf(app);
+        for (int i = 0; i < maxPresses; i++)
+        {
+            Keyboard.Type(VirtualKeyShort.TAB);
+            string? now = WaitForChange(app, last);
+            if (now == region) return;
+            last = now;
+        }
+
+        throw new InvalidOperationException($"Tab did not reach {region}; the keyboard is in {RegionOf(app) ?? "no region"}.");
+    }
+
+    private static string? WaitForChange(FolioApp app, string? before)
+    {
+        string? now = before;
+        Retry.WhileFalse(() => (now = RegionOf(app)) != before, TimeSpan.FromSeconds(2), Poll);
+        return now;
+    }
+
+    private static void WaitForRegion(FolioApp app, string region)
+    {
+        string? now = null;
+        bool reached = Retry.WhileFalse(() => (now = RegionOf(app)) == region, FolioApp.Timeout, Poll).Result;
+        Assert.True(reached, $"Expected the keyboard in {region}, it is in {now ?? "no region"} ({Describe(app)}).");
+    }
+
+    /// <summary>The region of the focused element, from its UIA ancestors (WPF automation ids, page element ids, control types).</summary>
+    private static string? RegionOf(FolioApp app)
+    {
+        AutomationElement? element = app.Automation.FocusedElement();
+        var walker = app.Automation.TreeWalkerFactory.GetControlViewWalker();
+        for (int depth = 0; element is not null && depth < 60; depth++)
+        {
+            string id = element.Properties.AutomationId.ValueOrDefault ?? string.Empty;
+            string className = element.Properties.ClassName.ValueOrDefault ?? string.Empty;
+            switch (id)
+            {
+                case "WorkspaceTree": return "FolderTree";
+                case "folio-editor" or "folio-splitter" or "folio-diff": return "Editor";
+                case "folio-preview" or "HtmlPreview": return "Preview";
+                case "folio-outline": return "Outline";
+                case "StatusBar": return "StatusBar";
+                case "ViewToolbar": return "ViewToolbar";
+                case "MainMenu": return "Menu";
+            }
+
+            if (className == "FindInFilesPanel") return "FindInFiles";
+            if (element.Properties.ControlType.ValueOrDefault == ControlType.TabItem) return "TabStrip";
+            element = walker.GetParent(element);
+        }
+
+        return null;
+    }
+
+    private static string Describe(FolioApp app)
+    {
+        AutomationElement? focused = app.Automation.FocusedElement();
+        return focused is null
+            ? "no focused element"
+            : $"focused: {focused.Properties.ControlType.ValueOrDefault} '{focused.Properties.Name.ValueOrDefault}' id '{focused.Properties.AutomationId.ValueOrDefault}'";
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial nint GetForegroundWindow();
+}

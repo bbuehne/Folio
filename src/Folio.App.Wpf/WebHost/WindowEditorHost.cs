@@ -6,6 +6,8 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Folio.App.Wpf.Controls;
 using Folio.ViewModels;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Focus;
 
 namespace Folio.App.Wpf.WebHost;
 
@@ -312,7 +314,14 @@ internal sealed class WindowEditorHost : IDisposable
 
     private void OnHtmlShellKey(HtmlPreviewView view, KeyDecision decision) => Keyboard.Execute(decision);
 
-    private void OnHtmlCommand(HtmlPreviewView view, string commandId) => _ = _service.ExecuteCommandAsync(commandId);
+    /// <summary>
+    /// A registry gesture pressed in an HTML view (ADR 0406). Focus Next/Previous Region are told the key came from the rendered
+    /// view (ADR 0821); every other command gets no argument, as from a key binding.
+    /// </summary>
+    private void OnHtmlCommand(HtmlPreviewView view, string commandId) =>
+        _ = _service.ExecuteCommandAsync(
+            commandId,
+            commandId is CommandIds.WindowFocusNextRegion or CommandIds.WindowFocusPreviousRegion ? FocusRegion.Preview : null);
 
     public void Dispose()
     {

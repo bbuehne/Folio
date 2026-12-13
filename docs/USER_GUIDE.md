@@ -166,10 +166,12 @@ Folio has these controls for people who need larger text or other settings:
 - **High contrast.** With the System theme, Folio follows Windows high contrast themes.
 - **Reduced motion.** The highlight after a reload fades out. If Windows has animation turned off, the highlight appears without the fade.
 - **Keyboard.** Every common command has a shortcut, and the Command Palette finds the rest. Controls have UI Automation names, and the change banners announce themselves to screen readers without taking focus.
+- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, and the outline. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
+- **Leave the editor with Tab: Ctrl+M first.** In the editor, Tab types a tab character. Press Ctrl+M to make Tab and Shift+Tab move the keyboard out of the editor instead (press Ctrl+M again to switch back). F6 always leaves the editor, whatever Ctrl+M is set to.
 
 ![The interface at 175%](screenshots/guide/interface-size-175-light.png)
 
-What has not been checked: no one has run Folio with a real screen reader, under a real Windows high contrast theme, or tabbed through every screen with a keyboard only. Automated tests cover the structure (names, roles, high contrast colours in the rendered page). If you find a barrier, please report it.
+What has not been checked: no one has run Folio with a real screen reader, under a real Windows high contrast theme, or tabbed through every screen with a keyboard only. An automated test of F6 and the Tab order with real keyboard focus runs only on the build server. Automated tests cover the structure (names, roles, high contrast colours in the rendered page). If you find a barrier, please report it.
 
 ## Where Folio keeps its files
 

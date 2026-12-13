@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnBannerClick));
+        WireRegionFocus();
     }
 
     internal MainWindowModel Model { get; }
@@ -105,6 +106,7 @@ public partial class MainWindow : Window
         _closeApproved = true;
         Model.App.PropertyChanged -= OnAppPropertyChanged;
         Model.Window.PropertyChanged -= OnWindowPropertyChanged;
+        UnwireRegionFocus();
         Close();
     }
 

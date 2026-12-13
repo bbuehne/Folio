@@ -244,6 +244,12 @@ public static class FocusRegions
     /// <summary>The <c>command.invoke</c> argument the editor page names its focused region with.</summary>
     public const string FromArgument = "from";
 
+    /// <summary>
+    /// The argument of a region command whose key the shell took from the editor page before the page saw it (F6 in windowed
+    /// WebView2 hosting, ADR 0821): an editor page request without a region, so the move asks the page where its keyboard is.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> TakenFromPage = new Dictionary<string, string>();
+
     /// <summary>The region of a bridge <see cref="PageRegion"/>.</summary>
     public static FocusRegion FromPage(PageRegion region) => region switch
     {

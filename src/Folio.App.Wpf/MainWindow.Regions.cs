@@ -53,7 +53,9 @@ public partial class MainWindow
             RegionFocusOrigin.RenderedView => FocusRegion.Preview,
             _ => ShellRegionOf(Keyboard.FocusedElement as DependencyObject, out bool inPage) ?? (inPage ? FocusRegion.Editor : null),
         };
-        bool askFocused = request.Origin == RegionFocusOrigin.Shell && current == FocusRegion.Editor;
+        // The page is asked when WPF focus is in it, and when the shell took the key from the page (FocusRegions.TakenFromPage).
+        bool askFocused = request.Origin == RegionFocusOrigin.Shell && current == FocusRegion.Editor
+            || request.Origin == RegionFocusOrigin.EditorPage && request.From is null;
 
         PageRegionsAnswer? page = pageLive && tab is not null ? await tab.GetPageRegionsAsync().ConfigureAwait(true) : null;
         if (askFocused && page?.Focused is { } focusedInPage)

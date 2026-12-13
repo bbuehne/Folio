@@ -50,11 +50,14 @@ so it is unit tested without a window. The shell (`MainWindow.Regions.cs`) only 
 **How F6 reaches the host from each place.**
 
 - A WPF element: the window key binding made from the default gesture (ADR 0064).
-- The editor page: F6 is already forwarded. The host lists every gesture with Ctrl or Alt, or any function key, in
-  `bridge.hello.forwardedShortcuts` (`EditorShortcuts.FromCommands`, ADR 0123), and `EditorKeyRouter` gives function keys
-  other than F10 to the page (ADR 0136). The page's capture-phase router sends `command.invoke` before Monaco sees the key. For
-  the two region commands only, the page adds `args: { from: <region> }` naming the page region of `document.activeElement`
-  (`page` when it is in none), so the host knows where in the page the key was pressed without a round trip.
+- The editor page: the shell takes F6 and Shift+F6 in the page's `AcceleratorKeyPressed` handler (amendment below):
+  `EditorKeyRouter` returns `KeyRoute.ShellCommand` for a command bound to them, `EditorKeyboard.CommandRequested` hands the
+  id to `WindowEditorHost`, which runs it with the argument `FocusRegions.TakenFromPage` (from the page, region unknown), and
+  the move asks the page with `view.regions` where its keyboard is (`focused`).
+  The page-side path stays as written first, for any host where the page does see the key: the host lists every gesture
+  with Ctrl or Alt, or any function key, in `bridge.hello.forwardedShortcuts` (`EditorShortcuts.FromCommands`, ADR 0123);
+  the page's capture-phase router sends `command.invoke` before Monaco sees the key, and for the two region commands adds
+  `args: { from: <region> }` naming the page region of `document.activeElement` (`page` when it is in none).
 - The isolated HTML view: its `AcceleratorKeyPressed` handler already takes every registry gesture (ADR 0406,
   `HtmlViewKeys`) and raises `CommandRequested`. `WindowEditorHost.OnHtmlCommand` now passes the argument
   `FocusRegion.Preview` for the two region commands (and nothing for others, as before). No bridge is involved.
@@ -91,6 +94,27 @@ last (ADR 0136); that is unchanged.
   the opt-in `RegionFocusTests` (`FOLIO_REAL_FOCUS_TESTS=1`, set only in CI's UI test step). It takes the foreground and types,
   which no default test may do on a machine someone works at (ADR 0114).
 - Bridge v1 gains two M8 messages; the catalogue, schema, generated C#, golden envelopes and ARCHITECTURE 6.6 list them.
+
+## Amendment: the shell takes F6 from the editor page (CI run 49063507856)
+
+The first version relied on the page seeing F6. CI's real-focus test (`RegionFocusTests`) went tab header to editor (the
+window key binding, then `FocusPage` and `view.focusRegion editor`), and the next F6, pressed in Monaco, left the keyboard
+there. Evidence:
+
+- The page side works without OS focus: `tests/e2e/focusRegions.spec.ts` (Edge, built page) shows F6 in Monaco sends
+  `command.invoke {window.focusNextRegion, from: editor}` and inserts nothing, and `view.focusRegion preview` puts
+  `document.activeElement` in the preview (also the outline and back to the editor).
+- The host path the editor step used (`FocusPage`, then `view.focusRegion`) worked with real focus in the same CI run.
+- WebView2 lists F6 and Shift+F6 as Focus Next/Previous Pane, "supported in windowed hosting mode" (Browser features,
+  keyboard shortcuts). They are not among the keys `AreBrowserAcceleratorKeysEnabled = false` turns off. Folio hosts the page
+  windowed, and `EditorKeyRouter` let the browser have the key (`KeyDecision.Page`).
+
+So the key most likely never reached the page's `keydown` listener under real input. This is inferred from the three points
+above, not seen directly: posted and CDP-sent keys do not go through the browser's accelerator handling (EditorFocusTests),
+so no local test can show it. The fix does not depend on which part dropped the key. The shell now takes F6 and Shift+F6
+in `AcceleratorKeyPressed` (marked `Handled`, so the page never sees them and a command never runs twice) whenever a
+command is bound to them. It runs that command from the page with no region named, and the move asks the page for
+`focused`. The opt-in `RegionFocusTests` on CI is the check with real keys.
 
 ## Revisit
 

@@ -209,4 +209,42 @@ public sealed class EditorKeyRouterTests
     [InlineData("trailing_", null)]
     public void Access_key_of_a_menu_header(string header, char? expected) =>
         Assert.Equal(expected, EditorKeyboard.AccessKeyOf(header));
+
+    // ---- F6 / Shift+F6 (ADR 0821): WebView2 takes them as Focus Next/Previous Pane in windowed hosting -----------------
+
+    private const int VkF6 = 0x75, VkShift = 0x10;
+
+    private static readonly ShellKeyMap PaneMap = ShellKeyMap.Create(
+        ['F'],
+        ["F6", "Shift+F6"],
+        ShellKeyMap.PaneCommandsOf([("window.focusNextRegion", "F6"), ("window.focusPreviousRegion", "Shift+F6"), ("view.find", "Ctrl+F")]));
+
+    [Fact]
+    public void F6_and_Shift_F6_run_their_commands_in_the_shell_and_their_repeat_and_release_are_swallowed()
+    {
+        Assert.Equal(new KeyDecision(KeyRoute.ShellCommand, CommandId: "window.focusNextRegion"), Route(Down(VkF6), PaneMap));
+        Assert.Equal(KeyRoute.Swallow, Route(Down(VkF6, repeat: true), PaneMap).Route);
+        Assert.Equal(KeyRoute.Swallow, Route(Up(VkF6), PaneMap).Route);
+
+        Assert.Equal(KeyDecision.Page, Route(Down(VkShift, shift: true), PaneMap));
+        Assert.Equal(new KeyDecision(KeyRoute.ShellCommand, CommandId: "window.focusPreviousRegion"), Route(Down(VkF6, shift: true), PaneMap));
+        Assert.Equal(KeyRoute.Swallow, Route(Up(VkF6, shift: true), PaneMap).Route);
+        Assert.True(Route(Down(VkF6), PaneMap).Handled); // a fresh press after the release is taken again
+    }
+
+    [Fact]
+    public void F6_chords_with_ctrl_or_alt_and_unbound_F6_stay_with_the_page()
+    {
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF6, ctrl: true), PaneMap));
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF6, alt: true), PaneMap));
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF6))); // Map binds nothing to F6
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF6), ShellKeyMap.Empty));
+    }
+
+    [Fact]
+    public void Only_F6_and_Shift_F6_count_as_pane_commands()
+    {
+        IReadOnlyDictionary<string, string> pane = ShellKeyMap.PaneCommandsOf([("a", "F6"), ("b", "F6"), ("c", "Ctrl+F6"), ("d", null), ("e", "Shift+F6")]);
+        Assert.Equal(new Dictionary<string, string> { ["F6"] = "a", ["Shift+F6"] = "e" }, pane);
+    }
 }

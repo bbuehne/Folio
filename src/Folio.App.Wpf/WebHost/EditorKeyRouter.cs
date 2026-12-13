@@ -11,11 +11,21 @@ namespace Folio.App.Wpf.WebHost;
 internal sealed class ShellKeyMap
 {
     private const int VkF10 = 0x79;
+    private const int VkF6 = 0x75;
+
+    /// <summary>
+    /// Gestures the browser takes before the page in windowed hosting: WebView2 handles F6 and Shift+F6 as Focus Next/Previous
+    /// Pane, "supported in windowed hosting mode" (WebView2 docs, Browser features, keyboard shortcuts that are turned off),
+    /// and that setting is not covered by <c>AreBrowserAcceleratorKeysEnabled</c>. A command bound to them would never reach
+    /// the page's key forwarding (ADR 0123), so the shell takes them itself (ADR 0821).
+    /// </summary>
+    public static readonly IReadOnlySet<string> BrowserPaneGestures = new HashSet<string>(StringComparer.Ordinal) { "F6", "Shift+F6" };
 
     /// <summary>No shell keys: every key goes to the page.</summary>
     public static readonly ShellKeyMap Empty = new(FrozenSet<char>.Empty, menuKeys: false);
 
     private readonly FrozenSet<char> _accessKeys;
+    private FrozenDictionary<string, string> _paneCommands = FrozenDictionary<string, string>.Empty;
 
     private ShellKeyMap(FrozenSet<char> accessKeys, bool menuKeys)
     {
@@ -41,7 +51,9 @@ internal sealed class ShellKeyMap
     /// </summary>
     /// <param name="menuAccessKeys">The access-key characters of the top-level menu items (any case).</param>
     /// <param name="commandGestures">Canonical gestures of the commands (<c>Ctrl+Shift+S</c>, <c>Alt+F4</c>).</param>
-    public static ShellKeyMap Create(IEnumerable<char> menuAccessKeys, IEnumerable<string> commandGestures)
+    /// <param name="paneCommands">Command ids by gesture; those bound to one of <see cref="BrowserPaneGestures"/> are run by the
+    /// shell (<see cref="KeyRoute.ShellCommand"/>). Other gestures in it are ignored.</param>
+    public static ShellKeyMap Create(IEnumerable<char> menuAccessKeys, IEnumerable<string> commandGestures, IReadOnlyDictionary<string, string>? paneCommands = null)
     {
         ArgumentNullException.ThrowIfNull(menuAccessKeys);
         ArgumentNullException.ThrowIfNull(commandGestures);
@@ -60,7 +72,33 @@ internal sealed class ShellKeyMap
             if ((char.IsAsciiLetterUpper(upper) || char.IsAsciiDigit(upper)) && !bound.Contains(upper)) keys.Add(upper);
         }
 
-        return new ShellKeyMap(keys.ToFrozenSet(), menuKeys: true) { F10Bound = f10Bound };
+        return new ShellKeyMap(keys.ToFrozenSet(), menuKeys: true)
+        {
+            F10Bound = f10Bound,
+            _paneCommands = (paneCommands ?? new Dictionary<string, string>())
+                .Where(p => BrowserPaneGestures.Contains(p.Key) && p.Value.Length > 0)
+                .ToFrozenDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
+        };
+    }
+
+    /// <summary>The commands among <paramref name="commands"/> bound to one of <see cref="BrowserPaneGestures"/>, by gesture.</summary>
+    public static IReadOnlyDictionary<string, string> PaneCommandsOf(IEnumerable<(string Id, string? Gesture)> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string id, string? gesture) in commands)
+        {
+            if (gesture is not null && BrowserPaneGestures.Contains(gesture)) result.TryAdd(gesture, id);
+        }
+
+        return result;
+    }
+
+    /// <summary>The command bound to F6 (Shift+F6 with <paramref name="shift"/>) when <paramref name="virtualKey"/> is F6.</summary>
+    internal bool TryGetPaneCommand(int virtualKey, bool shift, out string commandId)
+    {
+        commandId = string.Empty;
+        return virtualKey == VkF6 && _paneCommands.TryGetValue(shift ? "Shift+F6" : "F6", out commandId!);
     }
 
     /// <summary>The access key of virtual key <paramref name="virtualKey"/> (VK_A..VK_Z, VK_0..VK_9), if it is one.</summary>
@@ -87,10 +125,13 @@ internal enum KeyRoute
 
     /// <summary>Handled, nothing to do: the release or auto-repeat of a key the shell already took.</summary>
     Swallow,
+
+    /// <summary>Handled: run the command <see cref="KeyDecision.CommandId"/>, a gesture the browser would take first (ADR 0821).</summary>
+    ShellCommand,
 }
 
 /// <summary>The routing of one key event. <see cref="Handled"/> is what the <c>AcceleratorKeyPressed</c> handler sets.</summary>
-internal readonly record struct KeyDecision(KeyRoute Route, char AccessKey = '\0')
+internal readonly record struct KeyDecision(KeyRoute Route, char AccessKey = '\0', string? CommandId = null)
 {
     public static readonly KeyDecision Page = new(KeyRoute.Page);
 
@@ -125,6 +166,8 @@ internal readonly record struct AcceleratorKey(
 /// <list type="bullet">
 /// <item>Alt+X where X is an access key of a top-level menu item (no Ctrl, Shift or Windows key);</item>
 /// <item>F10 alone, and Alt pressed and released alone (no other key, no mouse click in between): menu mode;</item>
+/// <item>F6 and Shift+F6 while a command is bound to them (region cycling, ADR 0821): in windowed hosting WebView2 takes them as
+/// Focus Next/Previous Pane before the page sees them, so the page could not forward them;</item>
 /// <item>the auto-repeats and releases of keys the shell took.</item>
 /// </list>
 /// Anything with Ctrl (so AltGr, which Windows reports as Ctrl+Alt, and every Ctrl+Alt chord) goes to the page; the
@@ -173,6 +216,12 @@ internal sealed class EditorKeyRouter
         {
             _taken.Add(key.VirtualKey);
             return new KeyDecision(KeyRoute.ShellAccessKey, accessKey);
+        }
+
+        if (!key.Alt && !key.IsRepeat && map.TryGetPaneCommand(key.VirtualKey, key.Shift, out string commandId))
+        {
+            _taken.Add(key.VirtualKey);
+            return new KeyDecision(KeyRoute.ShellCommand, CommandId: commandId);
         }
 
         if (!key.Alt && !key.Shift && !key.IsRepeat && ShellKeyMap.IsF10(key.VirtualKey) && map.F10ActivatesMenu)

@@ -58,6 +58,26 @@ public sealed class EditorKeyboardTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task F6_taken_from_the_page_is_handed_to_the_window_as_its_command() => ui.RunAsync(async () =>
+    {
+        await using Fixture f = Fixture.Show(_env, []);
+        f.Keyboard.Configure(f.Menu, ["F6", "Shift+F6"], ShellKeyMap.PaneCommandsOf([("window.focusNextRegion", "F6"), ("window.focusPreviousRegion", "Shift+F6")]));
+        Assert.True(f.Keyboard.Map.TryGetPaneCommand(0x75, shift: true, out string bound));
+        Assert.Equal("window.focusPreviousRegion", bound);
+        Assert.Same(f.Keyboard.Map, f.View.ShellKeys); // the page's router sees the new map
+
+        // Without a listener the key is not claimed as run.
+        Assert.False(f.Keyboard.Execute(new KeyDecision(KeyRoute.ShellCommand, CommandId: "window.focusNextRegion")));
+
+        var requested = new List<string>();
+        f.Keyboard.CommandRequested += requested.Add;
+        Assert.True(f.Keyboard.Execute(new KeyDecision(KeyRoute.ShellCommand, CommandId: "window.focusNextRegion")));
+        Assert.False(f.Keyboard.Execute(new KeyDecision(KeyRoute.ShellCommand)));
+        Assert.Equal(["window.focusNextRegion"], requested);
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    [Fact]
     public Task A_lone_alt_or_F10_targets_the_first_usable_top_level_item() => ui.RunAsync(async () =>
     {
         // Opening a header (Alt+F) and menu mode both need real keyboard focus, which a never-activated window cannot

@@ -488,7 +488,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
 
         if (!decision.Handled) return;
         e.Handled = true;
-        if (decision.Route is KeyRoute.ShellAccessKey or KeyRoute.ShellActivateMenu)
+        if (decision.Route is KeyRoute.ShellAccessKey or KeyRoute.ShellActivateMenu or KeyRoute.ShellCommand)
         {
             _ui.Post(() =>
             {

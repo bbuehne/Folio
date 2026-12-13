@@ -48,10 +48,18 @@ internal sealed class EditorKeyboard : IDisposable
     public event Action<EditorWebView>? FocusRestored;
 
     /// <summary>
+    /// A command gesture the shell took from a page because the browser would take it first (F6, Shift+F6; ADR 0821). Raised on
+    /// the UI thread with the command id; the window runs it as pressed in the editor page.
+    /// </summary>
+    public event Action<string>? CommandRequested;
+
+    /// <summary>
     /// Uses <paramref name="menu"/> as the window's menu bar: its top-level access keys, minus those bound to a
     /// command's <c>Alt+X</c> gesture in <paramref name="commandGestures"/>, become shell keys.
     /// </summary>
-    public void Configure(Menu menu, IEnumerable<string> commandGestures)
+    /// <param name="paneCommands">Command ids by gesture of commands bound to F6 or Shift+F6, which the shell takes from the page
+    /// (<see cref="ShellKeyMap.BrowserPaneGestures"/>, ADR 0821) and hands to <see cref="CommandRequested"/>.</param>
+    public void Configure(Menu menu, IEnumerable<string> commandGestures, IReadOnlyDictionary<string, string>? paneCommands = null)
     {
         ArgumentNullException.ThrowIfNull(menu);
         if (_menu is not null)
@@ -63,7 +71,7 @@ internal sealed class EditorKeyboard : IDisposable
         _menu = menu;
         _menu.IsKeyboardFocusWithinChanged += OnMenuFocusWithinChanged;
         _menu.PreviewKeyDown += OnMenuPreviewKeyDown;
-        _map = ShellKeyMap.Create(TopLevelAccessKeys(menu), commandGestures);
+        _map = ShellKeyMap.Create(TopLevelAccessKeys(menu), commandGestures, paneCommands);
         foreach (EditorWebView view in _views) view.ShellKeys = _map;
     }
 
@@ -91,6 +99,10 @@ internal sealed class EditorKeyboard : IDisposable
         if (_disposed || _menu is null || !_window.IsVisible) return false;
         switch (decision.Route)
         {
+            case KeyRoute.ShellCommand:
+                if (decision.CommandId is not { Length: > 0 } commandId || CommandRequested is not { } handler) return false;
+                handler(commandId);
+                return true;
             case KeyRoute.ShellAccessKey:
                 if (ResolveAccessKey(decision.AccessKey) is not { } item) return false;
                 if (!item.HasItems)

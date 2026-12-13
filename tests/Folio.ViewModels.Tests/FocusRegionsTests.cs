@@ -152,6 +152,9 @@ public sealed class FocusRegionsTests
             new RegionFocusRequest(true, RegionFocusOrigin.EditorPage),
             FocusRegions.RequestFrom(new Dictionary<string, string> { ["from"] = "page" }, forward: true));
         Assert.Equal(new RegionFocusRequest(true, RegionFocusOrigin.EditorPage), FocusRegions.RequestFrom(new Dictionary<string, string>(), forward: true));
+        // F6 the shell took from the page before the page saw it (ADR 0821): from the page, region unknown.
+        Assert.Equal(new RegionFocusRequest(false, RegionFocusOrigin.EditorPage), FocusRegions.RequestFrom(FocusRegions.TakenFromPage, forward: false));
+        Assert.Empty(FocusRegions.TakenFromPage);
     }
 
     [Fact]

@@ -88,7 +88,8 @@ public partial class MainWindow : Window
             _editorHost = value;
             value?.Keyboard.Configure(
                 MainMenu,
-                Model.App.Commands.Commands.Select(c => c.DefaultGesture).OfType<string>());
+                Model.App.Commands.Commands.Select(c => c.DefaultGesture).OfType<string>(),
+                WebHost.ShellKeyMap.PaneCommandsOf(Model.App.Commands.Commands.Select(c => (c.Id, c.DefaultGesture))));
         }
     }
 

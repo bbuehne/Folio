@@ -36,6 +36,7 @@ internal sealed class WindowEditorHost : IDisposable
         _model = model;
         _service = service;
         Keyboard = new EditorKeyboard(window, () => ActiveView);
+        Keyboard.CommandRequested += OnPageKeyCommand;
         Hosts.AddOrUpdate(window, this);
         model.PropertyChanged += OnModelPropertyChanged;
         ((INotifyCollectionChanged)model.Tabs).CollectionChanged += OnTabsChanged;
@@ -323,6 +324,15 @@ internal sealed class WindowEditorHost : IDisposable
             commandId,
             commandId is CommandIds.WindowFocusNextRegion or CommandIds.WindowFocusPreviousRegion ? FocusRegion.Preview : null);
 
+    /// <summary>
+    /// A command key the shell took from the editor page (F6, Shift+F6; ADR 0821). The page did not see the key, so it did
+    /// not name its region: the region commands get <see cref="FocusRegions.TakenFromPage"/> and ask the page.
+    /// </summary>
+    private void OnPageKeyCommand(string commandId) =>
+        _ = _service.ExecuteCommandAsync(
+            commandId,
+            commandId is CommandIds.WindowFocusNextRegion or CommandIds.WindowFocusPreviousRegion ? FocusRegions.TakenFromPage : null);
+
     public void Dispose()
     {
         if (_disposed)
@@ -331,6 +341,7 @@ internal sealed class WindowEditorHost : IDisposable
         }
 
         _disposed = true;
+        Keyboard.CommandRequested -= OnPageKeyCommand;
         Keyboard.Dispose();
         _model.PropertyChanged -= OnModelPropertyChanged;
         ((INotifyCollectionChanged)_model.Tabs).CollectionChanged -= OnTabsChanged;

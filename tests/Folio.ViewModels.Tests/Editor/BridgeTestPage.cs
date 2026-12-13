@@ -75,6 +75,12 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, <c>clipboard.richSelection</c> is answered with this error instead.</summary>
     public BridgeError? RichSelectionError { get; set; }
 
+    /// <summary>The answer to <c>view.regions</c> (region cycling, ADR 0821); null answers the editor alone.</summary>
+    public ViewRegionsResult? Regions { get; set; }
+
+    /// <summary>When set, <c>view.regions</c> fails with it.</summary>
+    public BridgeError? RegionsError { get; set; }
+
     /// <summary>Number of <c>transfer.chunk</c> events the host sent (chunked payloads, ADR 0045).</summary>
     public int ChunkEvents => Volatile.Read(ref _chunkEvents);
 
@@ -415,6 +421,19 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 ClipboardRichSelectionResult answer = RichSelection
                     ?? new ClipboardRichSelectionResult { Empty = true, Html = "", Text = "", Rtf = "", Images = [] };
                 await ReplyAsync(request, answer, BridgeJsonContext.Default.ClipboardRichSelectionResult);
+                break;
+            }
+
+            case "view.regions":
+            {
+                if (RegionsError is { } regionsError)
+                {
+                    await ReplyErrorAsync(request, regionsError);
+                    break;
+                }
+
+                ViewRegionsResult regions = Regions ?? new ViewRegionsResult { Regions = [PageRegion.Editor] };
+                await ReplyAsync(request, regions, BridgeJsonContext.Default.ViewRegionsResult);
                 break;
             }
 

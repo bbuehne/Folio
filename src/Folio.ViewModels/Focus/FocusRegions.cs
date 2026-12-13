@@ -105,7 +105,11 @@ public static class FocusRegions
     /// <summary>True for a region that lives in the editor page (<see cref="FocusRegion.WhatChanged"/>, editor, preview, outline).</summary>
     public static bool IsPageRegion(FocusRegion region) => Array.IndexOf(PageOrder, region) >= 0;
 
-    /// <summary>The regions <paramref name="layout"/> shows, in cycling order, each once.</summary>
+    /// <summary>
+    /// The regions <paramref name="layout"/> shows, in cycling order, each once. An HTML tab's isolated view is drawn to the
+    /// right of the whole editor page (ADR 0406), outline included, so it comes last; the page's own preview is then never
+    /// listed (an HTML tab's page always lays out as Raw).
+    /// </summary>
     public static IReadOnlyList<FocusRegion> Visible(FocusLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
@@ -117,11 +121,12 @@ public static class FocusRegions
         if (layout.TabStrip && layout.ChangeBanner) shown.Add(FocusRegion.ChangeBanner);
         foreach (FocusRegion page in layout.PageRegions)
         {
-            if (IsPageRegion(page)) shown.Add(page);
+            if (IsPageRegion(page) && !(layout.HtmlView && page == FocusRegion.Preview)) shown.Add(page);
         }
 
-        if (layout.HtmlView) shown.Add(FocusRegion.Preview);
-        return [.. Order.Where(shown.Contains)];
+        List<FocusRegion> ordered = [.. Order.Where(shown.Contains)];
+        if (layout.HtmlView) ordered.Add(FocusRegion.Preview);
+        return ordered;
     }
 
     /// <summary>
@@ -129,7 +134,11 @@ public static class FocusRegions
     /// <paramref name="visible"/>, wrapping at the ends. A <paramref name="current"/> that is not shown (it just closed) counts
     /// from its place in the fixed order; no current region starts at the first (or last) one. Null when nothing is shown.
     /// </summary>
-    public static FocusRegion? Next(IReadOnlyList<FocusRegion> visible, FocusRegion? current, bool forward)
+    /// <param name="visible">The shown regions (<see cref="Visible"/>).</param>
+    /// <param name="current">The region with the keyboard, or null when it is in none.</param>
+    /// <param name="forward">True for Focus Next Region.</param>
+    /// <param name="htmlView">The layout's <see cref="FocusLayout.HtmlView"/>: the preview then ranks after the outline.</param>
+    public static FocusRegion? Next(IReadOnlyList<FocusRegion> visible, FocusRegion? current, bool forward, bool htmlView = false)
     {
         ArgumentNullException.ThrowIfNull(visible);
         if (visible.Count == 0)
@@ -148,23 +157,15 @@ public static class FocusRegions
             return visible[((index + (forward ? 1 : -1)) % visible.Count + visible.Count) % visible.Count];
         }
 
-        // Not shown: the first shown region after (or before) its place in the fixed order, wrapping.
+        // Not shown (it just closed): the first shown region after (or before) its place in the fixed order, wrapping. The
+        // list is in that order (an HTML view ranks last).
+        int rank = Rank(from, htmlView);
         if (forward)
         {
-            foreach (FocusRegion region in visible)
-            {
-                if (region > from) return region;
-            }
-
-            return visible[0];
+            return visible.Where(r => Rank(r, htmlView) > rank).Cast<FocusRegion?>().FirstOrDefault() ?? visible[0];
         }
 
-        for (int i = visible.Count - 1; i >= 0; i--)
-        {
-            if (visible[i] < from) return visible[i];
-        }
-
-        return visible[^1];
+        return visible.Where(r => Rank(r, htmlView) < rank).Cast<FocusRegion?>().LastOrDefault() ?? visible[^1];
     }
 
     /// <summary>
@@ -261,6 +262,8 @@ public static class FocusRegions
         FocusRegion.Outline => PageRegion.Outline,
         _ => null,
     };
+
+    private static int Rank(FocusRegion region, bool htmlView) => htmlView && region == FocusRegion.Preview ? int.MaxValue : (int)region;
 
     private static int IndexOf(IReadOnlyList<FocusRegion> list, FocusRegion region)
     {

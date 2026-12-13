@@ -138,6 +138,7 @@ public static class SettingsCatalog
     [
         new("appearance.theme", "Theme"),
         new("appearance.size", "Size"),
+        new("appearance.tabs", "Tabs"),
         new("files.changes", "When a file changes on disk"),
         new("files.saving", "Saving"),
         new("files.opening", "Opening"),
@@ -208,6 +209,9 @@ public static class SettingsCatalog
         Switch("display.followWindowsTextSize", "appearance", "appearance.size", "Follow the Windows text size",
             "Multiplies the interface size by the text size in Windows Settings, Accessibility.",
             "accessibility text size scale", s => s.Display.FollowWindowsTextSize) with { Child = true },
+        Switch("display.colorTabsByRepository", "appearance", "appearance.tabs", "Color tabs by repository automatically",
+            "Tabs from each git repository get a color of their own while Folio runs. Not saved: each start assigns afresh. Colors you set with Tab Color win.",
+            "tab color colour repository repo git project automatic stripe", s => s.Display.ColorTabsByRepository) with { Glyph = "" },
 
         // ---- Files ----
         Switch("autoReloadWhenClean", "files", "files.changes", "Reload automatically",

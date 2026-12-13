@@ -59,6 +59,9 @@ public sealed class AppPaths
     public string WindowPlacementsFile => Path.Combine(StateDirectory, "window-placements.json");
     public string RecentFile => Path.Combine(StateDirectory, "recent.json");
 
+    /// <summary>Folder and project tab color rules (folio-7s4, ADR 0823).</summary>
+    public string TabColorsFile => Path.Combine(StateDirectory, "tab-colors.json");
+
     /// <summary>The version of the Folio that last started, for the one-time "What's new" (ADR 0822).</summary>
     public string LastRunVersionFile => Path.Combine(StateDirectory, "last-run-version.txt");
 

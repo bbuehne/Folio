@@ -310,6 +310,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Display.InterfaceScale == value, s => s with { Display = s.Display with { InterfaceScale = value } }, nameof(InterfaceScale));
     }
 
+    /// <summary>Color tabs by git repository for this run (<c>display.colorTabsByRepository</c>, ADR 0823).</summary>
+    public bool ColorTabsByRepository
+    {
+        get => _shown.Display.ColorTabsByRepository;
+        set => Commit(_shown.Display.ColorTabsByRepository == value, s => s with { Display = s.Display with { ColorTabsByRepository = value } }, nameof(ColorTabsByRepository));
+    }
+
     /// <summary>Multiply the interface size by the Windows text size (<c>display.followWindowsTextSize</c>).</summary>
     public bool FollowWindowsTextSize
     {

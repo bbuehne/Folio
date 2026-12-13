@@ -230,6 +230,15 @@
                                           AutomationProperties.HelpText="{Binding Rows[display.followWindowsTextSize].HelpText}" />
                             </s:SettingCard>
                         </StackPanel>
+
+                        <StackPanel Visibility="{Binding Groups[appearance.tabs].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[appearance.tabs].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[display.colorTabsByRepository]}">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding ColorTabsByRepository, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="Setting_ColorTabsByRepository" AutomationProperties.Name="{Binding Rows[display.colorTabsByRepository].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[display.colorTabsByRepository].HelpText}" />
+                            </s:SettingCard>
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- ================= Files ================= -->

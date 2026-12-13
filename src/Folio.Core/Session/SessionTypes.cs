@@ -39,6 +39,9 @@ public sealed record TabSnapshot(string TabId, TextDocument Document, bool IsDir
 
     /// <summary>Caret, scroll and opaque per-view state.</summary>
     public TabViewState ViewState { get; init; } = TabViewState.Empty;
+
+    /// <summary>The tab's own color id (for example <c>blue</c>, ADR 0823), or null for none.</summary>
+    public string? Color { get; init; }
 }
 
 // ---- restore results ----

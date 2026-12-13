@@ -185,9 +185,24 @@ public sealed class DocumentTabControl : TabControl
         AutomationProperties.SetAutomationId(tabItem, "DocumentTab");
         tabItem.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(DocumentTabViewModel.Title)));
         tabItem.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(DocumentTabViewModel.TabToolTip)));
-        tabItem.SetBinding(ToolTipProperty, new Binding(nameof(DocumentTabViewModel.TabToolTip)));
+        // The tab color in words (ADR 0823): color is never the only cue.
+        tabItem.SetBinding(AutomationProperties.ItemStatusProperty, new Binding(nameof(DocumentTabViewModel.ColorDescription)));
+        tabItem.SetBinding(ToolTipProperty, new Binding(nameof(DocumentTabViewModel.TabHoverText)));
+        tabItem.ContextMenu ??= new ContextMenu();
+        AutomationProperties.SetAutomationId(tabItem.ContextMenu, TabContextMenu.AutomationId);
         tabItem.MouseUp -= OnTabMouseUp;
         tabItem.MouseUp += OnTabMouseUp;
+        tabItem.ContextMenuOpening -= OnTabContextMenuOpening;
+        tabItem.ContextMenuOpening += OnTabContextMenuOpening;
+    }
+
+    // The menu is rebuilt each time it opens (folio-7s4): Tab Color... is enabled only when the tab can open the dialog.
+    private static void OnTabContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is TabItem { DataContext: DocumentTabViewModel tab, ContextMenu: { } menu })
+        {
+            TabContextMenu.Populate(menu, tab);
+        }
     }
 
     protected override void ClearContainerForItemOverride(DependencyObject element, object item)
@@ -195,6 +210,7 @@ public sealed class DocumentTabControl : TabControl
         if (element is TabItem tabItem)
         {
             tabItem.MouseUp -= OnTabMouseUp;
+            tabItem.ContextMenuOpening -= OnTabContextMenuOpening;
         }
 
         base.ClearContainerForItemOverride(element, item);

@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Folio.Core.Documents;
 using Folio.Core.Session;
+using Folio.Core.TabColors;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
@@ -120,6 +121,7 @@ public sealed class SessionCoordinator : IDisposable
                     UntitledNumber = tab.UntitledNumber,
                     ViewMode = ViewModeName(tab.ViewMode),
                     ViewState = tab.ViewState,
+                    Color = tab.OwnColor is { } color ? TabColorPalette.ToId(color) : null,
                 });
             }
 
@@ -487,6 +489,10 @@ public sealed class SessionCoordinator : IDisposable
             ? DocumentTabViewModel.CreateRestoredClean(document, _app.Dialogs, id, plan.ViewMode)
             : DocumentTabViewModel.CreateRestored(document, plan.Baseline, _app.Dialogs, id, untitled, plan.ViewMode);
         tab.ViewState = plan.ViewState;
+        if (tab.FilePath is null)
+        {
+            tab.OwnColor = plan.Color; // an untitled tab's own color (ADR 0823); a file tab's color is a rule by path
+        }
         tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom;
         tab.AdoptPageZoomFromOlderSession(); // ADR 0734
         tab.IsExternallyChanged = plan.ExternallyChanged;
@@ -512,7 +518,10 @@ public sealed class SessionCoordinator : IDisposable
         SessionTab tab = restore.Tab;
         Guid? id = Guid.TryParse(tab.TabId, out Guid parsed) ? parsed : null;
         ViewMode mode = ParseViewMode(tab.ViewMode);
-        var basePlan = new TabPlan(null, null, Clean: true, id, tab.UntitledNumber, mode, tab.ViewState, false, []);
+        var basePlan = new TabPlan(null, null, Clean: true, id, tab.UntitledNumber, mode, tab.ViewState, false, [])
+        {
+            Color = TabColorPalette.ParseOrNull(tab.Color), // ADR 0823; an unknown id restores no color
+        };
 
         if (recovered.TryGetValue(tab.TabId, out RecoveredBuffer? newer))
         {
@@ -783,7 +792,8 @@ public sealed class SessionCoordinator : IDisposable
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(DocumentTabViewModel.IsDirty) or nameof(DocumentTabViewModel.ViewMode)
-            or nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.FilePath))
+            or nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.FilePath)
+            or nameof(DocumentTabViewModel.OwnColor))
         {
             Schedule();
         }
@@ -802,5 +812,9 @@ public sealed class SessionCoordinator : IDisposable
         ViewMode ViewMode,
         TabViewState ViewState,
         bool ExternallyChanged,
-        IReadOnlyList<string> Notices);
+        IReadOnlyList<string> Notices)
+    {
+        /// <summary>The untitled tab's own color from the session (ADR 0823), or null.</summary>
+        public TabColor? Color { get; init; }
+    }
 }

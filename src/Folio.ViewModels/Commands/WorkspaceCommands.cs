@@ -244,6 +244,7 @@ internal static class WorkspaceCommands
             () => Window() is { Tabs.Count: > 1, ActiveTab: not null }));
 
         RegisterEncodingAndLineEndings(registry, Active);
+        TabColorCommands.Register(registry, app, Active);
         WorkspaceTreeCommands.Register(app, registry);
         SearchCommands.Register(app, registry);
 

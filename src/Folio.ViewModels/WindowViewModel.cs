@@ -542,9 +542,11 @@ public sealed class WindowViewModel : ObservableObject
         tab.PrintServicesLocator = () => _app.PrintServices;
         tab.HtmlDocumentExportLocator = () => _app.HtmlDocumentExportServices;
         tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom; // ADR 0734; the app keeps it current
+        tab.ColorDialogOpener = _app.ShowTabColorDialog; // the tab's context menu (ADR 0823)
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.DocumentChanged += OnTabDocumentChanged;
         _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), tab);
+        tab.ColorService = _app.TabColors; // after the insert: a background repository search that ends at once refreshes this tab too
     }
 
     internal void RemoveTab(DocumentTabViewModel tab)

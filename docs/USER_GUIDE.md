@@ -96,6 +96,23 @@ When the file is deleted, the banner is red:
 
 ![The outline of a Markdown document](screenshots/guide/outline-markdown-light.png)
 
+## Tab colors
+
+Right-click a tab and choose **Tab Color...**, or run "Tab Color..." from the Command Palette (Ctrl+Shift+P) for the active tab.
+
+- **Apply to** shows the file's path, one button per level. It starts on the root of the git repository that holds the file (or the file's folder when there is none). Pick a folder to color every file inside it, or the file name to color that file only. "..." shows the folders above the repository, so a folder that holds several repositories can be colored too.
+- A deeper level wins: a color on a folder inside the repository overrides the repository's color for the files in that folder, and a color on a file overrides both. Setting a color on a child never removes the parent's color. Levels that already have a color show it under their name.
+- **Color** has None and eight colors. Hold **Alt**, or use the **1 | 2** button, for a second set of eight. None removes the color of the selected level only.
+- **Apply** (Enter) saves the color; Escape closes the dialog. Left and Right move along the levels or the colors.
+
+The color shows as a stripe under the tab, in every window. The tab's tooltip names the color and where it comes from, and screen readers hear the same. In Windows high contrast the stripe uses your highlight color, and the name tells colors apart. An untitled tab keeps its color until it is saved; it then becomes the new file's color. Renaming a file or folder in Folio's folder tree keeps its colors.
+
+**Color tabs by repository automatically** (Settings > Appearance > Tabs, off by default) gives each git repository with open tabs its own color while Folio runs. These colors are not saved, so each start assigns them afresh; colors you set yourself always win. In the Tab Color dialog the repository shows its automatic color marked "automatic"; Apply there keeps it.
+
+![The Tab Color dialog](screenshots/m8/tab-color-dialog-light.png)
+
+![Tabs colored by repository](screenshots/m8/tab-colors-automatic-light.png)
+
 ## Export, print and copy
 
 - **File > Export to PDF**: choose paper size, orientation and margins in Settings > Print and PDF. A print style sheet applies.
@@ -181,7 +198,7 @@ What has not been checked: no one has run Folio with a real screen reader, under
 |---|---|
 | Program (installed copy) | `%LOCALAPPDATA%\FolioApp` |
 | Settings and `preview.css` | `%APPDATA%\Folio` |
-| Session, recent files, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
+| Session, recent files, tab colors, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
 | Web view cache | `%LOCALAPPDATA%\Folio\Cache` |
 
 Folio writes your documents only when you save. If it crashes, a notice at the next start explains what was recovered. The notice can open the crash report or the log.

@@ -10,19 +10,32 @@ namespace Folio.App.Wpf.WebHost;
 /// its own browser process, cookies, storage and cache, apart from the app's pages; and its own WebView2 thread, so a hostile
 /// or hung page that keeps its browser process busy never delays a call on the app pages' thread (ADR 0135).
 /// Created on first use, never at startup. Nothing here can reach the bridge: views from it get no web messages, no host
-/// objects and no injected scripts (<see cref="UserContentLockdown"/>).
+/// objects and no injected scripts (<see cref="UserContentLockdown"/>). Its browser arguments
+/// (<see cref="UserContentLockdown.BrowserArguments"/>, ADR 0820) stop Chromium from connecting anywhere itself; they apply to
+/// this environment only (the app pages' environment has its own folder and none of them), and no other environment ever uses
+/// this folder, so WebView2's rule that environments sharing a folder use identical options cannot be broken.
 /// </summary>
 public sealed class UserContentWebEnvironment : IDisposable
 {
     private readonly string _userDataFolder;
+    private readonly string _browserArguments;
     private readonly Lock _gate = new();
     private readonly WebViewThread _thread = new("Folio user-content WebView2 thread");
     private Task<CoreWebView2Environment>? _creation;
 
     public UserContentWebEnvironment(AppPaths paths)
+        : this(paths, UserContentLockdown.BrowserArguments)
+    {
+    }
+
+    /// <summary>With other browser arguments than <see cref="UserContentLockdown.BrowserArguments"/>: only for the tests' control
+    /// environment, which shows that a network probe would reach its listener without them (folio-qd3).</summary>
+    internal UserContentWebEnvironment(AppPaths paths, string browserArguments)
     {
         ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(browserArguments);
         _userDataFolder = paths.WebView2UserContentDataDirectory;
+        _browserArguments = browserArguments;
     }
 
     public string UserDataFolder => _userDataFolder;
@@ -75,6 +88,7 @@ public sealed class UserContentWebEnvironment : IDisposable
         {
             AreBrowserExtensionsEnabled = false,
             EnableTrackingPrevention = true,
+            AdditionalBrowserArguments = _browserArguments,
         };
         CoreWebView2Environment environment =
             await CoreWebView2Environment.CreateAsync(browserExecutableFolder: null, _userDataFolder, options);

@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      title-suffix:
+        description: "Added after 'Folio <version>' in the release title, e.g. beta (empty for none). Set it here: renaming the draft later through the API dropped its tag (0.9.1, folio-b7b)."
+        required: false
+        type: string
+        default: beta
 
 concurrency:
   group: release
@@ -148,11 +153,14 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
+          TITLE_SUFFIX: ${{ inputs.title-suffix }}
           VPK_TOKEN: ${{ github.token }}
         run: |
+          $title = "Folio $env:VERSION"
+          if (-not [string]::IsNullOrWhiteSpace($env:TITLE_SUFFIX)) { $title += " $($env:TITLE_SUFFIX.Trim())" }
           $vpk = @('vpk', '--skip-updates', 'upload', 'github',
             '--repoUrl', $env:FOLIO_REPO_URL, '--channel', $env:FOLIO_CHANNEL, '--outputDir', 'artifacts/releases',
-            '--releaseName', "Folio $env:VERSION", '--tag', "v$env:VERSION", '--targetCommitish', $env:GITHUB_SHA)
+            '--releaseName', $title, '--tag', "v$env:VERSION", '--targetCommitish', $env:GITHUB_SHA)
           if ($env:PRERELEASE -eq 'true') { $vpk += '--pre' }
           dotnet @vpk
           if ($LASTEXITCODE -ne 0) { throw "vpk upload failed (exit $LASTEXITCODE)" }

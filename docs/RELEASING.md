@@ -87,6 +87,11 @@ Publishing is a public action; only the owner does it.
 
 The workflow never pushes commits or tags; GitHub creates the tag when the draft is published.
 
+The release title is `Folio <version> <title-suffix>`; the suffix input defaults to `beta`. Set the title there, not by
+editing the draft afterwards: for 0.9.1 a rename through the API (`PATCH` with the name only) dropped the draft's tag, and
+publishing created a placeholder `untagged-…` tag instead of `v0.9.1` (fixed by setting `tag_name` again; folio-b7b). If a
+draft must be edited, use the web page or `gh release edit`, and check afterwards that the tag is still `v<version>`.
+
 ## 5. What users see
 
 **Install.** They download `Folio-Setup.exe` from the release. The build is unsigned (ADR 0704): Windows

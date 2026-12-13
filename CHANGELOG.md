@@ -6,6 +6,10 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.5] - Unreleased
+
+A fix for Restart and Update.
+
 ### Fixed
 - **Restart and Update now starts Folio again.** Since 0.9.0 the update was installed but Folio stayed closed: the restart was requested only after the exit had already ended the process. Updating from 0.9.4 or earlier still closes Folio once, because the old version runs that step; from the next version on Folio restarts by itself. (folio-uls)
 
@@ -117,6 +121,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.9.5]: https://github.com/bbuehne/Folio/releases/tag/v0.9.5
 [0.9.4]: https://github.com/bbuehne/Folio/releases/tag/v0.9.4
 [0.9.3]: https://github.com/bbuehne/Folio/releases/tag/v0.9.3
 [0.9.2]: https://github.com/bbuehne/Folio/releases/tag/v0.9.2

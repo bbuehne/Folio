@@ -98,6 +98,20 @@ internal sealed partial class WebViewHostWindow : HwndHost
         if (ReferenceEquals(e.NewFocus, this)) FocusEntered?.Invoke();
     }
 
+    /// <summary>
+    /// Tab or Shift+Tab reached this element. WPF only enters an <see cref="HwndHost"/> whose <c>TabInto</c> returns true.
+    /// The base returns false, so WPF went on to the next element, and Tab from the tab header skipped the page and reached the
+    /// status bar (CI run 49069739111, folio-1nw). The element takes WPF focus, and the owner passes focus to the browser. That
+    /// is <c>MoveFocus(Programmatic)</c>, the page element that had the keyboard last (ADR 0136), from either direction. A
+    /// repeated <see cref="FocusEntered"/> is harmless.
+    /// </summary>
+    protected override bool TabIntoCore(TraversalRequest request)
+    {
+        if (!IsKeyboardFocused) Focus();
+        FocusEntered?.Invoke();
+        return true;
+    }
+
     /// <summary>WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN, WM_POINTERDOWN.</summary>
     internal static bool IsButtonDown(int message) => message is 0x0201 or 0x0204 or 0x0207 or 0x020B or 0x0246;
 

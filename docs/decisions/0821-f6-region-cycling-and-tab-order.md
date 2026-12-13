@@ -82,8 +82,8 @@ banner buttons, the page's preview region "Preview", the outline's heading butto
 **Tab order.** The status bar was declared before the content in the window's DockPanel, so Tab reached its buttons
 (zoom, encoding, line endings) before the sidebar, tabs and editor, although it is drawn at the bottom. The content and the
 status bar now sit in a two-row grid with the status bar second. The rest of the order follows the element tree and was
-already the reading order: menu, banners, view toolbar, sidebar header buttons, tree (or Find in Files), tab header and its
-close button, change banner, editor page, HTML view, status bar. Inside the page: What changed bar, Monaco (Tab leaves it only
+already the reading order: banners, view toolbar, sidebar header buttons, tree (or Find in Files), tab header, change
+banner, editor page, HTML view, status bar. The menu bar is not in it, and the editor page needed a fix (second amendment). Inside the page: What changed bar, Monaco (Tab leaves it only
 with Ctrl+M), the splitter, the preview, the outline. Tabbing into the page gives back the page element that had the keyboard
 last (ADR 0136); that is unchanged.
 
@@ -116,6 +116,31 @@ in `AcceleratorKeyPressed` (marked `Handled`, so the page never sees them and a 
 command is bound to them. It runs that command from the page with no region named, and the move asks the page for
 `focused`. The opt-in `RegionFocusTests` on CI is the check with real keys.
 
+## Amendment 2: Tab into the editor page; the menu bar leaves the Tab cycle (CI run 49069739111)
+
+With real focus, Tab from the tab header skipped the selected tab's content and went to the status bar, then wrapped
+through the menu bar, the view toolbar and the sidebar header buttons. The first reading of the Tab order followed the
+element tree and missed two things.
+
+- **The page was skipped.** WPF's Tab navigation reaches the editor's `WebViewHostWindow` (an `HwndHost`) and calls
+  `IKeyboardInputSink.TabInto`. If that returns false, WPF moves on to the next element. `HwndHost` returns false unless
+  `TabIntoCore` is overridden. The WPF WebView2 control overrides it, but our own host did not. Evidence:
+  `EditorTabOrderTests` runs WPF navigation (`MoveFocus` Next from a tab header, Previous from a button below) in a tab
+  control laid out like the shell. Without the override, `TabInto` returned false and navigation never entered the host.
+  With it, both directions enter. `EditorFocusTests.Tab_into_the_host_window_gives_the_page_the_keyboard` shows the real
+  page then has focus. Fix: `WebViewHostWindow.TabIntoCore` takes WPF focus and raises `FocusEntered`, so the page gets
+  `MoveFocus(Programmatic)` and its last focused element (ADR 0136) from either direction. Leaving the page was already
+  handled (`MoveFocusRequested`, Next or Previous, moves WPF focus on). folio-hi5 still tracks whether Tab and Shift+Tab
+  should go to the page's first and last element instead (`MoveFocus` Next and Previous).
+- **The menu bar.** Its top-level items were Tab stops. In Windows apps the menu bar is reached with Alt, F10 or an access
+  key, not with Tab, and Folio supports all three, from the editor page too (ADR 0136). `MainMenu` now has
+  `KeyboardNavigation.TabNavigation="None"`.
+- **The toolbars stay in the cycle.** The view toolbar's mode buttons are reachable by Tab between the banners and the
+  sidebar, and the sidebar header buttons (Find in Files, New File, New Folder, Refresh, Collapse All) belong to the folder
+  tree region. That is how `MainWindow.ShellRegionOf` already treats them (the `Sidebar` region). The opt-in test's
+  `RegionOf` now maps the `WorkspaceSidebar` automation id to FolderTree as well.
+- The tab header's close button was not a stop in CI's trail either: Tab went from the tab header straight on. Why was
+  not investigated. Ctrl+W and the middle click close a tab, so this stays as it is.
 ## Revisit
 
 - Whether Tab into the editor page should go to its first element rather than the last focused one (as a browser does).

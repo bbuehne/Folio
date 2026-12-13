@@ -137,7 +137,7 @@ public partial class RegionFocusTests
             string className = element.Properties.ClassName.ValueOrDefault ?? string.Empty;
             switch (id)
             {
-                case "WorkspaceTree": return "FolderTree";
+                case "WorkspaceTree" or "WorkspaceSidebar": return "FolderTree"; // the sidebar header buttons too, as MainWindow.ShellRegionOf
                 case "folio-editor" or "folio-splitter" or "folio-diff": return "Editor";
                 case "folio-preview" or "HtmlPreview": return "Preview";
                 case "folio-outline": return "Outline";

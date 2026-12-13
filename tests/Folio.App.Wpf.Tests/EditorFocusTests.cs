@@ -53,6 +53,21 @@ public sealed class EditorFocusTests(WpfUiThread ui) : IDisposable
     });
 
     [Fact]
+    public Task Tab_into_the_host_window_gives_the_page_the_keyboard() => ui.RunAsync(async () =>
+    {
+        // WPF's Tab navigation calls TabInto on an HwndHost and skips it when that returns false (folio-1nw, CI run 49069739111).
+        await using EditorHarness h = await EditorHarness.StartAsync(_env.Environment, "# focus\n");
+        await h.WaitForOpenAsync(1);
+        Assert.False((await h.EvaluateAsync("document.hasFocus()")).GetBoolean());
+
+        Assert.True(((System.Windows.Interop.IKeyboardInputSink)h.Editor.Child).TabInto(
+            new System.Windows.Input.TraversalRequest(System.Windows.Input.FocusNavigationDirection.First)));
+
+        await WaitForPageFocusAsync(h);
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    [Fact]
     public Task Mouse_presses_over_the_browser_are_counted_for_the_lone_alt_rule() => ui.RunAsync(async () =>
     {
         var host = new WebViewHostWindow();

@@ -36,6 +36,12 @@ public sealed class ReleaseNotesViewer
     /// <summary>True when this build ships its own release notes (an installed or packed copy; not a dev or test build).</summary>
     public bool HasInstalledNotes => Bundled() is not null;
 
+    /// <summary>The notice for a tab showing Folio's own release notes document (read-only on purpose).</summary>
+    public const string ReadOnlyNotice = "These are Folio's release notes. This copy is read-only; Folio rewrites it each time it shows them.";
+
+    /// <summary>True when <paramref name="path"/> is a release notes document Folio wrote, whether opened now or restored with the session.</summary>
+    public bool OwnsDocument(string? path) => _files.IsReleaseNotesFile(path);
+
     /// <summary>The GitHub release page of <paramref name="version"/>; the list of releases when it is not a version number.</summary>
     public Uri PageUrl(string version)
     {

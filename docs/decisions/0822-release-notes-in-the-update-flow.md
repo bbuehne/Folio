@@ -68,6 +68,7 @@ not the notice showed, so it never repeats.
 - Test, automation and dev runs use temp data dirs and have no bundled notes: no notice, no network, no prompt.
 - The notice is skipped (and not repeated) when a crash notice is on screen at the same start; the notes stay one click away
   in Settings.
+- The read-only notice of that tab is Folio's own (folio-9gq, fixed): `AppViewModel` marks tabs under `Cache\ReleaseNotes` (`ReleaseNotesFiles.IsReleaseNotesFile`, also on session restore) with `DocumentTabViewModel.AppOwnedReadOnlyMessage`; the lock is unchanged and ADR 0180's text still applies to every user file.
 - A restored session may reopen the notes tab of the version it showed; the next "What's new" rewrites the file.
 - A tab (not an in-dialog view) means the offer dialog cannot show rendered notes in place; that was chosen over a second
   rendering path.

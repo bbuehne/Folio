@@ -1085,6 +1085,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             {
                 _autosave?.Track(tab);
                 _externalChanges?.Track(tab);
+                if (ReleaseNotes is { } notes && notes.OwnsDocument(tab.FilePath))
+                {
+                    // Folio's own read-only copy of the release notes (ADR 0822), also when restored with the session.
+                    tab.AppOwnedReadOnlyMessage = ReleaseNotesViewer.ReadOnlyNotice;
+                }
             }
         }
     }

@@ -93,4 +93,20 @@ public sealed class ReleaseNotesFilesTests
         Assert.NotNull(path);
         Assert.Equal(paths.ReleaseNotesDirectory, Path.GetDirectoryName(path), ignoreCase: true);
     }
+
+    [Fact]
+    public void Only_documents_in_the_release_notes_folder_count_as_Folios_own()
+    {
+        using var temp = new TempDirectory();
+        AppPaths paths = PathsIn(temp);
+        var files = new ReleaseNotesFiles(paths, temp.Path);
+
+        Assert.True(files.IsReleaseNotesFile(files.Materialize("0.9.2", "x")));
+        Assert.True(files.IsReleaseNotesFile(Path.Combine(paths.ReleaseNotesDirectory, "..", "ReleaseNotes", "a.md")));
+        Assert.False(files.IsReleaseNotesFile(Path.Combine(temp.Path, "mine.md")));
+        Assert.False(files.IsReleaseNotesFile(paths.ReleaseNotesDirectory + "-other" + Path.DirectorySeparatorChar + "a.md")); // a sibling with the same prefix
+        Assert.False(files.IsReleaseNotesFile(null));
+        Assert.False(files.IsReleaseNotesFile(""));
+    }
 }
+

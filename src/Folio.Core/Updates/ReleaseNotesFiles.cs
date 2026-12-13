@@ -16,6 +16,25 @@ public sealed class ReleaseNotesFiles(AppPaths paths, string applicationDirector
     private readonly AppPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly string _applicationDirectory = applicationDirectory ?? throw new ArgumentNullException(nameof(applicationDirectory));
 
+    /// <summary>True when <paramref name="path"/> is a document this class wrote (inside <see cref="AppPaths.ReleaseNotesDirectory"/>).</summary>
+    public bool IsReleaseNotesFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            string folder = Path.GetFullPath(_paths.ReleaseNotesDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(path).StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The notes that ship with this build, or null when there are none (dev and test builds, a portable copy without them).</summary>
     public string? ReadBundled()
     {

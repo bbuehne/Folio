@@ -277,6 +277,61 @@ public sealed class ReleaseNotesFlowTests : IDisposable
         Assert.Equal(RecoveryNoticeKind.EditorRestarted, model.Kind);
     }
 
+    // ---- the read-only notice of the notes tab (folio-9gq) ----
+
+    [Fact]
+    public async Task The_release_notes_tab_says_it_is_Folios_own_read_only_copy_and_stays_locked()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "app"));
+        using var t = new TestApp();
+        ReleaseNotesViewer viewer = CreateViewerOpeningInApp(t, "0.9.2", "# Folio 0.9.2\n\ntext");
+        t.App.AttachReleaseNotes(viewer, null);
+
+        Assert.True(await viewer.ShowInstalledAsync());
+
+        DocumentTabViewModel tab = t.App.Windows.SelectMany(w => w.Tabs).Single();
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnly);
+        Assert.False(tab.CanSave);
+        Assert.Equal(ReleaseNotesViewer.ReadOnlyNotice, tab.ReadOnlyMessage);
+        Assert.DoesNotContain("Clear the attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_ordinary_read_only_file_keeps_the_read_only_attribute_text()
+    {
+        using var t = new TestApp();
+        t.App.AttachReleaseNotes(CreateViewerOpeningInApp(t, "0.9.2", null), null);
+        string file = Path.Combine(_root, "mine.md");
+        File.WriteAllText(file, "# mine");
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        await t.App.OpenPathsAsync([file], newWindow: false, Ct);
+
+        DocumentTabViewModel tab = t.App.Windows.SelectMany(w => w.Tabs).Single();
+        await tab.RefreshFileAttributesAsync();
+        Assert.True(tab.IsReadOnly);
+        Assert.Contains("read-only attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
+        Assert.Contains("Clear the attribute", tab.ReadOnlyMessage, StringComparison.Ordinal);
+    }
+
+    private ReleaseNotesViewer CreateViewerOpeningInApp(TestApp t, string running, string? bundled)
+    {
+        string app = Path.Combine(_root, "app");
+        Directory.CreateDirectory(app);
+        if (bundled is not null)
+        {
+            File.WriteAllText(Path.Combine(app, ReleaseNotesFiles.BundledFileName), bundled);
+        }
+
+        AppPaths paths = AppPaths.Resolve(Path.Combine(_root, "data"), _ => null, _ => throw new InvalidOperationException());
+        return new ReleaseNotesViewer(
+            new ReleaseNotesFiles(paths, app),
+            async path => await t.App.OpenPathsAsync([path], newWindow: false),
+            Repository,
+            running);
+    }
+
     // ---- the app and Settings ----
 
     [Fact]

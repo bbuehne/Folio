@@ -6,7 +6,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
-## [0.9.5] - Unreleased
+## [0.9.5] - 2026-12-13
 
 A fix for Restart and Update.
 

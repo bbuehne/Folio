@@ -181,4 +181,9 @@ public static class CommandIds
 
     /// <summary>"Show Ignored Files" on or off (ADR 0520).</summary>
     public const string WorkspaceToggleIgnored = "workspace.toggleIgnored";
+
+    // ---- tab colors (folio-7s4, ADR 0823) ----
+
+    /// <summary>"Tab Color...": opens the Tab Color dialog for the active tab (the tab's context menu has it for any tab).</summary>
+    public const string TabColor = "tab.color";
 }

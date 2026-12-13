@@ -202,6 +202,69 @@
       "afterLoad": [
         { "step": "showToolTip", "id": "DocumentTab", "name": "alerts.md" }
       ]
+    },
+    {
+      // Tab colors (folio-7s4, ADR 0823): the Tab Color dialog over a file in a git repository (the shot's folder has a .git folder,
+      // from a support file). It starts on the repository root with the levels above it behind "...". A swatch is picked through UI
+      // Automation's SelectionItem, as a screen reader would.
+      "name": "tab-color-dialog",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" }, { "path": "../../fixtures/markdown/footnotes.md" } ],
+      "supportFiles": [ { "path": "../../fixtures/markdown/task-lists.md", "name": ".git/HEAD" } ],
+      "settings": { "display.followWindowsTextSize": false },
+      "captureWindow": "TabColorDialog",
+      "afterLoad": [
+        { "step": "command", "id": "tab.color" },
+        { "step": "waitElement", "id": "TabColorSwatch_Teal", "timeoutSeconds": 20 },
+        { "step": "select", "id": "TabColorSwatch_Teal", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // The same dialog with the "..." opened (every level of the path) and color set 2 shown by its toggle.
+      "name": "tab-color-dialog-expanded",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "supportFiles": [ { "path": "../../fixtures/markdown/task-lists.md", "name": ".git/HEAD" } ],
+      "settings": { "display.followWindowsTextSize": false },
+      "captureWindow": "TabColorDialog",
+      "afterLoad": [
+        { "step": "command", "id": "tab.color" },
+        { "step": "invoke", "id": "TabColorExpand", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "TabColorSetToggle", "timeoutSeconds": 20 },
+        { "step": "select", "id": "TabColorSwatch_Indigo", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // A rule applied from the dialog: Teal on the repository root colors every tab from it (the stripe under each tab).
+      "name": "tab-colors-applied",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" }, { "path": "../../fixtures/markdown/footnotes.md" }, { "path": "../../fixtures/markdown/math.md" } ],
+      "supportFiles": [ { "path": "../../fixtures/markdown/task-lists.md", "name": ".git/HEAD" } ],
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "tab.color" },
+        { "step": "select", "id": "TabColorSwatch_Teal", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "TabColorApply", "timeoutSeconds": 20 },
+        { "step": "showToolTip", "id": "DocumentTab", "name": "footnotes.md" }
+      ]
+    },
+    {
+      // Automatic repository colors (display.colorTabsByRepository): the shot's folder is one repository and its "beta" folder a
+      // second one; Quick Open opens a file from beta. Each repository gets its own color for this run; the tooltip names it.
+      "name": "tab-colors-automatic",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" }, { "path": "../../fixtures/markdown/footnotes.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/markdown/task-lists.md", "name": ".git/HEAD" },
+        { "path": "../../fixtures/markdown/task-lists.md", "name": "beta/.git/HEAD" },
+        { "path": "../../fixtures/markdown/math.md", "name": "beta/math.md" }
+      ],
+      "workspace": true,
+      "settings": { "display.followWindowsTextSize": false, "display.colorTabsByRepository": true },
+      "afterLoad": [
+        { "step": "command", "id": "app.quickOpen" },
+        { "step": "setValue", "id": "QuickOpenQuery", "text": "math" },
+        { "step": "waitElement", "id": "QuickOpen_math.md", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "QuickOpenOpen", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "DocumentTab", "name": "math.md", "timeoutSeconds": 20 },
+        { "step": "showToolTip", "id": "DocumentTab", "name": "math.md" }
+      ]
     }
   ]
 }

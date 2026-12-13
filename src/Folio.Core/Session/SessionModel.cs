@@ -53,6 +53,9 @@ public sealed record SessionTab(string TabId)
     /// <summary>Caret, scroll and opaque per-view state.</summary>
     public TabViewState ViewState { get; init; } = TabViewState.Empty;
 
+    /// <summary>The tab's own color id (for example <c>blue</c>, folio-7s4, ADR 0823), or null for none. Folder and project rules are stored elsewhere (<c>TabColorStore</c>).</summary>
+    public string? Color { get; init; }
+
     /// <summary>
     /// What the tab last read from or wrote to disk when the session was written (null for untitled tabs and tabs
     /// never saved). Restore compares the file against it to tell whether it changed while Folio was closed.

@@ -175,6 +175,12 @@ public sealed record DisplaySettings
     /// a change of it applies while Folio runs. False ignores it. It never changes the zoom of documents.
     /// </summary>
     public bool FollowWindowsTextSize { get; init; } = true;
+
+    /// <summary>
+    /// Default false. True gives every git repository with open tabs a color of its own for this run of Folio only (folio-7s4,
+    /// ADR 0823): never saved, so each start assigns afresh. Any tab color rule beats it.
+    /// </summary>
+    public bool ColorTabsByRepository { get; init; }
 }
 
 /// <summary>Updates of an installed Folio (ADR 0702).</summary>

@@ -197,6 +197,7 @@ internal static class SessionJson
             UntitledNumber = path is null ? untitled : null,
             ViewMode = Str(json["viewMode"]),
             ViewState = json["viewState"] is JsonObject viewJson ? ReadViewState(viewJson) : TabViewState.Empty,
+            Color = Str(json["color"]) is { Length: > 0 and <= 32 } color ? color : null,
             Disk = disk,
             Buffer = buffer,
         };
@@ -246,6 +247,7 @@ internal static class SessionJson
                 ["firstVisibleLine"] = tab.ViewState.FirstVisibleLine,
                 ["blobs"] = blobs,
             },
+            ["color"] = tab.Color,
             ["disk"] = tab.Disk is { } disk ? HotExitBufferFormat.DiskToJson(disk) : null,
             ["buffer"] = tab.Buffer is { } buffer
                 ? new JsonObject { ["file"] = buffer.FileName, ["sha256"] = buffer.Sha256, ["length"] = buffer.Length }

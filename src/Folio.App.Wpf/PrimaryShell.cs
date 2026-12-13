@@ -154,6 +154,16 @@ internal sealed class PrimaryShell
             BackgroundFailure = ex => _log.LogWarning(ex, "Recent list background write failed"),
         });
 
+        // Folder and project tab color rules (folio-7s4, ADR 0823); disposed after the app view model, which listens to it.
+        using var tabColors = new Folio.Core.TabColors.TabColorStore(_paths, new Folio.Core.TabColors.TabColorStoreOptions
+        {
+            BackgroundFailure = ex => _log.LogWarning(ex, "Tab color rules background write failed"),
+        });
+        foreach (Folio.Core.TabColors.TabColorDiagnostic diagnostic in tabColors.Diagnostics)
+        {
+            _log.LogWarning("Tab colors: {Diagnostic}", diagnostic);
+        }
+
         // Starts reading the previous session now; windows are created from it in StartAsync (ADR 0100).
         using var session = new ShellSession(_paths, settings, _logging.LoggerFactory);
         _session = session;
@@ -211,6 +221,7 @@ internal sealed class PrimaryShell
         using var changeMonitor = new Folio.Core.Watching.FileChangeMonitor();
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         windowManager.Attach(appViewModel);
+        appViewModel.AttachTabColors(tabColors);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow, new Folio.Core.Session.WindowPlacementStore(_paths)));
         appViewModel.DescribeSettingsWindow( // ADR 0808: Windows integration applies only where the follower runs (installed copies)
             windowsIntegrationApplies: associations is not null,
@@ -250,6 +261,7 @@ internal sealed class PrimaryShell
         }
         appViewModel.AttachCommandPalette(new CommandPalette.CommandPaletteWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.CommandPalette")));
+        appViewModel.AttachTabColorDialog(new TabColors.TabColorDialogPresenter(() => windowManager.MostRecentWindow));
         appViewModel.AttachQuickOpen(new QuickOpen.QuickOpenWindowPresenter(
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.QuickOpen")));
 

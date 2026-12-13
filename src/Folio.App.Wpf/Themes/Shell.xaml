@@ -6,6 +6,7 @@
 
     <local:VisibleWhenConverter x:Key="VisibleWhen" />
     <local:EnumEqualsConverter x:Key="EnumEquals" />
+    <local:TabColorBrushConverter x:Key="TabColorBrush" />
 
     <!-- Segoe Fluent Icons ships with Windows 11; Segoe MDL2 Assets is the Windows 10 fallback (same code points). -->
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
@@ -63,6 +64,17 @@
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                             <Border x:Name="SelectedBar" Height="3" Margin="6,0" VerticalAlignment="Top" CornerRadius="0,0,2,2"
                                     Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Collapsed" />
+                            <!-- Tab color (folio-7s4, ADR 0823): a stripe along the bottom in the tab's color (a rule by path, an automatic repository color, or an untitled tab's own),
+                                 light or dark by the window's background, the system highlight in high contrast. No color: no brush. -->
+                            <Border x:Name="ColorStripe" Height="3" Margin="8,0,8,2" VerticalAlignment="Bottom" CornerRadius="1.5"
+                                    IsHitTestVisible="False" AutomationProperties.AutomationId="TabColorStripe">
+                                <Border.Background>
+                                    <MultiBinding Converter="{StaticResource TabColorBrush}">
+                                        <Binding Path="EffectiveColor" />
+                                        <Binding Path="Background" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                    </MultiBinding>
+                                </Border.Background>
+                            </Border>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>

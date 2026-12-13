@@ -5,6 +5,7 @@ using Folio.Core.Net;
 using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
+using Folio.Core.TabColors;
 using Folio.Core.Watching;
 using Folio.Core.Workspace;
 using Folio.ViewModels.Autosave;
@@ -15,6 +16,7 @@ using Folio.ViewModels.QuickOpen;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
+using Folio.ViewModels.TabColors;
 using Folio.ViewModels.Updates;
 using Folio.ViewModels.Welcome;
 using Microsoft.Extensions.Logging;
@@ -55,6 +57,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private Task? _welcomeShown;
     private ICommandPalettePresenter? _palettePresenter;
     private IQuickOpenPresenter? _quickOpenPresenter;
+    private ITabColorDialogPresenter? _tabColorDialogPresenter;
     private SettingsViewModel? _settingsViewModel;
     private AutosaveService? _autosave;
     private ExternalChangeService? _externalChanges;
@@ -64,6 +67,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private IDocumentPrinter? _printer;
     private Func<RemoteFetchRequest, CancellationToken, Task<RemoteFetchResponse>>? _htmlDocumentRemoteFetch;
     private UpdateCoordinator? _updates;
+    private TabColorService _tabColors = new(TabColorStore.InMemory());
 
     /// <summary>Creates the app view model and registers all commands. No window exists until <see cref="NewWindow"/>.</summary>
     public AppViewModel(
@@ -86,6 +90,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         Theme = themeService.Current;
 
         recent.Changed += OnRecentChanged;
+        HookTabColors(_tabColors);
         themeService.Changed += OnThemeChanged;
         _windows.CollectionChanged += (_, _) => _commands.NotifyAllEnabledChanged();
         _commands.FailureReporter = (command, ex) =>
@@ -191,6 +196,94 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _printer = printer;
     }
 
+    /// <summary>The tab color rules every window shares (folio-7s4, ADR 0823). In memory until <see cref="AttachTabColors"/>.</summary>
+    public TabColorService TabColors => _tabColors;
+
+    /// <summary>
+    /// Connects the persisted tab color rules (folio-7s4, ADR 0823); the composition root owns and disposes the store. Call once at
+    /// startup, before a session is restored. Rules set before (in memory) are dropped; open tabs are recolored from the new rules.
+    /// </summary>
+    public void AttachTabColors(TabColorStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_tabColors.Store.FilePath is not null)
+        {
+            throw new InvalidOperationException("Tab colors are already attached.");
+        }
+
+        UnhookTabColors(_tabColors);
+        bool automatic = _tabColors.AutomaticEnabled;
+        _tabColors = new TabColorService(store, _tabColors.Automatic) { AutomaticEnabled = automatic, MarkerExists = _tabColors.MarkerExists };
+        HookTabColors(_tabColors);
+        foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
+        {
+            tab.ColorService = _tabColors;
+        }
+    }
+
+    private void HookTabColors(TabColorService service)
+    {
+        service.Store.Changed += OnTabColorRulesChanged;
+        service.RepositoriesFound += OnTabColorRulesChanged;
+        service.ExplicitColorsInUse = ExplicitTabColorsInUse;
+    }
+
+    private void UnhookTabColors(TabColorService service)
+    {
+        service.Store.Changed -= OnTabColorRulesChanged;
+        service.RepositoriesFound -= OnTabColorRulesChanged;
+        service.ExplicitColorsInUse = null;
+    }
+
+    // The colors open tabs show from saved rules or their own color: automatic repository colors avoid them where they can.
+    private IEnumerable<TabColor> ExplicitTabColorsInUse() =>
+        [.. _windows.SelectMany(w => w.Tabs).Select(t => _tabColors.Store.Resolve(t.OwnColor, t.FilePath).Color).OfType<TabColor>()];
+
+    /// <summary>
+    /// Turns the automatic repository colors (<c>display.colorTabsByRepository</c>, ADR 0823) on or off and recolors every tab at
+    /// once. The colors given stay known for the rest of the run, so turning it on again brings back the same ones.
+    /// </summary>
+    internal void SetAutomaticTabColors(bool enabled)
+    {
+        if (_tabColors.AutomaticEnabled == enabled)
+        {
+            return;
+        }
+
+        _tabColors.AutomaticEnabled = enabled;
+        RefreshTabColors();
+    }
+
+    // A rule changed (in any window, or on a background write's thread), or a repository search finished: every tab in every
+    // window re-resolves on the UI thread.
+    private void OnTabColorRulesChanged(object? sender, EventArgs e)
+    {
+        if (_dispatcher.CheckAccess())
+        {
+            RefreshTabColors();
+        }
+        else
+        {
+            _dispatcher.Post(RefreshTabColors);
+        }
+    }
+
+    private void RefreshTabColors()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
+        {
+            tab.RefreshColor();
+        }
+
+        _commands.NotifyAllEnabledChanged();
+    }
+
     /// <summary>
     /// Connects the host's remote fetcher for File &gt; Export &gt; HTML of HTML documents (folio-u6y.5, ADR 0630): the same
     /// public-address-only fetcher the previews use (ADR 0407). Call once at startup. Without it an export embeds nothing remote
@@ -244,6 +337,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// </summary>
     internal void FollowMove(string oldPath, string newPath)
     {
+        _tabColors.Store.MoveRules(oldPath, newPath); // a renamed file or folder keeps its color (ADR 0823)
         foreach (DocumentTabViewModel tab in TabsUnder(oldPath))
         {
             if (WorkspaceFileOperations.MapMovedPath(tab.FilePath!, oldPath, newPath) is { } moved)
@@ -289,6 +383,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _autosave = new AutosaveService(store, _dispatcher, time);
         store.Changed += OnSettingsChangedForZoom;
         ApplyDefaultZoom(store.Current.Editor.Zoom);
+        SetAutomaticTabColors(store.Current.Display.ColorTabsByRepository);
         foreach (WindowViewModel window in _windows)
         {
             window.AutosaveStatus.AttachService();
@@ -308,6 +403,18 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             double zoom = e.NewSettings.Editor.Zoom;
             _dispatcher.Post(() => ApplyDefaultZoom(zoom));
+        }
+
+        if (e.OldSettings.Display.ColorTabsByRepository != e.NewSettings.Display.ColorTabsByRepository)
+        {
+            bool automatic = e.NewSettings.Display.ColorTabsByRepository;
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    SetAutomaticTabColors(automatic);
+                }
+            });
         }
     }
 
@@ -529,6 +636,35 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _palettePresenter.Show(new CommandPaletteViewModel(
             _commands,
             (command, ex) => Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message)));
+    }
+
+    /// <summary>True when the Tab Color dialog can be shown (the shell attached it).</summary>
+    public bool CanShowTabColorDialog => _tabColorDialogPresenter is not null && !_disposed;
+
+    /// <summary>Connects the shell's Tab Color dialog (ADR 0823). Call once at startup.</summary>
+    public void AttachTabColorDialog(ITabColorDialogPresenter presenter)
+    {
+        ArgumentNullException.ThrowIfNull(presenter);
+        if (_tabColorDialogPresenter is not null)
+        {
+            throw new InvalidOperationException("The Tab Color dialog is already attached.");
+        }
+
+        _tabColorDialogPresenter = presenter;
+        _commands.NotifyAllEnabledChanged();
+    }
+
+    /// <summary>Opens the Tab Color dialog for <paramref name="tab"/> (its context menu, or the palette for the active tab).</summary>
+    public void ShowTabColorDialog(DocumentTabViewModel tab)
+    {
+        ArgumentNullException.ThrowIfNull(tab);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_tabColorDialogPresenter is null)
+        {
+            throw new InvalidOperationException("The Tab Color dialog is not attached.");
+        }
+
+        _tabColorDialogPresenter.Show(new TabColorDialogViewModel(tab, _tabColors));
     }
 
     /// <summary>True when Quick Open can be shown: the shell attached its window and a document window exists.</summary>
@@ -818,6 +954,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _recent.Changed -= OnRecentChanged;
+        UnhookTabColors(_tabColors);
         _themeService.Changed -= OnThemeChanged;
         _settingsViewModel?.Dispose();
         DefaultApp?.Dispose();

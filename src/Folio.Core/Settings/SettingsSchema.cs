@@ -43,6 +43,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<DefaultViewMode>("view.defaultMode", s => s.View.DefaultMode, (s, v) => s with { View = s.View with { DefaultMode = v } }, Parsers.Enum<DefaultViewMode>, Writers.Enum));
 
         list.Add(new SettingDescriptor<double>("display.interfaceScale", s => s.Display.InterfaceScale, (s, v) => s with { Display = s.Display with { InterfaceScale = v } }, Parsers.Double(DisplaySettings.MinInterfaceScale, DisplaySettings.MaxInterfaceScale), Writers.Double));
+        list.Add(new SettingDescriptor<bool>("display.colorTabsByRepository", s => s.Display.ColorTabsByRepository, (s, v) => s with { Display = s.Display with { ColorTabsByRepository = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("display.followWindowsTextSize", s => s.Display.FollowWindowsTextSize, (s, v) => s with { Display = s.Display with { FollowWindowsTextSize = v } }, Parsers.Bool, Writers.Bool));
 
         list.Add(new SettingDescriptor<bool>("autosave.enabled", s => s.Autosave.Enabled, (s, v) => s with { Autosave = s.Autosave with { Enabled = v } }, Parsers.Bool, Writers.Bool));

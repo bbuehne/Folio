@@ -605,6 +605,7 @@ public sealed class SessionStore : IDisposable
             UntitledNumber = path is null ? tab.UntitledNumber : null,
             ViewMode = tab.ViewMode,
             ViewState = BoundViewState(tab, diagnostics),
+            Color = BoundColor(tab.Color),
             Disk = tab.Document.Disk,
             Buffer = buffer,
         };
@@ -793,6 +794,9 @@ public sealed class SessionStore : IDisposable
                 $"A hot-exit buffer could not be moved to its final name; it is kept as a pending file, which restore reads: {ex.Message}"));
         }
     }
+
+    /// <summary>A tab color id is a short word (ADR 0823); anything else is not written.</summary>
+    private static string? BoundColor(string? color) => color is { Length: > 0 and <= 32 } ? color : null;
 
     private TabViewState BoundViewState(TabSnapshot tab, List<SessionDiagnostic> diagnostics)
     {

@@ -633,6 +633,7 @@ internal sealed partial class SnapManifest
         ["editor.zoom"] = "number",
         ["display.interfaceScale"] = "number",
         ["display.followWindowsTextSize"] = "bool",
+        ["display.colorTabsByRepository"] = "bool", // automatic repository tab colors (folio-7s4)
         // "Make Folio the default" shots (ADR 0735). Only stored: a Snap run never touches the registry (ADR 0724).
         ["fileAssociations.markdown"] = "bool",
         ["fileAssociations.html"] = "bool",

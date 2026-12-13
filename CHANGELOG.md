@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Tab colors**: right-click a tab and choose Tab Color... (or "Tab Color..." in the Command Palette). Pick a color and a level of the file's path: the git repository (the default), any folder above or below it, or the file alone. A deeper level overrides the ones above it without replacing them. Two sets of eight colors share the swatch row (hold Alt or use the 1 | 2 button). Each tab shows its color as a stripe in every window, and says it in its tooltip and to screen readers. Colors are saved in Folio's own data folder. A new setting, "Color tabs by repository automatically" (Settings > Appearance, off by default), gives each repository a color for the current run only. (folio-7s4, ADR 0823)
+
 ## [0.9.2] - 2026-12-13
 
 Keyboard navigation between the parts of a window, and release notes in the update flow.

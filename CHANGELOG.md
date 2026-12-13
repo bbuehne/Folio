@@ -12,7 +12,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Fixed
 - Tab reached the status bar buttons before the sidebar, tabs and editor; it now reaches them last, where the status bar is drawn. (folio-1nw)
 
-## [0.9.1] - Unreleased
+## [0.9.1] - 2026-12-13
 
 A security update for the HTML view.
 

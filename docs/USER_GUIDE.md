@@ -78,6 +78,20 @@ When the file is deleted, the banner is red:
 
 ![The diff view: the file on disk on the left, your text on the right](screenshots/guide/diff-view-light.png)
 
+## Find and Replace
+
+**Find** (Ctrl+F, or Edit > Find) searches the open document in the view you are in.
+
+- In the source editor (Raw view, the left side of Split, the diff view) it opens the editor's find widget.
+- In the rendered view of Markdown, CSV and TSV it opens a find bar at the top right. It counts the matches ("3 of 12") and highlights them all. Enter and Shift+Enter move to the next and previous match; at the end they wrap to the start. **Match case** and **Whole word** narrow the search. Esc closes the bar and removes the highlights. When the file changes while the bar is open, the bar keeps your text and counts again.
+- In the rendered view of an HTML document it opens a find bar above the page, with the same buttons. It uses the browser's own search, so the page is not changed.
+
+**Find Next** (F3) and **Find Previous** (Shift+F3) move through the matches. In Split view, Find acts on the side you last worked in.
+
+**Replace** (Ctrl+H, or Edit > Replace) replaces in the source, in the editor's find widget. From the rendered view it switches to Split view first, and starts with the text in the find bar. Ctrl+Z undoes a replace; the file changes only when you save. Replace is not available for a read-only document; the menu item says why.
+
+The rendered view's find bar does not search diagrams, the bodies of closed sections (`<details>`), or CSV rows that are not shown yet. It counts at most 10,000 matches.
+
 ## Folders, Quick Open, Find in Files and outline
 
 **Open a folder** with File > Open Folder, or `folio C:\path\to\folder`. A tree appears on the left. You can create files and folders, rename, move to the Recycle Bin, reveal in File Explorer, and filter to supported file types. The tree updates when files are created or deleted outside Folio. View > Toggle Sidebar hides it.
@@ -88,7 +102,7 @@ When the file is deleted, the banner is red:
 
 ![Quick Open](screenshots/guide/quick-open-light.png)
 
-**Find in Files** (Ctrl+Shift+F) searches the text of every file in the folder. It supports plain text and regular expressions, include and exclude patterns, and groups results by file. Click a result to open the file at that line. It skips `node_modules`, `.git`, `bin` and `obj`, and follows `.gitignore`. Esc cancels a search, then closes the panel.
+**Find in Files** (Ctrl+Shift+F, or Edit > Find in Files) searches the text of every file in the folder. It supports plain text and regular expressions, include and exclude patterns, and groups results by file. Click a result to open the file at that line. It skips `node_modules`, `.git`, `bin` and `obj`, and follows `.gitignore`. Esc cancels a search, then closes the panel.
 
 ![Find in Files](screenshots/guide/find-in-files-light.png)
 

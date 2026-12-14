@@ -732,6 +732,97 @@ public sealed class HtmlPreviewTests : IDisposable
         Assert.False(keys.Route(Up(0x41)).Handled);
     }
 
+    // ---- Find (folio-6ov, ADR 0824) -----------------------------------------------------------------------------
+
+    [Fact]
+    public void Html_view_keys_take_the_find_keys_as_commands_that_say_they_came_from_the_rendered_view()
+    {
+        var keys = new HtmlViewKeys(_app.App.Commands.Commands);
+        static AcceleratorKey Down(int vk, bool ctrl = false, bool shift = false) =>
+            new(Microsoft.Web.WebView2.Core.CoreWebView2KeyEventKind.KeyDown, vk, IsRepeat: false, Alt: false, Ctrl: ctrl, Shift: shift, Win: false);
+
+        // Without this the browser's own find bar would open on Ctrl+F; Folio's bar opens instead.
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.SearchFind), keys.Route(Down(0x46, ctrl: true)));
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.SearchFindNext), keys.Route(Down(0x72)));
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.SearchFindPrevious), keys.Route(Down(0x72, shift: true)));
+        Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.SearchReplace), keys.Route(Down(0x48, ctrl: true)));
+
+        foreach (string id in (string[])[Folio.ViewModels.Commands.CommandIds.SearchFind, Folio.ViewModels.Commands.CommandIds.SearchFindNext,
+                     Folio.ViewModels.Commands.CommandIds.SearchFindPrevious, Folio.ViewModels.Commands.CommandIds.SearchReplace,
+                     Folio.ViewModels.Commands.CommandIds.WindowFocusNextRegion])
+        {
+            Assert.True(WindowEditorHost.TakesOrigin(id), id);
+        }
+
+        Assert.False(WindowEditorHost.TakesOrigin(Folio.ViewModels.Commands.CommandIds.SearchFindInFiles));
+        Assert.False(WindowEditorHost.TakesOrigin(Folio.ViewModels.Commands.CommandIds.FileSave));
+    }
+
+    [Fact]
+    public Task Find_in_the_html_view_counts_moves_and_closes_with_webview2s_find_api_and_leaves_the_page_alone() => _ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync();
+        string path = Path.Combine(_docs, "find.html");
+        File.WriteAllText(path, "<!doctype html><title>t</title><p>One <b>needle</b>, two needle.</p><p>Needles and a NEEDLE.</p>");
+        (DocumentTabViewModel tab, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, path);
+        string before = await EvalStringAsync(html, "document.documentElement.outerHTML") ?? string.Empty;
+        Folio.ViewModels.Search.HtmlFindViewModel find = html.Session.Find;
+
+        async Task UntilAsync(Func<bool> condition, string what)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            while (!condition())
+            {
+                if (Stopwatch.GetElapsedTime(t0) > Timeout) throw new TimeoutException($"Timed out waiting for {what}; the bar says '{find.StatusText}'.");
+                await Task.Delay(25);
+            }
+        }
+
+        tab.RunFind(Folio.ViewModels.Search.FindAction.Find, "needle");
+        Assert.True(find.IsOpen);
+        if (find.UnavailableMessage is { } unavailable)
+        {
+            Assert.Fail("The installed WebView2 Runtime has no Find API: " + unavailable);
+        }
+
+        await UntilAsync(() => find.MatchCount == 4 && find.ActiveMatch == 1, "1 of 4 (case-insensitive, words and parts of words)");
+        Output?.WriteLine("after Find: " + find.StatusText);
+        Assert.Equal("1 of 4", find.StatusText);
+
+        find.Next();
+        await UntilAsync(() => find.ActiveMatch == 2, "2 of 4");
+        find.Previous();
+        find.Previous();
+        await UntilAsync(() => find.ActiveMatch == 4, "4 of 4 (wrapped backwards)");
+
+        find.WholeWord = true;
+        await UntilAsync(() => find.MatchCount == 3, "3 matches with Whole word (not \"Needles\")");
+        find.MatchCase = true;
+        await UntilAsync(() => find.MatchCount == 2, "2 matches with Whole word and Match case (not \"NEEDLE\")");
+        Output?.WriteLine("Match case + Whole word: " + find.StatusText);
+
+        // The page is unchanged: the API highlights without touching the document, and no script of Folio's ran in it.
+        Assert.Equal(before, await EvalStringAsync(html, "document.documentElement.outerHTML"));
+
+        // A new load (the Reload button; the same happens when an agent rewrites the file): the open bar searches the new page
+        // with the same query and options.
+        int starts = 0;
+        find.CommandRequested += (_, c) =>
+        {
+            if (c.Operation == Folio.ViewModels.Search.HtmlFindOperation.Start) starts++;
+        };
+        long loaded = html.LoadedRevision;
+        html.Session.ReloadCommand.Execute(null);
+        await UntilAsync(() => html.LoadedRevision > loaded && starts > 0, "the reloaded page to be searched again");
+        await UntilAsync(() => find.MatchCount == 2 && find.ActiveMatch == 1, "1 of 2 in the reloaded page");
+        Assert.Equal("needle", find.Query);
+
+        find.Close();
+        Assert.False(find.IsOpen);
+        Assert.Equal(0, find.MatchCount);
+        Assert.Equal(before, await EvalStringAsync(html, "document.documentElement.outerHTML"));
+    });
+
     private static bool TryCreateJunction(string link, string target)
     {
         try

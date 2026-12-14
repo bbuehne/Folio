@@ -14,6 +14,12 @@ export const PAGE_REGION_ORDER: readonly PageRegion[] = ['whatChanged', 'editor'
 /** The command ids of region cycling; the page adds `args.from` when it forwards their keys. */
 export const REGION_COMMANDS: ReadonlySet<string> = new Set(['window.focusNextRegion', 'window.focusPreviousRegion']);
 
+/**
+ * The find commands (folio-6ov, ADR 0824): the page names the region their key was pressed in too, so the host knows whether
+ * the user meant the editor or the preview.
+ */
+export const FIND_COMMANDS: ReadonlySet<string> = new Set(['search.find', 'search.findNext', 'search.findPrevious', 'search.replace']);
+
 /** One region of the page. */
 export interface RegionTarget {
   /** True while the region is shown and can take the keyboard. */
@@ -55,10 +61,10 @@ export function focusRegion(targets: RegionTargets, region: PageRegion): boolean
 }
 
 /**
- * The `command.invoke` arguments for a forwarded key: `{ from }` for the region commands, naming the region of `activeElement`
+ * The `command.invoke` arguments for a forwarded key: `{ from }` for the region and find commands, naming the region of `activeElement`
  * (`page` when it is in none), so the host knows the key came from this page and from where; undefined for every other command.
  */
 export function forwardedArgs(commandId: string, targets: RegionTargets, activeElement: Element | null): Record<string, string> | undefined {
-  if (!REGION_COMMANDS.has(commandId)) return undefined;
+  if (!REGION_COMMANDS.has(commandId) && !FIND_COMMANDS.has(commandId)) return undefined;
   return { from: regionOf(targets, activeElement) ?? 'page' };
 }

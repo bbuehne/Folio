@@ -291,6 +291,7 @@ Status meanings:
 | [0821](0821-f6-region-cycling-and-tab-order.md) | F6 region cycling and the Tab order | Accepted (revisit) | 2026-12-12 |
 | [0822](0822-release-notes-in-the-update-flow.md) | Release notes in the update flow (before installing, after the update, in Settings) | Accepted (revisit) | 2026-12-13 |
 | [0823](0823-tab-colors.md) | Tab colors: rules by path, the Tab Color dialog, two swatch sets, automatic repository colors | Accepted (revisit) | 2026-12-13 |
+| [0824](0824-find-and-replace-in-the-open-document.md) | Find and Replace in the open document, in every view; the Edit menu | Accepted (revisit) | 2026-12-14 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

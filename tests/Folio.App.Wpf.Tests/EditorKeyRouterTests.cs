@@ -11,6 +11,7 @@ namespace Folio.App.Wpf.Tests;
 public sealed class EditorKeyRouterTests
 {
     private const int VkMenu = 0x12, VkF = 0x46, VkV = 0x56, VkQ = 0x51, VkE = 0x45, VkUp = 0x26, VkLeft = 0x25;
+    private const int VkF3 = 0x72, VkH = 0x48;
     private const int VkF4 = 0x73, VkF10 = 0x79, VkSpace = 0x20, VkEscape = 0x1B, VkP = 0x50, VkZ = 0x5A, VkD1 = 0x31;
 
     private static readonly ShellKeyMap Map = ShellKeyMap.Create(['F', 'V', 'W'], ["Ctrl+Shift+P", "Ctrl+Alt+S", "Alt+F4"]);
@@ -48,6 +49,20 @@ public sealed class EditorKeyRouterTests
 
         Assert.Equal(KeyRoute.ShellActivateMenu, Route(Down(VkF10)).Route);
         Assert.Equal(KeyRoute.ShellActivateMenu, Route(Down(VkF10)).Route); // F10 again after the menu took the release
+    }
+
+    [Fact]
+    public void The_find_keys_reach_the_page_which_forwards_them_as_commands_with_their_region()
+    {
+        // folio-6ov, ADR 0824: the shell's router never takes Ctrl+F, Ctrl+H, F3 or Shift+F3; the page's forwarding table does,
+        // so the command knows whether the editor or the preview had the keyboard. Alt+E (the new Edit menu) is a menu key.
+        ShellKeyMap map = ShellKeyMap.Create(['F', 'E', 'V', 'W'], ["Ctrl+Shift+P", "Ctrl+F", "Ctrl+H", "F3", "Shift+F3"]);
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF, ctrl: true), map));
+        Assert.Equal(KeyDecision.Page, Route(Up(VkF, ctrl: true), map));
+        Assert.Equal(KeyDecision.Page, Route(Down(VkH, ctrl: true), map));
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF3), map));
+        Assert.Equal(KeyDecision.Page, Route(Down(VkF3, shift: true), map));
+        Assert.Equal(new KeyDecision(KeyRoute.ShellAccessKey, 'E'), Route(Down(VkE, alt: true), map));
     }
 
     [Fact]

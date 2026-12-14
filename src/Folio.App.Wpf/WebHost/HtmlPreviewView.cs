@@ -94,7 +94,7 @@ public sealed record HtmlViewActivity(HtmlViewActivityKind Kind, string? Uri, st
 /// The isolated rendered view of an HTML document (SPEC 5.6; folio-7kw.6, ADR 0400 to 0406): one WebView2 from the
 /// <see cref="UserContentWebEnvironment"/>, with no bridge, that loads the document from its folder host
 /// (<see cref="UserContentHost"/>) and nothing else unless the user allows remote content. A WPF bar above it holds the
-/// per-document "Disable scripts" toggle, Reload and the remote-content bar.
+/// per-document "Disable scripts" toggle, Reload, the remote-content bar and the find bar (WebView2's Find API, ADR 0824).
 /// </summary>
 /// <remarks>
 /// <para>Threads (ADR 0135): this element belongs to the UI thread; the controller, its <c>CoreWebView2</c> and every handler live
@@ -102,7 +102,7 @@ public sealed record HtmlViewActivity(HtmlViewActivityKind Kind, string? Uri, st
 /// ADR 0375) and from the buffer (<see cref="HtmlPreviewSession.GetDocumentContent"/>).</para>
 /// <para>Every rule is in <see cref="UserContentPolicy"/> (Core, unit tested); this class only applies it.</para>
 /// </remarks>
-public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
+public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
 {
     private const string ForbiddenHeaders = "Content-Type: text/plain\r\nCache-Control: no-store";
     private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
@@ -174,13 +174,14 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         pageArea.Children.Add(_host);
         pageArea.Children.Add(_failure);
         _hostBorder = new Border { Child = pageArea };
-        Child = BuildLayout(_hostBorder);
+        Child = BuildLayout(_hostBorder, BuildFindBar());
         AutomationProperties.SetAutomationId(this, "HtmlPreview");
         AutomationProperties.SetName(this, "Rendered HTML");
         IsVisibleChanged += OnIsVisibleChanged;
         _session.StateChanged += OnStateChanged;
         _session.HeadingRevealRequested += OnHeadingRevealRequested;
         _session.ZoomChanged += OnSessionZoomChanged;
+        _session.Find.CommandRequested += OnFindCommand;
     }
 
     /// <summary>The element the page is drawn in (below the toolbar): for automation captures.</summary>
@@ -295,6 +296,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         _session.StateChanged -= OnStateChanged;
         _session.HeadingRevealRequested -= OnHeadingRevealRequested;
         _session.ZoomChanged -= OnSessionZoomChanged;
+        _session.Find.CommandRequested -= OnFindCommand;
         IsVisibleChanged -= OnIsVisibleChanged;
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
@@ -322,7 +324,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
 
     // ---- Layout (UI thread) ---------------------------------------------------------------------------
 
-    private static UIElement BuildLayout(UIElement page)
+    private static UIElement BuildLayout(UIElement page, UIElement findBar)
     {
         var scripts = new CheckBox
         {
@@ -374,6 +376,7 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
         toolbarBorder.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         top.Children.Add(toolbarBorder);
         top.Children.Add(remoteBorder);
+        top.Children.Add(findBar);
 
         var root = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(top, Dock.Top);
@@ -546,6 +549,8 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
                 core.ProcessFailed -= OnProcessFailed;
             });
         }
+
+        UnhookFind();
 
         _core = null;
         _coreEnvironment = null;
@@ -729,6 +734,15 @@ public sealed class HtmlPreviewView : Decorator, IAsyncDisposable
             // Instant, whatever the page's scroll-behavior: a smooth restore could still be animating when an outline pick
             // scrolls the view, and would then carry it back to the old place (folio-y2u.7).
             Try(() => _ = core.ExecuteScriptAsync($"window.scrollTo({{ left: {x}, top: {y}, behavior: 'instant' }})"));
+        }
+
+        if (ok)
+        {
+            // An open find bar searches the new page with the same query (an agent rewrote the file, Reload; ADR 0824).
+            _ui.Post(() =>
+            {
+                if (!_disposed) _session.Find.OnDocumentReloaded();
+            });
         }
 
         if (revision > 0)

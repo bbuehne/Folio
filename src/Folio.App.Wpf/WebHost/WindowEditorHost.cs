@@ -8,6 +8,7 @@ using Folio.App.Wpf.Controls;
 using Folio.ViewModels;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Focus;
+using Folio.ViewModels.Search;
 
 namespace Folio.App.Wpf.WebHost;
 
@@ -242,6 +243,8 @@ internal sealed class WindowEditorHost : IDisposable
         created.ShellKeysSource = () => Keyboard.Map;
         created.ShellKeyRequested += OnHtmlShellKey;
         created.CommandRequested += OnHtmlCommand;
+        created.PageGotFocus += OnHtmlPageGotFocus;
+        created.IsKeyboardFocusWithinChanged += OnHtmlKeyboardFocusWithinChanged;
         _panel.Children.Add(created);
         _ = _service.InitializeHtmlViewAsync(editor, created);
     }
@@ -251,6 +254,8 @@ internal sealed class WindowEditorHost : IDisposable
         html.ShellKeysSource = static () => ShellKeyMap.Empty;
         html.ShellKeyRequested -= OnHtmlShellKey;
         html.CommandRequested -= OnHtmlCommand;
+        html.PageGotFocus -= OnHtmlPageGotFocus;
+        html.IsKeyboardFocusWithinChanged -= OnHtmlKeyboardFocusWithinChanged;
     }
 
     /// <summary>
@@ -306,23 +311,52 @@ internal sealed class WindowEditorHost : IDisposable
     /// <summary>The editor page took the keyboard while its tab shows only the HTML view (a focus restore): pass it on.</summary>
     private void OnEditorPageGotFocus(EditorWebView view)
     {
-        if (_editors.FirstOrDefault(e => ReferenceEquals(e.View, view)) is { HtmlView: { } html } editor
-            && editor.Tab == _model.ActiveTab && editor.Panes is (false, true))
+        if (_editors.FirstOrDefault(e => ReferenceEquals(e.View, view)) is not { } editor)
+        {
+            return;
+        }
+
+        if (editor is { HtmlView: { } html } && editor.Tab == _model.ActiveTab && editor.Panes is (false, true))
         {
             html.FocusPage();
+            return;
+        }
+
+        // An HTML tab in Split: Find from the menu or the palette acts on the pane the keyboard was in last (folio-6ov, ADR 0824).
+        editor.Tab.NoteKeyboardPane(FindPane.Editor);
+    }
+
+    /// <summary>The isolated HTML view (its page or its find bar) took the keyboard: Find from the menu acts on it (ADR 0824).</summary>
+    private void OnHtmlPageGotFocus(HtmlPreviewView view) => NoteHtmlPane(view);
+
+    private void OnHtmlKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is HtmlPreviewView view && e.NewValue is true)
+        {
+            NoteHtmlPane(view);
+        }
+    }
+
+    private void NoteHtmlPane(HtmlPreviewView view)
+    {
+        if (_editors.FirstOrDefault(e => ReferenceEquals(e.HtmlView, view)) is { } editor)
+        {
+            editor.Tab.NoteKeyboardPane(FindPane.Preview);
         }
     }
 
     private void OnHtmlShellKey(HtmlPreviewView view, KeyDecision decision) => Keyboard.Execute(decision);
 
     /// <summary>
-    /// A registry gesture pressed in an HTML view (ADR 0406). Focus Next/Previous Region are told the key came from the rendered
-    /// view (ADR 0821); every other command gets no argument, as from a key binding.
+    /// A registry gesture pressed in an HTML view (ADR 0406). Focus Next/Previous Region (ADR 0821) and the find commands (ADR 0824)
+    /// are told the key came from the rendered view; every other command gets no argument, as from a key binding.
     /// </summary>
     private void OnHtmlCommand(HtmlPreviewView view, string commandId) =>
-        _ = _service.ExecuteCommandAsync(
-            commandId,
-            commandId is CommandIds.WindowFocusNextRegion or CommandIds.WindowFocusPreviousRegion ? FocusRegion.Preview : null);
+        _ = _service.ExecuteCommandAsync(commandId, TakesOrigin(commandId) ? FocusRegion.Preview : null);
+
+    /// <summary>The commands that act on where their key was pressed: region cycling (ADR 0821) and find (ADR 0824).</summary>
+    internal static bool TakesOrigin(string commandId) => commandId is CommandIds.WindowFocusNextRegion or CommandIds.WindowFocusPreviousRegion
+        or CommandIds.SearchFind or CommandIds.SearchFindNext or CommandIds.SearchFindPrevious or CommandIds.SearchReplace;
 
     /// <summary>
     /// A command key the shell took from the editor page (F6, Shift+F6; ADR 0821). The page did not see the key, so it did

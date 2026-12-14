@@ -14,6 +14,18 @@ public static class EditorActions
     /// slugs, so the host never slugs a heading itself.
     /// </summary>
     public const string RevealFragmentPrefix = "revealFragment:";
+
+    /// <summary>Find in the open document (folio-6ov, ADR 0824); written with its pane and query by <see cref="Search.DocumentFind.ToEditorAction"/>.</summary>
+    public const string Find = "find";
+
+    /// <summary>Next match (F3); see <see cref="Find"/>.</summary>
+    public const string FindNext = "findNext";
+
+    /// <summary>Previous match (Shift+F3); see <see cref="Find"/>.</summary>
+    public const string FindPrevious = "findPrevious";
+
+    /// <summary>Find and replace in the source (Ctrl+H); see <see cref="Find"/>.</summary>
+    public const string Replace = "replace";
 }
 
 /// <summary>An action the tab asks its editor page to run.</summary>

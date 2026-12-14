@@ -2,6 +2,9 @@ using System.Text.RegularExpressions;
 
 namespace Folio.Core.Search;
 
+/// <summary>A match found for Replace in Files: its offset and length in the text, and the text that replaces it.</summary>
+internal readonly record struct ReplaceSpan(int Index, int Length, string Replacement);
+
 /// <summary>
 /// Finds the matches of one query in decoded text and maps them to Monaco line/column positions (ADR 0502). Thread-safe
 /// (a <see cref="Regex"/> instance is safe to share); one instance serves every file of a search.
@@ -142,6 +145,78 @@ internal sealed class TextSearcher
         }
     }
 
+    /// <summary>
+    /// Replace in Files (ADR 0825): appends the matches of <paramref name="text"/> with their replacement text, with exactly the
+    /// matches <see cref="Search"/> finds (the same regex, the same line-by-line or whole-text matching, zero-length matches
+    /// skipped). With <paramref name="expand"/> (a regular expression), <paramref name="replacement"/> is expanded per match
+    /// with <see cref="Match.Result"/>; in line-by-line matching the input of <c>$`</c>, <c>$'</c> and <c>$_</c> is the line.
+    /// </summary>
+    /// <returns>False when the regex timed out (the spans found before stay in the list).</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    internal bool FindReplacements(string text, string replacement, bool expand, List<ReplaceSpan> spans, int maxSpans, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_wholeText)
+            {
+                return Collect(text, 0, replacement, expand, spans, maxSpans, cancellationToken);
+            }
+
+            var lines = new LineMap(text);
+            for (int line = 0; line < lines.Count; line++)
+            {
+                if ((line % CancellationCheckLines) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                int start = lines.StartOf(line);
+                int length = lines.ContentEndOf(line) - start;
+                if (length == 0)
+                {
+                    continue;
+                }
+
+                if (!Collect(text.Substring(start, length), start, replacement, expand, spans, maxSpans, cancellationToken))
+                {
+                    return true;
+                }
+            }
+
+            return true;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Adds the matches of <paramref name="input"/> (at <paramref name="offset"/> in the text); false when the cap is reached.</summary>
+    private bool Collect(string input, int offset, string replacement, bool expand, List<ReplaceSpan> spans, int maxSpans, CancellationToken cancellationToken)
+    {
+        int seen = 0;
+        for (Match m = _regex.Match(input); m.Success; m = m.NextMatch())
+        {
+            if ((++seen & 1023) == 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            if (m.Length == 0)
+            {
+                continue;
+            }
+
+            spans.Add(new ReplaceSpan(offset + m.Index, m.Length, expand ? m.Result(replacement) : replacement));
+            if (spans.Count >= maxSpans)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private SearchMatch Create(string text, LineMap lines, int index, int length)
     {
         int line = lines.LineOf(index);
@@ -183,7 +258,7 @@ internal sealed class TextSearcher
     }
 
     /// <summary>Line starts of a text, with Monaco's line breaks: CRLF, CR, LF.</summary>
-    private sealed class LineMap
+    internal sealed class LineMap
     {
         private readonly string _text;
         private readonly List<int> _starts = [0];

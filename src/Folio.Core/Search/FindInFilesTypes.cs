@@ -100,7 +100,14 @@ public sealed record FileSearchResult(
     string RelativePath,
     DocumentEncoding Encoding,
     IReadOnlyList<SearchMatch> Matches,
-    bool TimedOut);
+    bool TimedOut)
+{
+    /// <summary>
+    /// SHA-256 of the exact bytes searched (<see cref="Text.ContentHash"/>), or null when not known. Replace in Files compares it
+    /// with the file when it plans the replacements, so a file an agent rewrote after the search is refused (ADR 0825).
+    /// </summary>
+    public string? ContentSha256 { get; init; }
+}
 
 /// <summary>How a search ended.</summary>
 public enum FindInFilesStatus

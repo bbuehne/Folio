@@ -106,6 +106,19 @@ The rendered view's find bar does not search diagrams, the bodies of closed sect
 
 ![Find in Files](screenshots/guide/find-in-files-light.png)
 
+**Replace in Files** (Ctrl+Shift+H, or Edit > Replace in Files) adds a Replace box under the search box. Search first; the replace works on the results you see.
+
+1. Type the replacement and choose **Replace...** (or press Enter in the Replace box). Folio shows every replacement: the old text struck through, the new text highlighted, and a check box for each file and each match, all ticked. "12 replacements in 4 files" counts what is ticked. Nothing is written yet. Space ticks or unticks the selected row; Enter on a match opens the file there.
+2. Choose **Replace** to write the ticked replacements, or **Cancel** (Esc) to go back to the results.
+
+Only the matched text changes. The file keeps its encoding, byte order mark, line endings and final newline exactly. A file that is open in a tab is changed in the tab, not on disk: the tab shows unsaved changes, and one Ctrl+Z in the tab undoes the whole replace. With a regular expression, `$1` or `${name}` put in what a group matched, and `$$` a dollar sign.
+
+Folio leaves a file alone, and says why, when it changed since the search (an agent may have rewritten it: search again), is read-only, cannot be saved exactly as it was read, looks binary, or is too large. If one file cannot be written, the others still are. The summary lists every file as changed, skipped or failed; Enter or a double click opens it.
+
+**Undo Replace in Files** in the summary puts back the files the replace wrote, as they were byte for byte, as long as they have not changed again since; a file that changed is named and left as it is. It undoes the last replace only, and only until Folio closes.
+
+![Replace in Files: the preview](screenshots/m8/replace-in-files-preview-light.png)
+
 **Outline** (View > Toggle Outline) lists the headings of the active Markdown or HTML document. Click one to move both views there.
 
 ![The outline of a Markdown document](screenshots/guide/outline-markdown-light.png)

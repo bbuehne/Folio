@@ -256,7 +256,10 @@ public sealed class FindInFilesEngine
         if (allowed > 0)
         {
             state.AddFileWithMatches();
-            run.Publish(new FileSearchResult(file.FullPath, file.RelativePath, encoding, matches, !completed));
+            run.Publish(new FileSearchResult(file.FullPath, file.RelativePath, encoding, matches, !completed)
+            {
+                ContentSha256 = Text.ContentHash.Compute(bytes), // only for files with matches: Replace in Files' stale check (ADR 0825)
+            });
         }
 
         if (state.Truncated)

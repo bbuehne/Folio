@@ -16,6 +16,12 @@ internal interface IFindInFilesHost
 
     /// <summary>Opens a file in the window (or activates its tab, in any window) as File > Open does; null when it was not opened.</summary>
     Task<DocumentTabViewModel?> OpenFileAsync(string path);
+
+    /// <summary>The tab showing <paramref name="fullPath"/> in any window, or null (Replace in Files changes its buffer, ADR 0825).</summary>
+    DocumentTabViewModel? FindOpenTab(string fullPath) => null;
+
+    /// <summary>Where Replace in Files keeps originals for Undo (ADR 0825); null: no Undo.</summary>
+    Folio.Core.Search.ReplaceUndoStore? UndoStore => null;
 }
 
 /// <summary>
@@ -79,6 +85,8 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
     private string? _errorText;
     private object? _selectedItem;
     private bool _disposed;
+    private bool _isReplaceVisible;
+    private string _replaceText = string.Empty;
 
     internal FindInFilesViewModel(IFindInFilesHost host, IUiDispatcher dispatcher, TimeProvider? time = null, Func<FindInFilesEngine>? engineFactory = null)
     {
@@ -87,8 +95,65 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
         _time = time ?? TimeProvider.System;
         _engineFactory = engineFactory ?? (() => new FindInFilesEngine());
         Files = new ReadOnlyObservableCollection<FindInFilesFileViewModel>(_files);
+        Replace = new ReplaceInFilesViewModel(host, dispatcher);
+        Replace.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ReplaceInFilesViewModel.Stage))
+            {
+                OnPropertyChanged(nameof(CanPreviewReplace));
+            }
+        };
         UpdateStatus();
     }
+
+    /// <summary>Raised when the shell should put the keyboard in the Replace box (Ctrl+Shift+H).</summary>
+    public event EventHandler? ReplaceFocusRequested;
+
+    /// <summary>Replace in Files (folio-5al, ADR 0825): the preview, the write, the summary and Undo.</summary>
+    public ReplaceInFilesViewModel Replace { get; }
+
+    /// <summary>Whether the Replace box is shown (Ctrl+Shift+H, or the panel's toggle).</summary>
+    public bool IsReplaceVisible
+    {
+        get => _isReplaceVisible;
+        set => SetProperty(ref _isReplaceVisible, value);
+    }
+
+    /// <summary>
+    /// The Replace box: literal text, or with <see cref="IsRegex"/> a .NET replacement pattern (<c>$1</c>, <c>${name}</c>,
+    /// <c>$$</c> for a dollar sign). Changing it does not search.
+    /// </summary>
+    public string ReplaceText
+    {
+        get => _replaceText;
+        set => SetProperty(ref _replaceText, value ?? string.Empty);
+    }
+
+    /// <summary>
+    /// True when "Replace..." can make a preview: a finished search (not cancelled, no newer search scheduled) has results, and
+    /// no replace is in progress.
+    /// </summary>
+    public bool CanPreviewReplace =>
+        !_disposed
+        && _host.Root is not null
+        && !IsSearching
+        && _typingTimer is null
+        && _files.Count > 0
+        && _summary is { Status: FindInFilesStatus.Completed }
+        && CurrentRun is not null
+        && Replace.Stage == ReplaceStage.Idle;
+
+    /// <summary>Shows the panel with the Replace box (Ctrl+Shift+H) and asks the shell to focus it; a seed searches as <see cref="Open"/> does.</summary>
+    public void OpenReplace(string? seed = null)
+    {
+        IsReplaceVisible = true;
+        Open(seed);
+        ReplaceFocusRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>"Replace...": makes the preview of replacing the shown matches with <see cref="ReplaceText"/>. Nothing is written.</summary>
+    public Task PreviewReplaceAsync() =>
+        CanPreviewReplace ? Replace.PreviewAsync(CurrentRun!.Query, _replaceText, [.. _files]) : Task.CompletedTask;
 
     /// <summary>Raised when the shell should put the keyboard in the query box and select its text (Ctrl+Shift+F).</summary>
     public event EventHandler? FocusRequested;
@@ -275,6 +340,23 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
     /// </summary>
     public bool Escape()
     {
+        if (Replace.Stage is ReplaceStage.Planning or ReplaceStage.Preview)
+        {
+            Replace.Cancel(); // back to the results; nothing was written
+            return true;
+        }
+
+        if (Replace.Stage == ReplaceStage.Summary)
+        {
+            Replace.Close();
+            return true;
+        }
+
+        if (Replace.Stage == ReplaceStage.Applying)
+        {
+            return true; // writing cannot be stopped; the panel stays until the summary
+        }
+
         bool scheduled = _typingTimer is not null;
         CancelTypingTimer();
         if (IsSearching)
@@ -410,6 +492,7 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
         }
 
         _session?.Dispose();
+        Replace.Dispose();
         _idle.TrySetResult();
     }
 
@@ -431,6 +514,11 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
         {
             _pendingGeneration = generation;
             _pending.Clear();
+        }
+
+        if (Replace.Stage is ReplaceStage.Planning or ReplaceStage.Preview or ReplaceStage.Summary)
+        {
+            Replace.Cancel(); // the preview was made from the results being replaced; nothing was written
         }
 
         _files.Clear();
@@ -466,13 +554,19 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
             null,
             TypingDelay,
             Timeout.InfiniteTimeSpan);
+        OnPropertyChanged(nameof(CanPreviewReplace)); // the shown results no longer match the query
     }
 
     private void CancelTypingTimer()
     {
+        bool had = _typingTimer is not null;
         _typingTimer?.Dispose();
         _typingTimer = null;
         _typingToken = null;
+        if (had)
+        {
+            OnPropertyChanged(nameof(CanPreviewReplace));
+        }
     }
 
     /// <summary>Thread pool: reads the run's results and hands them to the UI thread; then its summary.</summary>
@@ -627,6 +721,7 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
 
     private void UpdateStatus()
     {
+        OnPropertyChanged(nameof(CanPreviewReplace));
         int files = _files.Count;
         string counts = $"{Count(_matchCount, "match", "matches")} in {Count(files, "file", "files")}";
         DetailText = _summary is { } s && !IsSearching ? Detail(s) : string.Empty;

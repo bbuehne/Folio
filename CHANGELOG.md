@@ -8,6 +8,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ### Added
 - **Find and Replace in the open document.** Ctrl+F finds in the view you are in: the source editor, the rendered Markdown or CSV view (a find bar with match count, Match case and Whole word, all matches highlighted), or the rendered HTML view. F3 and Shift+F3 move to the next and previous match, Ctrl+H replaces in the source (from the rendered view it switches to Split). A new Edit menu holds Find, Find Next, Find Previous, Replace and Find in Files. (folio-6ov)
+- **Replace in Files.** Edit > Replace in Files (Ctrl+Shift+H) adds a Replace box to the Find in Files panel. Replace... shows every replacement first, with a check box per file and per match, and writes nothing until you choose Replace. Only the matched text changes: encoding, byte order mark, line endings and the final newline stay exactly as they were. Files that changed since the search, read-only files and files Folio cannot save exactly are left alone and listed with the reason. Files open in a tab are changed in the tab (one Ctrl+Z undoes it), not on disk. Until Folio closes, Undo Replace in Files puts the files back, unless they changed again since. Regular expressions can use $1 and ${name}. (folio-5al)
 
 ## [0.9.5] - 2026-12-13
 

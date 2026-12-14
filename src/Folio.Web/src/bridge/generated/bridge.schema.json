@@ -634,8 +634,10 @@
         "reload",
         "revert",
         "eolChange",
-        "acceptHunk"
-      ]
+        "acceptHunk",
+        "replaceInFiles"
+      ],
+      "description": "`replaceInFiles`: Replace in Files changed the open document's text as one undoable edit (ADR 0825)."
     },
     "DocApplyEditsPayload": {
       "type": "object",

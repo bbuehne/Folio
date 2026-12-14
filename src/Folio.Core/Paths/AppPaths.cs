@@ -75,6 +75,9 @@ public sealed class AppPaths
     public string WebView2UserContentDataDirectory => Path.Combine(CacheDirectory, "WebView2", "UserContent");
     public string TectonicDirectory => Path.Combine(CacheDirectory, "Tectonic");
 
+    /// <summary>Originals kept for Undo Replace in Files until Folio closes (ADR 0825).</summary>
+    public string ReplaceInFilesUndoDirectory => Path.Combine(CacheDirectory, "ReplaceInFiles");
+
     /// <summary>Window captures written by the automation channel (<c>--automation</c>, ADR 0110). Only ever
     /// used with an overridden data directory, so captures never land in a real user profile.</summary>
     public string AutomationCapturesDirectory => Path.Combine(LocalRoot, "Automation", "Captures");

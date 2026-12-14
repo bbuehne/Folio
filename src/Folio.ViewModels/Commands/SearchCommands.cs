@@ -22,6 +22,16 @@ internal static class SearchCommands
             },
             () => app.MostRecentWindow is not null));
 
+        // Replace in Files (folio-5al, ADR 0825): the same panel with its Replace box; nothing is written before the preview.
+        registry.Register(new FolioCommand(CommandIds.SearchReplaceInFiles, "Replace in Files", Category, "Ctrl+Shift+H",
+            (arg, _) =>
+            {
+                WindowViewModel window = app.MostRecentWindow!;
+                window.FindInFiles.OpenReplace(arg as string ?? FindInFilesViewModel.SeedFrom(window.ActiveTab));
+                return Task.CompletedTask;
+            },
+            () => app.MostRecentWindow is not null));
+
         DocumentTabViewModel? Active() => app.MostRecentWindow?.ActiveTab;
 
         // The gestures are forwarded by the editor page (ADR 0123) with the region they were pressed in, and taken by the HTML

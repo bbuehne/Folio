@@ -296,7 +296,8 @@ export interface DocFlushResult {
   length: Int;
 }
 
-export type ApplyEditsReason = 'reload' | 'revert' | 'eolChange' | 'acceptHunk';
+/** `replaceInFiles`: Replace in Files changed the open document's text as one undoable edit (ADR 0825). */
+export type ApplyEditsReason = 'reload' | 'revert' | 'eolChange' | 'acceptHunk' | 'replaceInFiles';
 
 /**
  * `doc.applyEdits` (H->W request, M1): host-initiated edits against `baseVersion`. If the page's

@@ -253,6 +253,46 @@ public sealed class BridgeSessionHostEditRaceTests : IAsyncDisposable
         Assert.Equal("Xone\n", await OnUi(() => Tab.Document.Text));
     }
 
+    // ---- Replace in Files (folio-5al, ADR 0825) ---------------------------------------------------------------------------
+
+    [Fact]
+    public async Task ReplaceInFiles_GoesThroughThePageAsOneBatch_MakesTheTabDirty_AndWritesNothing()
+    {
+        await StartAsync("one fox\r\ntwo fox\r\n");
+        TextDocument planned = await OnUi(() => Tab.Document);
+        TextDocument target = planned.ApplyEdits([new Folio.Core.Documents.TextEdit(1, 5, 1, 8, "cat"), new Folio.Core.Documents.TextEdit(2, 5, 2, 8, "cat")]);
+
+        PageEditOutcome outcome = await OnUi(() => Tab.ApplyReplaceInFilesAsync(planned, target));
+
+        Assert.Equal(PageEditOutcome.Applied, outcome);
+        await InStepAsync();
+        DocApplyEditsPayload sent = Assert.Single(_page.ApplyEdits); // one batch: one undo step in Monaco
+        Assert.Equal(ApplyEditsReason.ReplaceInFiles, sent.Reason);
+        (string text, bool dirty) = await OnUi(() => (Tab.Document.Text, Tab.IsDirty));
+        Assert.Equal("one cat\r\ntwo cat\r\n", text);
+        Assert.True(dirty);
+        Assert.Equal("one cat\ntwo cat\n", _page.Text);
+        Assert.Equal("one fox\r\ntwo fox\r\n", await File.ReadAllTextAsync(_path, TestContext.Current.CancellationToken));
+        Assert.Equal(1, _page.Opens);
+    }
+
+    [Fact]
+    public async Task ReplaceInFiles_AKeystrokeBeforeThePageAppliesIt_IsKept_AndTheReplaceIsOvertaken()
+    {
+        await StartAsync("fox\n");
+        TextDocument planned = await OnUi(() => Tab.Document);
+        TextDocument target = planned.ApplyEdits([new Folio.Core.Documents.TextEdit(1, 1, 1, 4, "cat")]);
+        _page.BeforeApplyEdits = TypeOnce(1, 1, "Y");
+
+        PageEditOutcome outcome = await OnUi(() => Tab.ApplyReplaceInFilesAsync(planned, target));
+
+        Assert.NotEqual(PageEditOutcome.Applied, outcome);
+        await InStepAsync();
+        Assert.Equal("Yfox\n", await OnUi(() => Tab.Document.Text)); // the keystroke is kept, the replace is not applied
+        Assert.Equal("Yfox\n", _page.Text);
+        Assert.Equal(1, _page.Opens);
+    }
+
     // ---- Reopen with Encoding ------------------------------------------------------------------------------------------
 
     [Fact]

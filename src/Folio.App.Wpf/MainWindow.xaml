@@ -59,6 +59,7 @@
                           ToolTip="{Binding Window.ActiveTab.ReplaceUnavailableReason}" />
                 <Separator />
                 <MenuItem Header="F_ind in Files..." Tag="search.findInFiles" />
+                <MenuItem Header="Replace in Fi_les..." Tag="search.replaceInFiles" />
             </MenuItem>
             <MenuItem Header="_View" AutomationProperties.AutomationId="Menu_View">
                 <MenuItem Header="_Raw" Tag="view.raw"

@@ -123,6 +123,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.PropertyChanged += OnTabPropertyChanged;
         _tab.DocumentChanged += OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested += OnPreviewHeadingRevealRequested;
+        _tab.HtmlFindRequested += OnHtmlFindRequested;
         _context.HtmlSettingsChanged += OnHtmlSettingsChanged;
         _context.SettingsChanged += OnHtmlSettingsChanged; // largeFile.previewThresholdBytes (folio-8gx.9)
         Recompute(reload: true, why: "opened");
@@ -170,6 +171,9 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
     /// (Split or Rendered) and the view has a document to show. The view runs the scroll in the page; nothing else is passed.
     /// </summary>
     public event EventHandler<int>? HeadingRevealRequested;
+
+    /// <summary>The find bar of the view (folio-6ov, ADR 0824): the find commands reach it while the view is the target.</summary>
+    public Search.HtmlFindViewModel Find { get; } = new();
 
 
     /// <summary>
@@ -344,8 +348,21 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;
+        _tab.HtmlFindRequested -= OnHtmlFindRequested;
+        Find.Close();
         _context.HtmlSettingsChanged -= OnHtmlSettingsChanged;
         _context.SettingsChanged -= OnHtmlSettingsChanged;
+    }
+
+    /// <summary>A find command for the rendered view (folio-6ov, ADR 0824): only while the view is on screen.</summary>
+    private void OnHtmlFindRequested(object? sender, HtmlFindEventArgs e)
+    {
+        if (_disposed || _tab.ViewMode == TabViewMode.Raw)
+        {
+            return;
+        }
+
+        Find.Handle(e.Request);
     }
 
     private void OnPreviewHeadingRevealRequested(object? sender, PreviewHeadingRevealEventArgs e)

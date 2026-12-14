@@ -99,7 +99,7 @@ public class AccessibilityAuditTests
         return gesture[..(plus + 1)] + key;
     }
 
-    private static readonly string[] TopMenus = ["Menu_File", "Menu_View", "Menu_Window"];
+    private static readonly string[] TopMenus = ["Menu_File", "Menu_Edit", "Menu_View", "Menu_Window"];
 
     /// <summary>
     /// Every item of an open menu (and of its open submenus) has an access key, unique among its siblings, so the whole
@@ -175,7 +175,7 @@ public class AccessibilityAuditTests
         FolioApp.WaitForStatus(main, "StatusViewMode", e => e.Name == "View mode: Rendered");
         AssertClean("main window (HTML document, rendered)", UiaAudit.Walk(main));
 
-        FolioApp.InvokeMenu(main, "Menu_File", "search.findInFiles");
+        FolioApp.InvokeMenu(main, "Menu_Edit", "search.findInFiles"); // in the Edit menu since folio-6ov (ADR 0824)
         FolioApp.WaitForRegion(main, "FindInFilesPanel");
         AssertClean("main window with Find in Files", UiaAudit.Walk(main));
     }

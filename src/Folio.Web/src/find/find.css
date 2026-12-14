@@ -1,0 +1,161 @@
+/*
+ * The find bar of the rendered view and its highlights (folio-6ov, ADR 0824). Matches are painted with the CSS Custom Highlight
+ * API (::highlight), never with elements in the document. Light, dark and high contrast follow data-folio-theme.
+ */
+:root {
+  --folio-find-match: rgba(255, 213, 0, 0.5);
+  --folio-find-current: #ff9632;
+  --folio-find-current-fg: #1f1f1f;
+  --folio-find-bar-bg: #f8f8f8;
+  --folio-find-bar-fg: #1f1f1f;
+  --folio-find-bar-border: #c8c8c8;
+  --folio-find-input-bg: #ffffff;
+  --folio-find-input-border: #8a8a8a;
+  --folio-find-hover: #e4e4e4;
+  --folio-find-pressed: #cce4f7;
+  --folio-find-none: #b00020;
+  --folio-find-focus: #0078d4;
+}
+
+html[data-folio-theme='dark'] {
+  --folio-find-match: rgba(255, 200, 0, 0.32);
+  --folio-find-current: #d18616;
+  --folio-find-current-fg: #000000;
+  --folio-find-bar-bg: #252526;
+  --folio-find-bar-fg: #f0f0f0;
+  --folio-find-bar-border: #454545;
+  --folio-find-input-bg: #3c3c3c;
+  --folio-find-input-border: #6b6b6b;
+  --folio-find-hover: #3a3d41;
+  --folio-find-pressed: #094771;
+  --folio-find-none: #f48771;
+  --folio-find-focus: #3794ff;
+}
+
+html[data-folio-theme='highContrast'] {
+  --folio-find-match: #3d2e00;
+  --folio-find-current: #f38518;
+  --folio-find-current-fg: #000000;
+  --folio-find-bar-bg: #000000;
+  --folio-find-bar-fg: #ffffff;
+  --folio-find-bar-border: #f38518;
+  --folio-find-input-bg: #000000;
+  --folio-find-input-border: #ffffff;
+  --folio-find-hover: #1a1a1a;
+  --folio-find-pressed: #0f4a85;
+  --folio-find-none: #ffffff;
+  --folio-find-focus: #f38518;
+}
+
+::highlight(folio-find-match) {
+  background-color: var(--folio-find-match);
+}
+
+::highlight(folio-find-current) {
+  background-color: var(--folio-find-current);
+  color: var(--folio-find-current-fg);
+}
+
+/* A zero-height sticky dock: the bar stays at the top of the scrolling pane and takes no room from the document. */
+.folio-find-dock {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  height: 0;
+  overflow: visible;
+}
+
+.folio-find-bar {
+  position: absolute;
+  top: 6px;
+  right: 22px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 44px);
+  padding: 4px;
+  border: 1px solid var(--folio-find-bar-border);
+  border-radius: 4px;
+  background: var(--folio-find-bar-bg);
+  color: var(--folio-find-bar-fg);
+  font: 13px/1.4 'Segoe UI', system-ui, sans-serif;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.folio-find-bar[hidden] {
+  display: none;
+}
+
+/* Clear of the outline toggle and below the What changed bar when they are shown at the top right of the page. */
+#app:has(> .folio-outline-toggle:not([hidden])) .folio-find-bar {
+  right: 56px;
+  max-width: calc(100% - 78px);
+}
+
+#app:has(.folio-whatchanged:not([hidden])) .folio-find-bar {
+  top: 46px;
+}
+
+.folio-find-input {
+  box-sizing: border-box;
+  width: 220px;
+  min-width: 80px;
+  flex: 1 1 auto;
+  height: 26px;
+  margin-right: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--folio-find-input-border);
+  border-radius: 3px;
+  background: var(--folio-find-input-bg);
+  color: inherit;
+  font: inherit;
+}
+
+/* The bar has its own Close button; Esc closes the bar. */
+.folio-find-input::-webkit-search-cancel-button {
+  appearance: none;
+}
+
+.folio-find-input:focus {
+  outline: 2px solid var(--folio-find-focus);
+  outline-offset: -1px;
+}
+
+.folio-find-count {
+  min-width: 64px;
+  margin: 0 4px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.folio-find-bar.folio-find-none .folio-find-count {
+  color: var(--folio-find-none);
+}
+
+.folio-find-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.folio-find-button:hover {
+  background: var(--folio-find-hover);
+}
+
+.folio-find-button[aria-pressed='true'] {
+  border-color: var(--folio-find-focus);
+  background: var(--folio-find-pressed);
+}
+
+.folio-find-button:focus-visible {
+  outline: 2px solid var(--folio-find-focus);
+  outline-offset: -2px;
+}

@@ -26,7 +26,6 @@
                 <Separator />
                 <MenuItem Header="Open _Folder..." Tag="workspace.openFolder" />
                 <MenuItem Header="Close Fol_der" Tag="workspace.closeFolder" />
-                <MenuItem Header="F_ind in Files..." Tag="search.findInFiles" />
                 <Separator />
                 <MenuItem Header="_Save" Tag="file.save" />
                 <MenuItem Header="Save _As..." Tag="file.saveAs" />
@@ -50,6 +49,16 @@
                 <MenuItem Header="Welco_me to Folio..." Tag="app.welcome" />
                 <Separator />
                 <MenuItem Header="E_xit" Tag="file.exit" />
+            </MenuItem>
+            <!-- Find and Replace in the open document, then Find in Files (folio-6ov, ADR 0824). Replace says why it is off for a read-only document. -->
+            <MenuItem Header="_Edit" AutomationProperties.AutomationId="Menu_Edit">
+                <MenuItem Header="_Find" Tag="search.find" />
+                <MenuItem Header="Find _Next" Tag="search.findNext" />
+                <MenuItem Header="Find _Previous" Tag="search.findPrevious" />
+                <MenuItem Header="_Replace" Tag="search.replace" ToolTipService.ShowOnDisabled="True"
+                          ToolTip="{Binding Window.ActiveTab.ReplaceUnavailableReason}" />
+                <Separator />
+                <MenuItem Header="F_ind in Files..." Tag="search.findInFiles" />
             </MenuItem>
             <MenuItem Header="_View" AutomationProperties.AutomationId="Menu_View">
                 <MenuItem Header="_Raw" Tag="view.raw"

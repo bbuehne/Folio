@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Find and Replace in the open document.** Ctrl+F finds in the view you are in: the source editor, the rendered Markdown or CSV view (a find bar with match count, Match case and Whole word, all matches highlighted), or the rendered HTML view. F3 and Shift+F3 move to the next and previous match, Ctrl+H replaces in the source (from the rendered view it switches to Split). A new Edit menu holds Find, Find Next, Find Previous, Replace and Find in Files. (folio-6ov)
+
 ## [0.9.5] - 2026-12-13
 
 A fix for Restart and Update.

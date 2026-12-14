@@ -33,7 +33,7 @@ public class FindInFilesTests
         FolioApp.WaitForRegion(window, "WorkspaceSidebar");
 
         // The menu item shows the window's shortcut; invoking it opens the panel, which takes the tree's place.
-        MenuItem file = FolioApp.TopMenu(window, "Menu_File");
+        MenuItem file = FolioApp.TopMenu(window, "Menu_Edit"); // the Edit menu since folio-6ov (ADR 0824)
         file.Expand();
         AutomationElement item = Retry.WhileNull(() => file.FindFirstDescendant(cf => cf.ByAutomationId("search.findInFiles")), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("No Find in Files menu item.");
@@ -69,7 +69,7 @@ public class FindInFilesTests
         AutomationElement query = FolioApp.Find(panel, "FindQuery");
         query.Patterns.Value.Pattern.SetValue("something else");
         WaitUntil(() => query.Patterns.Value.Pattern.Value.Value == "something else", () => "the query should change");
-        file = FolioApp.TopMenu(window, "Menu_File");
+        file = FolioApp.TopMenu(window, "Menu_Edit");
         file.Expand();
         Retry.WhileNull(() => file.FindFirstDescendant(cf => cf.ByAutomationId("search.findInFiles")), FolioApp.Timeout, Poll).Result!
             .AsMenuItem().Invoke();

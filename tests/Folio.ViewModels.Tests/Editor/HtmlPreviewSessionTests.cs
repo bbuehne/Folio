@@ -83,6 +83,30 @@ public sealed class HtmlPreviewSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Find_in_the_rendered_view_opens_the_sessions_find_bar_and_never_while_only_the_source_is_shown()
+    {
+        // folio-6ov, ADR 0824: the view finds with WebView2's own Find API; the session only holds the bar's state.
+        DocumentTabViewModel tab = await StartAsync("<p>alpha beta alpha</p>");
+        var sent = new List<Folio.ViewModels.Search.HtmlFindCommand>();
+        Session.Find.CommandRequested += (_, c) => sent.Add(c);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Raw;
+        tab.RunFind(Folio.ViewModels.Search.FindAction.Find, Folio.ViewModels.Focus.FocusRegion.Preview);
+        Assert.False(Session.Find.IsOpen);
+
+        tab.ViewMode = Folio.ViewModels.Documents.ViewMode.Rendered;
+        tab.RunFind(Folio.ViewModels.Search.FindAction.Find, "alpha");
+        Assert.True(Session.Find.IsOpen);
+        Assert.Equal("alpha", Session.Find.Query);
+        Assert.Equal(
+            [Folio.ViewModels.Search.HtmlFindOperation.Start, Folio.ViewModels.Search.HtmlFindOperation.FocusInput],
+            sent.Select(c => c.Operation));
+
+        Session.Dispose();
+        Assert.False(Session.Find.IsOpen); // closed with the session
+    }
+
+    [Fact]
     public async Task An_outline_heading_reveal_asks_the_view_to_scroll_only_while_the_rendered_view_is_shown()
     {
         // folio-y2u.7, ADR 0533: the view gets only the heading's position, never text from the page.

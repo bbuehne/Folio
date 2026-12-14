@@ -303,8 +303,19 @@ public sealed class CommandPaletteTests
         Assert.Single(gestures.Values, g => g == "Ctrl+Minus");
         Assert.Single(gestures.Values, g => g == "Ctrl+0");
 
-        // The editor's own keys stay with the page.
-        string[] reserved = ["Ctrl+B", "Ctrl+I", "Ctrl+K", "Ctrl+F", "Ctrl+H", "Ctrl+Z", "Ctrl+Y"];
+        // Find and Replace (folio-6ov, ADR 0824) own Ctrl+F, F3, Shift+F3 and Ctrl+H, once each. In the editor they open
+        // Monaco's own find and replace widget (the page asks it through editor.action), so the editor keeps its behaviour.
+        Assert.Equal("Ctrl+F", gestures[CommandIds.SearchFind]);
+        Assert.Equal("F3", gestures[CommandIds.SearchFindNext]);
+        Assert.Equal("Shift+F3", gestures[CommandIds.SearchFindPrevious]);
+        Assert.Equal("Ctrl+H", gestures[CommandIds.SearchReplace]);
+        foreach (string key in (string[])["Ctrl+F", "F3", "Shift+F3", "Ctrl+H"])
+        {
+            Assert.Single(gestures.Values, g => g == key);
+        }
+
+        // The editor's other own keys stay with the page.
+        string[] reserved = ["Ctrl+B", "Ctrl+I", "Ctrl+K", "Ctrl+Z", "Ctrl+Y"];
         foreach (string key in reserved)
         {
             Assert.DoesNotContain(key, gestures.Values);

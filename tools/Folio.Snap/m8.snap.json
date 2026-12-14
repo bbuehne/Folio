@@ -265,6 +265,45 @@
         { "step": "waitElement", "id": "DocumentTab", "name": "math.md", "timeoutSeconds": 20 },
         { "step": "showToolTip", "id": "DocumentTab", "name": "math.md" }
       ]
+    },
+    {
+      // Find in the rendered Markdown view (folio-6ov, ADR 0824): the bar at the top right, every match highlighted, the current
+      // one in the stronger color, the count.
+      "name": "find-rendered-markdown",
+      "files": [ { "path": "../../fixtures/markdown/kitchen-sink.md" } ],
+      "viewMode": "rendered",
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "search.find" },
+        { "step": "setValue", "name": "Find", "inPage": true, "text": "line", "timeoutSeconds": 20 },
+        { "step": "waitElement", "nameContains": " of ", "inPage": true, "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Replace from the source editor: Monaco's own find and replace widget, opened by the Replace command (Ctrl+H).
+      "name": "find-replace-editor",
+      "files": [ { "path": "../../fixtures/markdown/kitchen-sink.md" } ],
+      "viewMode": "raw",
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "search.replace" },
+        { "step": "setValue", "name": "Find", "inPage": true, "text": "line", "timeoutSeconds": 20 },
+        { "step": "setValue", "name": "Replace", "inPage": true, "text": "row", "timeoutSeconds": 20 },
+        { "step": "waitElement", "nameContains": " of ", "inPage": true, "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // Find in the isolated HTML view: Folio's bar above the page, WebView2's own find highlighting in the page (no script of
+      // Folio's runs in it).
+      "name": "find-rendered-html",
+      "files": [ { "path": "../../fixtures/html/static.html" } ],
+      "viewMode": "rendered",
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "search.find" },
+        { "step": "setValue", "id": "HtmlFindInput", "inPage": true, "text": "sty", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "HtmlFindCount", "nameContains": " of ", "inPage": true, "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

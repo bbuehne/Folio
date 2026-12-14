@@ -442,6 +442,8 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             OnPropertyChanged(nameof(IsReadOnly));
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(CanChangeLineEndings));
+            OnPropertyChanged(nameof(CanReplace));
+            OnPropertyChanged(nameof(ReplaceUnavailableReason));
         }
     }
 
@@ -991,6 +993,8 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(CanSaveAs));
             OnPropertyChanged(nameof(CanChangeLineEndings));
+            OnPropertyChanged(nameof(CanReplace));
+            OnPropertyChanged(nameof(ReplaceUnavailableReason));
         }
 
         SetProperty(ref _encodingDisplay, _document.Encoding.DisplayName, nameof(EncodingDisplay));

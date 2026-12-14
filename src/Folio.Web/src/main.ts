@@ -6,6 +6,7 @@ import './render/preview.css';
 import './csv/csv.css';
 import './outline/outline.css';
 import './clipboard/clipboard.css';
+import './find/find.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
@@ -39,6 +40,9 @@ import { navigateToEntry } from './outline/navigate';
 import { OutlinePanel, combineObservers } from './outline/outlinePanel';
 import { focusRegion, forwardedArgs, regionsAnswer, type RegionTargets } from './views/focusRegions';
 import { createViewLayout } from './views/viewLayout';
+import { createEditorFind } from './find/editorFind';
+import { PreviewFindBar } from './find/findBar';
+import { FindRouter, parseFindAction } from './find/findCommands';
 
 /** Sequence number of the page boot (no document yet). Each `doc.open` gets the next seq. */
 const BOOT_SEQ = 0;
@@ -159,6 +163,20 @@ const outline = new OutlinePanel({
   },
 });
 
+// The find bar of the rendered view (folio-6ov, ADR 0824): it searches what the preview pane shows and paints matches with
+// the CSS Custom Highlight API, so the rendered DOM is never changed. A document of another id closes it.
+const findBar = new PreviewFindBar({ root: layout.previewPane });
+let findDocId: string | undefined;
+const findObserver = {
+  opened: (doc: { readonly docId: string }) => {
+    if (doc.docId !== findDocId) findBar.close();
+    findDocId = doc.docId;
+  },
+  changed: () => undefined,
+  languageChanged: () => undefined,
+  closed: () => undefined,
+};
+
 const session = new EditorSession(editorPort, {
   emit,
   hostChanges: {
@@ -181,7 +199,7 @@ const session = new EditorSession(editorPort, {
     renderState.editor(state, seq);
   },
   mark: (name) => performance.mark(name),
-  observer: combineObservers(preview.observer, outline),
+  observer: combineObservers(preview.observer, outline, findObserver),
   // Content zoom (ADR 0734): the preview and the CSV table are drawn at the view's zoom through a CSS variable (views.css),
   // the diff view gets the zoomed font size like the editor. The editor applies it itself.
   onZoom: (zoom) => {
@@ -201,6 +219,21 @@ const diffView = new DiffView({
   currentDocument: () => session.current,
 });
 zoomed.diff = diffView;
+
+// Find, Find Next, Find Previous and Replace from the host (folio-6ov, ADR 0824): Monaco's find widget (the diff view's right
+// side while a diff is open) or the rendered view's find bar, by the pane the host named or the one the keyboard was in last.
+const findRouter = new FindRouter({
+  mode: () => layout.mode,
+  diffOpen: () => diffView.isOpen,
+  editor: createEditorFind(() => diffView.modifiedEditor ?? editorPort.editor),
+  preview: findBar,
+});
+container.addEventListener('focusin', (e) => {
+  const target = e.target;
+  if (!(target instanceof Node)) return;
+  if (layout.previewPane.contains(target)) findRouter.noteFocus('preview');
+  else if (layout.editorPane.contains(target) || layout.diffPane.contains(target)) findRouter.noteFocus('editor');
+});
 
 changes.whatChanged = new WhatChanged({
   host: container,
@@ -425,7 +458,9 @@ async function connectHost(): Promise<void> {
       },
       onEditorAction: ({ docId, action }) => {
         if (session.current?.docId !== docId) return;
-        if (action === 'formatTable') markdownHelpers.formatTable();
+        const find = parseFindAction(action);
+        if (find !== undefined) findRouter.run(find);
+        else if (action === 'formatTable') markdownHelpers.formatTable();
         else if (action.startsWith(REVEAL_FRAGMENT_PREFIX)) void revealLinkFragment(docId, action.slice(REVEAL_FRAGMENT_PREFIX.length));
       },
       onToggleOutline: ({ docId, open }) => {

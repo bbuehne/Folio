@@ -9,6 +9,7 @@ const nodeTests = [
   'tests/unit/tooling/**/*.test.ts',
   'tests/unit/render/**/*.node.test.ts',
   'tests/unit/csv/**/*.node.test.ts', // the CSV parser, sorter and table builder run in the table worker (folio-7aq.17)
+  'tests/unit/find/**/*.node.test.ts', // the find bar's matching and command routing are DOM-free (folio-6ov, ADR 0824)
 ];
 
 export default defineConfig({

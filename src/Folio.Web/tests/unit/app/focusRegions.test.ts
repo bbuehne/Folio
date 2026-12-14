@@ -82,12 +82,17 @@ describe('page regions (folio-1nw, ADR 0821)', () => {
     expect(editorTarget.focusCount).toBe(1);
   });
 
-  it('adds args.from only to the region commands, naming the focused region or page', () => {
+  it('adds args.from only to the region and find commands, naming the focused region or page', () => {
     const editor = region('editor');
     const targets: RegionTargets = { editor: target(editor) };
     editor.querySelector('button')?.focus();
     expect(forwardedArgs('window.focusNextRegion', targets, document.activeElement)).toEqual({ from: 'editor' });
     expect(forwardedArgs('window.focusPreviousRegion', targets, document.body)).toEqual({ from: 'page' });
     expect(forwardedArgs('file.save', targets, document.activeElement)).toBeUndefined();
+    // The find commands (folio-6ov, ADR 0824) say where the key was pressed, so the host knows which view the user meant.
+    for (const id of ['search.find', 'search.findNext', 'search.findPrevious', 'search.replace']) {
+      expect(forwardedArgs(id, targets, document.activeElement)).toEqual({ from: 'editor' });
+    }
+    expect(forwardedArgs('search.findInFiles', targets, document.activeElement)).toBeUndefined();
   });
 });

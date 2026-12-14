@@ -835,7 +835,8 @@ internal sealed partial class SnapManifest
                 }
 
                 case "setValue":
-                    Allow("id", "name", "nameContains", "timeoutSeconds", "text");
+                    // inPage: a text box in the web page (the rendered view's find bar, Monaco's find widget; folio-6ov).
+                    Allow("id", "name", "nameContains", "inPage", "timeoutSeconds", "text");
                     steps.Add(new SetValueStep(number, RequireElement(), spec.Text ?? throw new SnapException($"{at}: needs 'text' (the value to set)."), Timeout()));
                     break;
 

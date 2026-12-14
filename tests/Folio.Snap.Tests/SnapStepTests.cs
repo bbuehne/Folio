@@ -68,6 +68,20 @@ public sealed class SnapStepTests : IDisposable
     }
 
     [Fact]
+    public void SetValue_CanTargetATextBoxInThePage()
+    {
+        // folio-6ov: the rendered view's find box and Monaco's find widget are in the page.
+        SnapShot shot = Assert.Single(Parse(Shot(
+            """
+            "afterLoad": [ { "step": "setValue", "name": "Find", "inPage": true, "text": "needle" } ]
+            """)).Shots);
+        var step = Assert.IsType<SetValueStep>(Assert.Single(shot.AfterLoad));
+        Assert.True(step.Element.InPage);
+        Assert.Equal("Find", step.Element.Name);
+        Assert.Equal("needle", step.Value);
+    }
+
+    [Fact]
     public void SelectAndToggle_AreParsed()
     {
         SnapShot shot = Assert.Single(Parse(Shot(

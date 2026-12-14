@@ -178,6 +178,11 @@ export class DiffView {
     return this.#diffEditor !== undefined;
   }
 
+  /** The open diff's right side (the buffer), or undefined: the find commands act on it while a diff is open (folio-6ov, ADR 0824). */
+  get modifiedEditor(): MonacoEditor.ICodeEditor | undefined {
+    return this.#diffEditor?.getModifiedEditor();
+  }
+
   /** Gives the open diff's right side (the buffer) the keyboard (region cycling, ADR 0821). False when no diff is open. */
   focus(): boolean {
     const diffEditor = this.#diffEditor;

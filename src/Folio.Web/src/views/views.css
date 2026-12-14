@@ -33,6 +33,7 @@
 
 /* The page's own bars are interface, drawn at the interface size (display.interfaceScale and the Windows text size, ADR 0734). */
 .folio-pane-preview > .folio-remote-bar,
+.folio-pane-preview > .folio-find-dock,
 .folio-outline,
 .folio-outline-toggle,
 .folio-whatchanged,

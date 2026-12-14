@@ -63,6 +63,18 @@ public static class CommandIds
     /// <summary>"Find in Files": show the window's Find in Files panel and focus its query, seeded with the editor's selection (folio-y2u.6).</summary>
     public const string SearchFindInFiles = "search.findInFiles";
 
+    /// <summary>"Find" (Ctrl+F): open the find bar of the active document's view (folio-6ov, ADR 0824). A string argument is the text to find.</summary>
+    public const string SearchFind = "search.find";
+
+    /// <summary>"Find Next" (F3): the next match in the active document's view.</summary>
+    public const string SearchFindNext = "search.findNext";
+
+    /// <summary>"Find Previous" (Shift+F3): the previous match in the active document's view.</summary>
+    public const string SearchFindPrevious = "search.findPrevious";
+
+    /// <summary>"Replace" (Ctrl+H): find and replace in the source (Monaco); disabled for read-only documents.</summary>
+    public const string SearchReplace = "search.replace";
+
     /// <summary>Open Quick Open, the fuzzy file finder over the window's workspace (Ctrl+P, SPEC 5.7).</summary>
     public const string AppQuickOpen = "app.quickOpen";
 

@@ -107,7 +107,7 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 | `deleteFile` | `file` | Deletes `file` |
 | `waitElement` | `id` and/or `name` / `nameContains`, `inPage`, `timeoutSeconds` | Waits until a shown UI Automation element matches |
 | `invoke` | as `waitElement` | Waits for the element, then invokes it (UIA Invoke pattern; buttons, status bar items, dialog choices) |
-| `setValue` | as `waitElement` (no `inPage`), `text` | Waits for the element, then sets its value (UIA Value pattern; a text box such as the Find in Files query) |
+| `setValue` | as `waitElement`, `text` | Waits for the element, then sets its value (UIA Value pattern; a text box such as the Find in Files query, or with `inPage` one in the page such as the rendered view's find box) |
 | `command` | `id` | Runs the command with that id from Folio's command registry (the one the menus and the palette use; `view.toggleOutline`, `app.quickOpen`) through the automation pipe (ADR 0378). For UI Snap cannot reach: a button inside the page (the outline's toggle has no UIA Invoke), a submenu item. The shell answers when it has run; an unknown or disabled command fails the step with the shell's message. Commands act on the most recently used window, which is the shot's own |
 | `selectTab` | `name`, `timeoutSeconds` | Selects the document tab with that title (UIA SelectionItem) |
 | `resizeWindow` | `id` (the owned window's AutomationId, `SettingsWindow`), `width`, `height` (DIPs), `timeoutSeconds` | Resizes the window through UIA, per-monitor DPI aware (`WindowSizing`), so a scaled monitor does not double the window's minimum size; follow it with a `waitElement` for what the new layout shows |

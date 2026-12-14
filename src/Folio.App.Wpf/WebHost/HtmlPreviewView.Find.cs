@@ -38,8 +38,7 @@ public sealed partial class HtmlPreviewView
         count.SetBinding(TextBlock.TextProperty, new Binding("Find.StatusText") { NotifyOnTargetUpdated = true });
         count.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
         AutomationProperties.SetAutomationId(count, "HtmlFindCount");
-        AutomationProperties.SetName(count, "Matches");
-        // A screen reader hears the count change without leaving the text box.
+        // Its UIA name is its text ("3 of 12"), so a screen reader hears the count change without leaving the text box.
         AutomationProperties.SetLiveSetting(count, AutomationLiveSetting.Polite);
         count.TargetUpdated += (_, _) => AutomationPeerFor(count)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
 

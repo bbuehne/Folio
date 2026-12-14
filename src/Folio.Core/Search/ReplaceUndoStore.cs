@@ -267,8 +267,8 @@ public sealed class ReplaceUndoRun
         AtomicFile.TryDelete(entry.CopyPath);
     }
 
-    /// <summary>Deletes the copies; Undo is no longer possible.</summary>
-    internal void Release()
+    /// <summary>Deletes the copies; Undo is no longer possible (a newer replace, or the panel closing).</summary>
+    public void Release()
     {
         lock (_lock)
         {

@@ -592,6 +592,10 @@ public sealed class WindowViewModel : ObservableObject
 
         public async Task<DocumentTabViewModel?> OpenFileAsync(string path) =>
             window._isClosed ? null : (await window.OpenDocumentAsync(path).ConfigureAwait(true)).Tab;
+
+        public DocumentTabViewModel? FindOpenTab(string fullPath) => window._app.FindOpenTab(fullPath);
+
+        public Folio.Core.Search.ReplaceUndoStore? UndoStore => window._app.ReplaceUndoStore;
     }
 
     /// <summary>The workspace's view of this window and the app.</summary>

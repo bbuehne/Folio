@@ -417,6 +417,9 @@ public sealed class ChangeOriginJsonConverter : JsonConverter<ChangeOrigin>
     }
 }
 
+/// <summary>
+/// <c>replaceInFiles</c>: Replace in Files changed the open document's text as one undoable edit (ADR 0825).
+/// </summary>
 [JsonConverter(typeof(ApplyEditsReasonJsonConverter))]
 public enum ApplyEditsReason
 {
@@ -428,6 +431,8 @@ public enum ApplyEditsReason
     EolChange,
     /// <summary>Wire value <c>acceptHunk</c>.</summary>
     AcceptHunk,
+    /// <summary>Wire value <c>replaceInFiles</c>.</summary>
+    ReplaceInFiles,
 }
 
 /// <summary>Wire names of <see cref="ApplyEditsReason"/>.</summary>
@@ -439,6 +444,7 @@ public static class ApplyEditsReasonWire
         ApplyEditsReason.Revert => "revert",
         ApplyEditsReason.EolChange => "eolChange",
         ApplyEditsReason.AcceptHunk => "acceptHunk",
+        ApplyEditsReason.ReplaceInFiles => "replaceInFiles",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -450,6 +456,7 @@ public static class ApplyEditsReasonWire
             case "revert": value = ApplyEditsReason.Revert; return true;
             case "eolChange": value = ApplyEditsReason.EolChange; return true;
             case "acceptHunk": value = ApplyEditsReason.AcceptHunk; return true;
+            case "replaceInFiles": value = ApplyEditsReason.ReplaceInFiles; return true;
             default: value = default; return false;
         }
     }

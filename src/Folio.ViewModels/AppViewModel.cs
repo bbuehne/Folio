@@ -1038,6 +1038,13 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     internal bool IsLastWindowWithSession(WindowViewModel window) =>
         _session is not null && _windows.Count == 1 && ReferenceEquals(_windows[0], window);
 
+    /// <summary>Where Replace in Files keeps originals for its Undo until Folio closes (ADR 0825); null: no Undo.</summary>
+    internal Folio.Core.Search.ReplaceUndoStore? ReplaceUndoStore { get; private set; }
+
+    /// <summary>Attaches the store of Replace in Files' originals (owned and disposed by the shell, after the windows).</summary>
+    public void AttachReplaceUndoStore(Folio.Core.Search.ReplaceUndoStore store) =>
+        ReplaceUndoStore = store ?? throw new ArgumentNullException(nameof(store));
+
     /// <summary>The tab showing <paramref name="fullPath"/> in any window, or null. Does not activate anything.</summary>
     internal DocumentTabViewModel? FindOpenTab(string fullPath) =>
         _windows.Select(w => w.FindTab(fullPath)).FirstOrDefault(t => t is not null);

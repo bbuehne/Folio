@@ -82,6 +82,61 @@ public class FindInFilesTests
         FolioApp.WaitForRegion(window, "WorkspaceSidebar");
     }
 
+    /// <summary>
+    /// Replace in Files (folio-5al, ADR 0825): Edit > Replace in Files (Ctrl+Shift+H) opens the panel with the Replace box;
+    /// Replace... shows the preview with nothing written; an unticked replacement stays as it was; Replace writes the ticked ones
+    /// and the summary is announced; Undo Replace in Files restores the file byte for byte.
+    /// </summary>
+    [Fact]
+    public async Task Replace_in_Files_previews_writes_only_the_ticked_replacements_and_undoes_them()
+    {
+        using var workspace = new TestWorkspace();
+        string folder = Path.Combine(workspace.Root, "project");
+        Directory.CreateDirectory(folder);
+        string a = Path.Combine(folder, "a.md");
+        byte[] original = "fox one\r\nfox two\n"u8.ToArray();
+        await File.WriteAllBytesAsync(a, original, Ct);
+
+        using FolioApp app = FolioApp.Launch(workspace.Args(folder));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForRegion(window, "WorkspaceSidebar");
+
+        MenuItem edit = FolioApp.TopMenu(window, "Menu_Edit");
+        edit.Expand();
+        AutomationElement item = Retry.WhileNull(() => edit.FindFirstDescendant(cf => cf.ByAutomationId("search.replaceInFiles")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("No Replace in Files menu item.");
+        Assert.Equal("Ctrl+Shift+H", item.Properties.AcceleratorKey.ValueOrDefault);
+        item.AsMenuItem().Invoke();
+        AutomationElement panel = FolioApp.WaitForRegion(window, "FindInFilesPanel");
+
+        FolioApp.Find(panel, "FindQuery").Patterns.Value.Pattern.SetValue("fox");
+        FolioApp.WaitForElement(panel, "FindStatus", e => e.Name == "2 matches in 1 file.");
+        FolioApp.Find(panel, "FindReplace").Patterns.Value.Pattern.SetValue("cat");
+        FolioApp.Find(panel, "FindPreviewReplace").AsButton().Invoke();
+        FolioApp.WaitForElement(panel, "ReplaceTotals", e => e.Name == "2 replacements in 1 file");
+        Assert.Equal(original, await File.ReadAllBytesAsync(a, Ct)); // the preview writes nothing
+
+        AutomationElement second = Retry.WhileNull(
+            () => panel.FindAllDescendants(cf => cf.ByAutomationId("ReplaceMatchCheck")).FirstOrDefault(e => e.Name.StartsWith("a.md, line 2:", StringComparison.Ordinal)),
+            FolioApp.Timeout,
+            Poll).Result ?? throw new TimeoutException("No check box for the replacement on line 2.");
+        Assert.Equal("a.md, line 2: fox two becomes cat two", second.Name);
+        second.Patterns.Toggle.Pattern.Toggle();
+        FolioApp.WaitForElement(panel, "ReplaceTotals", e => e.Name == "1 replacement in 1 file");
+
+        FolioApp.Find(panel, "ReplaceApply").AsButton().Invoke();
+        AutomationElement summary = FolioApp.WaitForElement(panel, "ReplaceSummaryText", e => e.Name.StartsWith("Replaced 1 match in 1 file", StringComparison.Ordinal));
+        Assert.Equal(LiveSetting.Assertive, summary.Properties.LiveSetting.ValueOrDefault);
+        Assert.Equal("cat one\r\nfox two\n"u8.ToArray(), await File.ReadAllBytesAsync(a, Ct));
+
+        FolioApp.Find(panel, "ReplaceUndo").AsButton().Invoke();
+        FolioApp.WaitForElement(panel, "ReplaceSummaryText", e => e.Name.StartsWith("Undo Replace in Files restored 1 file", StringComparison.Ordinal));
+        Assert.Equal(original, await File.ReadAllBytesAsync(a, Ct));
+
+        FolioApp.Find(panel, "ReplaceDone").AsButton().Invoke();
+        FolioApp.WaitForElement(panel, "FindResults", e => !e.IsOffscreen);
+    }
+
     private static AutomationElement[] FileRows(AutomationElement tree) =>
         tree.FindAllChildren(cf => cf.ByControlType(ControlType.TreeItem));
 

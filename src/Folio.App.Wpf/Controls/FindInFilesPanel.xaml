@@ -45,6 +45,46 @@
                 </TextBlock>
             </StackPanel>
         </DataTemplate>
+
+        <!-- Replace in Files preview (folio-5al, ADR 0825): a check box per file and per replacement. The boxes do not take the
+             keyboard; the tree does, and Space ticks the selected row (FindInFilesPanel.xaml.cs). -->
+        <HierarchicalDataTemplate DataType="{x:Type search:ReplacePreviewFileViewModel}" ItemsSource="{Binding Matches}">
+            <StackPanel Orientation="Horizontal" ToolTip="{Binding FullPath}">
+                <CheckBox IsChecked="{Binding IsChecked}" IsThreeState="False" Focusable="False" VerticalAlignment="Center" Margin="0,0,4,0"
+                          IsEnabled="{Binding CanReplace}" AutomationProperties.AutomationId="ReplaceFileCheck" AutomationProperties.Name="{Binding Name}" />
+                <TextBlock FontFamily="{StaticResource PanelIconFont}" Text="&#xE8A5;" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Folder}" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Visibility="{Binding Folder, Converter={StaticResource VisibleWhen}}" />
+                <Border Margin="8,0,0,0" Padding="6,0" CornerRadius="8" VerticalAlignment="Center"
+                        Background="{DynamicResource SubtleFillColorSecondaryBrush}"
+                        Visibility="{Binding CanReplace, Converter={StaticResource VisibleWhen}}">
+                    <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                        <Run Text="{Binding CheckedCount, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding Matches.Count, Mode=OneWay}" />
+                    </TextBlock>
+                </Border>
+                <TextBlock Text="{Binding Note}" Margin="8,0,0,0" FontSize="12" FontStyle="Italic" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Visibility="{Binding Note, Converter={StaticResource VisibleWhen}}" />
+                <TextBlock Text="{Binding Reason}" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                           Visibility="{Binding Reason, Converter={StaticResource VisibleWhen}}" />
+            </StackPanel>
+        </HierarchicalDataTemplate>
+        <DataTemplate DataType="{x:Type search:ReplacePreviewMatchViewModel}">
+            <StackPanel Orientation="Horizontal" ToolTip="{Binding Name}">
+                <CheckBox IsChecked="{Binding IsChecked}" Focusable="False" VerticalAlignment="Center" Margin="0,0,4,0"
+                          AutomationProperties.AutomationId="ReplaceMatchCheck" AutomationProperties.Name="{Binding Name}" />
+                <TextBlock Text="{Binding Line}" MinWidth="28" Margin="0,0,6,0" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run Text="{Binding ShownPrefix, Mode=OneWay}" /><Run Text="{Binding Removed, Mode=OneWay}" TextDecorations="Strikethrough"
+                         Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}" /><Run Text="{Binding Inserted, Mode=OneWay}" FontWeight="SemiBold"
+                         Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}" /><Run Text="{Binding Suffix, Mode=OneWay}" />
+                </TextBlock>
+            </StackPanel>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Border Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}">
@@ -53,6 +93,10 @@
                 <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{DynamicResource SidebarButtonStyle}" Content="&#xE711;"
                         AutomationProperties.AutomationId="FindClose" AutomationProperties.Name="Close Find in Files"
                         ToolTip="Close (Escape)" />
+                <ToggleButton DockPanel.Dock="Right" MinWidth="28" Height="28" Padding="4,0" Margin="0,0,2,0" FontSize="12"
+                              FontFamily="{StaticResource PanelIconFont}" Content="&#xE8AB;" IsChecked="{Binding IsReplaceVisible}"
+                              AutomationProperties.AutomationId="FindToggleReplace" AutomationProperties.Name="Show Replace"
+                              ToolTip="Show Replace (Ctrl+Shift+H)" />
                 <TextBlock Text="Find in Files" FontWeight="SemiBold" VerticalAlignment="Center" />
             </DockPanel>
 
@@ -72,6 +116,17 @@
                              AutomationProperties.AutomationId="FindQuery" AutomationProperties.Name="Find"
                              AutomationProperties.HelpText="Text or regular expression to find in the folder's files. Enter searches at once."
                              ToolTip="Find (Enter to search now, Escape to cancel)" />
+                </DockPanel>
+                <!-- Replace in Files (folio-5al, ADR 0825): nothing is written before the preview is confirmed. -->
+                <DockPanel Margin="0,4,0,0" Visibility="{Binding IsReplaceVisible, Converter={StaticResource VisibleWhen}}">
+                    <Button x:Name="PreviewReplaceButton" DockPanel.Dock="Right" Margin="2,0,0,0" Padding="8,0" MinHeight="28" Content="Replace..."
+                            IsEnabled="{Binding CanPreviewReplace}" ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.AutomationId="FindPreviewReplace" AutomationProperties.Name="Preview the replacements"
+                            ToolTip="Shows every replacement first; nothing is written until you confirm. Search first; the results are what is replaced." />
+                    <TextBox x:Name="ReplaceBox" Text="{Binding ReplaceText, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.AutomationId="FindReplace" AutomationProperties.Name="Replace with"
+                             AutomationProperties.HelpText="Text that replaces each match. With a regular expression, $1 or ${name} insert a group and $$ a dollar sign. Enter shows the preview."
+                             ToolTip="Replace with ($1, ${name} and $$ with a regular expression; Enter shows the preview)" />
                 </DockPanel>
                 <TextBlock Style="{StaticResource Caption}" Text="Files to include" />
                 <TextBox Text="{Binding Include, UpdateSourceTrigger=PropertyChanged}"
@@ -99,17 +154,105 @@
                         Visibility="{Binding HasRoot, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}" />
             </StackPanel>
 
-            <controls:WorkspaceTreeView x:Name="ResultsTree"
-                                        Style="{DynamicResource {x:Type TreeView}}"
-                                        AutomationProperties.AutomationId="FindResults"
-                                        AutomationProperties.Name="Find in Files results"
-                                        BorderThickness="0"
-                                        Background="Transparent"
-                                        ItemsSource="{Binding Files}"
-                                        VirtualizingPanel.IsVirtualizing="True"
-                                        VirtualizingPanel.VirtualizationMode="Recycling"
-                                        VirtualizingPanel.ScrollUnit="Item"
-                                        ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+            <!-- Replace could not start (an invalid pattern, say): said where the results are, announced. -->
+            <TextBlock DockPanel.Dock="Top" Margin="10,0,10,4" TextWrapping="Wrap" FontSize="12" Text="{Binding Replace.ErrorText}"
+                       Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                       AutomationProperties.AutomationId="ReplaceError" AutomationProperties.Name="{Binding Replace.ErrorText}"
+                       AutomationProperties.LiveSetting="Assertive"
+                       Visibility="{Binding Replace.ErrorText, Converter={StaticResource VisibleWhen}}" />
+
+            <Grid>
+                <controls:WorkspaceTreeView x:Name="ResultsTree"
+                                            Style="{DynamicResource {x:Type TreeView}}"
+                                            AutomationProperties.AutomationId="FindResults"
+                                            AutomationProperties.Name="Find in Files results"
+                                            BorderThickness="0"
+                                            Background="Transparent"
+                                            ItemsSource="{Binding Files}"
+                                            VirtualizingPanel.IsVirtualizing="True"
+                                            VirtualizingPanel.VirtualizationMode="Recycling"
+                                            VirtualizingPanel.ScrollUnit="Item"
+                                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                            Visibility="{Binding Replace.IsActive, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}" />
+
+                <!-- Preparing the preview, or writing: progress, and Cancel while nothing has been written. -->
+                <StackPanel Margin="10,4,10,6" Visibility="{Binding Replace.IsBusy, Converter={StaticResource VisibleWhen}}">
+                    <ProgressBar IsIndeterminate="True" Height="4" Margin="0,4,0,6" AutomationProperties.Name="Replace in Files progress" />
+                    <TextBlock Text="{Binding Replace.ProgressText}" TextWrapping="Wrap" FontSize="12"
+                               AutomationProperties.AutomationId="ReplaceProgress" AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="CancelPlanningButton" Content="Cancel" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="12,2"
+                            AutomationProperties.AutomationId="ReplaceCancelPlanning"
+                            Visibility="{Binding Replace.IsPlanning, Converter={StaticResource VisibleWhen}}" />
+                </StackPanel>
+
+                <!-- The preview: every replacement, ticked by default. Nothing is written until Replace. -->
+                <DockPanel Visibility="{Binding Replace.IsPreviewShown, Converter={StaticResource VisibleWhen}}">
+                    <StackPanel DockPanel.Dock="Top" Margin="10,0,10,4">
+                        <TextBlock Text="{Binding Replace.TotalsText}" FontWeight="SemiBold"
+                                   AutomationProperties.AutomationId="ReplaceTotals" AutomationProperties.Name="{Binding Replace.TotalsText}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Text="{Binding Replace.Note}" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="10,6,10,8">
+                        <Button x:Name="ApplyReplaceButton" Content="Replace" Padding="16,2" IsEnabled="{Binding Replace.CanApply}"
+                                Style="{DynamicResource AccentButtonStyle}"
+                                AutomationProperties.AutomationId="ReplaceApply"
+                                AutomationProperties.Name="{Binding Replace.TotalsText, StringFormat=Replace: {0}}" />
+                        <Button x:Name="CancelPreviewButton" Content="Cancel" Padding="12,2" Margin="6,0,0,0"
+                                AutomationProperties.AutomationId="ReplaceCancel" ToolTip="Back to the results; nothing is written (Escape)" />
+                    </StackPanel>
+                    <controls:WorkspaceTreeView x:Name="PreviewTree"
+                                                Style="{DynamicResource {x:Type TreeView}}"
+                                                AutomationProperties.AutomationId="ReplacePreview"
+                                                AutomationProperties.Name="Replace in Files preview"
+                                                AutomationProperties.HelpText="Space ticks or unticks the selected file or replacement; Enter opens it."
+                                                BorderThickness="0" Background="Transparent"
+                                                ItemsSource="{Binding Replace.PreviewFiles}"
+                                                VirtualizingPanel.IsVirtualizing="True"
+                                                VirtualizingPanel.VirtualizationMode="Recycling"
+                                                VirtualizingPanel.ScrollUnit="Item"
+                                                ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </DockPanel>
+
+                <!-- The summary: changed, skipped (with the reason) and failed; each file opens on Enter or double click. -->
+                <DockPanel Visibility="{Binding Replace.IsSummaryShown, Converter={StaticResource VisibleWhen}}">
+                    <TextBlock DockPanel.Dock="Top" Margin="10,0,10,6" Text="{Binding Replace.SummaryText}" TextWrapping="Wrap" FontWeight="SemiBold"
+                               AutomationProperties.AutomationId="ReplaceSummaryText" AutomationProperties.Name="{Binding Replace.SummaryText}"
+                               AutomationProperties.LiveSetting="Assertive" />
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="10,6,10,8">
+                        <Button x:Name="UndoReplaceButton" Content="Undo Replace in Files" Padding="12,2"
+                                AutomationProperties.AutomationId="ReplaceUndo"
+                                ToolTip="Restores the files on disk this replace changed, unless they changed since. Open tabs: use Ctrl+Z in the tab."
+                                Visibility="{Binding Replace.CanUndo, Converter={StaticResource VisibleWhen}}" />
+                        <Button x:Name="DoneButton" Content="Done" Padding="16,2" Margin="6,0,0,0" AutomationProperties.AutomationId="ReplaceDone" />
+                    </StackPanel>
+                    <ListBox x:Name="SummaryList" ItemsSource="{Binding Replace.Summary}" BorderThickness="0" Background="Transparent"
+                             AutomationProperties.AutomationId="ReplaceSummary" AutomationProperties.Name="Replace in Files summary"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type search:ReplaceSummaryItem}">
+                                <StackPanel Margin="0,2" ToolTip="{Binding FullPath}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Padding="6,0" CornerRadius="8" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+                                            <TextBlock Text="{Binding ResultText}" FontSize="11" />
+                                        </Border>
+                                        <TextBlock Text="{Binding RelativePath}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Grid>
         </DockPanel>
     </Border>
 </UserControl>

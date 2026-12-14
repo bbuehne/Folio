@@ -304,6 +304,87 @@
         { "step": "setValue", "id": "HtmlFindInput", "inPage": true, "text": "sty", "timeoutSeconds": 20 },
         { "step": "waitElement", "id": "HtmlFindCount", "nameContains": " of ", "inPage": true, "timeoutSeconds": 20 }
       ]
+    },
+    {
+      // Replace in Files (folio-5al, ADR 0825): "agent" found in the folder, "assistant" typed in the Replace box, Replace...
+      // shows the preview: every file and every replacement ticked, the removed text struck through and the new text marked,
+      // the totals at the top, README.md (open in its tab) noted as changed in the tab, not on disk. Nothing is written yet.
+      "name": "replace-in-files-preview",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/find-in-files/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/find-in-files/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/find-in-files/index.html", "name": "index.html" },
+        { "path": "../../fixtures/find-in-files/build/out.md", "name": "build/out.md" },
+        { "path": "../../fixtures/find-in-files/docs/agents.md", "name": "docs/agents.md" },
+        { "path": "../../fixtures/find-in-files/notes/log.md", "name": "notes/log.md" }
+      ],
+      "viewMode": "raw",
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "search.replaceInFiles" },
+        { "step": "setValue", "id": "FindQuery", "text": "agent", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "FindStatus", "nameContains": "matches in 4 files", "timeoutSeconds": 20 },
+        { "step": "setValue", "id": "FindReplace", "text": "assistant" },
+        { "step": "invoke", "id": "FindPreviewReplace" },
+        { "step": "waitElement", "id": "ReplaceTotals", "nameContains": "replacements in 4 files", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // The same preview with index.html unticked as a file and one replacement in notes/log.md unticked: the file boxes show
+      // all, some or none, the "ticked / total" badges and the totals follow.
+      "name": "replace-in-files-unticked",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/find-in-files/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/find-in-files/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/find-in-files/index.html", "name": "index.html" },
+        { "path": "../../fixtures/find-in-files/build/out.md", "name": "build/out.md" },
+        { "path": "../../fixtures/find-in-files/docs/agents.md", "name": "docs/agents.md" },
+        { "path": "../../fixtures/find-in-files/notes/log.md", "name": "notes/log.md" }
+      ],
+      "viewMode": "raw",
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "search.replaceInFiles" },
+        { "step": "setValue", "id": "FindQuery", "text": "agent", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "FindStatus", "nameContains": "matches in 4 files", "timeoutSeconds": 20 },
+        { "step": "setValue", "id": "FindReplace", "text": "assistant" },
+        { "step": "invoke", "id": "FindPreviewReplace" },
+        { "step": "waitElement", "id": "ReplaceTotals", "nameContains": "replacements in 4 files", "timeoutSeconds": 20 },
+        { "step": "toggle", "id": "ReplaceFileCheck", "nameContains": "index.html," },
+        { "step": "toggle", "id": "ReplaceMatchCheck", "nameContains": "notes/log.md, line 2:" },
+        { "step": "waitElement", "id": "ReplaceTotals", "nameContains": "replacements in 3 files", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // The summary after Replace: the files changed on disk, README.md changed in its tab (dirty, Ctrl+Z undoes it), and
+      // Undo Replace in Files for the files written.
+      "name": "replace-in-files-summary",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/find-in-files/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/find-in-files/.gitignore", "name": ".gitignore" },
+        { "path": "../../fixtures/find-in-files/index.html", "name": "index.html" },
+        { "path": "../../fixtures/find-in-files/build/out.md", "name": "build/out.md" },
+        { "path": "../../fixtures/find-in-files/docs/agents.md", "name": "docs/agents.md" },
+        { "path": "../../fixtures/find-in-files/notes/log.md", "name": "notes/log.md" }
+      ],
+      "viewMode": "raw",
+      "settings": { "display.followWindowsTextSize": false },
+      "afterLoad": [
+        { "step": "command", "id": "search.replaceInFiles" },
+        { "step": "setValue", "id": "FindQuery", "text": "agent", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "FindStatus", "nameContains": "matches in 4 files", "timeoutSeconds": 20 },
+        { "step": "setValue", "id": "FindReplace", "text": "assistant" },
+        { "step": "invoke", "id": "FindPreviewReplace" },
+        { "step": "waitElement", "id": "ReplaceTotals", "nameContains": "replacements in 4 files", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "ReplaceApply" },
+        { "step": "waitElement", "id": "ReplaceSummaryText", "nameContains": "Replaced", "timeoutSeconds": 20 },
+        { "step": "waitRendered" }
+      ]
     }
   ]
 }

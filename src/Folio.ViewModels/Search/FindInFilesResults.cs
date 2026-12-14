@@ -28,6 +28,7 @@ public sealed class FindInFilesFileViewModel : ObservableObject
         FullPath = result.FullPath;
         RelativePath = result.RelativePath;
         TimedOut = result.TimedOut;
+        ContentSha256 = result.ContentSha256;
         int slash = result.RelativePath.LastIndexOf('/');
         FileName = slash < 0 ? result.RelativePath : result.RelativePath[(slash + 1)..];
         Folder = slash < 0 ? string.Empty : result.RelativePath[..slash];
@@ -60,6 +61,9 @@ public sealed class FindInFilesFileViewModel : ObservableObject
 
     /// <summary>True when the regex timed out in this file: <see cref="Matches"/> holds the matches found before.</summary>
     public bool TimedOut { get; }
+
+    /// <summary>Hash of the bytes the search read (Replace in Files refuses the file if it changed since, ADR 0825).</summary>
+    internal string? ContentSha256 { get; }
 
     /// <summary>The matches in file order.</summary>
     public IReadOnlyList<FindInFilesMatchViewModel> Matches { get; }

@@ -6,7 +6,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
-## [0.9.6] - Unreleased
+## [0.9.6] - 2026-12-14
 
 Find and Replace, in the open document and across files.
 

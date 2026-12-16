@@ -35,7 +35,7 @@ public class UpdateDownloadTests
             [HoldAtVariable] = "37",
         });
         Window main = app.WaitForWindow();
-        Assert.Null(FolioApp.TryRegion(main, "UpdateDownloadBar")); // collapsed while idle
+        Assert.True(FolioApp.TryRegion(main, "UpdateDownloadBar") is null or { IsOffscreen: true }); // collapsed while idle (the banner peers stay in the tree, off screen)
 
         FolioApp.InvokeMenu(main, "Menu_File", "app.checkForUpdates");
         Window offer = WaitForDialog(app, main);
@@ -62,7 +62,7 @@ public class UpdateDownloadTests
             "the bar must say the download was cancelled");
         FolioApp.Find(FolioApp.WaitForRegion(main, "UpdateDownloadBar"), "UpdateDownload_Dismiss").AsButton().Invoke();
         Assert.True(
-            Retry.WhileFalse(() => FolioApp.TryRegion(main, "UpdateDownloadBar") is null, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
+            Retry.WhileFalse(() => FolioApp.TryRegion(main, "UpdateDownloadBar") is null or { IsOffscreen: true }, FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result,
             "Dismiss must hide the bar");
 
         // Folio is still running and can check again: the offer comes back.

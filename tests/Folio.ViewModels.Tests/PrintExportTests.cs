@@ -545,12 +545,12 @@ public sealed class PrintExportTests : IDisposable
 
     // ---- which documents ----
 
-    // HTML documents can since folio-hgo (ADR 0613); their cases are below.
+    // HTML documents can since folio-hgo (ADR 0613), LaTeX documents (their compiled PDF) since folio-06s.2 (ADR 0830); their
+    // cases are below and in Latex/LatexPrintExportTests.
     [Theory]
     [InlineData("data.csv")]
-    [InlineData("paper.tex")]
     [InlineData("notes.txt")]
-    public async Task Only_markdown_and_html_documents_can_be_exported_or_printed(string name)
+    public async Task Only_markdown_html_and_latex_documents_can_be_exported_or_printed(string name)
     {
         DocumentTabViewModel tab = await OpenTabAsync(name, "x\n");
 
@@ -571,7 +571,8 @@ public sealed class PrintExportTests : IDisposable
     [InlineData("a.markdown")]
     [InlineData("page.html")]
     [InlineData("page.htm")]
-    public async Task Markdown_and_html_documents_can(string name)
+    [InlineData("paper.tex")]
+    public async Task Markdown_html_and_latex_documents_can(string name)
     {
         DocumentTabViewModel tab = await OpenTabAsync(name);
 
@@ -607,6 +608,10 @@ public sealed class PrintExportTests : IDisposable
 
         await OpenAsync(window, t.Temp.Write("doc.md", "# x\n"));
         Assert.True(exportPdf.IsEnabled);
+        Assert.True(print.IsEnabled);
+
+        await OpenAsync(window, t.Temp.Write("doc.tex", "\\documentclass{article}\n"));
+        Assert.True(exportPdf.IsEnabled); // the compiled PDF, folio-06s.2, ADR 0830
         Assert.True(print.IsEnabled);
     }
 
@@ -671,6 +676,14 @@ public sealed class PrintExportTests : IDisposable
         public Task<PrintResult> PrintAsync(PrintDocumentRequest request, CancellationToken cancellationToken)
         {
             Printed.Add(request);
+            return Task.FromResult(PrintAnswer);
+        }
+
+        public List<PdfPrintRequest> PrintedPdfs { get; } = [];
+
+        public Task<PrintResult> PrintPdfAsync(PdfPrintRequest request, CancellationToken cancellationToken)
+        {
+            PrintedPdfs.Add(request);
             return Task.FromResult(PrintAnswer);
         }
     }

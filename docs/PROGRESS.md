@@ -2288,3 +2288,35 @@ Built to ADR 0829 (Accepted, revisit).
   handles); a real antivirus or PDF viewer holding a file (simulated with an exclusive `FileStream`); the startup wiring in a
   running Folio.exe (not launched: the window-test slot was taken), it is covered only by build and code review; the real
   Tectonic tests were not run for this change.
+
+### LaTeX Export to PDF and Print (folio-06s.2)
+
+Built to ADR 0830 (Accepted, revisit).
+
+- Built: `CanExportPdf`/`CanPrint` are true for `.tex`. Export to PDF writes the newest successful compile's PDF, byte for byte,
+  from the tab's PDF view session (`LatexPreviewSession.GetCompiledPdf`, the in-memory copy of ADR 0203, never the build
+  folder a prune may remove, ADR 0829) through `PdfExportFile.Write` (atomic, same Save As dialog and rules). No PDF, a stale
+  PDF (newest compile failed), a compile running or waiting, a save whose compile has not reported yet, the engine not
+  installed / declined / downloading / failed, or a PDF view never shown: the command shows the reason and does nothing; the
+  state is checked again after the Save As dialog. Unsaved edits: a confirmation first (the PDF is from the saved file);
+  Folio never saves or builds for the user. Print: new `IDocumentPrinter.PrintPdfAsync`; the WPF printer shows the same
+  `PrintDialog` (page range up to the page count pdf.js reported), then loads the PDF into the hidden print view
+  (`PrintDocumentView.RunPdfAsync`, scripts off, only the PDF served, the engine's built-in PDF viewer files allowed, pure
+  `Classify`/`MayNavigate` rules) and calls `PrintAsync` with the dialog's choices and no added margin, header or footer.
+- Tests run (this worktree, 2026-12-16): `dotnet build Folio.slnx -c Debug` 0 warnings, 0 errors. Core 2851 (2842 passed, 9
+  skipped: the real-Tectonic opt-in tests; 1 new: locked target). ViewModels 964 passed (new `LatexPrintExportTests`, 19:
+  byte-exact atomic export, overwrite, locked target with no temp file left, refusing to overwrite the source, print bytes +
+  title + page count, cancelled and failed print, no print service, never shown, engine needs consent and declined, first
+  compile running, rebuild running, pending save, stale PDF, failed with no PDF, compile failing while the dialog is open,
+  session closed, unsaved edits no/yes, File menu commands enabled; `PrintExportTests` updated). Architecture 17 passed.
+  Snap.Tests 172 passed. App.Wpf `PdfPrintRulesTests` (23, new, no WebView2) and `PrintJobChoicesTests`: 60 passed. Vitest
+  (`pnpm run ci`) 76 files / 1867 tests passed; a first run reported 1 failed file with all 1867 tests passing and left a
+  `src/markdown/tmp-isolation-*` probe folder (removed); the rerun was clean. No web code changed.
+- Not run here (machine safety rule): `DocumentPrintingTests` (2 new WebView2 tests: the PDF loads in the locked-down view with
+  scripts off and the engine lays out its 3 pages via `PrintToPdfStreamAsync`; non-PDF bytes fail before any dialog), the rest of
+  App.Wpf.Tests, and `LatexPdfUiTests.File_Export_PDF_of_a_compiled_tex_file_writes_the_compiled_pdf_and_File_Print_is_offered`
+  (FlaUI, needs `FOLIO_LATEX_REAL_TESTS=1`).
+- Not verified: that the engine's PDF viewer loads a PDF served from `WebResourceRequested` with scripts off, and that
+  `CoreWebView2.PrintAsync` prints a PDF shown by it (Microsoft's documentation does not cover PDF documents); no real printer
+  was used; that scripts off also disables PDF JavaScript in the engine. If CI shows the viewer cannot load or print here, ADR
+  0830 names the fallback (pdf.js raster printing). Real-Tectonic tests were not run for this change.

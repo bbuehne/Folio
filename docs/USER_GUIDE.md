@@ -61,6 +61,11 @@ Nothing is ever written next to your files: the PDF is kept in Folio's cache.
   in another file of the project opens that file. Problems inside a LaTeX package are listed but cannot be opened.
 - **Build** (or F5 in the PDF) compiles now. Ctrl+F finds text in the PDF; Ctrl+Plus, Ctrl+Minus and Ctrl+mouse wheel zoom it.
   The area around the pages follows Folio's light or dark theme; the pages look as the PDF was written.
+- **File > Export to PDF** saves the compiled PDF exactly as it was made, and **File > Print** (Ctrl+Alt+P) prints it through
+  the Windows print dialog, with the PDF's own pages (no added margins or headers). Both need an up-to-date PDF: if the
+  document has not compiled yet, is compiling, or its last compile failed (the PDF shown is stale), Folio says so and does
+  nothing. Show the document in Rendered or Split at least once so it compiles. If you have unsaved changes, Folio asks first:
+  the PDF is made from the saved file, so save and let it compile to include them.
 - Links in the PDF to web pages open in your browser after you click them. Documents that need shell escape (for example the
   `minted` package) do not compile in Folio.
 
@@ -168,7 +173,7 @@ The color shows as a stripe under the tab, in every window. The tab's tooltip na
 - **File > Print** (Ctrl+Alt+P) opens the Windows print dialog.
 - **Copy as Rich Text** copies the selected part of a rendered Markdown page so it pastes with its formatting into email or Word. Formulas, diagrams, charts and maps do not copy as pictures yet.
 
-Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. Printed HTML pages do not include what their scripts draw.
+Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. Printed HTML pages do not include what their scripts draw. A LaTeX document exports and prints its compiled PDF as it is (see LaTeX above); the Print and PDF settings do not apply to it.
 
 ## Settings
 

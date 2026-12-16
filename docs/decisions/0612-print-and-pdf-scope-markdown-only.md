@@ -3,7 +3,7 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-u6y.1
-- **Amended by:** [ADR 0613](0613-print-and-pdf-of-html-documents.md) (HTML documents are printed since folio-hgo)
+- **Amended by:** [ADR 0613](0613-print-and-pdf-of-html-documents.md) (HTML documents are printed since folio-hgo), [ADR 0830](0830-latex-export-and-print-use-the-compiled-pdf.md) (LaTeX documents export and print their compiled PDF since folio-06s.2)
 
 ## Context
 

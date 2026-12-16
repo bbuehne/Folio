@@ -12,6 +12,12 @@ namespace Folio.ViewModels.Shell;
 /// </param>
 public sealed record PrintDocumentRequest(string Html, string Title, PdfPageLayout Layout, bool PreferLightColorScheme = false);
 
+/// <summary>A finished PDF to print as it is: the compiled PDF of a LaTeX document (SPEC 5.8; folio-06s.2, ADR 0830).</summary>
+/// <param name="Pdf">The whole file. Untrusted content: it was compiled from a <c>.tex</c> file Folio did not write.</param>
+/// <param name="Title">The document's name (the print job's name).</param>
+/// <param name="PageCount">The page count the PDF view reported, for the dialog's page range; null when unknown.</param>
+public sealed record PdfPrintRequest(byte[] Pdf, string Title, int? PageCount);
+
 /// <summary>The answer of <see cref="IDocumentPrinter.RenderPdfAsync"/>: the PDF, or why there is none.</summary>
 /// <param name="Pdf">The file's bytes; null when it failed.</param>
 /// <param name="Error">What went wrong, in words for the user; null on success.</param>
@@ -50,4 +56,10 @@ public interface IDocumentPrinter
     /// printer, copies, page range) and the margins, backgrounds and header and footer of <see cref="PrintDocumentRequest.Layout"/>.
     /// </summary>
     Task<PrintResult> PrintAsync(PrintDocumentRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Shows the system print dialog and, when the user confirms, prints the PDF's own pages with the choices made there
+    /// (printer, paper, copies, page range): no margins, header or footer are added (folio-06s.2, ADR 0830).
+    /// </summary>
+    Task<PrintResult> PrintPdfAsync(PdfPrintRequest request, CancellationToken cancellationToken);
 }

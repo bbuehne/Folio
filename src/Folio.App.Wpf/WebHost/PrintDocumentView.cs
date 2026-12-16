@@ -5,6 +5,19 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Folio.App.Wpf.WebHost;
 
+/// <summary>What a <see cref="PrintDocumentView"/> does with a request (folio-06s.2, ADR 0830).</summary>
+internal enum PrintViewRequest
+{
+    /// <summary>Refused with 403 and recorded.</summary>
+    Refuse,
+
+    /// <summary>Answered with the view's one document.</summary>
+    Serve,
+
+    /// <summary>Left to the browser: a built-in file of the engine's PDF viewer.</summary>
+    EngineInternal,
+}
+
 /// <summary>The <c>prefers-color-scheme</c> a <see cref="PrintDocumentView"/> lays its document out for (folio-pq3, ADR 0614).</summary>
 internal enum PrintColorScheme
 {
@@ -34,9 +47,16 @@ internal sealed class PrintDocumentView : IDisposable
     /// <summary>The address the document is served at. <c>.invalid</c> never resolves, so nothing can reach a real host by it.</summary>
     internal const string DocumentUri = "https://folio-print.invalid/document.html";
 
+    /// <summary>The address a compiled PDF is served at for printing (folio-06s.2, ADR 0830).</summary>
+    internal const string PdfDocumentUri = "https://folio-print.invalid/document.pdf";
+
     private const string ForbiddenHeaders = "Content-Type: text/plain";
     private const string DocumentHeaders =
         "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff";
+
+    // No Accept-Ranges: the engine's PDF viewer takes the file whole, in the one response.
+    private const string PdfHeaders =
+        "Content-Type: application/pdf\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff";
 
     private const int WsPopup = unchecked((int)0x80000000);
     private const int WsExToolWindow = 0x00000080;
@@ -44,6 +64,9 @@ internal sealed class PrintDocumentView : IDisposable
     private const int WindowSize = 1024;
 
     private readonly byte[] _document;
+    private readonly bool _isPdf;
+    private readonly string _uri;
+    private readonly string _headers;
     private readonly List<string> _refused = [];
     private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private HwndSource? _window;
@@ -51,7 +74,16 @@ internal sealed class PrintDocumentView : IDisposable
     private CoreWebView2Environment? _environment;
     private bool _disposed;
 
-    private PrintDocumentView(string html) => _document = new System.Text.UTF8Encoding(false).GetBytes(html);
+    private PrintDocumentView(byte[] document, bool isPdf)
+    {
+        _document = document;
+        _isPdf = isPdf;
+        _uri = isPdf ? PdfDocumentUri : DocumentUri;
+        _headers = isPdf ? PdfHeaders : DocumentHeaders;
+    }
+
+    /// <summary>The address the view's one document is served at.</summary>
+    internal string Uri => _uri;
 
     /// <summary>The page's own engine object, for the print calls (WebView2 thread only).</summary>
     internal CoreWebView2 Core => _controller?.CoreWebView2 ?? throw new InvalidOperationException("The print view is not open.");
@@ -77,14 +109,31 @@ internal sealed class PrintDocumentView : IDisposable
     public static async Task<T> RunAsync<T>(
         UserContentWebEnvironment environment, string html, PrintColorScheme colorScheme, TimeSpan timeout, Func<PrintDocumentView, Task<T>> work, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(html);
+        return await RunCoreAsync(environment, new System.Text.UTF8Encoding(false).GetBytes(html), isPdf: false, colorScheme, timeout, work, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Opens the view with a finished PDF (the compiled PDF of a LaTeX document, folio-06s.2, ADR 0830) shown by the engine's own
+    /// PDF viewer, and calls <paramref name="work"/> once it loaded; closes the view afterwards. Scripts stay off, as for every
+    /// print document; only the PDF itself and the viewer's built-in resources load. Any thread.
+    /// </summary>
+    public static Task<T> RunPdfAsync<T>(UserContentWebEnvironment environment, byte[] pdf, TimeSpan timeout, Func<PrintDocumentView, Task<T>> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(pdf);
+        return RunCoreAsync(environment, pdf, isPdf: true, PrintColorScheme.System, timeout, work, cancellationToken);
+    }
+
+    private static async Task<T> RunCoreAsync<T>(
+        UserContentWebEnvironment environment, byte[] document, bool isPdf, PrintColorScheme colorScheme, TimeSpan timeout, Func<PrintDocumentView, Task<T>> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
         ArgumentNullException.ThrowIfNull(work);
         cancellationToken.ThrowIfCancellationRequested();
         CoreWebView2Environment core = await environment.GetAsync().ConfigureAwait(false);
         return await environment.WebThread.InvokeAsync(async () =>
         {
-            using var view = new PrintDocumentView(html);
+            using var view = new PrintDocumentView(document, isPdf);
             try
             {
                 await view.OpenAsync(core, colorScheme, timeout, cancellationToken).ConfigureAwait(true);
@@ -118,7 +167,7 @@ internal sealed class PrintDocumentView : IDisposable
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested += OnWebResourceRequested;
         core.NavigationStarting += OnNavigationStarting;
-        core.FrameNavigationStarting += OnNavigationStarting;
+        core.FrameNavigationStarting += OnFrameNavigationStarting;
         core.NavigationCompleted += OnNavigationCompleted;
         core.NewWindowRequested += (_, e) => e.Handled = true;
         core.DownloadStarting += (_, e) =>
@@ -144,7 +193,7 @@ internal sealed class PrintDocumentView : IDisposable
             await core.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia", EmulatedMediaCall(value)).ConfigureAwait(true);
         }
 
-        core.Navigate(DocumentUri);
+        core.Navigate(_uri);
         using var timer = new CancellationTokenSource(timeout);
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, cancellationToken);
         try
@@ -154,6 +203,11 @@ internal sealed class PrintDocumentView : IDisposable
         catch (OperationCanceledException) when (timer.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException("The document took too long to load into the print engine.");
+        }
+
+        if (_isPdf)
+        {
+            return; // the PDF's fonts are embedded in it; there is no page font loading to wait for
         }
 
         // The load event does not wait for every font face: ask the engine (a host call, not the document's script) to wait until
@@ -185,23 +239,75 @@ internal sealed class PrintDocumentView : IDisposable
             return;
         }
 
-        // Only the document itself, and only by GET: everything else (images and fonts are data: URLs, which never get here)
-        // is refused, so no request can leave the view.
-        if (e.Request.Method == "GET" && string.Equals(e.Request.Uri, DocumentUri, StringComparison.Ordinal)
-            && e.ResourceContext == CoreWebView2WebResourceContext.Document)
+        switch (Classify(e.Request.Method, e.Request.Uri, e.ResourceContext, _isPdf))
         {
-            e.Response = environment.CreateWebResourceResponse(new MemoryStream(_document, writable: false), 200, "OK", DocumentHeaders);
-            return;
+            case PrintViewRequest.Serve:
+                e.Response = environment.CreateWebResourceResponse(new MemoryStream(_document, writable: false), 200, "OK", _headers);
+                return;
+            case PrintViewRequest.EngineInternal:
+                return; // the PDF viewer's own files, inside the browser: no network, nothing of the user's
+            default:
+                _refused.Add(e.Request.Uri);
+                e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
+                return;
         }
-
-        _refused.Add(e.Request.Uri);
-        e.Response = environment.CreateWebResourceResponse(null, 403, "Forbidden", ForbiddenHeaders);
     }
 
-    /// <summary>The document's own address is the only place the view may go (top level and frames alike).</summary>
-    private static void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    /// <summary>
+    /// What the view does with a request (pure, tested without a WebView2). The document itself is served, only by GET, and an
+    /// HTML document only as the top-level document (its images and fonts are data: URLs, which never get here). A PDF may also be
+    /// fetched again by the engine's PDF viewer, which then asks for it by another resource kind; and that viewer's own built-in
+    /// files (<c>chrome-extension:</c>, <c>edge:</c>) load from inside the browser. Everything else is refused, so no request can
+    /// leave the view.
+    /// </summary>
+    internal static PrintViewRequest Classify(string method, string uri, CoreWebView2WebResourceContext context, bool isPdf)
     {
-        if (!string.Equals(e.Uri, DocumentUri, StringComparison.Ordinal))
+        if (isPdf)
+        {
+            if (method == "GET" && string.Equals(uri, PdfDocumentUri, StringComparison.Ordinal))
+            {
+                return PrintViewRequest.Serve;
+            }
+
+            return method == "GET" && IsEngineInternal(uri) ? PrintViewRequest.EngineInternal : PrintViewRequest.Refuse;
+        }
+
+        return method == "GET" && string.Equals(uri, DocumentUri, StringComparison.Ordinal) && context == CoreWebView2WebResourceContext.Document
+            ? PrintViewRequest.Serve
+            : PrintViewRequest.Refuse;
+    }
+
+    /// <summary>
+    /// Where the view may go (pure, tested without a WebView2): the top level only to its document; a frame of an HTML document
+    /// nowhere but the document; a frame of a PDF also to the engine's built-in PDF viewer (which draws the PDF in a frame of its
+    /// own) and <c>about:blank</c>.
+    /// </summary>
+    internal static bool MayNavigate(string uri, bool isTopLevel, bool isPdf)
+    {
+        string own = isPdf ? PdfDocumentUri : DocumentUri;
+        if (string.Equals(uri, own, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return isPdf && !isTopLevel && (IsEngineInternal(uri) || string.Equals(uri, "about:blank", StringComparison.Ordinal));
+    }
+
+    /// <summary>The browser's own built-in pages and files: the PDF viewer lives there.</summary>
+    private static bool IsEngineInternal(string uri) =>
+        uri.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) || uri.StartsWith("edge://", StringComparison.OrdinalIgnoreCase);
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (!MayNavigate(e.Uri, isTopLevel: true, _isPdf))
+        {
+            e.Cancel = true;
+        }
+    }
+
+    private void OnFrameNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (!MayNavigate(e.Uri, isTopLevel: false, _isPdf))
         {
             e.Cancel = true;
         }

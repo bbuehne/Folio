@@ -33,13 +33,14 @@ public sealed partial class DocumentTabViewModel
     internal Func<PrintServices?>? PrintServicesLocator { get; set; }
 
     /// <summary>
-    /// True for a Markdown document (the editor page's export document, ADR 0611) and an HTML document (the host's export of the
-    /// page with scripts off, ADR 0613). LaTeX is post-1.0 (ADR 0612); CSV and plain text have nothing to lay out.
+    /// True for a Markdown document (the editor page's export document, ADR 0611), an HTML document (the host's export of the
+    /// page with scripts off, ADR 0613) and a LaTeX document (its compiled PDF, folio-06s.2, ADR 0830: when there is no current
+    /// PDF the command says why instead of doing nothing). CSV and plain text have nothing to lay out.
     /// </summary>
-    public bool CanExportPdf => _format.Kind is FormatKind.Markdown or FormatKind.Html;
+    public bool CanExportPdf => _format.Kind is FormatKind.Markdown or FormatKind.Html or FormatKind.LaTeX;
 
     /// <summary>Same rule as <see cref="CanExportPdf"/>.</summary>
-    public bool CanPrint => _format.Kind is FormatKind.Markdown or FormatKind.Html;
+    public bool CanPrint => _format.Kind is FormatKind.Markdown or FormatKind.Html or FormatKind.LaTeX;
 
     /// <summary>
     /// Test seam for the write (default: <see cref="PdfExportFile.Write"/> on the thread pool): path, file bytes, source
@@ -59,6 +60,11 @@ public sealed partial class DocumentTabViewModel
         if (!CanExportPdf)
         {
             return false;
+        }
+
+        if (_format.Kind == FormatKind.LaTeX)
+        {
+            return await ExportCompiledPdfAsync().ConfigureAwait(true);
         }
 
         string baseName = _filePath is null ? _title : Path.GetFileNameWithoutExtension(_filePath);
@@ -117,6 +123,11 @@ public sealed partial class DocumentTabViewModel
         if (!CanPrint)
         {
             return false;
+        }
+
+        if (_format.Kind == FormatKind.LaTeX)
+        {
+            return await PrintCompiledPdfAsync(cancellationToken).ConfigureAwait(true);
         }
 
         string failedTitle = $"Could not print \"{_title}\"";

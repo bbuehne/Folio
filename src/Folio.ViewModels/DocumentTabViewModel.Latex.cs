@@ -16,4 +16,33 @@ public sealed partial class DocumentTabViewModel
     {
         SetProperty(ref _latexStatusDisplay, text ?? string.Empty, nameof(LatexStatusDisplay));
     }
+
+    /// <summary>
+    /// The PDF view session of this tab while it lives (created when the tab first shows the PDF, ADR 0203): where Export to PDF
+    /// and Print take the compiled PDF from (folio-06s.2, ADR 0830). Null before the PDF was first shown.
+    /// </summary>
+    internal Latex.LatexPreviewSession? LatexSession { get; private set; }
+
+    internal void AttachLatexSession(Latex.LatexPreviewSession session) => LatexSession = session;
+
+    internal void DetachLatexSession(Latex.LatexPreviewSession session)
+    {
+        if (ReferenceEquals(LatexSession, session))
+        {
+            LatexSession = null;
+        }
+    }
+
+    /// <summary>The compiled PDF for Export to PDF and Print, or why there is none (folio-06s.2, ADR 0830).</summary>
+    internal Latex.LatexCompiledPdf GetCompiledPdf()
+    {
+        if (LatexSession is { } session)
+        {
+            return session.GetCompiledPdf();
+        }
+
+        return _filePath is null
+            ? Latex.LatexCompiledPdf.None("Save this document as a .tex file so it can be compiled; there is no compiled PDF yet.")
+            : Latex.LatexCompiledPdf.None("There is no compiled PDF yet. Show the document in the Rendered or Split view to compile it, then try again.");
+    }
 }

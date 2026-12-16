@@ -91,6 +91,67 @@ public class LatexPdfUiTests
         FolioApp.WaitForStatus(window, "StatusLatex", e => e.Name.StartsWith("LaTeX: ", StringComparison.Ordinal) && e.Name.Contains("error", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// folio-06s.2 (SPEC 5.8, ADR 0830): File &gt; Export &gt; PDF... of a compiled <c>.tex</c> writes the compiled PDF byte for byte
+    /// (the same file the build left in its <c>out</c> folder), through the shell's path prompt, and leaves the source untouched.
+    /// File &gt; Print... is only checked to be present and enabled: it opens the system print dialog, which needs a printer.
+    /// </summary>
+    [Fact(SkipUnless = nameof(RealTectonic), Skip = NeedsRealTectonic)]
+    public void File_Export_PDF_of_a_compiled_tex_file_writes_the_compiled_pdf_and_File_Print_is_offered()
+    {
+        var poll = TimeSpan.FromMilliseconds(100);
+        using var workspace = new TestWorkspace();
+        CopyTectonic(workspace);
+        string file = workspace.CopyFixture("latex", "simple.tex");
+        byte[] before = File.ReadAllBytes(file);
+        string target = Path.Combine(workspace.Root, "exported.pdf");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file));
+        Window window = app.WaitForWindow();
+        FolioApp.WaitForTabs(window, "simple.tex");
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.rendered");
+        WaitForPart(window, "PdfRenderedView");
+        FolioApp.WaitForStatus(window, "StatusLatex", e => e.Name == "LaTeX: compiled");
+
+        MenuItem fileMenu = FolioApp.TopMenu(window, "Menu_File");
+        fileMenu.Expand();
+        AutomationElement print = Retry.WhileNull(() => fileMenu.FindFirstDescendant(cf => cf.ByAutomationId("file.print")), FolioApp.Timeout, poll).Result
+            ?? throw new TimeoutException("File > Print... did not appear.");
+        Assert.True(Retry.WhileFalse(() => print.IsEnabled, FolioApp.Timeout, poll).Result, "Print must be enabled for a LaTeX tab");
+        MenuItem export = (Retry.WhileNull(() => fileMenu.FindFirstDescendant(cf => cf.ByAutomationId("Menu_File_Export")), FolioApp.Timeout, poll).Result
+            ?? throw new TimeoutException("File > Export did not appear.")).AsMenuItem();
+        export.Expand();
+        AutomationElement pdf = Retry.WhileNull(() => export.FindFirstDescendant(cf => cf.ByAutomationId("file.exportPdf")), FolioApp.Timeout, poll).Result
+            ?? throw new TimeoutException("File > Export > PDF... did not appear.");
+        Assert.True(pdf.IsEnabled, "Export to PDF must be enabled for a LaTeX tab");
+        pdf.AsMenuItem().Invoke();
+
+        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, poll).Result
+            ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
+        Assert.Equal("Export to PDF", dialog.Title);
+        TextBox input = FolioApp.Find(dialog, "DialogInput").AsTextBox();
+        Assert.Equal(Path.Combine(workspace.Root, "simple.pdf"), input.Text);
+        input.Text = target;
+        FolioApp.Find(dialog, "OkButton").AsButton().Invoke();
+
+        Assert.True(Retry.WhileFalse(() => File.Exists(target), FolioApp.Timeout, poll).Result, "the export must write the chosen file");
+        byte[] written;
+        using (var stream = new FileStream(target, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var memory = new MemoryStream())
+        {
+            stream.CopyTo(memory);
+            written = memory.ToArray();
+        }
+
+        // Byte for byte the PDF Tectonic wrote: the build's out folder under the test's data folder (ADR 0202).
+        string compiled = Directory.EnumerateFiles(Path.Combine(workspace.DataDir, "local", "Cache", "Tectonic", "builds"), "simple.pdf", SearchOption.AllDirectories)
+            .Single(p => string.Equals(Path.GetFileName(Path.GetDirectoryName(p)), "out", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(File.ReadAllBytes(compiled), written);
+        Assert.Equal(before, File.ReadAllBytes(file));
+        Assert.DoesNotContain(window.ModalWindows, w => w.AutomationId == "ShellDialog"); // no error and no question: the document is saved
+        Assert.Equal(["exported.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
+    }
+
     /// <summary>The pinned Tectonic and its TeX cache, from the real-test data dir into this test's data dir (no download).</summary>
     private static void CopyTectonic(TestWorkspace workspace)
     {

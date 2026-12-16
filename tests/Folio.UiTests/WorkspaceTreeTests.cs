@@ -45,7 +45,7 @@ public class WorkspaceTreeTests
 
         // New File in the sidebar header: the name prompt, then the file exists, is empty, is open and is in the tree.
         FolioApp.Find(sidebar, "Toolbar_workspace.newFile").AsButton().Invoke();
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The New File prompt did not appear as a modal window of the main window.");
         FolioApp.Find(dialog, "DialogInput").AsTextBox().Text = "created.md";
         FolioApp.Find(dialog, "OkButton").AsButton().Invoke();

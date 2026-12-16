@@ -79,7 +79,7 @@ public class SettingsWindowPlacementTests
     }
 
     private static Window? TryFind(FolioApp app, Window main) =>
-        main.ModalWindows.FirstOrDefault(w => w.AutomationId == "SettingsWindow")
+        FolioApp.TryDialog(main, "SettingsWindow")
         ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "SettingsWindow");
 
     private static bool Differs(System.Drawing.Rectangle a, System.Drawing.Rectangle b) =>

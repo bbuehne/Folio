@@ -54,7 +54,7 @@ public class ExportPdfTests
         pdf.AsMenuItem().Invoke();
 
         // The path prompt, pre-filled with the document's name in its folder.
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
         Assert.Equal("Export to PDF", dialog.Title);
         TextBox input = FolioApp.Find(dialog, "DialogInput").AsTextBox();
@@ -70,13 +70,13 @@ public class ExportPdfTests
         Assert.Contains("%%EOF", Encoding.Latin1.GetString(written, Math.Max(0, written.Length - 32), Math.Min(32, written.Length)), StringComparison.Ordinal);
 
         // The fixture's "does not exist" image is missing on purpose: the file is written and the user is told, once.
-        Window report = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window report = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The omissions message did not appear.");
         Assert.Equal("Exported \"relative-links-images.md\" to PDF with omissions", report.Title);
         string text = string.Join("\n", report.FindAllDescendants().Select(e => e.Name));
         Assert.Contains("1 image is not included", text, StringComparison.Ordinal);
         FolioApp.Find(report, "OkButton").AsButton().Invoke();
-        Assert.True(Retry.WhileTrue(() => window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result, "the message must close");
+        Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout, Poll).Result, "the message must close");
 
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.Equal(["exported.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
@@ -122,7 +122,7 @@ public class ExportPdfTests
         Assert.True(Retry.WhileFalse(() => pdf.IsEnabled, FolioApp.Timeout, Poll).Result, "Export to PDF must be enabled for an HTML tab");
         pdf.AsMenuItem().Invoke();
 
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
         Assert.Equal("Export to PDF", dialog.Title);
         TextBox input = FolioApp.Find(dialog, "DialogInput").AsTextBox();
@@ -135,14 +135,14 @@ public class ExportPdfTests
         Assert.True(written.Length > 1000, $"the PDF is suspiciously small ({written.Length} bytes)");
         Assert.Equal("%PDF-", Encoding.Latin1.GetString(written, 0, 5));
 
-        Window report = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window report = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The omissions message did not appear.");
         Assert.Equal("Exported \"index.html\" to PDF with omissions", report.Title);
         string text = string.Join("\n", report.FindAllDescendants().Select(e => e.Name));
         Assert.Contains("files, frames or objects the page refers to are not included", text, StringComparison.Ordinal);
         Assert.Contains("The page's 2 scripts did not run", text, StringComparison.Ordinal);
         FolioApp.Find(report, "OkButton").AsButton().Invoke();
-        Assert.True(Retry.WhileTrue(() => window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result, "the message must close");
+        Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout, Poll).Result, "the message must close");
 
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.Equal(["page.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
@@ -181,7 +181,7 @@ public class ExportPdfTests
         export.Expand();
         (Retry.WhileNull(() => export.FindFirstDescendant(cf => cf.ByAutomationId("file.exportPdf")), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("File > Export > PDF... did not appear.")).AsMenuItem().Invoke();
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
         FolioApp.Find(dialog, "DialogInput").AsTextBox().Text = target;
         FolioApp.Find(dialog, "OkButton").AsButton().Invoke();
@@ -191,7 +191,7 @@ public class ExportPdfTests
         IReadOnlyList<(int R, int G, int B)> fills = PdfFillColours(pdf);
         Assert.NotEmpty(fills); // the reader found the page's drawing at all
         Assert.Equal(expectDark, fills.Contains((30, 30, 30))); // the dark theme's page colour (--folio-md-bg #1e1e1e)
-        Assert.False(window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), "nothing was omitted, so no message is shown");
+        Assert.True(FolioApp.TryDialog(window, "ShellDialog") is null, "nothing was omitted, so no message is shown");
     }
 
     /// <summary>

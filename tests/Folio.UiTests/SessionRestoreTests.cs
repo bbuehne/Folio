@@ -224,7 +224,7 @@ public class SessionRestoreTests
 
     /// <summary>The modal unsaved-changes dialog: UIA may list it as a top-level window or as a child of its owner.</summary>
     private static Window? FindDialog(FolioApp app, Window owner) =>
-        owner.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog")
+        FolioApp.TryDialog(owner, "ShellDialog")
         ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "ShellDialog");
 
     /// <summary>

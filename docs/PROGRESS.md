@@ -2320,3 +2320,20 @@ Built to ADR 0830 (Accepted, revisit).
   `CoreWebView2.PrintAsync` prints a PDF shown by it (Microsoft's documentation does not cover PDF documents); no real printer
   was used; that scripts off also disables PDF JavaScript in the engine. If CI shows the viewer cannot load or print here, ADR
   0830 names the fallback (pdf.js raster printing). Real-Tectonic tests were not run for this change.
+
+### UI tests: no whole-window search for dialogs (folio-eqx)
+
+- Cause: CI 49864591793 failed `ShellFeatureTests.File_Revert_discards...` with `COMException 0x80131505` (UIA "Operation timed
+  out") from `IUIAutomationElement.FindAll` inside FlaUI `Window.ModalWindows`, after 38 s. In FlaUI 5.0.0 `ModalWindows` is
+  `AutomationElement.FindAllDescendants` of the window (read from the 5.0.0 IL), so every poll walked the main window's whole
+  subtree, WebView2/Chromium accessibility trees included, against the UIA search rule (folio-72m.35).
+- Fix: `FolioApp.TryDialog(owner, id)` / `WaitForDialog`: modal Window children of the owner (recursing only into Window-type
+  children, 3 levels, for a dialog raised by a dialog), then the desktop's top-level windows of the owner's process. All 35
+  `ModalWindows` uses in 19 test files replaced; `CrashRecoveryTests` also ran `FindFirstDescendant` on MainWindow before
+  filtering it out (order fixed). README "UIA search rule" names the helper. Other deep searches checked: dialogs, menus,
+  palette, settings and the Find in Files panel are WPF-only roots; `HtmlPreviewUiTests.WaitForPageText` searches a small page
+  on purpose (unchanged).
+- Tests run (2026-12-16, local, FOLIO_NO_ACTIVATE=1, FOLIO_TEST_MONITOR=3): build 0 warnings. `ShellFeatureTests` 3 runs, 11/11
+  each. The other 18 changed classes once in one process: 52 total, 49 passed, 3 skipped (LatexPdfUiTests real-Tectonic
+  opt-in). The CI timeout itself was not reproduced locally; the fix removes the walk, it was not shown to fail before.
+- Follow-up: folio-8j3 (Folio.Snap `UiaDriver` uses `ModalWindows` the same way; not changed, Snap was not run in this wave).

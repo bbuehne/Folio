@@ -270,6 +270,61 @@ internal sealed class FolioApp : IDisposable
         }
     }
 
+    /// <summary>How many levels of owned windows <see cref="TryDialog"/> follows (main window, settings, a dialog it raises).</summary>
+    private const int OwnedWindowMaxDepth = 3;
+
+    /// <summary>
+    /// The modal window (shell dialog, settings, palette, Quick Open) with <paramref name="automationId"/> that
+    /// <paramref name="owner"/> shows, or null. Never use FlaUI's <c>Window.ModalWindows</c>: in FlaUI 5.0.0 it is a
+    /// <c>FindAllDescendants</c> of the window, which walks every WebView2's Chromium tree and timed out on CI
+    /// (folio-eqx, COMException 0x80131505 after 38 s). UI Automation lists an owned window as a child of its owner, so
+    /// this looks only at modal children of type Window (and their Window children, for a dialog a dialog raises), then,
+    /// as a fallback, at the desktop's top-level windows of the owner's process with that AutomationId (what the tests
+    /// already looked at besides ModalWindows). Both are children-only searches.
+    /// </summary>
+    public static Window? TryDialog(Window owner, string automationId)
+    {
+        FlaUI.Core.AutomationBase automation = owner.Automation;
+        var window = new PropertyCondition(automation.PropertyLibrary.Element.ControlType, FlaUI.Core.Definitions.ControlType.Window);
+        var id = new PropertyCondition(automation.PropertyLibrary.Element.AutomationId, automationId);
+        var modal = new AndCondition(window, new PropertyCondition(automation.PropertyLibrary.Window.IsModal, true), id);
+        if (FindOwnedWindow(owner, modal, OwnedWindowMaxDepth) is { } owned)
+        {
+            return owned;
+        }
+
+        var topLevel = new AndCondition(window, id, new PropertyCondition(automation.PropertyLibrary.Element.ProcessId, owner.Properties.ProcessId.Value));
+        return automation.GetDesktop().FindFirstChild(topLevel)?.AsWindow();
+    }
+
+    private static Window? FindOwnedWindow(AutomationElement parent, ConditionBase modal, int depth)
+    {
+        if (parent.FindFirstChild(modal) is { } hit)
+        {
+            return hit.AsWindow();
+        }
+
+        if (depth <= 1)
+        {
+            return null;
+        }
+
+        foreach (AutomationElement child in parent.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)))
+        {
+            if (FindOwnedWindow(child, modal, depth - 1) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Waits (polling) for <see cref="TryDialog"/> to find the modal window.</summary>
+    public static Window WaitForDialog(Window owner, string automationId, TimeSpan? poll = null) =>
+        Retry.WhileNull(() => TryDialog(owner, automationId), Timeout, poll ?? TimeSpan.FromMilliseconds(100)).Result
+        ?? throw new TimeoutException($"No modal window '{automationId}' appeared over '{owner.Title}'.");
+
     /// <summary>A direct child of <paramref name="window"/> (MainMenu, StatusBar, TabHost, EmptyState), or null if it is not shown.</summary>
     public static AutomationElement? TryRegion(Window window, string regionAutomationId) =>
         window.FindFirstChild(cf => cf.ByAutomationId(regionAutomationId));

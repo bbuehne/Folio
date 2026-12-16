@@ -37,7 +37,7 @@ public class AccessibilityAuditTests
 
     private static Window? OwnedWindow(FolioApp app, Window main, string automationId, TimeSpan timeout) =>
         Retry.WhileNull(
-            () => main.ModalWindows.FirstOrDefault(w => w.AutomationId == automationId)
+            () => FolioApp.TryDialog(main, automationId)
                 ?? main.FindAllChildren(cf => cf.ByControlType(ControlType.Window)).FirstOrDefault(w => w.AutomationId == automationId)?.AsWindow()
                 ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == automationId),
             timeout,
@@ -236,7 +236,7 @@ public class AccessibilityAuditTests
         FolioApp.InvokeMenu(main, "Menu_File", "file.new"); // a tab, so the window has a document as well
         AutomationElement sidebar = FolioApp.WaitForRegion(main, "WorkspaceSidebar");
         FolioApp.Find(sidebar, "Toolbar_workspace.newFile").AsButton().Invoke();
-        Window dialog = Retry.WhileNull(() => main.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(main, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The New File prompt did not appear.");
         AssertClean("New File prompt", UiaAudit.Walk(dialog));
         FolioApp.Find(dialog, "CancelButton").AsButton().Invoke();

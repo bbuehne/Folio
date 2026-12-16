@@ -14,7 +14,7 @@ public class CommandPaletteTests
 {
     private static AutomationElement? FindPalette(Window main, TimeSpan timeout) =>
         Retry.WhileNull(
-            () => main.ModalWindows.FirstOrDefault(w => w.AutomationId == "CommandPalette")
+            () => FolioApp.TryDialog(main, "CommandPalette")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window))
                     .FirstOrDefault(w => w.AutomationId == "CommandPalette"),
             timeout,

@@ -28,4 +28,47 @@ public class LatexChromeTests
             Assert.True(missing.Length == 0, $"Fluent.{theme} lacks: {string.Join(", ", missing)}");
         });
     }
+
+    /// <summary>
+    /// Every named bar has an automation peer, so screen readers and the window tests find it by its id. A plain Border has none
+    /// and is left out of the UI Automation tree: the consent bar was invisible to UIA that way (CI run 49781242550).
+    /// </summary>
+    [Theory]
+    [InlineData("LatexConsentBar")]
+    [InlineData("LatexDownloadBar")]
+    [InlineData("LatexEngineFailedBar")]
+    [InlineData("LatexDeclinedBar")]
+    [InlineData("LatexStatusBar")]
+    public void Each_named_bar_is_in_the_automation_tree(string automationId)
+    {
+        _ = System.IO.Packaging.PackUriHelper.UriSchemePack;
+        Sta.Run(() =>
+        {
+            var bar = new LatexBuildBar();
+            FrameworkElement? named = Find(bar, automationId);
+            Assert.NotNull(named);
+            System.Windows.Automation.Peers.AutomationPeer? peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(named);
+            Assert.NotNull(peer);
+            Assert.True(peer.IsControlElement(), $"{automationId} must be a control element");
+            Assert.Equal(automationId, peer.GetAutomationId());
+        });
+    }
+
+    private static FrameworkElement? Find(DependencyObject root, string automationId)
+    {
+        if (root is FrameworkElement e && System.Windows.Automation.AutomationProperties.GetAutomationId(e) == automationId)
+        {
+            return e;
+        }
+
+        foreach (object child in LogicalTreeHelper.GetChildren(root))
+        {
+            if (child is DependencyObject d && Find(d, automationId) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
 }

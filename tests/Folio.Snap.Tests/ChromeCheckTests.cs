@@ -205,37 +205,68 @@ public sealed class ChromeCheckTests
     }
 
     [Fact]
-    public void WholeImage_AllWhiteAndAllBlack_AreBlank_AndTheThresholdDecides()
+    public void OwnedWindow_AllWhiteAndAllBlack_AreBlank_AndTheThresholdDecides()
     {
-        Assert.True(ChromeCheck.InspectWhole(Solid(255, 255, 255), Width, Height).IsBlank);
-        Assert.True(ChromeCheck.InspectWhole(Solid(0, 0, 0), Width, Height).IsBlank);
+        Assert.True(ChromeCheck.InspectBelowTitleBar(Solid(255, 255, 255), Width, Height, Scale).IsBlank);
+        Assert.True(ChromeCheck.InspectBelowTitleBar(Solid(0, 0, 0), Width, Height, Scale).IsBlank);
+        Assert.True(ChromeCheck.InspectBelowTitleBar(Solid(0, 0, 0), Width, Height, null).IsBlank);
 
         foreach ((int colours, bool blank) in new[] { (ChromeCheck.MinDistinctColours - 1, true), (ChromeCheck.MinDistinctColours, false) })
         {
             byte[] pixels = Solid(255, 255, 255);
-            // Content anywhere (here the bottom row, where the main-window band would not look) counts.
+            // Content anywhere below the title bar (here the bottom row, where the main-window band would not look) counts.
             for (int k = 0; k < colours - 1; k++)
             {
                 int i = ((Height - 1) * Width + 5 + k) * 4;
                 (pixels[i], pixels[i + 1], pixels[i + 2]) = ((byte)k, 10, 20);
             }
 
-            Assert.Equal(blank, ChromeCheck.InspectWhole(pixels, Width, Height).IsBlank);
+            Assert.Equal(blank, ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, Scale).IsBlank);
+            Assert.Equal(blank, ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, null).IsBlank);
         }
     }
 
     [Fact]
-    public void WholeImage_WithContent_IsNotBlank_AndABadBufferIsRejected()
+    public void OwnedWindow_WithContent_IsNotBlank_AndABadBufferOrScaleIsRejected()
     {
         byte[] pixels = Solid(250, 250, 250);
-        AddChrome(pixels);
+        AddContentBelowTitleBar(pixels);
 
-        Assert.False(ChromeCheck.InspectWhole(pixels, Width, Height).IsBlank);
-        Assert.Throws<ArgumentException>(() => ChromeCheck.InspectWhole(new byte[10], Width, Height));
+        Assert.False(ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, Scale).IsBlank);
+        Assert.False(ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, null).IsBlank);
+        Assert.Throws<ArgumentException>(() => ChromeCheck.InspectBelowTitleBar(new byte[10], Width, Height, Scale));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, 0));
     }
 
     [Fact]
-    public void WholeImage_PngOnDisk_IsDecodedAndJudged()
+    public void OwnedWindow_WhiteWithOnlyATitleBar_LikeTheSleepingDisplayIncident_IsBlank()
+    {
+        // folio-fwz: Settings captured while the displays slept came back white with only the system title bar. The title bar's
+        // caption text and buttons have more than the threshold's colours, so a whole-image count accepted it.
+        byte[] pixels = TitleBarOnly(Scale);
+        Assert.True(WholeImageColours(pixels) >= ChromeCheck.MinDistinctColours, "the synthetic title bar must be colourful enough to fool a whole-image count");
+
+        ChromeVerdict verdict = ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, Scale);
+
+        Assert.True(verdict.IsBlank, verdict.Description);
+        Assert.Contains("below its title bar", verdict.Description, StringComparison.Ordinal);
+        // Scale unknown: the top third is left out, which still covers the title bar.
+        Assert.True(ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, null).IsBlank);
+        // At 200 % the title bar is taller; judged at its own scale it is still left out.
+        Assert.True(ChromeCheck.InspectBelowTitleBar(TitleBarOnly(2.0), Width, Height, 2.0).IsBlank);
+    }
+
+    [Fact]
+    public void OwnedWindow_ATitleBarOverRealContent_IsNotBlank()
+    {
+        byte[] pixels = TitleBarOnly(Scale);
+        AddContentBelowTitleBar(pixels);
+
+        Assert.False(ChromeCheck.InspectBelowTitleBar(pixels, Width, Height, Scale).IsBlank);
+    }
+
+    [Fact]
+    public void OwnedWindow_PngOnDisk_IsDecodedAndJudged()
     {
         string dir = Path.Combine(Path.GetTempPath(), "folio-snap-chrome-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -244,7 +275,10 @@ public sealed class ChromeCheckTests
             string blank = Path.Combine(dir, "blank.png");
             WritePng(blank, Solid(255, 255, 255));
 
-            Assert.True(ChromeCheck.InspectWholeFile(blank).IsBlank);
+            Assert.True(ChromeCheck.InspectBelowTitleBarFile(blank, Scale).IsBlank);
+            string titleBarOnly = Path.Combine(dir, "title-bar-only.png");
+            WritePng(titleBarOnly, TitleBarOnly(Scale));
+            Assert.True(ChromeCheck.InspectBelowTitleBarFile(titleBarOnly, Scale).IsBlank);
         }
         finally
         {
@@ -256,17 +290,66 @@ public sealed class ChromeCheckTests
     public void EveryCommittedOwnedWindowScreenshot_IsNotBlank()
     {
         string shots = Path.Combine(RepoRoot(), "docs", "screenshots");
+        // Every captureWindow and dialog shot: Settings, Quick Open, the restore notice, Welcome, the Tab Color dialog.
         string[] files = [.. Directory.EnumerateFiles(shots, "*.png", SearchOption.AllDirectories)
             .Where(f => Path.GetFileName(f).StartsWith("restore-notice", StringComparison.Ordinal)
                 || Path.GetFileName(f).StartsWith("settings", StringComparison.Ordinal)
-                || Path.GetFileName(f).StartsWith("quick-open", StringComparison.Ordinal))];
+                || Path.GetFileName(f).StartsWith("quick-open", StringComparison.Ordinal)
+                || Path.GetFileName(f).StartsWith("welcome", StringComparison.Ordinal)
+                || Path.GetFileName(f).StartsWith("tab-color-dialog", StringComparison.Ordinal))];
         Assert.NotEmpty(files);
 
         foreach (string file in files)
         {
-            ChromeVerdict verdict = ChromeCheck.InspectWholeFile(file);
+            // 1.48: the committed screenshots' scale (see above); null: the scale-unknown fallback (top third left out).
+            ChromeVerdict verdict = ChromeCheck.InspectBelowTitleBarFile(file, 1.48);
             Assert.False(verdict.IsBlank, $"{file}: {verdict.Description}");
+            ChromeVerdict fallback = ChromeCheck.InspectBelowTitleBarFile(file, null);
+            Assert.False(fallback.IsBlank, $"{file} (scale unknown): {fallback.Description}");
         }
+    }
+
+    /// <summary>A white window with a colourful system title bar (caption text, icon, buttons) in its top 30 DIPs and nothing else.</summary>
+    private static byte[] TitleBarOnly(double scale)
+    {
+        byte[] pixels = Solid(255, 255, 255);
+        int bottom = (int)(30 * scale);
+        for (int y = 4; y < bottom; y++)
+        {
+            for (int x = 8; x < Width - 8; x++)
+            {
+                byte v = (byte)((x * 3 + y * 17) % 200);
+                int i = (y * Width + x) * 4;
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = (v, v, (byte)(v + 20));
+            }
+        }
+
+        return pixels;
+    }
+
+    /// <summary>Text-like content in many colours across the lower half of the window.</summary>
+    private static void AddContentBelowTitleBar(byte[] pixels)
+    {
+        for (int y = Height / 2; y < Height - 10; y++)
+        {
+            for (int x = 20; x < Width - 20; x++)
+            {
+                byte v = (byte)((x * 7 + y * 13) % 256);
+                int i = (y * Width + x) * 4;
+                (pixels[i], pixels[i + 1], pixels[i + 2]) = (v, (byte)(255 - v), (byte)(v / 2));
+            }
+        }
+    }
+
+    private static int WholeImageColours(byte[] pixels)
+    {
+        var seen = new HashSet<uint>();
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            seen.Add((uint)(pixels[i] | (pixels[i + 1] << 8) | (pixels[i + 2] << 16)));
+        }
+
+        return seen.Count;
     }
 
     private static void WritePng(string path, byte[] bgra)

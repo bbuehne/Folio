@@ -2086,3 +2086,30 @@ Owner decision q34 (2026-12-14): "Yes, after in-document find and replace." Buil
 - Snap: `replace-in-files-preview`, `replace-in-files-unticked`, `replace-in-files-summary` (light and dark) in `docs/screenshots/m8/`, looked at: "11 replacements in 4 files" with the note about the open tab, struck-through "agent" next to highlighted "assistant"; index.html unticked (empty box, "0 / 2") and one log line unticked, "8 replacements in 3 files"; the summary with three files Changed and README.md changed in its tab (dirty dot) and Undo Replace in Files. The first take showed line 9's match pushed out of view by 40 characters of context; the row now shows only the last words before the change (`ShownPrefix`, as Find in Files does).
 - Not verified: real keystrokes (Ctrl+Shift+H pressed in the editor page, Space and Enter in the preview tree; driven through UI Automation and view models only); a screen reader announcing the live regions; Ctrl+Z in Monaco after a replace in a real WebView2 (the one-batch contract is tested against the scripted page; the page applies every `doc.applyEdits` batch through the same `pushEditOperations` path Revert uses, which this task did not re-run in a real WebView2); a set of thousands of files (progress and cancellation are covered by code paths and unit tests, not measured).
 - Known limits (ADR 0825): one level of Undo per panel, lost when Folio closes or the next replace runs; open tabs are not in Undo (Ctrl+Z per tab); the race between the last re-read and `File.Replace` remains (the same window as Save); writing cannot be cancelled once it starts; long preview lines are clipped on the right in the narrow panel; `` $` ``, `$'` and `$_` refer to the line.
+
+### Sleeping displays: display check and owned-window blank check (folio-8gx.14, folio-fwz)
+
+Built to ADR 0826 (Accepted, revisit).
+
+- *Cause.* While the monitors are powered off, fresh WPF windows are not drawn: FlaUI menu popups never appear and PrintWindow
+  captures are white with only the title bar, or black. Confirmed on 2026-12-16 with the displays asleep: a fresh 40 x 40 WPF
+  window raised ContentRendered but its capture stayed `#000000`, and `GUID_CONSOLE_DISPLAY_STATE` read 0 (off).
+- *Display check* (`tools/Folio.Snap/DisplayCheck.cs`, `DisplayPowerSignal.cs`, `RenderProbe.cs`): the console display state
+  (`PowerSettingRegisterNotification`, current value on registration) plus a WPF render probe on the test monitor. The probe
+  decides; a probe that was not drawn stops the run when the state is off or unknown and only warns when it is on. Folio.Snap
+  runs it before starting Folio (exit 3, nothing run) and alone as `Folio.Snap --check-display`. Never wakes the display, sends
+  input, moves the mouse or takes focus.
+- *UI tests:* `DisplayAwakeFixture` (assembly fixture) runs `--check-display` once; on failure every test fails at once with
+  "The display is off/asleep: window tests cannot run; wake the screen and rerun." No skips. README updated.
+- *Owned-window blank check (folio-fwz):* `ChromeCheck.InspectWhole` replaced by `InspectBelowTitleBar` (the top 34 DIP at the
+  window's `GetDpiForWindow` scale, or the top third when unknown, is left out). A white capture with only a title bar, which the
+  whole-image count accepted, is now rejected, retried once, then fails with nothing saved. Applies to every `captureWindow` shot
+  and the restore notice.
+- *Tests:* Snap.Tests 169 pass (new: `DisplayCheckTests` decision matrix with fake signal and probe, value mapping, colour share,
+  one real signal read; `OwnedWindowCaptureTests` title-bar-only and black PNGs rejected with nothing written, a good retry saved;
+  `ChromeCheckTests` title-bar-only synthetic images at 150 % and 200 % and with the scale unknown, and every committed
+  Settings, Quick Open, restore notice, Welcome and Tab Color screenshot still accepted). Core 2682 pass (5 skipped as before),
+  Architecture 17 pass. Solution build 0 warnings. UiTests built but not run locally (displays asleep; CI runs them).
+- *Not verified:* the probe's drawn case (the displays stayed asleep), and the check on the GitHub-hosted runner. If the runner
+  reports the display off or unknown and the probe is not drawn there, every UI test fails with the display message; that is the
+  signal to revisit ADR 0826, not to skip.

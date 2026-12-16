@@ -9,7 +9,8 @@
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <RootNamespace>Folio.Snap</RootNamespace>
-    <!-- WPF only for decoding the PNGs of the blank-chrome check (ChromeCheck, folio-b21); no window is ever created. -->
+    <!-- WPF for decoding the PNGs of the blank-chrome check (ChromeCheck, folio-b21) and for the display check's render probe
+         (RenderProbe, folio-8gx.14): one 40x40 window, shown without activation for a moment. -->
     <UseWPF>true</UseWPF>
     <!-- LibraryImport (WindowSizing) emits unsafe code. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

@@ -360,14 +360,36 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         return target;
     }
 
-    /// <summary>Takes a capture of a window without a menu bar (an owned window or a dialog) and rejects a blank or uniform
-    /// image (<see cref="ChromeCheck.InspectWhole"/>, folio-77u): one retry, then a <see cref="SnapException"/>.</summary>
+    /// <summary>Takes a capture of a window without a menu bar (an owned window or a dialog) and rejects an image that is blank or
+    /// uniform below the title bar (<see cref="ChromeCheck.InspectBelowTitleBar"/>, folio-77u, folio-fwz): one retry, then a
+    /// <see cref="SnapException"/>. The window's scale is read from Folio's windows (<see cref="FolioWindowScale"/>).</summary>
     private Task<AutomationCaptured> TakeContentCheckedAsync(
         string label, string shotName, Func<Task<AutomationCaptured>> capture, Func<Task> beforeRetry) =>
+        TakeOwnedWindowCheckedAsync(
+            label,
+            shotName,
+            capture,
+            () => _folio is { } folio ? FolioWindowScale.Of(folio.Id) : null,
+            beforeRetry,
+            output.WriteLine);
+
+    /// <summary>
+    /// The rule of <see cref="TakeContentCheckedAsync"/> without a Folio process, so it can be tested: each capture is judged below
+    /// its title bar at the scale <paramref name="scale"/> returns (null: unknown), a blank one is renamed to
+    /// <c>rejected-&lt;shot&gt;-&lt;attempt&gt;.png</c> next to it (never left where the caller would save it from), one retry, then a
+    /// <see cref="SnapException"/>.
+    /// </summary>
+    internal static Task<AutomationCaptured> TakeOwnedWindowCheckedAsync(
+        string label,
+        string shotName,
+        Func<Task<AutomationCaptured>> capture,
+        Func<double?> scale,
+        Func<Task> beforeRetry,
+        Action<string> log) =>
         ChromeGuard.TakeAsync(
             label,
             capture,
-            captured => ChromeCheck.InspectWholeFile(captured.Path),
+            captured => ChromeCheck.InspectBelowTitleBarFile(captured.Path, scale()),
             (captured, attempt) =>
             {
                 string rejected = Path.Combine(Path.GetDirectoryName(captured.Path)!, $"rejected-{shotName}-{attempt}.png");
@@ -375,7 +397,7 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
                 return rejected;
             },
             beforeRetry,
-            output.WriteLine,
+            log,
             "content");
 
     /// <summary>
@@ -389,7 +411,8 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         if (shot.CaptureWindow is { } automationId)
         {
             // An owned window (Quick Open, Settings) has no menu bar or toolbar, so the chrome band does not apply to it; the
-            // whole image is checked instead (folio-77u): a flat capture is retried once and then fails, never saved.
+            // image below its title bar is checked instead (folio-77u, folio-fwz): a flat capture is retried once and then fails,
+            // never saved.
             return await TakeContentCheckedAsync(
                 themeLabel,
                 shot.Name,

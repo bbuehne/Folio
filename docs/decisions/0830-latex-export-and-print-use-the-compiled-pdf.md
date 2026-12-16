@@ -92,3 +92,12 @@ is (a), raster through pdf.js at 300 DPI, with an amendment here.
   `src/Folio.App.Wpf/WebHost/PrintDocumentView.cs`.
 - Tests: `tests/Folio.ViewModels.Tests/Latex/LatexPrintExportTests.cs`, `PrintExportTests`, `tests/Folio.App.Wpf.Tests/PdfPrintRulesTests.cs`,
   `DocumentPrintingTests`, `tests/Folio.Core.Tests/Export/PdfExportFileTests.cs`, `tests/Folio.UiTests/LatexPdfUiTests.cs`.
+
+## Amendment 2026-12-16: waiting for the PDF viewer
+
+Main CI 49864362647 and 49864591793 failed the PDF print-view test with E_HANDLE from `PrintToPdfStreamAsync`: the engine's PDF
+viewer attaches after the page's navigation completes, and with scripts off nothing tells the host when it is ready. Print had the
+same race (it calls `PrintAsync` right after loading). Both now go through `PrintDocumentView.WhileViewerStartsAsync`: only
+E_HANDLE is retried (50 ms, doubling to 500 ms, within the load timeout), each retry is logged, and any other failure is never
+repeated, so a print never runs twice. Tested with fake requests (retry then success, give up at the limit, no retry of other
+errors) and by the WebView2 test on CI.

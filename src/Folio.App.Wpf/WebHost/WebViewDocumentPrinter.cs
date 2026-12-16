@@ -125,7 +125,11 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
             {
                 CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
                 job.Apply(settings, PdfAsIs, request.Title);
-                return await view.Core.PrintAsync(settings).ConfigureAwait(true);
+                return await PrintDocumentView.WhileViewerStartsAsync(
+                    () => view.Core.PrintAsync(settings),
+                    LoadTimeout,
+                    attempt => log.LogDebug("The PDF viewer of {Title} was not ready to print (attempt {Attempt}); asking again", request.Title, attempt),
+                    cancellationToken).ConfigureAwait(true);
             }, cancellationToken).ConfigureAwait(true);
             return status switch
             {

@@ -50,6 +50,36 @@ internal sealed class PrintDocumentView : IDisposable
     /// <summary>The address a compiled PDF is served at for printing (folio-06s.2, ADR 0830).</summary>
     internal const string PdfDocumentUri = "https://folio-print.invalid/document.pdf";
 
+    /// <summary>E_HANDLE: what the engine answers a print request while its PDF viewer has not attached to the page yet.</summary>
+    internal const int ViewerNotReady = unchecked((int)0x80070006);
+
+    /// <summary>
+    /// Runs a print request against a PDF view, retrying it while the engine's PDF viewer is still starting (folio-06s.2, ADR 0830).
+    /// The viewer attaches after the page's navigation completes, and with scripts off nothing tells the host when it is ready:
+    /// a request made too early fails with E_HANDLE (main CI 49864362647). It is asked again after 50 ms, doubling to 500 ms,
+    /// until <paramref name="limit"/>; then the last E_HANDLE is thrown. Nothing else is retried, so a real failure (or a print
+    /// that ran) is never repeated. <paramref name="onRetry"/> gets the attempt number, for the log.
+    /// </summary>
+    internal static async Task<T> WhileViewerStartsAsync<T>(Func<Task<T>> request, TimeSpan limit, Action<int>? onRetry, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        TimeSpan wait = TimeSpan.FromMilliseconds(50);
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await request().ConfigureAwait(true);
+            }
+            catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == ViewerNotReady && elapsed.Elapsed + wait < limit)
+            {
+                onRetry?.Invoke(attempt);
+                await Task.Delay(wait, cancellationToken).ConfigureAwait(true);
+                wait = TimeSpan.FromTicks(Math.Min(wait.Ticks * 2, TimeSpan.FromMilliseconds(500).Ticks));
+            }
+        }
+    }
+
     private const string ForbiddenHeaders = "Content-Type: text/plain";
     private const string DocumentHeaders =
         "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff";

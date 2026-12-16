@@ -99,4 +99,41 @@ public sealed class PdfPrintRulesTests
     {
         Assert.Equal(expected, WebViewDocumentPrinter.MaxPageOf(new PdfPrintRequest([0x25], "main.tex", pages)));
     }
+
+    private static System.Runtime.InteropServices.COMException NotReady() => new("viewer not attached", PrintDocumentView.ViewerNotReady);
+
+    [Fact]
+    public async Task A_request_made_before_the_pdf_viewer_attached_is_asked_again_until_it_works()
+    {
+        int calls = 0;
+        var retries = new List<int>();
+        int result = await PrintDocumentView.WhileViewerStartsAsync(
+            () => ++calls < 3 ? Task.FromException<int>(NotReady()) : Task.FromResult(42),
+            TimeSpan.FromSeconds(10), retries.Add, TestContext.Current.CancellationToken);
+        Assert.Equal(42, result);
+        Assert.Equal(3, calls);
+        Assert.Equal([1, 2], retries);
+    }
+
+    [Fact]
+    public async Task The_viewer_wait_gives_up_at_its_limit_with_the_engines_error()
+    {
+        int calls = 0;
+        var ex = await Assert.ThrowsAsync<System.Runtime.InteropServices.COMException>(() => PrintDocumentView.WhileViewerStartsAsync(
+            () => { calls++; return Task.FromException<int>(NotReady()); }, TimeSpan.FromMilliseconds(300), null, TestContext.Current.CancellationToken));
+        Assert.Equal(PrintDocumentView.ViewerNotReady, ex.HResult);
+        Assert.InRange(calls, 2, 6);
+    }
+
+    [Fact]
+    public async Task Any_other_failure_is_never_asked_again_so_a_print_never_runs_twice()
+    {
+        int calls = 0;
+        await Assert.ThrowsAsync<System.Runtime.InteropServices.COMException>(() => PrintDocumentView.WhileViewerStartsAsync(
+            () => { calls++; return Task.FromException<int>(new System.Runtime.InteropServices.COMException("printer", unchecked((int)0x80004005))); },
+            TimeSpan.FromSeconds(10), null, TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PrintDocumentView.WhileViewerStartsAsync(
+            () => { calls++; return Task.FromException<int>(new InvalidOperationException()); }, TimeSpan.FromSeconds(10), null, TestContext.Current.CancellationToken));
+        Assert.Equal(2, calls);
+    }
 }

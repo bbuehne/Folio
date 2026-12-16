@@ -203,7 +203,9 @@ public sealed class DocumentPrintingTests : IDisposable
             Assert.False(view.Core.Settings.IsWebMessageEnabled);
             CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
             settings.ShouldPrintHeaderAndFooter = false;
-            using Stream stream = await view.Core.PrintToPdfStreamAsync(settings).ConfigureAwait(true);
+            // Through the same wait for the viewer as Print (the first call can come before the viewer attached: E_HANDLE).
+            using Stream stream = await PrintDocumentView.WhileViewerStartsAsync(
+                () => view.Core.PrintToPdfStreamAsync(settings), LoadTimeout, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
             using var copy = new MemoryStream();
             await stream.CopyToAsync(copy, TestContext.Current.CancellationToken).ConfigureAwait(true);
             return (copy.ToArray(), (IReadOnlyList<string>)view.RefusedRequests.ToList(), view.Core.Source);

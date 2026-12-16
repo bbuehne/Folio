@@ -542,12 +542,16 @@ public sealed class SettingsNavigationTests
         using var h = new SettingsHarness();
         using SettingsViewModel vm = Create(h);
 
+        // folio-ij6: this test failed once in a full run and the message was not kept. Every assertion now carries the
+        // store's own account of a refused write (SaveError) and the file's content, so a repeat names its cause.
+        string State() => $"SaveError='{vm.SaveError}', DelayText='{vm.AutosaveDelayText}', Current={h.Store.Current.Autosave}, file={h.ReadFile()}";
+
         vm.AutosaveEnabled = true;
-        Assert.True(vm.IsAutosaveDelayEnabled);
+        Assert.True(vm.IsAutosaveDelayEnabled, State());
         vm.AutosaveDelayText = "600";
-        Assert.Equal(AutosaveSettings.MaxDelayMs, h.Store.Current.Autosave.DelayMs);
+        Assert.True(AutosaveSettings.MaxDelayMs == h.Store.Current.Autosave.DelayMs, State());
         vm.AutosaveDelayText = "1.2345";
-        Assert.Equal(1235, h.Store.Current.Autosave.DelayMs); // whole milliseconds
+        Assert.True(1235 == h.Store.Current.Autosave.DelayMs, State()); // whole milliseconds
         vm.AutosaveDelayText = "0.1";
         Assert.Equal("Autosave delay must be from 0.25 to 600 seconds.", vm.AutosaveDelayError);
     }

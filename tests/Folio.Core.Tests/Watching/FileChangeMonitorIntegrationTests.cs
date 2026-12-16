@@ -24,11 +24,11 @@ public sealed class FileChangeMonitorIntegrationTests
 
     private static string Hash(byte[] bytes) => ContentHash.Compute(bytes);
 
-    private static async Task<(TempDirectory Temp, string Path, FileChangeMonitor Monitor, IDisposable Watch)> StartAsync()
+    private static async Task<(TempDirectory Temp, string Path, FileChangeMonitor Monitor, IDisposable Watch)> StartAsync(FileChangeMonitorOptions? options = null)
     {
         var temp = new TempDirectory();
         string path = temp.CopyFixture(TestFiles.Fixture("markdown", "kitchen-sink.md"));
-        var monitor = new FileChangeMonitor();
+        var monitor = new FileChangeMonitor(options);
         IDisposable watch = monitor.WatchFile(path, Hash(await File.ReadAllBytesAsync(path, Ct)));
         await monitor.FlushAsync().WaitAsync(Timeout, Ct);
         return (temp, path, monitor, watch);
@@ -108,7 +108,11 @@ public sealed class FileChangeMonitorIntegrationTests
     [Fact]
     public async Task DeleteThenCreate_IsOneChanged()
     {
-        (TempDirectory temp, string path, FileChangeMonitor monitor, IDisposable watch) = await StartAsync();
+        // The premise is a recreate inside the delete grace. With the default 300 ms a stalled CI runner sometimes took longer
+        // between the delete and the write, and the monitor then rightly reported Deleted (main CI 49840749294). A grace no stall
+        // reaches keeps the premise; what is checked (one Changed with the new bytes, nothing after) is unchanged.
+        (TempDirectory temp, string path, FileChangeMonitor monitor, IDisposable watch) =
+            await StartAsync(new FileChangeMonitorOptions { DeleteConfirmDelay = TimeSpan.FromSeconds(5) });
         using TempDirectory _ = temp;
         await using FileChangeMonitor __ = monitor;
         using IDisposable ___ = watch;

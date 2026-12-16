@@ -353,6 +353,34 @@ public sealed class CommandLineParserTests
     }
 
     [Theory]
+    [InlineData("C:\"", @"C:\")]
+    [InlineData("d:\"", @"d:\")]
+    public void QuotedDriveRoot_IsReadBackAsTheRoot(string arg, string expected)
+    {
+        // Explorer's folder-background verb passes "%V" (ADR 0737); for a drive root that is "C:\", which arrives as C:".
+        LaunchOptions options = Ok(arg);
+        Assert.Equal(expected, Assert.Single(options.Targets).Path);
+    }
+
+    [Theory]
+    [InlineData("C:\\dir\"")]
+    [InlineData("CD:\"")]
+    [InlineData("1:\"")]
+    public void QuoteArtifactsOtherThanADriveRoot_StayErrors(string arg)
+    {
+        Assert.Contains("quote", Fails(arg), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFolderPath_IsATargetLikeAFile()
+    {
+        // The parser does no file system access: a folder (the Explorer "Open with Folio" verb's %1) is an ordinary target,
+        // and the shell decides it is a folder (ADR 0525).
+        LaunchOptions options = Ok(@"C:\Users\Ada Lovelace\notes");
+        Assert.Equal(new OpenTarget(@"C:\Users\Ada Lovelace\notes", null), Assert.Single(options.Targets));
+    }
+
+    [Theory]
     [InlineData("*.md")]
     [InlineData("a?.md")]
     [InlineData("a|b")]

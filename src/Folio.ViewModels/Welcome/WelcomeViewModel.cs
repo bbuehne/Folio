@@ -30,11 +30,14 @@ public sealed partial class WelcomeViewModel : ObservableObject
     /// <summary>The HTML file-association choice, worded by <c>SettingsCatalog</c>.</summary>
     public WelcomeChoice HtmlChoice { get; } = new("fileAssociations.html");
 
+    /// <summary>The "Open with Folio" for folders choice (ADR 0737), worded by <c>SettingsCatalog</c>.</summary>
+    public WelcomeChoice FoldersChoice { get; } = new("fileAssociations.folders");
+
     /// <summary>The startup update-check choice, worded by <c>SettingsCatalog</c>.</summary>
     public WelcomeChoice UpdatesChoice { get; } = new("updates.checkOnStartup");
 
     /// <summary>The choices in window order (the test that keeps Welcome and Settings wording in step walks this).</summary>
-    public IReadOnlyList<WelcomeChoice> Choices => [PathChoice, MarkdownChoice, HtmlChoice, UpdatesChoice];
+    public IReadOnlyList<WelcomeChoice> Choices => [PathChoice, MarkdownChoice, HtmlChoice, FoldersChoice, UpdatesChoice];
 
     /// <summary>"Add the folio command to my PATH" (<c>shell.folioOnPath</c>; opt-in, default off).</summary>
     [ObservableProperty]
@@ -47,6 +50,10 @@ public sealed partial class WelcomeViewModel : ObservableObject
     /// <summary>"Use Folio for HTML files" (<c>fileAssociations.html</c>).</summary>
     [ObservableProperty]
     public partial bool AssociateHtml { get; set; }
+
+    /// <summary>"Open with Folio" for folders (<c>fileAssociations.folders</c>).</summary>
+    [ObservableProperty]
+    public partial bool AssociateFolders { get; set; }
 
     /// <summary>"Check for updates when Folio starts" (<c>updates.checkOnStartup</c>).</summary>
     [ObservableProperty]
@@ -67,6 +74,7 @@ public sealed partial class WelcomeViewModel : ObservableObject
         AddToPath = current.Shell.FolioOnPath;
         AssociateMarkdown = current.FileAssociations.Markdown;
         AssociateHtml = current.FileAssociations.Html;
+        AssociateFolders = current.FileAssociations.Folders;
         CheckForUpdatesOnStartup = current.Updates.CheckOnStartup;
         DoneCommand = new RelayCommand(Done);
     }
@@ -116,7 +124,7 @@ public sealed partial class WelcomeViewModel : ObservableObject
         return settings with
         {
             Shell = settings.Shell with { FolioOnPath = AddToPath },
-            FileAssociations = settings.FileAssociations with { Markdown = AssociateMarkdown, Html = AssociateHtml },
+            FileAssociations = settings.FileAssociations with { Markdown = AssociateMarkdown, Html = AssociateHtml, Folders = AssociateFolders },
             Updates = settings.Updates with { CheckOnStartup = CheckForUpdatesOnStartup },
         };
     }

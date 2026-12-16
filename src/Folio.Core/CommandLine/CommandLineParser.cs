@@ -383,6 +383,14 @@ public static class CommandLineParser
             return false;
         }
 
+        // A drive root in quotes ("C:\") arrives as C:" (the backslash escapes the closing quote). That one form can only
+        // mean the root, so it is read back as C:\: Explorer's "Open with Folio" on a drive's background passes "%V" =
+        // "C:\" (ADR 0737), and folio "D:\" from a terminal works the same way. Longer paths keep the explained error.
+        if (raw.Length == 3 && char.IsAsciiLetter(raw[0]) && raw[1] == ':' && raw[2] == '"')
+        {
+            raw = raw[..2] + "\\";
+        }
+
         if (raw.IndexOfAny(ForbiddenPathChars) >= 0 || raw.Any(char.IsControl))
         {
             error = raw.Contains('"', StringComparison.Ordinal)

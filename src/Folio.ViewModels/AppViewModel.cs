@@ -820,10 +820,19 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             results.Add(await target.OpenDocumentAsync(path, cancellationToken).ConfigureAwait(true));
         }
 
-        if (!target.IsClosed)
+        // The window brought forward is the target, unless nothing opened there and a folder went to another window (a new
+        // one, or the one already showing it; ADR 0737): then that window, so Explorer's "Open with Folio" shows the folder.
+        WindowViewModel front = target;
+        if (!results.Any(r => r.Tab is { } tab && target.Tabs.Contains(tab))
+            && results.LastOrDefault(r => r.Status == OpenStatus.Folder)?.Window is { IsClosed: false } folderWindow)
         {
-            _windowManager.ActivateWindow(target);
-            NotifyWindowActivated(target);
+            front = folderWindow;
+        }
+
+        if (!front.IsClosed)
+        {
+            _windowManager.ActivateWindow(front);
+            NotifyWindowActivated(front);
         }
 
         return results;
@@ -1074,6 +1083,22 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// Finds an open tab for <paramref name="fullPath"/> in any window, makes it active, brings its window
     /// forward and returns it; null when the path is not open.
     /// </summary>
+    /// <summary>
+    /// The open window whose workspace is <paramref name="fullPath"/>, brought forward when <paramref name="bringForward"/>;
+    /// null when no window shows that folder (ADR 0737).
+    /// </summary>
+    internal WindowViewModel? ActivateFolderWindow(string fullPath, bool bringForward)
+    {
+        WindowViewModel? window = _windows.FirstOrDefault(w => !w.IsClosed && w.WorkspaceRoot is { } root && WindowViewModel.PathsEqual(root, fullPath));
+        if (window is not null && bringForward)
+        {
+            _windowManager.ActivateWindow(window);
+            NotifyWindowActivated(window);
+        }
+
+        return window;
+    }
+
     internal DocumentTabViewModel? ActivateExisting(string fullPath, DocumentTabViewModel? except = null) =>
         ActivateExisting(fullPath, except, bringForward: true);
 

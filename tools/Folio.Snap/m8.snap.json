@@ -127,6 +127,20 @@
       ]
     },
     {
+      // The same page scrolled to "Open with Folio" for folders (folio-4x5.9, ADR 0737): the Folders switch at the end of the
+      // Open with Folio group, off by default and, in this dev build, unavailable like the other installed-only switches.
+      "name": "settings-integration-folders",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "settings": {"display.followWindowsTextSize": false, "fileAssociations.askToMakeDefault": false},
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_integration", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_PageTitle", "name": "Windows integration", "timeoutSeconds": 20 },
+        { "step": "scrollIntoView", "id": "Setting_AssociateFolders", "timeoutSeconds": 20 }
+      ]
+    },
+    {
       // Settings > Updates and about: version, settings file, keyboard shortcuts (folio-5l5, ADR 0808).
       "name": "settings-about",
       "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],

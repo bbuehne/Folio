@@ -42,7 +42,11 @@ public enum OpenStatus
 /// <summary>The result of opening a path.</summary>
 /// <param name="Status">What happened.</param>
 /// <param name="Tab">The tab now showing the file, or null when nothing was opened.</param>
-public sealed record OpenDocumentResult(OpenStatus Status, DocumentTabViewModel? Tab);
+public sealed record OpenDocumentResult(OpenStatus Status, DocumentTabViewModel? Tab)
+{
+    /// <summary>For <see cref="OpenStatus.Folder"/>: the window whose workspace the folder now is; otherwise null.</summary>
+    public WindowViewModel? Window { get; init; }
+}
 
 /// <summary>
 /// One top-level window: an ordered set of tabs and the active one (SPEC 5.1). Created through
@@ -326,10 +330,12 @@ public sealed class WindowViewModel : ObservableObject
         if (Directory.Exists(fullPath))
         {
             // A folder becomes the workspace of this window, or of a new window when this one already shows another folder
-            // (ADR 0525): opening a folder never replaces the folder a window was opened on.
-            WindowViewModel target = _workspace is null || WindowViewModel.PathsEqual(_workspace.Root, fullPath) ? this : _app.NewWindow();
+            // (ADR 0525): opening a folder never replaces the folder a window was opened on. A folder that another window
+            // already shows goes to that window, as an already open file goes to its tab (ADR 0737).
+            WindowViewModel target = _workspace is { } own && PathsEqual(own.Root, fullPath) ? this
+                : _app.ActivateFolderWindow(fullPath, bringForward) ?? (_workspace is null ? this : _app.NewWindow());
             await target.OpenFolderAsync(fullPath).ConfigureAwait(true);
-            return new OpenDocumentResult(OpenStatus.Folder, null);
+            return new OpenDocumentResult(OpenStatus.Folder, null) { Window = target };
         }
 
         if (_app.ActivateExisting(fullPath, null, bringForward) is { } existing)

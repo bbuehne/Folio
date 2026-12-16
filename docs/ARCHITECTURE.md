@@ -731,14 +731,16 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 - **Packaging.** `tools/packaging/Pack-Folio.ps1`: self-contained win-x64 publish (web layer included), `vpk pack --framework webview2`, output in `artifacts/` (ignored). CI `package` job: artifact only. `.github/workflows/release.yml`: manual dispatch, draft release only. Unsigned (ADR 0704).
 - **Preview handler.** The updater kills processes under `current\`; the preview handler (folio-4x5.4) is out of process and tolerates that (ADR 0706, 0736; section 8.4). `Pack-Folio.ps1` publishes it self-contained to its own folder and merges it beside `Folio.exe` (identical shared files only; the app's `WindowsBase.dll` wins).
 
-### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH, first-run Welcome, make Folio the default (SPEC 5.9, folio-4x5.2, folio-4x5.3, folio-4x5.12, folio-4x5.14, ADR 0720 to 0724, 0731, 0735)
+### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH, first-run Welcome, make Folio the default (SPEC 5.9, folio-4x5.2, folio-4x5.3, folio-4x5.9, folio-4x5.12, folio-4x5.14, ADR 0720 to 0724, 0731, 0735, 0737)
 
 **[implemented; not yet run in a real install: RELEASING.md 8.1, folio-4x5.8]**
 
 - **Core `Folio.Core.Integration`.** `IRegistryAccess` is the only way to the registry (ADR 0723); `WindowsRegistryAccess` is
   its HKCU implementation (`CurrentUser()` for the app, `ForTests(name)` confined to `HKCU\Software\Folio.Tests\<name>`).
   `FileAssociations` (ProgIDs `Folio.Markdown`/`Folio.Html`, `OpenWithProgids`, `SystemFileAssociations\.ext\shell\Folio.Open`;
-  never the extension default, never `UserChoice`; exact removal with empty-key pruning, ADR 0720). `PathList`/`UserPath`
+  never the extension default, never `UserChoice`; exact removal with empty-key pruning, ADR 0720), and with
+  `fileAssociations.folders` the folder verbs `Directory\shell\Folio.Open` (`"%1"`) and `Directory\Background\shell\Folio.Open`
+  (`"%V"`), removed the same way (ADR 0737). `PathList`/`UserPath`
   (byte-exact PATH editing, type preserved, ADR 0722). `ShellIntegration` (for one install root: `ApplySettings` = the PATH
   migration then `Apply(associations, folioOnPath)`; `Uninstall`; notifying only on change), `ShellIntegrationPolicy` and
   `ShellIntegrationFollower` (ADR 0724, 0731). PATH follows `shell.folioOnPath` (default off, owner decision q15); an install

@@ -208,6 +208,74 @@ public sealed class WindowViewModelTests
     }
 
     [Fact]
+    public async Task A_folder_sent_to_a_running_Folio_becomes_the_workspace_of_its_most_recent_window_and_keeps_its_tabs()
+    {
+        // Explorer's "Open with Folio" on a folder (ADR 0737) arrives like any second launch: OpenPathsAsync(newWindow: false).
+        using var t = new TestApp();
+        string file = t.Temp.Write("a.md", "a\n");
+        await t.App.OpenPathsAsync([file], newWindow: false, Ct);
+        WindowViewModel window = Assert.Single(t.App.Windows);
+        string folder = t.Temp.File("project");
+        Directory.CreateDirectory(folder);
+
+        IReadOnlyList<OpenDocumentResult> results = await t.App.OpenPathsAsync([folder], newWindow: false, Ct);
+
+        Assert.Equal([OpenStatus.Folder], results.Select(r => r.Status));
+        Assert.Same(window, Assert.Single(t.App.Windows));
+        Assert.Equal(folder, window.WorkspaceRoot);
+        Assert.Single(window.Tabs);
+        Assert.Empty(t.Dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task A_folder_sent_to_a_window_that_shows_another_folder_opens_in_a_new_window_and_the_same_folder_is_not_reopened()
+    {
+        using var t = new TestApp();
+        string first = t.Temp.File("first");
+        string second = t.Temp.File("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        await t.App.OpenPathsAsync([first], newWindow: false, Ct);
+        WindowViewModel original = Assert.Single(t.App.Windows);
+
+        await t.App.OpenPathsAsync([second], newWindow: false, Ct);
+
+        Assert.Equal(2, t.App.Windows.Count);
+        Assert.Equal(first, original.WorkspaceRoot); // never replaced (ADR 0525)
+        WindowViewModel added = Assert.Single(t.App.Windows, w => !ReferenceEquals(w, original));
+        Assert.Equal(second, added.WorkspaceRoot);
+        Assert.Same(added, t.App.MostRecentWindow); // the folder's window comes forward, not the one the request targeted
+
+        // The same folder again (Explorer verb used twice) goes to the window that already shows it: no third window,
+        // whichever window is the most recent.
+        t.App.NotifyWindowActivated(original);
+        IReadOnlyList<OpenDocumentResult> again = await t.App.OpenPathsAsync([second], newWindow: false, Ct);
+        Assert.Equal(2, t.App.Windows.Count);
+        Assert.Same(added, Assert.Single(again).Window);
+        Assert.Same(added, t.App.MostRecentWindow);
+        Assert.Equal(first, original.WorkspaceRoot);
+    }
+
+    [Fact]
+    public async Task A_file_and_a_folder_in_one_request_keep_the_target_window_in_front()
+    {
+        using var t = new TestApp();
+        string first = t.Temp.File("first");
+        string second = t.Temp.File("second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        string file = t.Temp.Write("a.md", "a\n");
+        await t.App.OpenPathsAsync([first], newWindow: false, Ct);
+        WindowViewModel original = Assert.Single(t.App.Windows);
+
+        await t.App.OpenPathsAsync([second, file], newWindow: false, Ct);
+
+        Assert.Equal(2, t.App.Windows.Count);
+        Assert.Single(original.Tabs);
+        Assert.Same(original, t.App.MostRecentWindow); // a tab opened in the target: it stays the window in front
+    }
+
+    [Fact]
     public async Task Open_of_a_missing_file_shows_an_error_and_adds_nothing()
     {
         using var t = new TestApp();

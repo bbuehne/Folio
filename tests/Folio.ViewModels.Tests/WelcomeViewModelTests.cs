@@ -41,7 +41,7 @@ public sealed class WelcomeViewModelTests
         using var h = new SettingsHarness();
         var vm = new WelcomeViewModel(h.Store, Install);
 
-        Assert.Equal(["shell.folioOnPath", "fileAssociations.markdown", "fileAssociations.html", "updates.checkOnStartup"],
+        Assert.Equal(["shell.folioOnPath", "fileAssociations.markdown", "fileAssociations.html", "fileAssociations.folders", "updates.checkOnStartup"],
             vm.Choices.Select(c => c.SettingsKey));
         foreach (WelcomeChoice choice in vm.Choices)
         {
@@ -55,6 +55,8 @@ public sealed class WelcomeViewModelTests
         Assert.Equal("Changes Windows", vm.PathChoice.TagText);
         Assert.Equal("Changes Windows", vm.MarkdownChoice.TagText);
         Assert.Equal("Changes Windows", vm.HtmlChoice.TagText);
+        Assert.Equal("Changes Windows", vm.FoldersChoice.TagText);
+        Assert.Equal("Open with Folio", vm.FoldersChoice.GroupHeading);
         Assert.Equal("Uses the internet", vm.UpdatesChoice.TagText);
         Assert.Equal("Open with Folio", vm.MarkdownChoice.GroupHeading);
     }

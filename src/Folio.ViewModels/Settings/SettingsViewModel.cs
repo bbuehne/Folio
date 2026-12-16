@@ -459,6 +459,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.FileAssociations.Html == value, s => s with { FileAssociations = s.FileAssociations with { Html = value } }, nameof(AssociateHtml));
     }
 
+    /// <summary>
+    /// "Open with Folio" in File Explorer's menu for folders and folder backgrounds (<c>fileAssociations.folders</c>; opt-in,
+    /// default off, ADR 0737).
+    /// </summary>
+    public bool AssociateFolders
+    {
+        get => _shown.FileAssociations.Folders;
+        set => Commit(_shown.FileAssociations.Folders == value, s => s with { FileAssociations = s.FileAssociations with { Folders = value } }, nameof(AssociateFolders));
+    }
+
     // ---- the folio command (an installed Folio follows it: Core ShellIntegrationFollower, ADR 0731) ----
 
     /// <summary>Put the <c>folio</c> command on the user's PATH (<c>shell.folioOnPath</c>; opt-in, default off).</summary>

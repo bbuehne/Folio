@@ -301,6 +301,10 @@ public static class SettingsCatalog
         Switch("fileAssociations.askToMakeDefault", "integration", "integration.open", "Remind me when Folio is not the default",
             "Asks once per start while Markdown files open in another app.",
             "default app offer notice ask", s => s.FileAssociations.AskToMakeDefault) with { Child = true },
+        Switch("fileAssociations.folders", "integration", "integration.open", "Folders",
+            "Right-click a folder, or the space inside one, in File Explorer: \"Open with Folio\" opens it as the window's folder. For your account only; uninstalling removes it.",
+            "folder directory workspace file explorer context menu right-click open with", s => s.FileAssociations.Folders)
+            with { Glyph = "", Tag = SettingTag.ChangesWindows, InstalledOnly = true, ResetNote = "\"Open with Folio\" will be removed from File Explorer's menu for folders." },
         Switch("shell.folioOnPath", "integration", "integration.commandLine", "Add folio to my PATH",
             "Lets terminals and git run folio, for example git config core.editor \"folio --wait\". Your user PATH only; new terminals see it.",
             "command line terminal cli path editor git", s => s.Shell.FolioOnPath)

@@ -61,7 +61,7 @@ public sealed class WelcomeWindowLoadTests
                 Dictionary<string, DependencyObject> ids = Index(window);
 
                 Assert.Equal("WelcomeWindow", AutomationProperties.GetAutomationId(window));
-                foreach (string id in new[] { "Welcome_AddToPath", "Welcome_AssociateMarkdown", "Welcome_AssociateHtml" })
+                foreach (string id in new[] { "Welcome_AddToPath", "Welcome_AssociateMarkdown", "Welcome_AssociateHtml", "Welcome_AssociateFolders" })
                 {
                     var box = Assert.IsType<CheckBox>(ids[id]);
                     Assert.False(box.IsChecked, $"{id} must start unchecked");

@@ -235,6 +235,29 @@ public sealed class ShellIntegrationTests
     }
 
     [Fact]
+    public void Install_adds_the_folder_verbs_only_when_the_setting_is_on_and_uninstall_removes_them()
+    {
+        InMemoryRegistry registry = Hive();
+        registry.Seed(@"Software\Classes\Directory\shell\VSCode\command", null, RegistryData.String("\"C:\\Code.exe\" \"%V\""));
+        IReadOnlyList<string> before = registry.Snapshot();
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+
+        Assert.False(integration.Apply(new FileAssociationSettings(), folioOnPath: false).AssociationsChanged);
+        Assert.Equal(before, registry.Snapshot());
+
+        Assert.True(integration.Apply(new FileAssociationSettings { Folders = true }, folioOnPath: false).AssociationsChanged);
+        Assert.Equal(
+            RegistryData.String("\"" + integration.ExePath + "\" \"%V\""),
+            registry.GetValue(@"Software\Classes\Directory\Background\shell\Folio.Open\command", null));
+
+        // The settings file still says "on": uninstall removes the verbs regardless, and only Folio's.
+        Assert.True(integration.Uninstall().AssociationsChanged);
+        Assert.Equal(before, registry.Snapshot());
+        Assert.Equal(2, notifier.Associations);
+    }
+
+    [Fact]
     public void Uninstall_of_an_install_without_PATH_leaves_PATH_alone()
     {
         InMemoryRegistry registry = Hive();

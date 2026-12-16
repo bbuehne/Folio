@@ -125,8 +125,52 @@ internal static partial class CurrentUserPipe
     public static async Task ConnectAsync(NamedPipeClientStream pipe, TimeSpan timeout, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pipe);
-        await pipe.ConnectAsync(timeout, cancellationToken).ConfigureAwait(false);
+        await ConnectWithoutHoldingAThreadAsync(pipe, timeout, cancellationToken).ConfigureAwait(false);
         VerifyServer(pipe);
+    }
+
+    /// <summary>Longest a single blocking connect attempt holds the calling thread.</summary>
+    internal static readonly TimeSpan ConnectSlice = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Asynchronous pause between two blocking connect attempts, during which no thread is held.</summary>
+    internal static readonly TimeSpan ConnectPause = TimeSpan.FromMilliseconds(10);
+
+    /// <summary>
+    /// Connects within <paramref name="timeout"/> in short blocking slices (<see cref="ConnectSlice"/>) with an
+    /// asynchronous pause between them (folio-n1f). The pause is a timer, so the next slice is queued from a timer
+    /// callback rather than chained on the previous slice's thread, and pending pool work gets its turn in between.
+    /// <para><see cref="NamedPipeClientStream.ConnectAsync(TimeSpan, CancellationToken)"/> runs its whole wait loop
+    /// (<c>CreateFile</c>/<c>WaitNamedPipe</c>/spin) on one thread-pool thread for the entire timeout, and queues that work
+    /// item with <c>Task.Factory.StartNew</c> onto the calling pool thread's local queue. A retry loop around it (the
+    /// election in <see cref="SingleInstance"/>) therefore runs every attempt on the same pool thread, which takes its own
+    /// local work first and never gets to the global queue. With as many such loops as pool threads, and completions
+    /// every second so the pool sees no starvation and adds no thread, every global work item waited: in a process that
+    /// also served the pipe, the server's accept continuation, so nobody could connect until a loop gave up.</para>
+    /// </summary>
+    private static async Task ConnectWithoutHoldingAThreadAsync(NamedPipeClientStream pipe, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+        long start = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TimeSpan remaining = timeout - System.Diagnostics.Stopwatch.GetElapsedTime(start);
+
+            // Never 0: NamedPipeClientStream passes the value to WaitNamedPipe, where 0 means the server's default wait.
+            int slice = (int)Math.Clamp(remaining.TotalMilliseconds, 1, ConnectSlice.TotalMilliseconds);
+            try
+            {
+                // Off the caller's thread, as NamedPipeClientStream.ConnectAsync was, but only for one short slice.
+                await Task.Run(() => pipe.Connect(slice), CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+            catch (TimeoutException) when (System.Diagnostics.Stopwatch.GetElapsedTime(start) < timeout)
+            {
+                // No server instance free yet: give the thread back, then look again.
+            }
+
+            await Task.Delay(ConnectPause, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

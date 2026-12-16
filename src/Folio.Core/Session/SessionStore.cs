@@ -523,7 +523,7 @@ public sealed class SessionStore : IDisposable
         {
             Directory.CreateDirectory(_stateDirectory);
             byte[] json = SessionJson.Write(model);
-            RetryTransient(() => AtomicFile.WriteAllBytes(_sessionFile, json));
+            AtomicFile.WriteAllBytes(_sessionFile, json); // retries a replace another process briefly blocks (AtomicFile.RetryTransient)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -734,33 +734,6 @@ public sealed class SessionStore : IDisposable
         }
     }
 
-    /// <summary>
-    /// Runs a replace or rename of one of the store's own files, retrying twice (about 0.15 s in all) when another
-    /// process briefly holds the file, typically an antivirus scan of a file that was just written (sharing or lock
-    /// violation, or "unable to remove the file to be replaced"). Any other failure, or the last one, is thrown as before.
-    /// </summary>
-    private static void RetryTransient(Action action)
-    {
-        const int Attempts = 3;
-        for (int attempt = 1; ; attempt++)
-        {
-            try
-            {
-                action();
-                return;
-            }
-            catch (Exception ex) when (attempt < Attempts && IsTransientHold(ex))
-            {
-                Thread.Sleep(50 * attempt);
-            }
-        }
-    }
-
-    private static bool IsTransientHold(Exception ex) =>
-        ex is UnauthorizedAccessException
-        || (ex is IOException and not FileNotFoundException and not DirectoryNotFoundException
-            && (ex.HResult & 0xFFFF) is 32 /* sharing violation */ or 33 /* lock violation */ or 1175 /* unable to remove replaced */);
-
     /// <summary>One step of a write: the test pause and hook (both off in normal use).</summary>
     private void Step(SessionWriteStep step)
     {
@@ -785,7 +758,7 @@ public sealed class SessionStore : IDisposable
             {
                 // Overwrite only replaces a file with the same content-addressed name (identical or damaged); the
                 // pending file was hash-checked or just written from the hashed bytes.
-                RetryTransient(() => File.Move(pendingPath, BufferPath(fileName), overwrite: true));
+                AtomicFile.RetryTransient(() => File.Move(pendingPath, BufferPath(fileName), overwrite: true));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

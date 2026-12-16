@@ -2341,3 +2341,22 @@ Built to ADR 0832 (Accepted, revisit).
 - Not verified: the 5 s starvation itself was not reproduced here (worst seen 1.34 s before the fix); the CI runner's numbers are
   inferred from this machine's under load.
 
+### Flaky: HTML export replace failed inside File.Replace (folio-2jq)
+
+- Cause: not reproduced (0 failures in 2,000 replace-after-write iterations alone and 2,000 inside a full Core run). The test
+  holds no handle (it writes with `File.WriteAllText`, no source path, so no identity check opens the file), and its folder is a
+  fresh GUID under %TEMP%; the remaining explanation is another process (antivirus or indexer) opening the just-written target
+  without sharing delete for a moment, which makes `File.Replace` fail (simulated: a `FileShare.ReadWrite` handle does exactly
+  that). Inferred, not observed. The product had no handling for it on this path: `AtomicFile.WriteAllBytes` (HTML and PDF
+  export, settings, recent files, tab colours, crash report, ...) tried the replace once; only `SessionStore` retried, and the
+  document save falls back to an in-place write instead (ADR 0031).
+- Fix: `AtomicFile.RetryTransient` (moved from `SessionStore`, same rule: 3 attempts 50/100 ms apart, access denied and IO
+  errors 32/33/1175 only) wraps every `AtomicFile.WriteAllBytes` commit; `SessionStore` uses it. A hold that outlasts it fails as
+  before with the file unchanged. Tests: `HtmlExportFileTests` +2 (a scanner-like handle released in the first pause is waited
+  out, deterministic through an injected pause; a held lock fails after 2 pauses, file unchanged), `AtomicFileTests` +2.
+- Not verified: the real cause on the original failing run (the exception text was not kept).
+
+Evidence for both (this worktree, 2026-12-16): `dotnet build Folio.slnx -c Debug` 0 warnings, 0 errors. Core 2855 (2846 passed,
+9 skipped: real-Tectonic opt-in), ViewModels 964 passed, Architecture 17 passed. The fixed and new tests (both read/rename races,
+all `HtmlExportFileTests` and `AtomicFileTests`, 21 tests) 40 runs in a loop, then 30 more on the final build: 0 failures. Full Core suite 10 runs in a loop:
+0 failures (2855 each, 9 skipped). App.Wpf, UI tests, Folio.Snap and Playwright not run (slot held by another agent; no web or shell code changed).

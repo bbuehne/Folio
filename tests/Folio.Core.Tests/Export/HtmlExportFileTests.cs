@@ -99,6 +99,53 @@ public sealed class HtmlExportFileTests : IDisposable
         Assert.Single(Directory.GetFiles(_root));
     }
 
+    /// <summary>
+    /// folio-2jq: an antivirus or indexer that opens a just-written file without sharing delete makes File.Replace fail for a
+    /// moment. The export waits that out instead of failing the user's export. Deterministic: the "scanner" handle is open for
+    /// the first attempt and closed in the pause before the second.
+    /// </summary>
+    [Fact]
+    public void A_momentary_lock_on_the_existing_file_is_waited_out()
+    {
+        string path = Path.Combine(_root, "out.html");
+        File.WriteAllText(path, "old");
+        var scanner = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite); // no FileShare.Delete
+        var pauses = new List<TimeSpan>();
+
+        try
+        {
+            HtmlExportFile.Write(path, "<p>new</p>", sourcePath: null, transientPause: pause =>
+            {
+                pauses.Add(pause);
+                scanner.Dispose();
+            });
+        }
+        finally
+        {
+            scanner.Dispose();
+        }
+
+        Assert.Equal([TimeSpan.FromMilliseconds(50)], pauses);
+        Assert.Equal("<p>new</p>", File.ReadAllText(path));
+        Assert.Single(Directory.GetFiles(_root));
+    }
+
+    [Fact]
+    public void A_lock_that_outlasts_the_retries_fails_and_leaves_the_file_unchanged()
+    {
+        string path = Path.Combine(_root, "out.html");
+        File.WriteAllText(path, "old");
+        var pauses = new List<TimeSpan>();
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            Assert.ThrowsAny<IOException>(() => HtmlExportFile.Write(path, "<p>new</p>", sourcePath: null, transientPause: pauses.Add));
+        }
+
+        Assert.Equal([TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)], pauses);
+        Assert.Equal("old", File.ReadAllText(path));
+        Assert.Single(Directory.GetFiles(_root));
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);

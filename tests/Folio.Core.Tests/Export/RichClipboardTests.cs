@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Export;
@@ -82,12 +83,6 @@ public sealed class RichClipboardTests : IDisposable
     private static string CultureInfo(FormattableString value) => FormattableString.Invariant(value);
 
     /// <summary>
-    /// ADR 0813 amendment (folio-kmr): while the image is read in a loop, a writer that renames a new file over it and a deleter
-    /// that removes and recreates it are never refused (the read opens with FileShare.ReadWrite | Delete and closes before it
-    /// returns). A refused in-place write or delete throws on the writer task; the rename-over is retried for 5 s per attempt
-    /// (Windows refuses a replace while any handle is open, see AgentWrites), so a handle the read leaked would exhaust that.
-    /// </summary>
-    /// <summary>
     /// A file deleted while a reader still holds its (delete-sharing) handle stays "delete pending" until that handle closes, and
     /// refuses a new file of the same name until then (Windows semantics, not a refused delete). Only this step waits for it.
     /// </summary>
@@ -107,6 +102,20 @@ public sealed class RichClipboardTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// ADR 0813 amendment (folio-kmr): while the image is read in a loop, a writer that writes it in place, renames a new file
+    /// over it, and deletes and recreates it is never refused (the read opens with FileShare.ReadWrite | Delete and closes before
+    /// it returns). A refused in-place write or delete throws on the writer task at once.
+    /// </summary>
+    /// <remarks>
+    /// The rename-over cannot be strict: Windows refuses a replace while ANY handle is open, whatever its sharing (AgentWrites),
+    /// so it is retried for 5 s, and a handle a read leaked would exhaust that. It races exactly one read, as an agent's save
+    /// races the one read Folio makes of a changed file: the reader does not start another read until the rename is done.
+    /// It used to race the back-to-back loop itself (folio-s67): a read was in progress all the time, a Folio handle was open
+    /// 39% of the time alone (the first open after each write takes 3-9 ms here for the on-access virus scan) and 88-95% inside
+    /// the Core suite, so whether the rename found a gap in 5 s depended on the runner; a 0.9.6 release run found none.
+    /// (Under that load one read also held the file up to 1.35 s, fixed in SharedFile.ReadUpToAsync, ADR 0832.)
+    /// </remarks>
     [Fact]
     public async Task During_reads_writers_and_deleters_are_never_refused()
     {
@@ -114,6 +123,7 @@ public sealed class RichClipboardTests : IDisposable
         byte[] big = Png.Concat(new byte[4 * 1024 * 1024]).ToArray();
         await File.WriteAllBytesAsync(image, big, TestContext.Current.CancellationToken);
         using var stop = new CancellationTokenSource();
+        var renaming = new StrongBox<TaskCompletionSource?>(); // set while the writer's rename-over runs
 
         Task writer = Task.Run(() =>
         {
@@ -122,7 +132,18 @@ public sealed class RichClipboardTests : IDisposable
                 string temp = image + ".tmp";
                 File.WriteAllBytes(image, big);          // an in-place write: strict, the read must share Write
                 File.WriteAllBytes(temp, big);
-                AgentWrites.ReplaceByRename(temp, image); // an atomic replace: Windows refuses it while ANY handle is open, so it is retried (5 s)
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref renaming.Value, done);
+                try
+                {
+                    AgentWrites.ReplaceByRename(temp, image); // races the read in progress, if any; retried (5 s) while its handle is open
+                }
+                finally
+                {
+                    Volatile.Write(ref renaming.Value, null);
+                    done.SetResult();
+                }
+
                 File.Delete(image);                      // and a delete: strict, the read must share Delete
                 RecreateAfterDelete(image, big);
             }
@@ -132,6 +153,11 @@ public sealed class RichClipboardTests : IDisposable
         {
             while (!writer.IsCompleted)
             {
+                if (Volatile.Read(ref renaming.Value) is { } rename)
+                {
+                    await rename.Task;
+                }
+
                 await ReadOnceAsync(image);
             }
         }

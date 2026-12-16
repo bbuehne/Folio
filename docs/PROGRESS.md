@@ -2320,3 +2320,24 @@ Built to ADR 0830 (Accepted, revisit).
   `CoreWebView2.PrintAsync` prints a PDF shown by it (Microsoft's documentation does not cover PDF documents); no real printer
   was used; that scripts off also disables PDF JavaScript in the engine. If CI shows the viewer cannot load or print here, ADR
   0830 names the fallback (pdf.js raster printing). Real-Tectonic tests were not run for this change.
+
+### Flaky: rename-over starved by back-to-back image reads (folio-s67)
+
+Built to ADR 0832 (Accepted, revisit).
+
+- Cause (measured, probe around open/read/close; numbers in ADR 0832): two things. (1) Test design: the reader called
+  `RichClipboard.BuildAsync` on a 4 MB image back to back, so a read was in progress 100% of the time and a Folio handle was open
+  39% of the time alone (the first open after each write takes 3-9 ms for the on-access virus scan, inside the open call; later
+  opens 0.05 ms) and 88-95% inside the Core suite; whether the retried rename-over found a gap within 5 s depended on the runner.
+  A real agent's save races one Folio read. (2) Product: `SharedFile.ReadUpToAsync` read on an asynchronous handle, and each
+  completion, so the close, waited for a free pool thread: inside the Core suite one read held the file open up to 1.35 s (p99
+  262-778 ms), refusing the rename all that time (up to 1.34 s, 85 attempts). Not the suspected one: the RTF encoding never ran
+  with the file open (read done to closed p50 0.03 ms).
+- Fix: `ReadUpToAsync` runs the synchronous open-read-close in `Task.Run` (same signature and results; token checked before the
+  open). Under the same load: max open 29-111 ms, longest refused rename 41-71 ms (2-4 attempts). The rename-over in
+  `RichClipboardTests` and `HtmlExportImagesTests` (same pattern) now races one read: the reader starts no new read while the
+  writer's rename runs; in-place write and delete still race the loop and stay strict; a leaked handle still exhausts the 5 s retry.
+- Follow-up: `DocumentFile.LoadAsync` has the same async-read pattern for documents and is unchanged (folio-jj3).
+- Not verified: the 5 s starvation itself was not reproduced here (worst seen 1.34 s before the fix); the CI runner's numbers are
+  inferred from this machine's under load.
+

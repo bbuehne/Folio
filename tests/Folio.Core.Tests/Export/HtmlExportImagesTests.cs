@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Export;
@@ -89,7 +90,9 @@ public sealed class HtmlExportImagesTests : IDisposable
         byte[] big = Png.Concat(new byte[4 * 1024 * 1024]).ToArray();
         await File.WriteAllBytesAsync(image, big, TestContext.Current.CancellationToken);
         using var stop = new CancellationTokenSource();
+        var renaming = new StrongBox<TaskCompletionSource?>(); // set while the writer's rename-over runs
 
+        // The rename-over races exactly one read, not the back-to-back loop (see RichClipboardTests, folio-s67).
         Task writer = Task.Run(() =>
         {
             for (int i = 0; i < 150 && !stop.IsCancellationRequested; i++)
@@ -97,7 +100,18 @@ public sealed class HtmlExportImagesTests : IDisposable
                 string temp = image + ".tmp";
                 File.WriteAllBytes(image, big);          // an in-place write: strict, the read must share Write
                 File.WriteAllBytes(temp, big);
-                AgentWrites.ReplaceByRename(temp, image); // an atomic replace: Windows refuses it while ANY handle is open, so it is retried (5 s)
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref renaming.Value, done);
+                try
+                {
+                    AgentWrites.ReplaceByRename(temp, image); // races the read in progress, if any; retried (5 s) while its handle is open
+                }
+                finally
+                {
+                    Volatile.Write(ref renaming.Value, null);
+                    done.SetResult();
+                }
+
                 File.Delete(image);                      // and a delete: strict, the read must share Delete
                 RecreateAfterDelete(image, big);
             }
@@ -107,6 +121,11 @@ public sealed class HtmlExportImagesTests : IDisposable
         {
             while (!writer.IsCompleted)
             {
+                if (Volatile.Read(ref renaming.Value) is { } rename)
+                {
+                    await rename.Task;
+                }
+
                 await ReadOnceAsync(image);
             }
         }

@@ -30,6 +30,9 @@ public sealed partial class WelcomeViewModel : ObservableObject
     /// <summary>The HTML file-association choice, worded by <c>SettingsCatalog</c>.</summary>
     public WelcomeChoice HtmlChoice { get; } = new("fileAssociations.html");
 
+    /// <summary>The LaTeX file-association choice, worded by <c>SettingsCatalog</c> (ADR 0828).</summary>
+    public WelcomeChoice LatexChoice { get; } = new("fileAssociations.latex");
+
     /// <summary>The "Open with Folio" for folders choice (ADR 0737), worded by <c>SettingsCatalog</c>.</summary>
     public WelcomeChoice FoldersChoice { get; } = new("fileAssociations.folders");
 
@@ -37,7 +40,7 @@ public sealed partial class WelcomeViewModel : ObservableObject
     public WelcomeChoice UpdatesChoice { get; } = new("updates.checkOnStartup");
 
     /// <summary>The choices in window order (the test that keeps Welcome and Settings wording in step walks this).</summary>
-    public IReadOnlyList<WelcomeChoice> Choices => [PathChoice, MarkdownChoice, HtmlChoice, FoldersChoice, UpdatesChoice];
+    public IReadOnlyList<WelcomeChoice> Choices => [PathChoice, MarkdownChoice, HtmlChoice, LatexChoice, FoldersChoice, UpdatesChoice];
 
     /// <summary>"Add the folio command to my PATH" (<c>shell.folioOnPath</c>; opt-in, default off).</summary>
     [ObservableProperty]
@@ -50,6 +53,10 @@ public sealed partial class WelcomeViewModel : ObservableObject
     /// <summary>"Use Folio for HTML files" (<c>fileAssociations.html</c>).</summary>
     [ObservableProperty]
     public partial bool AssociateHtml { get; set; }
+
+    /// <summary>"Use Folio for LaTeX files" (<c>fileAssociations.latex</c>).</summary>
+    [ObservableProperty]
+    public partial bool AssociateLatex { get; set; }
 
     /// <summary>"Open with Folio" for folders (<c>fileAssociations.folders</c>).</summary>
     [ObservableProperty]
@@ -74,6 +81,7 @@ public sealed partial class WelcomeViewModel : ObservableObject
         AddToPath = current.Shell.FolioOnPath;
         AssociateMarkdown = current.FileAssociations.Markdown;
         AssociateHtml = current.FileAssociations.Html;
+        AssociateLatex = current.FileAssociations.Latex;
         AssociateFolders = current.FileAssociations.Folders;
         CheckForUpdatesOnStartup = current.Updates.CheckOnStartup;
         DoneCommand = new RelayCommand(Done);
@@ -124,7 +132,7 @@ public sealed partial class WelcomeViewModel : ObservableObject
         return settings with
         {
             Shell = settings.Shell with { FolioOnPath = AddToPath },
-            FileAssociations = settings.FileAssociations with { Markdown = AssociateMarkdown, Html = AssociateHtml, Folders = AssociateFolders },
+            FileAssociations = settings.FileAssociations with { Markdown = AssociateMarkdown, Html = AssociateHtml, Latex = AssociateLatex, Folders = AssociateFolders },
             Updates = settings.Updates with { CheckOnStartup = CheckForUpdatesOnStartup },
         };
     }

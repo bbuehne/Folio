@@ -269,6 +269,122 @@ public sealed class FileAssociationsTests
         Assert.False(registry.KeyExists(@"Software\Folio\Capabilities"));
     }
 
+    // ---- LaTeX (ADR 0828: the .tex toggle ADR 0200 removed, back with ADR 0201) ----
+
+    [Fact]
+    public void Registering_LaTeX_writes_the_ProgID_OpenWithProgids_verb_and_capability_for_tex_only()
+    {
+        InMemoryRegistry registry = EmptyHive();
+
+        Assert.True(FileAssociations.Register(registry, FileAssociations.Latex, Exe));
+
+        Assert.Equal("Folio.Latex", FileAssociations.Latex.ProgId);
+        Assert.Equal([".tex"], FileAssociations.Latex.Extensions);
+        Assert.Equal(RegistryData.String("LaTeX document"), registry.GetValue(@"Software\Classes\Folio.Latex", null));
+        Assert.Equal(RegistryData.String("LaTeX document"), registry.GetValue(@"Software\Classes\Folio.Latex", "FriendlyTypeName"));
+        Assert.Equal(
+            RegistryData.String(@"""C:\Users\Ada Lovelace\AppData\Local\FolioApp\current\Assets\Latex.ico"",0"),
+            registry.GetValue(@"Software\Classes\Folio.Latex\DefaultIcon", null));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\" \"%1\""), registry.GetValue(@"Software\Classes\Folio.Latex\shell\open\command", null));
+        Assert.Equal(RegistryData.Empty, registry.GetValue(@"Software\Classes\.tex\OpenWithProgids", "Folio.Latex"));
+        const string verb = @"Software\Classes\SystemFileAssociations\.tex\shell\Folio.Open";
+        Assert.Equal(RegistryData.String("Open with Folio"), registry.GetValue(verb, null));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\",0"), registry.GetValue(verb, "Icon"));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\" \"%1\""), registry.GetValue(verb + @"\command", null));
+        Assert.Equal(RegistryData.String("Folio.Latex"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".tex"));
+        Assert.Equal(RegistryData.String(@"Software\Folio\Capabilities"), registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+
+        // Never the default (ADR 0720): no value on .tex itself, no UserChoice; the other types are untouched.
+        Assert.Null(registry.GetValue(@"Software\Classes\.tex", null));
+        Assert.DoesNotContain(registry.Keys, k => k.Contains("UserChoice", StringComparison.OrdinalIgnoreCase));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Html"));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Latex, Exe));
+        Assert.False(FileAssociations.Register(registry, FileAssociations.Latex, Exe));
+    }
+
+    [Fact]
+    public void The_LaTeX_toggle_on_and_off_restores_the_hive_snapshot_exactly()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        IReadOnlyList<string> before = registry.Snapshot();
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Latex = true }, Exe));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Latex, Exe));
+        Assert.False(FileAssociations.Apply(registry, new FileAssociationSettings { Latex = true }, Exe));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+        Assert.Equal(before, registry.Snapshot());
+        Assert.False(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+    }
+
+    [Fact]
+    public void LaTeX_follows_its_own_toggle_and_the_capable_application_goes_with_the_last_type()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true, Latex = true }, Exe);
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true }, Exe));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Latex"));
+        Assert.Null(registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".tex"));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, Exe));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Html, Exe));
+
+        FileAssociations.Apply(registry, new FileAssociationSettings { Latex = true }, Exe);
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+        Assert.NotNull(registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+        Assert.False(registry.KeyExists(@"Software\Folio"));
+        Assert.False(registry.KeyExists(@"Software\RegisteredApplications"));
+        Assert.Equal(EmptyHive().Snapshot(), registry.Snapshot());
+    }
+
+    [Fact]
+    public void Switching_to_LaTeX_alone_never_removes_the_capable_application()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true }, Exe);
+        var tracking = new DeletionTracker(registry);
+
+        FileAssociations.Apply(tracking, new FileAssociationSettings { Latex = true }, Exe);
+
+        Assert.DoesNotContain(tracking.Deleted, d => d.StartsWith(@"Software\RegisteredApplications", StringComparison.OrdinalIgnoreCase) || d.Equals(@"Software\Folio\Capabilities", StringComparison.OrdinalIgnoreCase));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Latex, Exe));
+    }
+
+    [Fact]
+    public void Uninstalling_removes_LaTeX_and_keeps_other_apps_tex_keys_byte_for_byte()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        // What TeXworks, VS Code or Windows leave per user for .tex.
+        registry.Seed(@"Software\Classes\.tex", null, RegistryData.String("TeXworks.tex"));
+        registry.Seed(@"Software\Classes\.tex", "Content Type", RegistryData.String("application/x-tex"));
+        registry.Seed(@"Software\Classes\.tex\OpenWithProgids", "TeXworks.tex", RegistryData.Empty);
+        registry.Seed(@"Software\Classes\.tex\OpenWithProgids", "VSCode.tex", RegistryData.String(string.Empty));
+        registry.Seed(@"Software\Classes\SystemFileAssociations\.tex\shell\edit\command", null, RegistryData.String("notepad.exe \"%1\""));
+        registry.Seed(@"Software\Classes\TeXworks.tex\shell\open\command", null, RegistryData.String("\"C:\\TeXworks.exe\" \"%1\""));
+        IReadOnlyList<string> before = registry.Snapshot();
+
+        FileAssociations.Apply(registry, new FileAssociationSettings { Latex = true }, Exe);
+        Assert.NotEqual(before, registry.Snapshot());
+        Assert.True(FileAssociations.UnregisterAll(registry));
+
+        Assert.Equal(before, registry.Snapshot());
+    }
+
+    [Fact]
+    public void Unregistering_LaTeX_keeps_a_tex_capability_that_names_another_ProgID()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Register(registry, FileAssociations.Latex, Exe);
+        registry.SetValue(@"Software\Folio\Capabilities\FileAssociations", ".tex", RegistryData.String("Other.tex"));
+
+        FileAssociations.Unregister(registry, FileAssociations.Latex);
+
+        Assert.Equal(RegistryData.String("Other.tex"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".tex"));
+    }
+
     // ---- folders (ADR 0737) ----
 
     [Fact]

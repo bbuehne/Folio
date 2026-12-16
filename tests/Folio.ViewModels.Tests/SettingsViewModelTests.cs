@@ -40,7 +40,7 @@ public sealed class SettingsViewModelTests
         Assert.True(vm.ScriptsEnabledByDefault);
         Assert.False(vm.HtmlAllowRemoteContent);
         Assert.Equal("5", vm.PreviewThresholdMibText);
-        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml);
+        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml || vm.AssociateLatex); // all off (ADR 0828 keeps LaTeX off too)
         Assert.False(vm.FolioOnPath); // opt-in (owner decision q15)
         Assert.False(vm.ExplorerPreview); // opt-in (ADR 0736)
         Assert.True(vm.IsEditable);
@@ -70,17 +70,20 @@ public sealed class SettingsViewModelTests
         Assert.Equal("125%", vm.ZoomPercentText);
         Assert.True(vm.Minimap);
         Assert.Equal("1", vm.PreviewThresholdMibText);
+        Assert.True(vm.AssociateLatex); // the saved fileAssociations.latex applies again (ADR 0828)
     }
 
     [Fact]
-    public void A_settings_file_with_the_removed_latex_association_key_loads_cleanly_and_keeps_the_key_on_write()
+    public void A_settings_file_from_the_time_of_the_removed_latex_toggle_shows_it_again_and_keeps_it_on_write()
     {
-        // The .tex association toggle was removed (ADR 0200); old files may still carry the key. It is an unknown key
-        // now: no diagnostic, and it survives a write like any other unknown key (ADR 0050).
+        // ADR 0200 removed the .tex association toggle but kept its key on write; ADR 0828 brings the toggle back, so a value
+        // saved back then applies again: no diagnostic, the control shows it, and it survives writes of other settings.
         using var h = new SettingsHarness("""{ "fileAssociations": { "markdown": false, "latex": true } }""");
         using SettingsViewModel vm = Create(h);
         Assert.False(vm.HasDiagnostics);
         Assert.Empty(h.Store.Diagnostics);
+        Assert.True(vm.AssociateLatex);
+        Assert.True(h.Store.Current.FileAssociations.Latex);
 
         vm.AssociateMarkdown = true;
 
@@ -88,6 +91,10 @@ public sealed class SettingsViewModelTests
         Assert.True((bool?)json["fileAssociations"]!["markdown"]);
         Assert.True((bool?)json["fileAssociations"]!["latex"]);
         Assert.False(vm.HasDiagnostics);
+
+        vm.AssociateLatex = false;
+        Assert.False(h.Store.Current.FileAssociations.Latex);
+        Assert.False((bool?)ReadJson(h)["fileAssociations"]!["latex"]);
     }
 
     // ---- controls to file ----
@@ -116,6 +123,7 @@ public sealed class SettingsViewModelTests
         vm.PreviewThresholdMibText = "10";
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
+        vm.AssociateLatex = true;
         vm.AssociateFolders = true;
         vm.FolioOnPath = true;
         vm.ExplorerPreview = true;
@@ -137,7 +145,8 @@ public sealed class SettingsViewModelTests
         Assert.False(s.Html.ScriptsEnabledByDefault);
         Assert.True(s.Html.AllowRemoteContent);
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
-        Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html);
+        Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html && s.FileAssociations.Latex);
+        Assert.True((bool?)ReadJson(h)["fileAssociations"]!["latex"]);
         Assert.True(s.FileAssociations.Folders);
         Assert.True((bool?)ReadJson(h)["fileAssociations"]!["folders"]);
         Assert.True(s.Shell.FolioOnPath);

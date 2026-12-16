@@ -64,6 +64,7 @@ public sealed class ShellIntegrationFollower : IDisposable
         // Only the keys that reach the registry: fileAssociations.askToMakeDefault is read by the default-app offer alone (ADR 0735).
         if (e.OldSettings.FileAssociations.Markdown != e.NewSettings.FileAssociations.Markdown
             || e.OldSettings.FileAssociations.Html != e.NewSettings.FileAssociations.Html
+            || e.OldSettings.FileAssociations.Latex != e.NewSettings.FileAssociations.Latex
             || e.OldSettings.FileAssociations.Folders != e.NewSettings.FileAssociations.Folders
             || e.OldSettings.Shell != e.NewSettings.Shell)
         {
@@ -89,8 +90,8 @@ public sealed class ShellIntegrationFollower : IDisposable
                 }
 
                 _log.LogInformation(
-                    "Shell integration applied (markdown {Markdown}, html {Html}, folders {Folders}, changed {Changed}; folio on PATH {OnPath}: {Path}; explorer preview {Preview}: registered {Registered}, left to another handler {Blocked}) for {Exe}",
-                    run.Associations.Markdown, run.Associations.Html, run.Associations.Folders, run.Result.AssociationsChanged, run.FolioOnPath, run.Result.Path,
+                    "Shell integration applied (markdown {Markdown}, html {Html}, latex {Latex}, folders {Folders}, changed {Changed}; folio on PATH {OnPath}: {Path}; explorer preview {Preview}: registered {Registered}, left to another handler {Blocked}) for {Exe}",
+                    run.Associations.Markdown, run.Associations.Html, run.Associations.Latex, run.Associations.Folders, run.Result.AssociationsChanged, run.FolioOnPath, run.Result.Path,
                     run.ExplorerPreview, string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []), _integration.ExePath);
                 if (!run.ExplorerPreview)
                 {

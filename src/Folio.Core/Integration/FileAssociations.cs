@@ -16,7 +16,7 @@ public sealed record RegistryEntry(string Key, string? Name, RegistryData Data);
 /// <c>HKCU\Software\Classes</c> (relative to the <see cref="IRegistryAccess"/> root); nothing under HKLM and never
 /// <c>UserChoice</c>. For each enabled type Folio writes:
 /// <list type="bullet">
-/// <item>its ProgID (<c>Folio.Markdown</c>, <c>Folio.Html</c>): type name, the type's own icon (<c>Assets\&lt;type&gt;.ico</c>
+/// <item>its ProgID (<c>Folio.Markdown</c>, <c>Folio.Html</c>, <c>Folio.Latex</c>): type name, the type's own icon (<c>Assets\&lt;type&gt;.ico</c>
 /// beside the exe) and the open command;</item>
 /// <item><c>.ext\OpenWithProgids\&lt;ProgID&gt;</c> (REG_NONE), so Folio appears in Explorer's "Open with" list and in
 /// Windows' default-apps choice. The extension's default value is never written: Folio never makes itself the default;
@@ -55,8 +55,11 @@ public static class FileAssociations
 
     public static FileTypeRegistration Html { get; } = new("Folio.Html", "HTML document", [".html", ".htm"], "Html.ico");
 
+    /// <summary>LaTeX (ADR 0828): back after ADR 0200 removed it; <c>.tex</c> only (no <c>.latex</c>: Folio opens what the viewer renders).</summary>
+    public static FileTypeRegistration Latex { get; } = new("Folio.Latex", "LaTeX document", [".tex"], "Latex.ico");
+
     /// <summary>Every type Folio can register, in a fixed order.</summary>
-    public static IReadOnlyList<FileTypeRegistration> All { get; } = [Markdown, Html];
+    public static IReadOnlyList<FileTypeRegistration> All { get; } = [Markdown, Html, Latex];
 
     /// <summary>Per-user registered applications (Default Programs), relative to the HKCU root.</summary>
     public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
@@ -77,7 +80,7 @@ public static class FileAssociations
     public const string CapabilityAssociationsKey = CapabilitiesKey + @"\FileAssociations";
 
     /// <summary>The description Windows shows for Folio (required: without it Folio is not listed).</summary>
-    public const string ApplicationDescription = "View and edit Markdown and HTML files, live as they change.";
+    public const string ApplicationDescription = "View and edit Markdown, HTML and LaTeX files, live as they change.";
 
     /// <summary><c>"&lt;exe&gt;" "%1"</c>: the exe always quoted (install paths contain spaces), the file as one argument.</summary>
     public static string OpenCommand(string exePath) => Quote(exePath) + " \"%1\"";
@@ -348,6 +351,7 @@ public static class FileAssociations
         ArgumentNullException.ThrowIfNull(type);
         return ReferenceEquals(type, Markdown) ? settings.Markdown
             : ReferenceEquals(type, Html) ? settings.Html
+            : ReferenceEquals(type, Latex) ? settings.Latex
             : throw new ArgumentException("Not one of FileAssociations.All.", nameof(type));
     }
 

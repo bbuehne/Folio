@@ -57,3 +57,5 @@ app. Implemented by Beads folio-72m.31.
   returns after 1.0, re-adding the descriptor makes the old value take effect again.
 - Tests: `.tex` offers Raw only (format, tab and command level); the legacy key loads clean and survives a write;
   the Settings window control lists no longer include `Setting_AssociateLatex`.
+- 2026-12-16: the toggle is back (ADR 0828, folio-06s.3): the descriptor, `FileAssociationSettings.Latex`, `AssociateLatex` and
+  the Settings and Welcome controls return, and an old `fileAssociations.latex` value applies again.

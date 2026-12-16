@@ -49,6 +49,7 @@ public class WelcomeWindowTests
         Assert.False(path.IsChecked);
         Assert.False(markdown.IsChecked);
         Assert.False(html.IsChecked);
+        Assert.False(FolioApp.Find(welcome, "Welcome_AssociateLatex").AsCheckBox().IsChecked);
         Assert.True(FolioApp.Find(welcome, "Welcome_CheckForUpdates").AsCheckBox().IsChecked);
         Assert.Contains(SimulatedRoot, FolioApp.Find(welcome, "Welcome_InstallFolder").AsTextBox().Text, StringComparison.Ordinal);
         Assert.Contains("Settings", FolioApp.Find(welcome, "Welcome_ChangeLater").Name, StringComparison.Ordinal);

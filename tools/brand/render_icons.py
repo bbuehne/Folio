@@ -20,7 +20,7 @@ BRAND = ROOT / "assets" / "brand"
 OUT = ROOT / "src" / "Folio.App.Wpf" / "Assets"
 SMALL = [16, 20, 24, 32]
 LARGE = [40, 48, 64, 256]
-ICONS = {"Folio.ico": "folio-app", "Markdown.ico": "folio-markdown", "Html.ico": "folio-html"}
+ICONS = {"Folio.ico": "folio-app", "Markdown.ico": "folio-markdown", "Html.ico": "folio-html", "Latex.ico": "folio-latex"}
 
 
 def render(svg_path: pathlib.Path, size: int) -> Image.Image:

@@ -298,6 +298,7 @@ Status meanings:
 | [0824](0824-find-and-replace-in-the-open-document.md) | Find and Replace in the open document, in every view; the Edit menu | Accepted (revisit) | 2026-12-14 |
 | [0825](0825-replace-in-files.md) | Replace in Files: preview first, byte-exact writes, stale refusal, undo until Folio closes | Accepted (revisit) | 2026-12-14 |
 | [0827](0827-window-tests-and-sleeping-displays.md) | Window tests and screenshots stop clearly when the displays sleep | Accepted (revisit) | 2026-12-16 |
+| [0828](0828-tex-file-association-toggle-returns.md) | The .tex file-association toggle returns (off by default, `.tex` only, own icon) | Accepted (revisit) | 2026-12-16 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

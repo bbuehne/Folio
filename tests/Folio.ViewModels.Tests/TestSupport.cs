@@ -67,14 +67,28 @@ internal sealed class FakeDialogs : IDialogService
     }
 }
 
-/// <summary>Runs posted work inline, or queues it when <see cref="Deferred"/> is set so tests can check marshalling.</summary>
+/// <summary>
+/// Runs posted work inline, or queues it when <see cref="Deferred"/> is set so tests can check marshalling. The queue is locked:
+/// code under test posts from pool threads (background searches, planners) while the test thread pumps (folio-hee, folio-5k2).
+/// Actions run outside the lock, on the pumping thread, as on a real UI thread.
+/// </summary>
 internal sealed class FakeDispatcher : IUiDispatcher
 {
     private readonly Queue<Action> _queue = new();
+    private readonly Lock _gate = new();
 
     public bool Deferred { get; set; }
 
-    public int Pending => _queue.Count;
+    public int Pending
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _queue.Count;
+            }
+        }
+    }
 
     public bool CheckAccess() => !Deferred;
 
@@ -82,7 +96,10 @@ internal sealed class FakeDispatcher : IUiDispatcher
     {
         if (Deferred)
         {
-            _queue.Enqueue(action);
+            lock (_gate)
+            {
+                _queue.Enqueue(action);
+            }
         }
         else
         {
@@ -98,9 +115,20 @@ internal sealed class FakeDispatcher : IUiDispatcher
 
     public void Pump()
     {
-        while (_queue.Count > 0)
+        while (true)
         {
-            _queue.Dequeue()();
+            Action next;
+            lock (_gate)
+            {
+                if (!_queue.TryDequeue(out Action? queued))
+                {
+                    return;
+                }
+
+                next = queued;
+            }
+
+            next();
         }
     }
 }

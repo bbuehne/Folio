@@ -2320,3 +2320,29 @@ Built to ADR 0830 (Accepted, revisit).
   `CoreWebView2.PrintAsync` prints a PDF shown by it (Microsoft's documentation does not cover PDF documents); no real printer
   was used; that scripts off also disables PDF JavaScript in the engine. If CI shows the viewer cannot load or print here, ADR
   0830 names the fallback (pdf.js raster printing). Real-Tectonic tests were not run for this change.
+
+### Concurrent waiting launches test: pipe connects held the thread pool (folio-n1f)
+`ConnectOrStartPrimaryTests.ConcurrentWaitingLaunches_ShareOnePrimary` failed once on CI (run 49157767618): a started primary
+that lost the election could not connect within its 10 s `StartupTimeout`. The election was not at fault. Traced runs showed the
+winner's pipe was open within 5 ms and one client's pipe connect succeeded then, but the winner's accept loop did not run again
+for 10 to 25 s, so no second pipe instance existed and every other connect timed out with `TimeoutException` (pipe busy).
+Thread-pool samples during the stall showed 8 threads, 3 to 8 work items queued, and completions every second, for the whole
+10 s. Cause: `NamedPipeClientStream.ConnectAsync` runs its blocking wait loop (`CreateFile`/`WaitNamedPipe`/spin) on one pool
+thread for the attempt's whole timeout, queued with `Task.Factory.StartNew` onto the calling pool thread's local queue. The
+election retries inline when an attempt fails, so each retry loop ran every attempt on the same pool thread, which takes its own
+local work first. With as many loops as pool threads (6 waiting launches plus the losing primaries, all in one test process, beside other tests, on a
+small CI runner), the global queue (the server's accept continuation) waited. The pool added no thread because work items kept
+completing. Separate processes, as in the product, do not share a pool, so this was mostly a test-process effect. But any process
+that runs several connect loops beside other pool work (the `folio mcp` server, tests) could stall the same way. So the product
+was fixed and the test was not changed.
+Fix: `CurrentUserPipe.ConnectAsync` connects in blocking slices of at most 50 ms (`pipe.Connect(slice)` on a pool thread), with a
+10 ms `Task.Delay` between slices. That frees the thread, and the next slice is queued from a timer callback, not chained on the
+same thread. Timeout, cancellation (`OperationCanceledException`) and the server checks after connecting are unchanged.
+Evidence: with `DOTNET_PROCESSOR_COUNT` set to 4, 2 or 1 (it sets the pool size the runtime assumes and adds no CPU load), a temporary
+in-process loop of the test's scenario failed 4 of 310 iterations before the fix, each with a 10 to 25 s stall. Without the setting (24 cores) it failed 0 of 40. After the fix it
+failed 0 of 240 at 4 and 2, and 60 iterations took about 5 s. New regression test `PipeConnectThreadPoolTests` caps the pool at its
+current size, runs more connect retry loops than threads, and requires a queued work item to run within 1 s. Before the fix it
+failed 3 of 3 (the item did not run within 3 s; uncapped at 4 processors it waited 11 s). After the fix it passed 3 of 3. It runs in a
+non-parallel collection because it caps the process's thread pool.
+**Not verified.** Whether CI's single failure had exactly this interleaving. The CI log has no pool data, but the symptom
+(the test took 11 s and the losing primary timed out with `TimeoutException`) matches the reproduction.

@@ -5,7 +5,8 @@ namespace Folio.App.Wpf.Tests.Infrastructure;
 
 /// <summary>
 /// One measurement window of UI responsiveness: the latency probe (foreground delay asserted,
-/// Input-priority delay logged), the UI-thread operation and message monitor, UI-thread CPU time
+/// Input-priority delay logged, each sampled continuously on its own thread, ADR 0831), the UI-thread
+/// operation and message monitor, UI-thread CPU time
 /// and GC pauses (attribution), all timed from the same origin so the log lines
 /// can be lined up ("at +N ms").
 /// </summary>

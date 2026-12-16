@@ -6,15 +6,15 @@ using System.Windows.Threading;
 namespace Folio.App.Wpf.Tests.Infrastructure;
 
 /// <summary>
-/// Measures how long the UI thread is unavailable. A background thread posts a Win32 message to a
-/// message-only window owned by the UI thread, waits until the UI thread has handled it, sleeps ~1 ms
-/// and repeats, alternating two kinds of sample; for each it records two delays:
+/// Measures how long the UI thread is unavailable. Two background threads, one per kind of sample, each
+/// post a Win32 message to a message-only window owned by the UI thread, wait until the UI thread has
+/// handled it, sleep ~1 ms and repeat; for each sample they record two delays:
 /// <list type="bullet">
 /// <item><b>Queue delay</b>: from posting to the UI thread starting the work, timed on the UI thread.</item>
 /// <item><b>Round trip</b> (diagnostic): from posting to the probe thread seeing the result; it also
 /// contains the probe thread's own wake-up.</item>
 /// </list>
-/// The two kinds answer different questions (ADR 0092 as amended by folio-72m.23, and ADR 0134):
+/// The two kinds answer different questions (ADR 0092 as amended by folio-72m.23, ADR 0134 and ADR 0831):
 /// <list type="bullet">
 /// <item><b>Foreground</b> (asserted): the posted message itself. It waits behind the running handler
 /// and every message already posted to the thread, as a keystroke or click does (Windows hands input to
@@ -25,7 +25,12 @@ namespace Folio.App.Wpf.Tests.Infrastructure;
 /// defers them to a 1 ms <c>WM_TIMER</c>, delivered only once the posted queue is empty, so this delay
 /// also counts time the thread was busy with a steady stream of short posted messages.</item>
 /// </list>
-/// The probe never calls into the dispatcher from its own thread (folio-72m.29, ADR 0134): a
+/// The kinds run on separate threads so that a foreground sample is always in flight (ADR 0831, folio-8t9).
+/// One thread used to alternate them; while it waited on an Input-priority sample, which is deferred for as
+/// long as posted messages keep arriving, no foreground message was posted, so a stall that fell in that
+/// wait was missed by the asserted maximum (10 of 10 local runs of FindInFilesPanelTests, 320 to 370 ms)
+/// and <see cref="UiStallSampler"/>, which watches the pending foreground sample, recorded no stack for it.
+/// The probe never calls into the dispatcher from its own threads (folio-72m.29, ADR 0134): a
 /// cross-thread <c>Dispatcher.Invoke</c> takes the dispatcher's internal lock and readies the UI thread
 /// while holding it, and on a CPU-starved machine the probe thread was caught preempted inside that
 /// lock while the UI thread waited for it for 260 ms to 1.1 s. A measurement that causes the stall it
@@ -37,19 +42,16 @@ internal sealed class UiLatencyProbe : IDisposable
     private const int ProbeMessage = 0x8000 + 0x31; // WM_APP + n
 
     private readonly Dispatcher _dispatcher;
-    private readonly Thread _thread;
     private readonly long _origin;
     private readonly ThreadCpuClock? _uiCpu;
-    private readonly Stats _foreground = new("Foreground (posted message)");
-    private readonly Stats _input = new("Input-priority");
+    private readonly Sampler _foreground;
+    private readonly Sampler _input;
+    private readonly Action _recordInput;
     private readonly HwndSource _window;
     private readonly nint _handle;
-    private readonly AutoResetEvent _handled = new(false);
     private volatile bool _stop;
     private int _foregroundOursSamples;
     private long _foregroundPendingSince;
-    private long _started;
-    private double _cpuAtStart;
 
     /// <param name="origin">Stopwatch timestamp that "at +N ms" in <see cref="ToString"/> counts from.</param>
     /// <param name="uiCpu">CPU clock of the UI thread, to report how much of the longest delay the UI thread spent running.</param>
@@ -59,23 +61,28 @@ internal sealed class UiLatencyProbe : IDisposable
         _dispatcher = dispatcher;
         _uiCpu = uiCpu;
         _origin = origin ?? Stopwatch.GetTimestamp();
+        _foreground = new Sampler(new Stats("Foreground (posted message)"), 0);
+        _input = new Sampler(new Stats("Input-priority"), 1);
+        _recordInput = () => Record(_input);
         _window = new HwndSource(new HwndSourceParameters("Folio UI latency probe") { ParentWindow = -3, WindowStyle = 0 });
         _window.AddHook(OnMessage);
         _handle = _window.Handle;
-        _thread = new Thread(Run) { IsBackground = true, Name = "UI latency probe" };
-        _thread.Start();
+        _foreground.Thread = new Thread(() => Run(_foreground)) { IsBackground = true, Name = "UI latency probe (foreground)" };
+        _input.Thread = new Thread(() => Run(_input)) { IsBackground = true, Name = "UI latency probe (Input priority)" };
+        _foreground.Thread.Start();
+        _input.Thread.Start();
     }
 
     /// <summary>Stopwatch timestamp at which the foreground sample now waiting was posted; 0 if none is waiting.</summary>
     public long ForegroundPendingSince => Volatile.Read(ref _foregroundPendingSince);
 
     /// <summary>Longest wait of a posted message before the UI thread handled it (the asserted quantity).</summary>
-    public double MaxMs => _foreground.MaxQueueMs;
+    public double MaxMs => _foreground.Stats.MaxQueueMs;
 
     /// <summary>Longest wait until an Input-priority operation ran (diagnostic, see the class remarks).</summary>
-    public double MaxInputPriorityMs => _input.MaxQueueMs;
+    public double MaxInputPriorityMs => _input.Stats.MaxQueueMs;
 
-    public int Samples => _foreground.Samples + _input.Samples;
+    public int Samples => _foreground.Stats.Samples + _input.Stats.Samples;
 
     /// <summary>Samples in which a window of the test process was the foreground window (focus taken from the user).</summary>
     public int ForegroundOursSamples => Volatile.Read(ref _foregroundOursSamples);
@@ -85,44 +92,43 @@ internal sealed class UiLatencyProbe : IDisposable
     {
         if (message != ProbeMessage) return 0;
         handled = true;
-        if (wParam == 0)
+        if (wParam == _foreground.Kind)
         {
             Volatile.Write(ref _foregroundPendingSince, 0);
-            Record();
+            Record(_foreground);
         }
         else
         {
-            _dispatcher.BeginInvoke(DispatcherPriority.Input, Record);
+            _dispatcher.BeginInvoke(DispatcherPriority.Input, _recordInput);
         }
 
         return 0;
     }
 
-    private void Record()
+    private void Record(Sampler sampler)
     {
-        _started = Stopwatch.GetTimestamp();
-        _cpuAtStart = _uiCpu?.ReadMs() ?? double.NaN;
-        _handled.Set();
+        sampler.Started = Stopwatch.GetTimestamp();
+        sampler.CpuAtStart = _uiCpu?.ReadMs() ?? double.NaN;
+        sampler.Handled.Set();
     }
 
-    private void Run()
+    private void Run(Sampler sampler)
     {
-        bool foreground = true;
+        bool foreground = ReferenceEquals(sampler, _foreground);
         while (!_stop)
         {
-            Stats stats = foreground ? _foreground : _input;
             long t0 = Stopwatch.GetTimestamp();
             double cpuAtPost = _uiCpu?.ReadMs() ?? double.NaN;
             if (foreground) Volatile.Write(ref _foregroundPendingSince, t0);
-            if (!PostMessage(_handle, ProbeMessage, foreground ? 0 : 1, 0))
+            if (!PostMessage(_handle, ProbeMessage, sampler.Kind, 0))
             {
-                Volatile.Write(ref _foregroundPendingSince, 0);
+                if (foreground) Volatile.Write(ref _foregroundPendingSince, 0);
                 return; // window destroyed: the UI thread is shutting down
             }
 
-            // The AutoResetEvent orders the UI thread's writes of _started/_cpuAtStart before these reads.
+            // The AutoResetEvent orders the UI thread's writes of Started/CpuAtStart before these reads.
             bool done;
-            while (!(done = _handled.WaitOne(100)))
+            while (!(done = sampler.Handled.WaitOne(100)))
             {
                 if (_stop && !foreground) break; // an Input-priority sample may not run before shutdown
             }
@@ -130,13 +136,12 @@ internal sealed class UiLatencyProbe : IDisposable
             if (!done) return;
 
             long t1 = Stopwatch.GetTimestamp();
-            stats.Add(
-                Stopwatch.GetElapsedTime(t0, _started).TotalMilliseconds,
+            sampler.Stats.Add(
+                Stopwatch.GetElapsedTime(t0, sampler.Started).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds,
                 Stopwatch.GetElapsedTime(_origin, t0).TotalMilliseconds,
-                _cpuAtStart - cpuAtPost);
-            if (TestWindows.ForegroundIsOurs()) _foregroundOursSamples++;
-            foreground = !foreground;
+                sampler.CpuAtStart - cpuAtPost);
+            if (TestWindows.ForegroundIsOurs()) Interlocked.Increment(ref _foregroundOursSamples);
             Thread.Sleep(1); // probe cadence, not a synchronization wait
         }
     }
@@ -145,19 +150,40 @@ internal sealed class UiLatencyProbe : IDisposable
     public async Task StopAsync()
     {
         _stop = true;
-        await Task.Run(() => _thread.Join());
+        await Task.Run(() =>
+        {
+            _foreground.Thread!.Join();
+            _input.Thread!.Join();
+        });
         _window.RemoveHook(OnMessage);
         _window.Dispose();
-        // _handled is not disposed: an Input-priority operation queued before the stop may still set it.
+        // The Handled events are not disposed: an Input-priority operation queued before the stop may still set one.
     }
 
     public void Dispose() => _stop = true;
 
-    public override string ToString() => $"{_foreground}; {_input}; test process had the foreground window in {ForegroundOursSamples} samples";
+    public override string ToString() => $"{_foreground.Stats}; {_input.Stats}; test process had the foreground window in {ForegroundOursSamples} samples";
 
     [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostMessage(nint hwnd, int message, nint wParam, nint lParam);
+
+    /// <summary>One kind of sample: its thread, its handshake with the UI thread, and its statistics.</summary>
+    private sealed class Sampler(Stats stats, nint kind)
+    {
+        public Stats Stats { get; } = stats;
+
+        public nint Kind { get; } = kind;
+
+        public AutoResetEvent Handled { get; } = new(false);
+
+        public Thread? Thread { get; set; }
+
+        // Written by the UI thread before Handled.Set, read by the sampler's thread after WaitOne.
+        public long Started { get; set; }
+
+        public double CpuAtStart { get; set; }
+    }
 
     private sealed class Stats(string name)
     {

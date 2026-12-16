@@ -41,14 +41,14 @@ public class CopyRichTextTests
         Assert.True(copy.IsEnabled, "Copy as Rich Text must be enabled for a Markdown tab");
         copy.AsMenuItem().Invoke();
 
-        Window message = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window message = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The 'Nothing to copy' message did not appear as a modal window of the main window.");
         Assert.Equal("Nothing to copy", message.Title);
         string text = string.Join("\n", message.FindAllDescendants().Select(e => e.Name));
         Assert.Contains("rendered view", text, StringComparison.Ordinal);
         Assert.Contains("clipboard was not changed", text, StringComparison.Ordinal);
         FolioApp.Find(message, "OkButton").AsButton().Invoke();
-        Assert.True(Retry.WhileTrue(() => window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result, "the message must close");
+        Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout, Poll).Result, "the message must close");
 
         Assert.Equal(before, File.ReadAllBytes(file));
     }

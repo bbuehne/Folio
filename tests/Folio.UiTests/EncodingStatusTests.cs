@@ -48,7 +48,7 @@ public class EncodingStatusTests
 
     private static Window WaitForDialog(FolioApp app, Window owner) =>
         Retry.WhileNull(
-            () => owner.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog")
+            () => FolioApp.TryDialog(owner, "ShellDialog")
                   ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "ShellDialog"),
             FolioApp.Timeout,
             TimeSpan.FromMilliseconds(200)).Result

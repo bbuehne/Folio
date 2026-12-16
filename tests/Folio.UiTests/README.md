@@ -28,6 +28,10 @@ Rules every test here follows:
     banner are children of the tab (`FindChild`, `HasVisibleChild`); `EditorHost` is a child of the selected tab
     (`TryEditorHost`).
   - Status bar items: `FolioApp.WaitForStatus`. Top-level menus: `FolioApp.TopMenu`.
+  - Dialogs, settings, palette and Quick Open: `FolioApp.TryDialog/WaitForDialog(owner, id)`. Never
+    FlaUI's `Window.ModalWindows`: in FlaUI 5.0.0 it is a `FindAllDescendants` of the window, so it walks the
+    WebView2s (folio-eqx, a 38 s timeout on CI). Owned windows are children of their owner; the helper searches
+    children of type Window and the process's top-level windows only.
   - `FolioApp.Find` and `WaitForElement` search descendants and refuse a root of `MainWindow`, `TabHost`,
     `DocumentTab` or `EditorHost`. Use them only under WPF-only roots: the settings window, the command palette,
     shell dialogs and menus.

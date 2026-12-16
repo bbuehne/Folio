@@ -24,7 +24,7 @@ public class SettingsWindowTests
     /// </summary>
     private static Window? FindSettingsWindow(FolioApp app, Window main, TimeSpan timeout) =>
         Retry.WhileNull(
-            () => main.ModalWindows.FirstOrDefault(w => w.AutomationId == "SettingsWindow")
+            () => FolioApp.TryDialog(main, "SettingsWindow")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window))
                     .FirstOrDefault(w => w.AutomationId == "SettingsWindow")?.AsWindow()
                 ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "SettingsWindow"),

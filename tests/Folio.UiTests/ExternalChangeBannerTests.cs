@@ -93,10 +93,10 @@ public class ExternalChangeBannerTests
 
         // Reload discards the text, so it asks first; the question belongs to this window (modal over it).
         FolioApp.FindChild(banner, "ExternalChange_Reload").AsButton().Invoke();
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The Reload confirmation did not appear as a modal window of the main window.");
         FolioApp.Find(dialog, "CancelButton").AsButton().Invoke();
-        WaitUntil(() => window.ModalWindows.All(w => w.AutomationId != "ShellDialog"), "the confirmation must close");
+        WaitUntil(() => FolioApp.TryDialog(window, "ShellDialog") is null, "the confirmation must close");
         banner = WaitForBanner(window, "notes.md"); // still there, nothing was discarded
         FolioApp.WaitForStatus(window, "StatusWordCount", e => e.Name != "Word count: 5 words");
 

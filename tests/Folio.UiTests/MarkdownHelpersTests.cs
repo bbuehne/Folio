@@ -34,7 +34,7 @@ public class MarkdownHelpersTests
 
         FolioApp.InvokeMenu(main, "Menu_View", "app.commandPalette");
         AutomationElement palette = Retry.WhileNull(
-            () => main.ModalWindows.FirstOrDefault(w => w.AutomationId == "CommandPalette")
+            () => FolioApp.TryDialog(main, "CommandPalette")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)).FirstOrDefault(w => w.AutomationId == "CommandPalette"),
             FolioApp.Timeout,
             TimeSpan.FromMilliseconds(100)).Result ?? throw new TimeoutException("The command palette did not appear.");

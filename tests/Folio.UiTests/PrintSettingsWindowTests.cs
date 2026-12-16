@@ -15,7 +15,7 @@ public class PrintSettingsWindowTests
     {
         FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
         return Retry.WhileNull(
-            () => main.ModalWindows.FirstOrDefault(w => w.AutomationId == "SettingsWindow")
+            () => FolioApp.TryDialog(main, "SettingsWindow")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window))
                     .FirstOrDefault(w => w.AutomationId == "SettingsWindow")?.AsWindow()
                 ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "SettingsWindow"),

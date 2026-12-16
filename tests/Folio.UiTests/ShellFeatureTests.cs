@@ -81,12 +81,8 @@ public class ShellFeatureTests
         FolioApp.InvokeMenu(window, "Menu_File", "file.revert");
 
         // "Discard your changes ... and reload it from disk?" is a shell dialog; its confirm button is the default.
-        Window dialog = Retry.WhileNull(
-            () => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog")
-                  ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "ShellDialog"),
-            FolioApp.Timeout,
-            TimeSpan.FromMilliseconds(100)).Result
-            ?? throw new TimeoutException("The revert confirmation did not appear.");
+        // Children-only search (folio-eqx): Window.ModalWindows walked the WebView2s and timed out on CI.
+        Window dialog = FolioApp.WaitForDialog(window, "ShellDialog");
         AutomationElement[] buttons = dialog.FindAllDescendants(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Button));
         Assert.Contains(buttons, b => b.Name.Contains("Revert", StringComparison.OrdinalIgnoreCase));
         buttons.First(b => b.Name.Contains("Revert", StringComparison.OrdinalIgnoreCase)).AsButton().Invoke();
@@ -312,7 +308,7 @@ public class ShellFeatureTests
             shown ? "the tab must show the unsaved marker" : "the tab must not show the unsaved marker");
 
     private static Window? FindDialog(FolioApp app, Window owner) =>
-        owner.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog")
+        FolioApp.TryDialog(owner, "ShellDialog")
         ?? app.Application.GetAllTopLevelWindows(app.Automation).FirstOrDefault(w => w.AutomationId == "ShellDialog");
 
     /// <summary>Closes <paramref name="owner"/> (UIA WindowPattern.Close), repeating while no dialog shows, and waits for the prompt.</summary>

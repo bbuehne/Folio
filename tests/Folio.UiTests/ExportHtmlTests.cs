@@ -48,7 +48,7 @@ public class ExportHtmlTests
         html.AsMenuItem().Invoke();
 
         // The path prompt, pre-filled with the document's name in its folder.
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
         Assert.Equal("Export to HTML", dialog.Title);
         TextBox input = FolioApp.Find(dialog, "DialogInput").AsTextBox();
@@ -66,14 +66,14 @@ public class ExportHtmlTests
 
         // The fixture's "does not exist" image is missing on purpose: the file is written and the user is told, once (the blocked
         // remote image follows the document's policy and is not reported as an omission).
-        Window report = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result
+        Window report = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
             ?? throw new TimeoutException("The omissions message did not appear.");
         Assert.Equal("Exported \"relative-links-images.md\" with omissions", report.Title);
         string text = string.Join("\n", report.FindAllDescendants().Select(e => e.Name));
         Assert.Contains("1 image is not included", text, StringComparison.Ordinal);
         Assert.Contains("does%20not%20exist.png", text, StringComparison.Ordinal);
         FolioApp.Find(report, "OkButton").AsButton().Invoke();
-        Assert.True(Retry.WhileTrue(() => window.ModalWindows.Any(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, Poll).Result, "the message must close");
+        Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout, Poll).Result, "the message must close");
 
         Assert.Equal(before, File.ReadAllBytes(file));
     }

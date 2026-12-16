@@ -2321,6 +2321,7 @@ Built to ADR 0830 (Accepted, revisit).
   was used; that scripts off also disables PDF JavaScript in the engine. If CI shows the viewer cannot load or print here, ADR
   0830 names the fallback (pdf.js raster printing). Real-Tectonic tests were not run for this change.
 
+
 ### Concurrent waiting launches test: pipe connects held the thread pool (folio-n1f)
 `ConnectOrStartPrimaryTests.ConcurrentWaitingLaunches_ShareOnePrimary` failed once on CI (run 49157767618): a started primary
 that lost the election could not connect within its 10 s `StartupTimeout`. The election was not at fault. Traced runs showed the
@@ -2346,3 +2347,51 @@ failed 3 of 3 (the item did not run within 3 s; uncapped at 4 processors it wait
 non-parallel collection because it caps the process's thread pool.
 **Not verified.** Whether CI's single failure had exactly this interleaving. The CI log has no pool data, but the symptom
 (the test took 11 s and the losing primary timed out with `TimeoutException`) matches the reproduction.
+
+### UI tests: no whole-window search for dialogs (folio-eqx)
+
+- Cause: CI 49864591793 failed `ShellFeatureTests.File_Revert_discards...` with `COMException 0x80131505` (UIA "Operation timed
+  out") from `IUIAutomationElement.FindAll` inside FlaUI `Window.ModalWindows`, after 38 s. In FlaUI 5.0.0 `ModalWindows` is
+  `AutomationElement.FindAllDescendants` of the window (read from the 5.0.0 IL), so every poll walked the main window's whole
+  subtree, WebView2/Chromium accessibility trees included, against the UIA search rule (folio-72m.35).
+- Fix: `FolioApp.TryDialog(owner, id)` / `WaitForDialog`: modal Window children of the owner (recursing only into Window-type
+  children, 3 levels, for a dialog raised by a dialog), then the desktop's top-level windows of the owner's process. All 35
+  `ModalWindows` uses in 19 test files replaced; `CrashRecoveryTests` also ran `FindFirstDescendant` on MainWindow before
+  filtering it out (order fixed). README "UIA search rule" names the helper. Other deep searches checked: dialogs, menus,
+  palette, settings and the Find in Files panel are WPF-only roots; `HtmlPreviewUiTests.WaitForPageText` searches a small page
+  on purpose (unchanged).
+- Tests run (2026-12-16, local, FOLIO_NO_ACTIVATE=1, FOLIO_TEST_MONITOR=3): build 0 warnings. `ShellFeatureTests` 3 runs, 11/11
+  each. The other 18 changed classes once in one process: 52 total, 49 passed, 3 skipped (LatexPdfUiTests real-Tectonic
+  opt-in). The CI timeout itself was not reproduced locally; the fix removes the walk, it was not shown to fail before.
+- Follow-up: folio-8j3 (Folio.Snap `UiaDriver` uses `ModalWindows` the same way; not changed, Snap was not run in this wave).
+
+### UI latency probe: a foreground sample always in flight (folio-8t9)
+
+Built to ADR 0831 (Accepted, revisit).
+
+- Cause: `UiLatencyProbe` alternated foreground (asserted) and Input-priority (logged) samples on one thread. An Input-priority
+  sample waits as long as posted messages keep arriving (ADR 0092), and meanwhile no foreground message was posted, so a stall
+  overlapping it never reached the asserted maximum, and `UiStallSampler` (which watches the pending foreground sample)
+  recorded no stack for it. folio-00c saw this 10 of 10 times in `FindInFilesPanelTests`.
+- Fix: one thread per sample kind, each with its own handshake; the foreground thread posts continuously (~1 ms cadence).
+  The asserted quantity keeps its meaning (wait of a posted message, timed on the UI thread); limits unchanged (250 ms).
+  Users (`LargeDocumentTests`, `FindInFilesPanelTests`, `WebViewThreadTests`, `SpareWebViewMeasurementTests`,
+  `WpfClipboardWriteTests`) read only `MaxBlockedMs`/`MaxMs` and needed no change.
+- Tests run (2026-12-16, local Debug, 24 logical processors, FOLIO_NO_ACTIVATE=1, FOLIO_TEST_MONITOR=3): build 0 warnings. Full
+  `Folio.App.Wpf.Tests`: 500 total, 499 passed, 1 failed:
+  `TabEditorTests.A_tab_moved_to_another_window_gets_a_new_editor_there...` (TabEditorTests.cs:620, the new page had not
+  scrolled to Line 300), which passed when rerun alone and does not use the probe; filed folio-a8y.
+- Stalls the stricter probe shows: `FindInFilesPanelTests` 10 000 matches, foreground 73.2 ms at +56 ms (Input priority
+  92.9 ms); sampler: UI thread Running in `MediaContext.RenderMessageHandler` (first render/layout of the results), ~63 ms UI
+  CPU, plus an 11 ms gen0 GC. Real UI-thread work, under the 250 ms limit; not filed. No stall over 250 ms was found.
+- Not run: CI or a CPU-constrained/loaded machine with the new probe.
+
+### LargeDocumentTests new-tab wait under load (folio-63y)
+
+- With the corrected probe (folio-8t9), `LargeDocumentTests` 10 consecutive runs (one process at a time, no other test load):
+  10/10 runs passed, 3/3 tests each. Longest foreground wait over the runs: new tab 50 MB 7.1 to 36.5 ms, new tab 5 characters
+  1.7 to 21.1 ms, `doc.open` 50 MB 1.3 to 6.0 ms, `doc.getText` 50 MB 1.3 to 5.6 ms. No sample was overdue by more than 40 ms, so
+  there were no stall stacks to attribute and no UI-thread work to fix. Limit stays 250 ms.
+- Not reproduced: the original failure happened under CPU contention from another agent's test runs; this machine was not
+  loaded here. The failure is not explained beyond ADR 0092/0134's known causes under contention (thread `Ready`, window-manager
+  lock waits); if it recurs, the probe now records the stall's stack wherever it falls.

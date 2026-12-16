@@ -126,7 +126,7 @@ public class LatexPdfUiTests
         Assert.True(pdf.IsEnabled, "Export to PDF must be enabled for a LaTeX tab");
         pdf.AsMenuItem().Invoke();
 
-        Window dialog = Retry.WhileNull(() => window.ModalWindows.FirstOrDefault(w => w.AutomationId == "ShellDialog"), FolioApp.Timeout, poll).Result
+        Window dialog = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, poll).Result
             ?? throw new TimeoutException("The export path prompt did not appear as a modal window of the main window.");
         Assert.Equal("Export to PDF", dialog.Title);
         TextBox input = FolioApp.Find(dialog, "DialogInput").AsTextBox();
@@ -148,7 +148,7 @@ public class LatexPdfUiTests
             .Single(p => string.Equals(Path.GetFileName(Path.GetDirectoryName(p)), "out", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(File.ReadAllBytes(compiled), written);
         Assert.Equal(before, File.ReadAllBytes(file));
-        Assert.DoesNotContain(window.ModalWindows, w => w.AutomationId == "ShellDialog"); // no error and no question: the document is saved
+        Assert.Null(FolioApp.TryDialog(window, "ShellDialog")); // no error and no question: the document is saved
         Assert.Equal(["exported.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
     }
 

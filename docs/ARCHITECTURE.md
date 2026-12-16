@@ -376,6 +376,12 @@ folio-7kw.5.]** All of it is `src/Folio.Core/Latex/`, behind interfaces a view m
   dependency discovery (`\input`, `\include`, `\subfile`, `\bibliography`, `\addbibresource`, plus Tectonic's makefile rules).
 - `TectonicLogParser`: `.log` plus console into `LatexDiagnostic` (severity, kind, file as TeX named it, full path when it
   is on disk, line, message, detail).
+- `LatexBuildFolderPruner` (folio-06s.1, ADR 0829): at startup, after first paint, on the thread pool (wired next to the
+  recent-list pruner in `PrimaryShell`), removes build folders not used for 30 days. "Used" is the `last-used` stamp the
+  compiler sets on every compile (NTFS does not update a folder's time for writes below it) or any newer file inside. Keeps
+  folders whose `build.lock` is held (`CacheFileLock.TryAcquire`, held during the delete) and those of roots open now
+  (`LatexBuildService.OpenRootPaths()`); deletes only direct children of `builds` with a build-folder name, unlinks
+  junctions without following them, refuses a `builds` that is itself a link; partial failures are retried next start.
 
 Tests: `tests/Folio.Core.Tests/Latex/` (fake HTTP, fake process, fake clock; parser tests over real Tectonic 0.17.0 output
 captured in `Latex/TestData/logs`); `LatexRealCompileTests` run the real Tectonic on the fixtures when

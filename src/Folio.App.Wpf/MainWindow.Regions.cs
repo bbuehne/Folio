@@ -98,7 +98,7 @@ public partial class MainWindow
         {
             switch (node)
             {
-                case HtmlPreviewView:
+                case HtmlPreviewView or PdfPreviewView:
                     return FocusRegion.Preview;
                 case EditorWebView:
                     inPage = true;
@@ -148,9 +148,19 @@ public partial class MainWindow
             case FocusRegion.ChangeBanner:
                 return Descendants(TabHost).OfType<ExternalChangeBanner>().FirstOrDefault(b => b.IsVisible) is { } banner && FocusFirstIn(banner);
             case FocusRegion.Preview when htmlView:
-                if (editor?.HtmlView is not { IsVisible: true } html) return false;
-                html.FocusPage();
-                return true;
+                if (editor?.HtmlView is { IsVisible: true } html)
+                {
+                    html.FocusPage();
+                    return true;
+                }
+
+                if (editor?.PdfView is { IsVisible: true } pdf)
+                {
+                    pdf.FocusPage();
+                    return true;
+                }
+
+                return false;
             default:
                 // A region of the editor page: the page gets the system focus, then the region the page's keyboard.
                 if (tab is null || editor is not { IsShown: true }) return false;

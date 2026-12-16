@@ -24,26 +24,32 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
     private readonly ILogger _log;
     private readonly DispatcherTimer _suspendTimer;
     private readonly Func<TabEditor, HtmlPreviewView?>? _createHtmlView;
+    private readonly Func<TabEditor, PdfPreviewView?>? _createPdfView;
     private IDisposable? _surfaceRegistration;
     private IDisposable? _htmlSurfaceRegistration;
+    private IDisposable? _pdfSurfaceRegistration;
     private Window? _surfaceWindow;
     private bool _disposed;
 
     /// <param name="createHtmlView">Creates the isolated HTML view of an HTML tab (SPEC 5.6, ADR 0406); null when there is no
     /// user-content environment (the HTML tab then has no rendered view).</param>
+    /// <param name="createPdfView">Creates the PDF view of a LaTeX tab (SPEC 5.5, ADR 0203); null when there is no user-content
+    /// environment.</param>
     public TabEditor(
         DocumentTabViewModel tab,
         EditorWebView view,
         BridgeSession session,
         TimeSpan suspendDelay,
         ILogger log,
-        Func<TabEditor, HtmlPreviewView?>? createHtmlView = null)
+        Func<TabEditor, HtmlPreviewView?>? createHtmlView = null,
+        Func<TabEditor, PdfPreviewView?>? createPdfView = null)
     {
         Tab = tab;
         View = view;
         Session = session;
         _log = log;
         _createHtmlView = createHtmlView;
+        _createPdfView = createPdfView;
         CreatedAt = Stopwatch.GetTimestamp();
         _suspendTimer = new DispatcherTimer(DispatcherPriority.Background, view.Dispatcher) { Interval = suspendDelay };
         _suspendTimer.Tick += OnSuspendTimer;
@@ -56,14 +62,24 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
     /// <summary>The tab's view mode or format changed: the window lays the editor and the HTML view out again (ADR 0406).</summary>
     public event Action<TabEditor>? LayoutChanged;
 
+    /// <summary>The PDF view of a LaTeX tab, created the first time the tab shows a rendered view; null otherwise (folio-7kw.4).</summary>
+    public PdfPreviewView? PdfView { get; private set; }
+
+    /// <summary>The view laid out beside the editor page: the HTML view or the PDF view, or null.</summary>
+    public FrameworkElement? SideView => (FrameworkElement?)HtmlView ?? PdfView;
+
     /// <summary>True when the tab is an HTML document whose rendered view is the isolated WebView2.</summary>
     public bool IsHtml => Tab.Format.Kind == FormatKind.Html;
 
+    /// <summary>True when the tab is a LaTeX document whose rendered view is the PDF view (ADR 0203).</summary>
+    public bool IsLatex => Tab.Format.Kind == FormatKind.LaTeX;
+
     /// <summary>
-    /// Which of the two panes the tab shows (ADR 0406): the editor page (Monaco; for non-HTML tabs also their preview, which
-    /// the page lays out itself) and the isolated HTML view. HTML: Raw editor only, Rendered HTML view only, Split both.
+    /// Which of the two panes the tab shows (ADR 0406, 0203): the editor page (Monaco; for other tabs also their preview, which
+    /// the page lays out itself) and the side view (the isolated HTML view, or the PDF view of LaTeX). Raw editor only, Rendered
+    /// the side view only, Split both.
     /// </summary>
-    public (bool Editor, bool Html) Panes => !IsHtml ? (true, false) : Tab.ViewMode switch
+    public (bool Editor, bool Html) Panes => !Tab.Format.HasIsolatedRenderedView ? (true, false) : Tab.ViewMode switch
     {
         ViewMode.Rendered => (false, true),
         ViewMode.Split => (true, true),
@@ -107,6 +123,45 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         }
 
         return HtmlView;
+    }
+
+    /// <summary>
+    /// Creates the PDF view when a LaTeX tab needs one and has none yet, or disposes it when the tab is no longer LaTeX (Save As
+    /// to another type). Returns the view when it was just created (the caller places it), else null.
+    /// </summary>
+    public PdfPreviewView? EnsurePdfView()
+    {
+        if (_disposed)
+        {
+            return null;
+        }
+
+        if (!IsLatex)
+        {
+            if (PdfView is { } stale)
+            {
+                PdfView = null;
+                _pdfSurfaceRegistration?.Dispose();
+                _pdfSurfaceRegistration = null;
+                if (stale.Parent is System.Windows.Controls.Panel panel) panel.Children.Remove(stale);
+                _ = DisposePdfViewAsync(stale);
+            }
+
+            return null;
+        }
+
+        if (PdfView is not null || !Panes.Html || _createPdfView is null)
+        {
+            return null;
+        }
+
+        PdfView = _createPdfView(this);
+        if (PdfView is not null && _surfaceWindow is not null)
+        {
+            _pdfSurfaceRegistration = AutomationSurfaces.Register(_surfaceWindow, new PdfSurface(PdfView));
+        }
+
+        return PdfView;
     }
 
     public DocumentTabViewModel Tab { get; }
@@ -201,6 +256,8 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         _surfaceWindow = window;
         _htmlSurfaceRegistration?.Dispose();
         _htmlSurfaceRegistration = HtmlView is { } html ? AutomationSurfaces.Register(window, new HtmlSurface(html)) : null;
+        _pdfSurfaceRegistration?.Dispose();
+        _pdfSurfaceRegistration = PdfView is { } pdf ? AutomationSurfaces.Register(window, new PdfSurface(pdf)) : null;
     }
 
     /// <summary>Shows the page and wakes it (ADR 0018, 0091).</summary>
@@ -210,6 +267,7 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         View.Visibility = Visibility.Visible;
         View.Resume();
         if (HtmlView is { } html) html.Visibility = Panes.Html ? Visibility.Visible : Visibility.Collapsed;
+        if (PdfView is { } pdf) pdf.Visibility = Panes.Html ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Hides the page; it is suspended after the delay unless shown again first.</summary>
@@ -222,6 +280,7 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
 
         View.Visibility = Visibility.Collapsed;
         if (HtmlView is { } html) html.Visibility = Visibility.Collapsed;
+        if (PdfView is { } pdf) pdf.Visibility = Visibility.Collapsed;
         _suspendTimer.Stop();
         _suspendTimer.Start();
     }
@@ -241,11 +300,19 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         _surfaceRegistration = null;
         _htmlSurfaceRegistration?.Dispose();
         _htmlSurfaceRegistration = null;
+        _pdfSurfaceRegistration?.Dispose();
+        _pdfSurfaceRegistration = null;
         Session.Dispose();
         if (HtmlView is { } html)
         {
             HtmlView = null;
             await DisposeHtmlViewAsync(html).ConfigureAwait(true);
+        }
+
+        if (PdfView is { } pdf)
+        {
+            PdfView = null;
+            await DisposePdfViewAsync(pdf).ConfigureAwait(true);
         }
 
         await View.DisposeAsync().ConfigureAwait(true);
@@ -267,6 +334,22 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         }
     }
 
+    private async Task DisposePdfViewAsync(PdfPreviewView pdf)
+    {
+        try
+        {
+            await pdf.DisposeAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Disposing the PDF view of {Title} failed", Tab.Title);
+        }
+        finally
+        {
+            pdf.Session.Dispose();
+        }
+    }
+
     private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (!_disposed && e.PropertyName is nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format))
@@ -281,6 +364,56 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         public FrameworkElement Element => view.PageElement;
 
         public Task WaitForRenderCompleteAsync(CancellationToken cancellationToken) => view.WaitForLoadAsync(cancellationToken);
+
+        public async Task<BitmapSource?> CaptureAsync(CancellationToken cancellationToken)
+        {
+            if (await view.CapturePngAsync().ConfigureAwait(true) is not { } png)
+            {
+                return null;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            using var stream = new MemoryStream(png, writable: false);
+            BitmapFrame frame = BitmapFrame.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            frame.Freeze();
+            return frame;
+        }
+    }
+
+    /// <summary>
+    /// The PDF view as an automation surface (ADR 0112): render-complete is the page showing the session's current PDF (or the
+    /// page being ready when there is none), then the page's own render state; the capture is its pixels.
+    /// </summary>
+    private sealed class PdfSurface(PdfPreviewView view) : IAutomationSurface
+    {
+        public FrameworkElement Element => view.PageElement;
+
+        public async Task WaitForRenderCompleteAsync(CancellationToken cancellationToken)
+        {
+            while (!view.IsPageReady || view.Session.IsBuilding)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await Task.Delay(50, cancellationToken).ConfigureAwait(true);
+            }
+
+            await view.WaitForPdfAsync(cancellationToken).ConfigureAwait(true);
+            for (int confirmed = 0; confirmed < 2;)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string state;
+                try
+                {
+                    state = await view.InvokeAsync(core => core.ExecuteScriptAsync("document.documentElement.dataset.folioRenderState")).ConfigureAwait(true);
+                }
+                catch (InvalidOperationException)
+                {
+                    return;
+                }
+
+                confirmed = state == "\"complete\"" ? confirmed + 1 : 0;
+                if (confirmed < 2) await Task.Delay(TimeSpan.FromMilliseconds(25), cancellationToken).ConfigureAwait(true);
+            }
+        }
 
         public async Task<BitmapSource?> CaptureAsync(CancellationToken cancellationToken)
         {

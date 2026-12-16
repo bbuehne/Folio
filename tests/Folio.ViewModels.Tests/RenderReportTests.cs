@@ -61,9 +61,22 @@ public sealed class RenderReportTests : IDisposable
         Assert.Equal(0, _page.Asked);
     }
 
+    [Fact]
+    public async Task Latex_is_isolated_too_its_pdf_view_is_never_inspected()
+    {
+        // folio-7kw.4, ADR 0203: the PDF is drawn by pdf.js in the user-content environment; compile errors are in its panel.
+        DocumentTabViewModel tab = await OpenTabAsync("paper.tex", "x\n");
+
+        RenderReport report = await tab.RenderReportAsync(Ct);
+
+        Assert.Equal("isolated", report.State);
+        Assert.Empty(report.Problems);
+        Assert.Contains("error panel", report.Note);
+        Assert.Equal(0, _page.Asked);
+    }
+
     [Theory]
     [InlineData("notes.txt")]
-    [InlineData("paper.tex")]
     [InlineData("code.cs")]
     public async Task Formats_without_a_rendered_view_say_none(string name)
     {

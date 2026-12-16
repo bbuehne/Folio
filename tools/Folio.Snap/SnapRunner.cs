@@ -477,6 +477,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             SeedWhatsNew(notesPath, shotData);
         }
 
+        if (shot.LatexEngine)
+        {
+            SeedLatexEngine(shotData, $"shot '{shot.Name}'");
+        }
+
         string folder = Path.Combine(shotInputs, shot.Name);
         IReadOnlyList<string> paths = PrepareInputs(shotInputs, [shot])[shot];
         _guard.Register(paths);
@@ -578,6 +583,36 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             ct => client.WaitRenderedAsync(window.WindowId, timeout, ct),
             timeout + TimeSpan.FromSeconds(30),
             cancellationToken);
+
+    /// <summary>
+    /// Copies the pinned Tectonic and its TeX package cache from <c>FOLIO_LATEX_TEST_DATA_DIR</c> (a Folio data dir, as Core's
+    /// real-compile tests use) into <paramref name="dataDir"/>, so the PDF view compiles without a download (folio-7kw.4).
+    /// </summary>
+    private static void SeedLatexEngine(string dataDir, string where)
+    {
+        string? source = Environment.GetEnvironmentVariable("FOLIO_LATEX_TEST_DATA_DIR");
+        string from = source is { Length: > 0 } ? Path.Combine(source, "local", "Cache", "Tectonic") : string.Empty;
+        if (from.Length == 0 || !Directory.Exists(Path.Combine(from, "bin")))
+        {
+            throw new SnapException(
+                $"{where}: latexEngine needs FOLIO_LATEX_TEST_DATA_DIR set to a Folio data dir with the pinned Tectonic installed " +
+                "(run Core's LaTeX real-compile tests with FOLIO_LATEX_REAL_TESTS=1 and that variable once).");
+        }
+
+        string to = Path.Combine(dataDir, "local", "Cache", "Tectonic");
+        foreach (string folder in new[] { "bin", "cache" })
+        {
+            string root = Path.Combine(from, folder);
+            if (!Directory.Exists(root)) continue;
+            foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                if (file.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)) continue;
+                string target = Path.Combine(to, folder, Path.GetRelativePath(root, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target, overwrite: true);
+            }
+        }
+    }
 
     private string? _currentDataDir;
     private readonly PathGuard _guard = PathGuard.ForCurrentUser();

@@ -48,13 +48,21 @@ public static class RenderReports
     /// <summary>The report for a tab whose page cannot be asked.</summary>
     public static RenderReport Unavailable(string note) => new("unavailable", null, 0, 0, null, [], 0, note);
 
-    /// <summary>The report for a format without a rendered view (plain text, code, LaTeX).</summary>
+    /// <summary>The report for a format without a rendered view (plain text, code).</summary>
     public static RenderReport None(string note) => new("none", null, 0, 0, null, [], 0, note);
 
     /// <summary>The report for an HTML document: its isolated view is not inspected (ADR 0400).</summary>
     public static RenderReport Isolated() => new(
         "isolated", null, 0, 0, null, [], 0,
         "HTML documents render in an isolated view without access to Folio, so Folio does not inspect them for errors.");
+
+    /// <summary>
+    /// The report for a LaTeX document (folio-7kw.4, ADR 0203): its compiled PDF is shown by pdf.js in an isolated view that is not
+    /// inspected. The compile's own errors are in the PDF view's error panel.
+    /// </summary>
+    public static RenderReport IsolatedLatex() => new(
+        "isolated", null, 0, 0, null, [], 0,
+        "LaTeX documents compile to a PDF shown in an isolated view; compile errors are listed in that view's error panel, not here.");
 
     /// <summary>The page's answer, clamped to the protocol's limits (the page is not trusted to have applied them).</summary>
     public static RenderReport FromPage(RenderReportResult page)

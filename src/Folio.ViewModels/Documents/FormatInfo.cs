@@ -110,8 +110,17 @@ public sealed record FormatInfo(FormatKind Kind, string LanguageId, string Displ
     /// </summary>
     public static FormatInfo Untitled => Markdown;
 
-    /// <summary>True when the format has a rendered view (Markdown, HTML, CSV/TSV). Plain text, code and LaTeX (ADR 0200) are text-only.</summary>
-    public bool HasRenderedView => Kind is not (FormatKind.Text or FormatKind.LaTeX);
+    /// <summary>
+    /// True when the format has a rendered view: Markdown, HTML, CSV/TSV, and LaTeX (its compiled PDF, folio-7kw.4, ADR 0201 and
+    /// 0203; ADR 0200 had removed it). Plain text and code are text-only.
+    /// </summary>
+    public bool HasRenderedView => Kind is not FormatKind.Text;
+
+    /// <summary>
+    /// True when the rendered view is not the editor page's own preview but a separate view the shell lays out beside the page
+    /// (ADR 0406): HTML (the isolated HTML view, SPEC 5.6) and LaTeX (the PDF view, ADR 0203). Their editor page always shows Raw.
+    /// </summary>
+    public bool HasIsolatedRenderedView => Kind is FormatKind.Html or FormatKind.LaTeX;
 
     /// <summary>The view modes a tab of this format offers: all three when a rendered view exists, otherwise raw only.</summary>
     public IReadOnlyList<ViewMode> AvailableViewModes => HasRenderedView ? AllModes : RawOnly;

@@ -24,7 +24,7 @@ When you start Folio again it reopens your windows, tabs, views and scroll posit
 Each tab has three views. Switch with the Raw, Rendered and Split buttons, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.
 
 - **Raw** is a text editor (Monaco). It has find and replace with regular expressions, multiple cursors, word wrap, line numbers and a minimap. Change those in Settings > Editor.
-- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table.
+- **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; LaTeX as its compiled PDF (see LaTeX below).
 - **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
 
 ![Rendered Markdown with a Mermaid diagram](screenshots/guide/markdown-mermaid-light.png)
@@ -33,7 +33,7 @@ Each tab has three views. Switch with the Raw, Rendered and Split buttons, Ctrl+
 
 ![An HTML file in Split view: the source on the left, the page with its scripts run on the right](screenshots/guide/html-split-scripted-light.png)
 
-Markdown and HTML files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
+Markdown, HTML and LaTeX files open in Rendered by default. Text, code and very large files open in Raw. Change the default in Settings > Files > Open files in.
 
 In a Markdown file you can click a task-list checkbox in the rendered view. That edits the source text. Other rendered content is read-only.
 
@@ -42,6 +42,27 @@ Markdown editing helpers: Ctrl+B for bold, Ctrl+I for italic, Ctrl+K for a link,
 Zoom a tab with Ctrl+Plus, Ctrl+Minus or Ctrl+mouse wheel. Ctrl+0 returns to the zoom set in Settings. The zoom applies to every view of that tab.
 
 Status bar: line and column, the view, the language, a word count, the encoding and the line ending. Use the encoding and line-ending commands (Command Palette) to reopen or save with a different one. Folio never changes them unless you ask.
+
+## LaTeX
+
+A `.tex` file's Rendered view is its compiled PDF. Folio compiles it with Tectonic when you open the view, when you save, and when
+the file or a file it reads (an `\input`, `\include` or `.bib`) changes on disk, for example when an agent edits it. A project with
+several files compiles from its main document (the one with `\documentclass`, or the one a `% !TEX root = main.tex` comment names).
+Nothing is ever written next to your files: the PDF is kept in Folio's cache.
+
+- **The first time**, Folio asks before downloading anything: "LaTeX needs the Tectonic engine (21 MB, downloaded once from GitHub)",
+  with Download and Not now. The download shows its progress and can be cancelled. Not now keeps the document in Raw; the status
+  bar says it is not compiled, and choosing Rendered or Split asks again. The first compile also downloads the TeX packages the
+  document uses; the bar above the PDF counts them.
+- **When the document changes**, the new PDF replaces the old one where you were reading: the same page, the same place on it (the
+  last page if the document got shorter).
+- **When a compile fails**, the last good PDF stays on screen, marked "Stale PDF", and the problems are listed below it: errors
+  first, then warnings, each with its file and line. Press Enter on one, or click it, to go to that line in the source; a problem
+  in another file of the project opens that file. Problems inside a LaTeX package are listed but cannot be opened.
+- **Build** (or F5 in the PDF) compiles now. Ctrl+F finds text in the PDF; Ctrl+Plus, Ctrl+Minus and Ctrl+mouse wheel zoom it.
+  The area around the pages follows Folio's light or dark theme; the pages look as the PDF was written.
+- Links in the PDF to web pages open in your browser after you click them. Documents that need shell escape (for example the
+  `minted` package) do not compile in Folio.
 
 ## Live reload and change banners
 
@@ -229,6 +250,7 @@ What has not been checked: no one has run Folio with a real screen reader, under
 | Settings and `preview.css` | `%APPDATA%\Folio` |
 | Session, recent files, tab colors, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
 | Web view cache | `%LOCALAPPDATA%\Folio\Cache` |
+| Tectonic, its TeX packages and compiled PDFs (only after you agree to download it) | `%LOCALAPPDATA%\Folio\Cache\Tectonic` |
 
 Folio writes your documents only when you save. If it crashes, a notice at the next start explains what was recovered. The notice can open the crash report or the log.
 

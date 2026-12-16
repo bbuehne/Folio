@@ -125,6 +125,14 @@ internal sealed class SnapShotSpec
     public string? WhatsNewNotes { get; init; }
 
     /// <summary>
+    /// The LaTeX engine is installed for the run (folio-7kw.4, ADR 0203): the pinned Tectonic and its TeX package cache are copied
+    /// from the Folio data dir named by <c>FOLIO_LATEX_TEST_DATA_DIR</c> (as Core's real-compile tests use) into the run's data dir
+    /// before Folio starts, so the PDF view compiles without downloading anything. Without the variable the shot fails with a
+    /// message saying so.
+    /// </summary>
+    public bool? LatexEngine { get; init; }
+
+    /// <summary>
     /// Open the shot's folder (its files and support files) as the window's workspace, so the sidebar tree shows it
     /// (folio-y2u.1). The files are still opened as tabs.
     /// </summary>
@@ -333,7 +341,10 @@ internal sealed record SnapShot(
     public IReadOnlyList<SnapStep> AfterLoad { get; init; } = [];
 
     /// <summary>True for a shot that needs a Folio process of its own per theme: settings to apply, or state its steps change.</summary>
-    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null;
+    public bool NeedsOwnProcess => Settings.Count > 0 || AfterLoad.Count > 0 || CrashedRunUnsaved is not null || WhatsNewNotesPath is not null || LatexEngine;
+
+    /// <summary>Install the LaTeX engine for the run (see <see cref="SnapShotSpec.LatexEngine"/>).</summary>
+    public bool LatexEngine { get; init; }
 }
 
 /// <summary>
@@ -603,7 +614,7 @@ internal sealed partial class SnapManifest
                 }
             }
 
-            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
+            shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, LatexEngine = shot.LatexEngine == true, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
         return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps, simulatedUpdate);

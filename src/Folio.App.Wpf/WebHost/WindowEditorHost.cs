@@ -86,6 +86,12 @@ internal sealed class WindowEditorHost : IDisposable
                 old?.Children.Remove(html);
                 panel.Children.Add(html);
             }
+
+            if (editor.PdfView is { } pdf)
+            {
+                old?.Children.Remove(pdf);
+                panel.Children.Add(pdf);
+            }
         }
 
         if (_spare is not null)
@@ -160,6 +166,11 @@ internal sealed class WindowEditorHost : IDisposable
             UnwireHtml(html);
             _panel?.Children.Remove(html);
         }
+        if (editor.PdfView is { } pdf)
+        {
+            UnwirePdf(pdf);
+            _panel?.Children.Remove(pdf);
+        }
         if (_failures.Remove(editor, out TextBlock? failure))
         {
             _panel?.Children.Remove(failure);
@@ -218,6 +229,7 @@ internal sealed class WindowEditorHost : IDisposable
         {
             TabEditor editor = _service.Acquire(active, this);
             PlaceHtmlView(editor);
+            PlacePdfView(editor);
             editor.Show();
             ApplyLayout(editor);
         }
@@ -249,6 +261,77 @@ internal sealed class WindowEditorHost : IDisposable
         _ = _service.InitializeHtmlViewAsync(editor, created);
     }
 
+    // ---- The PDF view of a LaTeX tab beside the editor (SPEC 5.5, ADR 0203) ------------------------------------------------------
+
+    /// <summary>Creates (or drops) the tab's PDF view as its format and mode need, and puts a new one in the panel's second column.</summary>
+    private void PlacePdfView(TabEditor editor)
+    {
+        PdfPreviewView? created = editor.EnsurePdfView();
+        if (created is null || _panel is null)
+        {
+            return;
+        }
+
+        Grid.SetColumn(created, 1);
+        created.Visibility = Visibility.Collapsed;
+        created.ShellKeysSource = () => Keyboard.Map;
+        created.ShellKeyRequested += OnPdfShellKey;
+        created.CommandRequested += OnPdfCommand;
+        created.PageGotFocus += OnPdfPageGotFocus;
+        created.IsKeyboardFocusWithinChanged += OnPdfKeyboardFocusWithinChanged;
+        created.Session.EditorFocusRequested += OnPdfEditorFocusRequested;
+        _panel.Children.Add(created);
+        _ = _service.InitializePdfViewAsync(editor, created);
+    }
+
+    private void UnwirePdf(PdfPreviewView pdf)
+    {
+        pdf.ShellKeysSource = static () => ShellKeyMap.Empty;
+        pdf.ShellKeyRequested -= OnPdfShellKey;
+        pdf.CommandRequested -= OnPdfCommand;
+        pdf.PageGotFocus -= OnPdfPageGotFocus;
+        pdf.IsKeyboardFocusWithinChanged -= OnPdfKeyboardFocusWithinChanged;
+        pdf.Session.EditorFocusRequested -= OnPdfEditorFocusRequested;
+    }
+
+    private void OnPdfShellKey(PdfPreviewView view, KeyDecision decision) => Keyboard.Execute(decision);
+
+    /// <summary>A registry gesture pressed in the PDF view: as in the HTML view, region cycling and find are told where it came from.</summary>
+    private void OnPdfCommand(PdfPreviewView view, string commandId) =>
+        _ = _service.ExecuteCommandAsync(commandId, TakesOrigin(commandId) ? FocusRegion.Preview : null);
+
+    private void OnPdfPageGotFocus(PdfPreviewView view) => NotePdfPane(view);
+
+    private void OnPdfKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is PdfPreviewView view && e.NewValue is true)
+        {
+            NotePdfPane(view);
+        }
+    }
+
+    private void NotePdfPane(PdfPreviewView view)
+    {
+        if (_editors.FirstOrDefault(e => ReferenceEquals(e.PdfView, view)) is { } editor)
+        {
+            editor.Tab.NoteKeyboardPane(FindPane.Preview);
+        }
+    }
+
+    /// <summary>The error panel jumped to a line of this tab: the editor gets the keyboard once it is laid out (Split).</summary>
+    private void OnPdfEditorFocusRequested(object? sender, EventArgs e)
+    {
+        if (_editors.FirstOrDefault(ed => ReferenceEquals(ed.PdfView?.Session, sender)) is not { } editor || editor.Tab != _model.ActiveTab)
+        {
+            return;
+        }
+
+        _window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!editor.IsReleased && editor.IsShown) editor.View.FocusPage();
+        });
+    }
+
     private void UnwireHtml(HtmlPreviewView html)
     {
         html.ShellKeysSource = static () => ShellKeyMap.Empty;
@@ -270,7 +353,7 @@ internal sealed class WindowEditorHost : IDisposable
             return;
         }
 
-        (bool showEditor, bool showHtml) = editor is { HtmlView: not null } ? editor.Panes : (true, false);
+        (bool showEditor, bool showHtml) = editor is { SideView: not null } ? editor.Panes : (true, false);
         if (!showEditor && !showHtml)
         {
             showEditor = true;
@@ -286,21 +369,29 @@ internal sealed class WindowEditorHost : IDisposable
             // A hidden tab's layout is applied when it is shown; a stale HTML view of a tab that is no longer HTML goes now.
             if (!editor.IsHtml && editor.HtmlView is { } stale) UnwireHtml(stale);
             if (!editor.IsHtml) editor.EnsureHtmlView();
+            if (!editor.IsLatex && editor.PdfView is { } stalePdf) UnwirePdf(stalePdf);
+            if (!editor.IsLatex) editor.EnsurePdfView();
             return;
         }
 
         bool editorHadFocus = editor.View.IsKeyboardFocusWithin;
-        bool htmlHadFocus = editor.HtmlView?.IsPageFocused ?? false;
+        bool htmlHadFocus = (editor.HtmlView?.IsPageFocused ?? false) || (editor.PdfView?.IsPageFocused ?? false);
         if (!editor.IsHtml && editor.HtmlView is { } old) UnwireHtml(old);
+        if (!editor.IsLatex && editor.PdfView is { } oldPdf) UnwirePdf(oldPdf);
         PlaceHtmlView(editor);
+        PlacePdfView(editor);
         editor.Show();
         ApplyLayout(editor);
 
         // Keep the keyboard on a pane that is still shown.
-        (bool showEditor, bool showHtml) = editor.HtmlView is null ? (true, false) : editor.Panes;
+        (bool showEditor, bool showHtml) = editor.SideView is null ? (true, false) : editor.Panes;
         if (editorHadFocus && !showEditor && editor.HtmlView is { } html)
         {
             html.FocusPage();
+        }
+        else if (editorHadFocus && !showEditor && editor.PdfView is { } pdf)
+        {
+            pdf.FocusPage();
         }
         else if (htmlHadFocus && !showHtml)
         {
@@ -319,6 +410,12 @@ internal sealed class WindowEditorHost : IDisposable
         if (editor is { HtmlView: { } html } && editor.Tab == _model.ActiveTab && editor.Panes is (false, true))
         {
             html.FocusPage();
+            return;
+        }
+
+        if (editor is { PdfView: { } pdf } && editor.Tab == _model.ActiveTab && editor.Panes is (false, true))
+        {
+            pdf.FocusPage();
             return;
         }
 

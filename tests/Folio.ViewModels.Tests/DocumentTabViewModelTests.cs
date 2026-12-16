@@ -277,7 +277,7 @@ public sealed class DocumentTabViewModelTests
     [InlineData("a.md", true)]
     [InlineData("a.markdown", true)]
     [InlineData("a.HTML", true)]
-    [InlineData("a.tex", false)] // LaTeX is text with highlighting only in 1.0 (ADR 0200)
+    [InlineData("a.tex", true)] // the compiled PDF (ADR 0201, 0203); ADR 0200 had made LaTeX text-only
     [InlineData("a.csv", true)]
     [InlineData("a.txt", false)]
     [InlineData("a.json", false)]

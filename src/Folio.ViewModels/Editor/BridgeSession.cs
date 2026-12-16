@@ -1250,7 +1250,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// beside the page (SPEC 5.6), never the page's own preview; the page then shows only Monaco and the shell lays the
     /// isolated view out next to it (Split), alone (Rendered) or not at all (Raw).
     /// </summary>
-    internal TabViewMode PageViewMode => _tab.Format.Kind == FormatKind.Html ? TabViewMode.Raw : _tab.ViewMode;
+    internal TabViewMode PageViewMode => _tab.Format.HasIsolatedRenderedView ? TabViewMode.Raw : _tab.ViewMode;
 
     private static WireViewMode ToWire(TabViewMode mode) => mode switch
     {

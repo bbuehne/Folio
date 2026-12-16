@@ -1,0 +1,44 @@
+// Folio.Snap manifest for the LaTeX PDF view (folio-7kw.4, ADR 0203): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m8 --manifest tools/Folio.Snap/m8-latex.snap.json
+// The consent shot needs nothing. The PDF and error-panel shots install the LaTeX engine for the run ("latexEngine"): set
+// FOLIO_LATEX_TEST_DATA_DIR to a Folio data dir that has the pinned Tectonic and its TeX cache (Core's real-compile tests fill one
+// with FOLIO_LATEX_REAL_TESTS=1). Nothing is downloaded during a run. Paths are relative to this file; fixtures/ originals are
+// only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // A .tex file in Rendered with no Tectonic yet: the non-modal question (Download / Not now) above the empty PDF area,
+      // and the status bar's "LaTeX: not compiled (Tectonic not downloaded)".
+      "name": "latex-consent-bar",
+      "files": [ { "path": "../../fixtures/latex/simple.tex" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "waitElement", "id": "LatexConsentText", "inPage": true, "timeoutSeconds": 30 }
+      ]
+    },
+    {
+      // Split: the source beside its compiled PDF (pdf.js), the build line saying "Compiled in ... s." and the status bar
+      // "LaTeX: compiled". The chrome around the pages follows the theme; the pages are as authored.
+      "name": "latex-pdf-split",
+      "files": [ { "path": "../../fixtures/latex/simple.tex" } ],
+      "viewMode": "split",
+      "latexEngine": true,
+      "afterLoad": [
+        { "step": "waitElement", "id": "StatusLatex", "name": "LaTeX: compiled", "timeoutSeconds": 180 }
+      ]
+    },
+    {
+      // A document with an error: no PDF yet, the build line with the failure, and the error panel below with the error
+      // (file:line, message) as a named list item.
+      "name": "latex-error-panel",
+      "files": [ { "path": "../../fixtures/latex/error.tex" } ],
+      "viewMode": "rendered",
+      "latexEngine": true,
+      "afterLoad": [
+        { "step": "waitElement", "id": "LatexProblems", "inPage": true, "timeoutSeconds": 180 }
+      ]
+    }
+  ]
+}

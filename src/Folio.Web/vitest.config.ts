@@ -10,6 +10,7 @@ const nodeTests = [
   'tests/unit/render/**/*.node.test.ts',
   'tests/unit/csv/**/*.node.test.ts', // the CSV parser, sorter and table builder run in the table worker (folio-7aq.17)
   'tests/unit/find/**/*.node.test.ts', // the find bar's matching and command routing are DOM-free (folio-6ov, ADR 0824)
+  'tests/unit/pdfview/**/*.node.test.ts', // the PDF view's channel validation and position logic are DOM-free (folio-7kw.4, ADR 0203)
 ];
 
 export default defineConfig({

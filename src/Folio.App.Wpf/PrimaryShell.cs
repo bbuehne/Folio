@@ -271,10 +271,23 @@ internal sealed class PrimaryShell
         // Remote chart and map data (ADR 0310): used only for documents whose remote content is allowed, public addresses only.
         using var remoteData = new Folio.Core.Preview.RemoteDataFetcher();
 
+        // LaTeX (SPEC 5.5; folio-7kw.2, folio-7kw.4, ADR 0202, 0203): Tectonic in Folio's cache, downloaded only after the user's
+        // yes in a PDF view (LatexEngineViewModel); compiles into Folio-owned build folders. Nothing runs until a .tex tab shows
+        // its rendered view.
+        using var latexHttp = new System.Net.Http.HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // the installer's stall timeout guards the transfer
+        var tectonicLayout = Folio.Core.Latex.TectonicLayout.From(_paths);
+        var tectonic = new Folio.Core.Latex.TectonicInstaller(tectonicLayout, latexHttp, loggerFactory: _logging.LoggerFactory);
+        var latexBuilds = new Folio.Core.Latex.LatexBuildService(
+            new Folio.Core.Latex.TectonicCompiler(tectonic, tectonicLayout, loggerFactory: _logging.LoggerFactory),
+            loggerFactory: _logging.LoggerFactory);
+        using var latexBuildsLifetime = new DisposeAtExit(latexBuilds); // cancels running compiles and kills their processes
+        using var latexEngine = new Folio.ViewModels.Latex.LatexEngineViewModel(tectonic, _dispatcher, _logging.LoggerFactory.CreateLogger("Folio.Latex"));
+
         // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
         // each tab's editor is created when the tab is first shown.
         var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
         {
+            Latex = new Folio.ViewModels.Latex.LatexServices(latexEngine, latexBuilds),
             // Preview links (ADR 0232): web links to the system browser or mail client, local links into Folio.
             ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),
             LinkOpener = appViewModel,
@@ -736,5 +749,15 @@ internal sealed class PrimaryShell
         {
             _log.LogWarning("The run marker could not be removed; the next start will report an unexpected close");
         }
+    }
+
+    /// <summary>
+    /// Disposes an async-disposable service when the shell's run ends (the run is synchronous, like the other services' lifetimes).
+    /// On the thread pool, so nothing waits for the UI thread that is blocked here, and bounded so a stuck process cannot hold up
+    /// exit (the LaTeX service kills the compiles it started; ADR 0202).
+    /// </summary>
+    private sealed class DisposeAtExit(IAsyncDisposable service) : IDisposable
+    {
+        public void Dispose() => Task.Run(async () => await service.DisposeAsync().ConfigureAwait(false)).Wait(TimeSpan.FromSeconds(10));
     }
 }

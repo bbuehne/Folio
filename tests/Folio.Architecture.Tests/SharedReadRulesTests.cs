@@ -30,6 +30,7 @@ public class SharedReadRulesTests
         ["src/Folio.Core/Logging/RollingFileLoggerProvider.cs"] = "Folio's own log file, created and written by Folio",
         ["src/Folio.Core/Workspace/WorkspaceFileOperations.cs"] = "creates a new file the user asked for (CreateNew, write); nothing is read",
         ["src/Folio.Setup/Payload.cs"] = "the installer's own payload files (write, and a guard on the installed copy)",
+        ["src/Folio.Core/Latex/CacheFileLock.cs"] = "an exclusive lock file in Folio's Tectonic cache (install and build locks, ADR 0202); never a user file",
     };
 
     [Fact]

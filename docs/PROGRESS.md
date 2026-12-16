@@ -2226,6 +2226,15 @@ ADR 0203 (Accepted, revisit); ARCHITECTURE 4.8 and 5.1.
   render on the page's main thread); very large PDFs (memory cap 256 MB, untested near it); the FlaUI tests (not run).
 - Known limits (ADR 0203): no standard fonts shipped (GPL-licensed Liberation), so non-embedded standard fonts use system fonts;
   the reading position is kept across rebuilds in a session, not across restarts; Not now lasts for the run.
+- Follow-ups on 2026-12-16, after the first real screenshots (taken on screen 3 with the displays awake):
+  - The LaTeX bars were plain Borders, invisible to UI Automation (CI 49781242550); now Regions, with a test per named bar.
+  - folio-06s.5: with no PDF the page area was blank light grey, also in the dark theme, and the "why" note never showed. Cause:
+    the note was a WPF TextBlock under the page's native window (airspace), and `clear` carried no theme. Now `clear {theme, note}`
+    and the page draws the note itself (textContent, role status, hidden once a document shows); the WPF overlay is only for a
+    page that failed to start. Tests: Core channel encoding (escaping, cut to 300), Vitest protocol (fields, theme, length),
+    ViewModels note and channel message, Playwright (note shown as text in the theme, hidden on open, back on clear). Screenshots
+    `latex-consent-bar-*` and `latex-error-panel-*` retaken and looked at. App.Wpf and UiTests run on CI only (local WebView2-heavy
+    runs paused after the AMD driver crashes, q37).
 
 ### The .tex file-association toggle returns (folio-06s.3)
 

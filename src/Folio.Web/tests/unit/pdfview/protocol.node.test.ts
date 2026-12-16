@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   documentPath,
   MAX_COORDINATE,
+  MAX_NOTE_LENGTH,
   MAX_PAGE,
   MAX_QUERY_LENGTH,
   MAX_ZOOM,
@@ -21,7 +22,7 @@ describe('parseHostMessage', () => {
   it('reads every message of protocol v1', () => {
     expect(parseHostMessage(open)).toEqual({ type: 'open', revision: 3, restore: { page: 2, top: 0.25, left: 0 }, zoom: 1, theme: 'dark' });
     expect(parseHostMessage({ ...open, restore: null })).toMatchObject({ type: 'open', restore: null });
-    expect(parseHostMessage({ v: 1, type: 'clear' })).toEqual({ type: 'clear' });
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'dark', note: 'Compiling…' })).toEqual({ type: 'clear', theme: 'dark', note: 'Compiling…' });
     expect(parseHostMessage({ v: 1, type: 'zoom', zoom: 1.5 })).toEqual({ type: 'zoom', zoom: 1.5 });
     expect(parseHostMessage({ v: 1, type: 'theme', theme: 'light' })).toEqual({ type: 'theme', theme: 'light' });
     expect(parseHostMessage({ v: 1, type: 'find', op: 'next', query: 'needle', matchCase: true, wholeWord: false })).toEqual({
@@ -44,7 +45,13 @@ describe('parseHostMessage', () => {
     const noTheme: Record<string, unknown> = { ...open };
     delete noTheme['theme'];
     expect(parseHostMessage(noTheme)).toBeNull();
-    expect(parseHostMessage({ v: 1, type: 'clear', now: true })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'dark', note: 'x', now: true })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear' })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'dark' })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'sepia', note: 'x' })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'light', note: 3 })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'light', note: 'x'.repeat(MAX_NOTE_LENGTH + 1) })).toBeNull();
+    expect(parseHostMessage({ v: 1, type: 'clear', theme: 'light', note: 'x'.repeat(MAX_NOTE_LENGTH) })).not.toBeNull();
     expect(parseHostMessage({ ...open, restore: { page: 2, top: 0, left: 0, extra: 1 } })).toBeNull();
   });
 

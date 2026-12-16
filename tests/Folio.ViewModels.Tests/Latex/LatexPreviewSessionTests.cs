@@ -338,7 +338,9 @@ public sealed class LatexPreviewSessionTests : IDisposable
         Assert.False(session.IsStale);
         Assert.Equal("The compile took longer than 5 minutes and was stopped.", session.StatusText);
         Assert.Equal(0, session.PdfState.Revision);
-        Assert.Equal("{\"v\":1,\"type\":\"clear\"}", session.PdfChannelOpen());
+        // No PDF: the page is told to clear and to say why, in the app theme (folio-06s.5).
+        Assert.Equal("No PDF: the compile failed. The problems are listed below.", session.NoPdfNote);
+        Assert.Equal("{\"v\":1,\"type\":\"clear\",\"theme\":\"light\",\"note\":\"No PDF: the compile failed. The problems are listed below.\"}", session.PdfChannelOpen());
     }
 
     [Fact]

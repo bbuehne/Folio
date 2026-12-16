@@ -107,6 +107,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private long _shownRevision;
     private double _zoom;
     private bool _dark;
+    private string _emptyNote = NoteFor(default); // NoPdfNote for the web thread (written on the UI thread)
     private bool _disposed;
 
     public LatexPreviewSession(
@@ -269,11 +270,38 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     /// <summary>A jump to a line in this tab happened: the shell gives the editor the keyboard (UI thread).</summary>
     public event EventHandler? EditorFocusRequested;
 
-    /// <summary>The message that shows the current PDF, or <see cref="PdfViewChannel.Clear"/> when there is none. Any thread.</summary>
+    /// <summary>
+    /// The message that shows the current PDF, or, when there is none, <see cref="PdfViewChannel.Clear"/> with <see cref="NoPdfNote"/>
+    /// in the app theme. Any thread.
+    /// </summary>
     public string PdfChannelOpen()
     {
         LatexPdfState state = PdfState;
-        return state.Revision == 0 ? PdfViewChannel.Clear() : PdfViewChannel.Open(state.Revision, state.Restore, Zoom, IsDark);
+        return state.Revision == 0
+            ? PdfViewChannel.Clear(IsDark, Volatile.Read(ref _emptyNote))
+            : PdfViewChannel.Open(state.Revision, state.Restore, Zoom, IsDark);
+    }
+
+    /// <summary>
+    /// What the page area says while there is no PDF to show (folio-06s.5); the page draws it. Follows <see cref="Status"/>.
+    /// </summary>
+    public string NoPdfNote => NoteFor(Status);
+
+    private static string NoteFor(LatexViewStatus status) => status switch
+    {
+        LatexViewStatus.NeedsConsent or LatexViewStatus.Declined or LatexViewStatus.EngineFailed => "The PDF appears here once LaTeX can compile this document.",
+        LatexViewStatus.DownloadingEngine => "The PDF appears here after the download.",
+        LatexViewStatus.Waiting or LatexViewStatus.Compiling => "Compiling…",
+        LatexViewStatus.Failed => "No PDF: the compile failed. The problems are listed below.",
+        LatexViewStatus.NotSaved => "Save this document to compile it.",
+        LatexViewStatus.Unavailable => "LaTeX is not available in this copy of Folio.",
+        _ => string.Empty,
+    };
+
+    partial void OnStatusChanged(LatexViewStatus value)
+    {
+        Volatile.Write(ref _emptyNote, NoPdfNote);
+        OnPropertyChanged(nameof(NoPdfNote));
     }
 
     /// <summary>

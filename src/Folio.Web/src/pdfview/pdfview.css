@@ -49,3 +49,30 @@ body {
   margin: 12px auto;
   box-shadow: 0 1px 4px var(--folio-pdf-page-shadow);
 }
+
+/* Why there is no PDF yet (folio-06s.5): drawn by the page, so the page's own window cannot cover it. */
+:root {
+  --folio-pdf-note: #5f6368;
+}
+
+:root[data-folio-theme='dark'] {
+  --folio-pdf-note: #b8b8b8;
+}
+
+#folio-pdf-note {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 24px;
+  text-align: center;
+  font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', sans-serif;
+  color: var(--folio-pdf-note);
+  white-space: pre-line;
+}
+
+#folio-pdf-note[hidden] {
+  display: none;
+}

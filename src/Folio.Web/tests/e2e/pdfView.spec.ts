@@ -324,6 +324,29 @@ test.describe('PDF view', () => {
     expect(served.requested.some((u) => u.includes('example.com'))).toBe(false);
   });
 
+  test('with no PDF, shows the note from the host in the theme, as text, and hides it once a PDF opens', async ({ page }) => {
+    const served = await openViewer(page);
+    const note = page.locator('#folio-pdf-note');
+    await send(page, { type: 'clear', theme: 'dark', note: 'No PDF: the compile failed. <b>x</b>' });
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText('No PDF: the compile failed. <b>x</b>'); // text, never markup
+    await expect(note).toHaveAttribute('role', 'status');
+    await expect(page.locator('#folio-pdf-note b')).toHaveCount(0);
+    await expect(page.locator('html')).toHaveAttribute('data-folio-theme', 'dark');
+    expect(await page.locator('body').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(31, 31, 31)');
+
+    await send(page, { type: 'clear', theme: 'light', note: 'Compiling…' });
+    await expect(note).toHaveText('Compiling…');
+    await expect(page.locator('html')).toHaveAttribute('data-folio-theme', 'light');
+
+    await openRevision(page, served, 1, 'simple.pdf');
+    await expect(note).toBeHidden();
+
+    await send(page, { type: 'clear', theme: 'light', note: 'Compiling…' });
+    await expect(note).toBeVisible();
+    await expect(page.locator('.folio-pdf-slot')).toHaveCount(0);
+  });
+
   test('follows the theme for the chrome around the pages', async ({ page }) => {
     const served = await openViewer(page);
     await openRevision(page, served, 1, 'simple.pdf');

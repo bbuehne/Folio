@@ -76,7 +76,9 @@ export class PdfView {
         void this.open(message.revision, message.restore);
         break;
       case 'clear':
+        this.setTheme(message.theme);
         this.clear();
+        this.showNote(message.note);
         break;
       case 'zoom':
         this.setZoom(message.zoom);
@@ -99,6 +101,23 @@ export class PdfView {
 
   private setTheme(theme: PdfTheme): void {
     document.documentElement.dataset['folioTheme'] = theme;
+  }
+
+  /**
+   * Why there is no PDF yet, drawn by the page in its theme (folio-06s.5): a status line in the middle of the empty area, hidden
+   * once a document shows. Text only (textContent): the host sends fixed sentences of its own, never text from a document.
+   */
+  private showNote(text: string): void {
+    let note = document.getElementById('folio-pdf-note');
+    if (note === null) {
+      note = document.createElement('p');
+      note.id = 'folio-pdf-note';
+      note.setAttribute('role', 'status');
+      this.deps.root.append(note);
+    }
+
+    note.textContent = text;
+    note.hidden = text.length === 0;
   }
 
   private setRenderState(state: 'loading' | 'complete'): void {
@@ -250,6 +269,7 @@ export class PdfView {
     this.pending = null;
     this.active = slot;
     slot.container.classList.remove('folio-pdf-slot-pending');
+    this.showNote('');
     this.release(old);
     this.lastReported = null;
     this.deps.post({ type: 'opened', revision, pageCount: pdf.numPages });

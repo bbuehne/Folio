@@ -66,7 +66,10 @@ public class PdfViewChannelTests
             PdfViewChannel.Open(2, new PdfPosition(4, 1.7, -3), 99, dark: false));
         Assert.Equal("{\"v\":1,\"type\":\"open\",\"revision\":1,\"restore\":null,\"zoom\":1,\"theme\":\"light\"}", PdfViewChannel.Open(1, null, double.NaN, dark: false));
         Assert.Throws<ArgumentOutOfRangeException>(() => PdfViewChannel.Open(0, null, 1, false));
-        Assert.Equal("{\"v\":1,\"type\":\"clear\"}", PdfViewChannel.Clear());
+        // clear carries the theme and the no-PDF note (folio-06s.5), JSON-escaped and cut to MaxNoteLength.
+        Assert.Equal("{\"v\":1,\"type\":\"clear\",\"theme\":\"dark\",\"note\":\"Compiling\\u2026\"}", PdfViewChannel.Clear(true, "Compiling…"));
+        Assert.Equal("{\"v\":1,\"type\":\"clear\",\"theme\":\"light\",\"note\":\"a \\u003Cb\\u003E\"}", PdfViewChannel.Clear(false, "a <b>"));
+        Assert.Contains("\"note\":\"" + new string('x', PdfViewChannel.MaxNoteLength) + "\"}", PdfViewChannel.Clear(false, new string('x', 900)));
         Assert.Equal("{\"v\":1,\"type\":\"zoom\",\"zoom\":0.25}", PdfViewChannel.Zoom(0.01));
         Assert.Equal("{\"v\":1,\"type\":\"theme\",\"theme\":\"dark\"}", PdfViewChannel.Theme(true));
         Assert.Equal("{\"v\":1,\"type\":\"find\",\"op\":\"previous\",\"query\":\"a \\u0022b\\u0022\",\"matchCase\":true,\"wholeWord\":false}",

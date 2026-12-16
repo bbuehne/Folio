@@ -22,6 +22,9 @@ export const MAX_PAGE = 100_000;
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
 
+/** The longest note a `clear` message carries (the host cuts longer ones). */
+export const MAX_NOTE_LENGTH = 300;
+
 /** The longest find query the page accepts. */
 export const MAX_QUERY_LENGTH = 1_000;
 
@@ -55,7 +58,8 @@ export type HostMessage =
       readonly zoom: number;
       readonly theme: PdfTheme;
     }
-  | { readonly type: 'clear' }
+  /** No PDF to show: only `note` (why there is none yet), drawn by the page in `theme` (folio-06s.5). */
+  | { readonly type: 'clear'; readonly theme: PdfTheme; readonly note: string }
   | { readonly type: 'zoom'; readonly zoom: number }
   | { readonly type: 'theme'; readonly theme: PdfTheme }
   | {
@@ -134,7 +138,12 @@ export function parseHostMessage(data: unknown): HostMessage | null {
       return { type: 'open', revision, restore: position, zoom, theme };
     }
     case 'clear':
-      return exactKeys(data, []) ? { type: 'clear' } : null;
+    {
+      if (!exactKeys(data, ['theme', 'note'])) return null;
+      const { theme, note } = data;
+      if (!isTheme(theme) || typeof note !== 'string' || note.length > MAX_NOTE_LENGTH) return null;
+      return { type: 'clear', theme, note };
+    }
     case 'zoom': {
       if (!exactKeys(data, ['zoom'])) return null;
       const { zoom } = data;

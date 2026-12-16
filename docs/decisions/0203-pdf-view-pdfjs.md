@@ -45,7 +45,7 @@ The worker's own CSP adds only `'wasm-unsafe-eval'` (WebAssembly for the image d
 **The channel (protocol v1).** WebView2's plain web messages, flat JSON objects with `v: 1` and `type`; unknown types, unknown or
 missing fields, wrong kinds and out-of-range numbers are refused whole, on both sides (`src/pdfview/protocol.ts` and
 `PdfViewChannel`, the same rules, both unit tested). The host also checks the message's source is the page's origin, and caps its
-length. Host to page: `open {revision, restore, zoom, theme}`, `clear`, `zoom`, `theme`, `find {op, query, matchCase, wholeWord}`.
+length. Host to page: `open {revision, restore, zoom, theme}`, `clear {theme, note}` (no PDF: the page draws `note`, at most 300 characters, as text in the theme; amended 2026-12-16, folio-06s.5, because a WPF overlay where the page's window is can never be seen), `zoom`, `theme`, `find {op, query, matchCase, wholeWord}`.
 The page names no URL: it loads `document/<revision>.pdf` relative to itself. Page to host: `ready`, `opened {revision,
 pageCount}`, `failed {revision, reason}` (a fixed set: invalid, missing, password, unexpected; never text from the PDF),
 `position {revision, page, top, left}` (fractions of the page, so they survive zoom and rebuilds), `zoomRequest {zoom}`

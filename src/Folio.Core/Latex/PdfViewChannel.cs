@@ -160,8 +160,19 @@ public static class PdfViewChannel
         return b.ToString();
     }
 
-    /// <summary>Show nothing (no PDF yet).</summary>
-    public static string Clear() => "{\"v\":1,\"type\":\"clear\"}";
+    /// <summary>The longest note <see cref="Clear"/> carries; a longer one is cut.</summary>
+    public const int MaxNoteLength = 300;
+
+    /// <summary>
+    /// Show no PDF, only <paramref name="note"/> (why there is none yet), in the app theme. The page draws the note itself: nothing
+    /// WPF draws where the page's window is can be seen (airspace), so the note cannot be an overlay (folio-06s.5).
+    /// </summary>
+    public static string Clear(bool dark, string note)
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        string text = note.Length > MaxNoteLength ? note[..MaxNoteLength] : note;
+        return "{\"v\":1,\"type\":\"clear\",\"theme\":\"" + (dark ? "dark" : "light") + "\",\"note\":" + JsonSerializer.Serialize(text) + "}";
+    }
 
     /// <summary>The tab's content zoom changed.</summary>
     public static string Zoom(double zoom) => "{\"v\":1,\"type\":\"zoom\",\"zoom\":" + Format(ClampZoom(zoom)) + "}";

@@ -145,7 +145,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         _session.ThemeChanged += OnThemeChanged;
         _session.PropertyChanged += OnSessionPropertyChanged;
         _session.Find.CommandRequested += OnFindCommand;
-        UpdateOverlay();
+        // No overlay now: the page gets the current state, its no-PDF note included, when it says ready (PdfChannelOpen).
     }
 
     /// <summary>The element the page is drawn in (between the bars and the error panel): for automation captures.</summary>
@@ -307,31 +307,23 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         return root;
     }
 
-    /// <summary>The text over the page area while there is no PDF to show (UI thread).</summary>
-    private void UpdateOverlay()
+    /// <summary>
+    /// While there is no PDF, the page shows why, in its own document (folio-06s.5): a WPF overlay where the page's window is can never
+    /// be seen (airspace). The WPF overlay is only for <see cref="ShowFailure"/>, which removes the page. UI thread.
+    /// </summary>
+    private void UpdateNoPdfNote()
     {
-        if (_session.HasPdf)
+        if (_session.PdfState.Revision == 0)
         {
-            _overlay.Visibility = Visibility.Collapsed;
-            return;
+            SendWhenReady(_session.PdfChannelOpen, "clear");
         }
-
-        _overlay.Text = _session.Status switch
-        {
-            LatexViewStatus.NeedsConsent or LatexViewStatus.Declined or LatexViewStatus.EngineFailed => "The PDF appears here once LaTeX can compile this document.",
-            LatexViewStatus.DownloadingEngine => "The PDF appears here after the download.",
-            LatexViewStatus.Waiting or LatexViewStatus.Compiling => "Compiling…",
-            LatexViewStatus.Failed => "No PDF: the compile failed. The problems are listed below.",
-            _ => _session.StatusText,
-        };
-        _overlay.Visibility = Visibility.Visible;
     }
 
     private void OnSessionPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(LatexPreviewSession.Status) or nameof(LatexPreviewSession.HasPdf) or nameof(LatexPreviewSession.StatusText))
+        if (e.PropertyName is nameof(LatexPreviewSession.NoPdfNote))
         {
-            UpdateOverlay();
+            UpdateNoPdfNote();
         }
     }
 

@@ -392,6 +392,13 @@
                                AutomationProperties.Name="{Binding RenderStatusDisplay, StringFormat='Render status: {0}'}"
                                Text="{Binding RenderStatusDisplay}"
                                Visibility="{Binding RenderStatusDisplay, Converter={StaticResource VisibleWhen}}" />
+                    <!-- LaTeX build state of a .tex tab (folio-7kw.4, ADR 0203), also in Raw: "LaTeX: 2 errors", "LaTeX: not compiled
+                         (Tectonic not downloaded)". Empty for other formats and before the tab's PDF view starts, so hidden. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusLatex"
+                               AutomationProperties.Name="{Binding LatexStatusDisplay}"
+                               Text="{Binding LatexStatusDisplay}"
+                               Visibility="{Binding LatexStatusDisplay, Converter={StaticResource VisibleWhen}}" />
                     <!-- Clickable: open the Change Encoding / Change Line Endings commands (wired in code-behind). -->
                     <Button x:Name="StatusEncodingButton" Style="{StaticResource StatusButtonStyle}"
                             AutomationProperties.AutomationId="StatusEncoding"

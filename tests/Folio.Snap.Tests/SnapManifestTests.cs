@@ -376,4 +376,15 @@ public sealed class SnapManifestTests : IDisposable
             Assert.Contains("simulatedUpdate", Fails($$"""{ "version": 1, "simulatedUpdate": "{{bad}}", "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public void The_latex_manifest_parses_and_installs_the_engine_only_where_a_pdf_is_compiled()
+    {
+        // folio-7kw.4, ADR 0203: the consent shot runs with no engine; the PDF and error-panel shots copy it in (latexEngine).
+        SnapManifest parsed = SnapManifest.Load(Path.Combine(RepoRoot(), "tools", "Folio.Snap", "m8-latex.snap.json"));
+        Assert.Equal(["latex-consent-bar", "latex-pdf-split", "latex-error-panel"], parsed.Shots.Select(s => s.Name));
+        Assert.Equal([false, true, true], parsed.Shots.Select(s => s.LatexEngine));
+        Assert.All(parsed.Shots, s => Assert.True(s.NeedsOwnProcess));
+        Assert.All(parsed.Shots, s => Assert.EndsWith(".tex", s.Inputs.Single().SourcePath!, StringComparison.Ordinal));
+    }
 }

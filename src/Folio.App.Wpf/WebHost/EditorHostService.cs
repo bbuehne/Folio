@@ -80,6 +80,7 @@ internal sealed class EditorHostService : IAsyncDisposable
     private readonly ILogger _log;
     private readonly ILogger _pageLog;
     private readonly ILogger _htmlLog;
+    private readonly ILogger _pdfLog;
     private long _clock;
     private bool _disposed;
     private SpareEditor? _spare;
@@ -107,6 +108,7 @@ internal sealed class EditorHostService : IAsyncDisposable
         _log = loggers.CreateLogger("Folio.Editor");
         _pageLog = loggers.CreateLogger("Folio.Editor.Page");
         _htmlLog = loggers.CreateLogger("Folio.HtmlView");
+        _pdfLog = loggers.CreateLogger("Folio.PdfView");
         Context.ThemeChanged += OnAppStateChanged;
         Context.SettingsChanged += OnAppStateChanged;
     }
@@ -118,6 +120,9 @@ internal sealed class EditorHostService : IAsyncDisposable
 
     /// <summary>Raised for every lockdown report of an HTML view (security tests); on the user-content WebView2 thread.</summary>
     public event EventHandler<HtmlViewActivity>? HtmlActivity;
+
+    /// <summary>Raised for every report of a PDF view (security tests); on the user-content WebView2 thread.</summary>
+    public event EventHandler<PdfViewActivity>? PdfActivity;
 
     public EditorHostContext Context { get; }
 
@@ -306,7 +311,58 @@ internal sealed class EditorHostService : IAsyncDisposable
             _log.LogDebug("The spare editor became the editor of {Title}", tab.Title);
         }
 
-        return new TabEditor(tab, view, session, Options.SuspendDelay, _log, UserContent is null ? null : CreateHtmlView);
+        return new TabEditor(
+            tab, view, session, Options.SuspendDelay, _log,
+            UserContent is null ? null : CreateHtmlView,
+            UserContent is null ? null : CreatePdfView);
+    }
+
+    /// <summary>
+    /// The PDF view of a LaTeX tab (SPEC 5.5, ADR 0203): its own session, the shared user-content environment, Folio's pdf.js page
+    /// from <c>web\pdfview</c> next to the app's other pages.
+    /// </summary>
+    private PdfPreviewView? CreatePdfView(TabEditor editor)
+    {
+        if (UserContent is not { } userContent || _disposed)
+        {
+            return null;
+        }
+
+        _htmlKeys ??= new HtmlViewKeys(Commands.Commands);
+        var session = new Folio.ViewModels.Latex.LatexPreviewSession(editor.Tab, Context, Dispatcher, _pdfLog);
+        var view = new PdfPreviewView(userContent, session, _htmlKeys, Folio.Core.Latex.PdfViewHosting.FolderIn(Environment.WebRoot));
+        view.Activity += (_, activity) =>
+        {
+            _pdfLog.Log(
+                activity.Kind switch
+                {
+                    PdfViewActivityKind.ProcessFailed => LogLevel.Error,
+                    PdfViewActivityKind.Sent or PdfViewActivityKind.Received or PdfViewActivityKind.Served or PdfViewActivityKind.Loading
+                        or PdfViewActivityKind.PageReady => LogLevel.Debug,
+                    _ => LogLevel.Information,
+                },
+                "PDF view of {Title}: {Kind} {Uri} {Detail}", editor.Tab.Title, activity.Kind, activity.Uri, activity.Detail);
+            PdfActivity?.Invoke(view, activity);
+        };
+        return view;
+    }
+
+    /// <summary>Starts a new PDF view (after the window placed it); a failure is shown in place of the page and logged.</summary>
+    public async Task InitializePdfViewAsync(TabEditor editor, PdfPreviewView view)
+    {
+        try
+        {
+            await view.InitializeAsync().ConfigureAwait(true);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Closed before it started.
+        }
+        catch (Exception ex)
+        {
+            _pdfLog.LogError(ex, "The PDF view of {Title} could not start", editor.Tab.Title);
+            view.ShowFailure("The PDF view could not start: " + ex.Message);
+        }
     }
 
     /// <summary>The isolated rendered view of an HTML tab (ADR 0406): its own session, the shared user-content environment.</summary>

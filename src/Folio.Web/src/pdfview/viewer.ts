@@ -36,6 +36,8 @@ interface Slot {
   document: PDFDocumentProxy | null;
   /** The load of the document; destroying it releases the document and its worker data. */
   task: PDFDocumentLoadingTask | null;
+  /** Where Folio last put the scroll (to tell a reader's own scroll from it), or null. */
+  placed: { top: number; left: number } | null;
   disposed: boolean;
 }
 
@@ -147,7 +149,7 @@ export class PdfView {
       removePageBorders: false,
     });
     linkService.setViewer(viewer);
-    const slot: Slot = { revision, container, eventBus, linkService, findController, viewer, document: null, task: null, disposed: false };
+    const slot: Slot = { revision, container, eventBus, linkService, findController, viewer, document: null, task: null, placed: null, disposed: false };
 
     eventBus.on('updatefindmatchescount', (e: { matchesCount: { current: number; total: number } }) => {
       if (slot === this.active) this.deps.post({ type: 'findResult', current: e.matchesCount.current, total: e.matchesCount.total });
@@ -227,8 +229,11 @@ export class PdfView {
         this.scrollTo(slot, target);
       });
       slot.eventBus.on('pagesloaded', () => {
-        // Every page's real size is known now (pages of other sizes than the first): put the reader back exactly.
-        this.scrollTo(slot, target);
+        // Every page's real size is known now (pages of other sizes than the first): put the reader back exactly, unless the
+        // reader has scrolled since the view put them there (then their own place wins).
+        if (slot.placed === null || (slot.container.scrollTop === slot.placed.top && slot.container.scrollLeft === slot.placed.left)) {
+          this.scrollTo(slot, target);
+        }
       });
       slot.eventBus.on('pagerendered', (e: { pageNumber: number }) => {
         if (e.pageNumber === target.page) finish();
@@ -266,6 +271,7 @@ export class PdfView {
     if (target === null) return;
     slot.container.scrollTop = target.top;
     slot.container.scrollLeft = target.left;
+    slot.placed = { top: slot.container.scrollTop, left: slot.container.scrollLeft };
   }
 
   private setZoom(zoom: number): void {

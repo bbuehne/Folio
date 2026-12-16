@@ -1,0 +1,68 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.LatexErrorPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Folio.App.Wpf"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
+             IsTabStop="False"
+             AutomationProperties.AutomationId="LatexErrorPanel"
+             AutomationProperties.Name="LaTeX problems">
+    <!-- The LaTeX error panel (folio-7kw.4, ADR 0203). DataContext: LatexPreviewSession. Errors first, then warnings, each a
+         named list item ("Error: chapter.tex:12: Undefined control sequence"). Enter or a click opens the file at the line in the
+         Raw view; a problem with no file on disk (a package inside Tectonic's bundle) is listed, dimmed, and does not open. The
+         heading is the count ("2 errors, 1 warning"), announced politely when it changes. Shown only when there are problems. -->
+    <UserControl.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
+    </UserControl.Resources>
+    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+        <DockPanel LastChildFill="True">
+            <TextBlock x:Name="Summary" DockPanel.Dock="Top" Margin="8,4,8,2" FontWeight="SemiBold"
+                       Text="{Binding DiagnosticsSummary, NotifyOnTargetUpdated=True}"
+                       AutomationProperties.AutomationId="LatexProblemsSummary"
+                       AutomationProperties.LiveSetting="Polite" />
+            <controls:LatexProblemList x:Name="List" MaxHeight="180" BorderThickness="0" Background="Transparent"
+                     ItemsSource="{Binding Diagnostics}"
+                     KeyboardNavigation.TabNavigation="Once"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     AutomationProperties.AutomationId="LatexProblems"
+                     AutomationProperties.Name="LaTeX errors and warnings">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="AutomationProperties.Name" Value="{Binding AutomationName}" />
+                        <Setter Property="ToolTip" Value="{Binding Detail}" />
+                        <Setter Property="Padding" Value="8,2" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding CanJump}" Value="False">
+                                <Setter Property="Opacity" Value="0.7" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Left" Width="18" FontFamily="{DynamicResource IconFont}" FontSize="12"
+                                       VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="&#xE7BA;" />
+                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsError}" Value="True">
+                                                <Setter Property="Text" Value="&#xEA39;" />
+                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock DockPanel.Dock="Left" Margin="0,0,10,0" MinWidth="110" VerticalAlignment="Center"
+                                       Text="{Binding Location}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </controls:LatexProblemList>
+        </DockPanel>
+    </Border>
+</UserControl>

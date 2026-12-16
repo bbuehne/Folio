@@ -208,6 +208,21 @@ test.describe('PDF view', () => {
     expect((await lastPosition(page))?.page).toBe(2);
   });
 
+  test('a reader who scrolls right after a PDF appears is not pulled back when pdf.js finishes measuring the pages', async ({ page }) => {
+    const served = await openViewer(page);
+    await openRevision(page, served, 1, 'pages.pdf');
+    await page.evaluate(() => {
+      const slot = document.querySelector<HTMLElement>('.folio-pdf-slot');
+      const p4 = slot?.querySelector<HTMLElement>('.page[data-page-number="4"]');
+      if (slot === null || p4 == null) throw new Error('no page 4');
+      slot.scrollTop = p4.offsetTop + 10;
+    });
+    // Long enough for every late pdf.js layout event (pagesloaded) of a six-page document.
+    await page.waitForTimeout(500);
+    await expect.poll(async () => (await lastPosition(page))?.page).toBe(4);
+    expect(await page.locator('.folio-pdf-slot').evaluate((s) => s.scrollTop > 0)).toBe(true);
+  });
+
   test('never shows page 1 of the new document while it replaces a scrolled one', async ({ page }) => {
     const served = await openViewer(page);
     await openRevision(page, served, 1, 'pages.pdf');

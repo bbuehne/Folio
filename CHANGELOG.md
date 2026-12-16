@@ -6,6 +6,10 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-16
+
+LaTeX documents with their compiled PDF, Open with Folio for folders, and update download progress.
+
 ### Added
 - **Open with Folio for folders.** Turn on Settings > Windows integration > Folders (or the same box in the Welcome window) and File Explorer offers "Open with Folio" when you right-click a folder or the empty space inside one. The folder opens as the window's folder, with its tree and Find in Files. Off by default; for your account only; turning it off or uninstalling removes exactly what Folio added. A folder that a window already shows goes to that window instead of opening a second one. (folio-4x5.9)
 - **Update download progress.** After you choose Restart and Update or Install When Folio Closes, a bar under the menu shows the download with a progress bar and the percent, and a Cancel download button. Cancel stops the download and installs nothing; Folio keeps running and Check for Updates can download it again. A failed download says so in the bar and in a message. When Install When Folio Closes finishes, the bar says the update is ready. Screen readers hear the start, cancel, failure and finish, not every percent. (folio-4x5.7)
@@ -142,6 +146,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.9.7]: https://github.com/bbuehne/Folio/releases/tag/v0.9.7
 [0.9.6]: https://github.com/bbuehne/Folio/releases/tag/v0.9.6
 [0.9.5]: https://github.com/bbuehne/Folio/releases/tag/v0.9.5
 [0.9.4]: https://github.com/bbuehne/Folio/releases/tag/v0.9.4

@@ -2337,3 +2337,25 @@ Built to ADR 0830 (Accepted, revisit).
   each. The other 18 changed classes once in one process: 52 total, 49 passed, 3 skipped (LatexPdfUiTests real-Tectonic
   opt-in). The CI timeout itself was not reproduced locally; the fix removes the walk, it was not shown to fail before.
 - Follow-up: folio-8j3 (Folio.Snap `UiaDriver` uses `ModalWindows` the same way; not changed, Snap was not run in this wave).
+
+### UI latency probe: a foreground sample always in flight (folio-8t9)
+
+Built to ADR 0831 (Accepted, revisit).
+
+- Cause: `UiLatencyProbe` alternated foreground (asserted) and Input-priority (logged) samples on one thread. An Input-priority
+  sample waits as long as posted messages keep arriving (ADR 0092), and meanwhile no foreground message was posted, so a stall
+  overlapping it never reached the asserted maximum, and `UiStallSampler` (which watches the pending foreground sample)
+  recorded no stack for it. folio-00c saw this 10 of 10 times in `FindInFilesPanelTests`.
+- Fix: one thread per sample kind, each with its own handshake; the foreground thread posts continuously (~1 ms cadence).
+  The asserted quantity keeps its meaning (wait of a posted message, timed on the UI thread); limits unchanged (250 ms).
+  Users (`LargeDocumentTests`, `FindInFilesPanelTests`, `WebViewThreadTests`, `SpareWebViewMeasurementTests`,
+  `WpfClipboardWriteTests`) read only `MaxBlockedMs`/`MaxMs` and needed no change.
+- Tests run (2026-12-16, local Debug, 24 logical processors, FOLIO_NO_ACTIVATE=1, FOLIO_TEST_MONITOR=3): build 0 warnings. Full
+  `Folio.App.Wpf.Tests`: 500 total, 499 passed, 1 failed:
+  `TabEditorTests.A_tab_moved_to_another_window_gets_a_new_editor_there...` (TabEditorTests.cs:620, the new page had not
+  scrolled to Line 300), which passed when rerun alone and does not use the probe; filed folio-a8y.
+- Stalls the stricter probe shows: `FindInFilesPanelTests` 10 000 matches, foreground 73.2 ms at +56 ms (Input priority
+  92.9 ms); sampler: UI thread Running in `MediaContext.RenderMessageHandler` (first render/layout of the results), ~63 ms UI
+  CPU, plus an 11 ms gen0 GC. Real UI-thread work, under the 250 ms limit; not filed. No stall over 250 ms was found.
+- Not run: CI or a CPU-constrained/loaded machine with the new probe.
+

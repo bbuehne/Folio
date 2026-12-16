@@ -138,7 +138,7 @@ public partial class MainWindow
         switch (region)
         {
             case FocusRegion.WindowBanner:
-                return FocusFirstIn(DefaultAppNotice) || FocusFirstIn(RecoveryNotice);
+                return FocusFirstIn(DefaultAppNotice) || FocusFirstIn(RecoveryNotice) || FocusFirstIn(UpdateDownloadNotice);
             case FocusRegion.FindInFiles:
                 return FindPanel.FocusQuery();
             case FocusRegion.FolderTree:

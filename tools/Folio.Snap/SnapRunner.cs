@@ -288,6 +288,16 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
             info.Environment[Folio.Core.Integration.DefaultApps.TestVariable] = simulatedDefaults;
         }
 
+        // A simulated updater (ADR 0826), likewise honoured only with the overridden data folder: no network, nothing installed.
+        if (options.Manifest.SimulatedUpdate is { } update)
+        {
+            info.Environment[Folio.Core.Updates.SimulatedUpdate.OfferVariable] = update.Version;
+            if (update.HoldAt is { } holdAt)
+            {
+                info.Environment[Folio.Core.Updates.SimulatedUpdate.HoldAtVariable] = holdAt.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
         Process folio = Process.Start(info) ?? throw new SnapException("Folio.exe did not start.");
         folio.EnableRaisingEvents = true;
         _folio = folio;

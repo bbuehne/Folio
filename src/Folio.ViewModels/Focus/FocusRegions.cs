@@ -216,7 +216,7 @@ public static class FocusRegions
 
         return new FocusLayout
         {
-            WindowBanner = app.DefaultApp is { IsNoticeVisible: true } || app.RecoveryNotice is { IsNoticeVisible: true },
+            WindowBanner = app.DefaultApp is { IsNoticeVisible: true } || app.RecoveryNotice is { IsNoticeVisible: true } || app.UpdateDownload.IsVisible,
             FindInFiles = window.FindInFiles.IsOpen,
             FolderTree = window.ShowsWorkspaceTree,
             TabStrip = window.Tabs.Count > 0,

@@ -88,6 +88,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         Windows = new ReadOnlyObservableCollection<WindowViewModel>(_windows);
         RecentFiles = recent.Files;
         Theme = themeService.Current;
+        UpdateDownload = new UpdateDownloadViewModel(dispatcher);
 
         recent.Changed += OnRecentChanged;
         HookTabColors(_tabColors);
@@ -448,6 +449,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         DisplayScale = display;
     }
+
+    /// <summary>The update download bar (folio-4x5.7, ADR 0826): hidden until an update is downloaded. Always present.</summary>
+    public UpdateDownloadViewModel UpdateDownload { get; }
 
     /// <summary>The update checker (ADR 0702), or null until the shell attaches one.</summary>
     public UpdateCoordinator? Updates => _updates;

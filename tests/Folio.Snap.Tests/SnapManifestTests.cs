@@ -363,4 +363,17 @@ public sealed class SnapManifestTests : IDisposable
         Assert.Equal("folio", Parse("""{ "version": 1, "simulatedDefaultApps": "folio", "shots": [ { "name": "one" } ] }""").SimulatedDefaultApps);
         Assert.Contains("simulatedDefaultApps", Fails("""{ "version": 1, "simulatedDefaultApps": "brave", "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SimulatedUpdate_IsOptionalAVersionWithAnOptionalHoldPercent()
+    {
+        Assert.Null(Parse("""{ "version": 1, "shots": [ { "name": "one" } ] }""").SimulatedUpdate);
+        Assert.Equal(("9.9.9", (int?)null), Parse("""{ "version": 1, "simulatedUpdate": "9.9.9", "shots": [ { "name": "one" } ] }""").SimulatedUpdate);
+        Assert.Equal(("9.9.9", (int?)37), Parse("""{ "version": 1, "simulatedUpdate": "9.9.9@37", "shots": [ { "name": "one" } ] }""").SimulatedUpdate);
+        Assert.Equal(("1.0", (int?)0), Parse("""{ "version": 1, "simulatedUpdate": "1.0@0", "shots": [ { "name": "one" } ] }""").SimulatedUpdate);
+        foreach (string bad in new[] { "", "v1", "9.9.9@", "9.9.9@101", "9.9.9@-1", "9..9", "9.9.9@3@4" })
+        {
+            Assert.Contains("simulatedUpdate", Fails($$"""{ "version": 1, "simulatedUpdate": "{{bad}}", "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
+        }
+    }
 }

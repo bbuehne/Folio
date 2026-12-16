@@ -174,6 +174,13 @@ internal sealed class SnapManifestSpec
     /// </summary>
     public string? SimulatedDefaultApps { get; init; }
 
+    /// <summary>
+    /// A simulated updater for this run (ADR 0826): <c>version</c> or <c>version@percent</c>, for example <c>9.9.9@37</c>.
+    /// Folio is started with <c>FOLIO_TEST_UPDATE_OFFER</c> (and <c>FOLIO_TEST_UPDATE_HOLD_AT</c>), so Check for Updates offers
+    /// that version and its "download" holds at the percent until cancelled. No network, nothing is installed.
+    /// </summary>
+    public string? SimulatedUpdate { get; init; }
+
     public required SnapShotSpec[] Shots { get; init; }
 }
 
@@ -343,11 +350,12 @@ internal sealed partial class SnapManifest
     public const int DefaultWidth = 1280;
     public const int DefaultHeight = 800;
 
-    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot, string? simulatedDefaultApps)
+    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot, string? simulatedDefaultApps, (string Version, int? HoldAt)? simulatedUpdate)
     {
         Shots = shots;
         SimulatedInstallRoot = simulatedInstallRoot;
         SimulatedDefaultApps = simulatedDefaultApps;
+        SimulatedUpdate = simulatedUpdate;
     }
 
     public IReadOnlyList<SnapShot> Shots { get; }
@@ -357,6 +365,26 @@ internal sealed partial class SnapManifest
 
     /// <summary>See <see cref="SnapManifestSpec.SimulatedDefaultApps"/>; null for none.</summary>
     public string? SimulatedDefaultApps { get; }
+
+    /// <summary>See <see cref="SnapManifestSpec.SimulatedUpdate"/>: the offered version and the hold percent; null for none.</summary>
+    public (string Version, int? HoldAt)? SimulatedUpdate { get; }
+
+    /// <summary>"9.9.9" or "9.9.9@37": a dotted version of digits, and an optional hold percent 0 to 100.</summary>
+    private static (string Version, int? HoldAt) ParseSimulatedUpdate(string value)
+    {
+        string[] parts = value.Split('@');
+        string version = parts[0];
+        bool versionOk = version.Length > 0 && version.Split('.').All(p => p.Length > 0 && p.All(char.IsAsciiDigit));
+        int hold = 0;
+        bool holdOk = parts.Length == 1
+            || (parts.Length == 2 && int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out hold) && hold <= 100);
+        if (!versionOk || !holdOk)
+        {
+            throw new SnapException($"simulatedUpdate '{value}' must be a version such as \"9.9.9\", optionally with a hold percent: \"9.9.9@37\".");
+        }
+
+        return (version, parts.Length == 2 ? hold : null);
+    }
 
     /// <exception cref="SnapException">The file is missing, not valid JSON, or invalid.</exception>
     public static SnapManifest Load(string manifestPath)
@@ -408,6 +436,8 @@ internal sealed partial class SnapManifest
         {
             throw new SnapException($"simulatedDefaultApps '{defaults}' must be \"other\" or \"folio\".");
         }
+
+        (string Version, int? HoldAt)? simulatedUpdate = spec.SimulatedUpdate is { } update ? ParseSimulatedUpdate(update) : null;
 
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var shots = new List<SnapShot>(spec.Shots.Length);
@@ -576,7 +606,7 @@ internal sealed partial class SnapManifest
             shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
-        return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps);
+        return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps, simulatedUpdate);
     }
 
     /// <summary>The output file of a shot in a theme: <c>&lt;name&gt;-light.png</c> / <c>&lt;name&gt;-dark.png</c>.</summary>

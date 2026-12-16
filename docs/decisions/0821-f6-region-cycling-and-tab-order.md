@@ -28,7 +28,8 @@ were free there; access keys stay unique, ADR 0815).
 **Regions and order.** The order is the window's reading order, top to bottom and then left to right, which is also the order
 Tab walks:
 
-1. Window banner: the recovery notice or the default-app offer, while one is shown (its first button).
+1. Window banner: the recovery notice or the default-app offer, while one is shown (its first button). Amended by ADR 0826:
+   the update download bar is part of this region too (default-app offer, recovery notice, then the download bar).
 2. The left pane: Find in Files while it is open (its query box), otherwise the folder tree while a folder is open (its
    selected row, else its first row). They share the pane, so only one is ever a region.
 3. The tab strip: the selected tab's header.

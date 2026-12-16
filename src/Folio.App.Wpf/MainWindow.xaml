@@ -108,6 +108,9 @@
         <!-- "Folio closed unexpectedly. Your unsaved changes were restored." / editor restarted (ADR 0800); null model = collapsed. -->
         <controls:RecoveryBanner x:Name="RecoveryNotice" DockPanel.Dock="Top" DataContext="{Binding App.RecoveryNotice}" />
 
+        <!-- Check for Updates: the download's progress and Cancel, then its outcome (folio-4x5.7, ADR 0826); collapsed while idle. -->
+        <controls:UpdateDownloadBar x:Name="UpdateDownloadNotice" DockPanel.Dock="Top" DataContext="{Binding App.UpdateDownload}" />
+
         <!-- View-mode toolbar (SPEC 5.2, ADR 0170). The buttons are the same registry commands as the View menu
              (Tag = command id, wired in code-behind); a mode the active format does not offer is disabled. -->
         <controls:Region DockPanel.Dock="Top"

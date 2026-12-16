@@ -3,18 +3,22 @@ using System.Globalization;
 namespace Folio.Snap;
 
 /// <summary>
-/// <c>Folio.Snap --exe &lt;Folio.exe&gt; --out &lt;dir&gt; --manifest &lt;snap.json&gt; [options]</c>. Exit codes: 0 every
-/// shot written; 1 a step failed (message on stderr); 2 bad command line or manifest.
+/// <c>Folio.Snap --exe &lt;Folio.exe&gt; --out &lt;dir&gt; --manifest &lt;snap.json&gt; [options]</c>, or <c>Folio.Snap --check-display</c>.
+/// Exit codes: 0 every shot written (or the display check passed); 1 a step failed (message on stderr); 2 bad command line or
+/// manifest; 3 the display is off or windows are not drawn (<see cref="DisplayCheck"/>, nothing was run).
 /// </summary>
 internal static class Program
 {
     public const string Usage =
         """
         Usage: Folio.Snap --exe <Folio.exe> --out <dir> --manifest <snap.json> [options]
+               Folio.Snap --check-display
 
         Launches Folio with --automation and a temporary data directory, opens copies of the
         manifest's files one window per shot, waits for render-complete, and writes
         <shot>-light.png and <shot>-dark.png into <dir>. Fixture originals are never modified.
+        Before anything starts it checks that the display is on and windows are drawn (as
+        --check-display does alone; the UI tests use that) and stops with exit code 3 if not.
 
         Options:
           --startup-timeout <s>  Seconds Folio may take to start (default 60).
@@ -25,7 +29,8 @@ internal static class Program
           --keep-temp            Keep the temporary data and input folder after a successful run.
           --help                 Show this help.
 
-        Exit codes: 0 success, 1 a step failed, 2 invalid command line or manifest.
+        Exit codes: 0 success, 1 a step failed, 2 invalid command line or manifest,
+                    3 the display is off/asleep or windows are not drawn (nothing was run).
         """;
 
     public static async Task<int> Main(string[] args)
@@ -39,12 +44,24 @@ internal static class Program
                 return 0;
             }
 
+            if (args is ["--check-display"])
+            {
+                return await CheckDisplayAsync().ConfigureAwait(false);
+            }
+
             options = ParseArgs(args);
         }
         catch (SnapException ex)
         {
             await Console.Error.WriteLineAsync($"Folio.Snap: {ex.Message}{Environment.NewLine}Use --help to see the options.").ConfigureAwait(false);
             return 2;
+        }
+
+        // Before Folio starts: while the displays sleep, fresh windows are not drawn and every capture would be blank (folio-8gx.14).
+        int display = await CheckDisplayAsync().ConfigureAwait(false);
+        if (display != 0)
+        {
+            return display;
         }
 
         using var cancel = new CancellationTokenSource();
@@ -70,6 +87,21 @@ internal static class Program
             await Console.Error.WriteLineAsync("Folio.Snap: cancelled.").ConfigureAwait(false);
             return 1;
         }
+    }
+
+    /// <summary>Runs <see cref="DisplayCheck.CheckNow"/>: 0 with an optional note on stdout, or
+    /// <see cref="DisplayCheck.DisplayOffExitCode"/> with the reason on stderr.</summary>
+    private static async Task<int> CheckDisplayAsync()
+    {
+        DisplayVerdict verdict = DisplayCheck.CheckNow();
+        if (!verdict.CanRun)
+        {
+            await Console.Error.WriteLineAsync($"Folio.Snap: {verdict.Message}").ConfigureAwait(false);
+            return DisplayCheck.DisplayOffExitCode;
+        }
+
+        Console.WriteLine($"Folio.Snap: display check: {verdict.Message ?? "the display is on and a test window was drawn"}");
+        return 0;
     }
 
     internal static SnapOptions ParseArgs(IReadOnlyList<string> args)

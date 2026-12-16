@@ -10,6 +10,15 @@ Rules every test here follows:
 - `ForegroundGuard.cs` is an assembly-level before/after-test attribute: a test fails if a window of a `Folio.exe`
   started during the run becomes the foreground window (folio-72m.32, ADR 0114).
 - The project runs serially.
+- Display check (folio-8gx.14, ADR 0827): `DisplayAwakeFixture.cs` is an assembly fixture that runs
+  `Folio.Snap --check-display` once before any test. While the displays sleep, Windows does not draw fresh WPF windows:
+  menu popups never appear (FlaUI `InvokeMenu` timeouts) and captures come back blank. When the check says so, every
+  test in the run fails at once with the same message, starting "The display is off/asleep: window tests cannot run;
+  wake the screen and rerun." Nothing is skipped and nothing passes; wake the screen and run again. The check reads the
+  console display state and shows a 40 x 40 test window (no activation, on the `FOLIO_TEST_MONITOR` monitor) for a
+  moment; the test window decides, so a CI runner without a monitor, where windows draw, passes (with a note in the log
+  if the display state says off). The check never wakes the display, moves the mouse, sends input or takes focus.
+  Details: `tools/Folio.Snap/README.md`, "Display check".
 - UIA search rule (folio-72m.35): never search the whole window, a tab, or the desktop by descendants. A main
   window hosts WebView2s, and walking into Chromium's accessibility tree is slow and can time out
   (`COMException 0x80131505`) when the browser processes are starved, as on the 2-core CI runner. Search the

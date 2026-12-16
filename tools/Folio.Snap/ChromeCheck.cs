@@ -86,20 +86,32 @@ internal static class ChromeCheck
     }
 
     /// <summary>
-    /// Inspects a whole image of an owned window or dialog (folio-77u: Settings and Quick Open captures once came back flat while the
-    /// displays slept). These windows have no menu bar band, so the test is the whole image: real content (text, icons, borders)
-    /// has hundreds of distinct colours, a failed capture one or two. Same threshold as <see cref="Inspect"/>.
+    /// Inspects the image of an owned window or dialog (Settings, Quick Open, Welcome, Tab Color, the restore notice) below its title
+    /// bar (folio-77u, folio-fwz). These windows have no menu bar band, so the test is everything under the title bar: real content
+    /// (text, icons, borders) has hundreds of distinct colours, a failed capture one or two. The title bar is left out because the
+    /// system draws it and it survives a failed WPF render: its caption text and buttons alone can have
+    /// <see cref="MinDistinctColours"/> colours, so a whole-image count let a white capture with only a title bar through
+    /// (folio-fwz, 2026-12-16, displays asleep). Same threshold as <see cref="Inspect"/>.
     /// </summary>
     /// <param name="pixels">As in <see cref="Inspect"/>.</param>
-    public static ChromeVerdict InspectWhole(ReadOnlySpan<byte> pixels, int width, int height)
+    /// <param name="scale">Device pixels per DIP of the window (1.5 at 150 %), or null when it is not known: then the top third of the
+    /// image is left out instead, which covers the title bar of any window at least three title bars tall.</param>
+    public static ChromeVerdict InspectBelowTitleBar(ReadOnlySpan<byte> pixels, int width, int height, double? scale)
     {
         if (width <= 0 || height <= 0 || pixels.Length < (long)width * height * 4)
         {
             throw new ArgumentException("The pixel buffer does not match the image size.", nameof(pixels));
         }
 
+        if (scale is { } s && !(s > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale), scale, "The scale must be positive.");
+        }
+
+        // Never more than half the image: a small window still has its lower half judged.
+        int top = Math.Min(scale is { } known ? (int)Math.Round(BandTopDip * known) : height / 3, height / 2);
         var seen = new HashSet<uint>();
-        for (int y = 0; y < height && seen.Count < MinDistinctColours; y++)
+        for (int y = top; y < height && seen.Count < MinDistinctColours; y++)
         {
             ReadOnlySpan<byte> row = pixels.Slice(y * width * 4, width * 4);
             for (int x = 0; x < width && seen.Count < MinDistinctColours; x++)
@@ -109,19 +121,20 @@ internal static class ChromeCheck
         }
 
         bool blank = seen.Count < MinDistinctColours;
+        string region = $"the {width}x{height} image below its title bar (rows {top} to {height})";
         return new ChromeVerdict(
             blank,
             seen.Count,
             blank
-                ? $"the whole {width}x{height} image has only {seen.Count} distinct colours; real content has at least {MinDistinctColours}"
-                : $"the whole {width}x{height} image has at least {MinDistinctColours} distinct colours");
+                ? $"{region} has only {seen.Count} distinct colours; real content has at least {MinDistinctColours}"
+                : $"{region} has at least {MinDistinctColours} distinct colours");
     }
 
-    /// <summary>Loads a PNG and inspects all of it as <see cref="InspectWhole"/>.</summary>
-    public static ChromeVerdict InspectWholeFile(string pngPath)
+    /// <summary>Loads a PNG and inspects it as <see cref="InspectBelowTitleBar"/>.</summary>
+    public static ChromeVerdict InspectBelowTitleBarFile(string pngPath, double? scale)
     {
         (byte[] pixels, int width, int height) = Decode(pngPath);
-        return InspectWhole(pixels, width, height);
+        return InspectBelowTitleBar(pixels, width, height, scale);
     }
 
     private static (byte[] Pixels, int Width, int Height) Decode(string pngPath)

@@ -36,7 +36,11 @@ are replaced). Open every image and look at it before committing.
 
 Exit codes: `0` all shots written, `1` a step failed (the message names the shot and
 step; Folio is quit or killed and the temporary folder is kept for its log), `2` usage
-or manifest error.
+or manifest error, `3` the display is off/asleep or windows are not drawn (nothing was
+run; see "Display check" below).
+
+`Folio.Snap --check-display` runs only the display check: exit `0` (a note on stdout) or
+`3` (the reason on stderr). The UI tests run it once before any test (folio-8gx.14).
 
 ## Manifest (version 1)
 
@@ -173,7 +177,31 @@ toolbar are). Fewer than 40 distinct colours there means the WPF chrome was not 
 blocks and was not reproduced). Such a capture is not saved: it is kept as `rejected-<shot>-<n>.png` in the run's temporary folder, Snap waits for
 render-complete again and captures once more, and a second blank capture fails the shot (exit 1) naming both files. Real chrome has hundreds of
 colours there (the committed screenshots: at least 612). The check cannot tell wrong chrome from right chrome, only a flat band; it does not apply to
-dialog captures or `captureWindow` shots. If it trips, check that the monitor Folio opens on (`FOLIO_TEST_MONITOR`, ADR 0377) is on and not asleep.
+dialog captures or `captureWindow` shots (see below). If it trips, check that the monitor Folio opens on (`FOLIO_TEST_MONITOR`, ADR 0377) is on and not asleep.
+
+Owned windows and dialogs (`captureWindow` shots such as Settings, Quick Open, Welcome and the Tab Color dialog, and the restore notice) get the
+same rule on a different region (`ChromeCheck.InspectBelowTitleBar`, folio-77u, folio-fwz): everything below the title bar must have at least 40
+distinct colours. The title bar (the top 34 DIP, at the scale `GetDpiForWindow` reports for Folio's windows; the top third when no window is found)
+is left out because the system draws it even when WPF draws nothing, and its caption text alone can pass a whole-image count: on 2026-12-16, with the
+displays asleep, two Settings shots were saved as white images with only a title bar and Snap exited 0. Now such a capture is kept as
+`rejected-<shot>-<n>.png`, retried once, and a second one fails the shot (exit 1) with nothing saved.
+
+## Display check (ADR 0827, folio-8gx.14)
+
+While the displays sleep, Windows does not draw fresh WPF windows: menus never open and every capture is blank or black. So before Folio is
+started Snap checks two things, and stops with exit `3` and a message starting "The display is off/asleep: window tests cannot run; wake the
+screen and rerun." when they say windows are not drawn:
+
+- **Signal:** the console display state (`GUID_CONSOLE_DISPLAY_STATE` through `PowerSettingRegisterNotification`, which reports the current
+  value right after registering): off, on or dimmed.
+- **Render probe:** a 40 x 40 WPF window of one colour, shown without activation in the corner of the test monitor for about a tenth of a
+  second, captured with `PrintWindow(PW_RENDERFULLCONTENT)` like Folio's windows, for up to 5 s until at least half the capture is that colour.
+
+The probe decides: drawn means go ahead (also when the signal says off, as in a remote session or on a CI runner without a monitor; a note is
+printed). Not drawn (or the probe could not run) stops the run when the signal says off or gives no answer; when the signal says on, Snap only
+prints a warning and goes ahead, so a probe fault cannot block every run. The check never wakes the display, moves the mouse, sends input or
+takes focus. Verified on the owner's machine with the displays asleep (signal off, probe capture all black, exit 3); the probe's drawn case
+was not seen locally (the displays stayed asleep) and is first exercised on CI.
 
 `m3.snap.json` is the M3 gate manifest (six external-change shots, light and dark). `m5.snap.json` is the M5 manifest: workspace tree, Find in Files, the outline panel (Markdown and HTML) and Quick Open.
 
@@ -196,4 +224,4 @@ Design: ADR 0110 (protocol), 0111 (capture), 0112 (render-complete), 0113 (this 
 0114 (no-activate).
 
 
-A capture of an owned window or dialog whose image is flat (fewer than 40 distinct colours over the whole image, `ChromeCheck.InspectWhole`) is retried once and then fails the run without saving it (folio-77u), as a main-window capture with no WPF chrome does.
+A capture of an owned window or dialog that is flat below its title bar (fewer than 40 distinct colours, `ChromeCheck.InspectBelowTitleBar`; see "Blank-chrome check") is retried once and then fails the run without saving it (folio-77u, folio-fwz), as a main-window capture with no WPF chrome does.

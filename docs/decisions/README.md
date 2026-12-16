@@ -299,6 +299,7 @@ Status meanings:
 | [0825](0825-replace-in-files.md) | Replace in Files: preview first, byte-exact writes, stale refusal, undo until Folio closes | Accepted (revisit) | 2026-12-14 |
 | [0827](0827-window-tests-and-sleeping-displays.md) | Window tests and screenshots stop clearly when the displays sleep | Accepted (revisit) | 2026-12-16 |
 | [0828](0828-tex-file-association-toggle-returns.md) | The .tex file-association toggle returns (off by default, `.tex` only, own icon) | Accepted (revisit) | 2026-12-16 |
+| [0829](0829-latex-build-folder-pruning.md) | Old LaTeX build folders are pruned at startup | Accepted (revisit) | 2026-12-16 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

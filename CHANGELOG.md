@@ -9,10 +9,11 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Added
 - **Open with Folio for folders.** Turn on Settings > Windows integration > Folders (or the same box in the Welcome window) and File Explorer offers "Open with Folio" when you right-click a folder or the empty space inside one. The folder opens as the window's folder, with its tree and Find in Files. Off by default; for your account only; turning it off or uninstalling removes exactly what Folio added. A folder that a window already shows goes to that window instead of opening a second one. (folio-4x5.9)
 - **Update download progress.** After you choose Restart and Update or Install When Folio Closes, a bar under the menu shows the download with a progress bar and the percent, and a Cancel download button. Cancel stops the download and installs nothing; Folio keeps running and Check for Updates can download it again. A failed download says so in the bar and in a message. When Install When Folio Closes finishes, the bar says the update is ready. Screen readers hear the start, cancel, failure and finish, not every percent. (folio-4x5.7)
-
 - **LaTeX documents show their compiled PDF.** A `.tex` file has Rendered and Split views again: the PDF, drawn by pdf.js in an isolated view with no access to Folio. It compiles when you open the view, save, or when the file or a file it reads changes on disk, and the new PDF keeps your reading position. The first time, Folio asks before downloading the Tectonic engine (21 MB, once, from GitHub), with progress and Cancel; Not now keeps the document in Raw. A failed compile keeps the last good PDF, marked stale, with an error list below it whose rows open the file at the line. Find (Ctrl+F) and zoom work in the PDF. (folio-7kw.4)
-
 - **LaTeX file association.** Settings > Windows integration (and the Welcome window) has a LaTeX files switch again. It is off by default. Turned on, an installed Folio is offered for `.tex` files in Open with, in the right-click Open with Folio entry and on Windows' Default apps page, like Markdown and HTML. A setting saved before the switch was removed applies again. (folio-06s.3, ADR 0828)
+
+### Changed
+- **Old LaTeX build output is cleaned up.** Folio keeps the last PDF of each LaTeX document it compiled in its cache. At startup it now removes those kept for documents not compiled for 30 days, never one open in a tab or being compiled by another Folio window. Reopening such a document builds its PDF again; downloaded TeX packages are kept. (folio-06s.1)
 
 ### Fixed
 - `folio "D:\"` (a drive root in quotes) now opens the drive instead of reporting a stray quote. (folio-4x5.9)

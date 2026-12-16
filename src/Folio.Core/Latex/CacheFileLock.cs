@@ -24,10 +24,13 @@ internal sealed class CacheFileLock : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(timeProvider);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string folder = Path.GetDirectoryName(path)!;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Every attempt: the build-folder pruner (ADR 0829) removes a free build folder, lock file included, and a waiter
+            // must then recreate it rather than poll a folder that no longer exists.
+            Directory.CreateDirectory(folder);
             if (TryAcquire(path) is { } acquired)
             {
                 return acquired;

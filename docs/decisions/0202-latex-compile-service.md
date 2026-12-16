@@ -84,7 +84,7 @@ chapter's empty `.aux` (the fixture project) and is not a user problem; real mis
 
 - The view never sees a half-written PDF from Tectonic, and a failed edit keeps the last good PDF on screen.
 - Build folders accumulate, one per root ever compiled, under the cache (regenerable, removed with the cache on uninstall).
-  Pruning old ones is follow-up work.
+  Pruning old ones is follow-up work. **Amended 2026-12-16:** folders unused for 30 days are now pruned at startup ([ADR 0829](0829-latex-build-folder-pruning.md), folio-06s.1).
 - `--untrusted` means documents that need `\write18` (minted, some TikZ externalisation) do not compile in Folio.
 - Errors raised inside bundle files (a `.sty`) have a file name but no path on disk, so they are not clickable.
 - The 79-character join can wrongly join a log line that is exactly 79 characters long with the next one.

@@ -2153,7 +2153,7 @@ revisit); ARCHITECTURE 4.7.
   cut mid-download for real (fake HTTP and a fake clock only); two real Folio processes installing at once (two installer
   instances in one process share the same lock file path, which is the cross-process mechanism); Tectonic's own behaviour
   when its bundle server is unreachable (only the stall watchdog and the console error path are tested).
-- Known limits (ADR 0202): build folders accumulate (folio-06s.1); `--untrusted` means no `\write18` (minted etc.); errors
+- Known limits (ADR 0202): build folders accumulated until folio-06s.1 (now pruned at startup after 30 days unused, ADR 0829); `--untrusted` means no `\write18` (minted etc.); errors
   inside bundle `.sty` files have no path on disk; a log line exactly 79 characters long may be joined with the next one;
   progress is a file count, not a percentage.
 
@@ -2246,3 +2246,31 @@ ADR 0828 (Accepted, revisit) reverses the toggle removal of ADR 0200 (restoring 
 - Not run: the FlaUI classes (SettingsWindowTests, WelcomeWindowTests; the orchestrator holds the window-test slot). No Snap shots taken.
 - Not verified: real Explorer, the Default apps page, how the `Latex.ico` icon looks in Explorer (the in-memory registry stands in, ADR 0723);
   the Welcome window layout with the extra row (no screenshot).
+
+### LaTeX build folder pruning (folio-06s.1)
+
+Built to ADR 0829 (Accepted, revisit).
+
+- Built: `LatexBuildFolderPruner` in `src/Folio.Core/Latex/`. At startup (same `ApplicationIdle` callback as the recent-list
+  pruner, thread pool, cancelled at exit with a 5 s bounded wait) it removes `Cache\Tectonic\builds\<stem>-<hash>` folders not
+  used for 30 days. "Used" = the `last-used` stamp `TectonicCompiler` now sets on every compile under the build lock, or any
+  newer file inside (verified on NTFS: a folder's own LastWriteTime does not change when a file below it is rewritten, and
+  opening `build.lock` does not change its time). Kept: folders whose `build.lock` is held (non-blocking
+  `CacheFileLock.TryAcquire`, held during the delete, age re-checked under it) and folders of roots open now
+  (`LatexBuildService.OpenRootPaths()`, new). Only direct children of `builds` with a build-folder name; junctions/links are
+  unlinked, never followed; a `builds` that is itself a link is refused; read-only and hidden files are cleared and deleted;
+  partial failures leave the rest and retry next start; `StartAsync` never faults. `CacheFileLock.AcquireAsync` now recreates
+  the folder on each attempt, so a compile waiting while its folder was pruned recreates it.
+- Not built: idle-time pruning while Folio runs, and a total size cap (ADR 0829 says why).
+- Tests: Core 18 new in `LatexBuildFolderPrunerTests` (old removed / recent kept; files newer than a missing stamp keep a
+  folder; 30-day boundary on a fake clock; lock held through `CacheFileLock` and through a plain second handle; open
+  document's folder kept, also through the real `LatexBuildService` + compiler mapping; junction inside an old folder unlinked
+  with the sentinel in its target intact; junction at the builds level ignored; `builds` itself a junction refused; other
+  names, a loose file, `bin\` and `cache\` untouched; name pattern; read-only + hidden file deleted; a file held open without
+  delete sharing leaves that folder (other files in it gone) and the other folder is still removed, then removed next run;
+  `StartAsync` never faults on a throwing callback or cancellation; no builds folder; a real compile stamps the folder and the
+  pruner removes it 31 days later and a recompile works; a lock waiter recreates a pruned folder).
+- Not verified: two real Folio processes (the cross-process path is the same lock file, tested in-process with separate
+  handles); a real antivirus or PDF viewer holding a file (simulated with an exclusive `FileStream`); the startup wiring in a
+  running Folio.exe (not launched: the window-test slot was taken), it is covered only by build and code review; the real
+  Tectonic tests were not run for this change.

@@ -118,6 +118,18 @@ public sealed class LatexBuildService : ILatexBuildService
         return handle;
     }
 
+    /// <summary>
+    /// The root documents with at least one open handle now (a snapshot). The build-folder pruner keeps their folders however
+    /// old they are (ADR 0829). Empty after disposal.
+    /// </summary>
+    public IReadOnlyList<string> OpenRootPaths()
+    {
+        lock (_gate)
+        {
+            return [.. _roots.Keys];
+        }
+    }
+
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
     {

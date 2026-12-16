@@ -238,6 +238,17 @@ public sealed class TectonicCompiler : ILatexCompiler
 
         using (buildLock)
         {
+            try
+            {
+                // The "used" signal for pruning old build folders (ADR 0829): NTFS does not update the folder's own time when
+                // files below it change, so the compiler stamps it on every compile.
+                LatexBuildFolderPruner.TouchLastUsed(buildDirectory, _time.GetUtcNow());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.LogDebug(ex, "LaTeX build folder for {Root} could not be stamped as used", tag);
+            }
+
             return await RunAsync(executable, root, rootDirectory, buildDirectory, outDirectory, installTime, started, tag, progress, cancellationToken).ConfigureAwait(false);
         }
     }

@@ -277,9 +277,11 @@ internal sealed class PrimaryShell
         using var latexHttp = new System.Net.Http.HttpClient { Timeout = Timeout.InfiniteTimeSpan }; // the installer's stall timeout guards the transfer
         var tectonicLayout = Folio.Core.Latex.TectonicLayout.From(_paths);
         var tectonic = new Folio.Core.Latex.TectonicInstaller(tectonicLayout, latexHttp, loggerFactory: _logging.LoggerFactory);
-        var latexBuilds = new Folio.Core.Latex.LatexBuildService(
-            new Folio.Core.Latex.TectonicCompiler(tectonic, tectonicLayout, loggerFactory: _logging.LoggerFactory),
-            loggerFactory: _logging.LoggerFactory);
+        var latexCompiler = new Folio.Core.Latex.TectonicCompiler(tectonic, tectonicLayout, loggerFactory: _logging.LoggerFactory);
+        var latexBuilds = new Folio.Core.Latex.LatexBuildService(latexCompiler, loggerFactory: _logging.LoggerFactory);
+        // Old build folders go at startup, after the first paint (ADR 0829): never one an open tab or a running compile uses.
+        var latexPruner = new Folio.Core.Latex.LatexBuildFolderPruner(
+            tectonicLayout, () => latexBuilds.OpenRootPaths().Select(latexCompiler.BuildDirectoryFor), loggerFactory: _logging.LoggerFactory);
         using var latexBuildsLifetime = new DisposeAtExit(latexBuilds); // cancels running compiles and kills their processes
         using var latexEngine = new Folio.ViewModels.Latex.LatexEngineViewModel(tectonic, _dispatcher, _logging.LoggerFactory.CreateLogger("Folio.Latex"));
 
@@ -373,6 +375,7 @@ internal sealed class PrimaryShell
 
         using var pruneCancel = new CancellationTokenSource();
         Task<int> prune = Task.FromResult(0);
+        Task latexPrune = Task.CompletedTask;
         JumpListService? jumpList = null;
         application.Startup += (_, _) =>
         {
@@ -383,6 +386,7 @@ internal sealed class PrimaryShell
                 () =>
                 {
                     prune = RecentPruner.StartAsync(recent, _logging.LoggerFactory.CreateLogger("Folio.Recent"), pruneCancel.Token);
+                    latexPrune = latexPruner.StartAsync(pruneCancel.Token); // thread pool; never faults
                     // ADR 0816: page the framework images in on a background thread, so a cold machine's first use of a
                     // panel or dialog does not wait on disk reads of WPF code on the UI thread.
                     _ = FrameworkImageWarmup.StartAsync().ContinueWith(
@@ -420,6 +424,7 @@ internal sealed class PrimaryShell
         jumpList?.Dispose();
         pruneCancel.Cancel();
         prune.Wait(TimeSpan.FromSeconds(5)); // never faults; bounded so a stuck check cannot hold up exit
+        latexPrune.Wait(TimeSpan.FromSeconds(5)); // never faults; stops between folders once cancelled
 
         _shuttingDown = true;
         _log.LogInformation("Shutting down (exit code {Code})", exitCode);

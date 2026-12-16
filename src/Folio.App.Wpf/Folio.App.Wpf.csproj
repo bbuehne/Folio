@@ -29,7 +29,7 @@
 
   <ItemGroup>
     <!-- File-type icons the per-user associations point DefaultIcon at: <exe folder>\Assets\*.ico (ADR 0730). -->
-    <None Include="Assets\Markdown.ico;Assets\Html.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Assets\Markdown.ico;Assets\Html.ico;Assets\Latex.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

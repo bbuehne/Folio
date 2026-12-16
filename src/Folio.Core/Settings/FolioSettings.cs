@@ -104,6 +104,13 @@ public sealed record FileAssociationSettings
     public bool Html { get; init; }
 
     /// <summary>
+    /// Default false (<c>fileAssociations.latex</c>, ADR 0828): offer Folio for <c>.tex</c> files like the other types. The key
+    /// existed before ADR 0200 removed the toggle (the key was kept on write, so an old value applies again); ADR 0201
+    /// restored LaTeX.
+    /// </summary>
+    public bool Latex { get; init; }
+
+    /// <summary>
     /// Default false (<c>fileAssociations.folders</c>, ADR 0737): an installed Folio adds "Open with Folio" to File Explorer's
     /// menu for folders (right-click a folder, or the empty area inside one); the folder opens as a window's workspace. Off
     /// by default like the file types, so Folio never changes Explorer without a user action. Not a file association: it

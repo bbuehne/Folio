@@ -20,7 +20,7 @@ public sealed class SettingsWindowLoadTests
         "Setting_WordWrap", "Setting_Minimap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Zoom",
         "Setting_InterfaceScale", "Setting_FollowWindowsTextSize",
         "Setting_RemoteContent", "Setting_HtmlScripts", "Setting_LargeFileThreshold",
-        "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AskToMakeDefault", "Setting_AssociateFolders", "Setting_MakeDefault", "Setting_DefaultCheckAgain", "Setting_FolioOnPath",
+        "Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociateLatex", "Setting_AskToMakeDefault", "Setting_AssociateFolders", "Setting_MakeDefault", "Setting_DefaultCheckAgain", "Setting_FolioOnPath",
         "Setting_ExplorerPreview", "Setting_CheckForUpdatesOnStartup", "Setting_CustomCss", "Setting_HtmlRemoteContent",
         "Setting_PrintPageSize", "Setting_PrintOrientation", "Setting_PrintTheme", "Setting_PrintMargin", "Setting_PrintBackgrounds", "Setting_PrintHeaderFooter",
         "Setting_Theme_System", "Setting_Theme_Light", "Setting_Theme_Dark",

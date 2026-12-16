@@ -195,7 +195,7 @@ try {
     $bundledNotes = Join-Path $PublishDir 'release-notes.md'
     if ($ReleaseNotes -ne '') { Copy-Item -LiteralPath (Resolve-Path -LiteralPath $ReleaseNotes).Path -Destination $bundledNotes }
 
-    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'web\editor.html', 'web\explorer-preview.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe', $PreviewHandlerExe, 'Folio.PreviewHandler.dll', 'Folio.PreviewHandler.runtimeconfig.json')) {
+    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'Assets\Latex.ico', 'web\editor.html', 'web\explorer-preview.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe', $PreviewHandlerExe, 'Folio.PreviewHandler.dll', 'Folio.PreviewHandler.runtimeconfig.json')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $required))) {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
         }

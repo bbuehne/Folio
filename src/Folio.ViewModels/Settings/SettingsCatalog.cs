@@ -295,6 +295,10 @@ public static class SettingsCatalog
             ".html and .htm, the same way.",
             "file associations registry default app open with", s => s.FileAssociations.Html)
             with { Glyph = "", Tag = SettingTag.ChangesWindows, InstalledOnly = true, ResetNote = "Folio will stop being offered for .html and .htm files." },
+        Switch("fileAssociations.latex", "integration", "integration.open", "LaTeX files",
+            ".tex, the same way.",
+            "file associations registry default app open with latex tex", s => s.FileAssociations.Latex)
+            with { Glyph = "", Tag = SettingTag.ChangesWindows, InstalledOnly = true, ResetNote = "Folio will stop being offered for .tex files." },
         Action("#defaultApp", "integration", "integration.open", "Default app",
             "Which app Windows opens these files with, and a way to make Folio the default.",
             "default app make default check again windows settings") with { Child = true },

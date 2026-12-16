@@ -102,4 +102,30 @@ public sealed class ShellSettingsTests
         using var invalid = new SettingsStore(dir.Paths);
         Assert.False(invalid.Current.Shell.ExplorerPreview);
     }
+
+    [Fact]
+    public void Open_with_Folio_for_folders_is_off_by_default_and_kept_as_fileAssociations_folders()
+    {
+        Assert.False(FolioSettings.Defaults.FileAssociations.Folders);
+        using var dir = new TempSettingsDir();
+        // A version 1 file from before the key: no migration needed, the default applies (ADR 0737).
+        dir.WriteSettings("""{ "schemaVersion": 1, "fileAssociations": { "markdown": true } }""");
+        using (var store = new SettingsStore(dir.Paths))
+        {
+            Assert.False(store.Current.FileAssociations.Folders);
+            Assert.True(store.Current.FileAssociations.Markdown);
+            Assert.False(store.IsSetInFile("fileAssociations.folders"));
+            Assert.True(store.Update(s => s with { FileAssociations = s.FileAssociations with { Folders = true } }).Success);
+            Assert.True(store.IsSetInFile("fileAssociations.folders"));
+        }
+
+        string written = dir.ReadSettings();
+        Assert.Contains("\"folders\": true", written, StringComparison.Ordinal);
+        Assert.Contains("\"markdown\": true", written, StringComparison.Ordinal);
+
+        dir.WriteSettings("""{ "fileAssociations": { "folders": "yes" } }""");
+        using var invalid = new SettingsStore(dir.Paths);
+        Assert.False(invalid.Current.FileAssociations.Folders);
+        Assert.Contains(invalid.Diagnostics, d => d.Key == "fileAssociations.folders");
+    }
 }

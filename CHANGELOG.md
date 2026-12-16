@@ -6,6 +6,12 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Open with Folio for folders.** Turn on Settings > Windows integration > Folders (or the same box in the Welcome window) and File Explorer offers "Open with Folio" when you right-click a folder or the empty space inside one. The folder opens as the window's folder, with its tree and Find in Files. Off by default; for your account only; turning it off or uninstalling removes exactly what Folio added. A folder that a window already shows goes to that window instead of opening a second one. (folio-4x5.9)
+
+### Fixed
+- `folio "D:\"` (a drive root in quotes) now opens the drive instead of reporting a stray quote. (folio-4x5.9)
+
 ## [0.9.6] - 2026-12-14
 
 Find and Replace, in the open document and across files.

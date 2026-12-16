@@ -169,9 +169,20 @@
                         AutomationProperties.Name="Make Folio the default app"
                         AutomationProperties.HelpText="{Binding DefaultApp.ButtonHint}" />
             </StackPanel>
+            <!-- "Open with Folio" for folders (ADR 0737). -->
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <CheckBox Content="{Binding FoldersChoice.Label}" IsChecked="{Binding AssociateFolders, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Welcome_AssociateFolders" AutomationProperties.Name="{Binding FoldersChoice.Label}"
+                          AutomationProperties.HelpText="{Binding FoldersChoice.Description}" />
+                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Text="{Binding FoldersChoice.TagText}"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Visibility="{Binding FoldersChoice.HasTag, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Welcome_AssociateFoldersTag" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{Binding FoldersChoice.Description}" AutomationProperties.AutomationId="Welcome_AssociateFoldersHint" />
 
             <TextBlock TextWrapping="Wrap" Margin="0,14,0,0" AutomationProperties.AutomationId="Welcome_ChangeLater"
-                       Text="You can change all of these later in File &gt; Settings (Ctrl+,). Uninstalling Folio removes its PATH entry and file associations; your settings and files are kept." />
+                       Text="You can change all of these later in File &gt; Settings (Ctrl+,). Uninstalling Folio removes its PATH entry, file associations and folder menu entry; your settings and files are kept." />
         </StackPanel>
     </DockPanel>
 </Window>

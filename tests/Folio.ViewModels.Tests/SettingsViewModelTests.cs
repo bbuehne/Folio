@@ -116,6 +116,7 @@ public sealed class SettingsViewModelTests
         vm.PreviewThresholdMibText = "10";
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
+        vm.AssociateFolders = true;
         vm.FolioOnPath = true;
         vm.ExplorerPreview = true;
 
@@ -137,6 +138,8 @@ public sealed class SettingsViewModelTests
         Assert.True(s.Html.AllowRemoteContent);
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
         Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html);
+        Assert.True(s.FileAssociations.Folders);
+        Assert.True((bool?)ReadJson(h)["fileAssociations"]!["folders"]);
         Assert.True(s.Shell.FolioOnPath);
 
         JsonNode json = ReadJson(h);

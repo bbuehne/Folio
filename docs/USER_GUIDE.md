@@ -198,6 +198,8 @@ Folio never changes your default apps without you asking.
 2. Turn on Markdown files, HTML files, or both. This registers Folio so Windows lists it. It also adds an Open with Folio entry to the right-click menu for files. On Windows 11 the entry is under "Show more options".
 3. Windows decides the default. Press the "Default app" button. Windows Settings opens on Folio's page, where you choose Folio for each file type.
 
+Folders work the same way: turn on **Folders** and File Explorer offers "Open with Folio" when you right-click a folder, or the empty space inside a folder. The folder opens as the window's folder, with the folder tree and Find in Files. If a window already shows that folder, Folio brings that window forward instead of opening another. If the window in front already shows a different folder, the new folder opens in a new window.
+
 Folio can remind you, once per start, when Markdown files open in another app. Turn that off with "Remind me when Folio is not the default". Uninstalling removes Folio's registrations.
 
 ![The Windows integration page of Settings](screenshots/m8/settings-integration-light.png)

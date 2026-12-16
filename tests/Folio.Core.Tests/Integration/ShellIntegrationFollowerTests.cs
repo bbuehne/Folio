@@ -51,6 +51,45 @@ public sealed class ShellIntegrationFollowerTests
     }
 
     [Fact]
+    public void Turning_folders_on_and_off_adds_and_removes_the_folder_verbs_and_tells_Windows()
+    {
+        using var dir = new TempSettingsDir();
+        using var store = new SettingsStore(dir.Paths);
+        var registry = new InMemoryRegistry();
+        registry.SeedKey(FileAssociations.ClassesKey);
+        var notifier = new RecordingNotifier();
+        var integration = new ShellIntegration(registry, notifier, Root);
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
+        follower.Start();
+        IReadOnlyList<string> empty = registry.Snapshot();
+        Assert.False(registry.KeyExists(@"Software\Classes\Directory")); // off by default
+
+        store.Update(s => s with { FileAssociations = s.FileAssociations with { Folders = true } });
+        Assert.True(FileAssociations.AreFoldersRegistered(registry, integration.ExePath));
+        Assert.Equal(1, notifier.Associations);
+
+        store.Update(s => s with { FileAssociations = s.FileAssociations with { Folders = false } });
+        Assert.Equal(empty, registry.Snapshot());
+        Assert.Equal(2, notifier.Associations);
+    }
+
+    [Fact]
+    public void Start_applies_a_folders_toggle_saved_while_Folio_was_closed()
+    {
+        using var dir = new TempSettingsDir();
+        dir.WriteSettings("""{ "fileAssociations": { "folders": true } }""");
+        using var store = new SettingsStore(dir.Paths);
+        var registry = new InMemoryRegistry();
+        var integration = new ShellIntegration(registry, new RecordingNotifier(), Root);
+        using var follower = new ShellIntegrationFollower(store, integration, NullLogger.Instance, work => work());
+
+        follower.Start();
+
+        Assert.True(FileAssociations.AreFoldersRegistered(registry, integration.ExePath));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+    }
+
+    [Fact]
     public void Other_settings_changes_do_not_touch_the_registry()
     {
         using var dir = new TempSettingsDir();

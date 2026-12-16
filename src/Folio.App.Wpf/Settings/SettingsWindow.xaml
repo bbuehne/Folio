@@ -488,6 +488,12 @@
                                           AutomationProperties.AutomationId="Setting_AskToMakeDefault" AutomationProperties.Name="{Binding Rows[fileAssociations.askToMakeDefault].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[fileAssociations.askToMakeDefault].HelpText}" />
                             </s:SettingCard>
+                            <!-- "Open with Folio" for folders (ADR 0737): Directory and Directory\Background verbs, per user. -->
+                            <s:SettingCard Row="{Binding Rows[fileAssociations.folders]}" DescriptionAutomationId="Setting_AssociateFoldersHint">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding AssociateFolders, Mode=TwoWay}" IsEnabled="{Binding Rows[fileAssociations.folders].IsAvailable}"
+                                          AutomationProperties.AutomationId="Setting_AssociateFolders" AutomationProperties.Name="{Binding Rows[fileAssociations.folders].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[fileAssociations.folders].HelpText}" />
+                            </s:SettingCard>
                         </StackPanel>
                         <StackPanel Visibility="{Binding Groups[integration.commandLine].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[integration.commandLine].Heading}" Style="{StaticResource SettingsGroupHeading}" />

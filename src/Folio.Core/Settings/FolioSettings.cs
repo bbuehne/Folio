@@ -104,6 +104,14 @@ public sealed record FileAssociationSettings
     public bool Html { get; init; }
 
     /// <summary>
+    /// Default false (<c>fileAssociations.folders</c>, ADR 0737): an installed Folio adds "Open with Folio" to File Explorer's
+    /// menu for folders (right-click a folder, or the empty area inside one); the folder opens as a window's workspace. Off
+    /// by default like the file types, so Folio never changes Explorer without a user action. Not a file association: it
+    /// writes no ProgID and no Default apps capability.
+    /// </summary>
+    public bool Folders { get; init; }
+
+    /// <summary>
     /// Default true (<c>fileAssociations.askToMakeDefault</c>, ADR 0735): while Markdown files are associated but Windows
     /// does not open them with Folio, an installed Folio offers once per run to open Windows' Default apps page for Folio.
     /// "Don't ask again" turns it off. Never written to the registry; the user makes the choice in Windows.

@@ -117,8 +117,8 @@ internal static class VelopackStartup
         using var store = new SettingsStore(paths);
         ShellIntegrationRun run = integration.ApplySettings(store);
         log.LogInformation(
-            "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, exe {Exe}); PATH {Path} ({Folder}); explorer preview {Preview} (changed {PreviewChanged}, registered {Registered}, left to another handler {Blocked})",
-            hook, run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html,
+            "{Hook} hook: PATH setting migration: {Outcome} (folio on PATH {OnPath}; {Error}); associations changed {Changed} (markdown {Markdown}, html {Html}, folders {Folders}, exe {Exe}); PATH {Path} ({Folder}); explorer preview {Preview} (changed {PreviewChanged}, registered {Registered}, left to another handler {Blocked})",
+            hook, run.Migration.Outcome, run.FolioOnPath, run.Migration.Error, run.Result.AssociationsChanged, run.Associations.Markdown, run.Associations.Html, run.Associations.Folders,
             integration.ExePath, run.Result.Path, integration.CommandFolder, run.ExplorerPreview, run.Result.ExplorerPreview?.Changed,
             string.Join(' ', run.Result.ExplorerPreview?.Registered ?? []), string.Join(' ', run.Result.ExplorerPreview?.Blocked ?? []));
     }

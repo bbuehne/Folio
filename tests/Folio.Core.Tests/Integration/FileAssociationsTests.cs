@@ -269,6 +269,106 @@ public sealed class FileAssociationsTests
         Assert.False(registry.KeyExists(@"Software\Folio\Capabilities"));
     }
 
+    // ---- folders (ADR 0737) ----
+
+    [Fact]
+    public void Registering_folders_writes_the_folder_and_folder_background_verbs_and_nothing_else()
+    {
+        InMemoryRegistry registry = EmptyHive();
+
+        Assert.True(FileAssociations.RegisterFolders(registry, Exe));
+
+        const string item = @"Software\Classes\Directory\shell\Folio.Open";
+        const string background = @"Software\Classes\Directory\Background\shell\Folio.Open";
+        Assert.Equal(RegistryData.String("Open with Folio"), registry.GetValue(item, null));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\",0"), registry.GetValue(item, "Icon"));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\" \"%1\""), registry.GetValue(item + @"\command", null));
+        Assert.Equal(RegistryData.String("Open with Folio"), registry.GetValue(background, null));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\",0"), registry.GetValue(background, "Icon"));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\" \"%V\""), registry.GetValue(background + @"\command", null));
+
+        // Not a file type: no ProgID, no Default apps capability, no default verb on Directory\shell, nothing outside Classes.
+        Assert.Null(registry.GetValue(@"Software\Classes\Directory\shell", null));
+        Assert.False(registry.KeyExists(@"Software\Folio"));
+        Assert.False(registry.KeyExists(@"Software\RegisteredApplications"));
+        Assert.All(registry.Keys.Where(k => k != "Software"), k => Assert.StartsWith(Classes, k, StringComparison.Ordinal));
+        Assert.True(FileAssociations.AreFoldersRegistered(registry, Exe));
+        Assert.False(FileAssociations.RegisterFolders(registry, Exe));
+    }
+
+    [Fact]
+    public void Folder_verbs_follow_the_toggle_on_their_own_and_removing_them_restores_the_hive_exactly()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        IReadOnlyList<string> before = registry.Snapshot();
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Folders = true }, Exe));
+        Assert.True(FileAssociations.AreFoldersRegistered(registry, Exe));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Html"));
+        Assert.False(FileAssociations.Apply(registry, new FileAssociationSettings { Folders = true }, Exe));
+
+        // Turning file types on and off leaves the folder verbs alone, and the other way round.
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Folders = true }, Exe);
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true }, Exe));
+        Assert.False(registry.KeyExists(@"Software\Classes\Directory"));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, Exe));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+        Assert.Equal(before, registry.Snapshot());
+        Assert.False(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+    }
+
+    [Fact]
+    public void Removing_the_folder_verbs_keeps_other_apps_folder_verbs_and_the_default_verb_byte_for_byte()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        // What other apps leave per user: their own verbs, a default verb, shell extensions, a value on Directory itself.
+        registry.Seed(@"Software\Classes\Directory\shell", null, RegistryData.String("none"));
+        registry.Seed(@"Software\Classes\Directory\shell\VSCode", null, RegistryData.String("Open with Code"));
+        registry.Seed(@"Software\Classes\Directory\shell\VSCode\command", null, RegistryData.String("\"C:\\Code.exe\" \"%V\""));
+        registry.Seed(@"Software\Classes\Directory\Background\shell\git_shell\command", null, RegistryData.String("git-bash.exe"));
+        registry.Seed(@"Software\Classes\Directory\shellex\ContextMenuHandlers\X", null, RegistryData.String("{00000000-0000-0000-0000-000000000001}"));
+        registry.Seed(@"Software\Classes\Directory", "AlwaysShowExt", RegistryData.String(string.Empty));
+        registry.Seed(@"Software\Classes\Drive\shell\Other\command", null, RegistryData.String("other.exe"));
+        IReadOnlyList<string> before = registry.Snapshot();
+
+        FileAssociations.Apply(registry, new FileAssociationSettings { Folders = true }, Exe);
+        Assert.Equal(RegistryData.String("none"), registry.GetValue(@"Software\Classes\Directory\shell", null)); // not clobbered
+        Assert.True(FileAssociations.UnregisterFolders(registry));
+
+        Assert.Equal(before, registry.Snapshot());
+    }
+
+    [Fact]
+    public void A_folder_verb_written_by_an_older_or_moved_Folio_is_rewritten_and_removing_takes_Folios_key_whatever_it_holds()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.RegisterFolders(registry, @"C:\Old\current\Folio.exe");
+        Assert.False(FileAssociations.AreFoldersRegistered(registry, Exe));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Folders = true }, Exe));
+        Assert.True(FileAssociations.AreFoldersRegistered(registry, Exe));
+        Assert.DoesNotContain(registry.Snapshot(), line => line.Contains(@"C:\Old", StringComparison.Ordinal));
+
+        // Folio.Open is Folio's key name (ADR 0720): an extra value under it goes with it, as for the file verb.
+        registry.SetValue(@"Software\Classes\Directory\shell\Folio.Open", "Extended", RegistryData.String(string.Empty));
+        Assert.True(FileAssociations.UnregisterAll(registry));
+        Assert.Equal(EmptyHive().Snapshot(), registry.Snapshot());
+    }
+
+    [Fact]
+    public void Uninstalling_removes_the_folder_verbs_with_the_file_types()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true, Folders = true }, Exe);
+
+        Assert.True(FileAssociations.UnregisterAll(registry));
+
+        Assert.Equal(EmptyHive().Snapshot(), registry.Snapshot());
+        Assert.False(FileAssociations.UnregisterFolders(registry));
+    }
+
     /// <summary>Passes everything through and records which keys and values were deleted.</summary>
     private sealed class DeletionTracker(IRegistryAccess inner) : IRegistryAccess
     {

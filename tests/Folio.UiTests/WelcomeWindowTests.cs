@@ -78,6 +78,37 @@ public class WelcomeWindowTests
     }
 
     [Fact]
+    public void Open_with_Folio_for_folders_is_off_in_the_Welcome_and_Done_saves_it_for_the_Settings_toggle()
+    {
+        // ADR 0737. A simulated install with a temporary data folder: the follower never runs, so only settings.json changes.
+        using var workspace = new TestWorkspace();
+        using FolioApp app = LaunchFirstRun(workspace);
+        Window main = app.WaitForWindow();
+        Window welcome = FindWindow(app, main, "WelcomeWindow", FolioApp.Timeout) ?? throw new TimeoutException("The Welcome did not appear.");
+
+        CheckBox folders = FolioApp.Find(welcome, "Welcome_AssociateFolders").AsCheckBox();
+        Assert.False(folders.IsChecked);
+        Assert.False(string.IsNullOrWhiteSpace(folders.Name));
+        folders.Toggle();
+        Assert.True(folders.IsChecked);
+        Assert.False(File.Exists(workspace.SettingsFile), "Ticking a box must not write anything before Done.");
+
+        FolioApp.Find(welcome, "Welcome_Done").AsButton().Invoke();
+
+        Assert.True(
+            Retry.WhileFalse(() => ReadSettings(workspace) is { } json && (bool?)json["fileAssociations"]?["folders"] == true, FolioApp.Timeout).Result,
+            "settings.json never got fileAssociations.folders");
+        Assert.Null(ReadSettings(workspace)!["fileAssociations"]!["markdown"]);
+
+        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        Window settings = FindWindow(app, main, "SettingsWindow", FolioApp.Timeout) ?? throw new TimeoutException("The settings window did not appear.");
+        SettingsWindowTests.ShowPage(settings, "integration", "Windows integration");
+        CheckBox toggle = FolioApp.Find(settings, "Setting_AssociateFolders").AsCheckBox();
+        Assert.True(toggle.IsChecked);
+        Assert.Equal("Folders", toggle.Name);
+    }
+
+    [Fact]
     public void Not_now_closes_the_Welcome_without_writing_anything()
     {
         using var workspace = new TestWorkspace();

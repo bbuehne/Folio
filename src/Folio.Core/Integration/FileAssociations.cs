@@ -29,6 +29,8 @@ public sealed record RegistryEntry(string Key, string? Name, RegistryData Data);
 /// Folio a candidate on Windows Settings' Default apps page, which <c>ms-settings:defaultapps?registeredAppUser=Folio</c>
 /// opens; the user still makes the choice there.</item>
 /// </list>
+/// Separately, when <see cref="FileAssociationSettings.Folders"/> is on, an "Open with Folio" verb for folders
+/// (<see cref="FolderVerbKey"/>, <see cref="FolderBackgroundVerbKey"/>; ADR 0737).
 /// Unregistering deletes Folio's ProgID and verb keys and its <c>OpenWithProgids</c> value, then removes the keys on the
 /// way up only if they are now completely empty (no values, no subkeys). Values and keys of other apps are never touched.
 /// The capable-app entries go when the last type is unregistered.
@@ -222,10 +224,95 @@ public static class FileAssociations
         return EntriesFor(type, exePath).All(e => registry.GetValue(e.Key, e.Name) == e.Data);
     }
 
-    /// <summary>Registers the types the settings enable and unregisters the others. True when anything changed.</summary>
+    /// <summary>"Open with Folio" when a folder is right-clicked: <c>Directory\shell\Folio.Open</c> (ADR 0737).</summary>
+    public const string FolderVerbKey = ClassesKey + @"\Directory\shell\" + VerbKeyName;
+
+    /// <summary>
+    /// "Open with Folio" when the empty area inside a folder is right-clicked: <c>Directory\Background\shell\Folio.Open</c>
+    /// (ADR 0737).
+    /// </summary>
+    public const string FolderBackgroundVerbKey = ClassesKey + @"\Directory\Background\shell\" + VerbKeyName;
+
+    /// <summary>
+    /// <c>"&lt;exe&gt;" "%V"</c>: the background verb's command. <c>%V</c> is the folder whose background was clicked
+    /// (<c>%1</c> is not set for a background menu). For a drive root it is <c>C:\</c>, so the command line ends in
+    /// <c>"C:\"</c>, which the C runtime splits as <c>C:"</c>; <c>CommandLineParser</c> reads that one form back as the
+    /// drive root (ADR 0737).
+    /// </summary>
+    public static string FolderBackgroundCommand(string exePath) => Quote(exePath) + " \"%V\"";
+
+    /// <summary>
+    /// The values Folio owns for the folder verbs when they point at <paramref name="exePath"/>: for each of
+    /// <see cref="FolderVerbKey"/> and <see cref="FolderBackgroundVerbKey"/> the text, the exe's icon and the command. No
+    /// ProgID, no <c>OpenWithProgids</c> and no Default apps capability: a folder is not a file type.
+    /// </summary>
+    public static IReadOnlyList<RegistryEntry> FolderEntries(string exePath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(exePath);
+        return
+        [
+            new(FolderVerbKey, null, RegistryData.String(VerbText)),
+            new(FolderVerbKey, "Icon", RegistryData.String(IconReference(exePath))),
+            new(FolderVerbKey + @"\command", null, RegistryData.String(OpenCommand(exePath))),
+            new(FolderBackgroundVerbKey, null, RegistryData.String(VerbText)),
+            new(FolderBackgroundVerbKey, "Icon", RegistryData.String(IconReference(exePath))),
+            new(FolderBackgroundVerbKey + @"\command", null, RegistryData.String(FolderBackgroundCommand(exePath))),
+        ];
+    }
+
+    /// <summary>Writes every folder-verb value that is missing or different. True when anything was written.</summary>
+    public static bool RegisterFolders(IRegistryAccess registry, string exePath)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        bool changed = false;
+        foreach (RegistryEntry entry in FolderEntries(exePath))
+        {
+            if (registry.GetValue(entry.Key, entry.Name) != entry.Data)
+            {
+                registry.SetValue(entry.Key, entry.Name, entry.Data);
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Removes the two <c>Folio.Open</c> verb keys, then <c>shell</c>, <c>Background</c> and <c>Directory</c> on the way up
+    /// only while they are completely empty. Other apps' folder verbs and the <c>shell</c> key's own values (a default verb)
+    /// are never touched. True when anything was removed.
+    /// </summary>
+    public static bool UnregisterFolders(IRegistryAccess registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        // Background first: its parents include Directory, which the item verb's pruning reaches last.
+        bool changed = registry.DeleteKeyTree(FolderBackgroundVerbKey);
+        changed |= PruneEmpty(registry, Parent(FolderBackgroundVerbKey)); // ...\Background\shell, ...\Background, Directory
+        changed |= registry.DeleteKeyTree(FolderVerbKey);
+        changed |= PruneEmpty(registry, Parent(FolderVerbKey)); // ...\Directory\shell, then Directory
+        return changed;
+    }
+
+    /// <summary>True when every folder-verb value is present for <paramref name="exePath"/>.</summary>
+    public static bool AreFoldersRegistered(IRegistryAccess registry, string exePath)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        return FolderEntries(exePath).All(e => registry.GetValue(e.Key, e.Name) == e.Data);
+    }
+
+    /// <summary>
+    /// Registers the types the settings enable and unregisters the others; adds or removes the folder verbs
+    /// (<see cref="FileAssociationSettings.Folders"/>). True when anything changed.
+    /// </summary>
     public static bool Apply(IRegistryAccess registry, FileAssociationSettings settings, string exePath)
     {
         ArgumentNullException.ThrowIfNull(settings);
+        bool folders = settings.Folders ? RegisterFolders(registry, exePath) : UnregisterFolders(registry);
+        return ApplyTypes(registry, settings, exePath) | folders;
+    }
+
+    private static bool ApplyTypes(IRegistryAccess registry, FileAssociationSettings settings, string exePath)
+    {
         // Enabled types first, so switching from one type to the other never removes and rewrites the shared capable-app
         // entries (ADR 0735): they go only when no type is left.
         bool changed = false;
@@ -242,10 +329,10 @@ public static class FileAssociations
         return changed;
     }
 
-    /// <summary>Unregisters every type (the uninstall hook). True when anything was removed.</summary>
+    /// <summary>Unregisters every type and the folder verbs (the uninstall hook). True when anything was removed.</summary>
     public static bool UnregisterAll(IRegistryAccess registry)
     {
-        bool changed = false;
+        bool changed = UnregisterFolders(registry);
         foreach (FileTypeRegistration type in All)
         {
             changed |= Unregister(registry, type);

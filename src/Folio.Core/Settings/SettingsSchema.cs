@@ -64,6 +64,7 @@ internal static class SettingsSchema
 
         list.Add(new SettingDescriptor<bool>("fileAssociations.markdown", s => s.FileAssociations.Markdown, (s, v) => s with { FileAssociations = s.FileAssociations with { Markdown = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.html", s => s.FileAssociations.Html, (s, v) => s with { FileAssociations = s.FileAssociations with { Html = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("fileAssociations.folders", s => s.FileAssociations.Folders, (s, v) => s with { FileAssociations = s.FileAssociations with { Folders = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.askToMakeDefault", s => s.FileAssociations.AskToMakeDefault, (s, v) => s with { FileAssociations = s.FileAssociations with { AskToMakeDefault = v } }, Parsers.Bool, Writers.Bool));
 
         list.Add(new SettingDescriptor<PrintPageSize>("print.pageSize", s => s.Print.PageSize, (s, v) => s with { Print = s.Print with { PageSize = v } }, Parsers.Enum<PrintPageSize>, Writers.Enum));

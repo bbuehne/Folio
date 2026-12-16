@@ -54,6 +54,19 @@ public enum LatexViewStatus
 /// <summary>What the PDF view must show: revision <paramref name="Revision"/> of the PDF (0: none) at <paramref name="Restore"/>.</summary>
 public sealed record LatexPdfState(long Revision, PdfPosition? Restore);
 
+/// <summary>
+/// The PDF that File &gt; Export to PDF writes and File &gt; Print prints for a <c>.tex</c> tab (SPEC 5.8; folio-06s.2, ADR 0830):
+/// the newest compile's PDF when that compile succeeded, or why there is none to give.
+/// </summary>
+/// <param name="Pdf">The compiled PDF, byte for byte as Tectonic wrote it; null when <paramref name="Unavailable"/> says why.</param>
+/// <param name="PageCount">Its page count as the PDF view counted it, or null when the view has not reported it.</param>
+/// <param name="Unavailable">Why there is no PDF to export or print, in words for the user; null when <paramref name="Pdf"/> is set.</param>
+public sealed record LatexCompiledPdf(byte[]? Pdf, int? PageCount, string? Unavailable)
+{
+    /// <summary>No PDF, because <paramref name="reason"/>.</summary>
+    public static LatexCompiledPdf None(string reason) => new(null, null, reason);
+}
+
 /// <summary>Settings of <see cref="LatexPreviewSession"/>.</summary>
 public sealed record LatexPreviewSessionOptions
 {
@@ -105,6 +118,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private byte[]? _pdfBytes;
     private long _pdfRevision;
     private long _shownRevision;
+    private long _pageCountRevision;
+    private int _pageCount;
+    private bool _saveBuildPending;
     private double _zoom;
     private bool _dark;
     private string _emptyNote = NoteFor(default); // NoPdfNote for the web thread (written on the UI thread)
@@ -141,6 +157,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             _latex.Engine.PropertyChanged += OnEnginePropertyChanged;
         }
 
+        _tab.AttachLatexSession(this);
         Evaluate("opened");
     }
 
@@ -316,6 +333,57 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The PDF for File &gt; Export to PDF and Print (SPEC 5.8; folio-06s.2, ADR 0830): the newest compile's PDF, only when that
+    /// compile succeeded and no newer one is running or asked for. A stale PDF (the newest compile failed), a compile in progress,
+    /// no engine, or no PDF at all is refused with the reason, so an old PDF is never exported or printed as if it were current.
+    /// The bytes are the session's in-memory copy (ADR 0203), not the build folder, which a prune may remove (ADR 0829). UI thread.
+    /// </summary>
+    public LatexCompiledPdf GetCompiledPdf()
+    {
+        if (_disposed)
+        {
+            return LatexCompiledPdf.None("The PDF view of this document was closed.");
+        }
+
+        switch (Status)
+        {
+            case LatexViewStatus.Unavailable:
+                return LatexCompiledPdf.None("LaTeX is not available in this copy of Folio, so there is no compiled PDF.");
+            case LatexViewStatus.NotSaved:
+                return LatexCompiledPdf.None("Save this document as a .tex file so it can be compiled; there is no compiled PDF yet.");
+            case LatexViewStatus.NeedsConsent:
+            case LatexViewStatus.Declined:
+                return LatexCompiledPdf.None("LaTeX is off: the Tectonic engine has not been downloaded, so there is no compiled PDF. Show the document in the Rendered or Split view and choose Download to compile it.");
+            case LatexViewStatus.DownloadingEngine:
+                return LatexCompiledPdf.None("The Tectonic engine is still downloading. Try again once the document has compiled.");
+            case LatexViewStatus.EngineFailed:
+                return LatexCompiledPdf.None($"The Tectonic engine could not be downloaded ({EngineFailureMessage ?? "no reason given"}), so there is no compiled PDF.");
+            case LatexViewStatus.Waiting:
+            case LatexViewStatus.Compiling:
+                return LatexCompiledPdf.None("The document is compiling. Try again when the compile has finished.");
+            case LatexViewStatus.Failed:
+                return LatexCompiledPdf.None(HasPdf
+                    ? "The newest compile failed, so the PDF shown is from an earlier version of the document. Fix the problems listed below the PDF and try again once it compiles."
+                    : "The compile failed, so there is no PDF. The problems are listed below the PDF view.");
+        }
+
+        if (_saveBuildPending)
+        {
+            return LatexCompiledPdf.None("The document was saved and is about to compile. Try again when the compile has finished.");
+        }
+
+        lock (_pdfGate)
+        {
+            if (_pdfBytes is not { } bytes || _pdfRevision == 0 || IsStale)
+            {
+                return LatexCompiledPdf.None("There is no compiled PDF yet.");
+            }
+
+            return new LatexCompiledPdf(bytes, _pageCountRevision == _pdfRevision ? _pageCount : null, null);
+        }
+    }
+
     // ---- What the page reports (the view validated each message with PdfViewChannel) --------------------------------------------
 
     /// <summary>The page reported a message (UI thread).</summary>
@@ -338,6 +406,15 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                 break;
             case PdfPageOpened opened:
                 _shownRevision = Math.Max(_shownRevision, opened.Revision);
+                lock (_pdfGate)
+                {
+                    if (opened.Revision == _pdfRevision)
+                    {
+                        _pageCountRevision = opened.Revision;
+                        _pageCount = opened.PageCount;
+                    }
+                }
+
                 _log.LogDebug("PDF view of {Title}: revision {Revision} shown ({Pages} pages)", _tab.Title, opened.Revision, opened.PageCount);
                 Find.OnDocumentReloaded();
                 break;
@@ -568,6 +645,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
     private void DropBuild()
     {
+        _saveBuildPending = false;
         _read?.Cancel();
         _read = null;
         if (_build is { } build)
@@ -603,6 +681,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     {
         if (!_disposed && ReferenceEquals(sender, _build))
         {
+            _saveBuildPending = false;
             Apply(result);
         }
     });
@@ -768,7 +847,13 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         switch (e.Cause)
         {
             case Folio.ViewModels.DocumentChangeCause.Saved:
-                _build?.RequestBuild(LatexBuildTrigger.Saved);
+                if (_build is { } build)
+                {
+                    // Until that compile reports, the PDF in memory may not match the saved file: export and print wait (ADR 0830).
+                    _saveBuildPending = true;
+                    build.RequestBuild(LatexBuildTrigger.Saved);
+                }
+
                 break;
             case Folio.ViewModels.DocumentChangeCause.SavedAs:
                 Evaluate("saved as");
@@ -803,6 +888,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
         _disposed = true;
         DropBuild();
+        _tab.DetachLatexSession(this);
         _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.HtmlFindRequested -= OnFindRequested;

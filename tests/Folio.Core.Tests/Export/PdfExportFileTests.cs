@@ -50,6 +50,22 @@ public sealed class PdfExportFileTests : IDisposable
         Assert.Single(Directory.GetFiles(_root));
     }
 
+    [Fact]
+    public void A_target_another_program_holds_open_fails_with_an_io_error_keeps_the_file_and_leaves_no_temp_file()
+    {
+        // folio-06s.2: a LaTeX export goes through the same writer; a PDF open in a viewer that locks it must fail cleanly.
+        string path = Path.Combine(_root, "out.pdf");
+        File.WriteAllText(path, "kept");
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => PdfExportFile.Write(path, SamplePdf, sourcePath: null));
+        }
+
+        Assert.Equal("kept", File.ReadAllText(path));
+        Assert.Equal(["out.pdf"], Directory.GetFiles(_root).Select(Path.GetFileName));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("PDF-1.4")]

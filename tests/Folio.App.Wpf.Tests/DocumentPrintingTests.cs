@@ -159,6 +159,71 @@ public sealed class DocumentPrintingTests : IDisposable
         }, TestContext.Current.CancellationToken);
     });
 
+    // ---- a compiled LaTeX PDF (folio-06s.2, ADR 0830) ----
+
+    /// <summary>A small valid PDF of <paramref name="pages"/> US Letter pages, each with one line of Helvetica text, with a correct xref.</summary>
+    private static byte[] SmallPdf(int pages)
+    {
+        var objects = new List<string>
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            $"<< /Type /Pages /Count {pages} /Kids [{string.Join(' ', Enumerable.Range(0, pages).Select(i => $"{4 + (2 * i)} 0 R"))}] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        };
+        for (int i = 0; i < pages; i++)
+        {
+            string text = $"BT /F1 24 Tf 72 700 Td (Page {i + 1}) Tj ET";
+            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {5 + (2 * i)} 0 R >>");
+            objects.Add($"<< /Length {text.Length} >>\nstream\n{text}\nendstream");
+        }
+
+        var pdf = new StringBuilder("%PDF-1.4\n");
+        var offsets = new List<int>();
+        for (int i = 0; i < objects.Count; i++)
+        {
+            offsets.Add(pdf.Length);
+            pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"{i + 1} 0 obj\n{objects[i]}\nendobj\n");
+        }
+
+        int xref = pdf.Length;
+        pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        foreach (int offset in offsets) pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"{offset:D10} 00000 n \n");
+        pdf.Append(System.Globalization.CultureInfo.InvariantCulture, $"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        return Encoding.Latin1.GetBytes(pdf.ToString());
+    }
+
+    [Fact]
+    public Task A_compiled_pdf_loads_into_the_locked_down_view_with_scripts_off_and_the_engine_can_lay_out_its_pages() => _ui.RunAsync(async () =>
+    {
+        // Print itself needs a printer and the system dialog; laying the loaded PDF out through the engine's print path (to a PDF)
+        // is the closest headless check that the engine's PDF viewer loaded the file in this view and can print its pages.
+        (byte[] laidOut, IReadOnlyList<string> refused, string uri) = await PrintDocumentView.RunPdfAsync(Content, SmallPdf(3), LoadTimeout, async view =>
+        {
+            Assert.False(view.Core.Settings.IsScriptEnabled);
+            Assert.False(view.Core.Settings.IsWebMessageEnabled);
+            CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
+            settings.ShouldPrintHeaderAndFooter = false;
+            using Stream stream = await view.Core.PrintToPdfStreamAsync(settings).ConfigureAwait(true);
+            using var copy = new MemoryStream();
+            await stream.CopyToAsync(copy, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            return (copy.ToArray(), (IReadOnlyList<string>)view.RefusedRequests.ToList(), view.Core.Source);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrintDocumentView.PdfDocumentUri, uri);
+        Assert.DoesNotContain(PrintDocumentView.PdfDocumentUri, refused);
+        Assert.True(PdfExportFile.LooksLikePdf(laidOut));
+        Assert.True(Pages(laidOut) >= 3, $"expected the 3 pages of the PDF, found {Pages(laidOut)}");
+    });
+
+    [Fact]
+    public async Task Printing_bytes_that_are_not_a_pdf_fails_before_any_dialog()
+    {
+        PrintResult result = await NewPrinter().PrintPdfAsync(new PdfPrintRequest("<html></html>"u8.ToArray(), "main.tex", 1), TestContext.Current.CancellationToken);
+
+        Assert.Equal(PrintStatus.Failed, result.Status);
+        Assert.Equal("The compiled file is not a PDF.", result.Error);
+    }
+
     // ---- the printer: Print (the dialog's choices on the engine's settings) ----
 
     [Fact]

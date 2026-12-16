@@ -15,6 +15,9 @@ internal sealed class FakeDialogs : IDialogService
 
     public Queue<bool> ConfirmAnswers { get; } = new();
 
+    /// <summary>Runs while the Save As dialog is "open" (before it answers): something that happens meanwhile.</summary>
+    public Action? OnSaveAs { get; set; }
+
     public List<IReadOnlyList<UnsavedDocument>> UnsavedPrompts { get; } = [];
 
     public List<SaveFileRequest> SaveRequests { get; } = [];
@@ -51,6 +54,7 @@ internal sealed class FakeDialogs : IDialogService
     public Task<string?> PickSaveFileAsync(SaveFileRequest request)
     {
         SaveRequests.Add(request);
+        OnSaveAs?.Invoke();
         return Task.FromResult(SaveAsAnswers.Count > 0 ? SaveAsAnswers.Dequeue() : throw new InvalidOperationException("Unexpected Save As dialog."));
     }
 

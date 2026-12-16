@@ -127,12 +127,30 @@ jobs:
         id: dotnet-build
         run: dotnet build Folio.slnx -c Release
 
+      # Real-compile LaTeX tests (LatexRealCompileTests, folio-7kw.2, ADR 0013/0202) download the pinned Tectonic binary
+      # and the TeX files the fixtures use into a Folio data dir. Cache Tectonic's binary and package cache (not the
+      # per-document build folders), keyed on the pin (TectonicRelease.cs holds version, URL, size and SHA-256) and the
+      # LaTeX fixtures. A miss only costs the download (about 21 MB plus 40 MB of TeX files); the tests still run.
+      - name: Cache Tectonic (binary and TeX package cache)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/folio-latex-data/local/Cache/Tectonic/bin
+            ${{ runner.temp }}/folio-latex-data/local/Cache/Tectonic/cache
+          key: tectonic-${{ runner.os }}-${{ hashFiles('src/Folio.Core/Latex/TectonicRelease.cs') }}-${{ hashFiles('fixtures/latex/**', 'tests/Folio.Core.Tests/Latex/TestData/sources/**') }}
+          restore-keys: |
+            tectonic-${{ runner.os }}-${{ hashFiles('src/Folio.Core/Latex/TectonicRelease.cs') }}-
+
       # Every test project except the FlaUI one. Discovered by glob so a new test project is picked up
       # automatically instead of being silently skipped. MTP fails a project that discovers zero tests.
       - name: .NET - unit and architecture tests
         id: dotnet-unit
         if: ${{ !cancelled() && steps.dotnet-build.outcome == 'success' }}
         shell: pwsh
+        # Opts in to the real Tectonic tests (network on a cold cache); locally they are reported as skipped unless set.
+        env:
+          FOLIO_LATEX_REAL_TESTS: "1"
+          FOLIO_LATEX_TEST_DATA_DIR: ${{ runner.temp }}/folio-latex-data
         run: |
           $failed = @()
           # Only *.Tests projects: tests/ also holds helper executables (Folio.Core.IpcTestHost)

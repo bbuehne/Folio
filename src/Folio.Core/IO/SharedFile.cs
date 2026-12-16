@@ -53,23 +53,17 @@ internal static class SharedFile
     }
 
     /// <summary>
-    /// <see cref="ReadUpTo(string, long)"/> on an asynchronous handle; the handle is closed before the task completes.
+    /// <see cref="ReadUpTo(string, long)"/> off the calling thread. Open, read and close run in one stretch on one thread-pool
+    /// thread, so the file is open for the read only: an asynchronous read kept it open until a pool thread was free to run each
+    /// completion, which under load held it for up to 1.35 s, refusing an agent's rename-over all that time (folio-s67, ADR 0832).
+    /// The token is checked before the file is opened; a read once started runs to its end.
     /// </summary>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
     /// <exception cref="IOException">Another I/O error, for example a sharing violation.</exception>
     /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
-    public static async Task<byte[]> ReadUpToAsync(string path, long limit, CancellationToken cancellationToken = default)
-    {
-        byte[] buffer;
-        int count;
-        using (SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, Sharing, FileOptions.Asynchronous))
-        {
-            (buffer, count) = await ReadFromStartAsync(handle, RandomAccess.GetLength(handle), limit, cancellationToken).ConfigureAwait(false);
-        }
-
-        return Exact(buffer, count);
-    }
+    public static Task<byte[]> ReadUpToAsync(string path, long limit, CancellationToken cancellationToken = default) =>
+        Task.Run(() => ReadUpTo(path, limit), cancellationToken);
 
     /// <summary>
     /// Reads from offset 0 until the end of the file or <paramref name="limit"/> bytes, whichever comes first. The buffer is sized

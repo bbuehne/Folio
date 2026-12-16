@@ -2322,6 +2322,7 @@ Built to ADR 0830 (Accepted, revisit).
   0830 names the fallback (pdf.js raster printing). Real-Tectonic tests were not run for this change.
 
 
+
 ### Concurrent waiting launches test: pipe connects held the thread pool (folio-n1f)
 `ConnectOrStartPrimaryTests.ConcurrentWaitingLaunches_ShareOnePrimary` failed once on CI (run 49157767618): a started primary
 that lost the election could not connect within its 10 s `StartupTimeout`. The election was not at fault. Traced runs showed the
@@ -2395,3 +2396,43 @@ Built to ADR 0831 (Accepted, revisit).
 - Not reproduced: the original failure happened under CPU contention from another agent's test runs; this machine was not
   loaded here. The failure is not explained beyond ADR 0092/0134's known causes under contention (thread `Ready`, window-manager
   lock waits); if it recurs, the probe now records the stall's stack wherever it falls.
+
+### Flaky: rename-over starved by back-to-back image reads (folio-s67)
+
+Built to ADR 0832 (Accepted, revisit).
+
+- Cause (measured, probe around open/read/close; numbers in ADR 0832): two things. (1) Test design: the reader called
+  `RichClipboard.BuildAsync` on a 4 MB image back to back, so a read was in progress 100% of the time and a Folio handle was open
+  39% of the time alone (the first open after each write takes 3-9 ms for the on-access virus scan, inside the open call; later
+  opens 0.05 ms) and 88-95% inside the Core suite; whether the retried rename-over found a gap within 5 s depended on the runner.
+  A real agent's save races one Folio read. (2) Product: `SharedFile.ReadUpToAsync` read on an asynchronous handle, and each
+  completion, so the close, waited for a free pool thread: inside the Core suite one read held the file open up to 1.35 s (p99
+  262-778 ms), refusing the rename all that time (up to 1.34 s, 85 attempts). Not the suspected one: the RTF encoding never ran
+  with the file open (read done to closed p50 0.03 ms).
+- Fix: `ReadUpToAsync` runs the synchronous open-read-close in `Task.Run` (same signature and results; token checked before the
+  open). Under the same load: max open 29-111 ms, longest refused rename 41-71 ms (2-4 attempts). The rename-over in
+  `RichClipboardTests` and `HtmlExportImagesTests` (same pattern) now races one read: the reader starts no new read while the
+  writer's rename runs; in-place write and delete still race the loop and stay strict; a leaked handle still exhausts the 5 s retry.
+- Follow-up: `DocumentFile.LoadAsync` has the same async-read pattern for documents and is unchanged (folio-jj3).
+- Not verified: the 5 s starvation itself was not reproduced here (worst seen 1.34 s before the fix); the CI runner's numbers are
+  inferred from this machine's under load.
+
+### Flaky: HTML export replace failed inside File.Replace (folio-2jq)
+
+- Cause: not reproduced (0 failures in 2,000 replace-after-write iterations alone and 2,000 inside a full Core run). The test
+  holds no handle (it writes with `File.WriteAllText`, no source path, so no identity check opens the file), and its folder is a
+  fresh GUID under %TEMP%; the remaining explanation is another process (antivirus or indexer) opening the just-written target
+  without sharing delete for a moment, which makes `File.Replace` fail (simulated: a `FileShare.ReadWrite` handle does exactly
+  that). Inferred, not observed. The product had no handling for it on this path: `AtomicFile.WriteAllBytes` (HTML and PDF
+  export, settings, recent files, tab colours, crash report, ...) tried the replace once; only `SessionStore` retried, and the
+  document save falls back to an in-place write instead (ADR 0031).
+- Fix: `AtomicFile.RetryTransient` (moved from `SessionStore`, same rule: 3 attempts 50/100 ms apart, access denied and IO
+  errors 32/33/1175 only) wraps every `AtomicFile.WriteAllBytes` commit; `SessionStore` uses it. A hold that outlasts it fails as
+  before with the file unchanged. Tests: `HtmlExportFileTests` +2 (a scanner-like handle released in the first pause is waited
+  out, deterministic through an injected pause; a held lock fails after 2 pauses, file unchanged), `AtomicFileTests` +2.
+- Not verified: the real cause on the original failing run (the exception text was not kept).
+
+Evidence for both (this worktree, 2026-12-16): `dotnet build Folio.slnx -c Debug` 0 warnings, 0 errors. Core 2855 (2846 passed,
+9 skipped: real-Tectonic opt-in), ViewModels 964 passed, Architecture 17 passed. The fixed and new tests (both read/rename races,
+all `HtmlExportFileTests` and `AtomicFileTests`, 21 tests) 40 runs in a loop, then 30 more on the final build: 0 failures. Full Core suite 10 runs in a loop:
+0 failures (2855 each, 9 skipped). App.Wpf, UI tests, Folio.Snap and Playwright not run (slot held by another agent; no web or shell code changed).

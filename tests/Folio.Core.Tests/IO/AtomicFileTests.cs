@@ -86,6 +86,53 @@ public sealed class AtomicFileTests
     }
 
     [Fact]
+    public void WriteAllBytes_MomentaryHold_IsRetried_AndReplaces()
+    {
+        // folio-2jq: a scanner-like reader without FileShare.Delete during the first attempt only.
+        using var temp = new TempDirectory();
+        string path = temp.File("a.json");
+        File.WriteAllText(path, "old");
+        var holder = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        int pauses = 0;
+
+        try
+        {
+            Assert.True(AtomicFile.WriteAllBytes(path, Bytes("new"), transientPause: _ =>
+            {
+                pauses++;
+                holder.Dispose();
+            }));
+        }
+        finally
+        {
+            holder.Dispose();
+        }
+
+        Assert.Equal(1, pauses);
+        Assert.Equal("new", File.ReadAllText(path));
+        Assert.Equal(["a.json"], temp.Entries());
+    }
+
+    [Fact]
+    public void RetryTransient_RetriesHolds_ButNotOtherFailures()
+    {
+        int calls = 0;
+        var pauses = new List<TimeSpan>();
+        Assert.Throws<FileNotFoundException>(() => AtomicFile.RetryTransient(() => { calls++; throw new FileNotFoundException(); }, pauses.Add));
+        Assert.Equal((1, 0), (calls, pauses.Count));
+
+        calls = 0;
+        var sharing = new IOException("held", unchecked((int)0x80070020)); // ERROR_SHARING_VIOLATION
+        Assert.Same(sharing, Assert.Throws<IOException>(() => AtomicFile.RetryTransient(() => { calls++; throw sharing; }, pauses.Add)));
+        Assert.Equal(AtomicFile.TransientAttempts, calls);
+        Assert.Equal([TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)], pauses);
+
+        Assert.True(AtomicFile.IsTransientHold(new IOException("x", unchecked((int)0x80070497)))); // ERROR_UNABLE_TO_REMOVE_REPLACED
+        Assert.True(AtomicFile.IsTransientHold(new UnauthorizedAccessException()));
+        Assert.False(AtomicFile.IsTransientHold(new IOException("disk full", unchecked((int)0x80070070))));
+    }
+
+    [Fact]
     public void WriteAllBytes_MissingFolder_Throws_AndCreatesNothing()
     {
         using var temp = new TempDirectory();

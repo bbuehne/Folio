@@ -125,3 +125,9 @@ the per-run numbers are noisy; ranges over the runs made.
 
 The WPF image request filter item under Consequences is fixed (ADR 0813): document-folder images are read and closed
 before the response is set, in the app and in the Explorer preview handler.
+
+## Amendment 2026-12-16 (folio-s67)
+
+`SharedFile.ReadUpToAsync` no longer reads on an asynchronous handle: each completion waited for a thread-pool thread with the
+file still open, up to 1.35 s under load. It now opens, reads and closes in one stretch on one pool thread (ADR 0832).
+`DocumentFile.LoadAsync` still reads asynchronously (folio-jj3).

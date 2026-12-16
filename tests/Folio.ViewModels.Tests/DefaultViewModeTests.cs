@@ -65,7 +65,7 @@ public sealed class DefaultViewModeTests : IDisposable
     [InlineData("a.tsv", DefaultViewMode.Split, ViewMode.Split)]
     [InlineData("a.txt", DefaultViewMode.Rendered, ViewMode.Raw)]
     [InlineData("a.txt", DefaultViewMode.Split, ViewMode.Raw)]
-    [InlineData("a.tex", DefaultViewMode.Rendered, ViewMode.Raw)]
+    [InlineData("a.tex", DefaultViewMode.Rendered, ViewMode.Rendered)] // the compiled PDF (ADR 0201, 0203); was Raw under ADR 0200
     [InlineData("a.json", DefaultViewMode.Split, ViewMode.Raw)]
     [InlineData("a.unknownext", DefaultViewMode.Rendered, ViewMode.Raw)]
     public async Task A_file_opens_in_the_setting_when_its_format_offers_it_else_raw(string name, DefaultViewMode setting, ViewMode expected)

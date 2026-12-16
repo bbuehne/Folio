@@ -65,7 +65,7 @@ public sealed partial class DocumentTabViewModel
             ViewMode = ViewMode.Split;
         }
 
-        bool html = _format.Kind == FormatKind.Html;
+        bool html = _format.HasIsolatedRenderedView; // HTML's isolated view, or the PDF view of LaTeX (folio-7kw.4)
         FindPane? target = DocumentFind.Resolve(action, _viewMode, html, named, _lastKeyboardPane);
         var request = new FindRequest(action, target, query);
         if (html && target == FindPane.Preview)

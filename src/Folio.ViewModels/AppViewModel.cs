@@ -1201,6 +1201,27 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         return LinkOpenOutcome.Document;
     }
 
+    /// <inheritdoc cref="IDocumentLinkOpener.OpenDocumentTabAsync"/>
+    public async Task<DocumentTabViewModel?> OpenDocumentTabAsync(DocumentTabViewModel from, string path)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (_disposed)
+        {
+            return null;
+        }
+
+        if (!File.Exists(path))
+        {
+            await Dialogs.ShowErrorAsync("File not found", $"\"{path}\" does not exist.").ConfigureAwait(true);
+            return null;
+        }
+
+        WindowViewModel target = FindWindowOf(from) ?? MostRecentWindow ?? NewWindow();
+        OpenDocumentResult result = await target.OpenDocumentAsync(path).ConfigureAwait(true);
+        return result.Status is OpenStatus.Opened or OpenStatus.Activated ? result.Tab : null;
+    }
+
     private void MoveTab(DocumentTabViewModel tab, WindowViewModel target, int index, bool activate)
     {
         ArgumentNullException.ThrowIfNull(tab);

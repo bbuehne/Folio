@@ -175,7 +175,7 @@ public static class FocusRegions
     public static IReadOnlyList<FocusRegion> DefaultPageRegions(DocumentTabViewModel tab)
     {
         ArgumentNullException.ThrowIfNull(tab);
-        if (tab.Format.Kind == FormatKind.Html)
+        if (tab.Format.HasIsolatedRenderedView)
         {
             return [FocusRegion.Editor];
         }
@@ -203,7 +203,7 @@ public static class FocusRegions
         bool htmlView = false;
         if (tab is not null)
         {
-            bool html = tab.Format.Kind == FormatKind.Html;
+            bool html = tab.Format.HasIsolatedRenderedView;
             bool pageShown = pageLive && (!html || tab.ViewMode != ViewMode.Rendered);
             if (pageShown)
             {

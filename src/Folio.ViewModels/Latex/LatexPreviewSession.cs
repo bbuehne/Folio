@@ -1,0 +1,793 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Latex;
+using Folio.ViewModels.Editor;
+using Folio.ViewModels.Search;
+using Folio.ViewModels.Shell;
+using Microsoft.Extensions.Logging;
+using TabViewMode = Folio.ViewModels.Documents.ViewMode;
+
+namespace Folio.ViewModels.Latex;
+
+/// <summary>The LaTeX engine and builds the shell gives the PDF views (folio-7kw.4, ADR 0203).</summary>
+/// <param name="Engine">The Tectonic engine of this process: installed or not, the user's consent, the download.</param>
+/// <param name="Builds">Compiles open documents (Folio.Core, ADR 0202).</param>
+public sealed record LatexServices(LatexEngineViewModel Engine, ILatexBuildService Builds);
+
+/// <summary>Where a <c>.tex</c> tab's PDF view stands (folio-7kw.4, ADR 0203).</summary>
+public enum LatexViewStatus
+{
+    /// <summary>The document has no file yet: nothing to compile.</summary>
+    NotSaved = 0,
+
+    /// <summary>The engine is not installed: the view asks before anything is downloaded.</summary>
+    NeedsConsent,
+
+    /// <summary>The user said "Not now".</summary>
+    Declined,
+
+    /// <summary>The engine is downloading.</summary>
+    DownloadingEngine,
+
+    /// <summary>The engine download failed; the view offers to try again.</summary>
+    EngineFailed,
+
+    /// <summary>A build was asked for and has not started reporting yet.</summary>
+    Waiting,
+
+    /// <summary>Tectonic is running (with packages downloading, the format being built, or TeX itself).</summary>
+    Compiling,
+
+    /// <summary>The newest compile produced the PDF shown.</summary>
+    Succeeded,
+
+    /// <summary>The newest compile failed; the last good PDF, if any, is still shown (<see cref="LatexPreviewSession.IsStale"/>).</summary>
+    Failed,
+
+    /// <summary>The shell has no LaTeX services (tests, a broken install).</summary>
+    Unavailable,
+}
+
+/// <summary>What the PDF view must show: revision <paramref name="Revision"/> of the PDF (0: none) at <paramref name="Restore"/>.</summary>
+public sealed record LatexPdfState(long Revision, PdfPosition? Restore);
+
+/// <summary>Settings of <see cref="LatexPreviewSession"/>.</summary>
+public sealed record LatexPreviewSessionOptions
+{
+    /// <summary>The largest PDF the view loads (read whole into memory, ADR 0203).</summary>
+    public long MaxPdfBytes { get; init; } = 256L * 1024 * 1024;
+
+    /// <summary>Clock of the link gate; tests use a fake one.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>Reads the PDF a successful compile wrote (tests replace it). Runs on the thread pool.</summary>
+    public Func<string, CancellationToken, Task<byte[]>> ReadPdf { get; init; } = ReadSharedAsync;
+
+    private static async Task<byte[]> ReadSharedAsync(string path, CancellationToken cancellationToken)
+    {
+        // Shared read, closed at once (ADR 0814): the next compile moves a new PDF over this one.
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
+        var buffer = new byte[stream.Length];
+        await stream.ReadExactlyAsync(buffer, cancellationToken).ConfigureAwait(false);
+        return buffer;
+    }
+}
+
+/// <summary>
+/// The view model behind one <c>.tex</c> tab's PDF view (SPEC 5.5; folio-7kw.4, ADR 0203). Owns no WebView2: the WPF view
+/// (<c>PdfPreviewView</c>) shows the consent bar, the download and build status, the error panel and the page, sends the page
+/// <see cref="PdfState"/>, serves <see cref="GetPdfBytes"/> for the document URL, and reports the page's messages back.
+/// </summary>
+/// <remarks>
+/// <para>Nothing is downloaded and nothing compiles until the engine is installed with the user's yes (<see cref="DownloadCommand"/>).
+/// Then the tab's root document is compiled when the view opens and whenever it is saved or a file it reads changes on disk (an
+/// agent's edit; Folio.Core watches them, ADR 0202). A failed compile keeps the last good PDF on screen, marked stale; a new PDF
+/// opens at the reader's last position (<see cref="LastPosition"/>), never at page 1.</para>
+/// <para>UI thread, except the members marked "any thread".</para>
+/// </remarks>
+public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
+{
+    private readonly DocumentTabViewModel _tab;
+    private readonly EditorHostContext _context;
+    private readonly LatexServices? _latex;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ILogger _log;
+    private readonly LatexPreviewSessionOptions _options;
+    private readonly Lock _pdfGate = new();
+    private readonly Folio.Core.Preview.ExternalLinkGate _links;
+    private ILatexBuild? _build;
+    private string? _buildPath;
+    private CancellationTokenSource? _read;
+    private byte[]? _pdfBytes;
+    private long _pdfRevision;
+    private long _shownRevision;
+    private double _zoom;
+    private bool _dark;
+    private bool _disposed;
+
+    public LatexPreviewSession(
+        DocumentTabViewModel tab,
+        EditorHostContext context,
+        IUiDispatcher dispatcher,
+        ILogger log,
+        LatexPreviewSessionOptions? options = null)
+    {
+        _tab = tab ?? throw new ArgumentNullException(nameof(tab));
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _log = log ?? throw new ArgumentNullException(nameof(log));
+        _options = options ?? new LatexPreviewSessionOptions();
+        _links = new Folio.Core.Preview.ExternalLinkGate(_options.TimeProvider);
+        _latex = context.Latex;
+        _zoom = tab.EffectiveZoom;
+        _dark = context.Theme.Mode != ThemeMode.Light;
+        DownloadCommand = new AsyncRelayCommand(DownloadAsync);
+        NotNowCommand = new RelayCommand(NotNow);
+        CancelDownloadCommand = new RelayCommand(() => _latex?.Engine.Cancel());
+        BuildCommand = new RelayCommand(Build);
+        JumpCommand = new AsyncRelayCommand<LatexDiagnosticItem?>(item => item is null ? Task.CompletedTask : JumpAsync(item));
+        _tab.PropertyChanged += OnTabPropertyChanged;
+        _tab.DocumentChanged += OnDocumentChanged;
+        _tab.HtmlFindRequested += OnFindRequested;
+        _context.ThemeChanged += OnThemeChanged;
+        if (_latex is not null)
+        {
+            _latex.Engine.StateChanged += OnEngineStateChanged;
+            _latex.Engine.PropertyChanged += OnEnginePropertyChanged;
+        }
+
+        Evaluate("opened");
+    }
+
+    /// <summary>The tab this view shows.</summary>
+    public DocumentTabViewModel Tab => _tab;
+
+    /// <summary>The engine (for the consent and download bars), or null when there are no LaTeX services.</summary>
+    public LatexEngineViewModel? Engine => _latex?.Engine;
+
+    /// <summary>Where the view stands.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsConsentBarVisible), nameof(IsDownloadBarVisible), nameof(IsEngineFailed), nameof(IsDeclined), nameof(IsBuilding), nameof(IsStatusBarVisible))]
+    public partial LatexViewStatus Status { get; private set; }
+
+    /// <summary>One line about the build: "Compiled", "Compiling: downloading TeX packages (12 so far)", "Compile failed: ...".</summary>
+    [ObservableProperty]
+    public partial string StatusText { get; private set; } = string.Empty;
+
+    /// <summary>True when the PDF shown is from an earlier compile than the newest (which failed).</summary>
+    [ObservableProperty]
+    public partial bool IsStale { get; private set; }
+
+    /// <summary>True once a PDF has been shown.</summary>
+    [ObservableProperty]
+    public partial bool HasPdf { get; private set; }
+
+    /// <summary>TeX support files Tectonic downloaded in the running compile (a running count; Tectonic gives no total).</summary>
+    [ObservableProperty]
+    public partial int PackagesDownloaded { get; private set; }
+
+    /// <summary>The panel's rows: errors first, then warnings.</summary>
+    public ObservableCollection<LatexDiagnosticItem> Diagnostics { get; } = [];
+
+    /// <summary>Errors of the newest compile.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DiagnosticsSummary), nameof(HasDiagnostics))]
+    public partial int ErrorCount { get; private set; }
+
+    /// <summary>Warnings of the newest compile.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DiagnosticsSummary), nameof(HasDiagnostics))]
+    public partial int WarningCount { get; private set; }
+
+    /// <summary>True when the panel has rows.</summary>
+    public bool HasDiagnostics => ErrorCount + WarningCount > 0;
+
+    /// <summary>"2 errors, 1 warning", "No problems": the panel's heading, announced politely when it changes.</summary>
+    public string DiagnosticsSummary => (ErrorCount, WarningCount) switch
+    {
+        (0, 0) => "No problems",
+        _ => $"{Count(ErrorCount, "error")}, {Count(WarningCount, "warning")}",
+    };
+
+    /// <summary>The question bar: shown before anything is downloaded.</summary>
+    public bool IsConsentBarVisible => Status == LatexViewStatus.NeedsConsent;
+
+    /// <summary>The download bar (progress and Cancel).</summary>
+    public bool IsDownloadBarVisible => Status == LatexViewStatus.DownloadingEngine;
+
+    /// <summary>The engine download failed: the bar says why and offers Download again.</summary>
+    public bool IsEngineFailed => Status == LatexViewStatus.EngineFailed;
+
+    /// <summary>The user said "Not now"; the view says LaTeX is off and offers Download.</summary>
+    public bool IsDeclined => Status == LatexViewStatus.Declined;
+
+    /// <summary>True while Tectonic runs.</summary>
+    public bool IsBuilding => Status is LatexViewStatus.Compiling or LatexViewStatus.Waiting;
+
+    /// <summary>The build status line is shown once there is something to build.</summary>
+    public bool IsStatusBarVisible => Status is LatexViewStatus.Waiting or LatexViewStatus.Compiling or LatexViewStatus.Succeeded
+        or LatexViewStatus.Failed or LatexViewStatus.NotSaved or LatexViewStatus.Unavailable;
+
+    /// <summary>The engine's failure, for the bar.</summary>
+    public string? EngineFailureMessage => _latex?.Engine.FailureMessage;
+
+    /// <summary>"Download" in the question bar (and after "Not now" or a failure).</summary>
+    public IAsyncRelayCommand DownloadCommand { get; }
+
+    /// <summary>"Not now": no download; the tab goes to the Raw view, and the status bar says why there is no PDF.</summary>
+    public IRelayCommand NotNowCommand { get; }
+
+    /// <summary>"Cancel" in the download bar.</summary>
+    public IRelayCommand CancelDownloadCommand { get; }
+
+    /// <summary>"Build": compile now.</summary>
+    public IRelayCommand BuildCommand { get; }
+
+    /// <summary>Open the file of a diagnostic at its line (Enter or a click in the panel).</summary>
+    public IAsyncRelayCommand<LatexDiagnosticItem?> JumpCommand { get; }
+
+    /// <summary>The find bar of the PDF view (folio-6ov, ADR 0824): the same bar as the HTML view's, searching through pdf.js.</summary>
+    public HtmlFindViewModel Find { get; } = new();
+
+    /// <summary>The reader's position in the shown PDF as the page last reported it; a new PDF opens there.</summary>
+    public PdfPosition? LastPosition { get; private set; }
+
+    /// <summary>The last double-click in the PDF (page and PDF point), for SyncTeX inverse search (folio-7kw.5). Null until one.</summary>
+    public PdfPagePointer? LastPointer { get; private set; }
+
+    /// <summary>What the page must show now. Any thread.</summary>
+    public LatexPdfState PdfState
+    {
+        get
+        {
+            lock (_pdfGate)
+            {
+                return new LatexPdfState(_pdfRevision, LastPosition);
+            }
+        }
+    }
+
+    /// <summary>A new PDF is ready (UI thread): the view sends <see cref="PdfChannelOpen"/> for it.</summary>
+    public event EventHandler<LatexPdfState>? PdfChanged;
+
+    /// <summary>The tab's content zoom (ADR 0734): the PDF's scale. Any thread.</summary>
+    public double Zoom => Volatile.Read(ref _zoom);
+
+    /// <summary>The tab's zoom changed (UI thread).</summary>
+    public event EventHandler<double>? ZoomChanged;
+
+    /// <summary>True when the app theme is dark (the chrome around the pages follows it). Any thread.</summary>
+    public bool IsDark => Volatile.Read(ref _dark);
+
+    /// <summary>The app theme changed (UI thread).</summary>
+    public event EventHandler<bool>? ThemeChanged;
+
+    /// <summary>A jump to a line in this tab happened: the shell gives the editor the keyboard (UI thread).</summary>
+    public event EventHandler? EditorFocusRequested;
+
+    /// <summary>The message that shows the current PDF, or <see cref="PdfViewChannel.Clear"/> when there is none. Any thread.</summary>
+    public string PdfChannelOpen()
+    {
+        LatexPdfState state = PdfState;
+        return state.Revision == 0 ? PdfViewChannel.Clear() : PdfViewChannel.Open(state.Revision, state.Restore, Zoom, IsDark);
+    }
+
+    /// <summary>
+    /// The PDF bytes for <c>document/&lt;revision&gt;.pdf</c>: the newest PDF when <paramref name="revision"/> is the newest revision,
+    /// else null (an old revision is never served: the page asks only for what it was told). Any thread.
+    /// </summary>
+    public byte[]? GetPdfBytes(long revision)
+    {
+        lock (_pdfGate)
+        {
+            return revision == _pdfRevision ? _pdfBytes : null;
+        }
+    }
+
+    // ---- What the page reports (the view validated each message with PdfViewChannel) --------------------------------------------
+
+    /// <summary>The page reported a message (UI thread).</summary>
+    public void OnPageMessage(PdfPageMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        if (_disposed)
+        {
+            return;
+        }
+
+        switch (message)
+        {
+            case PdfPagePosition position when position.Revision == _shownRevision || position.Revision == _pdfRevision:
+                lock (_pdfGate)
+                {
+                    LastPosition = position.Position;
+                }
+
+                break;
+            case PdfPageOpened opened:
+                _shownRevision = Math.Max(_shownRevision, opened.Revision);
+                _log.LogDebug("PDF view of {Title}: revision {Revision} shown ({Pages} pages)", _tab.Title, opened.Revision, opened.PageCount);
+                Find.OnDocumentReloaded();
+                break;
+            case PdfPageFailed failed:
+                _log.LogWarning("PDF view of {Title}: revision {Revision} could not be shown ({Reason})", _tab.Title, failed.Revision, failed.Reason);
+                if (failed.Revision == _pdfRevision)
+                {
+                    SetStatus(LatexViewStatus.Failed, failed.Reason switch
+                    {
+                        PdfViewFailure.Invalid => "The compiled PDF could not be read.",
+                        PdfViewFailure.Password => "The compiled PDF is password-protected.",
+                        _ => "The compiled PDF could not be shown.",
+                    });
+                    IsStale = _shownRevision > 0;
+                }
+
+                break;
+            case PdfPageZoomRequest zoom:
+                ReportViewZoom(zoom.Zoom);
+                break;
+            case PdfPagePointer pointer:
+                LastPointer = pointer;
+                break;
+            case PdfPageFindResult find:
+                Find.ReportMatches(find.Total, find.Current);
+                break;
+        }
+    }
+
+    /// <summary>Ctrl+wheel in the page: the tab's zoom follows (ADR 0734), and so does the page.</summary>
+    public void ReportViewZoom(double factor)
+    {
+        if (_disposed || !double.IsFinite(factor) || factor <= 0)
+        {
+            return;
+        }
+
+        double zoom = Folio.Core.Settings.ZoomLevels.Normalize(factor);
+        if (!Folio.Core.Settings.ZoomLevels.Same(zoom, _tab.EffectiveZoom))
+        {
+            _tab.SetContentZoom(zoom);
+        }
+    }
+
+    /// <summary>
+    /// A link in the PDF the reader clicked (the view cancelled the page's navigation): web and mail links go to the system browser
+    /// or mail client, through the same gate as the HTML view (a user gesture, at most one a second; ADR 0407). Every other link
+    /// (files, other schemes) is refused: a PDF is not a way to open things on this computer. Returns true when it was handed on.
+    /// UI thread.
+    /// </summary>
+    public bool FollowLink(Uri target, bool isUserInitiated)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (_disposed || !target.IsAbsoluteUri || target.Scheme is not ("http" or "https" or "mailto"))
+        {
+            _log.LogInformation("PDF view of {Title}: link with scheme {Scheme} not followed", _tab.Title, target.IsAbsoluteUri ? target.Scheme : "relative");
+            return false;
+        }
+
+        Folio.Core.Preview.ExternalLinkVerdict verdict = _links.TryPass(isUserInitiated);
+        if (verdict != Folio.Core.Preview.ExternalLinkVerdict.Open)
+        {
+            _log.LogInformation("PDF view of {Title}: link not followed ({Verdict})", _tab.Title, verdict);
+            return false;
+        }
+
+        bool opened = _context.ExternalLauncher?.TryOpen(target) ?? false;
+        _log.LogInformation("PDF view of {Title}: external link opened {Opened}", _tab.Title, opened);
+        return opened;
+    }
+
+    // ---- Commands --------------------------------------------------------------------------------------------------------------
+
+    private async Task DownloadAsync()
+    {
+        if (_disposed || _latex is null)
+        {
+            return;
+        }
+
+        // A tab sent to Raw by "Not now" comes back to the view the user is now asking from.
+        bool installed = await _latex.Engine.Download().ConfigureAwait(true);
+        _log.LogInformation("PDF view of {Title}: Tectonic download {Outcome}", _tab.Title, installed ? "finished" : "did not finish");
+    }
+
+    private void NotNow()
+    {
+        if (_disposed || _latex is null)
+        {
+            return;
+        }
+
+        _latex.Engine.Decline();
+        if (_tab.ViewMode != TabViewMode.Raw)
+        {
+            _tab.ViewMode = TabViewMode.Raw;
+        }
+    }
+
+    private void Build()
+    {
+        if (_disposed || _build is null)
+        {
+            return;
+        }
+
+        _build.RequestBuild(LatexBuildTrigger.Manual);
+        SetStatus(LatexViewStatus.Waiting, "Compiling…");
+    }
+
+    /// <summary>
+    /// Opens the diagnostic's file at its line in the Raw view: this tab's editor when it is this file, else the file in a tab of
+    /// this window (opened if needed). A tab that shows only the PDF switches to Split, so the line is seen (ADR 0733). Returns
+    /// false for a diagnostic with no file on disk.
+    /// </summary>
+    public async Task<bool> JumpAsync(LatexDiagnosticItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (_disposed || item.FullPath is not { } path)
+        {
+            return false;
+        }
+
+        int line = Math.Max(1, item.Line ?? 1);
+        if (_tab.FilePath is { } own && string.Equals(Path.GetFullPath(own), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+        {
+            _tab.ShowEditorForReveal();
+            _tab.RequestReveal(line);
+            EditorFocusRequested?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        if (_context.LinkOpener is not { } opener)
+        {
+            return false;
+        }
+
+        DocumentTabViewModel? target = await opener.OpenDocumentTabAsync(_tab, path).ConfigureAwait(true);
+        if (target is null)
+        {
+            _log.LogInformation("PDF view of {Title}: could not open {Path} for a diagnostic", _tab.Title, path);
+            return false;
+        }
+
+        target.ShowEditorForReveal();
+        target.RequestReveal(line);
+        return true;
+    }
+
+    // ---- State ------------------------------------------------------------------------------------------------------------------
+
+    /// <summary>Decides what the view shows from the tab and the engine, and opens or drops the build.</summary>
+    private void Evaluate(string why)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (_latex is null)
+        {
+            DropBuild();
+            SetStatus(LatexViewStatus.Unavailable, "LaTeX is not available in this Folio.");
+            return;
+        }
+
+        if (_tab.FilePath is not { } path)
+        {
+            DropBuild();
+            SetStatus(LatexViewStatus.NotSaved, "Save this document as a .tex file to compile it.");
+            return;
+        }
+
+        LatexEngineViewModel engine = _latex.Engine;
+        switch (engine.State)
+        {
+            case LatexEngineState.Installed:
+                EnsureBuild(path, why);
+                return;
+            case LatexEngineState.Downloading:
+                SetStatus(LatexViewStatus.DownloadingEngine, engine.ProgressText);
+                return;
+            case LatexEngineState.Failed:
+                SetStatus(LatexViewStatus.EngineFailed, engine.FailureMessage ?? "Tectonic could not be downloaded.");
+                return;
+            default:
+                if (engine.IsDeclined)
+                {
+                    SetStatus(LatexViewStatus.Declined, "LaTeX is off: the Tectonic engine was not downloaded.");
+                }
+                else
+                {
+                    SetStatus(LatexViewStatus.NeedsConsent, engine.ConsentText);
+                }
+
+                return;
+        }
+    }
+
+    private void EnsureBuild(string path, string why)
+    {
+        if (_build is not null && string.Equals(_buildPath, path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        DropBuild();
+        ILatexBuild build = _latex!.Builds.Open(path);
+        _build = build;
+        _buildPath = path;
+        build.Progress += OnBuildProgress;
+        build.Completed += OnBuildCompleted;
+        _log.LogInformation("PDF view of {Title}: building root {Root} ({Why})", _tab.Title, build.Root.RootPath, why);
+        if (build.Root.Problem is { } problem)
+        {
+            _log.LogInformation("PDF view of {Title}: {Problem}", _tab.Title, problem);
+        }
+
+        if (build.LastResult is { } last)
+        {
+            // Another tab of the same root compiled it already: show that result now, and build again for this view.
+            Apply(last);
+        }
+
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        SetStatus(LatexViewStatus.Waiting, "Compiling…");
+    }
+
+    private void DropBuild()
+    {
+        _read?.Cancel();
+        _read = null;
+        if (_build is { } build)
+        {
+            build.Progress -= OnBuildProgress;
+            build.Completed -= OnBuildCompleted;
+            build.Dispose();
+            _build = null;
+            _buildPath = null;
+        }
+    }
+
+    private void OnBuildProgress(object? sender, LatexCompileProgress progress) => _dispatcher.Post(() =>
+    {
+        if (_disposed || !ReferenceEquals(sender, _build))
+        {
+            return;
+        }
+
+        PackagesDownloaded = progress.FilesDownloaded;
+        string text = progress.Phase switch
+        {
+            LatexCompilePhase.DownloadingPackages => $"Compiling: downloading TeX packages ({progress.FilesDownloaded} so far)…",
+            LatexCompilePhase.GeneratingFormat => "Compiling: preparing LaTeX (first run, this takes a minute)…",
+            LatexCompilePhase.WaitingForBuildFolder => "Compiling: waiting for another compile of this document…",
+            LatexCompilePhase.InstallingEngine => "Compiling: getting the Tectonic engine ready…",
+            _ => "Compiling…",
+        };
+        SetStatus(LatexViewStatus.Compiling, text);
+    });
+
+    private void OnBuildCompleted(object? sender, LatexCompileResult result) => _dispatcher.Post(() =>
+    {
+        if (!_disposed && ReferenceEquals(sender, _build))
+        {
+            Apply(result);
+        }
+    });
+
+    /// <summary>Shows a finished compile: its diagnostics, its status, and for a success its PDF (read first, off the UI thread).</summary>
+    private void Apply(LatexCompileResult result)
+    {
+        SetDiagnostics(result.Diagnostics);
+        PackagesDownloaded = 0;
+        if (result.Status == LatexCompileStatus.Succeeded && result.PdfPath is { } pdf)
+        {
+            _ = LoadPdfAsync(pdf, result);
+            return;
+        }
+
+        IsStale = HasPdf;
+        string message = string.IsNullOrWhiteSpace(result.Message) ? "The compile failed." : result.Message;
+        SetStatus(LatexViewStatus.Failed, HasPdf ? message + " The PDF shown is from the last successful compile." : message);
+        _log.LogInformation("PDF view of {Title}: compile {Status}: {Errors} errors, {Warnings} warnings", _tab.Title, result.Status, ErrorCount, WarningCount);
+    }
+
+    private async Task LoadPdfAsync(string path, LatexCompileResult result)
+    {
+        _read?.Cancel();
+        using var cts = new CancellationTokenSource();
+        _read = cts;
+        byte[] bytes;
+        try
+        {
+            long length = new FileInfo(path).Length;
+            if (length > _options.MaxPdfBytes)
+            {
+                SetStatus(LatexViewStatus.Failed, $"The compiled PDF is too large to show ({length / (1024 * 1024)} MB).");
+                IsStale = HasPdf;
+                return;
+            }
+
+            bytes = await Task.Run(() => _options.ReadPdf(path, cts.Token), cts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return; // a newer result is being read
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(ex, "PDF view of {Title}: the compiled PDF could not be read", _tab.Title);
+            SetStatus(LatexViewStatus.Failed, "The compiled PDF could not be read: " + ex.Message);
+            IsStale = HasPdf;
+            return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_read, cts))
+            {
+                _read = null;
+            }
+        }
+
+        if (_disposed)
+        {
+            return;
+        }
+
+        LatexPdfState state;
+        lock (_pdfGate)
+        {
+            _pdfBytes = bytes;
+            _pdfRevision++;
+            state = new LatexPdfState(_pdfRevision, LastPosition);
+        }
+
+        HasPdf = true;
+        IsStale = false;
+        string compiled = WarningCount > 0 ? $"Compiled with {Count(WarningCount, "warning")}" : "Compiled";
+        SetStatus(LatexViewStatus.Succeeded, compiled + $" in {result.Timings.Total.TotalSeconds:0.0} s.");
+        _log.LogInformation("PDF view of {Title}: revision {Revision} ({Bytes} bytes), {Warnings} warnings", _tab.Title, state.Revision, bytes.Length, WarningCount);
+        PdfChanged?.Invoke(this, state);
+    }
+
+    private void SetDiagnostics(IReadOnlyList<LatexDiagnostic> diagnostics)
+    {
+        Diagnostics.Clear();
+        foreach (LatexDiagnosticItem item in LatexDiagnosticItem.Order(diagnostics))
+        {
+            Diagnostics.Add(item);
+        }
+
+        ErrorCount = Diagnostics.Count(d => d.IsError);
+        WarningCount = Diagnostics.Count - ErrorCount;
+    }
+
+    private void SetStatus(LatexViewStatus status, string text)
+    {
+        Status = status;
+        StatusText = text;
+        _tab.SetLatexStatus(TabStatus(status));
+    }
+
+    /// <summary>The status bar's text for the tab (seen in every view mode, also Raw).</summary>
+    private string TabStatus(LatexViewStatus status) => status switch
+    {
+        LatexViewStatus.NeedsConsent or LatexViewStatus.Declined => "LaTeX: not compiled (Tectonic not downloaded)",
+        LatexViewStatus.DownloadingEngine => "LaTeX: downloading Tectonic…",
+        LatexViewStatus.EngineFailed => "LaTeX: Tectonic download failed",
+        LatexViewStatus.Waiting or LatexViewStatus.Compiling => "LaTeX: compiling…",
+        LatexViewStatus.Succeeded => WarningCount > 0 ? $"LaTeX: compiled, {Count(WarningCount, "warning")}" : "LaTeX: compiled",
+        LatexViewStatus.Failed => ErrorCount > 0 ? $"LaTeX: {Count(ErrorCount, "error")}" : "LaTeX: compile failed",
+        _ => string.Empty,
+    };
+
+    private static string Count(int n, string noun) => n == 1 ? "1 " + noun : $"{n} {noun}s";
+
+    // ---- Events -----------------------------------------------------------------------------------------------------------------
+
+    private void OnEngineStateChanged(object? sender, EventArgs e) => Evaluate("engine " + _latex?.Engine.State);
+
+    private void OnEnginePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(LatexEngineViewModel.ProgressText) && Status == LatexViewStatus.DownloadingEngine && _latex is { } latex)
+        {
+            StatusText = latex.Engine.ProgressText;
+        }
+        else if (e.PropertyName == nameof(LatexEngineViewModel.FailureMessage))
+        {
+            OnPropertyChanged(nameof(EngineFailureMessage));
+        }
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(DocumentTabViewModel.FilePath):
+                Evaluate("file path changed");
+                break;
+            case nameof(DocumentTabViewModel.ViewMode):
+                // Asking for the PDF again after "Not now" is asking for the question again.
+                if (_tab.ViewMode != TabViewMode.Raw && _latex is { Engine.IsDeclined: true } latex)
+                {
+                    latex.Engine.Reconsider();
+                }
+
+                break;
+            case nameof(DocumentTabViewModel.EffectiveZoom):
+                Volatile.Write(ref _zoom, _tab.EffectiveZoom);
+                ZoomChanged?.Invoke(this, _tab.EffectiveZoom);
+                break;
+        }
+    }
+
+    private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        switch (e.Cause)
+        {
+            case Folio.ViewModels.DocumentChangeCause.Saved:
+                _build?.RequestBuild(LatexBuildTrigger.Saved);
+                break;
+            case Folio.ViewModels.DocumentChangeCause.SavedAs:
+                Evaluate("saved as");
+                break;
+        }
+    }
+
+    private void OnFindRequested(object? sender, HtmlFindEventArgs e)
+    {
+        if (!_disposed && _tab.ViewMode != TabViewMode.Raw)
+        {
+            Find.Handle(e.Request);
+        }
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        bool dark = _context.Theme.Mode != ThemeMode.Light;
+        Volatile.Write(ref _dark, dark);
+        _dispatcher.Post(() =>
+        {
+            if (!_disposed) ThemeChanged?.Invoke(this, dark);
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        DropBuild();
+        _tab.PropertyChanged -= OnTabPropertyChanged;
+        _tab.DocumentChanged -= OnDocumentChanged;
+        _tab.HtmlFindRequested -= OnFindRequested;
+        _context.ThemeChanged -= OnThemeChanged;
+        if (_latex is not null)
+        {
+            _latex.Engine.StateChanged -= OnEngineStateChanged;
+            _latex.Engine.PropertyChanged -= OnEnginePropertyChanged;
+        }
+
+        Find.Close();
+        lock (_pdfGate)
+        {
+            _pdfBytes = null;
+        }
+    }
+}

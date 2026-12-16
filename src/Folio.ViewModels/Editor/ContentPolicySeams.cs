@@ -50,4 +50,15 @@ public interface IDocumentLinkOpener
     /// ADR 0284). The default ignores the fragment, so an opener written before it keeps working.
     /// </summary>
     Task<LinkOpenOutcome> OpenLinkedDocumentAsync(DocumentTabViewModel from, string path, string? fragment) => OpenLinkedDocumentAsync(from, path);
+
+    /// <summary>
+    /// Opens (or activates) <paramref name="path"/> in the window of <paramref name="from"/> and returns its tab, so the caller can
+    /// reveal a line in it: the LaTeX error panel's jump to an included file (folio-7kw.4). Null when it was not opened (missing,
+    /// refused). The default opens it like a link and returns null, so an opener written before this keeps working. UI thread.
+    /// </summary>
+    async Task<DocumentTabViewModel?> OpenDocumentTabAsync(DocumentTabViewModel from, string path)
+    {
+        await OpenLinkedDocumentAsync(from, path).ConfigureAwait(true);
+        return null;
+    }
 }

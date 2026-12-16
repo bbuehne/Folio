@@ -311,21 +311,22 @@ public sealed class CommandTests
     }
 
     [Fact]
-    public async Task A_tex_file_is_text_only_so_no_rendered_or_split_view_is_offered()
+    public async Task A_tex_file_offers_raw_rendered_and_split_views()
     {
-        // ADR 0200: LaTeX is out of 1.0; .tex opens in the editor with highlighting and has no rendered view.
+        // ADR 0201 and 0203 (folio-7kw.4): LaTeX is back; its rendered view is the compiled PDF. (ADR 0200 had made .tex text-only.)
         using var t = new TestApp();
         WindowViewModel window = t.App.NewWindow();
         DocumentTabViewModel tab = await OpenAsync(window, t.Temp.Write("paper.tex", "\\section{A}\n"));
 
         Assert.Equal("latex", tab.Format.LanguageId);
-        Assert.Equal([ViewMode.Raw], tab.AvailableViewModes);
+        Assert.True(tab.Format.HasIsolatedRenderedView);
+        Assert.Equal([ViewMode.Raw, ViewMode.Rendered, ViewMode.Split], tab.AvailableViewModes);
         Assert.True(Enabled(t, CommandIds.ViewRaw));
-        Assert.False(Enabled(t, CommandIds.ViewRendered));
-        Assert.False(Enabled(t, CommandIds.ViewSplit));
-        Assert.False(Enabled(t, CommandIds.ViewCycle));
-        Assert.Equal(CommandExecutionResult.Disabled, await t.App.Commands.ExecuteAsync(CommandIds.ViewSplit, null, Ct));
-        Assert.Throws<InvalidOperationException>(() => tab.ViewMode = ViewMode.Rendered);
+        Assert.True(Enabled(t, CommandIds.ViewRendered));
+        Assert.True(Enabled(t, CommandIds.ViewSplit));
+        Assert.True(Enabled(t, CommandIds.ViewCycle));
+        Assert.Equal(CommandExecutionResult.Executed, await t.App.Commands.ExecuteAsync(CommandIds.ViewSplit, null, Ct));
+        Assert.Equal(ViewMode.Split, tab.ViewMode);
     }
 
     [Fact]

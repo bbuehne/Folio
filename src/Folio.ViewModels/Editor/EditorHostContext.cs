@@ -171,6 +171,12 @@ public sealed class EditorHostContext
     /// </summary>
     public Folio.Core.Net.RemoteResourceProxy? RemoteImages { get; init; }
 
+    /// <summary>
+    /// The LaTeX engine and builds for the PDF view of <c>.tex</c> tabs (folio-7kw.4, ADR 0203); null when the shell has none (some
+    /// tests): the PDF view then says LaTeX is not available. Owned by the shell. Set once.
+    /// </summary>
+    public Latex.LatexServices? Latex { get; init; }
+
     /// <summary>Opens local preview links in Folio; null refuses them (ADR 0232). Set by the shell once the app exists.</summary>
     public IDocumentLinkOpener? LinkOpener { get; set; }
 

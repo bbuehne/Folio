@@ -1,0 +1,51 @@
+/* The PDF view's chrome (folio-7kw.4, ADR 0203): the area around the pages follows Folio's light or dark theme; the pages are
+   drawn as authored (no page colour override). */
+:root {
+  --folio-pdf-backdrop: #e7e9ec;
+  --folio-pdf-page-shadow: rgba(0, 0, 0, 0.18);
+  color-scheme: light;
+}
+
+:root[data-folio-theme='dark'] {
+  --folio-pdf-backdrop: #1f1f1f;
+  --folio-pdf-page-shadow: rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--folio-pdf-backdrop);
+}
+
+#folio-pdf {
+  position: absolute;
+  inset: 0;
+}
+
+/* One pdf.js viewer per document revision; the pending one is laid out (so it can scroll and draw) but not seen. */
+.folio-pdf-slot {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--folio-pdf-backdrop);
+  outline: none;
+}
+
+.folio-pdf-slot:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+
+.folio-pdf-slot-pending {
+  visibility: hidden;
+  z-index: -1;
+}
+
+.folio-pdf-slot .pdfViewer .page {
+  border: none;
+  margin: 12px auto;
+  box-shadow: 0 1px 4px var(--folio-pdf-page-shadow);
+}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-folio-theme="light" data-folio-render-state="loading">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The PDF view of a LaTeX document (folio-7kw.4, ADR 0203). User content: no bridge, no eval, no inline script, nothing
+         from another origin. The host sends the same policy as a header; this copy holds when the page is served without it
+         (Playwright). The worker gets its own header from the host ('wasm-unsafe-eval' for pdf.js's image decoders only). -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'none'; manifest-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Folio PDF view</title>
+  </head>
+  <body>
+    <main id="folio-pdf" aria-label="Compiled PDF"></main>
+    <script type="module" src="./src/pdfview/main.ts"></script>
+  </body>
+</html>

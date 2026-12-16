@@ -1,0 +1,23 @@
+% Test source for the PDF view's Playwright tests (folio-7kw.4). Six pages, each with a findable word and a heading;
+% page 2 has an external link. Compiled with the pinned Tectonic by tools/latex/Build-PdfViewAssets.ps1.
+\documentclass{article}
+\usepackage{hyperref}
+\begin{document}
+\section*{Page one}
+Alpha page one. The quick brown fox jumps over the lazy dog.
+\newpage
+\section*{Page two}
+Bravo page two. See \href{https://example.com/folio}{the example link}.
+\newpage
+\section*{Page three}
+Charlie page three. Needle in the third page.
+\newpage
+\section*{Page four}
+Delta page four. Needle in the fourth page.
+\newpage
+\section*{Page five}
+Echo page five.
+\newpage
+\section*{Page six}
+Foxtrot page six. Needle in the sixth page.
+\end{document}

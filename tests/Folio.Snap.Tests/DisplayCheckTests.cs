@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Folio.Core.Session;
 using Folio.Snap;
 using Xunit;
 
@@ -117,5 +118,36 @@ public sealed class DisplayCheckTests
         Assert.Equal(0.6, DisplayCheck.ColourShare(pixels, width, height, 0x7C, 0xB5, 0x23), 6);
         Assert.Equal(0.0, DisplayCheck.ColourShare(new byte[width * height * 4], width, height, 0x7C, 0xB5, 0x23));
         Assert.Throws<ArgumentException>(() => DisplayCheck.ColourShare(new byte[8], width, height, 0, 0, 0));
+    }
+
+    /// <summary>
+    /// The probe is placed in device pixels on the test monitor (folio-gat). The layout is the owner's at 150 % (DPI-aware
+    /// coordinates): the old placement used these pixels as WPF DIPs and put the 60 x 60 probe at (14688, 5580), off every screen.
+    /// </summary>
+    [Fact]
+    public void The_probe_lands_in_the_corner_of_the_chosen_monitor_in_device_pixels()
+    {
+        PlacementRect[] monitors =
+        [
+            new(3840, 0, 3840, 2088),
+            new(0, 0, 3840, 2088),
+            new(7680, 0, 2160, 3768), // portrait, right-most: "3" and "last"
+        ];
+
+        foreach (string choice in new[] { "3", "last" })
+        {
+            PlacementRect area = RenderProbe.ChooseArea(choice, monitors)!.Value;
+            (int x, int y) = RenderProbe.CornerFor(area, 60, 60);
+            Assert.Equal((7680 + 2160 - 60 - RenderProbe.CornerMargin, 3768 - 60 - RenderProbe.CornerMargin), (x, y));
+            Assert.InRange(x, 7680, 7680 + 2160 - 60);
+            Assert.InRange(y, 0, 3768 - 60);
+        }
+
+        // An unknown or empty choice falls back to the primary monitor (the one at the origin), not to nothing.
+        Assert.Equal(new PlacementRect(0, 0, 3840, 2088), RenderProbe.ChooseArea("off", monitors));
+        Assert.Null(RenderProbe.ChooseArea("3", []));
+
+        // A window larger than the area stays at its top-left corner instead of leaving it.
+        Assert.Equal((100, 50), RenderProbe.CornerFor(new PlacementRect(100, 50, 30, 30), 60, 60));
     }
 }

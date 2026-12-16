@@ -43,6 +43,9 @@ counted colours over the whole image, and the title bar's caption text alone has
 
 - Verified on the owner's machine with the displays asleep (2026-12-16): signal off, probe window never drawn (centre pixel
   `#000000`, though WPF raised ContentRendered), exit 3 with the message. This matches the incidents.
+- Update 2026-12-16 (folio-gat): the drawn case is now verified on the CI runner and on the owner's machine. The probe was first
+  placed by passing GetMonitorInfo's device pixels to WPF's Left and Top (DIPs), which put it off screen on a 150 % monitor; it is
+  now moved with SetWindowPos in device pixels before it is shown.
 - Not verified: the probe's drawn case (the displays stayed asleep during the work); the signal and probe on the GitHub-hosted
   runner. The first CI run is the check. If the CI runner reports the display off or unknown and the probe fails there, every
   UI test fails with the display message: then revisit (for example decide on the signal only when it is off, or fix the

@@ -2183,6 +2183,11 @@ Built to ADR 0827 (Accepted, revisit).
 - *Not verified:* the probe's drawn case (the displays stayed asleep), and the check on the GitHub-hosted runner. If the runner
   reports the display off or unknown and the probe is not drawn there, every UI test fails with the display message; that is the
   signal to revisit ADR 0827, not to skip.
+- *Since verified (2026-12-16):* the hosted runner draws the probe (CI 49781242550: "the display is on and a test window was
+  drawn"). On the owner's machine (three monitors at 150 %) the probe was never drawn with the displays on (folio-gat): it was
+  placed with GetMonitorInfo's device pixels used as WPF DIPs, so it landed at (14688, 5580), off every screen. It is now moved
+  with SetWindowPos in device pixels before it is shown; `--check-display` with FOLIO_TEST_MONITOR=3 and =last reports it drawn.
+  Snap.Tests +1 (placement on the owner's monitor layout, fallback to the primary, a window larger than the area).
 
 ### LaTeX PDF view and error panel (folio-7kw.4)
 

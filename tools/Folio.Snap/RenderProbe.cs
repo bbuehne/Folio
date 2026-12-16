@@ -65,7 +65,6 @@ internal static unsafe partial class RenderProbe
     {
         var brush = new SolidColorBrush(Color.FromRgb(Red, Green, Blue));
         brush.Freeze();
-        (double left, double top) = Corner();
         var window = new Window
         {
             Title = "Folio display probe",
@@ -76,8 +75,6 @@ internal static unsafe partial class RenderProbe
             Focusable = false,
             Topmost = false,
             WindowStartupLocation = WindowStartupLocation.Manual,
-            Left = left,
-            Top = top,
             Width = Size,
             Height = Size,
             Background = brush,
@@ -118,8 +115,13 @@ internal static unsafe partial class RenderProbe
 
         try
         {
+            // Placed in device coordinates before it is ever shown (folio-gat): GetMonitorInfo and SetWindowPos use the same
+            // coordinates for this thread, whatever its DPI awareness, so no DIP conversion can put the probe off screen. Placed
+            // again after Show, in case the move to another monitor's DPI resized it.
+            hwnd = new WindowInteropHelper(window).EnsureHandle();
+            PlaceInCorner(hwnd);
             window.Show();
-            hwnd = new WindowInteropHelper(window).Handle;
+            PlaceInCorner(hwnd);
             timer.Start();
             Dispatcher.PushFrame(frame);
         }
@@ -133,9 +135,21 @@ internal static unsafe partial class RenderProbe
         return reading!;
     }
 
-    /// <summary>Top-left of the probe: the bottom-right corner of the test monitor's work area, else of the primary one.</summary>
-    private static (double Left, double Top) Corner()
+    /// <summary>The gap between the probe and the corner of the work area, in device pixels.</summary>
+    internal const int CornerMargin = 8;
+
+    /// <summary>
+    /// Moves the probe to the bottom-right corner of the test monitor's work area (FOLIO_TEST_MONITOR, else the right-most), in
+    /// device coordinates (folio-gat). The old placement passed GetMonitorInfo's pixels to WPF's Left and Top, which are DIPs: on a
+    /// 150% monitor the probe landed 1.5 times too far right and down, off every screen, and was never drawn.
+    /// </summary>
+    private static void PlaceInCorner(nint hwnd)
     {
+        if (GetWindowRect(hwnd, out NativeRect rect) == 0)
+        {
+            return;
+        }
+
         var monitors = new List<PlacementRect>();
         GCHandle handle = GCHandle.Alloc(monitors);
         try
@@ -148,14 +162,37 @@ internal static unsafe partial class RenderProbe
         }
 
         string choice = Environment.GetEnvironmentVariable(TestMonitor.EnvironmentVariable) ?? TestMonitor.HarnessDefault;
-        PlacementRect? area = TestMonitor.Choose(choice, monitors);
-        if (area is { } a)
+        if (ChooseArea(choice, monitors) is not { } area)
         {
-            return (a.Left + a.Width - Size - 8, a.Top + a.Height - Size - 8);
+            return;
         }
 
-        return (SystemParameters.WorkArea.Right - Size - 8, SystemParameters.WorkArea.Bottom - Size - 8);
+        (int x, int y) = CornerFor(area, rect.Right - rect.Left, rect.Bottom - rect.Top);
+        _ = SetWindowPos(hwnd, 0, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
     }
+
+    /// <summary>The test monitor's work area named by <paramref name="choice"/>, else the primary monitor's (the one at the origin), else none.</summary>
+    internal static PlacementRect? ChooseArea(string? choice, IReadOnlyList<PlacementRect> monitors) =>
+        TestMonitor.Choose(choice, monitors)
+        ?? monitors.Cast<PlacementRect?>().FirstOrDefault(m => m!.Value.Left <= 0 && m.Value.Top <= 0 && m.Value.Left + m.Value.Width > 0 && m.Value.Top + m.Value.Height > 0);
+
+    /// <summary>
+    /// Top-left of a <paramref name="width"/> x <paramref name="height"/> window in the bottom-right corner of <paramref name="area"/>,
+    /// <see cref="CornerMargin"/> in. All in one coordinate space (device pixels here); never left of or above the area.
+    /// </summary>
+    internal static (int X, int Y) CornerFor(PlacementRect area, int width, int height)
+    {
+        double x = Math.Max(area.Left, area.Left + area.Width - width - CornerMargin);
+        double y = Math.Max(area.Top, area.Top + area.Height - height - CornerMargin);
+        return ((int)Math.Round(x), (int)Math.Round(y));
+    }
+
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int cx, int cy, uint flags);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int OnMonitor(nint monitor, nint dc, nint rect, nint context)
@@ -223,7 +260,7 @@ internal static unsafe partial class RenderProbe
                 int c = ((height / 2 * width) + (width / 2)) * 4;
                 return (
                     DisplayCheck.ColourShare(pixels, width, height, Blue, Green, Red),
-                    $"#{pixels[c + 2]:X2}{pixels[c + 1]:X2}{pixels[c]:X2} in a {width}x{height} capture");
+                    $"#{pixels[c + 2]:X2}{pixels[c + 1]:X2}{pixels[c]:X2} in a {width}x{height} capture at ({rect.Left}, {rect.Top})");
             }
             finally
             {

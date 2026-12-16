@@ -2359,3 +2359,12 @@ Built to ADR 0831 (Accepted, revisit).
   CPU, plus an 11 ms gen0 GC. Real UI-thread work, under the 250 ms limit; not filed. No stall over 250 ms was found.
 - Not run: CI or a CPU-constrained/loaded machine with the new probe.
 
+### LargeDocumentTests new-tab wait under load (folio-63y)
+
+- With the corrected probe (folio-8t9), `LargeDocumentTests` 10 consecutive runs (one process at a time, no other test load):
+  10/10 runs passed, 3/3 tests each. Longest foreground wait over the runs: new tab 50 MB 7.1 to 36.5 ms, new tab 5 characters
+  1.7 to 21.1 ms, `doc.open` 50 MB 1.3 to 6.0 ms, `doc.getText` 50 MB 1.3 to 5.6 ms. No sample was overdue by more than 40 ms, so
+  there were no stall stacks to attribute and no UI-thread work to fix. Limit stays 250 ms.
+- Not reproduced: the original failure happened under CPU contention from another agent's test runs; this machine was not
+  loaded here. The failure is not explained beyond ADR 0092/0134's known causes under contention (thread `Ready`, window-manager
+  lock waits); if it recurs, the probe now records the stall's stack wherever it falls.

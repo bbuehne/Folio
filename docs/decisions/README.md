@@ -27,7 +27,7 @@ Status meanings:
 | [0010](0010-velopack-packid-not-folio.md) | Velopack packId must not be "Folio"; uninstall clears only the cache | Accepted (revisit) | 2026-12-09 |
 | [0011](0011-pnpm-for-web-layer.md) | pnpm as the package manager for Folio.Web | Accepted (revisit) | 2026-12-09 |
 | [0012](0012-test-stack.md) | Test stack: xUnit v3 on MTP, Vitest, Playwright, FlaUI | Accepted | 2026-12-09 |
-| [0013](0013-tectonic-acquisition.md) | Tectonic: download a pinned release on first use, verify SHA-256 | Proposed (see 0200) | 2026-12-09 |
+| [0013](0013-tectonic-acquisition.md) | Tectonic: download a pinned release on first use, verify SHA-256 | Accepted (0201) | 2026-12-09 |
 | [0014](0014-core-owns-document-buffer.md) | Core owns the authoritative document; Monaco is the in-page linearization point | Accepted (revisit) | 2026-12-09 |
 | [0015](0015-line-column-edit-protocol.md) | Edit protocol in line/column ranges; per-line terminators in Core; hash check before save | Accepted (revisit) | 2026-12-09 |
 | [0016](0016-non-round-trip-files-read-only.md) | Files that do not round-trip open read-only | Accepted (revisit) | 2026-12-09 |
@@ -95,7 +95,8 @@ Status meanings:
 | [0182](0182-prune-recent-list-after-first-paint.md) | Prune the recent list after first paint, on the thread pool | Accepted (revisit) | 2026-12-09 |
 | [0183](0183-selected-tab-style.md) | The shell draws the document tab: accent bar, fill and primary text when selected | Accepted (revisit) | 2026-12-09 |
 | [0184](0184-taskbar-jump-list.md) | Taskbar jump list from the recent store, applied through a seam | Accepted (revisit) | 2026-12-09 |
-| [0200](0200-latex-out-of-the-initial-release.md) | LaTeX is out of the initial release | Accepted | 2026-12-10 |
+| [0200](0200-latex-out-of-the-initial-release.md) | LaTeX is out of the initial release | Superseded in scope by 0201 | 2026-12-10 |
+| [0201](0201-latex-back-in-scope.md) | LaTeX is back in scope (Tectonic on first use, pdf.js) | Accepted | 2026-12-16 |
 | [0210](0210-markdown-plugin-set.md) | Markdown module plugin set: maintained remark packages, small in-repo extensions where none exist | Accepted (revisit) | 2026-12-10 |
 | [0211](0211-sub-sup-mark-abbr-syntax.md) | Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off | Accepted (revisit) | 2026-12-10 |
 | [0212](0212-markdown-hast-stages-positions-and-sanitizer-seam.md) | Markdown hast stages: source-position attributes, ids, raw HTML policy and the sanitizer seam | Accepted (revisit) | 2026-12-10 |

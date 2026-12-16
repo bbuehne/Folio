@@ -1,6 +1,6 @@
 # 0200. LaTeX is out of the initial release
 
-- **Status:** Accepted
+- **Status:** Accepted; scope superseded by ADR 0201 (2026-12-16)
 - **Date:** 2026-12-10
 
 ## Context

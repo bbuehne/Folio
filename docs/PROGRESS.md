@@ -2226,3 +2226,23 @@ ADR 0203 (Accepted, revisit); ARCHITECTURE 4.8 and 5.1.
   render on the page's main thread); very large PDFs (memory cap 256 MB, untested near it); the FlaUI tests (not run).
 - Known limits (ADR 0203): no standard fonts shipped (GPL-licensed Liberation), so non-embedded standard fonts use system fonts;
   the reading position is kept across rebuilds in a session, not across restarts; Not now lasts for the run.
+
+### The .tex file-association toggle returns (folio-06s.3)
+
+ADR 0828 (Accepted, revisit) reverses the toggle removal of ADR 0200 (restoring what folio-72m.31 removed, updated to the current code).
+
+- Built: `FileAssociationSettings.Latex` (default false) and the `fileAssociations.latex` descriptor (an old saved value applies
+  again); `FileAssociations.Latex` (ProgID `Folio.Latex`, `.tex` only, `Latex.ico`) registered like Markdown and HTML (ProgID,
+  OpenWithProgids, Open with Folio verb, capabilities; exact removal and empty-key pruning); `ShellIntegrationFollower` watches the key;
+  `SettingsViewModel.AssociateLatex`; a `SettingsCatalog` row ("LaTeX files") and Settings toggle; a Welcome choice and checkbox
+  (`WelcomeViewModel.LatexChoice`, `AssociateLatex`); `DefaultAppViewModel.HasAssociations` counts `.tex`; the capability description
+  names LaTeX; `Latex.ico` (new SVGs `assets/brand/folio-latex*.svg`, `render_icons.py`, csproj copy item, `Pack-Folio.ps1` check).
+- Tests changed because the toggle is back: SettingsViewModelTests (legacy-key test now expects the control to show it), SettingsNavigationTests
+  (Windows-tagged row list), WelcomeViewModelTests, SettingsStoreTests (defaults), ReleaseConfigurationTests (icon list), window control-id lists
+  (SettingsWindowLoadTests, WelcomeWindowLoadTests, UiTests SettingsWindowTests and WelcomeWindowTests). New: 6 `FileAssociationsTests`
+  (exact values, toggle on/off restores the hive, last-type capable-app removal, uninstall keeps other apps' `.tex` keys, foreign capability kept).
+- Tests run here (2026-12-16): `dotnet build Folio.slnx -c Debug` 0 warnings, 0 errors; Core 2832 (2823 passed, 9 skipped (opt-in), 0 failed);
+  ViewModels 945 passed (after fixing SettingsNavigationTests); Architecture 17 passed; App.Wpf 472 passed.
+- Not run: the FlaUI classes (SettingsWindowTests, WelcomeWindowTests; the orchestrator holds the window-test slot). No Snap shots taken.
+- Not verified: real Explorer, the Default apps page, how the `Latex.ico` icon looks in Explorer (the in-memory registry stands in, ADR 0723);
+  the Welcome window layout with the extra row (no screenshot).

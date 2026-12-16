@@ -12,6 +12,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 - **LaTeX documents show their compiled PDF.** A `.tex` file has Rendered and Split views again: the PDF, drawn by pdf.js in an isolated view with no access to Folio. It compiles when you open the view, save, or when the file or a file it reads changes on disk, and the new PDF keeps your reading position. The first time, Folio asks before downloading the Tectonic engine (21 MB, once, from GitHub), with progress and Cancel; Not now keeps the document in Raw. A failed compile keeps the last good PDF, marked stale, with an error list below it whose rows open the file at the line. Find (Ctrl+F) and zoom work in the PDF. (folio-7kw.4)
 
+- **LaTeX file association.** Settings > Windows integration (and the Welcome window) has a LaTeX files switch again. It is off by default. Turned on, an installed Folio is offered for `.tex` files in Open with, in the right-click Open with Folio entry and on Windows' Default apps page, like Markdown and HTML. A setting saved before the switch was removed applies again. (folio-06s.3, ADR 0828)
+
 ### Fixed
 - `folio "D:\"` (a drive root in quotes) now opens the drive instead of reporting a stray quote. (folio-4x5.9)
 

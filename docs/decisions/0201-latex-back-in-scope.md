@@ -27,7 +27,7 @@ took the recommended option for both (CC-Docket q35 and q36, 2026-12-16).
 
 - SPEC.md, ARCHITECTURE.md and EXECUTION_PLAN.md drop their "post-1.0" notes for LaTeX as the tasks land.
 - The `.tex` file-association toggle and the Rendered/Split views for `.tex` return with the PDF view (ADR 0200 removed
-  them; the legacy `fileAssociations.latex` key was preserved for exactly this).
+  them; the legacy `fileAssociations.latex` key was preserved for exactly this). The toggle: ADR 0828.
 - First LaTeX use needs network twice (the binary, then TeX packages); both need progress and clear failure messages.
 - pdf.js is a new shipped dependency: THIRD_PARTY_NOTICES entry when it is added.
 

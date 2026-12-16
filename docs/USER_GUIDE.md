@@ -186,7 +186,7 @@ There are eight pages. This is the Appearance page:
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content. |
 | **Print and PDF** | Paper size, orientation, margins, colours, background colours, header and footer. These apply to Export to PDF. Print uses the print dialog. |
-| **Windows integration** | Make Folio the default for Markdown and HTML files, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
+| **Windows integration** | Make Folio the default for Markdown, HTML and LaTeX files, remind me when Folio is not the default, add `folio` to my PATH, and the File Explorer preview pane. Only in an installed copy. |
 | **Updates and about** | The version, Check for updates now, What's new in this version (the release notes in a read-only tab), check for updates when Folio starts, the settings file, and the keyboard shortcuts button (opens the Command Palette). |
 
 When an update is offered, Release Notes opens what changed in a read-only tab and Release Page opens the GitHub release in your browser. After you choose Restart and Update or Install When Folio Closes, a bar under the menu shows the download's progress. Cancel download stops it: nothing is installed, and you can check again later. If the download fails, the bar and a message say so. After an update, Folio shows "What's new" once in a bar under the menu; the same notes are under Settings > Updates and about.
@@ -216,7 +216,7 @@ Folio can show rendered Markdown in File Explorer's preview pane. It is off by d
 Folio never changes your default apps without you asking.
 
 1. Open Settings > Windows integration, or use the Welcome window (File > Welcome to Folio).
-2. Turn on Markdown files, HTML files, or both. This registers Folio so Windows lists it. It also adds an Open with Folio entry to the right-click menu for files. On Windows 11 the entry is under "Show more options".
+2. Turn on Markdown files, HTML files, LaTeX files (.tex), or any mix. This registers Folio so Windows lists it. It also adds an Open with Folio entry to the right-click menu for files. On Windows 11 the entry is under "Show more options".
 3. Windows decides the default. Press the "Default app" button. Windows Settings opens on Folio's page, where you choose Folio for each file type.
 
 Folders work the same way: turn on **Folders** and File Explorer offers "Open with Folio" when you right-click a folder, or the empty space inside a folder. The folder opens as the window's folder, with the folder tree and Find in Files. If a window already shows that folder, Folio brings that window forward instead of opening another. If the window in front already shows a different folder, the new folder opens in a new window.

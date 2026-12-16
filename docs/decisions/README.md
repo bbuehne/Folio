@@ -98,6 +98,7 @@ Status meanings:
 | [0200](0200-latex-out-of-the-initial-release.md) | LaTeX is out of the initial release | Superseded in scope by 0201 | 2026-12-10 |
 | [0201](0201-latex-back-in-scope.md) | LaTeX is back in scope (Tectonic on first use, pdf.js) | Accepted | 2026-12-16 |
 | [0202](0202-latex-compile-service.md) | LaTeX compile service: build folder, untrusted mode, root detection, debounce, timeouts | Accepted (revisit) | 2026-12-16 |
+| [0203](0203-pdf-view-pdfjs.md) | PDF view: pdf.js in the user-content WebView2, a narrow message channel, consent before the first download | Accepted (revisit) | 2026-12-16 |
 | [0210](0210-markdown-plugin-set.md) | Markdown module plugin set: maintained remark packages, small in-repo extensions where none exist | Accepted (revisit) | 2026-12-10 |
 | [0211](0211-sub-sup-mark-abbr-syntax.md) | Sub/superscript, highlight and abbreviation syntax; single-tilde strikethrough off | Accepted (revisit) | 2026-12-10 |
 | [0212](0212-markdown-hast-stages-positions-and-sanitizer-seam.md) | Markdown hast stages: source-position attributes, ids, raw HTML policy and the sanitizer seam | Accepted (revisit) | 2026-12-10 |

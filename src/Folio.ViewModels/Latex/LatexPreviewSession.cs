@@ -68,7 +68,8 @@ public sealed record LatexPreviewSessionOptions
 
     private static async Task<byte[]> ReadSharedAsync(string path, CancellationToken cancellationToken)
     {
-        // Shared read, closed at once (ADR 0814): the next compile moves a new PDF over this one.
+        // Shared read (FileShare.ReadWrite | Delete, as SharedFile in Core), closed at once (ADR 0814): the next compile moves a
+        // new PDF over this one.
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
         var buffer = new byte[stream.Length];
         await stream.ReadExactlyAsync(buffer, cancellationToken).ConfigureAwait(false);

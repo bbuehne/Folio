@@ -664,7 +664,8 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         {
             try
             {
-                return File.Exists(path) ? File.ReadAllBytes(path) : null;
+                // Folio's own page files, read whole and closed with the shared mode every Folio read uses (ADR 0814).
+                return PdfViewHosting.ReadPageFile(request);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

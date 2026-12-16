@@ -122,6 +122,27 @@ public static class PdfViewHosting
         return new PdfViewRequest(PdfViewRequestKind.PageFile, FilePath: full, ContentType: type);
     }
 
+    /// <summary>The largest page file served (pdf.js's worker is about 1.3 MB).</summary>
+    public const long MaxPageFileBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// The bytes of a <see cref="PdfViewRequestKind.PageFile"/>, read whole and closed with the shared mode of every Folio read
+    /// (ADR 0814); null when the file does not exist or is larger than <see cref="MaxPageFileBytes"/>.
+    /// </summary>
+    /// <exception cref="IOException">The file could not be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
+    public static byte[]? ReadPageFile(PdfViewRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Kind != PdfViewRequestKind.PageFile || request.FilePath is not { } path || !File.Exists(path))
+        {
+            return null;
+        }
+
+        byte[] bytes = IO.SharedFile.ReadUpTo(path, MaxPageFileBytes + 1);
+        return bytes.Length > MaxPageFileBytes ? null : bytes;
+    }
+
     /// <summary>The headers for an answer of <paramref name="request"/> (Content-Type, CSP for scripts and the page, common headers).</summary>
     public static string HeadersFor(PdfViewRequest request)
     {

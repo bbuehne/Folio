@@ -93,4 +93,16 @@ public sealed class PdfViewHostingTests : IDisposable
         string html = File.ReadAllText(Path.Combine(TestFiles.RepoRoot, "src", "Folio.Web", "pdf-viewer.html"));
         Assert.Contains($"content=\"{PdfViewHosting.PageContentSecurityPolicy}\"", html.ReplaceLineEndings(" ").Replace("      content", "content", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Page_files_are_read_whole_and_missing_or_refused_ones_are_null()
+    {
+        Directory.CreateDirectory(Path.Combine(Folder, "assets"));
+        File.WriteAllText(Path.Combine(Folder, "assets", "a.js"), "export {};");
+        PdfViewRequest file = PdfViewHosting.Classify("https://pdf.folio.invalid/assets/a.js", "GET", Folder);
+        Assert.Equal("export {};"u8.ToArray(), PdfViewHosting.ReadPageFile(file));
+        Assert.Null(PdfViewHosting.ReadPageFile(PdfViewHosting.Classify("https://pdf.folio.invalid/assets/missing.js", "GET", Folder)));
+        Assert.Null(PdfViewHosting.ReadPageFile(PdfViewHosting.Classify("https://pdf.folio.invalid/document/1.pdf", "GET", Folder)));
+        Assert.Null(PdfViewHosting.ReadPageFile(PdfViewRequest.Refuse("test")));
+    }
 }

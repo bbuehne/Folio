@@ -10,7 +10,7 @@ You (Claude Code) are building this application largely unattended. The owner wi
 
 A fast, Windows-native application for reading and editing Markdown, HTML and LaTeX files (plus plain text and common code/data files), with a raw text view and a high-fidelity rendered view. Its most important job is being a live window onto files that AI agents (Claude Code) are writing: it must notice background changes immediately, show what changed, and let the user reload safely.
 
-**Scope (owner decision 2026-12-10, ADR 0200):** LaTeX document support is out of the initial release (1.0) and moves to a post-1.0 epic. Math in Markdown (KaTeX) is not affected.
+**Scope:** LaTeX document support is in scope (owner decision 2026-12-16, ADR 0201, reversing the 2026-12-10 decision of ADR 0200 that had moved it after 1.0). Math in Markdown (KaTeX) was never affected.
 
 ## 2. Stack (decided)
 
@@ -19,7 +19,7 @@ A fast, Windows-native application for reading and editing Markdown, HTML and La
 - **Web layer:** TypeScript, bundled with Vite, served to WebView2 via `SetVirtualHostNameToFolderMapping` from local files. The app must work fully offline. No CDN loads at runtime.
 - **Editor:** Monaco (also provides the diff editor used in section 5.4).
 - **Markdown pipeline:** unified / remark / rehype (mdast + hast). Chosen over markdown-it because (a) it carries source positions for scroll sync and (b) the Phase 2 WYSIWYG editor (Milkdown/ProseMirror) works on the same mdast model.
-- **LaTeX (post-1.0, ADR 0200):** Tectonic, invoked as an external process, compiling to PDF.
+- **LaTeX:** Tectonic, invoked as an external process, compiling to PDF (downloaded on first use, ADR 0013, 0201); the PDF is shown with pdf.js (ADR 0201, 0203).
 - **Installer/updates:** Velopack unless you find a concrete blocker; record the decision either way as an ADR.
 - **Tests:** xUnit for .NET, Vitest for the web layer, Playwright (against the web bundle in a browser) for render snapshots, FlaUI for WPF UI automation smoke tests.
 
@@ -45,7 +45,7 @@ These exist so two planned future phases stay cheap. Do not violate them for con
 |---|---|---|
 | Markdown (`.md`, `.markdown`, `.mdx` read as md) | Monaco, md syntax | Full pipeline below |
 | HTML (`.html`, `.htm`) | Monaco | Isolated WebView2 (5.6) |
-| LaTeX (`.tex`) | Monaco, LaTeX syntax | Tectonic-compiled PDF (post-1.0, ADR 0200; 1.0 handling of `.tex` per that ADR) |
+| LaTeX (`.tex`) | Monaco, LaTeX syntax | Tectonic-compiled PDF, shown with pdf.js (ADR 0201, 0203) |
 | Plain text, JSON, YAML, TOML, XML, CSV/TSV, code | Monaco with appropriate language | CSV/TSV: sortable table view. Others: raw only |
 | Anything else that is text | Monaco plain text | none |
 
@@ -104,9 +104,9 @@ Agents frequently rewrite open files. This must be rock solid.
 - Rapid repeated changes (an agent streaming edits) must not cause flicker storms: rate-limit auto-reloads to at most a few per second and always land on the final content.
 - Covered by thorough Core unit tests, including simulated atomic saves, bursts, overflow, and self-save suppression.
 
-### 5.5 LaTeX (post-1.0)
+### 5.5 LaTeX
 
-_Out of the initial release by owner decision 2026-12-10 (ADR 0200). Kept here as the spec for when it returns._
+_Back in scope by owner decision 2026-12-16 (ADR 0201; it had been moved after 1.0 on 2026-12-10, ADR 0200). Tectonic is downloaded on first use after the user agrees (ADR 0013, 0202, 0203); the rendered view is pdf.js in the user-content WebView2 (ADR 0203)._
 
 - Bundle Tectonic (or download a pinned release on first use into app data with checksum verification; record the choice as an ADR).
 - Compile on save (and on a manual Build command), debounced, cancelling stale compiles. Rendered view shows the PDF (WebView2's PDF viewer is acceptable; pdf.js if needed for features below).
@@ -123,14 +123,14 @@ _Out of the initial release by owner decision 2026-12-10 (ADR 0200). Kept here a
 
 ### 5.7 Workspace, outline and search
 - Open Folder: left sidebar file tree (filter by supported types toggle, show/hide hidden), new file/folder, rename, delete to Recycle Bin, reveal in Explorer.
-- Outline panel for the active document (Markdown headings, HTML headings; LaTeX sections post-1.0, ADR 0200), click to navigate both views.
+- Outline panel for the active document (Markdown headings, HTML headings, LaTeX sections: back in scope 2026-12-16, ADR 0201), click to navigate both views.
 - Quick Open (Ctrl+P) fuzzy file finder within the workspace.
 - Find in Files (Ctrl+Shift+F): text and regex, include/exclude globs, results grouped by file, click to open at line. Must stay responsive on folders with tens of thousands of files (respect `.gitignore`, skip `node_modules`, `.git`, `bin`, `obj` by default).
 - Tree reflects external file creation/deletion live (agents create files).
 
 ### 5.8 Export and print
 - Markdown/HTML: Export to PDF (WebView2 `PrintToPdfAsync`, page size and margin options, print stylesheet), Export to self-contained HTML (CSS inlined, Mermaid/Vega rendered to inline SVG, images embedded as data URIs, KaTeX CSS and fonts embedded), Print (system print dialog).
-- LaTeX (post-1.0, ADR 0200): the compiled PDF is the export; Print prints the PDF.
+- LaTeX (back in scope 2026-12-16, ADR 0201): the compiled PDF is the export; Print prints the PDF.
 - Copy rendered selection as rich text (HTML clipboard format) so it pastes nicely into email and Word.
 
 ### 5.9 Windows integration

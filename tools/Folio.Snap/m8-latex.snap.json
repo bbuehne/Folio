@@ -15,7 +15,7 @@
       "files": [ { "path": "../../fixtures/latex/simple.tex" } ],
       "viewMode": "rendered",
       "afterLoad": [
-        { "step": "waitElement", "id": "LatexConsentText", "timeoutSeconds": 30 }
+        { "step": "waitElement", "id": "LatexConsentText", "inPage": true, "timeoutSeconds": 30 }
       ]
     },
     {
@@ -37,7 +37,7 @@
       "viewMode": "rendered",
       "latexEngine": true,
       "afterLoad": [
-        { "step": "waitElement", "id": "LatexProblems", "timeoutSeconds": 180 }
+        { "step": "waitElement", "id": "LatexProblems", "inPage": true, "timeoutSeconds": 180 }
       ]
     }
   ]

@@ -42,10 +42,13 @@ internal sealed class FakeUpdateService : IUpdateService
         return Check();
     }
 
+    /// <summary>When set, replaces <see cref="Download"/> and receives the progress callback and the token (folio-4x5.7).</summary>
+    public Func<Action<int>?, CancellationToken, Task>? DownloadWithProgress { get; set; }
+
     public Task DownloadAsync(UpdateOffer offer, Action<int>? progress, CancellationToken cancellationToken)
     {
         Downloads.Add(offer);
-        return Download();
+        return DownloadWithProgress is { } download ? download(progress, cancellationToken) : Download();
     }
 
     public void ApplyAfterExit(UpdateOffer offer, bool restart)

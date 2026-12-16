@@ -1,0 +1,31 @@
+// Folio.Snap manifest for the update download bar (folio-4x5.7, ADR 0826): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m8 --manifest tools/Folio.Snap/m8-update.snap.json
+// A manifest of its own because the simulated updater applies to the whole run: Folio offers 9.9.9 at start (the startup check
+// is on by default), and its "download" holds at 37% until cancelled. No network, nothing is installed.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "simulatedUpdate": "9.9.9@37",
+  "shots": [
+    {
+      // Install When Folio Closes picked in the offer: the bar under the menu with the progress bar at 37% and Cancel download.
+      "name": "update-download-progress",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "afterLoad": [
+        { "step": "invoke", "id": "Choice_installOnClose", "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "UpdateDownload_Percent", "name": "37%", "timeoutSeconds": 30 }
+      ]
+    },
+    {
+      // Cancel download pressed: the bar says nothing was installed, with Dismiss.
+      "name": "update-download-cancelled",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "afterLoad": [
+        { "step": "invoke", "id": "Choice_installOnClose", "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "UpdateDownload_Percent", "name": "37%", "timeoutSeconds": 30 },
+        { "step": "invoke", "id": "UpdateDownload_Cancel" },
+        { "step": "waitElement", "id": "UpdateDownload_Message", "name": "Update download cancelled. Nothing was installed; Folio 9.9.9 can be downloaded again with Check for Updates.", "timeoutSeconds": 30 }
+      ]
+    }
+  ]
+}

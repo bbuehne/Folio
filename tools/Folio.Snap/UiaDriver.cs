@@ -309,6 +309,19 @@ internal sealed class UiaDriver : IDisposable
                 yield return dialog;
             }
         }
+
+        // A shell dialog owned by Folio's other main window (the update offer of the startup check, folio-4x5.7): UI Automation
+        // lists it under that owner, not among the desktop's windows.
+        foreach (Window other in _application.GetAllTopLevelWindows(_automation).Where(w => w.AutomationId == "MainWindow"))
+        {
+            foreach (Window dialog in other.ModalWindows.Where(w => w.AutomationId == "ShellDialog"))
+            {
+                if (seen.Add(dialog.Properties.NativeWindowHandle.ValueOrDefault.ToString()))
+                {
+                    yield return dialog;
+                }
+            }
+        }
     }
 
     /// <summary>The web page's hosts: the EditorHost of each tab whose content is shown (a tab that is not selected exposes none).</summary>

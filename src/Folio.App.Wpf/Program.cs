@@ -7,6 +7,7 @@ using Folio.Core.Logging;
 using Folio.Core.Paths;
 using Folio.Core.Updates;
 using Folio.App.Wpf.Updates;
+using Folio.ViewModels.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.App.Wpf;
@@ -191,7 +192,13 @@ internal static class Program
             DataDirectoryOverridden: paths.IsOverridden,
             AutomationMode: options.Automation,
             DisableVariable: Environment.GetEnvironmentVariable(UpdatePolicy.DisableEnvironmentVariable)));
-        var updates = new VelopackUpdateService(availability, UpdateFeed.Default, Version, logging.LoggerFactory.CreateLogger("Folio.Updates"));
+        // The simulated updater of the UI tests and screenshots (ADR 0826) replaces Velopack only with an overridden data folder.
+        TestUpdateService? simulatedUpdates = TestUpdateService.FromEnvironment(
+            paths.IsOverridden, Environment.GetEnvironmentVariable, Version, logging.LoggerFactory.CreateLogger("Folio.Updates"));
+        VelopackUpdateService? velopack = simulatedUpdates is null
+            ? new VelopackUpdateService(availability, UpdateFeed.Default, Version, logging.LoggerFactory.CreateLogger("Folio.Updates"))
+            : null;
+        IUpdateService updates = (IUpdateService?)simulatedUpdates ?? velopack!;
         // The Welcome (ADR 0731): what an installed copy describes (or the test hook's simulated install), and whether this is
         // the first run after Setup, when it opens by itself.
         Folio.Core.Integration.WelcomeInstallInfo? welcome = Folio.Core.Integration.FirstRunWelcome.Describe(
@@ -209,7 +216,7 @@ internal static class Program
         int exitCode = shell.Run(launch, options, updates, automation, display, welcome, showWelcome);
         shell.CompleteCleanExit(); // every store is written: this run ended cleanly (ADR 0800)
         // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
-        updates.ApplyScheduledUpdate();
+        velopack?.ApplyScheduledUpdate();
         return exitCode;
     }
 

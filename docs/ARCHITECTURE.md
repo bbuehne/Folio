@@ -40,7 +40,7 @@ flowchart LR
 
 | Project | Kind / TFM | Owns | May reference |
 |---|---|---|---|
-| `Folio.Core` | class library, `net10.0` | Document model and text buffer, encoding/EOL detection, exact-preservation I/O, file change monitor and per-document state machine, self-save suppression, settings schema and store, session and hot exit store, recent files, workspace and search, export orchestration, LaTeX compile service (post-1.0, ADR 0200), single-instance IPC and CLI parsing, bridge envelope codec and generated bridge records, `AppPaths` | BCL only, plus vetted permissive NuGet packages. Never WPF, WinUI, WebView2 |
+| `Folio.Core` | class library, `net10.0` | Document model and text buffer, encoding/EOL detection, exact-preservation I/O, file change monitor and per-document state machine, self-save suppression, settings schema and store, session and hot exit store, recent files, workspace and search, export orchestration, LaTeX compile service (`Folio.Core.Latex`, section 4.7, ADR 0013, 0202), single-instance IPC and CLI parsing, bridge envelope codec and generated bridge records, `AppPaths` | BCL only, plus vetted permissive NuGet packages. Never WPF, WinUI, WebView2 |
 | `Folio.ViewModels` | class library, `net10.0` | Window, tab, command, banner, status bar, settings view models; per-tab `BridgeSession` that routes bridge messages to Core and commands; the shell seam interfaces (section 2) | `Folio.Core` only |
 | `Folio.App.Wpf` | WPF exe, `net10.0-windows` | XAML views, `App` startup, WebView2 hosting (`EditorWebView`, `AppWebEnvironment`, `WebViewBridgeTransport`, request blocking), implementations of the seam interfaces, jump lists, DPI and theme plumbing, tab drag/tear-off visuals | `Folio.ViewModels`, `Folio.Core`, WPF, `Microsoft.Web.WebView2` |
 | `Folio.Web` | TypeScript, Vite, pnpm | Editor page (Monaco raw editor, rendered preview, split view, diff view, outline), the isolated Markdown module, renderers, the TS bridge client and the protocol types (source of truth) | npm packages under the license rule |
@@ -348,6 +348,38 @@ below).**
 - WPF: `QuickOpenWindow` and `QuickOpenWindowPresenter` follow the command palette's pattern; `HighlightedText`
   draws matched characters bold. Measured on 20,000 files: build 48 ms off-thread, a rank per keystroke 9 to 106 ms
   (ADR 0541).
+
+### 4.7 LaTeX compile service (SPEC 5.5; folio-7kw.1 to .3, ADR 0013, 0201, 0202)
+
+**[implemented in Core: folio-7kw.1, .2, .3. Not yet used by any view model or view: the PDF view and error panel are
+folio-7kw.4, SyncTeX folio-7kw.5.]** All of it is `src/Folio.Core/Latex/`, behind interfaces a view model can consume:
+
+- `TectonicRelease.Pinned` (version, HTTPS URL, size, SHA-256 of the msvc asset; no VC++ runtime needed, ADR 0202) and
+  `TectonicLayout` (paths under `AppPaths.TectonicDirectory`: `bin`, `cache`, `builds`).
+- `ITectonicProvider` / `TectonicInstaller`: downloads the pinned zip on first use through an injected `HttpClient`, checks
+  size and hash before extracting, extracts only `tectonic.exe` to a temp folder renamed into `bin\<version>`, progress
+  (`TectonicInstallProgress`), cancellation, a 60 s stall limit, one install at a time across processes (`CacheFileLock`
+  on `bin\install.lock`).
+- `ILatexCompiler` / `TectonicCompiler`: one compile of a root document. `IExternalProcessRunner` (real:
+  `ExternalProcessRunner`, kills only the tree it started) runs `tectonic --untrusted --synctex --keep-logs --color never
+  --outdir <builds\..\staging> --makefile-rules <deps.mk> <root>` with `TECTONIC_CACHE_DIR`; the PDF, SyncTeX and log move to
+  `out\` only on success; `LatexCompileResult` carries status, PDF and SyncTeX paths, a user message, diagnostics, log,
+  console, dependencies, files downloaded and timings; `LatexCompileProgress` reports engine download, waiting, package
+  downloads (a running count from `note: downloading`), format generation and the TeX/BibTeX/xdvipdfmx passes. Watchdog:
+  5 minutes overall, 90 s without output after a download line.
+- `ILatexBuildService` / `LatexBuildService`: `Open(texPath)` returns an `ILatexBuild` per open document; documents of one
+  project share one per-root build. Opened and Build start at once; Saved and DependencyChanged after a 500 ms debounce
+  (capped at 3 s). Any request cancels the running compile; the next waits until it has exited. Events (`Progress`,
+  `Completed`) arrive on thread-pool threads; the view model marshals them. Dependencies are watched through
+  `ILatexDependencyWatcher` (real: its own `FileChangeMonitor`).
+- `LatexSources`: root detection (`% !TEX root`, `\documentclass`, including document up to three folders up) and
+  dependency discovery (`\input`, `\include`, `\subfile`, `\bibliography`, `\addbibresource`, plus Tectonic's makefile rules).
+- `TectonicLogParser`: `.log` plus console into `LatexDiagnostic` (severity, kind, file as TeX named it, full path when it
+  is on disk, line, message, detail).
+
+Tests: `tests/Folio.Core.Tests/Latex/` (fake HTTP, fake process, fake clock; parser tests over real Tectonic 0.17.0 output
+captured in `Latex/TestData/logs`); `LatexRealCompileTests` run the real Tectonic on the fixtures when
+`FOLIO_LATEX_REAL_TESTS=1` (CI sets it and caches `Cache\Tectonic\bin` and `cache`).
 
 ---
 
@@ -715,7 +747,7 @@ Core's `AppPaths` service is the only code that knows these paths. All roots can
 | Logs and crash reports | `%LOCALAPPDATA%\Folio\Logs\`, `%LOCALAPPDATA%\Folio\Crash\crash-*.txt`; run marker `%LOCALAPPDATA%\Folio\State\running.json` | Rolling files (SPEC 5.10). Crash reports (at most 10) hold the exception, versions, the buffer flush outcome and the last 200 log lines, no document text; the run marker exists only while Folio runs, so finding it at start means the last run crashed **[implemented: `Folio.Core.Diagnostics`, folio-8gx.3, ADR 0800]** |
 | WebView2 user data folders | `%LOCALAPPDATA%\Folio\Cache\WebView2\App`, `...\UserContent` | Regenerable cache |
 | Explorer preview handler's log and WebView2 user data | `%USERPROFILE%\AppData\LocalLow\Folio\PreviewHandler\Logs` and `...\WebView2` (`AppPaths.LowIntegrityRoot`, FOLDERID_LocalAppDataLow; ADR 0736 amendment, folio-4x5.18) | Explorer's preview host starts the handler at Low integrity, and a Low process may write only LocalLow. Removed on uninstall, and when the handler is turned off with no handler process running |
-| Tectonic binary (if downloaded) and its package cache (post-1.0, ADR 0200; not created in 1.0) | `%LOCALAPPDATA%\Folio\Cache\Tectonic\` | Regenerable; ADR "Tectonic bundle vs pinned download" decides the binary part |
+| Tectonic binary, its package cache and LaTeX build output | `%LOCALAPPDATA%\Folio\Cache\Tectonic\bin\<version>\` (pinned release, downloaded on first LaTeX compile, ADR 0013), `...\cache\` (`TECTONIC_CACHE_DIR`), `...\builds\<name>-<hash>\{staging,out}\` (one folder per root document, ADR 0202) | Regenerable; nothing is written next to the user's .tex files (SPEC 5.3). Created only when a LaTeX document is compiled **[implemented: folio-7kw.1, folio-7kw.2]** |
 | Installed app (Velopack) | `%LOCALAPPDATA%\<packId>\` with `current\` | Velopack replaces `current\` on update and deletes the whole `%LOCALAPPDATA%\{packId}` folder on uninstall **[verified: Velopack docs, "Uninstalling", "How updates work"]** |
 
 Consequence of the Velopack fact: if the packId were `Folio`, the install root would be `%LOCALAPPDATA%\Folio` and an uninstall would delete hot-exit buffers along with the app. So the **packId must not be `Folio`**; this file proposes `FolioApp` (install at `%LOCALAPPDATA%\FolioApp`). Velopack's uninstall hook (`--veloapp-uninstall` / `OnBeforeUninstallFastCallback`) deletes `%LOCALAPPDATA%\Folio\Cache` and the preview handler's `LocalLow\Folio\PreviewHandler` only (the latter since folio-4x5.18). **[implemented, folio-4x5.1, ADR 0700]** packId `FolioApp`; `Folio.Core.Updates.UninstallCleanup` deletes only `Cache` (refuses when the data root would be inside the install root) and `InstallLayout.DataPathsInside` is tested against the default install root. Dev builds use the same data paths as installed builds.

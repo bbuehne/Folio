@@ -1,0 +1,2 @@
+Fontconfig error: Cannot load default config file: No such file: (null)
+warning: errors were issued by BibTeX, but were ignored; use --print and/or --keep-logs for details.

@@ -55,13 +55,22 @@ message, never a hang. Facts checked 2026-12-09 (GitHub API and Tectonic source)
   download on first compile. First LaTeX use needs network either way.
 - Two network phases (binary, then packages) both need progress and clear
   failure messages (SPEC 5.5). Tectonic's own download progress must be parsed
-  from its output; how well that works is unverified (folio-7kw.2).
+  from its output. Checked in folio-7kw.2 (ADR 0202): 0.17.0 prints one
+  `note: downloading <file>` line per file on stdout, but no total, so progress
+  is a running file count, not a percentage.
 - The release asset is fetched from github.com at runtime; this is allowed by
   SPEC 5.5 and is not a web-layer CDN load (SPEC 2 offline rule).
-- **Not verified:** whether the msvc build needs the Visual C++ runtime on a
-  clean Windows install. The M4 LaTeX task tests on a clean VM or Windows
-  Sandbox; if it does, switch to the gnu asset (update the pin) rather than
-  install a runtime.
+- **VC++ runtime (checked 2026-12-16, folio-7kw.1, ADR 0202):** the msvc
+  `tectonic.exe` imports only Windows system DLLs (`dumpbin /dependents`: kernel32,
+  advapi32, api-ms-win-core-synch-l1-2-0, bcryptprimitives, oleaut32, bcrypt,
+  ws2_32, crypt32, ntdll, shell32, combase, userenv; no delay loads). No
+  `vcruntime140.dll`, `msvcp140.dll` or `api-ms-win-crt-*`: the C runtime is
+  static, so the msvc asset stays. Not run on a clean VM or Windows Sandbox;
+  the conclusion rests on the import table.
+- **Pin re-checked 2026-12-16 (folio-7kw.1):** `tectonic@0.17.0` is still the
+  newest stable release (only the rolling `continuous` prerelease is newer); the
+  size and digest above match the GitHub API and a download. The pin lives in
+  `src/Folio.Core/Latex/TectonicRelease.cs`.
 - **CI:** real-compile tests need network for the binary and packages. Cache
   `Cache\Tectonic` (binary + package cache) with `actions/cache`, keyed on the
   Tectonic version and a hash of the LaTeX fixtures. Unit tests of the compile

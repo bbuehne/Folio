@@ -1,0 +1,370 @@
+using System.Text;
+using Folio.Core.Documents;
+using Folio.Core.History;
+using Folio.Core.Paths;
+using Folio.Core.Text;
+using Folio.Core.Watching;
+using Folio.ViewModels.ExternalChanges;
+using Folio.ViewModels.History;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Folio.ViewModels.Tests;
+
+/// <summary>
+/// Local history capture from open tabs (folio-d64.1.2, ADR 0833): the version at open, every external change the monitor
+/// reports, every save; the on/off setting live; a failing store never failing a save or a reload. A real store in a temp data
+/// directory, behind a store wrapper that can hold, fail or throw.
+/// </summary>
+public sealed class HistoryCaptureTests : IDisposable
+{
+    private readonly TestApp _t = new();
+    private readonly FakeChangeSource _source = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly SettingsHarness _settings = new();
+    private readonly ExternalChangeService _service;
+    private readonly HistoryStore _real;
+    private readonly WrappedStore _store;
+    private readonly HistoryRecorder _recorder;
+
+    public HistoryCaptureTests()
+    {
+        _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
+        _service = new ExternalChangeService(
+            _source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, _settings.Store, NullLogger.Instance, _time, options: null, startReader: false);
+        _t.App.AttachChangeMonitor(_service);
+        AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
+        _real = HistoryStore.For(paths);
+        _store = new WrappedStore(_real);
+        _recorder = new HistoryRecorder(_store, clock: _time);
+        _t.App.AttachHistory(_recorder);
+    }
+
+    private static CancellationToken Ct => TestToken.Ct;
+
+    private HistoryCapture Capture => _t.App.History!;
+
+    public void Dispose()
+    {
+        _store.Release();
+        _recorder.ShutdownAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        _t.Dispose();
+        _source.Dispose();
+        _settings.Dispose();
+    }
+
+    private async Task<DocumentTabViewModel> OpenAsync(string path)
+    {
+        WindowViewModel window = _t.App.MostRecentWindow ?? _t.App.NewWindow();
+        OpenDocumentResult result = await window.OpenDocumentAsync(path, Ct);
+        return result.Tab!;
+    }
+
+    private Task<DocumentTabViewModel> OpenAsync(string name, string text) => OpenAsync(_t.Temp.Write(name, text));
+
+    private static string Hash(string text) => ContentHash.Compute(Encoding.UTF8.GetBytes(text));
+
+    /// <summary>
+    /// Another program writes <paramref name="text"/>; the monitor reports it with the last hash it knew (the previous write's,
+    /// or the tab's at open), as <see cref="FileChangeMonitor"/> does. Then the clock moves past the reload rate limit, so the
+    /// tab's own reload runs as usual.
+    /// </summary>
+    private async Task ExternalWriteAsync(DocumentTabViewModel tab, string text)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        File.WriteAllBytes(tab.FilePath!, bytes);
+        string sha = ContentHash.Compute(bytes);
+        var snapshot = new FileContentSnapshot(sha, bytes.Length, File.GetLastWriteTimeUtc(tab.FilePath!), bytes);
+        string? previous = _lastSeen.TryGetValue(tab.FilePath!, out string? seen) ? seen : tab.Document.Disk?.Sha256;
+        _lastSeen[tab.FilePath!] = sha;
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, previous, snapshot));
+        _time.Advance(TimeSpan.FromSeconds(10));
+    }
+
+    private readonly Dictionary<string, string> _lastSeen = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task<IReadOnlyList<HistoryEntry>> VersionsAsync(string path)
+    {
+        await _recorder.WhenIdleAsync(Ct);
+        HistoryListResult list = await _real.ListAsync(path, Ct);
+        Assert.True(list.Succeeded, list.Error);
+        return [.. list.Entries.Reverse()]; // oldest first
+    }
+
+    private static void Type(DocumentTabViewModel tab, string text) => tab.ApplyEdits([new TextEdit(1, 1, 1, 1, text)]);
+
+    // ---- opened -------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Opening_a_file_records_one_opened_version_and_reopening_it_unchanged_adds_nothing()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        string path = tab.FilePath!;
+
+        HistoryEntry opened = Assert.Single(await VersionsAsync(path));
+        Assert.Equal(HistoryVersionKind.Opened, opened.Kind);
+        Assert.Equal(Hash("one\n"), opened.Hash);
+
+        Assert.True(await _t.App.MostRecentWindow!.CloseTabAsync(tab, Ct));
+        Assert.Null(tab.History); // a closed tab no longer feeds history
+        await OpenAsync(path);
+
+        Assert.Single(await VersionsAsync(path));
+        Assert.Equal(1, _recorder.Counts.AlreadyCurrent);
+    }
+
+    [Fact]
+    public async Task Revert_records_the_bytes_it_read_as_an_opened_version()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        File.WriteAllText(tab.FilePath!, "changed while nobody watched\n"); // the monitor missed it (no event delivered)
+
+        Assert.True(await tab.RevertAsync(Ct));
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal([HistoryVersionKind.Opened, HistoryVersionKind.Opened], versions.Select(v => v.Kind));
+        Assert.Equal(Hash("changed while nobody watched\n"), versions[1].Hash);
+    }
+
+    // ---- external -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Two_agent_writes_are_two_external_versions_with_the_previous_hashes_in_order()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "v0\n");
+
+        await ExternalWriteAsync(tab, "v1\n");
+        await ExternalWriteAsync(tab, "v2\n");
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal([HistoryVersionKind.Opened, HistoryVersionKind.External, HistoryVersionKind.External], versions.Select(v => v.Kind));
+        Assert.Equal([Hash("v0\n"), Hash("v1\n"), Hash("v2\n")], versions.Select(v => v.Hash));
+        Assert.Equal(Hash("v0\n"), versions[1].PreviousHash);
+        Assert.Equal(Hash("v1\n"), versions[2].PreviousHash);
+        Assert.Equal("v2\n", tab.Document.Text); // the reload happened as usual
+    }
+
+    [Fact]
+    public async Task A_burst_of_agent_writes_while_the_store_is_busy_is_recorded_completely_and_in_order()
+    {
+        _store.Hold = true; // the opened version sits in the store, so the burst queues up behind it
+        DocumentTabViewModel tab = await OpenAsync("a.md", "v0\n");
+        for (int i = 1; i <= 40; i++)
+        {
+            await ExternalWriteAsync(tab, $"v{i}\n");
+        }
+
+        Assert.True(_recorder.PendingCount > 0);
+        _store.Release();
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal(41, versions.Count);
+        for (int i = 1; i <= 40; i++)
+        {
+            Assert.Equal(HistoryVersionKind.External, versions[i].Kind);
+            Assert.Equal(Hash($"v{i}\n"), versions[i].Hash);
+            Assert.Equal(Hash($"v{i - 1}\n"), versions[i].PreviousHash);
+        }
+
+        Assert.Equal(0, _recorder.Counts.Dropped);
+    }
+
+    [Fact]
+    public async Task A_deleted_file_is_a_deleted_version_without_content_naming_the_last_content()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        File.Delete(tab.FilePath!);
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Deleted, Hash("one\n"), null));
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        HistoryEntry deleted = versions[^1];
+        Assert.Equal(HistoryVersionKind.Deleted, deleted.Kind);
+        Assert.Null(deleted.Hash);
+        Assert.Equal(Hash("one\n"), deleted.PreviousHash);
+    }
+
+    [Fact]
+    public async Task A_large_change_without_bytes_records_nothing_and_does_not_read_the_file()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await VersionsAsync(tab.FilePath!);
+        byte[] large = Encoding.UTF8.GetBytes(new string('x', 4096));
+        File.WriteAllBytes(tab.FilePath!, large);
+
+        // Locked against every other open: had capture tried to read the file it would have failed and been counted as a
+        // fault; it must not try at all.
+        using (new FileStream(tab.FilePath!, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var snapshot = new FileContentSnapshot(ContentHash.Compute(large), large.Length, DateTime.UtcNow, Bytes: null);
+            await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, Hash("one\n"), snapshot));
+            await _recorder.WhenIdleAsync(Ct);
+        }
+
+        Assert.Single(await VersionsAsync(tab.FilePath!));
+        Assert.Equal(1, Capture.SkippedWithoutBytes);
+        Assert.Equal(1, _recorder.Counts.Accepted); // only the opened version was ever queued
+        Assert.Equal(0, _recorder.Counts.Faulted);
+    }
+
+    [Fact]
+    public async Task A_change_to_a_file_no_tab_has_open_is_not_recorded()
+    {
+        string path = _t.Temp.Write("closed.md", "x\n");
+        byte[] bytes = Encoding.UTF8.GetBytes("y\n");
+        var snapshot = new FileContentSnapshot(ContentHash.Compute(bytes), bytes.Length, DateTime.UtcNow, bytes);
+
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), path, FileChangeKind.Changed, Hash("x\n"), snapshot));
+
+        Assert.Empty(await VersionsAsync(path));
+        Assert.Equal(0, _recorder.Counts.Accepted);
+    }
+
+    // ---- saved --------------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("utf8-bom-crlf.md")]
+    [InlineData("utf8-nobom-lf.md")]
+    [InlineData("utf16le-bom-crlf.md")]
+    [InlineData("no-trailing-newline-crlf.md")]
+    [InlineData("mixed-line-endings.md")]
+    public async Task A_save_records_the_exact_bytes_written(string fixture)
+    {
+        string path = _t.Temp.CopyFixture("encoding", fixture);
+        DocumentTabViewModel tab = await OpenAsync(path);
+        Type(tab, "edited ");
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        byte[] onDisk = await File.ReadAllBytesAsync(path, Ct);
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(path);
+        Assert.Equal([HistoryVersionKind.Opened, HistoryVersionKind.Saved], versions.Select(v => v.Kind));
+        Assert.Equal(ContentHash.Compute(onDisk), versions[1].Hash);
+        HistoryReadResult read = await _real.ReadAsync(versions[1].Hash!, Ct);
+        Assert.Equal(onDisk, read.Bytes);
+    }
+
+    [Fact]
+    public async Task Save_As_records_a_saved_version_under_the_new_path()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\r\n");
+        string target = _t.Temp.File("b.md");
+        _t.Dialogs.SaveAsAnswers.Enqueue(target);
+
+        Assert.True(await tab.SaveAsAsync(Ct));
+
+        HistoryEntry saved = Assert.Single(await VersionsAsync(target));
+        Assert.Equal(HistoryVersionKind.Saved, saved.Kind);
+        Assert.Equal(Hash("one\r\n"), saved.Hash);
+    }
+
+    // ---- failures -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_store_that_throws_never_fails_a_save_or_a_reload()
+    {
+        _store.Throw = true;
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Type(tab, "x");
+
+        Assert.True(await tab.SaveAsync(Ct));
+        Assert.False(tab.IsDirty);
+        await ExternalWriteAsync(tab, "agent\n");
+        Assert.Equal("agent\n", tab.Document.Text);
+        await _recorder.WhenIdleAsync(Ct);
+
+        Assert.Empty(_t.Dialogs.Errors);
+        Assert.Equal(3, _recorder.Counts.Faulted); // opened, saved, external: all failed quietly
+        Assert.Equal("agent\n", await File.ReadAllTextAsync(tab.FilePath!, Ct));
+    }
+
+    [Fact]
+    public async Task A_store_that_reports_failure_never_fails_a_save()
+    {
+        _store.FailWith = HistoryRecordStatus.Failed;
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Type(tab, "x");
+
+        Assert.True(await tab.SaveAsync(Ct));
+        await _recorder.WhenIdleAsync(Ct);
+
+        Assert.Empty(_t.Dialogs.Errors);
+        Assert.Equal(2, _recorder.Counts.NotStored);
+    }
+
+    // ---- settings -----------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Turning_history_off_in_settings_stops_recording_at_once_and_on_again_resumes()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await VersionsAsync(tab.FilePath!);
+
+        _settings.Store.Update(s => s with { History = s.History with { Enabled = false } });
+        Assert.False(_recorder.IsEnabled);
+        await ExternalWriteAsync(tab, "two\n");
+        Type(tab, "x");
+        Assert.True(await tab.SaveAsync(Ct));
+        Assert.Single(await VersionsAsync(tab.FilePath!));
+
+        _settings.Store.Update(s => s with { History = s.History with { Enabled = true } });
+        await ExternalWriteAsync(tab, "three\n");
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal([HistoryVersionKind.Opened, HistoryVersionKind.External], versions.Select(v => v.Kind));
+        Assert.Equal(Hash("three\n"), versions[1].Hash);
+    }
+
+    [Fact]
+    public void The_caps_follow_the_settings_live()
+    {
+        Assert.Equal(new HistoryOptions(), _store.Options with { }); // the defaults on attach
+
+        _settings.Store.Update(s => s with { History = s.History with { MaxAgeDays = 3, MaxVersionsPerFile = 9, MaxTotalBytes = 32L * 1024 * 1024 } });
+
+        Assert.Equal(TimeSpan.FromDays(3), _real.Options.MaxAge);
+        Assert.Equal(9, _real.Options.MaxVersionsPerFile);
+        Assert.Equal(32L * 1024 * 1024, _real.Options.MaxTotalBytes);
+        Assert.True(_real.Options.Enabled);
+    }
+
+    /// <summary>The real store, optionally held (records wait until released), failing or throwing.</summary>
+    private sealed class WrappedStore(HistoryStore inner) : IHistoryStore
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Hold { get; set; }
+
+        public bool Throw { get; set; }
+
+        public HistoryRecordStatus? FailWith { get; set; }
+
+        public HistoryOptions Options
+        {
+            get => inner.Options;
+            set => inner.Options = value;
+        }
+
+        public void Release() => _release.TrySetResult();
+
+        public async Task<HistoryRecordResult> RecordAsync(HistoryRecordRequest request, CancellationToken cancellationToken = default)
+        {
+            if (Hold)
+            {
+                await _release.Task.WaitAsync(cancellationToken);
+            }
+
+            if (Throw)
+            {
+                throw new IOException("the history disk is gone");
+            }
+
+            if (FailWith is { } status)
+            {
+                return new HistoryRecordResult(status, null, false, "scripted");
+            }
+
+            return await inner.RecordAsync(request, cancellationToken);
+        }
+
+        public Task<HistoryMaintenanceResult> MaintainAsync(CancellationToken cancellationToken = default) => inner.MaintainAsync(cancellationToken);
+    }
+}

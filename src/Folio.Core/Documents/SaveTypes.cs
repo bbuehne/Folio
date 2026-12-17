@@ -90,7 +90,14 @@ public sealed class DocumentSaveException : IOException
 /// Temp or backup files Folio created but could not delete afterwards (for example because another
 /// process opened them). Normally empty; the UI may mention them.
 /// </param>
-public sealed record SaveResult(TextDocument Document, DiskState Disk, SaveMethod Method, IReadOnlyList<string> LeftoverFiles);
+public sealed record SaveResult(TextDocument Document, DiskState Disk, SaveMethod Method, IReadOnlyList<string> LeftoverFiles)
+{
+    /// <summary>
+    /// The exact bytes written (hash <see cref="DiskState.Sha256"/> of <see cref="Disk"/>), for local history's saved version
+    /// (ADR 0833) without reading the file back. Set by <see cref="DocumentFile"/>; null when a caller built the result itself.
+    /// </summary>
+    public ReadOnlyMemory<byte>? Bytes { get; init; }
+}
 
 /// <summary>Result of writing encoded bytes.</summary>
 public sealed record WriteResult(DiskState Disk, SaveMethod Method, IReadOnlyList<string> LeftoverFiles);

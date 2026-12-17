@@ -280,6 +280,7 @@ public sealed partial class DocumentTabViewModel
             try
             {
                 DocumentLoadResult load = await DocumentFile.LoadAsync(path, new DocumentLoadOptions { ForcedEncoding = kind }).ConfigureAwait(true);
+                History?.Opened(load); // the bytes just read (ADR 0833)
                 string name = new DocumentEncoding(kind.Value, false).KindDisplayName;
                 switch (load.Status)
                 {

@@ -287,6 +287,47 @@
                                 </s:ChoiceGroupPanel>
                             </s:SettingCard>
                         </StackPanel>
+                        <StackPanel Visibility="{Binding Groups[files.history].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[files.history].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[history.enabled]}">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding HistoryEnabled, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="Setting_HistoryEnabled" AutomationProperties.Name="{Binding Rows[history.enabled].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[history.enabled].HelpText}" />
+                            </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[history.maxAgeDays]}">
+                                <s:SettingCard.Footer>
+                                    <TextBlock Text="{Binding HistoryMaxAgeDaysError}" Style="{StaticResource SettingsErrorText}"
+                                               Visibility="{Binding HistoryMaxAgeDaysError, Converter={StaticResource VisibleWhen}}"
+                                               AutomationProperties.AutomationId="Setting_HistoryMaxAgeDays_Error" />
+                                </s:SettingCard.Footer>
+                                <s:NumberField Unit="days" SingularUnit="day" Step="1" Minimum="1" Maximum="3650"
+                                               Text="{Binding HistoryMaxAgeDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               AutomationProperties.AutomationId="Setting_HistoryMaxAgeDays" AutomationProperties.Name="Keep history versions for, in days"
+                                               AutomationProperties.HelpText="{Binding Rows[history.maxAgeDays].HelpText}" />
+                            </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[history.maxVersionsPerFile]}">
+                                <s:SettingCard.Footer>
+                                    <TextBlock Text="{Binding HistoryMaxVersionsError}" Style="{StaticResource SettingsErrorText}"
+                                               Visibility="{Binding HistoryMaxVersionsError, Converter={StaticResource VisibleWhen}}"
+                                               AutomationProperties.AutomationId="Setting_HistoryMaxVersions_Error" />
+                                </s:SettingCard.Footer>
+                                <s:NumberField Unit="versions" SingularUnit="version" Step="10" Minimum="1" Maximum="10000"
+                                               Text="{Binding HistoryMaxVersionsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               AutomationProperties.AutomationId="Setting_HistoryMaxVersions" AutomationProperties.Name="History versions per file"
+                                               AutomationProperties.HelpText="{Binding Rows[history.maxVersionsPerFile].HelpText}" />
+                            </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[history.maxTotalBytes]}">
+                                <s:SettingCard.Footer>
+                                    <TextBlock Text="{Binding HistoryMaxTotalError}" Style="{StaticResource SettingsErrorText}"
+                                               Visibility="{Binding HistoryMaxTotalError, Converter={StaticResource VisibleWhen}}"
+                                               AutomationProperties.AutomationId="Setting_HistoryMaxTotal_Error" />
+                                </s:SettingCard.Footer>
+                                <s:NumberField Unit="MiB" Step="256" Minimum="16" Maximum="1048576"
+                                               Text="{Binding HistoryMaxTotalMibText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               AutomationProperties.AutomationId="Setting_HistoryMaxTotal" AutomationProperties.Name="Space for history in MiB"
+                                               AutomationProperties.HelpText="{Binding Rows[history.maxTotalBytes].HelpText}" />
+                            </s:SettingCard>
+                        </StackPanel>
                         <Expander Margin="0,20,0,0" Header="Advanced" IsExpanded="{Binding Pages[1].IsAdvancedExpanded, Mode=TwoWay}"
                                   Visibility="{Binding Groups[files.advanced].IsVisible, Converter={StaticResource VisibleWhen}}"
                                   AutomationProperties.AutomationId="Settings_Advanced_files" AutomationProperties.Name="Advanced file settings">

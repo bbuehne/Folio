@@ -80,6 +80,11 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("shell.folioOnPath", s => s.Shell.FolioOnPath, (s, v) => s with { Shell = s.Shell with { FolioOnPath = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("shell.explorerPreview", s => s.Shell.ExplorerPreview, (s, v) => s with { Shell = s.Shell with { ExplorerPreview = v } }, Parsers.Bool, Writers.Bool));
 
+        list.Add(new SettingDescriptor<bool>("history.enabled", s => s.History.Enabled, (s, v) => s with { History = s.History with { Enabled = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<int>("history.maxAgeDays", s => s.History.MaxAgeDays, (s, v) => s with { History = s.History with { MaxAgeDays = v } }, Parsers.Int(HistorySettings.MinMaxAgeDays, HistorySettings.MaxMaxAgeDays), Writers.Int));
+        list.Add(new SettingDescriptor<int>("history.maxVersionsPerFile", s => s.History.MaxVersionsPerFile, (s, v) => s with { History = s.History with { MaxVersionsPerFile = v } }, Parsers.Int(HistorySettings.MinMaxVersionsPerFile, HistorySettings.MaxMaxVersionsPerFile), Writers.Int));
+        list.Add(new SettingDescriptor<long>("history.maxTotalBytes", s => s.History.MaxTotalBytes, (s, v) => s with { History = s.History with { MaxTotalBytes = v } }, Parsers.Long(HistorySettings.MinMaxTotalBytes, HistorySettings.MaxMaxTotalBytes), Writers.Long));
+
         return list;
     }
 

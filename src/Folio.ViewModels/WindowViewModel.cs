@@ -412,6 +412,7 @@ public sealed class WindowViewModel : ObservableObject
         }
 
         AddTab(tab, _tabs.Count);
+        tab.History?.Opened(load); // the opening version, from the bytes the load read (ADR 0833); set once the tab is in a window
         ActiveTab = tab;
         _app.RecordRecent(fullPath);
         return new OpenDocumentResult(OpenStatus.Opened, tab);

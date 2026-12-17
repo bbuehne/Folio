@@ -253,6 +253,12 @@ internal sealed class PrimaryShell
             appViewModel.AttachWelcome(welcome, new Welcome.WelcomeWindowPresenter(() => windowManager.MostRecentWindow));
         }
         appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
+        // Local history (ADR 0833): open tabs' versions (at open, external writes, saves) queued off the UI thread into
+        // <LocalRoot>\History, following the history.* settings live. Shut down (bounded) after the last window closes.
+        var historyStore = Folio.Core.History.HistoryStore.For(
+            _paths, Folio.Core.History.HistoryOptions.FromSettings(settings.Current.History), loggerFactory: _logging.LoggerFactory);
+        var historyRecorder = new Folio.Core.History.HistoryRecorder(historyStore, log: _logging.LoggerFactory.CreateLogger("Folio.History"));
+        appViewModel.AttachHistory(historyRecorder, _logging.LoggerFactory.CreateLogger("Folio.History"));
         var workspaceShell = new Services.WorkspaceShellService(() => windowManager.MostRecentWindow);
         appViewModel.AttachWorkspaceServices(workspaceShell, Folio.Core.Workspace.ShellRecycleBin.Instance);
         // The notice after a crash or an editor restart (ADR 0800); shows the crash report or the log in File Explorer.
@@ -387,6 +393,7 @@ internal sealed class PrimaryShell
                 {
                     prune = RecentPruner.StartAsync(recent, _logging.LoggerFactory.CreateLogger("Folio.Recent"), pruneCancel.Token);
                     latexPrune = latexPruner.StartAsync(pruneCancel.Token); // thread pool; never faults
+                    historyRecorder.RequestMaintenance(); // ADR 0833: trim and collect on the recorder's worker, never on this thread
                     // ADR 0816: page the framework images in on a background thread, so a cold machine's first use of a
                     // panel or dialog does not wait on disk reads of WPF code on the UI thread.
                     _ = FrameworkImageWarmup.StartAsync().ContinueWith(
@@ -425,6 +432,8 @@ internal sealed class PrimaryShell
         pruneCancel.Cancel();
         prune.Wait(TimeSpan.FromSeconds(5)); // never faults; bounded so a stuck check cannot hold up exit
         latexPrune.Wait(TimeSpan.FromSeconds(5)); // never faults; stops between folders once cancelled
+        // History (ADR 0833): maintenance is cancelled at once; queued versions get up to 3 s, then at most 2 s more. Never throws.
+        historyRecorder.ShutdownAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
 
         _shuttingDown = true;
         _log.LogInformation("Shutting down (exit code {Code})", exitCode);

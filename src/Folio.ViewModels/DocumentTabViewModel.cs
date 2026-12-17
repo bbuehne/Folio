@@ -747,6 +747,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             try
             {
                 SaveResult result = await SaveToFileAsync(snapshot, cancellationToken).ConfigureAwait(true);
+                History?.Saved(result); // the exact bytes written (ADR 0833); only queues, never fails the save
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
                 return SaveOutcome.Saved;
             }
@@ -816,6 +817,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             {
                 // The dialog already asked about overwriting an existing file.
                 SaveResult result = await SaveAsToFileAsync(snapshot, target, cancellationToken).ConfigureAwait(true);
+                History?.Saved(result);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.SavedAs);
                 return true;
             }
@@ -866,6 +868,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             try
             {
                 DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: cancellationToken).ConfigureAwait(true);
+                History?.Opened(load); // the bytes just read are a version Folio saw (ADR 0833)
                 switch (load.Status)
                 {
                     case DocumentLoadStatus.Loaded when load.Document is not null:

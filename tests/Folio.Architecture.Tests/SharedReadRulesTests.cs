@@ -77,6 +77,41 @@ public class SharedReadRulesTests
             + "RefusingShareAllowed with its reason:" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
     }
 
+    /// <summary>
+    /// folio-s67, folio-jj3 (ADR 0832): an awaited read keeps the file open until a thread-pool thread is free to run its
+    /// completion, which under load held a document open for over a second and refused an agent's rename-over all that time.
+    /// Reads open synchronously and run off the caller's thread instead (<c>SharedFile.ReadUpToAsync</c> on the pool,
+    /// <c>DocumentFile.LoadAsync</c> on a thread of its own).
+    /// Writes of files Folio creates may still be asynchronous (the Tectonic download).
+    /// </summary>
+    [Fact]
+    public void No_file_is_read_through_an_asynchronous_handle_in_src()
+    {
+        List<string> offenders = [];
+        foreach (SourceFile f in SourceFiles())
+        {
+            foreach (Match m in Regex.Matches(f.Code, @"\bRandomAccess\s*\.\s*ReadAsync\s*\(", RegexOptions.CultureInvariant))
+            {
+                offenders.Add($"{f.Relative}:{f.LineOf(m.Index)}: {m.Value.Trim()}");
+            }
+
+            foreach (Match m in Opens.Matches(f.Code))
+            {
+                int end = f.Code.IndexOf(';', m.Index);
+                string statement = end < 0 ? f.Code[m.Index..] : f.Code[m.Index..end];
+                bool asynchronous = Regex.IsMatch(statement, @"FileOptions\s*\.\s*Asynchronous|useAsync\s*:\s*true", RegexOptions.CultureInvariant);
+                bool reads = Regex.IsMatch(statement, @"FileAccess\s*\.\s*Read\b(?!Write)", RegexOptions.CultureInvariant);
+                if (asynchronous && reads)
+                {
+                    offenders.Add($"{f.Relative}:{f.LineOf(m.Index)}: asynchronous open for reading");
+                }
+            }
+        }
+
+        Assert.True(offenders.Count == 0, "Read synchronously off the caller's thread (Task.Run around open, read, close), as SharedFile.ReadUpToAsync "
+            + "does: an asynchronous read holds the file open while its completion waits for the pool:" + Environment.NewLine + string.Join(Environment.NewLine, offenders));
+    }
+
     [Fact]
     public void Every_allowed_file_exists_so_the_list_cannot_go_stale()
     {

@@ -131,3 +131,9 @@ before the response is set, in the app and in the Explorer preview handler.
 `SharedFile.ReadUpToAsync` no longer reads on an asynchronous handle: each completion waited for a thread-pool thread with the
 file still open, up to 1.35 s under load. It now opens, reads and closes in one stretch on one pool thread (ADR 0832).
 `DocumentFile.LoadAsync` still reads asynchronously (folio-jj3).
+
+## Amendment 2026-12-17 (folio-jj3)
+
+`DocumentFile.LoadAsync` and the LaTeX PDF view's read no longer read on an asynchronous handle either: they open, read and close in
+one stretch (a dedicated thread for documents, a pool thread for the PDF), so the pool's latency never holds a file open (ADR 0832
+amendment of 2026-12-17).

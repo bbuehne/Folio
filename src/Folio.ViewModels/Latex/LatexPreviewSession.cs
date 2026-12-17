@@ -79,13 +79,18 @@ public sealed record LatexPreviewSessionOptions
     /// <summary>Reads the PDF a successful compile wrote (tests replace it). Runs on the thread pool.</summary>
     public Func<string, CancellationToken, Task<byte[]>> ReadPdf { get; init; } = ReadSharedAsync;
 
-    private static async Task<byte[]> ReadSharedAsync(string path, CancellationToken cancellationToken)
+    private static Task<byte[]> ReadSharedAsync(string path, CancellationToken cancellationToken) =>
+        Task.Run(() => ReadShared(path), cancellationToken);
+
+    private static byte[] ReadShared(string path)
     {
         // Shared read (FileShare.ReadWrite | Delete, as SharedFile in Core), closed at once (ADR 0814): the next compile moves a
-        // new PDF over this one.
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
+        // new PDF over this one, and that move fails while any handle is open. Synchronous, so the file is open for the read only:
+        // an awaited read kept it open until a pool thread was free to run the completion (folio-jj3, ADR 0832). The token is
+        // checked before the open; a read once started runs to its end.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 0);
         var buffer = new byte[stream.Length];
-        await stream.ReadExactlyAsync(buffer, cancellationToken).ConfigureAwait(false);
+        stream.ReadExactly(buffer);
         return buffer;
     }
 }

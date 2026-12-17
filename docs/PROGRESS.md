@@ -2558,3 +2558,34 @@ Built to ADR 0833 and its panel addendum (Accepted (revisit)).
 - Not verified: keyboard focus with real input (F6 to the panel, Esc, Enter in the list) — the WPF test window is never activated and
   the UI test drives UIA patterns only; a screen reader; AltGr keyboard layouts for Ctrl+Alt+H; restore of a multi-megabyte version
   (not timed); the other UI test classes were not rerun (only `HistoryPanelUiTests`).
+### Document loads no longer hold the file across thread-pool waits (folio-jj3)
+
+Built to ADR 0832's amendment of 2026-12-17 (Accepted (revisit)).
+
+- Cause (measured; numbers in the amendment): `DocumentFile.LoadAsync` opened the document with `FileOptions.Asynchronous` and
+  awaited each read, so the close waited for a free pool thread. A 4 MB document read with the pool's local queues busy (await
+  loops, the shape of the Core suite) stayed open p50 574 ms, max 1.23 s; an agent's rename-over was refused up to 1.23 s (58,000
+  attempts in 10 s). With a fair (FIFO) busy pool: p50 15.6 ms, max 62-171 ms.
+- Fix: open, read and close run synchronously on a dedicated thread (`TaskCreationOptions.LongRunning`), then hash and decode
+  there after the close. Measured hold under the same loads p50 5.3-6.0 ms, max 17-70 ms (idle machine: p50 5 ms, max 9-15 ms); the real load
+  in the local-queue case went from p50 590-625 ms to 9.5 ms. A dedicated thread rather than `Task.Run` (what ADR 0832 did for
+  `ReadUpToAsync`): with the global queue busy, `Task.Run` cut the hold just as well but made the load itself 3-6x slower (p50 58-122
+  ms against 20 ms, queued behind the pool), and it would take a pool thread for a read of up to 512 MB or from a slow share.
+- Unchanged: bytes, `Bytes` for local history, encoding/BOM detection, `MaxBytes` (stat then read one byte past), error types.
+  Changed: cancellation is checked before the open and after the close (before decoding); a read once started runs to its end
+  (it was cancelled mid-read before). The open no longer runs on the caller's thread (the UI thread for File > Open).
+- Same pattern elsewhere: `LatexPreviewSession`'s default `ReadPdf` read the compiled PDF with `useAsync: true`; the next compile's
+  move over it (5 tries, 100 ms apart) could fail while that read waited for the pool. Now synchronous inside `Task.Run`.
+  `SharedFile.ReadFromStartAsync` had no caller left and is removed. Not changed: `TectonicInstaller` writes its own download
+  asynchronously (a file Folio creates, never read by an agent); `RemoteResourceProxy`/`RemoteDataFetcher` read network streams.
+- Guard: Architecture `SharedReadRulesTests.No_file_is_read_through_an_asynchronous_handle_in_src` (no `RandomAccess.ReadAsync`,
+  no open for reading with `FileOptions.Asynchronous` or `useAsync: true` in `src/`); it flags all three pre-fix sites.
+- Tests: Core `DocumentLoadThreadPoolTests` (own non-parallel collection; caps the pool and blocks every pool thread with work
+  still queued, then a load must finish and let go of the file, the agent's single rename-over must succeed, and a reload must
+  read the agent's bytes): fails 8 of 8 runs before the fix ("did not finish within 10 s"; an earlier form saw the rename
+  refused), passes 30 of 30 after. ViewModels `LatexPdfReadTests` (2: exact bytes while a writer shares the file, move-over after
+  the read, cancelled read does not open). Totals: Core 2934 (2925 passed, 9 skipped as before), ViewModels 1020, Architecture 18,
+  all passing; build 0 warnings. App.Wpf and UI tests not run.
+- Not verified: a network share or slow disk (a dedicated thread is now blocked for such a read instead of a pool thread); many
+  tabs restored at once start one short-lived thread per load (not timed); the measurements are from one machine (24 cores,
+  Defender on) with synthetic pool load, not from a CI runner.

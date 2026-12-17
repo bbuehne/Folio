@@ -58,3 +58,55 @@ to an in-place write (ADR 0031).
 ## Revisit
 
 If folio-jj3 changes `DocumentFile.LoadAsync`, or if a caller needs cancellation in the middle of a large read.
+
+## Amendment 2026-12-17 (folio-jj3): document loads, on a dedicated thread
+
+**Measured.** A scratch program loaded a 4 MB document at a random pace (0-20 ms apart) for 10 s while an "agent" thread saved
+over it by temp + `File.Move(overwrite: true)` at a random pace, retrying a refused rename at once. A probe timed the open call to
+the close for a copy of the old code (async handle, awaited reads) and of the new one; the real `DocumentFile.LoadAsync` was run
+before and after the change. Thread-pool load was made inside the process, two ways: work items in the global queue, each
+blocking its thread 2-20 ms and re-queueing itself (pool capped at 48 threads, 96 or 192 items: a FIFO wait of 62-141 ms for any
+other work item), and await loops whose continuations stay on pool threads' local queues (96 loops; the global queue then waits 10-25 s).
+Windows 11 26200, 24 cores, Defender on, Release build.
+
+| Per load, open call to close (ms) | No load | Global queue busy | Local queues busy |
+| --- | --- | --- | --- |
+| Before: async handle, p50 / p99 / max | 5.4-6.0 / 13.5-27.2 / 51-54 | 15.5-15.6 / 31-123 / 62-171 | 574 / 1,233 / 1,233 |
+| After: dedicated thread, p50 / p99 / max | 5.0-5.3 / 7.4-8.0 / 8.6-14.7 | 5.3-5.6 / 12.3-15.4 / 17.4-32.5 | 6.0 / 28.3 / 69.6 |
+
+| Real `LoadAsync` | Load call p50 (ms) | Longest refused rename-over (ms) |
+| --- | --- | --- |
+| Before, no load | 9.4 | 18 |
+| Before, global queue busy | 19.4-20.0 | 31-61 |
+| Before, local queues busy | 590-625 | 1,200-1,231 |
+| `Task.Run` (tried), global queue busy | 58-122 | 11-51 |
+| After (dedicated thread), no load | 9.6 | 16 |
+| After, global queue busy | 9.3-10.2 | 14-26 |
+| After, local queues busy | 9.5-9.6 | 15-31 |
+
+About 5 ms of each hold is the read plus the virus scan at the first open after a write, as above. Read completions are run from
+the pool's high-priority queue, so a busy global queue cost the old code less than busy local queues did.
+
+**Decision.** `DocumentFile.LoadAsync` opens, reads and closes synchronously, then hashes and decodes after the close, all on a
+thread of its own (`Task.Factory.StartNew` with `LongRunning`, default scheduler), not on a pool thread as `ReadUpToAsync` does:
+`Task.Run` held the file as briefly but queued the whole load behind a busy pool (3-6x slower above), and it would take a pool
+thread for a read of up to `MaxBytes` (512 MB) or one from a slow share. A load is a user action (open, encoding change, session
+restore), so a thread per load is cheap. Bytes, `DocumentLoadResult.Bytes`, encoding and BOM detection, the size limit and the
+exceptions are unchanged. Cancellation: the token is checked before the open and again after the close, before decoding; a read
+once started runs to its end (an awaited read was cancelled mid-read before). The open no longer runs on the caller's thread.
+
+The same pattern was in `LatexPreviewSession`'s default `ReadPdf` (`useAsync: true`, `ReadExactlyAsync`): the next compile moves
+its PDF over that file, retrying only 5 times 100 ms apart. It now reads synchronously inside `Task.Run` (its caller already runs
+it on the pool, the PDF is at most 256 MB). `SharedFile.ReadFromStartAsync` lost its last caller and is removed. Left alone:
+`TectonicInstaller` writes its download asynchronously (a file Folio creates; nothing renames over it while it is written) and
+`RemoteResourceProxy` / `RemoteDataFetcher` read network streams. An Architecture rule
+(`SharedReadRulesTests.No_file_is_read_through_an_asynchronous_handle_in_src`) refuses `RandomAccess.ReadAsync` and any open for
+reading with `FileOptions.Asynchronous` or `useAsync: true` in `src/`; it flags all three pre-fix sites.
+
+**Consequences.** An agent's save is refused by a document load for the read itself, whatever the pool is doing. A slow network
+read blocks a dedicated thread instead of a pool thread. `ReadUpToAsync` stays on the pool: it serves many small reads (images,
+data files) where a thread each would cost more than it saves. Not verified: network shares, a slow disk, many tabs restored at
+once (one short-lived thread per load).
+
+**Revisit** if a caller needs cancellation in the middle of a large read, or if loads become frequent enough that a thread per
+load shows up in profiles.

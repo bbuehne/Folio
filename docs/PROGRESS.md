@@ -2654,3 +2654,31 @@ is folio-d64.2.2.
 - Known limits: no separator for a deletion whose line run lands on a block (ADR 0355 marks the block), before the first or after the
   last block, nor in CSV; `graphify affected` found no unique node for `EditorSettings` in the worktree's fresh graph, so the affected
   set was found by grep (page: session, main, pageHost; host: generated records, settings builder, test support).
+
+
+### Change marks in the shell (folio-d64.2.2)
+
+Built to the shell addendum of ADR 0834 (Accepted (revisit)). With folio-d64.2.1 (the page) the lasting change marks are complete.
+
+- Built: setting `editor.changeMarks` (`untilNextWrite` default, `untilCleared`, `fade`; schema, `SettingsViewModel.ChangeMarks`, one catalogue
+  row, a three-choice card with an explanation under it on Settings > Files, "When a file changes on disk"); `EditorHostContext.MapSettings`
+  fills `EditorSettings.changeMarks` (hello and `settings.changed`); View > Next Change, Previous Change, Clear Change Marks and palette entries
+  (`editor.action` `nextChange` / `previousChange` / `clearChangeMarks`; the first two are new values of the existing string field, handled in
+  `main.ts` by the function F8 uses; bridge schema, generated C# and the protocol doc comment regenerated); status bar "N changes" (accessible
+  name "Changes from outside Folio: N") from `changeMarks.count` per tab, hidden at 0 and in `fade`.
+- The F8 rule (ADR 0834 addendum): F8 and Shift+F8 are `ScopedGesture` ("in the document"), never `DefaultGesture`, so the shell binds no key
+  and the page forwards none: no double step and the diff and version views keep F8. A ViewModels test fails if any command takes F8 as a default.
+- Decision: the card is on the Files page, not the Editor page as the brief said, because the setting belongs with Reload automatically in the
+  same group. Commands are enabled whenever a tab is open (no per-count refresh of the enabled state); with no marks they do nothing.
+- Tests: Core 2959 (9 skipped as before), ViewModels 1030, Architecture 18, Snap.Tests 172, Web `ci` 1932 Vitest, Playwright 398, App.Wpf (see the
+  count in the commit report), FlaUI `ChangeMarksTests` 1 (outside write of two paragraphs, status "2 changes", Next/Previous change move the caret,
+  Clear change marks hides the status). New: Core `ChangeMarksSettingsTests`, ViewModels `ChangeMarksHostTests` and `ChangeMarkCommandTests`,
+  `SettingsViewModelTests` cases, App.Wpf `ChangeMarksChromeTests` (XAML structure), Playwright `nextChange`/`previousChange` actions.
+- Screenshots (`docs/screenshots/m9/`): `change-marks-light/dark.png` (rendered alerts file after an outside write of two places, "2 changes" in
+  the status bar), `settings-change-marks-light/dark.png`. Looked at all four; the settings card first had a long label and description and a
+  squeezed layout, fixed by a short label and the explanation under the card.
+- Not verified: F8 pressed on a real keyboard in the real window (the Playwright tests press F8 in the page; the FlaUI test uses the menu); a screen
+  reader reading the status item or the marks; the status item at high contrast or large interface scale; the rendered-view "Next change" through
+  the menu in a real window (the FlaUI test uses the raw view, where the caret shows in the status bar). `graphify affected "EditorSettings"` could
+  not run (no graph in the worktree); the affected set was found by grep: settings schema and catalogue, `SettingsViewModel`, `EditorHostContext`,
+  generated bridge records, `main.ts`, the Settings window.

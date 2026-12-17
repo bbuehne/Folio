@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Settings;
+using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
 using Folio.ViewModels.Display;
 using Folio.ViewModels.Shell;
 
@@ -143,6 +144,12 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>The choices for <see cref="DefaultViewMode"/> (ADR 0733).</summary>
     public IReadOnlyList<SettingsChoice<DefaultViewMode>> DefaultViewModeChoices => SettingsCatalog.DefaultViewModeChoices;
 
+    /// <summary>The choices for <see cref="ChangeMarks"/> (ADR 0834).</summary>
+    public IReadOnlyList<SettingsChoice<ChangeMarksMode>> ChangeMarksChoices => SettingsCatalog.ChangeMarksChoices;
+
+    /// <summary>What each of <see cref="ChangeMarksChoices"/> does (shown under its card).</summary>
+    public string ChangeMarksExplanation => SettingsCatalog.ChangeMarksExplanation;
+
     /// <summary>The choices for <see cref="PrintPageSize"/> (ADR 0610).</summary>
     public IReadOnlyList<SettingsChoice<PrintPageSize>> PrintPageSizeChoices => SettingsCatalog.PrintPageSizeChoices;
 
@@ -227,6 +234,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         get => _shown.View.DefaultMode;
         set => Commit(_shown.View.DefaultMode == value, s => s with { View = s.View with { DefaultMode = value } }, nameof(DefaultViewMode));
+    }
+
+    /// <summary>How the marks of a change another program made stay on the page (<c>editor.changeMarks</c>, ADR 0834); default until the next change.</summary>
+    public ChangeMarksMode ChangeMarks
+    {
+        get => _shown.Editor.ChangeMarks;
+        set => Commit(_shown.Editor.ChangeMarks == value, s => s with { Editor = s.Editor with { ChangeMarks = value } }, nameof(ChangeMarks));
     }
 
     // ---- autosave ----

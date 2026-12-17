@@ -133,3 +133,31 @@ first or after the last block, or a deletion whose line run lands on a block (a 
 Marked blocks and rows get `aria-describedby` to one hidden element "Changed outside Folio" (not set when the element has its own).
 One polite live region (`#folio-live-announcer`, outside the panes) says "4 places changed outside Folio" once per write
 (`places` = runs of that write; 1: "1 place changed outside Folio"), and "Content removed here" when F8 stops at a separator.
+
+## Addendum: the shell side (folio-d64.2.2)
+
+Built on the page side above; status of this ADR stays Accepted (revisit).
+
+- **Setting** `editor.changeMarks` (`untilNextWrite` default, `untilCleared`, `fade`) in `FolioSettings.Editor.ChangeMarks`, stored as the lower-case
+  name like the other enums (read case-insensitively; an unknown value falls back to the default with a diagnostic). It uses the bridge's
+  `ChangeMarksMode` so the two cannot drift. `EditorHostContext.MapSettings` fills `EditorSettings.changeMarks`, so the page gets it in
+  `bridge.hello` and in `settings.changed`. The Settings card is a three-choice radio row on the Files page, in the group "When a file
+  changes on disk", right under Reload automatically (not on the Editor page: it belongs with the reload it follows). There is no separate
+  "Off": it is `fade`, as in the page addendum.
+- **Commands** `view.nextChange`, `view.previousChange`, `view.clearChangeMarks` (View menu, access keys `t`, `v`, `m`; palette). They send
+  `editor.action` with `nextChange`, `previousChange` and `clearChangeMarks`. `nextChange` / `previousChange` are new values of the same
+  string field (no new message; unknown values are ignored by older pages, and the schema and protocol doc comment list them).
+  They are enabled whenever a tab is open: with no marks the page does nothing, and refreshing the enabled state on every count change
+  would need a tab-to-registry link that the other commands do not have.
+- **The F8 rule.** F8 and Shift+F8 stay the page's own keys. The two commands carry them as `ScopedGesture` with the scope "in the document"
+  (`FolioCommand.DocumentScope`), never as `DefaultGesture`. Only a `DefaultGesture` becomes a WPF key binding and an entry of the page's
+  `forwardedShortcuts`; so the shell binds no F8 and the page's key router forwards none. A forwarded F8 would (a) step twice, because the
+  router's window capture listener runs after the one in `main.ts` on the same node (`stopPropagation` does not stop it), and (b) take F8
+  from the diff and version views, whose pane listeners run after the window's. The menu shows the scoped gesture as its text and as the UIA
+  accelerator key; the palette shows "F8 (in the document)". The page's `editor.action` handler goes through the same `stepChangeMark`
+  function as the key (so a diff or version view that is open ignores it too). Keys pressed while the sidebar or another WPF control
+  has the keyboard do nothing; the menu and palette work from anywhere. A test fails if any command gets F8 as a default gesture.
+- **Status bar.** The page's `changeMarks.count` goes to `DocumentTabViewModel.ChangeMarkCount` through `BridgeSession` (the count of
+  another document id is ignored); the status item reads the active tab, so a tab switch shows that tab's count (the page sends 0 when its
+  document closes or `doc.open` clears). In `fade` the host shows nothing even if a count arrives (the mode may change while marks exist).
+  Releasing the page resets the count to 0. Text "N changes" ("1 change"), accessible name "Changes from outside Folio: N"; hidden at 0.

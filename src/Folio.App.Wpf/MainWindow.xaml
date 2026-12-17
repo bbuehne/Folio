@@ -74,6 +74,10 @@
                 <!-- Local history of the active tab (ADR 0833): the History panel to the right of its editor. -->
                 <MenuItem Header="_Local History" Tag="view.history"
                           IsChecked="{Binding Window.ActiveTab.IsHistoryPanelOpen, Mode=OneWay, FallbackValue=False}" />
+                <!-- Changes another program made (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys: the menu only shows them. -->
+                <MenuItem Header="Nex_t Change" Tag="view.nextChange" />
+                <MenuItem Header="Pre_vious Change" Tag="view.previousChange" />
+                <MenuItem Header="Clear Change _Marks" Tag="view.clearChangeMarks" />
                 <Separator />
                 <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->
                 <MenuItem Header="Zoom _In" Tag="view.zoomIn" />
@@ -379,6 +383,14 @@
                             </MultiBinding>
                         </TextBlock.Text>
                     </TextBlock>
+                    <!-- How many places another program changed and the page still marks (changeMarks.count, ADR 0834);
+                         hidden at 0 and in the flash-only mode. -->
+                    <TextBlock Style="{StaticResource StatusTextStyle}"
+                               AutomationProperties.AutomationId="StatusChangeMarks"
+                               AutomationProperties.Name="{Binding ChangeMarksAccessibleName}"
+                               ToolTip="Changes from outside Folio. F8 and Shift+F8 step through them; Esc clears them."
+                               Text="{Binding ChangeMarksDisplay}"
+                               Visibility="{Binding ChangeMarksDisplay, Converter={StaticResource VisibleWhen}}" />
                     <!-- Content zoom (ADR 0734): shown while the tab is not at 100%; a click resets it to the setting. -->
                     <Button x:Name="StatusZoomButton" Style="{StaticResource StatusButtonStyle}"
                             AutomationProperties.AutomationId="StatusZoom"

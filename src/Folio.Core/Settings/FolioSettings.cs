@@ -1,3 +1,5 @@
+using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
+
 namespace Folio.Core.Settings;
 
 /// <summary>Colour theme choice (SPEC 4.1, 5.9). <see cref="System"/> follows Windows.</summary>
@@ -78,6 +80,12 @@ public sealed record EditorSettings
     /// (Ctrl+wheel, Ctrl+=, Ctrl+-); Ctrl+0 goes back to this value, and tabs not zoomed on their own follow it live.
     /// </summary>
     public double Zoom { get; init; } = 1.0;
+
+    /// <summary>
+    /// <c>editor.changeMarks</c> (M9, folio-d64.2.2, ADR 0834): how the marks of a change another program made stay on the page.
+    /// Default <see cref="ChangeMarksMode.UntilNextWrite"/>. Stored as its wire name in lower case.
+    /// </summary>
+    public ChangeMarksMode ChangeMarks { get; init; } = ChangeMarksMode.UntilNextWrite;
 }
 
 /// <summary>Large-file handling (SPEC 5.10).</summary>

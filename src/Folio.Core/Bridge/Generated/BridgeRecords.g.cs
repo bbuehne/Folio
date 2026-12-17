@@ -938,7 +938,7 @@ public sealed record EditorActionPayload
     public required string DocId { get; init; }
 
     /// <summary>
-    /// <c>formatTable</c>: format the Markdown table at the caret. <c>clearChangeMarks</c>: remove the marks of outside writes (ADR 0834). Unknown actions are ignored.
+    /// <c>formatTable</c>: format the Markdown table at the caret. <c>clearChangeMarks</c>: remove the marks of outside writes (ADR 0834). <c>nextChange</c> / <c>previousChange</c>: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). Unknown actions are ignored.
     /// </summary>
     [JsonPropertyName("action")]
     public required string Action { get; init; }

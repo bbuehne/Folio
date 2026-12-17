@@ -1,3 +1,4 @@
+using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -59,6 +60,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("editor.lineNumbers", s => s.Editor.LineNumbers, (s, v) => s with { Editor = s.Editor with { LineNumbers = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<int>("editor.fontSize", s => s.Editor.FontSize, (s, v) => s with { Editor = s.Editor with { FontSize = v } }, Parsers.Int(EditorSettings.MinFontSize, EditorSettings.MaxFontSize), Writers.Int));
         list.Add(new SettingDescriptor<double>("editor.zoom", s => s.Editor.Zoom, (s, v) => s with { Editor = s.Editor with { Zoom = v } }, Parsers.Double(EditorSettings.MinZoom, EditorSettings.MaxZoom), Writers.Double));
+        list.Add(new SettingDescriptor<ChangeMarksMode>("editor.changeMarks", s => s.Editor.ChangeMarks, (s, v) => s with { Editor = s.Editor with { ChangeMarks = v } }, Parsers.Enum<ChangeMarksMode>, Writers.Enum));
 
         list.Add(new SettingDescriptor<long>("largeFile.previewThresholdBytes", s => s.LargeFile.PreviewThresholdBytes, (s, v) => s with { LargeFile = s.LargeFile with { PreviewThresholdBytes = v } }, Parsers.Long(LargeFileSettings.MinPreviewThresholdBytes, LargeFileSettings.MaxPreviewThresholdBytes), Writers.Long));
 

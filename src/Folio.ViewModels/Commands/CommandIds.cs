@@ -99,6 +99,15 @@ public static class CommandIds
     /// <summary>Show or hide the active tab's History panel (local history, ADR 0833).</summary>
     public const string ViewHistory = "view.history";
 
+    /// <summary>Go to the next change another program made (F8 in the document, folio-d64.2.2, ADR 0834).</summary>
+    public const string ViewNextChange = "view.nextChange";
+
+    /// <summary>Go to the previous change another program made (Shift+F8 in the document, ADR 0834).</summary>
+    public const string ViewPreviousChange = "view.previousChange";
+
+    /// <summary>Remove the active document's change marks (Esc in the document, ADR 0834).</summary>
+    public const string ViewClearChangeMarks = "view.clearChangeMarks";
+
     /// <summary>Zoom every view of the active tab in by one step (Ctrl+=, folio-4x5.16, ADR 0734).</summary>
     public const string ViewZoomIn = "view.zoomIn";
 

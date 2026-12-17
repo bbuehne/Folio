@@ -174,6 +174,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.RenderCompleted, p => Post(() => OnRenderCompleted(p)));
         endpoint.OnEvent(BridgeMessages.DiffState, p => Post(() => OnDiffState(p)));
         endpoint.OnEvent(BridgeMessages.HistoryState, p => Post(() => OnHistoryState(p)));
+        endpoint.OnEvent(BridgeMessages.ChangeMarksCount, p => Post(() => OnChangeMarksCount(p)));
         endpoint.OnEvent(BridgeMessages.ViewRevealPreview, p => Post(() => OnRevealPreview(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
@@ -385,6 +386,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             {
                 _tab.NoteHistoryView(null, 0, 0); // the page that showed a version is gone (ADR 0833)
             }
+
+            _tab.NoteChangeMarkCount(0); // the marks went with the page (ADR 0834)
         }
 
         _pageEdit = null;
@@ -665,6 +668,28 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             ? TabRenderState.None
             : editorReady && previewShown ? TabRenderState.Complete : TabRenderState.Rendering;
         _tab.SetRenderState(state);
+    }
+
+    /// <summary>The page's number of marked places (<c>changeMarks.count</c>, ADR 0834): the tab's status bar item.</summary>
+    private void OnChangeMarksCount(ChangeMarksCountPayload payload)
+    {
+        if (_disposed || !string.Equals(payload.DocId, DocId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _changeMarkCount = (int)Math.Clamp(payload.Count, 0, int.MaxValue);
+        PushChangeMarkCount();
+    }
+
+    private int _changeMarkCount;
+
+    private void PushChangeMarkCount()
+    {
+        if (!_disposed && ReferenceEquals(_tab.PageLink, this))
+        {
+            _tab.NoteChangeMarkCount(_context.Settings.ChangeMarks is Folio.Core.Bridge.Protocol.ChangeMarksMode.Fade ? 0 : _changeMarkCount);
+        }
     }
 
     private void OnDocumentOpened(long version)
@@ -1308,7 +1333,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
     private void OnCustomCssChanged(object? sender, EventArgs e) => Send(BridgeMessages.ThemeCustomCss, new ThemeCustomCssPayload { Css = _context.CustomCss });
 
-    private void OnSettingsChanged(object? sender, EventArgs e) => Send(BridgeMessages.SettingsChanged, _context.Settings);
+    private void OnSettingsChanged(object? sender, EventArgs e)
+    {
+        Send(BridgeMessages.SettingsChanged, _context.Settings);
+        PushChangeMarkCount(); // the flash-only mode shows no count
+    }
 
     /// <summary>Sends a host event if the page is connected; failures are logged (the next load gets the state in hello).</summary>
     private void Send<T>(BridgeEventType<T> type, T payload)

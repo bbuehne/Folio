@@ -15,6 +15,15 @@ public static class EditorActions
     /// </summary>
     public const string RevealFragmentPrefix = "revealFragment:";
 
+    /// <summary>Go to the next change mark (what F8 does in the page, folio-d64.2.2, ADR 0834).</summary>
+    public const string NextChange = "nextChange";
+
+    /// <summary>Go to the previous change mark (Shift+F8).</summary>
+    public const string PreviousChange = "previousChange";
+
+    /// <summary>Remove the marks of changes other programs made (Esc).</summary>
+    public const string ClearChangeMarks = "clearChangeMarks";
+
     /// <summary>Find in the open document (folio-6ov, ADR 0824); written with its pane and query by <see cref="Search.DocumentFind.ToEditorAction"/>.</summary>
     public const string Find = "find";
 
@@ -67,6 +76,39 @@ public sealed partial class DocumentTabViewModel
     /// (<c>view.focusRegion</c>); the shell gives the page itself the system focus. False when no page is attached.
     /// </summary>
     public bool FocusPageRegion(Focus.FocusRegion region) => PageLink is { } page && page.FocusPageRegion(region);
+
+    private int _changeMarkCount;
+
+    /// <summary>
+    /// How many places the page marks as changed by another program (<c>changeMarks.count</c>, folio-d64.2.2, ADR 0834); 0 when
+    /// there are none, in the flash-only mode, and without a page. The status bar shows it while it is above 0.
+    /// </summary>
+    public int ChangeMarkCount
+    {
+        get => _changeMarkCount;
+        private set
+        {
+            if (SetProperty(ref _changeMarkCount, value))
+            {
+                OnPropertyChanged(nameof(ChangeMarksDisplay));
+                OnPropertyChanged(nameof(ChangeMarksAccessibleName));
+            }
+        }
+    }
+
+    /// <summary>"1 change" / "N changes" for the status bar; empty at 0 (the item is hidden).</summary>
+    public string ChangeMarksDisplay => _changeMarkCount switch
+    {
+        <= 0 => string.Empty,
+        1 => "1 change",
+        var n => $"{n} changes",
+    };
+
+    /// <summary>The status item's accessible name: "Changes from outside Folio: N".</summary>
+    public string ChangeMarksAccessibleName => $"Changes from outside Folio: {_changeMarkCount}";
+
+    /// <summary>The page's mark count changed, or the editor page went away (<see cref="Editor.BridgeSession"/>, UI thread).</summary>
+    internal void NoteChangeMarkCount(int count) => ChangeMarkCount = Math.Max(0, count);
 
     /// <summary>Raised when something asks the page to run an editor action (the command palette's "Format Markdown Table").
     /// <see cref="Editor.BridgeSession"/> forwards it; the page edits like a user, so the change comes back as <c>doc.changed</c>.</summary>

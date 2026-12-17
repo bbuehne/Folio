@@ -82,6 +82,9 @@ public sealed class FolioCommand : ObservableObject, ICommand
     /// <summary>The <see cref="GestureScope"/> of shortcuts that work only while the folder tree has the keyboard.</summary>
     public const string FolderTreeScope = "in the folder tree";
 
+    /// <summary>The <see cref="GestureScope"/> of shortcuts the editor page takes itself while a document has the keyboard (F8, ADR 0834).</summary>
+    public const string DocumentScope = "in the document";
+
     /// <summary>Where <see cref="ScopedGesture"/> works, as shown after it (<see cref="FolderTreeScope"/>).</summary>
     public string? GestureScope { get; init; }
 

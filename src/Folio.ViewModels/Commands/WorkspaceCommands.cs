@@ -182,6 +182,35 @@ internal static class WorkspaceCommands
             },
             () => Active() is not null));
 
+        // Change marks (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys (a window capture listener that also
+        // leaves them to the diff and version views), so they are ScopedGesture, not DefaultGesture: the shell binds no key for
+        // them and the page forwards none, so a press is never handled twice. The menu and palette show them; Clear has none
+        // (Esc is the page's, bubble phase, after Monaco's widgets). The commands are enabled with any tab: with no marks the
+        // page does nothing (the count in the status bar says whether there are any).
+        registry.Register(new FolioCommand(CommandIds.ViewNextChange, "Next Change", View, null,
+            (_, _) =>
+            {
+                Active()!.RequestEditorAction(EditorActions.NextChange);
+                return Task.CompletedTask;
+            },
+            () => Active() is not null) { ScopedGesture = "F8", GestureScope = FolioCommand.DocumentScope });
+
+        registry.Register(new FolioCommand(CommandIds.ViewPreviousChange, "Previous Change", View, null,
+            (_, _) =>
+            {
+                Active()!.RequestEditorAction(EditorActions.PreviousChange);
+                return Task.CompletedTask;
+            },
+            () => Active() is not null) { ScopedGesture = "Shift+F8", GestureScope = FolioCommand.DocumentScope });
+
+        registry.Register(new FolioCommand(CommandIds.ViewClearChangeMarks, "Clear Change Marks", View, null,
+            (_, _) =>
+            {
+                Active()!.RequestEditorAction(EditorActions.ClearChangeMarks);
+                return Task.CompletedTask;
+            },
+            () => Active() is not null));
+
         // Content zoom of the active tab (folio-4x5.16, ADR 0734). The editor page forwards these chords (ADR 0123 allows the host
         // to take the zoom keys); Ctrl+Shift+=, the numpad keys and Ctrl+wheel stay the page's own and end in the same zoom.
         registry.Register(new FolioCommand(CommandIds.ViewZoomIn, "Zoom In", View, "Ctrl+Plus",

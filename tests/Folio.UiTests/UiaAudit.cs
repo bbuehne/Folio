@@ -44,8 +44,8 @@ internal static class UiaAudit
     /// Interactive elements that are rightly not tab stops, because the keyboard reaches what they do another way:
     /// the scroll bar's buttons (the arrow and page keys scroll the focused view), a tree item's expander (Left/Right
     /// and +/- on the focused item), the window's caption buttons (Alt+Space opens the system menu) and a tab's close button
-    /// (Ctrl+W, File > Close Tab), and a Settings number field's spin buttons (Up/Down in the field step it). Matched on
-    /// AutomationId.
+    /// (Ctrl+W, File > Close Tab). Matched on AutomationId. A Settings number field's spin buttons (Up/Down in the field step
+    /// it) are matched by <see cref="IsSpinButton"/>: their ids are the field's with <c>_Increase</c> / <c>_Decrease</c>, unique per field.
     /// </summary>
     private static readonly HashSet<string> KeyboardByOtherMeans = new(StringComparer.Ordinal)
     {
@@ -53,8 +53,12 @@ internal static class UiaAudit
         "PART_LineUpButton", "PART_LineDownButton", "PART_LineLeftButton", "PART_LineRightButton",
         "PART_ButtonScrollUp", "PART_ButtonScrollDown", "PART_ButtonScrollLeft", "PART_ButtonScrollRight",
         "Expander", "Minimize", "Maximize", "Restore", "Close", "Minimize-Restore", "Maximize-Restore", "Close-Restore",
-        "CloseTabButton", "IncreaseCommand", "DecreaseCommand",
+        "CloseTabButton",
     };
+
+    /// <summary>A Settings number field's spin button (<c>&lt;field id&gt;_Increase</c>, <c>_Decrease</c>; SettingsControls.xaml).</summary>
+    private static bool IsSpinButton(string id, string className) =>
+        className == "RepeatButton" && (id.EndsWith("_Increase", StringComparison.Ordinal) || id.EndsWith("_Decrease", StringComparison.Ordinal));
 
     public static Report Walk(AutomationElement root)
     {
@@ -94,7 +98,7 @@ internal static class UiaAudit
                 unnamed.Add($"{path} ({type}, id '{id}', class '{className}')");
             }
 
-            if (Interactive.Contains(type) && !KeyboardByOtherMeans.Contains(id) && IsUsable(element) && !IsFocusable(element))
+            if (Interactive.Contains(type) && !KeyboardByOtherMeans.Contains(id) && !IsSpinButton(id, className) && IsUsable(element) && !IsFocusable(element))
             {
                 notFocusable.Add($"{path} ({type}, id '{id}', class '{className}')");
             }

@@ -135,6 +135,58 @@ public sealed class SettingsWindowStructureTests
         Assert.Empty(errors);
     }
 
+    /// <summary>
+    /// Every number field has an AutomationId and its spin buttons get their own (<c>&lt;id&gt;_Increase</c>, <c>&lt;id&gt;_Decrease</c>),
+    /// unique in the window: without one UI Automation falls back to the command name, and a page with several fields had duplicate
+    /// ids (the CI accessibility audit, after the three Local history fields joined the Files page).
+    /// </summary>
+    [Fact]
+    public void Every_number_fields_spin_buttons_have_ids_of_their_own()
+    {
+        WithWindow((model, window) =>
+        {
+            foreach (SettingsPageViewModel page in model.Pages)
+            {
+                model.SelectedPage = page;
+                Lay(window);
+            }
+
+            model.Pages[1].IsAdvancedExpanded = true; // the Files page's Advanced section holds the large file limit
+            model.SelectedPage = model.Pages[1];
+            Lay(window);
+
+            var fields = Logical(window).OfType<NumberField>().ToList();
+            Assert.True(fields.Count >= 7, $"{fields.Count} number fields");
+            var ids = new List<string>();
+            foreach (NumberField field in fields)
+            {
+                string id = AutomationProperties.GetAutomationId(field);
+                Assert.False(string.IsNullOrEmpty(id), "a number field without an AutomationId");
+                field.ApplyTemplate();
+                var buttons = Visual(field).OfType<System.Windows.Controls.Primitives.RepeatButton>().ToList();
+                Assert.Equal(2, buttons.Count);
+                Assert.Equal(["Increase", "Decrease"], buttons.Select(AutomationProperties.GetName));
+                Assert.Equal([id + "_Increase", id + "_Decrease"], buttons.Select(AutomationProperties.GetAutomationId));
+                ids.AddRange(buttons.Select(AutomationProperties.GetAutomationId));
+            }
+
+            Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
+        });
+    }
+
+    private static IEnumerable<DependencyObject> Visual(DependencyObject root)
+    {
+        yield return root;
+        int count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            foreach (DependencyObject x in Visual(System.Windows.Media.VisualTreeHelper.GetChild(root, i)))
+            {
+                yield return x;
+            }
+        }
+    }
+
     [Fact]
     public void Only_the_current_page_is_shown_and_a_search_shows_matching_pages()
     {

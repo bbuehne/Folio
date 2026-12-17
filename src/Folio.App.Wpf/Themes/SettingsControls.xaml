@@ -185,7 +185,9 @@
         </Setter>
     </Style>
 
-    <!-- Spin buttons inside a NumberField: mouse helpers (Up and Down do the same from the keyboard). -->
+    <!-- Spin buttons inside a NumberField: mouse helpers (Up and Down do the same from the keyboard). Each gets the field's AutomationId
+         with _Increase / _Decrease, so a page with several fields has unique UI Automation ids (without one, UIA falls back to the
+         command name and every field's buttons share it). -->
     <Style x:Key="SettingsSpinButtonStyle" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -237,9 +239,11 @@
                             <TextBlock Grid.Column="1" Text="{TemplateBinding DisplayUnit}" Margin="0,0,6,0" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                             <RepeatButton Grid.Column="2" Content="&#xE70E;" Style="{StaticResource SettingsSpinButtonStyle}"
-                                          Command="{x:Static s:NumberField.IncreaseCommand}" AutomationProperties.Name="Increase" />
+                                          Command="{x:Static s:NumberField.IncreaseCommand}" AutomationProperties.Name="Increase"
+                                          AutomationProperties.AutomationId="{Binding (AutomationProperties.AutomationId), RelativeSource={RelativeSource TemplatedParent}, StringFormat={}{0}_Increase}" />
                             <RepeatButton Grid.Column="3" Content="&#xE70D;" Style="{StaticResource SettingsSpinButtonStyle}" Margin="0,0,3,0"
-                                          Command="{x:Static s:NumberField.DecreaseCommand}" AutomationProperties.Name="Decrease" />
+                                          Command="{x:Static s:NumberField.DecreaseCommand}" AutomationProperties.Name="Decrease"
+                                          AutomationProperties.AutomationId="{Binding (AutomationProperties.AutomationId), RelativeSource={RelativeSource TemplatedParent}, StringFormat={}{0}_Decrease}" />
                             <Border x:Name="FocusBar" Grid.ColumnSpan="4" Height="2" VerticalAlignment="Bottom" CornerRadius="0,0,4,4"
                                     Background="{DynamicResource AccentFillColorDefaultBrush}" Visibility="Hidden" />
                         </Grid>

@@ -16,6 +16,7 @@ public sealed partial class BridgeSession
     private int _historyChangeCount;
     private int _historyCurrentChange;
     private int _historyStateEvents;
+    private int _historyOpenRequests;
 
     /// <summary>What the page's history view shows for this tab, or null while none is open (UI thread). The page's <c>history.state</c>
     /// events keep it current, so it turns null when the user closes the view with Escape or Close.</summary>
@@ -91,9 +92,23 @@ public sealed partial class BridgeSession
         TPayload payload,
         CancellationToken cancellationToken)
     {
-        if (_disposed || !_documentOpen || _endpoint is not { IsReady: true } endpoint)
+        int request = ++_historyOpenRequests;
+        if (_disposed)
         {
             return null;
+        }
+
+        // The user asked for this view: a page that is still loading the document (a cold WebView2 start, a reload) is waited for,
+        // so a selection made early is shown once the page can, not dropped (folio-d64.1.4, seen on CI).
+        if (!_documentOpen && !await WaitForDocumentOpenAsync(cancellationToken).ConfigureAwait(true))
+        {
+            _log.LogWarning("The editor of {Title} did not hold the document within {Timeout}; the history view was not opened", _tab.Title, _options.PageOpenWaitTimeout);
+            return null;
+        }
+
+        if (_disposed || request != _historyOpenRequests || _endpoint is not { IsReady: true } endpoint)
+        {
+            return null; // gone, or a newer open was asked for while this one waited: only the newest is sent
         }
 
         int eventsBefore = _historyStateEvents;
@@ -115,7 +130,40 @@ public sealed partial class BridgeSession
             SetHistoryState(result.Kind, _historyChangeCount, _historyCurrentChange, closeReason: null);
         }
 
+        _log.LogInformation("History view of {Title}: the page shows {Kind}", _tab.Title, result.Kind);
         return result.Kind;
+    }
+
+    /// <summary>Completes true once the page holds the document, false after <see cref="BridgeSessionOptions.PageOpenWaitTimeout"/>
+    /// or when the session is disposed. UI thread; <see cref="SignalIdle"/> (called when a document opens) wakes it.</summary>
+    private async Task<bool> WaitForDocumentOpenAsync(CancellationToken cancellationToken)
+    {
+        DateTime deadline = DateTime.UtcNow + _options.PageOpenWaitTimeout;
+        while (!_disposed && !_documentOpen)
+        {
+            TimeSpan left = deadline - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero)
+            {
+                return false;
+            }
+
+            var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _idleWaiters.Add(signal);
+            try
+            {
+                await signal.Task.WaitAsync(left < TimeSpan.FromSeconds(1) ? left : TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(true);
+            }
+            catch (TimeoutException)
+            {
+                // Checked again above.
+            }
+            finally
+            {
+                _idleWaiters.Remove(signal);
+            }
+        }
+
+        return !_disposed && _documentOpen;
     }
 
     private void OnHistoryState(HistoryStatePayload state)
@@ -126,6 +174,7 @@ public sealed partial class BridgeSession
         }
 
         _historyStateEvents++;
+        _log.LogInformation("History view of {Title}: page state open={Open} kind={Kind} changes={Count} reason={Reason}", _tab.Title, state.Open, state.Kind, state.ChangeCount, state.CloseReason);
         SetHistoryState(
             state.Open ? state.Kind : null,
             (int)Math.Clamp(state.ChangeCount ?? 0, 0, int.MaxValue),

@@ -44,11 +44,11 @@ public class HistoryPanelUiTests
         // The two agent writes: the page compares them, read-only.
         rows[0].AsListBoxItem().Select();
         rows[1].AsListBoxItem().AddToSelection();
-        FolioApp.WaitForElement(panel, "HistoryViewStatus", e => e.Name.StartsWith("Comparing", StringComparison.Ordinal));
+        WaitForViewStatus(workspace, panel, "Comparing");
 
         // The version at open: shown, then restored into the tab as an unsaved change.
         WaitForRows(panel, 3)[2].AsListBoxItem().Select();
-        FolioApp.WaitForElement(panel, "HistoryViewStatus", e => e.Name.StartsWith("Showing a version", StringComparison.Ordinal));
+        WaitForViewStatus(workspace, panel, "Showing a version");
         AutomationElement restore = FolioApp.Find(panel, "HistoryRestore");
         Assert.True(Retry.WhileFalse(() => restore.IsEnabled, FolioApp.Timeout, Poll).Success, "Restore must be enabled for a selected version");
         restore.AsButton().Invoke();
@@ -59,6 +59,59 @@ public class HistoryPanelUiTests
             Retry.WhileFalse(() => FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "DirtyMarker"), FolioApp.Timeout, Poll).Success,
             "the restored tab must be unsaved");
         Assert.Equal("third version here\n", await File.ReadAllTextAsync(file, Ct)); // nothing was written
+    }
+
+    /// <summary>
+    /// Waits for the panel's view status (what the page shows) to start with <paramref name="prefix"/>. On a timeout the failure says
+    /// what the panel and the page reported, so a recurrence on CI is explainable: how many rows UI Automation sees selected, the
+    /// panel's status line, and the app log's history lines (the page's history.state events and open answers).
+    /// </summary>
+    private static void WaitForViewStatus(TestWorkspace workspace, AutomationElement panel, string prefix)
+    {
+        try
+        {
+            FolioApp.WaitForElement(panel, "HistoryViewStatus", e => e.Name.StartsWith(prefix, StringComparison.Ordinal));
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"No view status starting with '{prefix}'. {Diagnostics(workspace, panel)}", ex);
+        }
+    }
+
+    private static string Diagnostics(TestWorkspace workspace, AutomationElement panel)
+    {
+        var text = new System.Text.StringBuilder();
+        try
+        {
+            AutomationElement[] rows = FolioApp.Find(panel, "HistoryList").FindAllChildren(cf => cf.ByAutomationId("HistoryItem"));
+            text.Append($"Rows {rows.Length}, selected {rows.Count(r => r.Patterns.SelectionItem.PatternOrDefault?.IsSelected.ValueOrDefault == true)}. ");
+            foreach (string id in new[] { "HistoryViewStatus", "HistoryStatus", "HistoryNote" })
+            {
+                AutomationElement? element = panel.FindFirstDescendant(cf => cf.ByAutomationId(id));
+                text.Append($"{id}: '{element?.Name ?? "(not shown)"}'. ");
+            }
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            text.Append("Reading the panel failed: " + e.Message + ". ");
+        }
+
+        try
+        {
+            foreach (string log in Directory.EnumerateFiles(workspace.DataDir, "*.log", SearchOption.AllDirectories))
+            {
+                using var stream = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                string[] lines = [.. reader.ReadToEnd().Split('\n').Where(l => l.Contains("History", StringComparison.Ordinal) || l.Contains("history", StringComparison.Ordinal))];
+                text.Append($"{Path.GetFileName(log)}: {string.Join(" | ", lines.TakeLast(20).Select(l => l.Trim()))}. ");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            text.Append("Reading the log failed: " + e.Message);
+        }
+
+        return text.ToString();
     }
 
     /// <summary>The History panel: tab content is exposed as children of the tab item (children-only search, folio-72m.35).</summary>

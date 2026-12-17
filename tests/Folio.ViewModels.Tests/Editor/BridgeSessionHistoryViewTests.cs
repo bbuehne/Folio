@@ -45,7 +45,7 @@ public sealed class BridgeSessionHistoryViewTests : IAsyncDisposable
         _dir.Dispose();
     }
 
-    private async Task StartAsync(string text, bool connect = true)
+    private async Task StartAsync(string text, bool connect = true, BridgeSessionOptions? options = null)
     {
         string path = Path.Combine(_dir.Path, "doc.md");
         await File.WriteAllBytesAsync(path, Encoding.UTF8.GetBytes(text), TestContext.Current.CancellationToken);
@@ -55,7 +55,7 @@ public sealed class BridgeSessionHistoryViewTests : IAsyncDisposable
             _tab = new DocumentTabViewModel(load.Document!, _dialogs);
             var context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US");
-            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
+            _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, options ?? new BridgeSessionOptions());
             _session.Attach(_page.Endpoint);
             _session.HistoryViewStateChanged += (_, e) => _states.Add(e);
             _page.Endpoint.SetHelloHandler(_session.HelloAsync);
@@ -248,9 +248,9 @@ public sealed class BridgeSessionHistoryViewTests : IAsyncDisposable
     [Fact]
     public async Task Without_an_open_page_document_nothing_is_sent_and_the_answer_is_null()
     {
-        await StartAsync("a\n", connect: false);
+        await StartAsync("a\n", connect: false, new BridgeSessionOptions { PageOpenWaitTimeout = TimeSpan.FromMilliseconds(300) });
 
-        HistoryViewKind? kind = await OnUi(() => Session.OpenVersionAsync(V("a\n")));
+        HistoryViewKind? kind = await OnUi(() => Session.OpenVersionAsync(V("a\n"))); // waits for the page, which never comes
 
         Assert.Null(kind);
         Assert.Empty(_page.HistoryVersionOpens);
@@ -338,5 +338,29 @@ public sealed class BridgeSessionHistoryViewTests : IAsyncDisposable
             return Task.CompletedTask;
         });
         Assert.Equal("one\ntwo\nthree\n", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_view_asked_for_while_the_page_loads_is_sent_once_the_page_holds_the_document_and_only_the_newest()
+    {
+        await StartAsync("a\n", connect: false);
+
+        Task<HistoryViewKind?> older = OnUi(() => Session.OpenVersionAsync(V("# Older\n")));
+        Task<HistoryViewKind?> newer = OnUi(() => Session.OpenVersionDiffAsync(V("a\n"), V("b\n")));
+        await Task.Delay(100, TestContext.Current.CancellationToken); // both are waiting for the page
+        Assert.False(older.IsCompleted);
+
+        await _page.ConnectAsync(); // the page finishes loading and opens the document
+        await _page.WaitForAsync("doc.open");
+
+        Assert.Null(await older); // superseded while it waited: never sent
+        Assert.Equal(HistoryViewKind.Diff, await newer);
+        Assert.Empty(_page.HistoryVersionOpens);
+        Assert.Single(_page.HistoryDiffOpens);
+        await _ui.RunAsync(() =>
+        {
+            Assert.True(_tab!.IsHistoryViewOpen);
+            return Task.CompletedTask;
+        });
     }
 }

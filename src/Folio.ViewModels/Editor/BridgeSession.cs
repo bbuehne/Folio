@@ -24,6 +24,10 @@ public sealed record BridgeSessionOptions
     /// <summary>How long an action the user chose (Revert, Reopen with Encoding, Reload) waits for a page load or another host
     /// edit in flight before it gives up without changing anything (ADR 0511).</summary>
     public TimeSpan HostEditIdleTimeout { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a version view of local history the user asked for waits for the page to hold the document (a page still
+    /// loading: a cold WebView2 start, a reload after a crash) before it gives up (ADR 0833 panel addendum).</summary>
+    public TimeSpan PageOpenWaitTimeout { get; init; } = TimeSpan.FromSeconds(30);
 }
 
 /// <summary>

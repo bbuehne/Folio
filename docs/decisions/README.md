@@ -304,7 +304,7 @@ Status meanings:
 | [0831](0831-ui-latency-probe-samples-foreground-continuously.md) | The UI latency probe keeps a foreground sample in flight at all times | Accepted (revisit) | 2026-12-16 |
 | [0832](0832-shared-reads-open-read-close-on-one-thread.md) | SharedFile.ReadUpToAsync opens, reads and closes on one thread; atomic writes wait out a momentary hold | Accepted (revisit) | 2026-12-16 |
 | [0833](0833-local-history.md) | Local history: a version of a document each time it changes, kept in Folio's data folder | Accepted (revisit) | 2026-12-16 |
-| [0834](0834-change-highlights.md) | Lasting change marks: keep, navigate and count what an outside write changed (extends 0352/0353/0355/0370) | Proposed (owner q42) | 2026-12-17 |
+| [0834](0834-change-highlights.md) | Lasting change marks: keep, navigate and count what an outside write changed (extends 0352/0353/0355/0370) | Accepted (revisit) | 2026-12-17 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

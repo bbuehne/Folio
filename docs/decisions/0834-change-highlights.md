@@ -1,6 +1,6 @@
 # 0834. Lasting change marks: keep, navigate and count what an outside write changed
 
-- **Status:** Proposed (owner decision q42 pending; the rest is the orchestrator's)
+- **Status:** Accepted (2026-12-17; owner decision q42, the rest the orchestrator's, revisit)
 - **Date:** 2026-12-17
 - **Tasks:** folio-d64.2 (epic folio-d64)
 - **Extends:** [ADR 0352](0352-reload-edit-contract-and-page-local-what-changed.md) (reload highlight contract, "What changed"),
@@ -48,20 +48,18 @@ What is missing for watching an agent:
 - **Scope:** Markdown and CSV rendered views and the raw editor, as today. Not the isolated HTML view or the LaTeX PDF view
   (unchanged; noted in the docs).
 
-### For the owner (q42)
+### Owner decision (2026-12-17, q42)
 
-How long marks stay:
-
-- **Until the next outside write** (the new write's marks replace the old ones),
-- **Add up until cleared** (every outside write since the last Clear/Escape stays marked; two writes touching one place show
-  one mark),
-- **Fade, as today** (keep the 1.8 s flash; add only navigation, the count and the deletion marker during it).
+**Marks stay until the next outside write.** The marks of a write replace those of the previous write; Escape or
+"Clear change marks" remove them earlier. This is the default of `editor.changeMarks` (`untilNextWrite`); the setting also
+offers `untilCleared` (marks add up) and `fade` (the 1.8 s flash only, as before this record).
 
 ## Consequences
 
 - Marks that add up can cover much of a document an agent rewrites wholesale; the count says so, and Clear resets.
-- Line numbers of raw marks are kept valid across later outside writes by mapping them through each reload's edits (the
-  same line-diff edits ADR 0344 applies); a mark whose lines a later reload deleted is dropped.
+- With the default (`untilNextWrite`) a new write replaces all marks, so raw marks never outlive their own write. With
+  `untilCleared` raw line marks are kept valid across later outside writes by mapping them through each reload's edits
+  (the same line-diff edits ADR 0344 applies); a mark whose lines a later reload deleted is dropped.
 - Tests: unit tests for mark mapping across reloads and for the deletion separator; Playwright for persistence, F8 in both
   views, Escape/Clear, the count, reduced motion and themes; a FlaUI smoke; screenshots.
 

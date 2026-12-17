@@ -6,6 +6,16 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.8] - 2026-12-16
+
+A fix for printing LaTeX documents, and Folio holding files open for less time while agents write them.
+
+### Fixed
+- **Print of a LaTeX document could print only one page.** Folio printed as soon as the PDF was loaded, which could be before the print engine had laid out all its pages. Print now waits until every page is laid out, and says so if that does not happen. (folio-l3a, ADR 0830)
+- **Folio holds a file open for less time while it reads it.** Reads of images and data files (Copy as Rich Text, HTML export, previews) closed the file only when a background thread was free; under load that could keep the file open for over a second and make an agent's save fail. The file is now closed as soon as it is read. (folio-s67, ADR 0832)
+- **Exports and settings no longer fail when another program briefly holds the file.** An antivirus or indexer that opens a file just written could make Export to HTML or PDF, or saving settings, fail; Folio now waits a moment and tries again, as it already did for the session file. (folio-2jq, ADR 0832)
+- **Starting several Folio windows at once could time out** in rare cases while one waited for the other. (folio-n1f)
+
 ## [0.9.7] - 2026-12-16
 
 LaTeX documents with their compiled PDF, Open with Folio for folders, and update download progress.
@@ -146,6 +156,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.9.8]: https://github.com/bbuehne/Folio/releases/tag/v0.9.8
 [0.9.7]: https://github.com/bbuehne/Folio/releases/tag/v0.9.7
 [0.9.6]: https://github.com/bbuehne/Folio/releases/tag/v0.9.6
 [0.9.5]: https://github.com/bbuehne/Folio/releases/tag/v0.9.5

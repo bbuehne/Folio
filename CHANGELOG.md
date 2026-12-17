@@ -6,8 +6,16 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-17
+
+Local history: every version of an open file, to compare and restore.
+
 ### Added
 - **Local history.** Folio keeps a version of each open file when it opens, each time another program (such as an agent) changes it, and each time you save, on this computer only. View > Local History (Ctrl+Alt+H) opens a History panel beside the document: versions newest first with what happened, when and the size change. Select one to see it read-only, two to compare them; Compare with current and Compare with previous do the same in one click. Restore puts a version back as an unsaved change that Ctrl+Z undoes; the file changes only when you save. Clear this file's history, and in Settings > Files > Local history the space used and Clear history, remove versions after asking. On by default: 30 days, 200 versions per file, 1 GiB in all. (folio-d64.1, ADR 0833)
+
+### Fixed
+- **Large documents with many code blocks render without a pause at the end.** The copy buttons of every code block were added in one step when the render finished, which could freeze the view for a moment on a slower computer; they are now added as each part of the document appears. (folio-kwn, ADR 0807)
+- **Opening or reloading a file holds it for less time.** On a busy computer Folio could keep a file open for up to a second while loading it, which can make an agent's save of that file fail; it is now closed within milliseconds. The same fix applies to reading a LaTeX document's compiled PDF. (folio-jj3, ADR 0832)
 
 ## [0.9.8] - 2026-12-16
 
@@ -159,6 +167,7 @@ The first public beta. It runs on Windows 11 (64-bit). The installer is not code
 
 The complete list, with Beads issue numbers, is in [docs/PROGRESS.md](docs/PROGRESS.md).
 
+[0.9.9]: https://github.com/bbuehne/Folio/releases/tag/v0.9.9
 [0.9.8]: https://github.com/bbuehne/Folio/releases/tag/v0.9.8
 [0.9.7]: https://github.com/bbuehne/Folio/releases/tag/v0.9.7
 [0.9.6]: https://github.com/bbuehne/Folio/releases/tag/v0.9.6

@@ -2633,3 +2633,24 @@ Built to ADR 0832's amendment of 2026-12-17 (Accepted (revisit)).
 - Not verified: a network share or slow disk (a dedicated thread is now blocked for such a read instead of a pool thread); many
   tabs restored at once start one short-lived thread per load (not timed); the measurements are from one machine (24 cores,
   Defender on) with synthetic pool load, not from a CI runner.
+
+
+### Change marks in the page (folio-d64.2.1)
+
+Built to the page-side addendum of ADR 0834 (Accepted (revisit)); the shell side (setting, menu/palette, status bar, FlaUI, screenshots)
+is folio-d64.2.2.
+
+- Bridge: `EditorSettings.changeMarks` (optional), page->host event `changeMarks.count`, `editor.action` `clearChangeMarks`; C# regenerated,
+  three golden files.
+- Built: lasting marks per mode (`untilNextWrite` default, `untilCleared` with mapping through later edits, `fade` as before) in the raw
+  view, rendered blocks and CSV rows; the 1.8 s fade then a steady lighter mark (reduced motion: steady at once; light, dark, high
+  contrast, forced colors); deletion separator in the rendered Markdown view; F8/Shift+F8 in raw, rendered and CSV (the diff and version
+  views keep their own); Escape clears when nothing else uses it; count event; one live announcement per write; "Changed outside Folio"
+  description on marked blocks.
+- Changed on purpose: `doc.applyEdits` with reason `revert` no longer marks (it clears, ADR 0834); `EditorPort.highlight` became
+  `setChangeMarks`/`revealChangeMark`; `DocumentObserver.highlighted` became `marksChanged`; `LivePreview.highlightChanged` became
+  `setMarks`. Tests that check the 1.8 s flash (reload.spec, csvReload.spec) now set `changeMarks: 'fade'` in their hello; the old
+  Vitest `previewHighlight` cases were rewritten for the new API (the "clears after 1.8 s" cases moved to the tracker tests).
+- Known limits: no separator for a deletion whose line run lands on a block (ADR 0355 marks the block), before the first or after the
+  last block, nor in CSV; `graphify affected` found no unique node for `EditorSettings` in the worktree's fresh graph, so the affected
+  set was found by grep (page: session, main, pageHost; host: generated records, settings builder, test support).

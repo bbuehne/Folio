@@ -360,8 +360,8 @@ export function combineObservers(...observers: readonly DocumentObserver[]): Doc
     readOnlyChanged: (doc) => {
       for (const o of observers) o.readOnlyChanged?.(doc);
     },
-    highlighted: (doc, lineRanges) => {
-      for (const o of observers) o.highlighted?.(doc, lineRanges);
+    marksChanged: (doc, state) => {
+      for (const o of observers) o.marksChanged?.(doc, state);
     },
     closed: () => {
       for (const o of observers) o.closed();

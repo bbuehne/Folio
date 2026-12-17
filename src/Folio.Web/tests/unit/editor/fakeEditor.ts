@@ -8,7 +8,7 @@
  */
 import type { MonacoContentChange } from '../../../src/bridge/monaco';
 import type { EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../../../src/bridge/protocol';
-import type { ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from '../../../src/editor/ports';
+import type { ChangeMarksDrawing, ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from '../../../src/editor/ports';
 
 interface UndoEntry {
   altBefore: number;
@@ -204,7 +204,10 @@ export class FakeEditor implements EditorPort {
   snapshot: ViewSnapshot = { selections: [], firstVisibleLine: 1, scrollTop: 0 };
   restored: { selections: readonly Selection[]; scrollTop: number | undefined }[] = [];
   revealed: { line: number; column: number }[] = [];
-  highlighted: (readonly TextRange[])[] = [];
+  /** Every `setChangeMarks` call, in order. */
+  marksDrawn: ChangeMarksDrawing[] = [];
+  /** The lines `revealChangeMark` went to. */
+  markReveals: number[] = [];
   readonly #viewListeners = new Set<() => void>();
   #renderWaiters: (() => void)[] = [];
   /** When true, `whenRendered` resolves immediately. */
@@ -252,8 +255,12 @@ export class FakeEditor implements EditorPort {
     this.revealedRanges.push(range);
   }
 
-  highlight(ranges: readonly TextRange[]): void {
-    this.highlighted.push(ranges);
+  setChangeMarks(marks: ChangeMarksDrawing): void {
+    this.marksDrawn.push(marks);
+  }
+
+  revealChangeMark(line: number): void {
+    this.markReveals.push(line);
   }
 
   whenRendered(): Promise<void> {

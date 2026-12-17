@@ -260,6 +260,63 @@ public sealed class ThemeModeJsonConverter : JsonConverter<ThemeMode>
     }
 }
 
+/// <summary>
+/// How the marks of an outside write behave (ADR 0834): <c>untilNextWrite</c> keeps them until the next outside write replaces them, <c>untilCleared</c> lets them add up until the user clears them, <c>fade</c> is the 1.8 s flash only.
+/// </summary>
+[JsonConverter(typeof(ChangeMarksModeJsonConverter))]
+public enum ChangeMarksMode
+{
+    /// <summary>Wire value <c>untilNextWrite</c>.</summary>
+    UntilNextWrite,
+    /// <summary>Wire value <c>untilCleared</c>.</summary>
+    UntilCleared,
+    /// <summary>Wire value <c>fade</c>.</summary>
+    Fade,
+}
+
+/// <summary>Wire names of <see cref="ChangeMarksMode"/>.</summary>
+public static class ChangeMarksModeWire
+{
+    public static string ToWire(this ChangeMarksMode value) => value switch
+    {
+        ChangeMarksMode.UntilNextWrite => "untilNextWrite",
+        ChangeMarksMode.UntilCleared => "untilCleared",
+        ChangeMarksMode.Fade => "fade",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out ChangeMarksMode value)
+    {
+        switch (wire)
+        {
+            case "untilNextWrite": value = ChangeMarksMode.UntilNextWrite; return true;
+            case "untilCleared": value = ChangeMarksMode.UntilCleared; return true;
+            case "fade": value = ChangeMarksMode.Fade; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="ChangeMarksMode"/> as its wire string. Unknown values fail.</summary>
+public sealed class ChangeMarksModeJsonConverter : JsonConverter<ChangeMarksMode>
+{
+    public override ChangeMarksMode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("ChangeMarksMode must be a JSON string.");
+        }
+
+        return ChangeMarksModeWire.TryParse(reader.GetString(), out ChangeMarksMode value) ? value : throw new JsonException("Unknown ChangeMarksMode value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, ChangeMarksMode value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
 [JsonConverter(typeof(PageKindJsonConverter))]
 public enum PageKind
 {

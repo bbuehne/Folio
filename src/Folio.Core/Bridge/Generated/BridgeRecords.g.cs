@@ -252,6 +252,12 @@ public sealed record EditorSettings
     /// </summary>
     [JsonPropertyName("interfaceScale")]
     public double? InterfaceScale { get; init; }
+
+    /// <summary>
+    /// <c>editor.changeMarks</c> (M9, folio-d64.2.1, ADR 0834): how long the marks of what an outside write changed stay. Optional so older hosts stay valid; the page uses <c>untilNextWrite</c> when it is absent.
+    /// </summary>
+    [JsonPropertyName("changeMarks")]
+    public ChangeMarksMode? ChangeMarks { get; init; }
 }
 
 /// <summary>
@@ -932,10 +938,22 @@ public sealed record EditorActionPayload
     public required string DocId { get; init; }
 
     /// <summary>
-    /// <c>formatTable</c>: format the Markdown table at the caret. Unknown actions are ignored.
+    /// <c>formatTable</c>: format the Markdown table at the caret. <c>clearChangeMarks</c>: remove the marks of outside writes (ADR 0834). Unknown actions are ignored.
     /// </summary>
     [JsonPropertyName("action")]
     public required string Action { get; init; }
+}
+
+/// <summary>
+/// <c>changeMarks.count</c> (W-&gt;H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none). Sent when the count changes, so the status bar can show it while marks are shown.
+/// </summary>
+public sealed record ChangeMarksCountPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("count")]
+    public required long Count { get; init; }
 }
 
 /// <summary>

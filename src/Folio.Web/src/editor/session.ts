@@ -25,6 +25,7 @@ import { BridgeRequestError } from '../bridge/client';
 import { fromMonacoChanges } from '../bridge/monaco';
 import type {
   ChangeOrigin,
+  ChangeMarksCountPayload,
   CommandInvokePayload,
   DocApplyEditsPayload,
   DocApplyEditsResult,
@@ -56,6 +57,7 @@ import type {
 } from '../bridge/protocol';
 import { lfSha256 } from '../bridge/text';
 import { changedLineRanges, type LineRange, mapLineThroughEdits } from './changedRegions';
+import { ChangeMarkTracker, DEFAULT_CHANGE_MARKS_MODE, type MarksState, stepRun } from './changeMarks';
 import type { RenderState } from '../renderState';
 import { clampZoom, stepZoom, type ZoomKey } from './keyboard';
 import { resolveLanguageId } from './languageIds';
@@ -78,6 +80,8 @@ export interface SessionEvents {
   'log.write': LogWritePayload;
   /** Sent by the outline for an HTML document (folio-y2u.7, ADR 0533), through the same emitter. */
   'view.revealPreview': ViewRevealPreviewPayload;
+  /** How many places the change marks cover (folio-d64.2.1, ADR 0834). */
+  'changeMarks.count': ChangeMarksCountPayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;
@@ -100,6 +104,8 @@ export interface SessionOptions {
    * `doc.open`), and once at construction. The preview, the CSV table and the diff view follow it (ADR 0734).
    */
   onZoom?: (zoom: number) => void;
+  /** An outside write marked `places` places (ADR 0834): the live announcement, once per write. Not called for 0. */
+  onChangeMarksWritten?: (places: number) => void;
 }
 
 /** A reload the host applied with `highlight: true` (ADR 0352): what "What changed" needs to open its diff. */
@@ -143,8 +149,11 @@ export interface DocumentObserver {
   languageChanged(doc: ObservedDocument): void;
   /** `doc.setOptions` changed the read-only state. */
   readOnlyChanged?(doc: ObservedDocument): void;
-  /** A host edit with `highlight: true` was applied; `lineRanges` are the changed lines of the new text (ADR 0355). Follows `changed`. */
-  highlighted?(doc: ObservedDocument, lineRanges: readonly LineRange[]): void;
+  /**
+   * The change marks changed (ADR 0834, 0355): an outside write marked lines, a later edit moved or dropped marks, or they were
+   * cleared. Follows `changed`; the line numbers are those of the text as it is now.
+   */
+  marksChanged?(doc: ObservedDocument, state: MarksState): void;
   /** The document was closed (replaced by another `doc.open` or the session disposed). */
   closed(): void;
 }
@@ -206,6 +215,10 @@ export class EditorSession {
   #settingEol = false;
   #viewStateTimer: ReturnType<typeof setTimeout> | undefined;
   readonly #viewSubscription: Disposable;
+  /** The change marks of the open document (ADR 0834). */
+  readonly #marks: ChangeMarkTracker;
+  /** The count last sent in `changeMarks.count`. */
+  #sentMarkCount = 0;
 
   constructor(editor: EditorPort, options: SessionOptions) {
     this.#editor = editor;
@@ -217,6 +230,15 @@ export class EditorSession {
     this.#observer = options.observer;
     this.#hostChanges = options.hostChanges;
     this.#onZoom = options.onZoom ?? ((): void => undefined);
+    const written = options.onChangeMarksWritten;
+    this.#marks = new ChangeMarkTracker({
+      onChange: (state) => {
+        this.#marksChanged(state);
+      },
+      onWrite: (places) => {
+        if (places > 0) written?.(places);
+      },
+    });
     this.#viewSubscription = editor.onDidChangeView(() => {
       this.#scheduleViewState();
     });
@@ -351,11 +373,14 @@ export class EditorSession {
       if (mapped.line !== view.firstVisibleLine || !mapped.exact) this.#editor.scrollToLine(mapped.line, mapped.exact ? (view.firstVisibleOffset ?? 0) : 0);
     }
 
-    if (payload.highlight) {
-      this.#editor.highlight(ranges);
+    if (payload.reason === 'revert') {
+      this.#marks.clear(); // the text is the disk's again: nothing to point at (ADR 0834)
+    } else if (payload.highlight) {
       const lineRanges = changedLineRanges(ranges, doc.model.getLineCount());
-      this.#observer?.highlighted?.(observed(doc), lineRanges);
+      this.#marks.hostWrite(lineRanges, payload.edits);
       if (previousText !== undefined) this.#hostChanges?.reloaded({ docId: doc.docId, version: doc.version, previousText, lineRanges });
+    } else {
+      this.#marks.hostEdit(payload.edits);
     }
 
     return { version: doc.version };
@@ -417,6 +442,7 @@ export class EditorSession {
     const previous = this.#settings;
     this.#settings = settings;
     this.#defaultZoom = clampZoom(settings.defaultZoom ?? 1);
+    this.#marks.setMode(settings.changeMarks ?? DEFAULT_CHANGE_MARKS_MODE);
     const doc = this.#doc;
     if (doc !== undefined && doc.overrides.tabSize === undefined && (previous.tabSize !== settings.tabSize || previous.insertSpaces !== settings.insertSpaces)) {
       doc.model.setIndentation(settings.tabSize, settings.insertSpaces, false);
@@ -504,6 +530,7 @@ export class EditorSession {
   #close(): void {
     const doc = this.#doc;
     if (doc === undefined) return;
+    this.#marks.reset(); // while the document is still current: the count event names it
     this.#doc = undefined;
     this.#lastSaved = undefined;
     doc.subscription.dispose();
@@ -535,16 +562,66 @@ export class EditorSession {
     // After an undo Monaco restores an earlier alternative id; report the version it stood for.
     const altVersionId = doc.altToVersion.get(alt) ?? doc.version;
     if (!doc.altToVersion.has(alt)) doc.altToVersion.set(alt, doc.version);
+    const changes = fromMonacoChanges(e.changes);
     this.#emit('doc.changed', {
       docId: doc.docId,
       baseVersion,
       version: doc.version,
       altVersionId,
-      changes: fromMonacoChanges(e.changes),
+      changes,
       origin,
     });
     this.#observer?.changed(observed(doc));
-    if (origin !== 'host') this.#hostChanges?.edited(doc.docId);
+    if (origin !== 'host') {
+      // The user's own edit: the raw marks go, the rendered view keeps the marks of blocks it did not touch (ADR 0834).
+      this.#marks.userEdit(changes, hasRenderedView(doc.languageId));
+      this.#hostChanges?.edited(doc.docId);
+    }
+  }
+
+  /** The marks changed: the raw view, the preview and the host (the count) follow. */
+  #marksChanged(state: MarksState): void {
+    const doc = this.#doc;
+    if (doc === undefined) return;
+    const raw = state.rawVisible && state.runs.length > 0;
+    this.#editor.setChangeMarks({ runs: raw ? state.runs : [], fresh: raw ? state.fresh : [], fade: state.mode === 'fade' });
+    this.#observer?.marksChanged?.(observed(doc), state);
+    const count = this.#marks.count;
+    if (count !== this.#sentMarkCount) {
+      this.#sentMarkCount = count;
+      this.#emit('changeMarks.count', { docId: doc.docId, count });
+    }
+  }
+
+  /** How many places the change marks cover (0 in `fade` mode and when there are none). */
+  get changeMarkCount(): number {
+    return this.#marks.count;
+  }
+
+  /** The marks as the views draw them. */
+  get changeMarks(): MarksState {
+    return this.#marks.state;
+  }
+
+  /** Escape and "Clear change marks": removes every mark. True when there was one. */
+  clearChangeMarks(): boolean {
+    const had = this.#marks.state.runs.length > 0;
+    this.#marks.clear();
+    return had;
+  }
+
+  /**
+   * F8 / Shift+F8 in the raw view: the caret to the start of the next / previous marked run, wrapping; the view scrolls only
+   * when the line is out of view. False (nothing done) when the raw view has no marks.
+   */
+  goToChangeMark(dir: 1 | -1): boolean {
+    const state = this.#marks.state;
+    if (this.#doc === undefined || !state.rawVisible || state.runs.length === 0) return false;
+    const line = this.#editor.getViewSnapshot().selections[0]?.active.line ?? 1;
+    const run = stepRun(state.runs, line, dir);
+    if (run === undefined) return false;
+    this.#editor.revealChangeMark(run.start);
+    return true;
   }
 
   async #completeRender(docId: string, seq: number): Promise<void> {
@@ -628,6 +705,12 @@ export class EditorSession {
   #report(message: string): void {
     this.#emit('error.report', { message, source: 'error' });
   }
+}
+
+/** True for the documents the rendered view draws (Markdown and CSV/TSV): the only ones whose marks outlive the user's typing. */
+function hasRenderedView(languageId: string): boolean {
+  const id = languageId.trim().toLowerCase();
+  return id === 'markdown' || id === 'csv' || id === 'tsv';
 }
 
 /** A snapshot of the open document for the observer; the text is read from the model on demand. */

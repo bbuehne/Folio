@@ -67,3 +67,69 @@ offers `untilCleared` (marks add up) and `fade` (the 1.8 s flash only, as before
 
 - **A second, block-level highlight system driven by the patch's "built" blocks** (this record's first draft): duplicates
   ADR 0355 and disagrees with it on moved blocks. Rejected.
+
+
+## Addendum 2026-12-17: the page side (folio-d64.2.1, Accepted (revisit))
+
+Built in `src/Folio.Web` (`editor/changeMarks.ts`, `session.ts`, `monacoAdapter.ts`, `render/preview.ts`, `main.ts`, `changed.css`).
+
+### Bridge (versioned through `protocol.ts`, regenerated C#, golden files)
+
+- `EditorSettings.changeMarks?: 'untilNextWrite' | 'untilCleared' | 'fade'` (C# `ChangeMarksMode`), in `bridge.hello` and
+  `settings.changed`. Optional; absent means `untilNextWrite`. The shell task (folio-d64.2.2) maps `editor.changeMarks` to it.
+  ("Off" of the ADR text is the same as `fade`: only the 1.8 s flash is left.)
+- `changeMarks.count` (W->H event, M9): `{ docId, count }`. Sent when the number of marked places changes, including to 0
+  (cleared, typed over, Revert, `doc.open`, document closed). In `fade` mode nothing is counted and nothing is sent.
+- Clearing from the host reuses `editor.action` with `action: 'clearChangeMarks'` (no new message).
+- Goldens: `changeMarks.count.event.json`, `settings.changed.event.change-marks.json`, `editor.action.event.clear-change-marks.json`.
+  Changing `EditorSettings` touches the generated `BridgeRecords.g.cs`, `EditorSession` and `main.ts` on the page and the host's
+  settings builder (the field stays null until folio-d64.2.2 fills it).
+
+### How the modes work
+
+One state (`MarksState`: merged line runs, the `fresh` runs of the newest write, `rawVisible`, mode, generation) is held by
+`ChangeMarkTracker` in the session and drawn by both views, so they cannot disagree.
+
+- `untilNextWrite`: a write with `highlight: true` replaces all marks with its own runs (ADR 0355 line runs, unchanged).
+- `untilCleared`: the old runs are mapped through the new write's edits (`mapRunsThroughEdits`: both edges of a run are moved
+  through the edits like a sticky range; a run whose lines were all deleted has no extent left and is dropped) and the new runs
+  are merged in. The same mapping follows other host edits (an accepted hunk, Replace in Files).
+- `fade`: today's behaviour: the runs live 1.8 s, nothing is counted.
+- A new write's runs are `fresh` for 1.8 s (the tracker's timer): drawn with the existing fade (`-new`), then they settle to the
+  steady mark (lighter tint `--folio-changed-tint-steady`, the margin bar). Reduced motion (OS or host flag): steady at once.
+  Forced colors and high contrast as in ADR 0353 (outline instead of tint).
+- Raw view: Monaco decorations (`folio-host-mark`, `folio-host-mark-new`; `fade` keeps `folio-host-change`). Rendered view:
+  `folio-changed` plus `folio-changed-steady`/`-new` on blocks and CSV rows, drawn as a function of the runs and the shown render
+  (marks wait for the render of the document's current version; an element that no longer qualifies loses its mark).
+
+### Dropped when
+
+The user types, pastes, undoes or redoes: raw marks go; a rendered mark stays unless the edit touched its lines (the other runs
+are moved by the edit). A document with no rendered view (not Markdown/CSV/TSV) loses every mark then. `doc.applyEdits` with reason
+`revert` clears; `doc.open` or closing clears. Escape and `clearChangeMarks` clear.
+
+### Deletion separator
+
+`separatorSlots(runs, blocks)`: a run that shares a line with no block and lies between two blocks puts one
+`<div class="folio-removed-marker" role="separator" aria-label="Content removed here">` in front of the following block. It has no
+height, padding or border, so the margins around it collapse through it and no block moves (the dashed line is its `::before`).
+The patcher walks siblings, so the separators are taken out right before each patch and put back after it. Limit: a run before the
+first or after the last block, or a deletion whose line run lands on a block (a pure deletion marks "the line it started at", ADR
+0355, so deleting whole lines directly above a block marks that block instead) draws no separator. Not extended to CSV rows.
+
+### Keys
+
+- F8 / Shift+F8: a capture listener on the window (`main.ts`) routes to the pane that holds the focus (the preview pane, else the
+  editor pane, else the view mode). It does nothing while the diff or version view is open: those take F8 in their own pane capture
+  and keep their meaning. Raw: the caret goes to the start of the next/previous run (`stepRun`, wrapping) and the line is revealed
+  only when it is out of view. Rendered: `stepMark` over the marks in document order, continuing from the last one, else from the top
+  of the view; wraps; `scrollIntoView({block: 'nearest'})`; a marked block takes focus (`tabindex=-1` added while marked), a
+  separator is announced. F8 is not forwarded to the host.
+- Escape: bubble-phase listeners on the editor and preview panes, only when `defaultPrevented` is false (Monaco's widgets and
+  multi-cursor, the find bar and the "What changed" bar take theirs first) and only when there is a mark to clear.
+
+### Accessibility
+
+Marked blocks and rows get `aria-describedby` to one hidden element "Changed outside Folio" (not set when the element has its own).
+One polite live region (`#folio-live-announcer`, outside the panes) says "4 places changed outside Folio" once per write
+(`places` = runs of that write; 1: "1 place changed outside Folio"), and "Content removed here" when F8 stops at a separator.

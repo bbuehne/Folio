@@ -101,12 +101,14 @@ async function modelText(page: Page): Promise<string> {
 
 const bar = (page: Page): ReturnType<Page['locator']> => page.locator('.folio-whatchanged');
 
-const REDUCED: HelloResult = { ...DEFAULT_HELLO, theme: { ...DEFAULT_HELLO.theme, reducedMotion: true } };
-const ANIMATED: HelloResult = { ...DEFAULT_HELLO, theme: { ...DEFAULT_HELLO.theme, reducedMotion: false } };
+/** These specs test the 1.8 s flash itself (ADR 0353), which is the `fade` mode; the lasting marks are in changeMarks.spec.ts (ADR 0834). */
+const FADE: HelloResult = { ...DEFAULT_HELLO, settings: { ...DEFAULT_HELLO.settings, changeMarks: 'fade' } };
+const REDUCED: HelloResult = { ...FADE, theme: { ...DEFAULT_HELLO.theme, reducedMotion: true } };
+const ANIMATED: HelloResult = { ...FADE, theme: { ...DEFAULT_HELLO.theme, reducedMotion: false } };
 
 test.describe('changed-region highlight in the raw view', () => {
   test('marks exactly the lines the reload changed, then clears them', async ({ page }) => {
-    const env = await openEditorPage(page);
+    const env = await openEditorPage(page, { hello: FADE });
     await open(page);
     // Paragraph 2 changes (one line), paragraph 4 gains a line (a replaced line and an inserted one).
     await reload(page, [replaceLine(lineOf(2), paragraphLength(2), 'Paragraph 2 rewritten.'), replaceLine(lineOf(4), paragraphLength(4), 'Paragraph 4 first.\nParagraph 4 second.')]);
@@ -118,7 +120,7 @@ test.describe('changed-region highlight in the raw view', () => {
   });
 
   test('a pure deletion marks the line the text was removed at; highlight false marks nothing and shows no bar', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page);
     await reload(page, [{ range: { startLine: lineOf(3), startColumn: 1, endLine: lineOf(3) + 2, endColumn: 1 }, text: '' }]);
     await expect.poll(() => highlightedLines(page)).toEqual(['Paragraph 4 text.']);
@@ -179,7 +181,7 @@ test.describe('scroll and cursor stay put across a reload', () => {
   }
 
   test('a reload above the viewport keeps the same text in view and the caret on the same text', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     const before = await openScrolled(page, 50, 52);
     await emit(page, 'view.setMode', { docId: 'd1', mode: 'raw' });
     // Three lines are added above the viewport (paragraph 5 grows to four lines).
@@ -193,7 +195,7 @@ test.describe('scroll and cursor stay put across a reload', () => {
   });
 
   test('a reload below the viewport changes neither the scroll position nor the caret', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     const before = await openScrolled(page, 20, 22);
     await reload(page, [replaceLine(lineOf(90), paragraphLength(90), 'Paragraph 90 rewritten\nand longer.')]);
     const after = await viewState(page);
@@ -208,7 +210,7 @@ test.describe('changed-region highlight in the rendered view', () => {
     page.locator('#folio-preview .folio-markdown > [data-folio-changed]').evaluateAll((els) => els.map((e) => e.textContent.trim()));
 
   test('marks the blocks whose source lines changed, then clears them', async ({ page }) => {
-    const env = await openEditorPage(page);
+    const env = await openEditorPage(page, { hello: FADE });
     await open(page, docOpen(), 'rendered');
     await reload(page, [replaceLine(lineOf(2), paragraphLength(2), 'Paragraph 2 rewritten.'), replaceLine(lineOf(4), paragraphLength(4), 'Paragraph 4 changed.')]);
     await expect.poll(() => marked(page)).toEqual(['Paragraph 2 rewritten.', 'Paragraph 4 changed.']);
@@ -218,7 +220,7 @@ test.describe('changed-region highlight in the rendered view', () => {
   });
 
   test('a reload without highlight marks nothing', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page, docOpen(), 'rendered');
     await reload(page, [replaceLine(lineOf(2), paragraphLength(2), 'quiet')], { highlight: false });
     await expect(page.locator('#folio-preview .folio-markdown')).toContainText('quiet');
@@ -226,7 +228,7 @@ test.describe('changed-region highlight in the rendered view', () => {
   });
 
   test('both panes are marked in split mode', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page, docOpen(), 'split');
     await reload(page, [replaceLine(lineOf(2), paragraphLength(2), 'Paragraph 2 rewritten.')]);
     await expect.poll(() => marked(page)).toEqual(['Paragraph 2 rewritten.']);

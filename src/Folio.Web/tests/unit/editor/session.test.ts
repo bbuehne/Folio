@@ -274,7 +274,18 @@ describe('EditorSession requests', () => {
       { docId: 'd1', baseVersion: 7, version: 8, altVersionId: 8, origin: 'host', changes: [edit(4, 1, 4, 5, 'FOUR'), edit(1, 1, 1, 4, 'ONE')] },
     ]);
     expect(editor.models[0]?.getLfText()).toBe('ONE\ntwo\nthree\nFOUR');
-    expect(editor.highlighted).toEqual([[edit(1, 1, 1, 4, '').range, edit(4, 1, 4, 5, '').range]]);
+    // The marked lines of the new text: 'ONE' on line 1 and 'FOUR' on line 4 (ADR 0355), drawn as steady marks that play the fade first.
+    expect(editor.marksDrawn.at(-1)).toEqual({
+      runs: [
+        { start: 1, end: 1 },
+        { start: 4, end: 4 },
+      ],
+      fresh: [
+        { start: 1, end: 1 },
+        { start: 4, end: 4 },
+      ],
+      fade: false,
+    });
     // A user edit afterwards is tagged user again.
     editor.models[0]?.userEdit([edit(1, 1, 1, 1, 'x')]);
     expect(changed(sent)[1]?.origin).toBe('user');
@@ -290,7 +301,7 @@ describe('EditorSession requests', () => {
     session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(1, 1, 1, 4, 'one\nand\nmore')], reason: 'reload', highlight: false, keepScroll: true });
     expect(editor.scrolledToLine).toEqual([{ line: 5, offsetPx: 7 }]);
     expect(editor.restored).toEqual([]);
-    expect(editor.highlighted).toEqual([]);
+    expect(editor.marksDrawn).toEqual([]);
   });
 
   it('doc.applyEdits with keepScroll leaves the scroll alone when nothing above the view moved, at the top, or without keepScroll', () => {

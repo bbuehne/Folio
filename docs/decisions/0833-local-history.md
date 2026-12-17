@@ -1,6 +1,6 @@
 # 0833. Local history: a version of a document each time it changes, kept in Folio's data folder
 
-- **Status:** Proposed (owner decisions q38 to q41 pending; the parts marked *Decided* are the orchestrator's)
+- **Status:** Accepted (2026-12-16; owner decisions q38 to q41, the rest the orchestrator's, revisit)
 - **Date:** 2026-12-16
 - **Tasks:** folio-d64.1 (epic folio-d64)
 - **Builds on:** [ADR 0026](0026-persistence-locations.md) (data locations), [ADR 0351](0351-diff-view-in-the-page.md) (diff view),
@@ -52,15 +52,15 @@ What already exists and shapes the design:
 - **Failure behaviour.** A history write that fails (disk full, permission) is logged and the document keeps working; history
   is never a reason a save or a reload fails.
 
-### For the owner (queued as q38 to q41, one group)
+### Owner decisions (2026-12-16, q38 to q41)
 
-1. **Which files** (q38): open tabs only (cheap, no new reads) or also every file that changes in the open workspace folder
-   (covers files an agent touches that you never opened, but means reading them, so new handles on agents' files).
-2. **Which versions** (q39): every external change and every Folio save plus the version at open, or external changes only.
-3. **Retention and default** (q40): on by default, keeping each file's versions for 30 days, at most 200 versions per file and
-   1 GiB in all (oldest go first); or off by default.
-4. **Restore** (q41): put the old version into the tab as an unsaved change (one undo step; Save writes it; matches SPEC 5.3's
-   explicit-save rule) or write the file at once after a confirmation.
+1. **Which files:** open tabs only. No new reads of files Folio does not already watch; the workspace folder may follow later.
+2. **Which versions:** the version at open, every external (agent) write, and every Folio save.
+3. **Retention and default:** on by default; each file's versions are kept 30 days, at most 200 per file, at most 1 GiB in all;
+   the oldest go first. Settings can turn it off and change the caps.
+4. **Restore:** puts the chosen version into the tab as an unsaved change (one undo step); the file changes only when the
+   user saves (SPEC 5.3). A version whose bytes do not decode with the tab's encoding is offered as text with a note, never
+   written silently.
 
 ## Consequences
 

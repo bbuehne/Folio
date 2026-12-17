@@ -150,6 +150,7 @@ Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 - **Remote content.** Markdown pages do not load remote images until you allow it. HTML pages have their own switch. When allowed, Folio fetches the content itself, from public addresses only.
 - **The MCP server** talks to the agent over standard input and output. It opens no network port.
 - Crash reports and logs stay on your computer. Links you click open in your web browser.
+- **Local history.** Folio keeps copies of the files you have open (when they open, when another program changes them and when you save) in `%LOCALAPPDATA%\Folio\History`, on this computer only. By default it keeps 30 days, at most 200 versions per file and 1 GiB in all. Turn it off, change the limits or clear it in Settings > Files > Local history. Uninstalling Folio does not remove it; Clear history does, or delete the folder.
 - Folio shows documents with the Microsoft Edge WebView2 Runtime, which is part of Windows. Microsoft's privacy statement covers it.
 
 ## Your files are safe

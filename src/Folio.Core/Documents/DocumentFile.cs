@@ -67,7 +67,9 @@ public static class DocumentFile
             () =>
             {
                 var disk = new DiskState(fullPath, ContentHash.Compute(bytes), bytes.LongLength, lastWrite);
-                return DocumentCodec.Decode(bytes, disk, options, cancellationToken);
+                DocumentLoadResult result = DocumentCodec.Decode(bytes, disk, options, cancellationToken);
+                result.Bytes = bytes; // the bytes just hashed, for local history (ADR 0833): no second read
+                return result;
             },
             cancellationToken).ConfigureAwait(false);
     }
@@ -184,7 +186,7 @@ public static class DocumentFile
     {
         EncodedDocument encoded = await Task.Run(() => DocumentCodec.Encode(document), cancellationToken).ConfigureAwait(false);
         WriteResult written = await WriteAsync(path, encoded, overwrite, selfSave, cancellationToken).ConfigureAwait(false);
-        return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles);
+        return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles) { Bytes = encoded.Bytes };
     }
 
     /// <summary>

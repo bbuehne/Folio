@@ -30,7 +30,7 @@ namespace Folio.Core.History;
 /// only files with Folio's own names directly in <c>blobs</c> and <c>files</c>, never through a junction or symbolic link.</para>
 /// <para>Thread-safe; every method runs its file work on the thread pool. Several Folio processes may share one store.</para>
 /// </summary>
-public sealed partial class HistoryStore
+public sealed partial class HistoryStore : IHistoryStore
 {
     /// <summary>Folder of the content blobs.</summary>
     public const string BlobsFolderName = "blobs";

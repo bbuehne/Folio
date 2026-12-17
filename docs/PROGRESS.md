@@ -2460,3 +2460,40 @@ Built to ADR 0833 (Accepted) and its addendum (store locking and ordering, Accep
 - Not verified: behaviour on a really full disk or a denied ACL (simulated by a folder where an index should be and a file
   where the history folder should be); two real Folio processes (simulated by two stores in one process, which uses the same
   OS sharing rules); performance with thousands of files or 1 GiB of blobs.
+
+### Local history capture (folio-d64.1.2)
+
+Built to ADR 0833 and its capture addendum (queue, backpressure and maintenance cadence, Accepted (revisit)).
+
+- Built: `Folio.Core.History.HistoryRecorder` (one ordered queue and one worker for all files; bounded at 256 captures and
+  64 MiB pending, dropping the oldest pending capture when full, counted and logged; maintenance on request, after every 100
+  stored versions and hourly; shutdown cancels maintenance at once and drains for a bounded time), `IHistoryStore` (seam,
+  implemented by `HistoryStore`), `HistoryOptions.FromSettings`. `DocumentLoadResult.Bytes` and `SaveResult.Bytes` (the bytes
+  a load read and a save wrote, so capture never reads the user's file again). `Folio.ViewModels.History.HistoryCapture`
+  hooks: open from disk (`WindowViewModel`), session restore loads, Revert and Reopen with Encoding (kind `opened`); external
+  changes for paths an open tab watches (`ExternalChangeService.DeliverAsync`, kind `external` with the monitor's hash and
+  previous hash; `deleted` without content; nothing for a change without bytes, which is never read); Save and Save As
+  (`saved`, exact bytes written; autosave goes through the same path); the tree's Rename of an open file (`renamed`, stored
+  hash). Replace in Files edits open tabs as unsaved changes, so it is captured when that tab is saved. `AppViewModel.AttachHistory`;
+  `PrimaryShell` builds the store and recorder, requests maintenance at `ApplicationIdle` with the build-folder pruner, and
+  shuts the recorder down after the last window (3 s drain, 2 s more at most).
+- Settings (additive, schema version unchanged): `history.enabled` (true), `history.maxAgeDays` (30, 1 to 3650),
+  `history.maxVersionsPerFile` (200, 1 to 10000), `history.maxTotalBytes` (1 GiB, 16 MiB to 2^40), followed live (off stops
+  recording at once and discards pending captures). `graphify affected "SettingsSchema"` listed SettingsStore and the settings
+  tests; rerun: Core settings tests, `SettingsNavigationTests`, `SettingsViewModelTests`, `SettingsWindowStructureTests`.
+  Because every key must have a Settings row and card (existing tests), a minimal "Local history" group (switch and three
+  number fields) is on the Files page now; Clear history and space used stay with folio-d64.1.4.
+- Tests: Core `HistoryRecorderTests` (11: order and capture time, queue and byte bounds, off discards pending, settings
+  mapping, throwing and failing store, maintenance after N records, on request and on the fake clock hourly, shutdown cancels
+  maintenance and drains, shutdown with a stuck store is bounded, real store end to end), `HistorySettingsTests` (10),
+  `DocumentFileBytesTests` (5, encoding fixtures copied to temp). ViewModels `HistoryCaptureTests` (17, real store in a temp
+  data dir: open records one `opened` and reopen adds nothing, revert, two agent writes and a 40-write burst behind a held
+  store in order with previous hashes, deleted, large change without bytes (file locked against reads) records nothing,
+  unopened path records nothing, save with exact bytes for 5 encoding fixtures, Save As, throwing and failing stores never
+  fail a save or a reload, off/on live, caps live), `SettingsViewModelTests` +4.
+  Totals at this commit: Core 2925 (9 skipped, environment-dependent, as before), ViewModels 985, Architecture 17, all
+  passing; `SettingsWindowStructureTests` 19 passing. Build 0 warnings.
+- Not verified: the running app (no window tests, no Snap in this task): the Settings cards were checked by the structure
+  tests only, not by eye. Behaviour under a real agent burst against the real monitor (tests deliver events directly).
+  The "does not read the file" test is indirect: capture has no file access in its code; the test locks the file and checks
+  that nothing was queued and nothing faulted, which shows no read was attempted through the recorder.

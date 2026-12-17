@@ -511,4 +511,47 @@ public sealed class SettingsViewModelTests
         using SettingsViewModel vm = Create(h);
         Assert.False(vm.OpenSettingsFileCommand.CanExecute(null));
     }
+
+    // ---- local history (folio-d64.1.2, ADR 0833) ----
+
+    [Fact]
+    public void Local_history_controls_show_the_defaults_and_write_their_keys()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        Assert.True(vm.HistoryEnabled);
+        Assert.Equal("30", vm.HistoryMaxAgeDaysText);
+        Assert.Equal("200", vm.HistoryMaxVersionsText);
+        Assert.Equal("1024", vm.HistoryMaxTotalMibText);
+
+        vm.HistoryEnabled = false;
+        vm.HistoryMaxAgeDaysText = "7";
+        vm.HistoryMaxVersionsText = "50";
+        vm.HistoryMaxTotalMibText = "64";
+
+        Assert.Equal(new HistorySettings { Enabled = false, MaxAgeDays = 7, MaxVersionsPerFile = 50, MaxTotalBytes = 64L * 1024 * 1024 }, h.Store.Current.History);
+        Assert.Null(vm.HistoryMaxTotalError);
+    }
+
+    [Theory]
+    [InlineData(nameof(SettingsViewModel.HistoryMaxAgeDaysText), "0")]
+    [InlineData(nameof(SettingsViewModel.HistoryMaxVersionsText), "ten")]
+    [InlineData(nameof(SettingsViewModel.HistoryMaxTotalMibText), "1")]
+    public void An_invalid_local_history_limit_shows_an_error_and_is_not_written(string property, string text)
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        typeof(SettingsViewModel).GetProperty(property)!.SetValue(vm, text);
+
+        string? error = property switch
+        {
+            nameof(SettingsViewModel.HistoryMaxAgeDaysText) => vm.HistoryMaxAgeDaysError,
+            nameof(SettingsViewModel.HistoryMaxVersionsText) => vm.HistoryMaxVersionsError,
+            _ => vm.HistoryMaxTotalError,
+        };
+        Assert.NotNull(error);
+        Assert.Equal(new HistorySettings(), h.Store.Current.History);
+        Assert.Null(h.ReadFile());
+    }
 }

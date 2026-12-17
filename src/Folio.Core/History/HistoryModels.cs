@@ -56,6 +56,22 @@ public sealed record HistoryOptions
 
     /// <summary>How long an operation waits for the store's locks before it gives up with <see cref="HistoryRecordStatus.Busy"/>.</summary>
     public TimeSpan LockTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// <paramref name="basis"/> (the defaults when null) with the switch and the three caps of <paramref name="settings"/>
+    /// (<c>history.*</c> in settings.json). The values the settings do not name (version size limit, lock timeout) are kept.
+    /// </summary>
+    public static HistoryOptions FromSettings(Settings.HistorySettings settings, HistoryOptions? basis = null)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return (basis ?? new HistoryOptions()) with
+        {
+            Enabled = settings.Enabled,
+            MaxAge = TimeSpan.FromDays(settings.MaxAgeDays),
+            MaxVersionsPerFile = settings.MaxVersionsPerFile,
+            MaxTotalBytes = settings.MaxTotalBytes,
+        };
+    }
 }
 
 /// <summary>One version of one file, as one line of its index.</summary>

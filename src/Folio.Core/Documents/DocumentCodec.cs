@@ -34,6 +34,13 @@ public sealed class DocumentLoadResult
 
     /// <summary>Disk state of the bytes read (set for Loaded and Binary results of a file load; null when TooLarge or when decoding bytes from memory).</summary>
     public DiskState? Disk { get; }
+
+    /// <summary>
+    /// The exact bytes <see cref="DocumentFile.LoadAsync"/> read (their hash is <see cref="DiskState.Sha256"/> of <see cref="Disk"/>),
+    /// so a caller can keep them (local history's opened version, ADR 0833) without a second read of the file. Null when TooLarge
+    /// or when decoding bytes from memory.
+    /// </summary>
+    public ReadOnlyMemory<byte>? Bytes { get; internal set; }
 }
 
 /// <summary>Options for loading.</summary>

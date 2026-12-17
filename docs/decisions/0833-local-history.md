@@ -127,3 +127,42 @@ append cuts its partial line back, best effort.
   (`<64 hex>.jsonl`, `.lock`, `.jsonl.<32 hex>.tmp`); links and other names are counted as ignored and never followed or
   deleted; a `History`, `blobs` or `files` that is a link (or a file) makes every operation refuse, and nothing is created
   through it.
+
+## Addendum (2026-12-16, folio-d64.1.2): capture points, the queue and its backpressure, maintenance cadence
+
+Status of this addendum: **Accepted (revisit)**, decided while wiring capture.
+
+**Capture points (no extra read of a user file).** `DocumentLoadResult.Bytes` and `SaveResult.Bytes` now carry the bytes a load
+read and a save wrote. `opened`: a file opened from disk, a session-restore load, Revert and Reopen with Encoding (each read
+the file anyway; an unchanged file adds nothing, `AlreadyCurrent`). `external`: `ExternalChangeService.DeliverAsync`, only for
+a path an open tab watches, with the monitor's bytes, hash and previous hash; the event as the monitor sent it, so bytes that
+do not decode are still kept. `deleted`: without content, naming the previous hash. A rename away seen by the monitor is
+recorded as `deleted` at the tab's path: the index line has no "renamed from" field and the new path is not an open tab.
+`renamed`: Folio's own move of an open file (the tree's Rename), naming the stored hash. A change above the monitor's
+`MaxContentBytes` arrives without bytes and is not kept (logged and counted). `saved`: Save, Save As and autosave (same path).
+Replace in Files changes open tabs as unsaved edits, so their version is the next save.
+
+**One queue, one worker (`HistoryRecorder`).** Captures are queued in the order the UI thread saw them and written by one
+worker on the thread pool. One queue for all files keeps each file's versions in order (as required) and also keeps
+cross-file order, keeps disk work single-file at a time (records are short: a blob write and a line), and lets maintenance run
+on the same worker between records, so a pass never waits on Folio's own records and vice versa. A per-file queue would let a
+slow file not hold up others, but the store's per-file lock already serialises each file and the cost is not worth the extra
+moving parts now; revisit if one huge file's record measurably delays others.
+
+**Backpressure: bounded, drop the oldest pending.** At most 256 captures and 64 MiB of pending content; a new capture that
+would pass either drops the oldest pending captures (never the one in the store, never the new one; a single capture larger
+than 64 MiB is kept when it is alone). Each drop is counted and logged with the hashed path. Rejected alternatives: blocking
+the caller (the UI thread or the monitor's reader must never wait on disk), dropping the newest (the newest version is the one
+a user most likely wants back), unbounded (an agent rewriting a large file in a loop on a slow disk would grow memory without
+limit). The monitor's debounce already coalesces most bursts, so in practice the bound is reached only when the history disk is
+much slower than the agent.
+
+**Live switch.** `history.enabled`, `history.maxAgeDays`, `history.maxVersionsPerFile` and `history.maxTotalBytes` (additive
+keys) map to `HistoryOptions` through `HistoryOptions.FromSettings` and are applied on every settings change. Off refuses new
+captures, discards pending ones and the store refuses any record already started; existing history stays (and is trimmed).
+
+**Maintenance cadence.** A pass is requested at startup idle (with the LaTeX build-folder pruner and the recent-list pruner),
+after every 100 stored versions, and one hour after the previous timed request while Folio runs. Requests run on the
+recorder's worker after the queued records, never on the UI thread. At exit the recorder stops accepting captures, cancels a
+running pass at once, gives queued captures up to 3 s, then cancels and waits at most 2 s more; anything left is logged as
+abandoned (it was not seen by the store, so nothing is half-written).

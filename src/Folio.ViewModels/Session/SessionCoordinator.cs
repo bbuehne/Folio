@@ -510,7 +510,7 @@ public sealed class SessionCoordinator : IDisposable
         return number;
     }
 
-    private static async Task<TabPlan?> PlanTabAsync(
+    private async Task<TabPlan?> PlanTabAsync(
         TabRestore restore,
         IReadOnlyDictionary<string, RecoveredBuffer> recovered,
         CancellationToken cancellationToken)
@@ -579,7 +579,7 @@ public sealed class SessionCoordinator : IDisposable
         }
     }
 
-    private static Task<TabPlan?> PlanRecoveredAsync(RecoveredBuffer buffer, CancellationToken cancellationToken)
+    private Task<TabPlan?> PlanRecoveredAsync(RecoveredBuffer buffer, CancellationToken cancellationToken)
     {
         Guid? id = Guid.TryParse(buffer.TabId, out Guid parsed) ? parsed : null;
         var basePlan = new TabPlan(buffer.Document, null, Clean: false, id, null, ViewMode.Raw, TabViewState.Empty, false, []);
@@ -590,7 +590,7 @@ public sealed class SessionCoordinator : IDisposable
     /// A tab with unsaved text: untitled needs no baseline; a file tab gets the file as its baseline when the file
     /// still has exactly the bytes the buffer was based on, otherwise its baseline is unknown (dirty until saved).
     /// </summary>
-    private static async Task<TabPlan?> PlanDirtyAsync(TabPlan plan, TextDocument buffer, CancellationToken cancellationToken)
+    private async Task<TabPlan?> PlanDirtyAsync(TabPlan plan, TextDocument buffer, CancellationToken cancellationToken)
     {
         plan = plan with { Document = buffer, Clean = false };
         if (buffer.Disk is not { } original)
@@ -632,11 +632,12 @@ public sealed class SessionCoordinator : IDisposable
         _ => $"Folio's saved copy of them could not be read ({reason})",
     };
 
-    private static async Task<(TextDocument? Document, string? Problem)> LoadAsync(string path, CancellationToken cancellationToken)
+    private async Task<(TextDocument? Document, string? Problem)> LoadAsync(string path, CancellationToken cancellationToken)
     {
         try
         {
             DocumentLoadResult load = await DocumentFile.LoadAsync(path, cancellationToken: cancellationToken).ConfigureAwait(false);
+            _app.History?.Opened(load); // the restored tab's opening version, from the bytes just read (ADR 0833)
             return load.Status switch
             {
                 DocumentLoadStatus.Loaded when load.Document is not null => (load.Document, null),

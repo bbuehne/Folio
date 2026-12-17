@@ -92,6 +92,17 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             [nameof(PreviewThresholdMibText)] = new(
                 s => FormatNumber(s.LargeFile.PreviewThresholdBytes / BytesPerMib),
                 ParseThreshold),
+            [nameof(HistoryMaxAgeDaysText)] = new(
+                s => s.History.MaxAgeDays.ToString(Culture),
+                text => ParseInt(text, HistorySettings.MinMaxAgeDays, HistorySettings.MaxMaxAgeDays, "Keeping history", "days",
+                    v => s => s with { History = s.History with { MaxAgeDays = v } })),
+            [nameof(HistoryMaxVersionsText)] = new(
+                s => s.History.MaxVersionsPerFile.ToString(Culture),
+                text => ParseInt(text, HistorySettings.MinMaxVersionsPerFile, HistorySettings.MaxMaxVersionsPerFile, "Versions per file", "versions",
+                    v => s => s with { History = s.History with { MaxVersionsPerFile = v } })),
+            [nameof(HistoryMaxTotalMibText)] = new(
+                s => FormatNumber(s.History.MaxTotalBytes / BytesPerMib),
+                ParseHistoryTotal),
         };
 
         _openFileCommand = new AsyncRelayCommand(OpenSettingsFileAsync, () => _openFile is not null && !_disposed);
@@ -443,6 +454,45 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>Why <see cref="PreviewThresholdMibText"/> cannot be used, or null.</summary>
     public string? PreviewThresholdError => _numeric[nameof(PreviewThresholdMibText)].Error;
 
+    // ---- local history (ADR 0833) ----
+
+    /// <summary>Keep versions of open files (<c>history.enabled</c>). Off stops recording at once; existing history stays.</summary>
+    public bool HistoryEnabled
+    {
+        get => _shown.History.Enabled;
+        set => Commit(_shown.History.Enabled == value, s => s with { History = s.History with { Enabled = value } }, nameof(HistoryEnabled));
+    }
+
+    /// <summary>Days versions are kept, as typed (<c>history.maxAgeDays</c>).</summary>
+    public string HistoryMaxAgeDaysText
+    {
+        get => _numeric[nameof(HistoryMaxAgeDaysText)].Text;
+        set => SetNumeric(nameof(HistoryMaxAgeDaysText), value);
+    }
+
+    /// <summary>Why <see cref="HistoryMaxAgeDaysText"/> cannot be used, or null.</summary>
+    public string? HistoryMaxAgeDaysError => _numeric[nameof(HistoryMaxAgeDaysText)].Error;
+
+    /// <summary>Versions kept per file, as typed (<c>history.maxVersionsPerFile</c>).</summary>
+    public string HistoryMaxVersionsText
+    {
+        get => _numeric[nameof(HistoryMaxVersionsText)].Text;
+        set => SetNumeric(nameof(HistoryMaxVersionsText), value);
+    }
+
+    /// <summary>Why <see cref="HistoryMaxVersionsText"/> cannot be used, or null.</summary>
+    public string? HistoryMaxVersionsError => _numeric[nameof(HistoryMaxVersionsText)].Error;
+
+    /// <summary>Space for all history in MiB, as typed (stored in bytes, <c>history.maxTotalBytes</c>).</summary>
+    public string HistoryMaxTotalMibText
+    {
+        get => _numeric[nameof(HistoryMaxTotalMibText)].Text;
+        set => SetNumeric(nameof(HistoryMaxTotalMibText), value);
+    }
+
+    /// <summary>Why <see cref="HistoryMaxTotalMibText"/> cannot be used, or null.</summary>
+    public string? HistoryMaxTotalError => _numeric[nameof(HistoryMaxTotalMibText)].Error;
+
     // ---- file associations (an installed Folio applies them to the registry: Core ShellIntegrationFollower, ADR 0724) ----
 
     /// <summary>Offer Folio for Markdown files ("Open with", "Open with Folio"; never the default app, ADR 0720).</summary>
@@ -624,6 +674,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             nameof(ZoomPercentText) => nameof(ZoomPercentError),
             nameof(AutosaveDelayText) => nameof(AutosaveDelayError),
             nameof(PrintMarginMmText) => nameof(PrintMarginMmError),
+            nameof(HistoryMaxAgeDaysText) => nameof(HistoryMaxAgeDaysError),
+            nameof(HistoryMaxVersionsText) => nameof(HistoryMaxVersionsError),
+            nameof(HistoryMaxTotalMibText) => nameof(HistoryMaxTotalError),
             _ => nameof(PreviewThresholdError),
         });
     }
@@ -748,6 +801,26 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
         long value = (long)bytes;
         return new NumericParse(s => s with { LargeFile = s.LargeFile with { PreviewThresholdBytes = value } }, null);
+    }
+
+    private static NumericParse ParseHistoryTotal(string text)
+    {
+        double minMib = HistorySettings.MinMaxTotalBytes / BytesPerMib;
+        double maxMib = HistorySettings.MaxMaxTotalBytes / BytesPerMib;
+        string range = $"from {FormatNumber(minMib)} to {maxMib.ToString("N0", Culture)} MiB";
+        if (!double.TryParse(text.Trim(), NumberStyles.Float, Culture, out double mib) || !double.IsFinite(mib))
+        {
+            return new NumericParse(null, "Space for history must be a number of MiB " + range + ".");
+        }
+
+        double bytes = Math.Round(mib * BytesPerMib);
+        if (bytes < HistorySettings.MinMaxTotalBytes || bytes > HistorySettings.MaxMaxTotalBytes)
+        {
+            return new NumericParse(null, "Space for history must be " + range + ".");
+        }
+
+        long value = (long)bytes;
+        return new NumericParse(s => s with { History = s.History with { MaxTotalBytes = value } }, null);
     }
 
     private static string FormatNumber(double value) => value.ToString("0.######", Culture);

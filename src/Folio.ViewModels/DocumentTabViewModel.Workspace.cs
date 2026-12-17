@@ -41,5 +41,6 @@ public sealed partial class DocumentTabViewModel
         OnPropertyChanged(nameof(AvailableViewModes));
         OnPropertyChanged(nameof(ViewMode));
         Replace(next, DocumentChangeCause.Moved);
+        History?.Moved(full, next.Disk?.Sha256); // the same content under the new path (ADR 0833); no read
     }
 }

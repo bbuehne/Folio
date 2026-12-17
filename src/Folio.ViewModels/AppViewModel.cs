@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.History;
 using Folio.Core.Net;
 using Folio.Core.Recent;
 using Folio.Core.Session;
@@ -12,6 +13,7 @@ using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.ExternalChanges;
+using Folio.ViewModels.History;
 using Folio.ViewModels.QuickOpen;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Session;
@@ -61,6 +63,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private SettingsViewModel? _settingsViewModel;
     private AutosaveService? _autosave;
     private ExternalChangeService? _externalChanges;
+    private HistoryCapture? _history;
     private IFolderChangeSource? _folderSource;
     private IWorkspaceShell? _workspaceShell;
     private IRecycleBin? _recycleBin;
@@ -156,10 +159,41 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         _externalChanges = service;
         _folderSource = service.Source as IFolderChangeSource;
+        service.History = _history;
         service.FolderChanged += OnFolderChanged;
         foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
         {
             service.Track(tab);
+        }
+    }
+
+    /// <summary>Local history capture (ADR 0833) once attached, or null.</summary>
+    internal HistoryCapture? History => _history;
+
+    /// <summary>
+    /// Connects local history (ADR 0833): from now on every open tab's opening version, every external change the monitor
+    /// reports for it, and every save are queued on <paramref name="recorder"/> (owned by the composition root, which shuts it
+    /// down at exit). The recorder follows the <c>history.*</c> settings live when settings are attached. Call once at startup,
+    /// after <see cref="AttachSettings"/> and before a session is restored.
+    /// </summary>
+    public void AttachHistory(HistoryRecorder recorder, ILogger? log = null)
+    {
+        ArgumentNullException.ThrowIfNull(recorder);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_history is not null)
+        {
+            throw new InvalidOperationException("History is already attached.");
+        }
+
+        _history = new HistoryCapture(recorder, _settingsStore, log);
+        if (_externalChanges is { } changes)
+        {
+            changes.History = _history;
+        }
+
+        foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
+        {
+            tab.History = _history;
         }
     }
 
@@ -990,6 +1024,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         _externalChanges?.Dispose(); // the monitor itself belongs to the composition root
+        _history?.Dispose(); // stops following settings; the recorder belongs to the composition root
     }
 
     /// <summary>
@@ -1142,6 +1177,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             _autosave?.Untrack(tab);
             _externalChanges?.Untrack(tab); // a closed tab's watch is disposed
+            tab.History = null;
         }
 
         window.MarkClosed();
@@ -1277,6 +1313,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 // A tab moved to another window is tracked again by that window's add (its change state is kept).
                 _autosave?.Untrack(tab);
                 _externalChanges?.Untrack(tab);
+                tab.History = null;
             }
         }
 
@@ -1286,6 +1323,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             {
                 _autosave?.Track(tab);
                 _externalChanges?.Track(tab);
+                tab.History = _history;
                 if (ReleaseNotes is { } notes && notes.OwnsDocument(tab.FilePath))
                 {
                     // Folio's own read-only copy of the release notes (ADR 0822), also when restored with the session.

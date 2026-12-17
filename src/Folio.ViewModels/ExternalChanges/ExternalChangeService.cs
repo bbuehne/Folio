@@ -106,6 +106,9 @@ public sealed class ExternalChangeService : IDisposable
 
     internal DocumentChangeOptions Options { get; }
 
+    /// <summary>Local history capture (ADR 0833), set by <see cref="AppViewModel.AttachHistory"/>; null records nothing. UI thread.</summary>
+    internal History.HistoryCapture? History { get; set; }
+
     /// <summary>Starts following <paramref name="tab"/>. Tracking a tab twice does nothing.</summary>
     public void Track(DocumentTabViewModel tab)
     {
@@ -188,6 +191,7 @@ public sealed class ExternalChangeService : IDisposable
             return Task.CompletedTask;
         }
 
+        FileChange observed = file; // as the monitor reported it: history keeps the bytes even when they do not decode
         DiskContent? content = null;
         if (file.Content is { } snapshot && file.Kind is FileChangeKind.Changed or FileChangeKind.Reappeared)
         {
@@ -206,6 +210,9 @@ public sealed class ExternalChangeService : IDisposable
         {
             if (!_disposed && _byPath.TryGetValue(PathPolicy.Normalize(file.Path), out ExternalChangeViewModel? model))
             {
+                // Local history (ADR 0833): only for a path an open tab watches, from the event's own bytes (no read); queues,
+                // never throws, so the reload below is never affected.
+                History?.External(observed);
                 model.OnFileChange(file, content);
             }
         });

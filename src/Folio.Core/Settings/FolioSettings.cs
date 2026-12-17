@@ -275,6 +275,35 @@ public sealed record PrintSettings
 }
 
 /// <summary>
+/// Local history (ADR 0833, owner decision q40): a version of each open document when it is opened, at every external (agent)
+/// write and at every Folio save, kept in Folio's data folder. On by default. The oldest versions go first when a limit is passed.
+/// </summary>
+public sealed record HistorySettings
+{
+    public const int MinMaxAgeDays = 1;
+    public const int MaxMaxAgeDays = 3650;
+    public const int MinMaxVersionsPerFile = 1;
+    public const int MaxMaxVersionsPerFile = 10_000;
+    public const long MinMaxTotalBytes = 16L * 1024 * 1024;
+    public const long MaxMaxTotalBytes = 1L << 40;
+
+    /// <summary>Default true (<c>history.enabled</c>). False stops recording at once; existing history stays and is still trimmed.</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Versions older than this many days are removed (<c>history.maxAgeDays</c>). Default 30. Range 1 to 3650.</summary>
+    public int MaxAgeDays { get; init; } = 30;
+
+    /// <summary>At most this many versions per file are kept (<c>history.maxVersionsPerFile</c>). Default 200. Range 1 to 10000.</summary>
+    public int MaxVersionsPerFile { get; init; } = 200;
+
+    /// <summary>
+    /// At most this many bytes of version content in all (<c>history.maxTotalBytes</c>; distinct contents counted once).
+    /// Default 1 GiB (1073741824). Range 16 MiB to 2^40.
+    /// </summary>
+    public long MaxTotalBytes { get; init; } = 1L << 30;
+}
+
+/// <summary>
 /// The complete, validated settings snapshot. Immutable: reads are plain property reads on a
 /// snapshot, so they are cheap and thread-safe. Every property has a documented default; a settings
 /// file only needs to contain the keys the user changed. To add a setting later: add a property
@@ -318,4 +347,7 @@ public sealed record FolioSettings
 
     /// <summary>The <c>folio</c> command on PATH (ADR 0731).</summary>
     public ShellSettings Shell { get; init; } = new();
+
+    /// <summary>Local history of open documents (ADR 0833).</summary>
+    public HistorySettings History { get; init; } = new();
 }

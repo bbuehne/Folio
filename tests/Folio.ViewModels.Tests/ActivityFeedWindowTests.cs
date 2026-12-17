@@ -1,0 +1,355 @@
+using System.Text;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
+using Folio.Core.History;
+using Folio.Core.Paths;
+using Folio.Core.Watching;
+using Folio.ViewModels.Activity;
+using Folio.ViewModels.Editor;
+using Folio.ViewModels.ExternalChanges;
+using Folio.ViewModels.Workspace;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace Folio.ViewModels.Tests;
+
+/// <summary>
+/// The activity feed and follow mode inside a real window (folio-d64.3.1, ADR 0835): folder events routed by the app to the window
+/// whose folder it is, the tree's own ignore rules, open flags from the window's tabs, follow opening a file through the window's
+/// open path without activating anything, the window's own user-activity signals, and Show changes from local history.
+/// </summary>
+public sealed class ActivityFeedWindowTests : IDisposable
+{
+    private readonly TestApp _t = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeFolderChangeSource _source = new();
+    private readonly ExternalChangeService _service;
+    private readonly string _root;
+
+    public ActivityFeedWindowTests()
+    {
+        _t.App.ActivityTime = _time;
+        _service = new ExternalChangeService(
+            _source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, null, NullLogger.Instance, _time, null, startReader: false);
+        _t.App.AttachChangeMonitor(_service);
+        _root = _t.Temp.File("ws");
+        Directory.CreateDirectory(_root);
+    }
+
+    private static CancellationToken Ct => TestToken.Ct;
+
+    public void Dispose()
+    {
+        _t.Dispose();
+        _source.Dispose();
+    }
+
+    private string Write(string relative, string text = "x\n")
+    {
+        string path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private async Task<WindowViewModel> OpenFolderAsync()
+    {
+        WindowViewModel window = _t.App.NewWindow();
+        await window.OpenFolderAsync(_root);
+        await window.Workspace!.WhenIdleAsync(Ct);
+        return window;
+    }
+
+    private Task AgentAsync(string path, FolderEntryChangeKind kind = FolderEntryChangeKind.Changed) =>
+        _service.DeliverAsync(new FolderEntryChange(_time.GetUtcNow(), PathPolicy.Normalize(_root), path, kind, false, Length: File.Exists(path) ? new FileInfo(path).Length : null));
+
+    private static List<string> Names(ActivityFeedViewModel feed) => [.. feed.Rows.Select(r => r.Name)];
+
+    [Fact]
+    public async Task Folder_events_reach_the_feed_of_the_window_whose_folder_it_is_and_only_files_the_tree_shows()
+    {
+        Write(".gitignore", "*.log\n");
+        WindowViewModel window = await OpenFolderAsync();
+        WindowViewModel other = _t.App.NewWindow();
+
+        await AgentAsync(Write("docs/a.md"), FolderEntryChangeKind.Created);
+        await AgentAsync(Write("run.log"), FolderEntryChangeKind.Created);
+        await AgentAsync(Write(".github/ci.md"), FolderEntryChangeKind.Created);
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        // Ignored entries are shown dimmed by the tree by default, so the feed lists them too; hidden names are not.
+        Assert.Equal(["run.log", "a.md"], Names(window.ActivityFeed));
+        Assert.Empty(other.ActivityFeed.Rows);
+
+        window.Workspace!.ShowIgnored = false; // the tree leaves ignored entries out: so does the feed
+        await window.Workspace.WhenIdleAsync(Ct);
+        Assert.Equal(["a.md"], Names(window.ActivityFeed));
+        await AgentAsync(Write("run.log", "more\n"));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(["a.md"], Names(window.ActivityFeed));
+
+        // The rules change: a.md is ignored now; the tree's re-read rules drop its row.
+        await AgentAsync(Write(".gitignore", "*.md\n"));
+        await window.Workspace.WhenIdleAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Empty(window.ActivityFeed.Rows);
+        await AgentAsync(Write("run.log", "now shown\n"));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(["run.log"], Names(window.ActivityFeed));
+    }
+
+    [Fact]
+    public async Task Closing_the_folder_clears_the_feed()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        await AgentAsync(Write("a.md"), FolderEntryChangeKind.Created);
+        Assert.Single(window.ActivityFeed.Rows);
+
+        window.CloseFolder();
+
+        Assert.Empty(window.ActivityFeed.Rows);
+        Assert.Equal(0, window.ActivityFeed.FileCount);
+    }
+
+    [Fact]
+    public async Task The_open_flag_follows_the_window_s_tabs()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        string path = Write("a.md");
+        await AgentAsync(path, FolderEntryChangeKind.Created);
+        ActivityRowViewModel row = Assert.Single(window.ActivityFeed.Rows);
+        Assert.False(row.IsOpenInTab);
+
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(path, Ct)).Tab!;
+        Assert.True(row.IsOpenInTab);
+
+        await window.CloseTabAsync(tab, Ct);
+        Assert.False(row.IsOpenInTab);
+    }
+
+    [Fact]
+    public async Task Follow_opens_a_new_file_in_a_new_tab_of_the_window_without_activating_anything()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel first = (await window.OpenDocumentAsync(Write("first.md"), Ct)).Tab!;
+        _time.Advance(TimeSpan.FromSeconds(5)); // past the hold of the user's own open
+        _t.WindowManager.Activated.Clear();
+        int focusRequests = 0;
+        window.RegionFocusRequested += (_, _) => focusRequests++;
+        window.ActivityFeed.Follow.IsOn = true;
+
+        string created = Write("docs/agent-report.md", "# Report\n");
+        await AgentAsync(created, FolderEntryChangeKind.Created);
+        await window.ActivityFeed.Follow.Idle;
+
+        Assert.Equal(2, window.Tabs.Count);
+        DocumentTabViewModel opened = window.Tabs[1];
+        Assert.Equal(created, opened.FilePath, ignoreCase: true);
+        Assert.Same(opened, window.ActiveTab);
+        Assert.Empty(_t.WindowManager.Activated); // never activates a window
+        Assert.Equal(0, focusRequests); // never moves the keyboard
+        Assert.Empty(_t.Dialogs.Errors);
+        Assert.DoesNotContain(_t.App.RecentFiles, e => string.Equals(e.Path, created, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("Following: opened agent-report.md", window.ActivityFeed.Follow.Announcement);
+        Assert.NotSame(first, window.ActiveTab);
+    }
+
+    [Fact]
+    public async Task Follow_opens_quietly_a_binary_file_shows_no_dialog_and_switches_nowhere()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        window.ActivityFeed.Follow.IsOn = true;
+        string path = Path.Combine(_root, "data.json");
+        File.WriteAllBytes(path, [0x7B, 0x00, 0x00, 0x01, 0x02, 0x00, 0x7D]);
+
+        await AgentAsync(path, FolderEntryChangeKind.Created);
+        await window.ActivityFeed.Follow.Idle;
+
+        Assert.Empty(window.Tabs);
+        Assert.Empty(_t.Dialogs.Errors);
+        Assert.Empty(_t.WindowManager.Activated);
+        Assert.Single(window.ActivityFeed.Rows); // still listed
+    }
+
+    [Fact]
+    public async Task The_window_reports_the_user_s_tab_switches_and_typing_to_follow_mode()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        window.ActivityFeed.Follow.IsOn = true;
+        _time.Advance(TimeSpan.FromSeconds(5));
+
+        window.ActiveTab = a; // the user switches tabs
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.Same(a, window.ActiveTab);
+        _time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Same(b, window.ActiveTab); // 3 s after the switch
+
+        a.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(1, 1, "typed ")]); // the user types in a (in the background tab)
+        window.ActiveTab = a;
+        _time.Advance(TimeSpan.FromSeconds(3));
+        a.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(1, 1, "more ")]);
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        _time.Advance(TimeSpan.FromMilliseconds(2999));
+        Assert.Same(a, window.ActiveTab); // held by the typing
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Same(b, window.ActiveTab);
+        Assert.Empty(_t.WindowManager.Activated);
+    }
+
+    [Fact]
+    public async Task Follow_s_own_switch_is_not_taken_for_the_user_s()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        window.ActivityFeed.Follow.IsOn = true;
+
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), a.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.Same(a, window.ActiveTab);
+        _time.Advance(TimeSpan.FromSeconds(2)); // only the rate limit applies to the next one
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.Same(b, window.ActiveTab);
+
+        window.ActiveTab = a; // the user's own switch after follow's still holds it
+        _time.Advance(TimeSpan.FromSeconds(2));
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.Same(a, window.ActiveTab);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Same(b, window.ActiveTab);
+    }
+}
+
+/// <summary>Show changes (ADR 0835) over a real local history store: the version before the newest outside write against the tab's text.</summary>
+public sealed class ActivityFeedShowChangesTests : IDisposable
+{
+    private readonly TestApp _t = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly SettingsHarness _settings = new();
+    private readonly HistoryRecorder _recorder;
+
+    public ActivityFeedShowChangesTests()
+    {
+        _t.App.ActivityTime = _time;
+        _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
+        AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
+        _recorder = new HistoryRecorder(HistoryStore.For(paths), clock: _time);
+        _t.App.AttachHistory(_recorder);
+    }
+
+    private static CancellationToken Ct => TestToken.Ct;
+
+    public void Dispose()
+    {
+        _recorder.ShutdownAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        _t.Dispose();
+        _settings.Dispose();
+    }
+
+    private async Task<(WindowViewModel Window, DocumentTabViewModel Tab)> OpenAsync(string text)
+    {
+        string root = _t.Temp.File("ws");
+        Directory.CreateDirectory(root);
+        string path = Path.Combine(root, "a.md");
+        File.WriteAllText(path, text);
+        WindowViewModel window = _t.App.NewWindow();
+        await window.OpenFolderAsync(root);
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(path, Ct)).Tab!;
+        await _recorder.WhenIdleAsync(Ct);
+        return (window, tab);
+    }
+
+    /// <summary>Another program wrote <paramref name="text"/> over <paramref name="before"/>; history stores it as the monitor's capture does.</summary>
+    private async Task AgentWritesAsync(WindowViewModel window, DocumentTabViewModel tab, string text, string? before)
+    {
+        _time.Advance(TimeSpan.FromSeconds(30));
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        File.WriteAllBytes(tab.FilePath!, bytes);
+        var snapshot = new FileContentSnapshot(Folio.Core.Text.ContentHash.Compute(bytes), bytes.Length, File.GetLastWriteTimeUtc(tab.FilePath!), bytes);
+        string? previous = before is null ? null : Folio.Core.Text.ContentHash.Compute(Encoding.UTF8.GetBytes(before));
+        var change = new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, previous, snapshot);
+        Assert.True(_t.App.History!.External(change));
+        await _recorder.WhenIdleAsync(Ct);
+        window.ActivityFeed.OnWatchedFileChange(change);
+    }
+
+    [Fact]
+    public async Task Show_changes_diffs_the_version_before_the_newest_outside_write_against_the_current_text()
+    {
+        (WindowViewModel window, DocumentTabViewModel tab) = await OpenAsync("one\n");
+        await AgentWritesAsync(window, tab, "two\n", before: "one\n");
+        await AgentWritesAsync(window, tab, "three\n", before: "two\n");
+        var page = new DiffPage();
+        tab.PageLink = page;
+        window.ActiveTab = null;
+        ActivityRowViewModel row = Assert.Single(window.ActivityFeed.Rows);
+        Assert.True(row.CanShowChanges);
+        Assert.Empty(row.ChangesNote);
+
+        await row.ShowChangesCommand.ExecuteAsync(null);
+
+        (HistoryVersion left, HistoryVersion right, bool onlyEncoding) = Assert.Single(page.Diffs);
+        Assert.Equal("two\n", left.Text);
+        Assert.StartsWith("Before the outside write at ", left.Label, StringComparison.Ordinal);
+        Assert.Equal(tab.Document.Text, right.Text);
+        Assert.Equal("Current", right.Label);
+        Assert.Equal("markdown", left.LanguageId);
+        Assert.False(onlyEncoding);
+        Assert.Same(tab, window.ActiveTab); // put in front first
+        Assert.StartsWith("Showing what the outside write at ", window.ActivityFeed.StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Without_the_previous_hash_the_next_older_version_is_the_left_side()
+    {
+        (WindowViewModel window, DocumentTabViewModel tab) = await OpenAsync("one\n");
+        await AgentWritesAsync(window, tab, "two\n", before: null);
+        var page = new DiffPage();
+        tab.PageLink = page;
+
+        await Assert.Single(window.ActivityFeed.Rows).ShowChangesCommand.ExecuteAsync(null);
+
+        Assert.Equal("one\n", Assert.Single(page.Diffs).Left.Text); // the opened version
+    }
+
+    [Fact]
+    public async Task Show_changes_says_so_when_no_outside_write_is_in_history_or_the_page_is_not_ready()
+    {
+        (WindowViewModel window, DocumentTabViewModel tab) = await OpenAsync("one\n");
+        window.ActivityFeed.OnWatchedFileChange(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, "0", null)); // not stored
+        ActivityRowViewModel row = Assert.Single(window.ActivityFeed.Rows);
+
+        await row.ShowChangesCommand.ExecuteAsync(null);
+        Assert.Equal("No outside write of a.md is in local history yet. Changes are kept from the next write on.", window.ActivityFeed.StatusText);
+
+        await AgentWritesAsync(window, tab, "two\n", before: "one\n");
+        await row.ShowChangesCommand.ExecuteAsync(null); // no page attached
+        Assert.Equal("The editor could not show the comparison. Try again once the document has loaded.", window.ActivityFeed.StatusText);
+    }
+
+    private sealed class DiffPage : IEditorPageLink
+    {
+        public List<(HistoryVersion Left, HistoryVersion Right, bool OnlyEncoding)> Diffs { get; } = [];
+
+        public Task<HistoryViewKind?> OpenVersionDiffAsync(HistoryVersion older, HistoryVersion newer, bool differOnlyInEncoding, CancellationToken cancellationToken)
+        {
+            Diffs.Add((older, newer, differOnlyInEncoding));
+            return Task.FromResult<HistoryViewKind?>(HistoryViewKind.Diff);
+        }
+
+        public Task<Folio.Core.Changes.ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<PageEditOutcome> ReplaceThroughPageAsync(PageReplacement replacement, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<HtmlExportAttempt> ExportHtmlAsync(ThemeMode? theme, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Folio.Core.Ipc.RenderReport> RenderReportAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

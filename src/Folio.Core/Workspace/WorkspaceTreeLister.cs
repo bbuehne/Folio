@@ -146,6 +146,55 @@ public sealed class WorkspaceTreeLister
     }
 
     /// <summary>
+    /// Whether the tree, listing with <paramref name="options"/>, would show the entry at <paramref name="fullPath"/> once its
+    /// folders are expanded: the same name, filter and ignore decisions as <see cref="List"/>, applied to every folder on the way
+    /// down, without listing any folder (the workspace activity feed, ADR 0835). Only names are checked for "hidden" (a name
+    /// starting with '.'); the Hidden and System attributes would need a query of the entry, which this never makes. Reads the
+    /// <c>.gitignore</c> files of the folders on the way the first time (cached as for <see cref="List"/>). False for a path that
+    /// is not under the root, and for the root itself.
+    /// </summary>
+    /// <param name="fullPath">An absolute path under the root.</param>
+    /// <param name="isDirectory">Whether the entry is a folder.</param>
+    /// <param name="options">The tree's current options; null for the defaults.</param>
+    public bool IsShown(string fullPath, bool isDirectory, WorkspaceTreeOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
+        options ??= new WorkspaceTreeOptions();
+        if (RelativeOf(fullPath) is not { Length: > 0 } relative)
+        {
+            return false;
+        }
+
+        string[] segments = relative.Split('/');
+        if (!options.ShowHidden && segments.Any(s => s.StartsWith('.')))
+        {
+            return false;
+        }
+
+        string name = segments[^1];
+        if (!isDirectory && options.FileFilter is { } filter && !filter(name))
+        {
+            return false;
+        }
+
+        if (options.ShowIgnored)
+        {
+            return true;
+        }
+
+        var excludedNames = new HashSet<string>(options.ExcludedDirectoryNames, StringComparer.OrdinalIgnoreCase);
+        int slash = relative.LastIndexOf('/');
+        string relativeFolder = slash < 0 ? string.Empty : relative[..slash];
+        FolderRules folderRules = options.UseIgnoreFiles
+            ? RulesFor(relativeFolder, excludedNames)
+            : new FolderRules(IgnoreRules.Empty, string.Empty, IsIgnored: IsUnderExcludedName(relativeFolder, excludedNames));
+        bool ignored = folderRules.IsIgnored
+            || (isDirectory && excludedNames.Contains(name))
+            || folderRules.Rules.IsIgnored(Join(folderRules.Prefix, relative), isDirectory);
+        return !ignored;
+    }
+
+    /// <summary>
     /// The '/'-separated path of <paramref name="fullPath"/> from the root ("" for the root itself), or null when it is not
     /// the root or inside it.
     /// </summary>

@@ -50,6 +50,38 @@ public sealed class FolderWatchTests
     }
 
     [Fact]
+    public void FileEvents_CarryTheSizeFromTheStat_FoldersAndDeletionsDoNot()
+    {
+        // The activity feed shows a size without opening the file (ADR 0835): it comes from the stat the watch compares.
+        using EngineHarness h = Watched();
+        h.Fs.Write(R("new.md"), "12345");
+        h.Watchers.Created(R("new.md"));
+        h.RunMs(200);
+        h.Fs.Write(R("readme.md"), "longer text");
+        h.Watchers.Changed(R("readme.md"));
+        h.RunMs(200);
+        h.Fs.Rename(R("new.md"), R("moved.md"));
+        h.Watchers.Renamed(R("new.md"), R("moved.md"));
+        h.RunMs(200);
+        h.Fs.Write(R("sub", "x.md"), "x");
+        h.Watchers.Created(R("sub"));
+        h.RunMs(200);
+        h.Fs.Delete(R("docs", "a.md"));
+        h.Watchers.Deleted(R("docs", "a.md"));
+        h.RunMs(200);
+
+        Assert.Equal(
+            [
+                (R("new.md"), FolderEntryChangeKind.Created, (long?)5),
+                (R("readme.md"), FolderEntryChangeKind.Changed, (long?)11),
+                (R("moved.md"), FolderEntryChangeKind.Renamed, (long?)5),
+                (R("sub"), FolderEntryChangeKind.Created, (long?)null),
+                (R("docs", "a.md"), FolderEntryChangeKind.Deleted, (long?)null),
+            ],
+            Changes(h).Select(c => (c.Path, c.Kind, c.Length)).ToList());
+    }
+
+    [Fact]
     public void FileCreatedAndDeletedWithinTheQuietPeriod_ReportsNothing()
     {
         // Editors' temp files (vim's a.md~, agents' .tmp files) come and go between probes.

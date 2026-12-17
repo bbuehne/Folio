@@ -2682,3 +2682,28 @@ Built to the shell addendum of ADR 0834 (Accepted (revisit)). With folio-d64.2.1
   the menu in a real window (the FlaUI test uses the raw view, where the caret shows in the status bar). `graphify affected "EditorSettings"` could
   not run (no graph in the worktree); the affected set was found by grep: settings schema and catalogue, `SettingsViewModel`, `EditorHostContext`,
   generated bridge records, `main.ts`, the Settings window.
+
+### Activity feed model and follow-mode guards (folio-d64.3.1)
+
+Built to ADR 0835 and its folio-d64.3.1 addendum (Accepted (revisit)); the panel, commands and page wiring are folio-d64.3.2.
+
+- Built: `ActivityFeedViewModel` per window (`WindowViewModel.ActivityFeed`): one row per file from the folder watch and the open
+  tabs' file events (`ExternalChangeService.WatchedFileChanged`, new), coalesced into the row, re-ordered at most every 250 ms, cap
+  1,000 files (oldest activity dropped), cleared when the folder closes or changes; filtered by the tree's own rules
+  (`WorkspaceTreeLister.IsShown`, new; `WorkspaceViewModel.TreeHides`), skipped folders and scratch files, folders not listed; name
+  filter; renames ("Renamed from ..."), folder renames and deletions; open flag; Open / Go to tab; Show changes from local history
+  through the tab's page. `FollowModeViewModel`: rate limit, user-activity hold, deferred newest switch, quiet open of an unopened
+  file (`WindowViewModel.OpenQuietlyAsync`), off stops at once, announcements, `Switched` event.
+- Core: `FolderEntryChange.Length` (optional, from the stat the watch already takes; no file opened).
+- Wiring left for folio-d64.3.2 (not stubs, the model raises/accepts them): the shell's scroll signal
+  (`Follow.NoteUserActivity(Scrolling)`); go to the first change mark (no host-to-page message on main; the model raises
+  `Follow.Switched` with `GoToFirstChangeMark`); the panel's timer for `RefreshTimes`; the live region for `Follow.Announced`.
+- Tests: ViewModels `ActivityFeedViewModelTests` (22, fake window and clock), `ActivityFeedWindowTests` (7, real window: routing,
+  tree rules incl. a `.gitignore` change, open flag, follow opening without activation or focus, binary file quietly skipped, the
+  window's tab-switch and typing signals, follow's own switch not counted), `ActivityFeedShowChangesTests` (3, real history store);
+  Core `FolderWatchTests.FileEvents_CarryTheSizeFromTheStat_FoldersAndDeletionsDoNot`,
+  `WorkspaceTreeListerTests.IsShown_AgreesWithWhatListingEveryFolderShows`. Totals: Core 2950 (2941 passed, 9 skipped as before),
+  ViewModels 1052, Architecture 18, all passing; build 0 warnings.
+- Not verified: anything on screen (no panel yet; App.Wpf, UI tests and Folio.Snap not run); the follow timing against a real agent
+  and a real WebView2 page; the UI-thread cost of reading `.gitignore` files for a folder the tree has not listed (not measured);
+  a file open in another window is deliberately not followed.

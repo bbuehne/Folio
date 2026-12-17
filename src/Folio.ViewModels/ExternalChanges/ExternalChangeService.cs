@@ -88,6 +88,12 @@ public sealed class ExternalChangeService : IDisposable
     /// </summary>
     public event EventHandler<FolderEntryChange>? FolderChanged;
 
+    /// <summary>
+    /// A file an open tab watches changed outside Folio (as the monitor reported it), raised on the UI thread after the tab
+    /// handled it. The windows' activity feeds count it (ADR 0835); Folio's own saves are never reported.
+    /// </summary>
+    public event EventHandler<FileChange>? WatchedFileChanged;
+
     /// <summary>The "Auto-reload when clean" setting as last read.</summary>
     public bool AutoReload => _autoReload;
 
@@ -214,6 +220,7 @@ public sealed class ExternalChangeService : IDisposable
                 // never throws, so the reload below is never affected.
                 History?.External(observed);
                 model.OnFileChange(file, content);
+                WatchedFileChanged?.Invoke(this, observed);
             }
         });
     }

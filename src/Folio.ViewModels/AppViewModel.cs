@@ -161,6 +161,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _folderSource = service.Source as IFolderChangeSource;
         service.History = _history;
         service.FolderChanged += OnFolderChanged;
+        service.WatchedFileChanged += OnWatchedFileChanged;
         foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
         {
             service.Track(tab);
@@ -195,6 +196,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             tab.History = _history;
         }
+
+        NotifyActivityFeedsOfTabs(); // Show changes needs history
     }
 
     /// <summary>
@@ -389,7 +392,29 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             if (window.Workspace is { } workspace && PathPolicy.Comparer.Equals(PathPolicy.Normalize(workspace.Root), change.Root))
             {
                 workspace.OnFolderChange(change);
+                window.ActivityFeed.OnFolderChange(change); // after the tree: an ignore file's change has re-read the rules
             }
+        }
+    }
+
+    // An open tab's file changed outside Folio: every window's activity feed decides whether it is its own (ADR 0835).
+    private void OnWatchedFileChanged(object? sender, FileChange change)
+    {
+        foreach (WindowViewModel window in _windows.ToArray())
+        {
+            window.ActivityFeed.OnWatchedFileChange(change);
+        }
+    }
+
+    /// <summary>The clock of the windows' activity feeds and follow modes (ADR 0835); tests set a fake before creating windows.</summary>
+    internal TimeProvider ActivityTime { get; set; } = TimeProvider.System;
+
+    /// <summary>A tab opened, closed, moved or changed its file or history: the activity feeds' open flags follow.</summary>
+    internal void NotifyActivityFeedsOfTabs()
+    {
+        foreach (WindowViewModel window in _windows.ToArray())
+        {
+            window.ActivityFeed.OnTabsChanged();
         }
     }
 
@@ -1019,6 +1044,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         if (_externalChanges is { } changes)
         {
             changes.FolderChanged -= OnFolderChanged;
+            changes.WatchedFileChanged -= OnWatchedFileChanged;
         }
 
         foreach (WindowViewModel window in _windows)
@@ -1334,6 +1360,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 }
             }
         }
+
+        NotifyActivityFeedsOfTabs();
     }
 
     private void OnRecentChanged(object? sender, RecentChangedEventArgs e)

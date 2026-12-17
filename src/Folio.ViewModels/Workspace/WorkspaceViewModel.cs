@@ -76,6 +76,9 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     /// <summary>Raised when a file operation (new, rename, delete) finished, after the tree was updated.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>Raised when an ignore file changed under the folder and the rules were dropped (the activity feed re-checks its rows).</summary>
+    internal event EventHandler? IgnoreRulesChanged;
+
     /// <summary>The workspace folder: absolute, no trailing separator.</summary>
     public string Root => Lister.Root;
 
@@ -250,6 +253,13 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
         return found;
     }
+
+    /// <summary>
+    /// True when the tree, with its current filters, does not show the entry (a hidden name, the supported-types filter, an ignored
+    /// entry while ignored entries are left out): the activity feed lists only what the tree shows (ADR 0835). Uses the tree's own
+    /// lister and rules; may read the <c>.gitignore</c> files of folders the tree has not listed yet (cached as for a listing).
+    /// </summary>
+    internal bool TreeHides(string fullPath, bool isDirectory) => !Lister.IsShown(fullPath, isDirectory, Options());
 
     /// <summary>Opens a file row in a tab; a folder row is expanded or collapsed instead.</summary>
     public async Task OpenAsync(WorkspaceItemViewModel item)
@@ -435,6 +445,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         {
             _pendingFolders.Add(Root);
             _pendingFolders.Add("*");
+            Lister.InvalidateIgnoreRules(); // now, not when the re-list gets to it: the activity feed asks the rules at once
+            IgnoreRulesChanged?.Invoke(this, EventArgs.Empty);
         }
 
         foreach (string? path in new[] { change.Path, change.OldPath })

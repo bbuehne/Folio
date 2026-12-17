@@ -67,3 +67,65 @@ What exists:
 - **Reading changed files to show sizes and diffs for every file:** new handles on files agents are writing (what
   ADR 0375, 0832 avoid) and a second history outside ADR 0833's open-tabs scope. Rejected; open the file to get its history.
 - **A persistent activity log across sessions:** overlaps local history; the session feed answers "what is happening now".
+
+## Addendum 2026-12-17: the model (folio-d64.3.1, Accepted (revisit))
+
+Built in `Folio.ViewModels/Activity` (no WPF); the panel, menu, palette, toggle and page wiring are folio-d64.3.2.
+
+### API for the panel
+
+- `WindowViewModel.ActivityFeed` (`ActivityFeedViewModel`, one per window, lives as long as the window): `Rows` (newest activity
+  first, filtered), `FilterText`, `FileCount`, `IsEmpty`, `EmptyText`, `StatusText` (outcome of the last row action),
+  `RefreshTimes()` (the panel calls it on a slow timer while shown; every re-order calls it too), `Follow`.
+- `ActivityRowViewModel`: `Name`, `Folder` (relative, Windows separators; the full folder for a tab's file outside the folder),
+  `RelativePath`, `FullPath`, `Kind`/`KindText` ("Renamed from docs\old.md"), `Count`/`CountText`, `LastTime`, `TimeText`,
+  `AbsoluteTimeText` (tooltip), `Size`/`SizeText`, `IsOpenInTab`, `OpenText` ("Open" / "Go to tab"), `CanShowChanges`, `ChangesNote`
+  (for unopened files: "Not open: open it to see its changes from the next write on."), `AccessibleName`, `OpenCommand`,
+  `ShowChangesCommand`.
+- Show changes: the newest `External` entry of the file's local history; the left side is its `PreviousHash` blob, else the next
+  older version with content; the right side is the tab's current text ("Current" / "Current, not saved"). The tab is put in
+  front, then `IEditorPageLink.OpenVersionDiffAsync` (the tab's `BridgeSession`) shows it. Messages go to `StatusText`.
+- `FollowModeViewModel`: `IsOn` (off by default), `NoteUserActivity(FollowUserActivity)`, `Announcement` + `Announced`
+  (polite live region), `Switched` (`FollowSwitchedEventArgs`: tab, path, `OpenedNewTab`, `GoToFirstChangeMark`), `HasPendingSwitch`.
+
+### Sources (no double counting, no own saves)
+
+The folder watch reports `FolderEntryChange` (now with `Length`, from the stat it already compares; no file is opened); the
+change service raises `WatchedFileChanged` (a `FileChange` of a file an open tab watches, after the tab handled it). A file open
+in a tab counts its tab's content changes and ignores the folder watch's "changed" (the tab's watch confirms content by hash and
+never reports Folio's own saves); created, deleted and renamed come from the folder watch whenever it covers the path. A tab's file
+outside the folder (or with no folder open) counts all of its tab's events, in the tab's window only. A folder created with files in
+it is one folder event (ADR 0523): its files appear in the feed from their next change. A deleted folder marks the rows under it
+deleted; a renamed folder moves them.
+
+### Filtering
+
+`WorkspaceTreeLister.IsShown` gives the tree's own answer for one path (hidden names on every segment, the supported-types filter,
+ignore rules folder by folder as `List` applies them) and `WorkspaceViewModel.TreeHides` asks it with the tree's current options.
+On top: always-skipped folders and Folio's scratch files are never listed. Limit: the Hidden/System attributes are not checked
+(that needs a query of the entry). The first change in a folder whose rules are not cached yet reads its `.gitignore` files on the
+UI thread (small reads, cached as for a listing). Toggling a tree filter or changing an ignore file drops rows the tree now hides;
+rows of files it shows again come back with their next change.
+
+### Follow mode: guards and the activity signals contract
+
+- At most one switch per 2 s; none within 3 s of the user's activity in the window; a held-back switch is done when the guards
+  allow, to the newest file written meanwhile; turning follow off drops a pending switch, and a file still loading for follow is
+  opened but not switched to.
+- Activity signals: the window reports itself (1) every change of its selected tab that follow did not make
+  (`FollowUserActivity.TabSwitch`; this includes opens and closes by the user or by another program's `folio file.md`) and (2) every
+  `Edited` change of one of its tabs (`Typing`). **The shell must report** scrolling of the editor and of the preview
+  (`NoteUserActivity(FollowUserActivity.Scrolling)`) and may report typing it sees before the edit arrives. Wiring point for
+  folio-d64.3.2: the page's scroll (wheel, keys, scrollbar) in either pane, and the isolated HTML view's scroll.
+- Never activates or focuses: an open tab is selected with `ActiveTab` only (`IActivityFeedHost.SelectTabForFollow`); an
+  unopened file goes through the window's open path in a quiet form (`WindowViewModel.OpenQuietlyAsync`: no window brought
+  forward, the new tab added unselected, no error dialog for a binary, too large or missing file, not added to the recent files),
+  then selected the same way. Tested against `IWindowManager.ActivateWindow` and `RegionFocusRequested`.
+- Decided here: a file open in **another** window is not switched to (that window's selection belongs to its user); a file that
+  is not open is opened only when Folio knows its format (`FormatInfo.IsKnownExtension`), so images and build output never open
+  tabs; deletions never trigger follow. Follow mode stays on across a folder change; a pending switch is dropped.
+- Go to the first change mark: no host-to-page message for it exists on main (ADR 0834 has `clearChangeMarks` only). The model
+  raises `Switched` with `GoToFirstChangeMark` (false for a tab follow just opened: it has no marks). Wiring point for
+  folio-d64.3.2: add an `editor.action` value (for example `goToFirstChangeMark`, through `protocol.ts` and the generator) that the
+  page runs once the document is shown, raised from `Switched`.
+- Announcements: "Following: switched to a.md" / "Following: opened a.md"; nothing else is announced by the model.

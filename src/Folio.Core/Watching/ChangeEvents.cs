@@ -97,10 +97,15 @@ public enum FolderEntryChangeKind
 /// <param name="Kind">What happened.</param>
 /// <param name="IsDirectory">Whether the entry is (or, for deletions, was) a folder.</param>
 /// <param name="OldPath">For <see cref="FolderEntryChangeKind.Renamed"/>: the previous full path.</param>
+/// <param name="Length">
+/// For a file that exists after the change (created, changed, renamed): its size in bytes from the same directory metadata the
+/// watch compares (no file is opened). Null for folders, deletions, and events built without it.
+/// </param>
 public sealed record FolderEntryChange(
     DateTimeOffset ObservedAtUtc,
     string Root,
     string Path,
     FolderEntryChangeKind Kind,
     bool IsDirectory,
-    string? OldPath = null) : ChangeEvent(ObservedAtUtc);
+    string? OldPath = null,
+    long? Length = null) : ChangeEvent(ObservedAtUtc);

@@ -111,6 +111,56 @@ public sealed class WorkspaceTreeListerTests
     }
 
     [Fact]
+    public void IsShown_AgreesWithWhatListingEveryFolderShows()
+    {
+        // The activity feed asks per path (ADR 0835); its answer must be the tree's own, folder by folder.
+        using var temp = new TempDirectory();
+        Write(temp.Path, ".gitignore", "*.log\nout/\n");
+        Write(temp.Path, "app.log");
+        Write(temp.Path, "keep.md");
+        Write(temp.Path, "notes.txt");
+        Write(temp.Path, "out/report.md");
+        Write(temp.Path, "node_modules/pkg/index.js");
+        Write(temp.Path, "docs/.gitignore", "draft.md\n");
+        Write(temp.Path, "docs/draft.md");
+        Write(temp.Path, "docs/final.md");
+        Write(temp.Path, ".github/workflow.md");
+        var lister = new WorkspaceTreeLister(temp.Path);
+        WorkspaceTreeOptions[] variants =
+        [
+            new WorkspaceTreeOptions(),
+            new WorkspaceTreeOptions { ShowIgnored = false },
+            new WorkspaceTreeOptions { ShowHidden = true, ShowIgnored = false },
+            new WorkspaceTreeOptions { FileFilter = name => name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) },
+        ];
+
+        foreach (WorkspaceTreeOptions options in variants)
+        {
+            var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var folders = new Queue<string>([temp.Path]);
+            while (folders.TryDequeue(out string? folder))
+            {
+                foreach (WorkspaceTreeEntry entry in ListIn(lister, folder, options))
+                {
+                    listed.Add(entry.FullPath);
+                    if (entry.IsDirectory)
+                    {
+                        folders.Enqueue(entry.FullPath);
+                    }
+                }
+            }
+
+            foreach (string file in Directory.EnumerateFiles(temp.Path, "*", SearchOption.AllDirectories))
+            {
+                Assert.True(listed.Contains(file) == lister.IsShown(file, isDirectory: false, options), file);
+            }
+        }
+
+        Assert.False(lister.IsShown(temp.Path, isDirectory: true));
+        Assert.False(lister.IsShown(Path.Combine(Path.GetDirectoryName(temp.Path)!, "elsewhere.md"), isDirectory: false));
+    }
+
+    [Fact]
     public void Ignored_RulesFromARepositoryAboveTheWorkspace_Apply()
     {
         using var temp = new TempDirectory();

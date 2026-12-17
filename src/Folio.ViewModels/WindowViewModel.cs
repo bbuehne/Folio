@@ -6,6 +6,7 @@ using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
 using Folio.Core.Workspace;
+using Folio.ViewModels.Activity;
 using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Search;
@@ -61,6 +62,7 @@ public sealed class WindowViewModel : ObservableObject
     private bool _isClosed;
     private WorkspaceViewModel? _workspace;
     private bool _sidebarVisible = true;
+    private bool _followSelecting;
 
     internal WindowViewModel(AppViewModel app)
     {
@@ -69,6 +71,7 @@ public sealed class WindowViewModel : ObservableObject
         AutosaveStatus = new AutosaveStatusViewModel(this, app);
         FindInFiles = new FindInFilesViewModel(new FindHost(this), app.Dispatcher);
         FindInFiles.PropertyChanged += OnFindInFilesPropertyChanged;
+        ActivityFeed = new ActivityFeedViewModel(new FeedHost(this), app.Dispatcher, app.ActivityTime);
         _tabs.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasDirtyTabs));
@@ -119,6 +122,11 @@ public sealed class WindowViewModel : ObservableObject
 
             if (SetProperty(ref _activeTab, value))
             {
+                if (!_followSelecting)
+                {
+                    ActivityFeed.Follow.NoteUserActivity(FollowUserActivity.TabSwitch); // the user's own navigation wins (ADR 0835)
+                }
+
                 OnPropertyChanged(nameof(Title));
                 RaiseStateChanged();
                 if (value is { FilePath: not null })
@@ -173,6 +181,12 @@ public sealed class WindowViewModel : ObservableObject
     public FindInFilesViewModel FindInFiles { get; }
 
     /// <summary>
+    /// The activity feed and follow mode of this window (ADR 0835): files under <see cref="WorkspaceRoot"/> that changed in this
+    /// session, and the window's own tabs' files. Cleared when the folder closes or another one opens.
+    /// </summary>
+    public ActivityFeedViewModel ActivityFeed { get; }
+
+    /// <summary>
     /// Whether the folder tree is shown in the left pane: the sidebar is on and the Find in Files panel, which takes the same
     /// place, is closed (ADR 0507).
     /// </summary>
@@ -221,8 +235,10 @@ public sealed class WindowViewModel : ObservableObject
         CloseFolderCore();
         var workspace = new WorkspaceViewModel(fullPath, new Host(this));
         workspace.PropertyChanged += OnWorkspacePropertyChanged;
+        workspace.IgnoreRulesChanged += OnWorkspaceIgnoreRulesChanged;
         _workspace = workspace;
         _sidebarVisible = true;
+        ActivityFeed.OnRootChanged();
         OnPropertyChanged(nameof(Workspace));
         OnPropertyChanged(nameof(WorkspaceRoot));
         OnPropertyChanged(nameof(IsSidebarVisible));
@@ -244,6 +260,7 @@ public sealed class WindowViewModel : ObservableObject
         }
 
         CloseFolderCore();
+        ActivityFeed.OnRootChanged();
         OnPropertyChanged(nameof(Workspace));
         OnPropertyChanged(nameof(WorkspaceRoot));
         OnPropertyChanged(nameof(IsSidebarVisible));
@@ -257,6 +274,7 @@ public sealed class WindowViewModel : ObservableObject
         if (old is not null)
         {
             old.PropertyChanged -= OnWorkspacePropertyChanged;
+            old.IgnoreRulesChanged -= OnWorkspaceIgnoreRulesChanged;
             old.Dispose();
         }
     }
@@ -292,7 +310,15 @@ public sealed class WindowViewModel : ObservableObject
         {
             RaiseStateChanged(); // the tree commands' enabled and checked states
         }
+
+        if (e.PropertyName is nameof(WorkspaceViewModel.ShowHidden) or nameof(WorkspaceViewModel.ShowIgnored)
+            or nameof(WorkspaceViewModel.ShowSupportedOnly))
+        {
+            ActivityFeed.OnTreeRulesChanged(); // the feed lists what the tree shows
+        }
     }
+
+    private void OnWorkspaceIgnoreRulesChanged(object? sender, EventArgs e) => ActivityFeed.OnTreeRulesChanged();
 
     /// <summary>Opens a new untitled tab and activates it.</summary>
     public DocumentTabViewModel NewDocument()
@@ -345,10 +371,32 @@ public sealed class WindowViewModel : ObservableObject
         }
 
         // Overlapping requests for the same path (command line plus a second launch) share one load.
-        return await _app.OpenOnceAsync(fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward, cancellationToken), bringForward).ConfigureAwait(true);
+        return await _app.OpenOnceAsync(fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward, quiet: false, cancellationToken), bringForward).ConfigureAwait(true);
     }
 
-    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(string fullPath, bool bringForward, CancellationToken cancellationToken)
+    /// <summary>
+    /// Follow mode's open (ADR 0835, owner decision q45): the same open path as <see cref="OpenDocumentAsync(string, bool, CancellationToken)"/>
+    /// with nothing brought forward, but quiet: the new tab is added without being selected, a file that cannot be opened (binary, too
+    /// large, gone) shows no dialog, and the file is not added to the recent files. A path already open anywhere returns its tab
+    /// unchanged. Returns the tab, or null.
+    /// </summary>
+    internal async Task<DocumentTabViewModel?> OpenQuietlyAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (_isClosed || IdentityOf(path) is not { } fullPath || Directory.Exists(fullPath))
+        {
+            return null;
+        }
+
+        if (_app.FindOpenTab(fullPath) is { } open)
+        {
+            return open;
+        }
+
+        OpenDocumentResult result = await _app.OpenOnceAsync(fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward: false, quiet: true, cancellationToken), bringForward: false).ConfigureAwait(true);
+        return result.Tab;
+    }
+
+    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken)
     {
         DocumentLoadResult load;
         try
@@ -357,6 +405,11 @@ public sealed class WindowViewModel : ObservableObject
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (quiet)
+            {
+                return new OpenDocumentResult(OpenStatus.Failed, null);
+            }
+
             string name = Path.GetFileName(fullPath);
             string reason = ex is FileNotFoundException or DirectoryNotFoundException ? "The file does not exist." : ex.Message;
             await _app.Dialogs.ShowErrorAsync($"Cannot open \"{name}\"", reason).ConfigureAwait(true);
@@ -365,6 +418,10 @@ public sealed class WindowViewModel : ObservableObject
 
         switch (load.Status)
         {
+            case DocumentLoadStatus.Binary when quiet:
+                return new OpenDocumentResult(OpenStatus.Binary, null);
+            case DocumentLoadStatus.TooLarge when quiet:
+                return new OpenDocumentResult(OpenStatus.TooLarge, null);
             case DocumentLoadStatus.Binary:
                 await _app.Dialogs.ShowErrorAsync(
                     $"Cannot open \"{Path.GetFileName(fullPath)}\"",
@@ -384,7 +441,7 @@ public sealed class WindowViewModel : ObservableObject
         }
 
         // Another request may have opened the same file while this one was loading.
-        if (_app.ActivateExisting(fullPath, null, bringForward) is { } raced)
+        if (RacedTab(fullPath, bringForward, quiet) is { } raced)
         {
             return new OpenDocumentResult(OpenStatus.Activated, raced);
         }
@@ -406,17 +463,25 @@ public sealed class WindowViewModel : ObservableObject
             return new OpenDocumentResult(OpenStatus.Failed, null);
         }
 
-        if (_app.ActivateExisting(fullPath, null, bringForward) is { } racedAfterProbe)
+        if (RacedTab(fullPath, bringForward, quiet) is { } racedAfterProbe)
         {
             return new OpenDocumentResult(OpenStatus.Activated, racedAfterProbe);
         }
 
         AddTab(tab, _tabs.Count);
         tab.History?.Opened(load); // the opening version, from the bytes the load read (ADR 0833); set once the tab is in a window
-        ActiveTab = tab;
-        _app.RecordRecent(fullPath);
+        if (!quiet)
+        {
+            ActiveTab = tab;
+            _app.RecordRecent(fullPath);
+        }
+
         return new OpenDocumentResult(OpenStatus.Opened, tab);
     }
+
+    // A tab another request opened while this one loaded: selected (and brought forward when asked), or only found when quiet.
+    private DocumentTabViewModel? RacedTab(string fullPath, bool bringForward, bool quiet) =>
+        quiet ? _app.FindOpenTab(fullPath) : _app.ActivateExisting(fullPath, null, bringForward);
 
     /// <summary>
     /// Closes one tab. A dirty tab asks first (Save / Don't save / Cancel). Returns false when the user
@@ -589,6 +654,7 @@ public sealed class WindowViewModel : ObservableObject
         AutosaveStatus.Dispose();
         FindInFiles.Dispose();
         CloseFolderCore();
+        ActivityFeed.Dispose();
         OnPropertyChanged(nameof(IsClosed));
     }
 
@@ -633,6 +699,60 @@ public sealed class WindowViewModel : ObservableObject
         public IDisposable? PauseAutosave() => window._app.PauseAutosave();
     }
 
+    /// <summary>The activity feed's and follow mode's view of this window (ADR 0835).</summary>
+    private sealed class FeedHost(WindowViewModel window) : IActivityFeedHost
+    {
+        public string? Root => window.WorkspaceRoot;
+
+        public DocumentTabViewModel? ActiveTab => window._activeTab;
+
+        public bool TreeHides(string fullPath, bool isDirectory) => window._workspace?.TreeHides(fullPath, isDirectory) ?? false;
+
+        public DocumentTabViewModel? FindOpenTab(string fullPath) => window._app.FindOpenTab(fullPath);
+
+        public bool IsInThisWindow(DocumentTabViewModel tab) => window._tabs.Contains(tab);
+
+        public void SelectTabForFollow(DocumentTabViewModel tab)
+        {
+            if (window._isClosed || !window._tabs.Contains(tab))
+            {
+                return;
+            }
+
+            window._followSelecting = true;
+            try
+            {
+                window.ActiveTab = tab; // the window's own selection only: no activation, no focus (ADR 0835)
+            }
+            finally
+            {
+                window._followSelecting = false;
+            }
+        }
+
+        public Task<DocumentTabViewModel?> OpenForFollowAsync(string fullPath) => window.OpenQuietlyAsync(fullPath);
+
+        public async Task OpenAsync(string fullPath)
+        {
+            if (!window._isClosed)
+            {
+                await window.OpenDocumentAsync(fullPath).ConfigureAwait(true);
+            }
+        }
+
+        public void ShowTabForUser(DocumentTabViewModel tab)
+        {
+            if (window._tabs.Contains(tab))
+            {
+                window.ActiveTab = tab;
+            }
+            else if (tab.FilePath is { } path)
+            {
+                window._app.ActivateExisting(path); // the user's click: its window comes forward
+            }
+        }
+    }
+
     private void Cycle(int step)
     {
         if (_tabs.Count < 2 || _activeTab is null)
@@ -664,10 +784,20 @@ public sealed class WindowViewModel : ObservableObject
         {
             RaiseStateChanged();
         }
+
+        if (e.PropertyName is nameof(DocumentTabViewModel.FilePath))
+        {
+            _app.NotifyActivityFeedsOfTabs(); // the feeds' "open in a tab" flags (ADR 0835)
+        }
     }
 
     private void OnTabDocumentChanged(object? sender, DocumentChangedEventArgs e)
     {
+        if (e.Cause == DocumentChangeCause.Edited)
+        {
+            ActivityFeed.Follow.NoteUserActivity(FollowUserActivity.Typing); // the user's typing holds follow mode (ADR 0835)
+        }
+
         if (e.Cause is DocumentChangeCause.SavedAs or DocumentChangeCause.Moved && e.Current.Disk is not null)
         {
             _app.RecordRecent(e.Current.Disk.Path);

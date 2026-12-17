@@ -665,7 +665,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             MoveSubtree(folder, oldKey, newKey, newNow);
             folder.Pending.Remove(oldKey);
             folder.Pending.Remove(newKey);
-            changes.Add(new FolderEntryChange(now, folder.Key, newKey, FolderEntryChangeKind.Renamed, newNow.IsDirectory, oldKey));
+            changes.Add(new FolderEntryChange(now, folder.Key, newKey, FolderEntryChangeKind.Renamed, newNow.IsDirectory, oldKey, FileLength(newNow)));
         }
 
         folder.Renames.Clear();
@@ -689,19 +689,19 @@ internal sealed class ChangeMonitorEngine : IDisposable
             else if (!had)
             {
                 AddSubtree(folder, path, current);
-                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, current.IsDirectory));
+                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, current.IsDirectory, Length: FileLength(current)));
             }
             else if (current.IsDirectory != previous.IsDirectory)
             {
                 RemoveSubtree(folder, path);
                 AddSubtree(folder, path, current);
                 changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Deleted, previous.IsDirectory));
-                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, current.IsDirectory));
+                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, current.IsDirectory, Length: FileLength(current)));
             }
             else if (!current.IsDirectory && (current.Length != previous.Length || current.LastWriteTimeUtc != previous.LastWriteTimeUtc))
             {
                 folder.Snapshot[path] = current;
-                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Changed, false));
+                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Changed, false, Length: current.Length));
             }
             else
             {
@@ -746,7 +746,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         {
             if (!created.Contains(Path.GetDirectoryName(path) ?? string.Empty))
             {
-                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, fresh[path].IsDirectory));
+                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, fresh[path].IsDirectory, Length: FileLength(fresh[path])));
             }
         }
 
@@ -755,7 +755,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             if (old.TryGetValue(path, out FileStat before) && !stat.IsDirectory && !before.IsDirectory
                 && (stat.Length != before.Length || stat.LastWriteTimeUtc != before.LastWriteTimeUtc))
             {
-                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Changed, false));
+                changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Changed, false, Length: stat.Length));
             }
         }
 
@@ -764,6 +764,9 @@ internal sealed class ChangeMonitorEngine : IDisposable
             _emit(change);
         }
     }
+
+    // The size a folder event carries (the activity feed shows it, ADR 0835): files only, from the stat already taken.
+    private static long? FileLength(FileStat stat) => stat.IsDirectory ? null : stat.Length;
 
     private void AddSubtree(FolderEntry folder, string path, FileStat stat)
     {

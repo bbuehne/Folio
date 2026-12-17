@@ -1,6 +1,6 @@
 # 0835. Activity feed and follow mode: what changed in the open folder, and following the file being written
 
-- **Status:** Proposed (owner decisions q44 and q45 pending; the rest is the orchestrator's)
+- **Status:** Accepted (2026-12-17; owner decisions q44, q45, the rest the orchestrator's, revisit)
 - **Date:** 2026-12-17
 - **Tasks:** folio-d64.3 (epic folio-d64)
 - **Builds on:** [ADR 0523](0523-workspace-folder-watch-routing.md) (folder watch per workspace), [ADR 0500](0500-workspace-enumeration-and-gitignore-semantics.md)
@@ -47,11 +47,11 @@ What exists:
 - **Announcements:** the feed's live region is quiet by default (screen readers are not told of every agent write);
   follow mode announces the file it switched to.
 
-### For the owner (q44, q45)
+### Owner decisions (2026-12-17, q44, q45)
 
-1. **Feed scope** (q44): every file under the open folder (from the folder watch; no reads), or only files open in tabs.
-2. **What follow mode does with a file that is not open** (q45): open it in a new tab and switch to it; switch only among
-   files already open in tabs; or never switch, only move the file to the top of the feed with a "Go" highlight.
+1. **Feed scope:** every file under the open folder (from the folder watch; no reads).
+2. **Follow mode and a file that is not open:** open it in a new tab and switch to it (within the guards above). Opening it
+   also starts its local history (ADR 0833), so its next change is diffable.
 
 ## Consequences
 

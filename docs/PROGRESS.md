@@ -2558,3 +2558,23 @@ Built to ADR 0833 and its panel addendum (Accepted (revisit)).
 - Not verified: keyboard focus with real input (F6 to the panel, Esc, Enter in the list) — the WPF test window is never activated and
   the UI test drives UIA patterns only; a screen reader; AltGr keyboard layouts for Ctrl+Alt+H; restore of a multi-megabyte version
   (not timed); the other UI test classes were not rerun (only `HistoryPanelUiTests`).
+
+### History store hardening: blob repair and unknown index lines (folio-d64.1.6)
+
+Built to the folio-d64.1.6 addendum of ADR 0833 (Accepted (revisit)).
+
+- Built: `HistoryStore.EnsureBlob` compares an existing blob of the right length with the new content (streamed, 1 MB reads)
+  before trusting it and rewrites it atomically when it differs (logged); each store remembers verified blobs by length and last
+  write time (at most 4096), so a blob is read at most once per process while unchanged; a read that finds a blob damaged forgets
+  it. `HistoryIndex.ParseLines` keeps lines it does not understand (complete JSON objects with a round-trip `time`); the retention
+  rewrite writes every kept line verbatim and in order, trims unknown lines by age only, and keeps blobs their `hash` names.
+  Forward-compatibility rule of the index format written in the addendum (no version field). A non-numeric `length` no longer
+  throws from the parser.
+- Measured (dev machine, Release, warm cache, 50 MB): duplicate record 26 to 29 ms when remembered, 35 to 40 ms with the compare
+  (first duplicate in a process); the record's own hash is 23 ms.
+- Tests: Core `HistoryStoreRepairTests` (11, listed in the addendum); `HistoryStoreTests` unchanged (43). Totals at this commit:
+  Core 2944 (2935 passed, 9 skipped, environment-dependent, as before), ViewModels 1018, Architecture 17, all passing;
+  `HistoryStoreTests` + `HistoryStoreRepairTests` (54) run 10 times, 0 failures. Build 0 warnings.
+- Not verified: a cold-cache compare of a large blob (not timed); two real Folio processes repairing the same blob at once (the
+  in-process stripe lock is tested; between processes a failed replace returns `Failed`, by reasoning, not by test); App.Wpf,
+  UI tests and Folio.Snap were not run (no UI change).

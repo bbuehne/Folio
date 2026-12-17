@@ -117,12 +117,14 @@ append cuts its partial line back, best effort.
   adds nothing. Saves, external changes and restores are always added, even with equal bytes.
 - *Deleted* may be recorded without content (hash null, length 0); every other kind needs bytes or a hash already stored.
 - *Existing blob:* not written again when its length matches (content addressed); a blob of the wrong length is rewritten.
-  Reads always verify the SHA-256 and report `Corrupt`/`Missing`, never throw.
+  Reads always verify the SHA-256 and report `Corrupt`/`Missing`, never throw. *Superseded by the folio-d64.1.6 addendum:
+  a blob of the right length is compared before it is trusted and repaired.*
 - *Total cap* counts distinct blob bytes on disk, each once; index files are not counted (a few hundred bytes a version).
   Retention order: age, then versions per file, then the total, oldest first across all files (equal times by line order).
 - *Disabled* stops recording only; existing history stays readable and is still trimmed by maintenance.
 - *Rewrite drops unknown lines:* an index is rewritten only when retention removes lines; torn or unknown lines (for example a
   kind a later Folio adds) are dropped by that rewrite. A later version of the format should keep unknown lines verbatim.
+  *Superseded by the folio-d64.1.6 addendum: unknown lines are kept verbatim.*
 - *Deletion safety (ADR 0829):* only plain files directly in `blobs` (`<64 hex>`, `<64 hex>.<32 hex>.tmp`) and `files`
   (`<64 hex>.jsonl`, `.lock`, `.jsonl.<32 hex>.tmp`); links and other names are counted as ignored and never followed or
   deleted; a `History`, `blobs` or `files` that is a link (or a file) makes every operation refuse, and nothing is created
@@ -309,3 +311,71 @@ action status are polite live regions.
 drives UI Automation patterns). The panel with a real screen reader. A restore into a tab of several megabytes (the line diff runs on
 the thread pool above 256 KB, as for Replace in Files, but was not timed). AltGr layouts for Ctrl+Alt+H.
 
+## Addendum (2026-12-17, folio-d64.1.6): existing blobs are checked before they are trusted; unknown index lines are kept
+
+Status of this addendum: **Accepted (revisit)**, decided while hardening `HistoryStore` and `HistoryIndex`.
+
+### Existing blob trust
+
+**The problem.** A record skipped the blob write when a blob of the same length existed. A blob damaged on disk (bit rot, a
+partial or wrong copy the user put back) was then never repaired by a new copy of the same content; reads reported it `Corrupt`
+for ever.
+
+**Decision.**
+
+- *Compare, not re-hash.* A record has the new content in memory and has already computed its SHA-256, which is the blob's name.
+  So an existing blob of the right length is checked by comparing its bytes with the new content (streamed in 1 MB reads, file
+  opened with `SharedFile.Sharing`): equal bytes mean the blob hashes to its name. This is the same check as a SHA-256 of the
+  blob and cheaper (a memory compare instead of a second hash). A blob that differs is written again with `AtomicFile` (temp,
+  flush, replace) and the repair is logged (warning, no path). A wrong length is rewritten as before.
+- *Verified once per process while unchanged.* Each `HistoryStore` remembers the blobs it has verified as (length, last write time
+  UTC): blobs it wrote, blobs a compare found correct, and blobs a read found correct (the read hashes them anyway). A record
+  finding a remembered blob with the same length and last write time trusts it without reading it. A read that finds a blob
+  damaged forgets it, so the next record of that content compares and repairs it. The memory holds at most 4096 blobs (about
+  100 bytes each) and is emptied when full; the cost of emptying is one more compare per blob recorded again.
+- *Cost bound.* At most one read of an existing blob per blob per process while its length and write time stay the same, plus one
+  after each read that found it damaged, plus one after each emptying of the memory. Measured on the dev machine (Release, warm
+  file cache, 50 MB of random bytes): the record's own SHA-256 of the content 23 ms; a duplicate record with the blob remembered
+  26 to 29 ms (the hash only); a duplicate record in a new process (hash + compare of the 50 MB blob) 35 to 40 ms; reading and
+  hashing the blob instead would cost 32 ms on top of the record's hash. A cold cache adds a sequential read of the blob (not
+  measured). The per-version cap is `HistoryOptions.MaxVersionBytes` (512 MB by default), so the worst single compare is a read of
+  512 MB, once per process.
+- *Known gap, accepted.* Damage that keeps both the length and the last write time (true bit rot) is not seen by a record of a
+  remembered blob; it is seen by the next read (which always verifies), and that read makes the following record repair it. A new
+  process compares on its first duplicate record.
+- *Concurrency.* The check and the repair run under the shared store lock, as the blob write always did: maintenance (trim,
+  collection, clears) holds it exclusively, so a repair never races a collection. Within one process a striped lock (32 stripes by
+  the hash's first byte) serialises check-and-repair of a blob, so two records of the same content do not read the blob while the
+  other replaces it (a reader's open handle would make the replace fail). Between two Folio processes that can still happen: the
+  replace is retried for about 0.15 s (`AtomicFile`) and a record that still fails returns `Failed` and is logged; the damaged blob
+  is repaired by a later record. A record that names a stored hash without bytes (rename, restore of a stored version) cannot
+  repair; it is unchanged.
+
+### Unknown index lines and the format's forward-compatibility rule
+
+**The problem.** A retention rewrite re-serialised the entries it understood and dropped every other line, so it would lose
+entries a later Folio writes (a new kind, a new form of a member) and members it adds to known lines.
+
+**Decision: no version field; "unknown lines are kept" is the rule.**
+
+- A rewrite writes every kept line back *verbatim* (its exact bytes, including CR LF and members this Folio does not know) and in
+  file order; it never re-serialises an entry.
+- A line this Folio does not understand is kept when it is complete (ends with `\n`) and is a JSON object with a `time` string in
+  round-trip format (`"O"`). Retention trims such a line by its time only (older than the age limit); it is not counted against,
+  or trimmed by, the per-file count or the total, which it cannot be evaluated against. If it has a top-level `hash` that is a
+  SHA-256, the blob it names is kept by collection while the line is kept (that blob is outside the total cap's accounting).
+  Listing still skips and counts it (`SkippedLines`), as before.
+- Dropped by a rewrite, as before: a torn last line (no `\n`), and complete lines that are not JSON objects with such a `time`
+  (no Folio writes them). An index from which retention removes nothing is not rewritten and stays byte for byte.
+- *The rule for later versions of the format:* add members and kinds freely; keep `time` (round-trip format, on every line) and
+  the meaning of `time` and `hash`; never require an older Folio to understand a line to keep it. A change that cannot follow
+  these rules uses a new index file name, so an older Folio does not trim it.
+- While here: a `length` that is not a number made the parser throw `InvalidOperationException` (it only caught `JsonException`);
+  such a line is now an unknown line.
+
+**Tests.** `HistoryStoreRepairTests` (11): a damaged blob of the right length repaired by a new process's record and in the same
+process after its write time changed; bit rot that keeps the write time repaired after a read finds it; the cost bound (no compare
+for the writer, one compare per new process, one more after the write time changes, none after a verifying read); 8 concurrent
+records of damaged content all `Stored`, one repair; unknown lines verbatim and in order through a per-file trim, their blob kept;
+a known line with an extra member kept verbatim; torn and non-object lines still dropped; unknown lines trimmed by age with their
+blob released; an index without removals left byte for byte. The existing `HistoryStoreTests` (43) pass unchanged.

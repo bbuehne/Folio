@@ -303,6 +303,7 @@ Status meanings:
 | [0830](0830-latex-export-and-print-use-the-compiled-pdf.md) | LaTeX Export to PDF and Print use the compiled PDF; Print through the engine's PDF viewer in the hidden print view | Accepted (revisit) | 2026-12-16 |
 | [0831](0831-ui-latency-probe-samples-foreground-continuously.md) | The UI latency probe keeps a foreground sample in flight at all times | Accepted (revisit) | 2026-12-16 |
 | [0832](0832-shared-reads-open-read-close-on-one-thread.md) | SharedFile.ReadUpToAsync opens, reads and closes on one thread; atomic writes wait out a momentary hold | Accepted (revisit) | 2026-12-16 |
+| [0833](0833-local-history.md) | Local history: a version of a document each time it changes, kept in Folio's data folder | Proposed (owner q38-q41) | 2026-12-16 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

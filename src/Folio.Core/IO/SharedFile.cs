@@ -13,7 +13,9 @@ namespace Folio.Core.IO;
 /// sharing mode; only renamers that ask for POSIX rename semantics are not blocked (folio-53e, ADR 0375). A stat by path
 /// (<see cref="FileInfo"/>, <c>GetFileAttributesEx</c>) opens the file too, for a few microseconds. So every read here opens
 /// the file once, reads it in as few calls as the OS allows into a buffer sized from its length, and closes it before any
-/// copying, hashing or decoding.
+/// copying, hashing or decoding. Reads are synchronous on a handle opened without <see cref="FileOptions.Asynchronous"/>, run
+/// off the caller's thread when it must not block: an awaited read keeps the file open until a pool thread is free to run its
+/// completion, which under load is far longer than the read (folio-s67, folio-jj3, ADR 0832).
 /// </remarks>
 internal static class SharedFile
 {
@@ -100,31 +102,6 @@ internal static class SharedFile
         }
 
         return buffer;
-    }
-
-    /// <summary>Asynchronous <see cref="ReadFromStart"/> (for handles opened with <see cref="FileOptions.Asynchronous"/>).</summary>
-    internal static async Task<(byte[] Buffer, int Count)> ReadFromStartAsync(SafeFileHandle handle, long expectedLength, long limit, CancellationToken cancellationToken)
-    {
-        byte[] buffer = new byte[FirstBufferLength(expectedLength, limit)];
-        int count = 0;
-        while (count < limit)
-        {
-            if (count == buffer.Length && !Grow(ref buffer, limit))
-            {
-                break;
-            }
-
-            int read = await RandomAccess.ReadAsync(
-                handle, buffer.AsMemory(count, (int)Math.Min(buffer.Length - count, limit - count)), count, cancellationToken).ConfigureAwait(false);
-            if (read == 0)
-            {
-                break;
-            }
-
-            count += read;
-        }
-
-        return (buffer, count);
     }
 
     /// <summary>

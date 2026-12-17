@@ -13,8 +13,9 @@ namespace Folio.Core.Documents;
 /// Reads open the file with <c>FileShare.ReadWrite | FileShare.Delete</c> (<c>SharedFile.Sharing</c>) and close it before
 /// returning, so another process can write, delete or rename the file away (the agent simulator showed that holding a handle
 /// without <c>FileShare.Delete</c> breaks atomic saves). While a read is in progress, another program's rename over the file
-/// (the usual atomic save) still fails on Windows, so reads hold the file only for the read itself (folio-53e, ADR 0375).
-/// Writes follow ADR 0031. All work runs on the thread pool; nothing here blocks the caller.
+/// (the usual atomic save) still fails on Windows, so reads hold the file only for the read itself (folio-53e, ADR 0375), and
+/// never across a wait for the thread pool (folio-jj3, ADR 0832). Writes follow ADR 0031. All work runs off the caller's
+/// thread (loads on a thread of their own, writes on the thread pool); nothing here blocks the caller.
 /// </remarks>
 public static class DocumentFile
 {
@@ -22,6 +23,14 @@ public static class DocumentFile
     /// Reads a file and decodes it. The returned document's <see cref="TextDocument.Disk"/> holds
     /// the hash of exactly the bytes read.
     /// </summary>
+    /// <remarks>
+    /// Open, read and close run in one stretch on a thread of their own, then the bytes are hashed and decoded on it after the
+    /// close. An asynchronous read kept the file open until a thread-pool thread was free to run each completion, up to 1.3 s
+    /// under load, refusing an agent's rename-over all that time (folio-jj3, ADR 0832). A dedicated thread rather than a pool
+    /// thread: the load neither waits behind a busy pool before it starts nor takes a pool thread for a read that can be
+    /// 512 MB or come from a slow share. The token is checked before the open and again after the close, before decoding; a
+    /// read once started runs to its end.
+    /// </remarks>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="UnauthorizedAccessException">The file cannot be read.</exception>
     /// <exception cref="IOException">Another I/O error, for example a sharing violation from a process that denies reading.</exception>
@@ -33,45 +42,11 @@ public static class DocumentFile
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         options ??= new DocumentLoadOptions();
         string fullPath = Path.GetFullPath(path);
-
-        // The file is open only while it is read: one call for the whole length plus one that confirms the end. Any open
-        // handle makes another program's replace-rename of the file fail on Windows (folio-53e, ADR 0375).
-        byte[] buffer;
-        int count;
-        DateTime lastWrite;
-        using (SafeFileHandle handle = File.OpenHandle(
-            fullPath,
-            FileMode.Open,
-            FileAccess.Read,
-            SharedFile.Sharing,
-            FileOptions.Asynchronous))
-        {
-            long length = RandomAccess.GetLength(handle);
-            if (length > options.MaxBytes)
-            {
-                return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
-            }
-
-            // The file may change size while it is read (an agent appending); read until EOF either way, up to one byte past the limit.
-            (buffer, count) = await SharedFile.ReadFromStartAsync(handle, length, options.MaxBytes < long.MaxValue ? options.MaxBytes + 1 : long.MaxValue, cancellationToken).ConfigureAwait(false);
-            lastWrite = File.GetLastWriteTimeUtc(handle);
-        }
-
-        if (count > options.MaxBytes)
-        {
-            return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
-        }
-
-        byte[] bytes = SharedFile.Exact(buffer, count);
-        return await Task.Run(
-            () =>
-            {
-                var disk = new DiskState(fullPath, ContentHash.Compute(bytes), bytes.LongLength, lastWrite);
-                DocumentLoadResult result = DocumentCodec.Decode(bytes, disk, options, cancellationToken);
-                result.Bytes = bytes; // the bytes just hashed, for local history (ADR 0833): no second read
-                return result;
-            },
-            cancellationToken).ConfigureAwait(false);
+        return await Task.Factory.StartNew(
+            () => Load(fullPath, options, cancellationToken),
+            cancellationToken,
+            TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach,
+            TaskScheduler.Default).ConfigureAwait(false);
     }
 
     /// <summary>Saves a document to the path it was loaded from or last saved to.</summary>
@@ -187,6 +162,41 @@ public static class DocumentFile
         EncodedDocument encoded = await Task.Run(() => DocumentCodec.Encode(document), cancellationToken).ConfigureAwait(false);
         WriteResult written = await WriteAsync(path, encoded, overwrite, selfSave, cancellationToken).ConfigureAwait(false);
         return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles) { Bytes = encoded.Bytes };
+    }
+
+    private static DocumentLoadResult Load(string fullPath, DocumentLoadOptions options, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The file is open only while it is read: one call for the whole length plus one that confirms the end. Any open
+        // handle makes another program's replace-rename of the file fail on Windows (folio-53e, ADR 0375).
+        byte[] buffer;
+        int count;
+        DateTime lastWrite;
+        using (SafeFileHandle handle = File.OpenHandle(fullPath, FileMode.Open, FileAccess.Read, SharedFile.Sharing))
+        {
+            long length = RandomAccess.GetLength(handle);
+            if (length > options.MaxBytes)
+            {
+                return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
+            }
+
+            // The file may change size while it is read (an agent appending); read until EOF either way, up to one byte past the limit.
+            buffer = SharedFile.ReadFromStart(handle, length, options.MaxBytes < long.MaxValue ? options.MaxBytes + 1 : long.MaxValue, out count);
+            lastWrite = File.GetLastWriteTimeUtc(handle);
+        }
+
+        if (count > options.MaxBytes)
+        {
+            return new DocumentLoadResult(DocumentLoadStatus.TooLarge, null, null);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        byte[] bytes = SharedFile.Exact(buffer, count);
+        var disk = new DiskState(fullPath, ContentHash.Compute(bytes), bytes.LongLength, lastWrite);
+        DocumentLoadResult result = DocumentCodec.Decode(bytes, disk, options, cancellationToken);
+        result.Bytes = bytes; // the bytes just hashed, for local history (ADR 0833): no second read
+        return result;
     }
 
     /// <summary>

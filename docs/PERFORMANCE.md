@@ -54,7 +54,7 @@ What it measures and how:
 
 ```bash
 pnpm --dir src/Folio.Web run build
-pnpm --dir src/Folio.Web run test:perf    # tests/perf/*.spec.ts, about 3 minutes
+pnpm --dir src/Folio.Web run test:perf    # tests/perf/*.spec.ts, about 5 minutes (2 of them the 6x-throttled sliced render)
 ```
 
 Neither is part of `ci`, the Playwright e2e run or a milestone gate. Their assertions are about ten times the measured
@@ -178,6 +178,28 @@ What the numbers mean:
 - **Top first.** The first slice's blocks are in the page within the worker answer's task; later ones arrive every 250 ms.
 - **Not measured in Folio.** `tools/Folio.Perf` launches Folio windows and was not run for this change (another agent
   owned the desktop); the Folio-side open times above (Markdown 1 MiB 2185 ms, 4.8 MiB 7467 ms) are from before it.
+
+#### The end-of-render frame on a slow machine (folio-kwn, ADR 0807 addendum)
+
+Same machine, 2026-12-17, Edge (msedge channel), fake host. `tests/perf/slicedRenderThrottled.spec.ts` runs the
+`slicedRender` e2e scenario (1.5 MiB) with Chromium's CPU throttled 6x, which reproduces the CI outlier (longest task over
+400 ms). Old and new builds were swapped between rounds (interleaved) to control machine drift.
+
+| 6x throttle, 8 runs each | Before | After |
+|---|---|---|
+| Longest task (Long Tasks API) | 234 to 475 ms, median 316 ms, 2 runs over 400 ms | 219 to 259 ms, median 230 ms |
+| Frame that ends the render (Long Animation Frame) | 585 to 632 ms | 286 to 304 ms |
+| Longest wait of a queued task | 389 to 680 ms | 406 to 441 ms |
+
+The outlier was the rendering update after the last slice: `#patched` built every code block's toolbar (253 here) and
+enabled every task checkbox (1,047) in one task, and the next frame styled and laid them out (a traced run: style 122 ms,
+layout 136 ms, pre-paint 118 ms at 6x). Toolbars are now mounted batch by batch as a first render inserts them. The
+longest tasks left at 6x are ordinary batch frames and the worker answer's task (deserialization plus the first slice,
+188 to 212 ms).
+
+Unthrottled render-complete (`preview.spec.ts`, rendered view open time, 4 interleaved rounds, medians): 1 MiB 1555 ms
+before, 1566 ms after; 4.8 MiB 8764 ms before, 8844 ms after (within run-to-run spread: 8738 to 8836 against 8805 to 8952);
+longest task at 4.8 MiB 155 to 185 ms before, 129 to 158 ms after.
 
 Monaco large-file mode (folio-3ep): Folio creates models with Monaco's defaults, so above 20 MB or 300,000 lines Monaco
 stops tokenizing and above 50 MiB stops syncing the model to workers; nothing had to be tuned.

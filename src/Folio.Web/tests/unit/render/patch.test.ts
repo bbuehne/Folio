@@ -225,6 +225,34 @@ describe('startPatch: time slicing (folio-8gx.8, ADR 0807)', () => {
     expect(FLUSH_INTERVAL_MS).toBeGreaterThan(slicing.budgetMs);
   });
 
+  it('reports every inserted batch to onInsert, in order, as it inserts it (folio-kwn)', async () => {
+    const { slicing, release } = slicer();
+    const blocks = renderer.render({ id: 1, text: long, baseId: null }).blocks;
+    const batches: Node[][] = [];
+    const task = startPatch(root, [], blocks, NO_CONTENT, slicing, undefined, (nodes) => {
+      for (const n of nodes) expect(n.parentNode).toBe(root); // already in the page
+      batches.push([...nodes]);
+    });
+    expect(batches.flat()).toEqual([...root.childNodes]);
+    const run = { finished: false };
+    void task.done.then(() => (run.finished = true));
+    while (!run.finished) {
+      await release();
+      expect(batches.flat()).toEqual([...root.childNodes]); // nothing inserted unreported
+    }
+
+    expect(batches.length).toBeGreaterThan(1);
+    expect(batches.flat().length).toBe(blocks.length);
+  });
+
+  it('does not call onInsert for a patch of a non-empty preview', () => {
+    render(long);
+    const r = renderer.render({ id: nextId++, text: long.replace('Part 0', 'Part zero'), baseId: lastId });
+    let calls = 0;
+    startPatch(root, mounted, r.blocks, NO_CONTENT, undefined, undefined, () => calls++);
+    expect(calls).toBe(0);
+  });
+
   it('changes a non-empty preview only in the last slice, with the same result as an unsliced patch', async () => {
     render(long);
     const before = root.innerHTML;

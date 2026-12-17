@@ -92,6 +92,8 @@ export class AsyncBlockHost {
   /** Elements this host mounted, so a cloned element (same attributes, not mounted) is mounted too. */
   readonly #mounted = new WeakSet<Element>();
   #controller = new AbortController();
+  /** The blocks {@link mountWithin} mounted since the last {@link run}, which counts them. */
+  #carry: BlockRun | undefined;
   #waiters: (() => void)[] = [];
 
   constructor(options: AsyncBlockHostOptions) {
@@ -112,36 +114,56 @@ export class AsyncBlockHost {
 
   /** Abandons pending blocks (the content was cleared): their results are ignored. */
   reset(): void {
+    this.#carry = undefined;
     this.#controller.abort();
     this.#controller = new AbortController();
   }
 
   /**
    * Mounts every block under `root` not mounted before. Synchronous result when nothing is left
-   * pending, else a promise of it.
+   * pending, else a promise of it. The result also counts the blocks {@link mountWithin} mounted since the last run
+   * (or reset).
    */
   run(root: Element): BlockRunResult | Promise<BlockRunResult> {
-    const run = new BlockRun();
+    const run = this.#carry ?? new BlockRun();
+    this.#carry = undefined;
     const signal = this.#controller.signal;
-    for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) {
-      if (this.#mounted.has(el)) continue;
-      this.#mounted.add(el);
-      const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
-      const renderer = this.#renderers.get(kind);
-      if (renderer === undefined) continue; // rendered completely by the worker
-      run.blocks++;
-      if (el.getAttribute('data-folio-error') === 'true') {
-        // The worker's error box (counted by the worker), or a copy of a page error box (patch.ts clones
-        // duplicates): only the latter is counted here.
-        if (el.hasAttribute(PAGE_ERROR_ATTRIBUTE)) run.errors++;
-        el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
-        continue;
-      }
+    for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el, signal);
+    return run.result();
+  }
 
-      this.#mountOne(run, el, kind, renderer, signal);
+  /**
+   * Mounts the blocks not mounted before in `nodes` (each node and its descendants) now, ahead of the next
+   * {@link run}, whose result counts them (folio-kwn). A progressive first render (ADR 0807) mounts each batch's blocks
+   * as it inserts the batch, so the toolbars of every code block of a long document are not all built, styled and laid
+   * out in the one task and frame that end the render.
+   */
+  mountWithin(nodes: Iterable<Node>): void {
+    const run = (this.#carry ??= new BlockRun());
+    const signal = this.#controller.signal;
+    for (const node of nodes) {
+      if (!(node instanceof Element)) continue;
+      if (node.hasAttribute(BLOCK_ATTRIBUTE)) this.#mountNew(run, node as HTMLElement, signal);
+      for (const el of node.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el, signal);
+    }
+  }
+
+  #mountNew(run: BlockRun, el: HTMLElement, signal: AbortSignal): void {
+    if (this.#mounted.has(el)) return;
+    this.#mounted.add(el);
+    const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
+    const renderer = this.#renderers.get(kind);
+    if (renderer === undefined) return; // rendered completely by the worker
+    run.blocks++;
+    if (el.getAttribute('data-folio-error') === 'true') {
+      // The worker's error box (counted by the worker), or a copy of a page error box (patch.ts clones
+      // duplicates): only the latter is counted here.
+      if (el.hasAttribute(PAGE_ERROR_ATTRIBUTE)) run.errors++;
+      el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
+      return;
     }
 
-    return run.result();
+    this.#mountOne(run, el, kind, renderer, signal);
   }
 
   /**

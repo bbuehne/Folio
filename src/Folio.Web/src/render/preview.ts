@@ -771,7 +771,17 @@ export class LivePreview {
     const scrollTop = this.#root.scrollTop;
     let task: PatchTask;
     try {
-      task = startPatch(this.#content, this.#mounted, response.blocks, request.policy, this.#slicing, capture);
+      // A first render mounts each batch's async blocks (code toolbars, diagrams) as it inserts the batch: mounted all at
+      // the end, the toolbars of a long document made one long task and frame there (folio-kwn). `#patched`'s run counts
+      // them and mounts the rest.
+      const asyncBlocks = this.#asyncBlocks;
+      const onInsert =
+        asyncBlocks === undefined
+          ? undefined
+          : (nodes: readonly Node[]): void => {
+              asyncBlocks.mountWithin(nodes);
+            };
+      task = startPatch(this.#content, this.#mounted, response.blocks, request.policy, this.#slicing, capture, onInsert);
     } catch (e) {
       if (!(e instanceof MissingBlockError)) throw e;
       // The worker assumed blocks this page no longer has: render everything again.

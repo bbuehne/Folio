@@ -2558,3 +2558,26 @@ Built to ADR 0833 and its panel addendum (Accepted (revisit)).
 - Not verified: keyboard focus with real input (F6 to the panel, Esc, Enter in the list) — the WPF test window is never activated and
   the UI test drives UIA patterns only; a screen reader; AltGr keyboard layouts for Ctrl+Alt+H; restore of a multi-megabyte version
   (not timed); the other UI test classes were not rerun (only `HistoryPanelUiTests`).
+
+### Flaky: slicedRender longest task over 400 ms on CI (folio-kwn)
+
+- Reproduced deterministically with Chromium's CPU throttled 6x: `tests/perf/slicedRenderThrottled.spec.ts` (in
+  `test:perf`, not `test:e2e`; prints Long Task and Long Animation Frame attribution per run, optional CDP trace via
+  `FOLIO_THROTTLE_TRACE`).
+- Cause (Long Animation Frames plus a CDP trace with invalidation tracking): the rendering update right after the last
+  slice of a first render. `#patched` built every code block's toolbar (`AsyncBlockHost.run`: 253 toolbars, 759 buttons)
+  and enabled every task checkbox (1,047) in the last task; the next frame (no script) did style 122 ms, layout 136 ms
+  (2,028 dirty objects), pre-paint 118 ms at 6x: 384 to 546 ms. Not the worker answer's deserialization (188 to 212 ms at
+  6x), not the 16-block minimum slice, not one huge block.
+- Fix: a progressive patch reports each inserted batch (`startPatch` `onInsert`); `LivePreview` mounts that batch's async
+  blocks then (`AsyncBlockHost.mountWithin`), and `#patched`'s `run` counts them (errors and pending waits) and mounts the
+  rest. Render-complete still waits for every block; checkbox enabling is unchanged.
+- Numbers (interleaved old/new, 6x, 8 runs each): longest task median 316 ms (max 475) before, 230 ms (max 259) after; end
+  frame 585 to 632 ms before, 286 to 304 ms after. Render-complete unthrottled unchanged within noise (1 MiB 1555 / 1566 ms,
+  4.8 MiB 8764 / 8844 ms medians of 4). Details: docs/PERFORMANCE.md, ADR 0807 addendum.
+- Tests: Vitest +4 (`mountWithin` mounts now and the next run counts it; `reset` drops it; `onInsert` reports every batch
+  in order; not called for a non-empty preview). `slicedRender.spec.ts` keeps its 400 ms limit: 10 of 10 locally (longest
+  task 64 to 101 ms).
+- Not verified: on the CI runner itself (6x throttling is the stand-in for a slow runner); not measured inside Folio's
+  WebView2. Remaining 6x long tasks are ordinary batch frames (about 230 to 290 ms, growing with the document) and the
+  worker answer's task; a slower runner than 6x could still approach 400 ms there.

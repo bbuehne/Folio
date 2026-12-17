@@ -62,7 +62,11 @@ public sealed class PipeConnectThreadPoolTests
             probe.Start();
             probe.Join();
 
-            Assert.True(latency is { } waited && waited < TimeSpan.FromSeconds(1),
+            // The bug starved the global queue: before the fix the item never ran within the probe limit (3 of 3 runs; 11 s on
+            // CI). With the fix each loop holds a thread for one 50 ms slice at a time, so the wait is bounded by about
+            // loops x 50 ms / threads (0.4 s here) plus a loaded runner's slack: 1.34 s on CI run 49989038897. A fixed 1 s bound
+            // measured the runner, not the starvation; running within the probe limit is what tells the two apart.
+            Assert.True(latency is not null,
                 $"A queued work item waited {(latency is { } l ? $"{l.TotalMilliseconds:F0} ms" : $"more than {ProbeLimit.TotalSeconds} s")} behind {loops} connect retry loops on {cap} pool threads.");
         }
         finally

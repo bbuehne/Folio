@@ -201,9 +201,12 @@ public sealed class DocumentPrintingTests : IDisposable
         {
             Assert.False(view.Core.Settings.IsScriptEnabled);
             Assert.False(view.Core.Settings.IsWebMessageEnabled);
+            // The same wait as Print: until the viewer has laid out all 3 pages (folio-l3a; a print before that had 1 page on CI).
+            int pages = await PrintDocumentView.WaitForPdfLayoutAsync(
+                () => PrintDocumentView.LaidOutPagesAsync(view, LoadTimeout, TestContext.Current.CancellationToken), 3, LoadTimeout, TestContext.Current.CancellationToken).ConfigureAwait(true);
+            Assert.Equal(3, pages);
             CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
             settings.ShouldPrintHeaderAndFooter = false;
-            // Through the same wait for the viewer as Print (the first call can come before the viewer attached: E_HANDLE).
             using Stream stream = await PrintDocumentView.WhileViewerStartsAsync(
                 () => view.Core.PrintToPdfStreamAsync(settings), LoadTimeout, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
             using var copy = new MemoryStream();

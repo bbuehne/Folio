@@ -136,4 +136,42 @@ public sealed class PdfPrintRulesTests
             () => { calls++; return Task.FromException<int>(new InvalidOperationException()); }, TimeSpan.FromSeconds(10), null, TestContext.Current.CancellationToken));
         Assert.Equal(2, calls);
     }
+
+    private static Func<Task<int>> Counts(params int[] pages)
+    {
+        int i = 0;
+        return () => Task.FromResult(pages[Math.Min(i++, pages.Length - 1)]);
+    }
+
+    [Fact]
+    public async Task Print_waits_until_the_viewer_laid_out_the_known_page_count()
+    {
+        // CI 49964680452: an early print had 1 page of 3 (folio-l3a).
+        int pages = await PrintDocumentView.WaitForPdfLayoutAsync(Counts(0, 1, 1, 3), 3, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(3, pages);
+    }
+
+    [Fact]
+    public async Task Print_never_goes_out_with_too_few_pages_it_times_out_instead()
+    {
+        var ex = await Assert.ThrowsAsync<TimeoutException>(() => PrintDocumentView.WaitForPdfLayoutAsync(
+            Counts(1), 3, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken, TimeSpan.FromMilliseconds(5)));
+        Assert.Contains("1 of the PDF's 3 pages", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task With_no_known_page_count_print_waits_for_a_settled_non_zero_count()
+    {
+        int pages = await PrintDocumentView.WaitForPdfLayoutAsync(Counts(0, 1, 2, 2, 2), null, TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken, TimeSpan.FromMilliseconds(1));
+        Assert.Equal(2, pages);
+        await Assert.ThrowsAsync<TimeoutException>(() => PrintDocumentView.WaitForPdfLayoutAsync(
+            Counts(0), null, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken, TimeSpan.FromMilliseconds(5)));
+    }
+
+    [Fact]
+    public void Engine_pdf_pages_are_counted_without_the_pages_tree()
+    {
+        byte[] pdf = System.Text.Encoding.Latin1.GetBytes("<< /Type /Pages /Kids [3 0 R 4 0 R] >> << /Type /Page >> <</Type/Page/Parent 2 0 R>>");
+        Assert.Equal(2, PrintDocumentView.CountEnginePdfPages(pdf));
+    }
 }

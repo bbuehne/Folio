@@ -125,6 +125,10 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
             {
                 CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
                 job.Apply(settings, PdfAsIs, request.Title);
+                // Only once the viewer has laid out every page (folio-l3a): before that, a print can go out with one page.
+                int pages = await PrintDocumentView.WaitForPdfLayoutAsync(
+                    () => PrintDocumentView.LaidOutPagesAsync(view, LoadTimeout, cancellationToken), request.PageCount, LoadTimeout, cancellationToken).ConfigureAwait(true);
+                log.LogDebug("The PDF of {Title} is laid out ({Pages} pages); printing", request.Title, pages);
                 return await PrintDocumentView.WhileViewerStartsAsync(
                     () => view.Core.PrintAsync(settings),
                     LoadTimeout,

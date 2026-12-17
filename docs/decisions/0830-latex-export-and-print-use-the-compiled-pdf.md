@@ -101,3 +101,12 @@ same race (it calls `PrintAsync` right after loading). Both now go through `Prin
 E_HANDLE is retried (50 ms, doubling to 500 ms, within the load timeout), each retry is logged, and any other failure is never
 repeated, so a print never runs twice. Tested with fake requests (retry then success, give up at the limit, no retry of other
 errors) and by the WebView2 test on CI.
+
+## Amendment 2026-12-16 (2): waiting for the layout, not only the viewer (folio-l3a)
+
+Main CI 49964680452 then showed a print to memory that succeeded with 1 page of a 3-page PDF: the viewer had attached but
+not laid the document out, so a real Print at that moment could print one page. Print now first probes with a print to memory
+until the engine lays out the page count the PDF view reported (or, if unknown, the same non-zero count three times), within the
+load timeout, and fails with a clear message otherwise; only then it calls `PrintAsync`. The probe costs one extra layout per
+print. Unit tests cover the wait (reaching the count, timing out with too few pages, the unknown-count rule) and the page counter.
+Shipped broken in 0.9.7.

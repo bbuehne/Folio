@@ -50,6 +50,57 @@ internal sealed class PrintDocumentView : IDisposable
     /// <summary>The address a compiled PDF is served at for printing (folio-06s.2, ADR 0830).</summary>
     internal const string PdfDocumentUri = "https://folio-print.invalid/document.pdf";
 
+    /// <summary>
+    /// Waits until the engine's PDF viewer has laid the PDF out, probing with <paramref name="laidOutPages"/> (a print to memory
+    /// that returns the page count) every 150 ms within <paramref name="limit"/> (folio-l3a). Navigation completing, and even a
+    /// print call being accepted, do not mean the viewer is ready: main CI 49964680452 printed 1 page of a 3-page PDF. Ready means
+    /// the known page count (<paramref name="expectedPages"/>, from the PDF view) or, when that is unknown, the same non-zero count
+    /// on three probes in a row. Returns the count; throws <see cref="TimeoutException"/> when the viewer never gets there, so a
+    /// print never goes out with the wrong pages.
+    /// </summary>
+    internal static async Task<int> WaitForPdfLayoutAsync(
+        Func<Task<int>> laidOutPages, int? expectedPages, TimeSpan limit, CancellationToken cancellationToken, TimeSpan? probeInterval = null)
+    {
+        ArgumentNullException.ThrowIfNull(laidOutPages);
+        TimeSpan interval = probeInterval ?? TimeSpan.FromMilliseconds(150);
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        int last = -1, same = 0;
+        while (true)
+        {
+            int pages = await laidOutPages().ConfigureAwait(true);
+            if (expectedPages is int expected ? pages == expected : pages > 0 && (same = pages == last ? same + 1 : 1) >= 3)
+            {
+                return pages;
+            }
+
+            last = pages;
+            if (elapsed.Elapsed + interval >= limit)
+            {
+                throw new TimeoutException(expectedPages is int e
+                    ? $"The print engine laid out {pages} of the PDF's {e} pages in time."
+                    : $"The print engine did not settle on the PDF's page count in time (last {pages}).");
+            }
+
+            await Task.Delay(interval, cancellationToken).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The pages of a PDF the engine wrote (it writes each page object uncompressed).</summary>
+    internal static int CountEnginePdfPages(byte[] pdf) =>
+        System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(pdf), @"/Type\s*/Page(?![s\w])").Count;
+
+    /// <summary>The page count of what the engine has laid out now: a print to memory (folio-l3a), with the viewer wait.</summary>
+    internal static async Task<int> LaidOutPagesAsync(PrintDocumentView view, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
+        settings.ShouldPrintHeaderAndFooter = false;
+        using Stream stream = await WhileViewerStartsAsync(() => view.Core.PrintToPdfStreamAsync(settings), limit, null, cancellationToken).ConfigureAwait(true);
+        using var copy = new MemoryStream();
+        await stream.CopyToAsync(copy, cancellationToken).ConfigureAwait(true);
+        return CountEnginePdfPages(copy.ToArray());
+    }
+
     /// <summary>E_HANDLE: what the engine answers a print request while its PDF viewer has not attached to the page yet.</summary>
     internal const int ViewerNotReady = unchecked((int)0x80070006);
 

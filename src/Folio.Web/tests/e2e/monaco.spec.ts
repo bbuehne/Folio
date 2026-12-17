@@ -170,7 +170,7 @@ test.describe('editor page with a host', () => {
       { startLine: 3, startColumn: 6, endLine: 3, endColumn: 6 },
       { startLine: 1, startColumn: 1, endLine: 1, endColumn: 4 },
     ]);
-    await expect(page.locator('.folio-host-change').first()).toBeAttached();
+    await expect(page.locator('.folio-host-mark').first()).toBeAttached();
     const text = await request(page, 'doc.getText', { docId: 'd1' });
     expect(text.payload).toEqual({ version: 4, content: 'ONE\r\ntwo\r\nthree\r\nfour' });
 

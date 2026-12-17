@@ -374,7 +374,7 @@ describe('combineObservers', () => {
       changed: () => calls.push(`${name}.changed`),
       languageChanged: () => calls.push(`${name}.languageChanged`),
       readOnlyChanged: () => calls.push(`${name}.readOnlyChanged`),
-      highlighted: () => calls.push(`${name}.highlighted`),
+      marksChanged: () => calls.push(`${name}.marksChanged`),
       closed: () => calls.push(`${name}.closed`),
     });
     const bare: DocumentObserver = { opened: () => calls.push('bare.opened'), changed: () => undefined, languageChanged: () => undefined, closed: () => undefined };
@@ -382,8 +382,8 @@ describe('combineObservers', () => {
     const doc = observed({ text: '', version: 1 });
     both.opened(doc);
     both.readOnlyChanged?.(doc);
-    both.highlighted?.(doc, []);
+    both.marksChanged?.(doc, { runs: [], fresh: [], rawVisible: true, mode: 'untilNextWrite', generation: 0 });
     both.closed();
-    expect(calls).toEqual(['a.opened', 'bare.opened', 'b.opened', 'a.readOnlyChanged', 'b.readOnlyChanged', 'a.highlighted', 'b.highlighted', 'a.closed', 'b.closed']);
+    expect(calls).toEqual(['a.opened', 'bare.opened', 'b.opened', 'a.readOnlyChanged', 'b.readOnlyChanged', 'a.marksChanged', 'b.marksChanged', 'a.closed', 'b.closed']);
   });
 });

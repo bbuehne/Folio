@@ -42,12 +42,14 @@ async function marked(page: Page): Promise<string[]> {
 
 const headerMarked = (page: Page): Promise<boolean> => page.locator('#folio-preview .folio-csv thead tr[data-folio-changed]').count().then((n) => n > 0);
 
-const REDUCED: HelloResult = { ...DEFAULT_HELLO, theme: { ...DEFAULT_HELLO.theme, reducedMotion: true } };
-const ANIMATED: HelloResult = { ...DEFAULT_HELLO, theme: { ...DEFAULT_HELLO.theme, reducedMotion: false } };
+/** These specs test the 1.8 s flash itself (ADR 0353), which is the `fade` mode; the lasting marks are in changeMarks.spec.ts (ADR 0834). */
+const FADE: HelloResult = { ...DEFAULT_HELLO, settings: { ...DEFAULT_HELLO.settings, changeMarks: 'fade' } };
+const REDUCED: HelloResult = { ...FADE, theme: { ...DEFAULT_HELLO.theme, reducedMotion: true } };
+const ANIMATED: HelloResult = { ...FADE, theme: { ...DEFAULT_HELLO.theme, reducedMotion: false } };
 
 test.describe('changed-row highlight in the CSV table view', () => {
   test('marks the rows a reload changed, inserted and deleted, then clears them', async ({ page }) => {
-    const env = await openEditorPage(page);
+    const env = await openEditorPage(page, { hello: FADE });
     await open(page, csv(10));
     // r3 changes; a record is inserted after r6 (the edit starts on r6's line, so r6 is marked too, as the Markdown preview marks a block an edit starts in).
     await reload(page, [replaceLine(rowLine(3), rowText(3).length, 'r3,CHANGED'), { range: { startLine: rowLine(6), startColumn: rowText(6).length + 1, endLine: rowLine(6), endColumn: rowText(6).length + 1 }, text: '\nnew,row' }]);
@@ -65,7 +67,7 @@ test.describe('changed-row highlight in the CSV table view', () => {
   });
 
   test('marks the header row when the header changed, and not the body', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page, csv(5));
     await reload(page, [replaceLine(1, 'id,name'.length, 'key,label')]);
     await expect.poll(() => headerMarked(page)).toBe(true);
@@ -74,7 +76,7 @@ test.describe('changed-row highlight in the CSV table view', () => {
   });
 
   test('highlight false marks nothing', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page, csv(5));
     await reload(page, [replaceLine(rowLine(2), rowText(2).length, 'r2,quiet')], false);
     await expect(page.locator('#folio-preview tbody tr').nth(1)).toContainText('quiet');
@@ -83,7 +85,7 @@ test.describe('changed-row highlight in the CSV table view', () => {
   });
 
   test('a sorted view marks the right rows (by source line, not by row index)', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page, 'n,label\n30,c\n10,a\n20,b\n');
     await page.locator('#folio-preview thead th button').first().click();
     await expect.poll(() => page.locator('#folio-preview tbody tr td:first-of-type').allTextContents()).toEqual(['10', '20', '30']);
@@ -97,7 +99,7 @@ test.describe('changed-row highlight in the CSV table view', () => {
   });
 
   test('rows not on the shown page are not marked, and the table keeps its scroll position', async ({ page }) => {
-    await openEditorPage(page);
+    await openEditorPage(page, { hello: FADE });
     await open(page, csv(2400));
     await expect(page.locator('#folio-preview .folio-csv-more')).toContainText('Showing the first 2,000 of 2,400 rows.');
     // Scroll down inside the shown page, then reload rows both in view and beyond the page.

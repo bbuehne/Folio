@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-43",
+  "kind": "event",
+  "type": "changeMarks.count",
+  "payload": { "docId": "d-7f3a", "count": 4 }
+}

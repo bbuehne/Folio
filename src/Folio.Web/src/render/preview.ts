@@ -28,7 +28,8 @@
  *   table loads nothing, so it always hides the bar.
  */
 import type { ContentPolicy, RenderCompletedPayload, RenderReportProblem, RenderReportResult, ViewMode } from '../bridge/protocol';
-import { CHANGE_HIGHLIGHT_MS, intersectsLines, type LineRange } from '../editor/changedRegions';
+import { intersectsLines } from '../editor/changedRegions';
+import { type BlockLines, EMPTY_MARKS, type MarksState, separatorSlots, stepMark } from '../editor/changeMarks';
 import type { DocumentObserver } from '../editor/session';
 import type { AsyncBlockHost, BlockRunResult } from './asyncBlockHost';
 import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle';
@@ -73,7 +74,18 @@ export interface EditorScrollSurface extends ScrollSurface {
   onDidScroll(listener: () => void): { dispose(): void };
 }
 
+/** The text marked elements are described by, and the label of the deletion separator (ADR 0834). */
+const CHANGED_LABEL = 'Changed outside Folio';
+const REMOVED_LABEL = 'Content removed here';
+
+/** How an element is drawn: the 1.8 s flash alone (`fade`), the steady mark playing the fade first (`new`), the steady mark. */
+function markLook(state: MarksState, fresh: boolean): string {
+  return state.mode === 'fade' ? 'fade' : fresh ? 'new' : 'steady';
+}
+
 export interface PreviewOptions {
+  /** Speaks `text` politely (a live region): the separator F8 stopped at (ADR 0834). */
+  readonly announce?: (text: string) => void;
   /** The preview pane (`#folio-preview`, the scroll container). */
   readonly root: HTMLElement;
   readonly backend: RenderBackend;
@@ -232,6 +244,7 @@ export class LivePreview {
   readonly #tableBackend: TableBackend | undefined;
   readonly #table: TableView | undefined;
   readonly #emit: (payload: RenderCompletedPayload) => void;
+  readonly #announce: ((text: string) => void) | undefined;
   readonly #setPending: (pending: boolean) => void;
   readonly #storage: Pick<Storage, 'getItem' | 'setItem'> | undefined;
   readonly #now: () => number;
@@ -276,10 +289,18 @@ export class LivePreview {
   #nextId = 0;
   #pending = false;
   #restoreTop = false;
-  /** A host change waiting for the render of its version (`highlightChanged`). */
-  #pendingHighlight: { docId: string; version: number; lineRanges: readonly LineRange[] } | undefined;
-  #highlighted: Element[] = [];
-  #highlightTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The change marks to draw (ADR 0834); drawn once the render of the document's current version is in the DOM. */
+  #marks: MarksState = EMPTY_MARKS;
+  /** The elements that carry a mark now, with how they were drawn (`markLook`). */
+  readonly #marked = new Map<Element, string>();
+  /** The "Content removed here" separators in the DOM, and the blocks they stand in front of. */
+  #separators: HTMLElement[] = [];
+  /** The version of the text the DOM shows (set when a render is patched in); undefined for none. */
+  #renderedVersion: number | undefined;
+  /** The mark F8 went to last, so the next F8 continues from it. */
+  #navCurrent: Element | undefined;
+  /** Hidden text that marked elements point to with `aria-describedby`; created with the first mark. */
+  #markDescription: HTMLElement | undefined;
   #saveScheduled = false;
   #last: PreviewRenderInfo | undefined;
   #disposed = false;
@@ -298,6 +319,7 @@ export class LivePreview {
     this.#backend = options.backend;
     this.#tableBackend = options.tableBackend;
     this.#emit = options.emit;
+    this.#announce = options.announce;
     this.#setPending = options.setPending;
     this.#storage = options.storage;
     this.#now = options.now ?? ((): number => performance.now());
@@ -438,8 +460,8 @@ export class LivePreview {
       languageChanged: (doc) => {
         this.languageChanged(doc);
       },
-      highlighted: (doc, lineRanges) => {
-        this.highlightChanged(doc, lineRanges);
+      marksChanged: (doc, state) => {
+        this.setMarks(doc, state);
       },
       closed: () => {
         this.closed();
@@ -478,14 +500,49 @@ export class LivePreview {
   }
 
   /**
-   * A host edit with `highlight: true` changed `lineRanges` of the document (folio-e33.7, ADR 0355). The blocks whose
-   * source lines share a line with them are marked briefly once the render of exactly this version is patched in. A
-   * hidden pane marks nothing (the next render is not a reload's), and a later version drops the request (its line
-   * numbers no longer describe the text).
+   * The change marks of the document (folio-e33.7, folio-d64.2.1, ADR 0355, 0834): the blocks (or table rows) whose source
+   * lines share a line with a run are marked, and a run between two blocks puts a separator between them. The marks are
+   * drawn from `state` whenever the DOM shows the document's current text: at once when it does, otherwise when the render of
+   * that version is patched in (the line numbers of `state` describe the text as it is now, not an older render). No runs
+   * remove the marks at once.
    */
-  highlightChanged(doc: PreviewDocument, lineRanges: readonly LineRange[]): void {
-    if (this.#doc?.docId !== doc.docId || !this.#visible() || lineRanges.length === 0) return;
-    this.#pendingHighlight = { docId: doc.docId, version: doc.version, lineRanges };
+  setMarks(doc: PreviewDocument, state: MarksState): void {
+    if (this.#doc?.docId !== doc.docId) return;
+    this.#marks = state;
+    this.#syncMarks();
+  }
+
+  /**
+   * F8 (`dir` 1) / Shift+F8 (-1) in the rendered view: goes to the next / previous mark in document order, wrapping, and
+   * scrolls only as needed. A marked block takes the focus (so a screen reader reads it and its description); a separator is
+   * announced. False when nothing is marked.
+   */
+  goToMark(dir: 1 | -1): boolean {
+    const marks = [...this.#root.querySelectorAll<HTMLElement>('[data-folio-changed], [data-folio-removed]')];
+    if (marks.length === 0) return false;
+    const top = this.#root.getBoundingClientRect().top;
+    const current = this.#navCurrent === undefined ? undefined : marks.indexOf(this.#navCurrent as HTMLElement);
+    const index = stepMark(
+      marks.map((m) => m.getBoundingClientRect().top - top),
+      current === -1 ? undefined : current,
+      dir,
+    );
+    const target = index === undefined ? undefined : marks[index];
+    if (target === undefined) return false;
+    this.#navCurrent = target;
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (target.hasAttribute('data-folio-removed')) {
+      this.#announce?.(REMOVED_LABEL);
+    } else {
+      if (!target.hasAttribute('tabindex')) {
+        target.setAttribute('tabindex', '-1');
+        target.setAttribute('data-folio-nav-tabindex', 'true');
+      }
+
+      target.focus({ preventScroll: true });
+    }
+
+    return true;
   }
 
   /** The document's language changed (`doc.setOptions`, Save As). */
@@ -499,8 +556,8 @@ export class LivePreview {
 
   /** The session closed its document. */
   closed(): void {
-    this.#pendingHighlight = undefined;
-    this.#clearHighlight();
+    this.#marks = EMPTY_MARKS;
+    this.#syncMarks();
     this.#doc = undefined;
     this.#cancelApplying();
     this.#inFlight = undefined;
@@ -645,7 +702,8 @@ export class LivePreview {
   dispose(): void {
     this.#disposed = true;
     this.#cancelApplying();
-    this.#clearHighlight();
+    this.#marks = EMPTY_MARKS;
+    this.#syncMarks();
     this.#cancelTimer();
     for (const d of this.#disposers) d();
     this.#backend.dispose();
@@ -764,6 +822,7 @@ export class LivePreview {
     let anchor: ScrollAnchor | undefined;
     let focusedTask: string | undefined;
     const capture = (): void => {
+      this.#removeSeparators(); // the patch walks the siblings of the blocks: nothing else may stand between them
       anchor = this.#captureAnchor();
       focusedTask = this.#focusedTaskMarker();
     };
@@ -853,7 +912,8 @@ export class LivePreview {
     const reveal = this.#pendingReveal;
     this.#pendingReveal = undefined;
     if (reveal !== undefined) this.revealLine(reveal);
-    this.#applyPendingHighlight(request);
+    this.#renderedVersion = request.version;
+    this.#syncMarks();
     const blocks = withImages(this.#asyncBlocks?.run(this.#content), whenImagesSettled(this.#content));
     this.#finish(request, result.stats, response.blockErrors ?? 0, blocks);
   }
@@ -917,7 +977,8 @@ export class LivePreview {
       this.#lineCount = response.lineCount;
       this.#map = undefined;
       this.#restoreScroll(undefined, request.docId);
-      this.#applyPendingTableHighlight(request, view);
+      this.#renderedVersion = request.version;
+      this.#syncMarks();
     }
 
     this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, blockErrors);
@@ -925,8 +986,7 @@ export class LivePreview {
 
   /** The table's header toggle, a header click or "Show more": render the same text again with the new options. */
   #tableOptionsChanged(): void {
-    this.#clearHighlight(); // sorting or paging moves rows under the mark
-    this.#renderOptionsChanged();
+    this.#renderOptionsChanged(); // sorting or paging moves rows: the marks are drawn again on the rows of the next render
     this.#dirtySince ??= this.#now();
     this.#refresh(0);
   }
@@ -1059,67 +1119,135 @@ export class LivePreview {
     else this.#root.dataset['folioPreviewNotice'] = '';
   }
 
-  /** Marks the blocks of the render of `request` that share lines with a pending host change (ADR 0355). */
-  #applyPendingHighlight(request: InFlight): void {
-    const pending = this.#pendingHighlight;
-    if (pending === undefined || pending.docId !== request.docId || request.version < pending.version) return;
-    this.#pendingHighlight = undefined;
-    if (request.version !== pending.version) return;
-    this.#clearHighlight();
-    for (const block of this.#mounted) {
-      const el = block.node;
-      if (!(el instanceof Element)) continue;
-      const start = Number(el.getAttribute('data-source-start') ?? block.line ?? Number.NaN);
-      if (!Number.isFinite(start)) continue;
-      const end = Number(el.getAttribute('data-source-end') ?? start);
-      if (!intersectsLines(pending.lineRanges, start, Number.isFinite(end) ? end : start)) continue;
-      el.classList.add('folio-changed');
-      el.setAttribute('data-folio-changed', 'true');
-      this.#highlighted.push(el);
+  /**
+   * Draws `#marks` on what the DOM shows (ADR 0355, 0370, 0834). Marks are a function of the runs and the shown render: the
+   * elements that should carry one get it, the ones that no longer should lose it, so a patch that kept or moved a block or
+   * a table that reuses its rows never leaves a mark behind. Waits (draws nothing new) while the DOM shows an older
+   * version of the text than the runs describe.
+   */
+  #syncMarks(): void {
+    const state = this.#marks;
+    const doc = this.#doc;
+    const target = new Map<Element, string>();
+    let slotsBefore: Element[] = [];
+    if (state.runs.length > 0) {
+      const current = doc !== undefined && this.#renderedVersion === doc.version && this.#mountedDocId === doc.docId;
+      if (!current) return;
+      if (this.#kind === 'table') {
+        const view = this.#table;
+        if (view !== undefined) {
+          const fresh = new Set<Element>(view.rowsChangedBy(state.fresh));
+          for (const row of view.rowsChangedBy(state.runs)) target.set(row, markLook(state, fresh.has(row)));
+        }
+      } else if (this.#kind === 'markdown') {
+        const blocks: BlockLines[] = [];
+        const elements: Element[] = [];
+        for (const block of this.#mounted) {
+          const el = block.node;
+          if (!(el instanceof Element)) continue;
+          const start = Number(el.getAttribute('data-source-start') ?? block.line ?? Number.NaN);
+          if (!Number.isFinite(start)) continue;
+          const rawEnd = Number(el.getAttribute('data-source-end') ?? start);
+          const end = Number.isFinite(rawEnd) ? rawEnd : start;
+          blocks.push({ start, end });
+          elements.push(el);
+          if (intersectsLines(state.runs, start, end)) target.set(el, markLook(state, intersectsLines(state.fresh, start, end)));
+        }
+
+        slotsBefore = separatorSlots(state.runs, blocks)
+          .map((i) => elements[i])
+          .filter((el): el is Element => el !== undefined);
+      }
     }
 
-    if (this.#highlighted.length > 0) {
-      this.#highlightTimer = setTimeout(() => {
-        this.#clearHighlight();
-      }, CHANGE_HIGHLIGHT_MS);
+    for (const [el, look] of [...this.#marked]) {
+      if (target.get(el) === look) continue;
+      this.#unmark(el);
+      this.#marked.delete(el);
+    }
+
+    for (const [el, look] of target) {
+      if (this.#marked.get(el) === look) continue;
+      this.#mark(el, look);
+      this.#marked.set(el, look);
+    }
+
+    this.#placeSeparators(slotsBefore);
+    if (this.#navCurrent !== undefined && !this.#navCurrent.isConnected) this.#navCurrent = undefined;
+  }
+
+  #mark(el: Element, look: string): void {
+    el.classList.toggle('folio-changed-steady', look !== 'fade');
+    el.classList.toggle('folio-changed-new', look === 'new');
+    el.classList.add('folio-changed');
+    el.setAttribute('data-folio-changed', 'true');
+    if (!el.hasAttribute('aria-describedby')) {
+      el.setAttribute('aria-describedby', this.#description().id);
+      el.setAttribute('data-folio-described', 'true');
     }
   }
 
-  /** Marks the table rows of the render of `request` that share source lines with a pending host change (ADR 0370). */
-  #applyPendingTableHighlight(request: InFlight, view: TableView): void {
-    const pending = this.#pendingHighlight;
-    if (pending === undefined || pending.docId !== request.docId || request.version < pending.version) return;
-    this.#pendingHighlight = undefined;
-    if (request.version !== pending.version) return;
-    this.#clearHighlight();
-    for (const tr of view.rowsChangedBy(pending.lineRanges)) {
-      tr.classList.add('folio-changed');
-      tr.setAttribute('data-folio-changed', 'true');
-      this.#highlighted.push(tr);
+  #unmark(el: Element): void {
+    el.classList.remove('folio-changed', 'folio-changed-steady', 'folio-changed-new');
+    el.removeAttribute('data-folio-changed');
+    if (el.hasAttribute('data-folio-described')) {
+      el.removeAttribute('aria-describedby');
+      el.removeAttribute('data-folio-described');
     }
 
-    if (this.#highlighted.length > 0) {
-      this.#highlightTimer = setTimeout(() => {
-        this.#clearHighlight();
-      }, CHANGE_HIGHLIGHT_MS);
+    if (el.hasAttribute('data-folio-nav-tabindex')) {
+      el.removeAttribute('tabindex');
+      el.removeAttribute('data-folio-nav-tabindex');
     }
   }
 
-  #clearHighlight(): void {
-    if (this.#highlightTimer !== undefined) clearTimeout(this.#highlightTimer);
-    this.#highlightTimer = undefined;
-    for (const el of this.#highlighted) {
-      el.classList.remove('folio-changed');
-      el.removeAttribute('data-folio-changed');
+  /** The hidden text "Changed outside Folio" the marked elements are described by. */
+  #description(): HTMLElement {
+    let el = this.#markDescription;
+    if (el === undefined) {
+      el = this.#root.ownerDocument.createElement('span');
+      el.id = 'folio-changed-description';
+      el.hidden = true;
+      el.textContent = CHANGED_LABEL;
+      this.#root.append(el);
+      this.#markDescription = el;
     }
 
-    this.#highlighted = [];
+    return el;
+  }
+
+  /** Puts a separator in front of each of `before`, unless exactly those are in place already. */
+  #placeSeparators(before: readonly Element[]): void {
+    const same = before.length === this.#separators.length && before.every((el, i) => this.#separators[i]?.nextElementSibling === el);
+    if (same) return;
+    this.#removeSeparators();
+    for (const el of before) {
+      const sep = el.ownerDocument.createElement('div');
+      sep.className = 'folio-removed-marker';
+      sep.setAttribute('role', 'separator');
+      sep.setAttribute('aria-label', REMOVED_LABEL);
+      sep.setAttribute('data-folio-removed', 'true');
+      el.before(sep);
+      this.#separators.push(sep);
+    }
+  }
+
+  #removeSeparators(): void {
+    for (const sep of this.#separators) {
+      if (this.#navCurrent === sep) this.#navCurrent = undefined;
+      sep.remove();
+    }
+
+    this.#separators = [];
   }
 
   #clearContent(): void {
     this.#cancelApplying();
-    this.#pendingHighlight = undefined;
-    this.#clearHighlight();
+    for (const el of this.#marked.keys()) this.#unmark(el);
+    this.#marked.clear();
+    this.#separators = [];
+    this.#navCurrent = undefined;
+    this.#renderedVersion = undefined;
     this.#settling = undefined;
     this.#asyncBlocks?.reset();
     this.#content.replaceChildren();

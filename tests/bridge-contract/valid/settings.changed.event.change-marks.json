@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "id": "h-33",
+  "kind": "event",
+  "type": "settings.changed",
+  "payload": {
+    "wordWrap": true,
+    "minimap": false,
+    "lineNumbers": true,
+    "fontFamily": "Consolas",
+    "fontSize": 14,
+    "tabSize": 4,
+    "insertSpaces": true,
+    "changeMarks": "untilCleared"
+  }
+}

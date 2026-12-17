@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // jsdom, not happy-dom: the preview builds blocks through DOMPurify (ADR 0230), see preview.test.ts.
-// The rendered view's side of the changed-region highlight (folio-e33.7, ADR 0353, 0355).
+// The rendered view's side of the change marks (folio-e33.7, folio-d64.2.1, ADR 0353, 0355, 0834).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHANGE_HIGHLIGHT_MS } from '../../../src/editor/changedRegions';
+import type { LineRange } from '../../../src/editor/changedRegions';
+import type { MarksState } from '../../../src/editor/changeMarks';
 import { DEBOUNCE_MS, LivePreview, type PreviewDocument, type RenderBackend } from '../../../src/render/preview';
 import { MarkdownRenderer, type RenderRequest, type RenderResponse } from '../../../src/render/renderer';
 
@@ -50,6 +51,13 @@ function doc(text: string, version: number): PreviewDocument {
   return { docId: 'd1', seq: 1, version, languageId: 'markdown', getText: () => text };
 }
 
+/** The marks of one write: its runs are the fresh ones too. */
+const marks = (runs: LineRange[], mode: MarksState['mode'] = 'untilNextWrite', fresh: LineRange[] = runs): MarksState => ({ runs, fresh, rawVisible: true, mode, generation: 1 });
+const NONE = marks([]);
+
+const separators = (root: HTMLElement): string[] =>
+  [...root.querySelectorAll('.folio-markdown > [role="separator"]')].map((e) => `${e.getAttribute('aria-label') ?? ''} before ${e.nextElementSibling?.textContent.trim() ?? '(end)'}`);
+
 const marked = (root: HTMLElement): string[] => [...root.querySelectorAll('.folio-markdown > [data-folio-changed]')].map((e) => e.textContent.trim());
 
 async function shown(): Promise<{ root: HTMLElement; backend: ManualBackend; preview: LivePreview }> {
@@ -71,14 +79,24 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLImageElement.prototype, 'complete');
 });
 
-describe('LivePreview changed-region highlight', () => {
-  it('marks the blocks whose source lines share a line with the change once that version is rendered, then clears them', async () => {
+/** Types `newText` as version `version` and renders it. */
+async function edit(s: { backend: ManualBackend; preview: LivePreview }, newText: string, version: number): Promise<PreviewDocument> {
+  const d = doc(newText, version);
+  s.preview.changed(d);
+  await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+  await s.backend.answer();
+  return d;
+}
+
+describe('LivePreview change marks', () => {
+  it('marks the blocks whose source lines share a line with a run once that version is rendered, and clears them at once', async () => {
     const { root, backend, preview } = await shown();
     expect(marked(root)).toEqual([]);
     const beta = root.querySelectorAll('.folio-markdown > p')[1];
     const newText = TEXT.replace('beta', 'BETA CHANGED');
-    preview.changed(doc(newText, 2));
-    preview.highlightChanged(doc(newText, 2), [{ start: 5, end: 5 }]);
+    const d = doc(newText, 2);
+    preview.changed(d);
+    preview.setMarks(d, marks([{ start: 5, end: 5 }]));
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
     expect(marked(root)).toEqual([]); // not before the render of version 2 is patched in
     await backend.answer();
@@ -89,79 +107,129 @@ describe('LivePreview changed-region highlight', () => {
     expect(root.querySelectorAll('.folio-markdown > p')[0]?.hasAttribute('data-folio-changed')).toBe(false);
     expect(root.querySelectorAll('.folio-markdown > p')[1]).not.toBe(beta);
 
-    await vi.advanceTimersByTimeAsync(CHANGE_HIGHLIGHT_MS - 1);
-    expect(marked(root)).toEqual(['BETA CHANGED']);
-    await vi.advanceTimersByTimeAsync(2);
+    preview.setMarks(d, NONE);
     expect(marked(root)).toEqual([]);
     expect(root.querySelectorAll('.folio-markdown > .folio-changed')).toHaveLength(0);
   });
 
-  it('marks every block a multi-line or multi-run change touches, and a block that spans into a run', async () => {
+  it('draws a fresh mark with the fade first, a settled one steady, and a fade-mode one as the flash alone', async () => {
     const { root, backend, preview } = await shown();
-    const newText = TEXT.replace('alpha', 'ALPHA').replace('delta', 'DELTA');
-    preview.changed(doc(newText, 2));
-    preview.highlightChanged(doc(newText, 2), [
-      { start: 3, end: 3 },
-      { start: 9, end: 9 },
-    ]);
+    const newText = TEXT.replace('beta', 'BETA');
+    const d = doc(newText, 2);
+    preview.changed(d);
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
     await backend.answer();
-    expect(marked(root)).toEqual(['ALPHA', 'DELTA']);
+    const block = (): Element | null => root.querySelector('.folio-markdown > [data-folio-changed]');
+    preview.setMarks(d, marks([{ start: 5, end: 5 }]));
+    expect([...(block()?.classList ?? [])].sort()).toEqual(['folio-changed', 'folio-changed-new', 'folio-changed-steady']);
+    preview.setMarks(d, marks([{ start: 5, end: 5 }], 'untilNextWrite', [])); // the fade has played
+    expect([...(block()?.classList ?? [])].sort()).toEqual(['folio-changed', 'folio-changed-steady']);
+    preview.setMarks(d, marks([{ start: 5, end: 5 }], 'fade'));
+    expect([...(block()?.classList ?? [])].sort()).toEqual(['folio-changed']);
   });
 
-  it('marks nothing when the change falls between blocks', async () => {
-    const { root, backend, preview } = await shown();
-    const newText = TEXT.replace('beta\n\ngamma', 'beta\n\n\ngamma');
-    preview.changed(doc(newText, 2));
-    preview.highlightChanged(doc(newText, 2), [{ start: 6, end: 6 }]);
-    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await backend.answer();
-    expect(marked(root)).toEqual([]);
+  it('describes a marked block as "Changed outside Folio" and takes the description away with the mark', async () => {
+    const { root, preview } = await shown();
+    const d = doc(TEXT, 1);
+    expect(d.version).toBe(1);
+    preview.setMarks(d, marks([{ start: 5, end: 5 }]));
+    const beta = root.querySelectorAll('.folio-markdown > p')[1];
+    const id = beta?.getAttribute('aria-describedby');
+    expect(id).toBeTruthy();
+    expect(root.ownerDocument.getElementById(id ?? '')?.textContent).toBe('Changed outside Folio');
+    preview.setMarks(d, NONE);
+    expect(beta?.hasAttribute('aria-describedby')).toBe(false);
   });
 
-  it('drops the request when a later version is rendered first, and when the pane is hidden', async () => {
-    const { root, backend, preview } = await shown();
-    const v2 = TEXT.replace('beta', 'BETA');
-    const v3 = v2.replace('gamma', 'GAMMA');
-    preview.changed(doc(v2, 2));
-    preview.highlightChanged(doc(v2, 2), [{ start: 5, end: 5 }]);
-    preview.changed(doc(v3, 3)); // typed before the render of version 2 started
-    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await backend.answer();
-    expect(marked(root)).toEqual([]);
+  it('marks every block a multi-line or multi-run change touches', async () => {
+    const s = await shown();
+    const d = await edit(s, TEXT.replace('alpha', 'ALPHA').replace('delta', 'DELTA'), 2);
+    s.preview.setMarks(d, marks([{ start: 3, end: 3 }, { start: 9, end: 9 }]));
+    expect(marked(s.root)).toEqual(['ALPHA', 'DELTA']);
+  });
 
-    preview.setMode('raw');
-    preview.highlightChanged(doc(v3, 3), [{ start: 1, end: 10 }]);
-    preview.setMode('rendered');
+  it('marks no block for a change between blocks and puts a separator there instead, without moving a block', async () => {
+    const s = await shown();
+    const d = await edit(s, TEXT.replace('beta\n\ngamma', 'beta\n\n\ngamma'), 2);
+    const before = [...s.root.querySelectorAll('.folio-markdown > p')];
+    s.preview.setMarks(d, marks([{ start: 6, end: 6 }]));
+    expect(marked(s.root)).toEqual([]);
+    expect(separators(s.root)).toEqual(['Content removed here before gamma']);
+    expect([...s.root.querySelectorAll('.folio-markdown > p')]).toEqual(before); // the blocks themselves are the same nodes
+    s.preview.setMarks(d, NONE);
+    expect(separators(s.root)).toEqual([]);
+  });
+
+  it('keeps a separator out of the way of the next patch and draws it again on the new render', async () => {
+    const s = await shown();
+    const v2 = TEXT.replace('beta\n\ngamma', 'beta\n\n\ngamma');
+    const d2 = await edit(s, v2, 2);
+    s.preview.setMarks(d2, marks([{ start: 6, end: 6 }]));
+    expect(separators(s.root)).toHaveLength(1);
+    // The user types in a later block; the runs still describe the same lines.
+    const v3 = v2.replace('delta', 'DELTA');
+    const d3 = doc(v3, 3);
+    s.preview.changed(d3);
+    s.preview.setMarks(d3, marks([{ start: 6, end: 6 }], 'untilNextWrite', []));
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await s.backend.answer();
+    expect(s.root.querySelectorAll('.folio-markdown > p')[3]?.textContent).toBe('DELTA');
+    expect(separators(s.root)).toEqual(['Content removed here before gamma']);
+  });
+
+  it('draws marks only for the render of the document\'s current version, also when the pane was hidden', async () => {
+    const s = await shown();
+    s.preview.setMode('raw');
+    const d = doc(TEXT.replace('beta', 'BETA'), 2);
+    s.preview.changed(d);
+    s.preview.setMarks(d, marks([{ start: 5, end: 5 }]));
+    expect(marked(s.root)).toEqual([]);
+    s.preview.setMode('rendered');
     await vi.runAllTimersAsync();
-    expect(marked(root)).toEqual([]);
+    await s.backend.answer();
+    expect(marked(s.root)).toEqual(['BETA']);
   });
 
-  it('a newer highlight replaces the marks of an older one', async () => {
-    const { root, backend, preview } = await shown();
+  it('a newer set of marks replaces the marks of an older one', async () => {
+    const s = await shown();
     const v2 = TEXT.replace('beta', 'BETA');
-    preview.changed(doc(v2, 2));
-    preview.highlightChanged(doc(v2, 2), [{ start: 5, end: 5 }]);
-    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await backend.answer();
-    expect(marked(root)).toEqual(['BETA']);
+    const d2 = await edit(s, v2, 2);
+    s.preview.setMarks(d2, marks([{ start: 5, end: 5 }]));
+    expect(marked(s.root)).toEqual(['BETA']);
     const v3 = v2.replace('gamma', 'GAMMA');
-    preview.changed(doc(v3, 3));
-    preview.highlightChanged(doc(v3, 3), [{ start: 7, end: 7 }]);
-    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await backend.answer();
-    expect(marked(root)).toEqual(['GAMMA']);
+    const d3 = await edit(s, v3, 3);
+    s.preview.setMarks(d3, marks([{ start: 7, end: 7 }]));
+    expect(marked(s.root)).toEqual(['GAMMA']);
   });
 
-  it('clears the marks when the document closes', async () => {
-    const { root, backend, preview } = await shown();
-    const v2 = TEXT.replace('beta', 'BETA');
-    preview.changed(doc(v2, 2));
-    preview.highlightChanged(doc(v2, 2), [{ start: 5, end: 5 }]);
-    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-    await backend.answer();
-    expect(marked(root)).toEqual(['BETA']);
-    preview.closed();
-    expect(root.querySelectorAll('[data-folio-changed]')).toHaveLength(0);
+  it('F8 goes to the next mark in document order and Shift+F8 to the previous, wrapping, and nothing without marks', async () => {
+    const s = await shown();
+    expect(s.preview.goToMark(1)).toBe(false);
+    const d = await edit(s, TEXT.replace('alpha', 'ALPHA').replace('gamma', 'GAMMA').replace('delta', 'DELTA'), 2);
+    s.preview.setMarks(d, marks([{ start: 3, end: 3 }, { start: 7, end: 7 }, { start: 9, end: 9 }]));
+    const focused = (): string => document.activeElement?.textContent.trim() ?? '';
+    // jsdom has no layout: scrollIntoView does not exist there.
+    Element.prototype.scrollIntoView = (): void => undefined;
+    s.preview.goToMark(1);
+    s.preview.goToMark(1);
+    expect(focused()).toBe('GAMMA');
+    s.preview.goToMark(1);
+    expect(focused()).toBe('DELTA');
+    s.preview.goToMark(1);
+    expect(focused()).toBe('ALPHA'); // wrapped
+    s.preview.goToMark(-1);
+    expect(focused()).toBe('DELTA'); // wrapped back
+    s.preview.goToMark(-1);
+    expect(focused()).toBe('GAMMA');
+  });
+
+  it('clears the marks and the separators when the document closes', async () => {
+    const s = await shown();
+    const d = await edit(s, TEXT.replace('beta\n\ngamma', 'BETA\n\n\ngamma'), 2);
+    s.preview.setMarks(d, marks([{ start: 5, end: 5 }, { start: 6, end: 6 }]));
+    expect(marked(s.root)).toEqual(['BETA']);
+    s.preview.closed();
+    expect(s.root.querySelectorAll('[data-folio-changed]')).toHaveLength(0);
+    expect(separators(s.root)).toEqual([]);
   });
 });

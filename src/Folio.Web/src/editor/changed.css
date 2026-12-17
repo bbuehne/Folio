@@ -1,4 +1,9 @@
 /*
+ * Lasting change marks (folio-d64.2.1, ADR 0834): a mark stays as a steady, lighter tint plus the margin bar; the first time it
+ * is drawn it plays the 1.8 s fade from the full tint down to the steady one (`-new`). Reduced motion: the steady mark at once.
+ * Raw view: .folio-host-mark; rendered blocks and table rows: .folio-changed.folio-changed-steady. `fade` mode keeps the
+ * flash-only classes below.
+ *
  * Changed-region highlight and the "What changed" bar (folio-e33.7, ADR 0353 to 0356).
  * The highlight is a tint that fades out over CHANGE_HIGHLIGHT_MS (changedRegions.ts, 1.8 s). With reduced motion (the OS
  * preference or the host's theme flag, which sets data-folio-reduced-motion) the tint is shown without the fade and is
@@ -6,6 +11,7 @@
  */
 :root {
   --folio-changed-tint: rgba(255, 200, 0, 0.3);
+  --folio-changed-tint-steady: rgba(255, 200, 0, 0.14);
   --folio-changed-bar: #d89c00;
   --folio-changed-bar-bg: #fff8e1;
   --folio-changed-bar-fg: #1f1f1f;
@@ -17,6 +23,7 @@
 
 html[data-folio-theme='dark'] {
   --folio-changed-tint: rgba(255, 200, 0, 0.22);
+  --folio-changed-tint-steady: rgba(255, 200, 0, 0.1);
   --folio-changed-bar: #e0b341;
   --folio-changed-bar-bg: #3a331f;
   --folio-changed-bar-fg: #f0f0f0;
@@ -28,6 +35,7 @@ html[data-folio-theme='dark'] {
 
 html[data-folio-theme='highContrast'] {
   --folio-changed-tint: transparent;
+  --folio-changed-tint-steady: transparent;
   --folio-changed-bar: #f38518;
   --folio-changed-bar-bg: #000000;
   --folio-changed-bar-fg: #ffffff;
@@ -145,6 +153,135 @@ html[data-folio-reduced-motion] .folio-markdown > .folio-changed {
   }
 }
 
+/* ---- Lasting marks (ADR 0834) ------------------------------------------------------------------------------------------- */
+
+@keyframes folio-changed-settle {
+  from {
+    background-color: var(--folio-changed-tint);
+  }
+
+  to {
+    background-color: var(--folio-changed-tint-steady);
+  }
+}
+
+/* Raw view: Monaco decorations. */
+.folio-host-mark {
+  background-color: var(--folio-changed-tint-steady);
+}
+
+.folio-host-mark-new {
+  animation: folio-changed-settle 1.8s ease-out;
+}
+
+html[data-folio-theme='highContrast'] .folio-host-mark {
+  box-shadow: inset 0 0 0 1px var(--folio-changed-bar);
+}
+
+/* Rendered view: top-level blocks. */
+.folio-markdown > .folio-changed.folio-changed-steady {
+  background-color: var(--folio-changed-tint-steady);
+  animation: none;
+}
+
+.folio-markdown > .folio-changed.folio-changed-new {
+  animation: folio-changed-settle 1.8s ease-out;
+}
+
+/* CSV/TSV rows: the cells paint the tint as an inset shadow (see above). */
+@keyframes folio-changed-row-settle {
+  from {
+    box-shadow: inset 0 0 0 9999px var(--folio-changed-tint);
+  }
+
+  to {
+    box-shadow: inset 0 0 0 9999px var(--folio-changed-tint-steady);
+  }
+}
+
+@keyframes folio-changed-row-settle-first {
+  from {
+    box-shadow:
+      inset 3px 0 0 var(--folio-changed-bar),
+      inset 0 0 0 9999px var(--folio-changed-tint);
+  }
+
+  to {
+    box-shadow:
+      inset 3px 0 0 var(--folio-changed-bar),
+      inset 0 0 0 9999px var(--folio-changed-tint-steady);
+  }
+}
+
+.folio-csv-table tr.folio-changed.folio-changed-steady > * {
+  box-shadow: inset 0 0 0 9999px var(--folio-changed-tint-steady);
+  animation: none;
+}
+
+.folio-csv-table tr.folio-changed.folio-changed-steady > :first-child {
+  box-shadow:
+    inset 3px 0 0 var(--folio-changed-bar),
+    inset 0 0 0 9999px var(--folio-changed-tint-steady);
+}
+
+.folio-csv-table tr.folio-changed.folio-changed-new > * {
+  animation: folio-changed-row-settle 1.8s ease-out;
+}
+
+.folio-csv-table tr.folio-changed.folio-changed-new > :first-child {
+  animation-name: folio-changed-row-settle-first;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-host-mark-new,
+  .folio-markdown > .folio-changed.folio-changed-new,
+  .folio-csv-table tr.folio-changed.folio-changed-new > * {
+    animation: none;
+  }
+}
+
+html[data-folio-reduced-motion] .folio-host-mark-new,
+html[data-folio-reduced-motion] .folio-markdown > .folio-changed.folio-changed-new,
+html[data-folio-reduced-motion] .folio-csv-table tr.folio-changed.folio-changed-new > * {
+  animation: none;
+}
+
+@media (forced-colors: active) {
+  .folio-host-mark,
+  .folio-markdown > .folio-changed.folio-changed-steady {
+    background-color: transparent;
+    outline: 1px solid Highlight;
+  }
+}
+
+/*
+ * The deletion separator (ADR 0834): a thin dashed line between two blocks where a changed run fell between them. The element
+ * has no height, padding or border and does not clip, so the margins around it collapse through it and no block moves; the line
+ * is a pseudo-element drawn over the gap.
+ */
+.folio-markdown > .folio-removed-marker {
+  position: relative;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.folio-markdown > .folio-removed-marker::before {
+  content: '';
+  position: absolute;
+  inset: -1px 0 auto 0;
+  border-top: 2px dashed var(--folio-changed-bar);
+}
+
+@media (forced-colors: active) {
+  .folio-markdown > .folio-removed-marker::before {
+    border-top-color: Highlight;
+  }
+}
+
 /* The "What changed" bar: app UI over the top right of the page, outside the document's content. */
 .folio-whatchanged {
   position: absolute;
@@ -216,4 +353,17 @@ html[data-folio-reduced-motion] .folio-markdown > .folio-changed {
   .folio-whatchanged-button {
     border-color: ButtonText;
   }
+}
+
+/* Visually hidden live region (liveAnnouncer.ts). */
+.folio-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }

@@ -166,6 +166,10 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.HistoryClosePayload> HistoryClose { get; } = new(
         "history.close", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryClosePayload);
 
+    /// <summary><c>changeMarks.count</c>: event, pageToHost, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ChangeMarksCountPayload> ChangeMarksCount { get; } = new(
+        "changeMarks.count", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ChangeMarksCountPayload);
+
     /// <summary><c>history.state</c>: event, pageToHost, M9.</summary>
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.HistoryStatePayload> HistoryState { get; } = new(
         "history.state", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryStatePayload);
@@ -231,6 +235,7 @@ public static class BridgeMessages
         HistoryOpenDiff,
         HistoryOpenVersion,
         HistoryClose,
+        ChangeMarksCount,
         HistoryState,
         ExportHtml,
         ClipboardRichSelection,

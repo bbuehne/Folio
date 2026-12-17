@@ -21,9 +21,9 @@ function setup(): { editor: FakeEditor; session: EditorSession; log: string[]; r
       opened: () => undefined,
       changed: () => log.push('observer.changed'),
       languageChanged: () => undefined,
-      highlighted: (_doc, lineRanges) => {
-        log.push('observer.highlighted');
-        highlighted.push([...lineRanges]);
+      marksChanged: (_doc, state) => {
+        log.push('observer.marksChanged');
+        highlighted.push([...state.fresh]);
       },
       closed: () => undefined,
     },
@@ -61,17 +61,20 @@ describe('EditorSession reload notifications', () => {
     ]);
     expect(highlighted).toEqual([reloads[0]?.lineRanges]);
     // The preview hears about the version first, then the highlight, then What changed.
-    expect(log).toEqual(['observer.changed', 'observer.highlighted', 'reloaded']);
+    expect(log).toEqual(['observer.changed', 'observer.marksChanged', 'reloaded']);
   });
 
-  it('offers What changed only for reason reload with highlight; other highlighted reasons still mark the views', () => {
+  it('offers What changed only for reason reload with highlight; other highlighted reasons still mark the views, except revert, which clears them (ADR 0834)', () => {
     const { session, reloads, highlighted } = setup();
     session.open(open);
     apply(session, 3, [edit(1, 1, 1, 4, 'ONE')], 'reload', false);
-    apply(session, 4, [edit(2, 1, 2, 4, 'TWO')], 'revert', true);
+    apply(session, 4, [edit(2, 1, 2, 4, 'TWO')], 'acceptHunk', true);
     apply(session, 5, [edit(3, 1, 3, 6, 'THREE')], 'acceptHunk', true);
     expect(reloads).toEqual([]);
+    // Each write is reported as its own fresh runs (the second replaces the first, mode untilNextWrite).
     expect(highlighted).toEqual([[{ start: 2, end: 2 }], [{ start: 3, end: 3 }]]);
+    apply(session, 6, [edit(1, 1, 1, 4, 'uno')], 'revert', true);
+    expect(session.changeMarks.runs).toEqual([]);
   });
 
   it('does not read the previous text when no listener exists, and an empty batch is not a reload', () => {

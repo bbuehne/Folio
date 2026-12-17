@@ -5,6 +5,14 @@
  */
 import type { MonacoContentChange } from '../bridge/monaco';
 import type { EolKind, Selection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
+import type { LineRange } from './changedRegions';
+
+/** What the raw view draws for the change marks. */
+export interface ChangeMarksDrawing {
+  readonly runs: readonly LineRange[];
+  readonly fresh: readonly LineRange[];
+  readonly fade: boolean;
+}
 
 export interface Disposable {
   dispose(): void;
@@ -95,8 +103,13 @@ export interface EditorPort {
    * (folio-y2u.11, ADR 0532).
    */
   revealRange(range: TextRange): void;
-  /** Briefly marks ranges changed by the host (reload, revert). */
-  highlight(ranges: readonly TextRange[]): void;
+  /**
+   * Draws the change marks of the raw view (ADR 0834): a whole-line decoration for each run of `runs`; `fresh` are the runs
+   * of the newest outside write while its fade plays; `fade` is the 1.8 s flash only (no steady mark). No runs: none drawn.
+   */
+  setChangeMarks(marks: ChangeMarksDrawing): void;
+  /** Puts the caret at the start of `line` and scrolls only when the line is outside the view (F8, ADR 0834). */
+  revealChangeMark(line: number): void;
   /** Resolves once the current model's first lines are laid out and painted. */
   whenRendered(): Promise<void>;
   /** Cursor, selection or scroll changes (feeds the throttled `view.state`). */

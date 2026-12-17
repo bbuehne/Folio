@@ -12,6 +12,7 @@ import { BridgeClient, BridgeRequestError } from './bridge/client';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
 import { installKeyboardRouter } from './editor/keyboard';
+import { changedPlacesText, LiveAnnouncer } from './editor/liveAnnouncer';
 import { MarkdownHelpers } from './editor/markdownHelpers';
 import { TaskToggler } from './editor/taskToggle';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
@@ -102,8 +103,14 @@ const tasks: { toggler?: TaskToggler } = {};
 // Work that waits for the preview's next completed render (a link fragment revealed before the first render, folio-dz3).
 const renderWaiters: (() => void)[] = [];
 
+// One polite live region for what the page says without moving the focus (ADR 0834).
+const liveAnnouncer = new LiveAnnouncer(document);
+
 const preview = new LivePreview({
   root: layout.previewPane,
+  announce: (text) => {
+    liveAnnouncer.announce(text);
+  },
   backend: createWorkerBackend(),
   tableBackend: createTableWorkerBackend(),
   emit: (payload) => {
@@ -185,6 +192,9 @@ const findObserver = {
 
 const session = new EditorSession(editorPort, {
   emit,
+  onChangeMarksWritten: (places) => {
+    liveAnnouncer.announce(changedPlacesText(places));
+  },
   hostChanges: {
     reloaded: (info) => {
       // No bar while a diff is already open: the diff shows the buffer as it is.
@@ -397,6 +407,37 @@ const regionTargets: RegionTargets = {
   },
 };
 
+// Change marks (folio-d64.2.1, ADR 0834): F8 / Shift+F8 go to the next / previous mark in the view that has the focus, Escape
+// clears them. The diff and version views keep their own F8 (they take it in their own capture phase, so this stays out while
+// one is open); Escape waits for whatever else wants it (Monaco's widgets and multi-cursor, the find bar, the "What changed" bar).
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.isComposing || e.key !== 'F8' || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (diffView.isOpen || historyView.isOpen) return;
+    const active = document.activeElement;
+    const inPreview = active !== null && layout.previewPane.contains(active);
+    const inEditor = active !== null && layout.editorPane.contains(active);
+    const rendered = inPreview || (!inEditor && layout.mode === 'rendered');
+    const dir = e.shiftKey ? -1 : 1;
+    const moved = rendered ? preview.goToMark(dir) : session.goToChangeMark(dir);
+    if (moved) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  { capture: true },
+);
+const clearMarksOnEscape = (e: KeyboardEvent): void => {
+  if (e.defaultPrevented || e.isComposing || e.key !== 'Escape' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  if (session.clearChangeMarks()) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
+};
+layout.editorPane.addEventListener('keydown', clearMarksOnEscape);
+layout.previewPane.addEventListener('keydown', clearMarksOnEscape);
+
 const keyboard = installKeyboardRouter(window, {
   onCommand: (commandId) => {
     const args = forwardedArgs(commandId, regionTargets, document.activeElement);
@@ -437,6 +478,7 @@ function sessionStorageOrUndefined(): Storage | undefined {
 }
 
 /** `editor.action` prefix of a link fragment to reveal as a heading (folio-dz3, ADR 0284); `EditorActions.RevealFragmentPrefix` on the host. */
+const CLEAR_CHANGE_MARKS_ACTION = 'clearChangeMarks';
 const REVEAL_FRAGMENT_PREFIX = 'revealFragment:';
 
 /** Reveals the heading a link fragment names, in the editor and the preview, like picking it in the outline. No match: nothing moves. */
@@ -522,6 +564,7 @@ async function connectHost(): Promise<void> {
         const find = parseFindAction(action);
         if (find !== undefined) findRouter.run(find);
         else if (action === 'formatTable') markdownHelpers.formatTable();
+        else if (action === CLEAR_CHANGE_MARKS_ACTION) session.clearChangeMarks();
         else if (action.startsWith(REVEAL_FRAGMENT_PREFIX)) void revealLinkFragment(docId, action.slice(REVEAL_FRAGMENT_PREFIX.length));
       },
       onToggleOutline: ({ docId, open }) => {

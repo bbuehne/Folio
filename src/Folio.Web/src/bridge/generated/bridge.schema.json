@@ -361,6 +361,10 @@
         "interfaceScale": {
           "type": "number",
           "description": "The effective interface scale (M7, ADR 0734): `display.interfaceScale`, times the Windows text size when followed. The page's own bars (outline, \"What changed\", the diff toolbar) are drawn at this scale; documents are not. Absent: 1."
+        },
+        "changeMarks": {
+          "$ref": "#/definitions/ChangeMarksMode",
+          "description": "`editor.changeMarks` (M9, folio-d64.2.1, ADR 0834): how long the marks of what an outside write changed stay. Optional so older hosts stay valid; the page uses `untilNextWrite` when it is absent."
         }
       },
       "required": [
@@ -373,6 +377,15 @@
         "insertSpaces"
       ],
       "description": "The settings the page uses (subset of Core's settings schema)."
+    },
+    "ChangeMarksMode": {
+      "type": "string",
+      "enum": [
+        "untilNextWrite",
+        "untilCleared",
+        "fade"
+      ],
+      "description": "How the marks of an outside write behave (ADR 0834): `untilNextWrite` keeps them until the next outside write replaces them, `untilCleared` lets them add up until the user clears them, `fade` is the 1.8 s flash only."
     },
     "ForwardedShortcut": {
       "type": "object",
@@ -1245,7 +1258,7 @@
         },
         "action": {
           "type": "string",
-          "description": "`formatTable`: format the Markdown table at the caret. Unknown actions are ignored."
+          "description": "`formatTable`: format the Markdown table at the caret. `clearChangeMarks`: remove the marks of outside writes (ADR 0834). Unknown actions are ignored."
         }
       },
       "required": [
@@ -1253,6 +1266,22 @@
         "action"
       ],
       "description": "`editor.action` (H->W event, M2, ADR 0243): the host asks the page to run a named editor action."
+    },
+    "ChangeMarksCountPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "count": {
+          "$ref": "#/definitions/Int"
+        }
+      },
+      "required": [
+        "docId",
+        "count"
+      ],
+      "description": "`changeMarks.count` (W->H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none). Sent when the count changes, so the status bar can show it while marks are shown."
     },
     "ContentPolicyPayload": {
       "type": "object",
@@ -2732,6 +2761,32 @@
             "payload"
           ]
         },
+        "changeMarks.count": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ChangeMarksCountPayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "history.state": {
           "type": "object",
           "properties": {
@@ -2952,6 +3007,7 @@
         "history.openDiff",
         "history.openVersion",
         "history.close",
+        "changeMarks.count",
         "history.state",
         "export.html",
         "clipboard.richSelection",

@@ -194,7 +194,18 @@ export interface EditorSettings {
    * page's own bars (outline, "What changed", the diff toolbar) are drawn at this scale; documents are not. Absent: 1.
    */
   interfaceScale?: number;
+  /**
+   * `editor.changeMarks` (M9, folio-d64.2.1, ADR 0834): how long the marks of what an outside write changed stay. Optional so
+   * older hosts stay valid; the page uses `untilNextWrite` when it is absent.
+   */
+  changeMarks?: ChangeMarksMode;
 }
+
+/**
+ * How the marks of an outside write behave (ADR 0834): `untilNextWrite` keeps them until the next outside write replaces them,
+ * `untilCleared` lets them add up until the user clears them, `fade` is the 1.8 s flash only.
+ */
+export type ChangeMarksMode = 'untilNextWrite' | 'untilCleared' | 'fade';
 
 /**
  * A key chord the page forwards as `command.invoke` instead of handling it (ADR 0025).
@@ -607,8 +618,20 @@ export interface ClipboardPasteImageResult {
 /** `editor.action` (H->W event, M2, ADR 0243): the host asks the page to run a named editor action. */
 export interface EditorActionPayload {
   docId: string;
-  /** `formatTable`: format the Markdown table at the caret. Unknown actions are ignored. */
+  /**
+   * `formatTable`: format the Markdown table at the caret. `clearChangeMarks`: remove the marks of outside writes (ADR 0834).
+   * Unknown actions are ignored.
+   */
   action: string;
+}
+
+/**
+ * `changeMarks.count` (W->H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none).
+ * Sent when the count changes, so the status bar can show it while marks are shown.
+ */
+export interface ChangeMarksCountPayload {
+  docId: string;
+  count: Int;
 }
 
 // ---- M2: preview content and links (folio-7aq.5) ---------------------------------------------
@@ -1093,6 +1116,12 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M9';
     payload: HistoryClosePayload;
+  };
+  'changeMarks.count': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M9';
+    payload: ChangeMarksCountPayload;
   };
   'history.state': {
     kind: 'event';

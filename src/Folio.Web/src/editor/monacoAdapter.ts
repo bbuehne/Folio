@@ -5,8 +5,8 @@
 import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/editor.api';
 import type { EolKind, Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
 import type { EditorScrollSurface } from '../render/preview';
-import { CHANGE_HIGHLIGHT_MS, changedLineRanges } from './changedRegions';
-import type { ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
+import { intersectsLines } from './changedRegions';
+import type { ChangeMarksDrawing, ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
 import { READ_ONLY_MESSAGE } from './session';
 import type { Monaco } from './monacoSetup';
 import { applyFolioThemes, themeNameOf } from './themes';
@@ -132,7 +132,6 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
   });
 
   const highlights = editor.createDecorationsCollection();
-  let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   const port: MonacoEditorPort = {
     editor,
@@ -217,25 +216,41 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       revealRangeIn(editor, range);
     },
 
-    highlight(ranges: readonly TextRange[]): void {
-      if (highlightTimer !== undefined) clearTimeout(highlightTimer);
+    setChangeMarks(marks: ChangeMarksDrawing): void {
+      const model = editor.getModel();
+      if (model === null || marks.runs.length === 0) {
+        highlights.clear();
+        return;
+      }
+
+      // Whole lines, merged (ADR 0355). The 1.8 s fade is CSS (changed.css). `fade` mode is the flash alone
+      // (`folio-host-change`); otherwise a steady mark (`folio-host-mark`) that a new write plays the fade on first.
+      const last = model.getLineCount();
+      highlights.set(
+        marks.runs
+          .filter((run) => run.start <= last)
+          .map((run) => {
+            const fresh = intersectsLines(marks.fresh, run.start, run.end);
+            return {
+              range: new monaco.Range(run.start, 1, Math.min(run.end, last), 1),
+              options: {
+                isWholeLine: true,
+                className: marks.fade ? 'folio-host-change' : fresh ? 'folio-host-mark folio-host-mark-new' : 'folio-host-mark',
+                linesDecorationsClassName: 'folio-host-change-margin',
+                stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+              },
+            };
+          }),
+      );
+    },
+
+    revealChangeMark(line: number): void {
       const model = editor.getModel();
       if (model === null) return;
-      // Whole lines, merged (ADR 0355). The fade is CSS (changed.css); the decorations go away when it has run.
-      highlights.set(
-        changedLineRanges(ranges, model.getLineCount()).map((run) => ({
-          range: new monaco.Range(run.start, 1, run.end, 1),
-          options: {
-            isWholeLine: true,
-            className: 'folio-host-change',
-            linesDecorationsClassName: 'folio-host-change-margin',
-            stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-          },
-        })),
-      );
-      highlightTimer = setTimeout(() => {
-        highlights.clear();
-      }, CHANGE_HIGHLIGHT_MS);
+      const n = Math.min(model.getLineCount(), Math.max(1, Math.floor(line)));
+      editor.setPosition({ lineNumber: n, column: 1 });
+      editor.revealLineInCenterIfOutsideViewport(n);
+      editor.focus();
     },
 
     whenRendered(): Promise<void> {

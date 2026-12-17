@@ -13,6 +13,10 @@ import type {
   DiffOpenPayload,
   DiffOpenResult,
   EditorActionPayload,
+  HistoryClosePayload,
+  HistoryOpenDiffPayload,
+  HistoryOpenResult,
+  HistoryOpenVersionPayload,
   EditorSettings,
   ExportHtmlPayload,
   ExportHtmlResult,
@@ -89,6 +93,14 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
       diff.close(payload);
     });
   }
+  const history = options.history;
+  if (history !== undefined) {
+    client.handle('history.openDiff', (payload) => history.openDiff(payload));
+    client.handle('history.openVersion', (payload) => history.openVersion(payload));
+    client.on('history.close', (payload) => {
+      history.close(payload);
+    });
+  }
   const exportHtml = options.exportHtml;
   if (exportHtml !== undefined) {
     client.handle('export.html', (payload) => exportHtml(payload));
@@ -119,6 +131,13 @@ export interface DiffHandlers {
   close(payload: DiffClosePayload): void;
 }
 
+/** The page end of the read-only version views (folio-d64.1.3, ADR 0833). The opens throw `BridgeRequestError` (`not_found`) when the document is not open. */
+export interface HistoryHandlers {
+  openDiff(payload: HistoryOpenDiffPayload): HistoryOpenResult;
+  openVersion(payload: HistoryOpenVersionPayload): HistoryOpenResult;
+  close(payload: HistoryClosePayload): void;
+}
+
 /** The page end of region cycling (folio-1nw, ADR 0821). `answer` throws `BridgeRequestError` (`not_found`) for another document. */
 export interface RegionHandlers {
   answer(payload: ViewRegionsPayload): ViewRegionsResult;
@@ -130,6 +149,8 @@ export interface PageHostOptions {
   regions?: RegionHandlers;
   /** Handles `diff.open` and `diff.close`; without it the page does not register them. */
   diff?: DiffHandlers;
+  /** Handles `history.openDiff`, `history.openVersion` and `history.close`; without it the page does not register them. */
+  history?: HistoryHandlers;
   /** Handles `export.html` (folio-u6y.2, ADR 0600); without it the page does not register it (the host gets `unknown_type`). */
   exportHtml?: (payload: ExportHtmlPayload) => Promise<ExportHtmlResult>;
   /** Handles `clipboard.richSelection` (folio-u6y.3, ADR 0620); without it the page does not register it. */

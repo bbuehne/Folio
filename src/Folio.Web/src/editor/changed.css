@@ -178,7 +178,8 @@ html[data-folio-reduced-motion] .folio-markdown > .folio-changed {
 }
 
 /* A diff replaces the panes and has its own toolbar at the top: the bar would cover its buttons (whatChanged.ts). */
-#app[data-folio-diff='open'] .folio-whatchanged {
+#app[data-folio-diff='open'] .folio-whatchanged,
+#app[data-folio-history='open'] .folio-whatchanged {
   display: none;
 }
 

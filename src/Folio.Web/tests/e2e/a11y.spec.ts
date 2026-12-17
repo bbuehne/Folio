@@ -184,6 +184,26 @@ test.describe('accessibility audit (axe-core)', () => {
       await expect(page.locator('#folio-diff .modified-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', 'Your buffer (right)');
     });
 
+    test(`history views (diff, rendered version, text version) in ${theme}`, async ({ page }) => {
+      await openEditorPage(page);
+      await setTheme(page, theme);
+      await openDocument(page, '# Notes\n\none\n', 'markdown', 'notes.md', 'raw');
+      const ask = (type: string, payload: unknown): Promise<unknown> => page.evaluate(([t, p]) => window.__folioHost.request(t, p), [type, payload] as const);
+      const old = { text: '# Notes\n\nzero\ntwo\nthree\n', label: '14:02 \u00b7 agent', languageId: 'markdown' };
+      const newer = { text: '# Notes\n\nzero\nTWO\nthree\n', label: '14:09 \u00b7 you', languageId: 'markdown' };
+      await ask('history.openDiff', { docId: 'd1', left: old, right: newer });
+      await expect(page.locator('#folio-history')).toHaveAttribute('data-folio-history-changes', /\d+/);
+      expect(await audit(page)).toEqual([]);
+      await expect(page.locator('#folio-history .original-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', '14:02 \u00b7 agent (left, read-only)');
+      await expect(page.locator('#folio-history .modified-in-monaco-diff-editor [role="textbox"]')).toHaveAttribute('aria-label', '14:09 \u00b7 you (right, read-only)');
+      await ask('history.openVersion', { docId: 'd1', version: old });
+      await expect(page.locator('.folio-history-rendered')).toHaveAttribute('data-folio-history-render', 'complete');
+      expect(await audit(page)).toEqual([]);
+      await ask('history.openVersion', { docId: 'd1', version: { ...old, languageId: 'plaintext' } });
+      await expect(page.locator('#folio-history .view-lines')).toContainText('zero');
+      expect(await audit(page)).toEqual([]);
+    });
+
     test(`Explorer preview page in ${theme}`, async ({ page }) => {
       await openExplorerPreviewPage(page);
       const text = readFileSync(resolve(MARKDOWN, 'kitchen-sink.md'), 'utf8');

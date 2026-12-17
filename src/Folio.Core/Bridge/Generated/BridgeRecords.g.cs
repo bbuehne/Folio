@@ -807,6 +807,102 @@ public sealed record DiffStatePayload
 }
 
 /// <summary>
+/// One version of the document as the history views show it (ADR 0833): the text as Core decoded it (any line terminators), a caption such as <c>14:02 · agent</c> and the language of its format. The page keeps it in models of its own; the live document model is never used or changed.
+/// </summary>
+public sealed record HistoryVersion
+{
+    [JsonPropertyName("text")]
+    public required string Text { get; init; }
+
+    /// <summary>
+    /// Short caption naming the version, for example <c>14:02 · agent</c>.
+    /// </summary>
+    [JsonPropertyName("label")]
+    public required string Label { get; init; }
+
+    /// <summary>
+    /// Language id of the version's format (<c>markdown</c>, <c>html</c>, <c>plaintext</c>, ...), as in <c>doc.open</c>.
+    /// </summary>
+    [JsonPropertyName("languageId")]
+    public required string LanguageId { get; init; }
+}
+
+/// <summary>
+/// <c>history.openDiff</c> (H-&gt;W request, M9, ADR 0833): show the read-only diff of two versions of the open document, <c>left</c> (older) against <c>right</c> (newer). Neither side can be edited and nothing is accepted. Opening again replaces what is shown. Errors: <c>not_found</c> (the document is not open in this page).
+/// </summary>
+public sealed record HistoryOpenDiffPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("left")]
+    public required HistoryVersion Left { get; init; }
+
+    [JsonPropertyName("right")]
+    public required HistoryVersion Right { get; init; }
+
+    /// <summary>
+    /// True when Core found the two versions equal after decoding but different as bytes (line endings, BOM or encoding).
+    /// </summary>
+    [JsonPropertyName("differsOnlyInEncoding")]
+    public bool? DiffersOnlyInEncoding { get; init; }
+}
+
+/// <summary>
+/// <c>history.openVersion</c> (H-&gt;W request, M9, ADR 0833): show one version of the open document read-only, rendered when its format has a page-side rendered view, else as text. The page answers with what it chose. Errors: <c>not_found</c>.
+/// </summary>
+public sealed record HistoryOpenVersionPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("version")]
+    public required HistoryVersion Version { get; init; }
+}
+
+/// <summary>
+/// <c>history.openDiff</c> and <c>history.openVersion</c> result: what the page shows now.
+/// </summary>
+public sealed record HistoryOpenResult
+{
+    [JsonPropertyName("kind")]
+    public required HistoryViewKind Kind { get; init; }
+}
+
+/// <summary>
+/// <c>history.close</c> (H-&gt;W event, M9, ADR 0833): hide the history view and give back the layout and focus it replaced. Ignored when none is open.
+/// </summary>
+public sealed record HistoryClosePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+}
+
+/// <summary>
+/// <c>history.state</c> (W-&gt;H event, M9, ADR 0833): a history view opened, moved to another change or closed. <c>changeCount</c> and <c>currentChange</c> (1-based, 0 for none) are set for a diff; a closed view carries <c>closeReason</c>.
+/// </summary>
+public sealed record HistoryStatePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("open")]
+    public required bool Open { get; init; }
+
+    [JsonPropertyName("kind")]
+    public HistoryViewKind? Kind { get; init; }
+
+    [JsonPropertyName("changeCount")]
+    public long? ChangeCount { get; init; }
+
+    [JsonPropertyName("currentChange")]
+    public long? CurrentChange { get; init; }
+
+    [JsonPropertyName("closeReason")]
+    public DiffCloseReason? CloseReason { get; init; }
+}
+
+/// <summary>
 /// <c>clipboard.pasteImage</c> (W-&gt;H request, M2, ADR 0244): the page saw an image and no text on the clipboard during a paste. The host reads the clipboard image itself (no pixels cross the bridge), saves it as a new file under <c>assets/</c> beside the document and answers with the path. Errors: <c>not_found</c> (no image on the clipboard any more), <c>forbidden</c> (untitled or read-only document; the host has already told the user), <c>too_large</c>, <c>internal</c> (the file could not be written; the host has told the user).
 /// </summary>
 public sealed record ClipboardPasteImagePayload

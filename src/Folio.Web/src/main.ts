@@ -1,5 +1,6 @@
 import './editor/editor.css';
 import './editor/diff.css';
+import './history/history.css';
 import './editor/changed.css';
 import './views/views.css';
 import './render/preview.css';
@@ -15,6 +16,8 @@ import { MarkdownHelpers } from './editor/markdownHelpers';
 import { TaskToggler } from './editor/taskToggle';
 import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
 import { DiffView } from './editor/diffView';
+import { HistoryView } from './history/versionView';
+import { RenderedVersion } from './history/renderedVersion';
 import { WhatChanged } from './editor/whatChanged';
 import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
@@ -138,7 +141,10 @@ const preview = new LivePreview({
 });
 
 // The diff view follows the content zoom (ADR 0734); it is created after the session, which reports the zoom from the start.
-const zoomed: { diff?: DiffView } = {};
+const zoomed: { diff?: DiffView; history?: HistoryView } = {};
+
+// The read-only version views of local history (folio-d64.1.3, ADR 0833); created below, after the session whose document they follow.
+const versions: { view?: HistoryView } = {};
 
 // The "What changed" bar (folio-e33.7, ADR 0356) hears about reloads and user edits from the session; it is created below,
 // after the diff view it opens.
@@ -199,12 +205,21 @@ const session = new EditorSession(editorPort, {
     renderState.editor(state, seq);
   },
   mark: (name) => performance.mark(name),
-  observer: combineObservers(preview.observer, outline, findObserver),
+  observer: combineObservers(preview.observer, outline, findObserver, {
+    // A version view belongs to the document it was opened for: a replaced or closed document ends it (ADR 0833).
+    opened: () => undefined,
+    changed: () => undefined,
+    languageChanged: () => undefined,
+    closed: () => {
+      versions.view?.close('documentReplaced');
+    },
+  }),
   // Content zoom (ADR 0734): the preview and the CSV table are drawn at the view's zoom through a CSS variable (views.css),
   // the diff view gets the zoomed font size like the editor. The editor applies it itself.
   onZoom: (zoom) => {
     applyContentZoom(container, zoom);
     zoomed.diff?.setFontSize(editorPort.editor.getRawOptions().fontSize);
+    zoomed.history?.setFontSize(editorPort.editor.getRawOptions().fontSize);
   },
 });
 
@@ -220,19 +235,56 @@ const diffView = new DiffView({
 });
 zoomed.diff = diffView;
 
+// The history view (folio-d64.1.3, ADR 0833): two versions in a read-only diff, or one version rendered by a second LivePreview
+// (the preview's own class: same worker, sanitizer and block renderers) or shown as read-only text. It never touches the live model.
+const historyView = new HistoryView({
+  monaco,
+  editor: editorPort.editor,
+  layout,
+  createRendered: (root, setRenderPending) => {
+    // Its own code toolbar (clicks are delegated on the root) and block host; the diagram, chart and map renderers are shared.
+    const historyCodeTools = new CodeTools({ root, clipboard: navigator.clipboard, storage: localStorageOrUndefined() });
+    const historyBlocks = new AsyncBlockHost({
+      renderers: [mathFontsRenderer(), historyCodeTools.renderer(), mermaidBlocks.renderer(), vegaBlocks.renderer(), mapBlocks.renderer()],
+    });
+    const historyPreview = new LivePreview({
+      root,
+      backend: createWorkerBackend(),
+      tableBackend: createTableWorkerBackend(),
+      // Nothing is reported to the host: the page's render state and `render.completed` belong to the live document.
+      emit: () => undefined,
+      setPending: setRenderPending,
+      asyncBlocks: historyBlocks,
+      // A version never loads remote content and never hands a link to the host.
+      requestRemote: () => Promise.resolve(false),
+    });
+    historyPreview.setThresholdBytes(preview.thresholdBytes);
+    return new RenderedVersion(historyPreview, (docId) => preview.contentPolicy(docId));
+  },
+  emitState: (state) => {
+    emit('history.state', state);
+  },
+  currentDocument: () => session.current,
+  restoreFocus: () => {
+    if (!diffView.focus()) editorPort.editor.focus();
+  },
+});
+versions.view = historyView;
+zoomed.history = historyView;
+
 // Find, Find Next, Find Previous and Replace from the host (folio-6ov, ADR 0824): Monaco's find widget (the diff view's right
 // side while a diff is open) or the rendered view's find bar, by the pane the host named or the one the keyboard was in last.
 const findRouter = new FindRouter({
   mode: () => layout.mode,
-  diffOpen: () => diffView.isOpen,
-  editor: createEditorFind(() => diffView.modifiedEditor ?? editorPort.editor),
+  diffOpen: () => diffView.isOpen || historyView.showsEditor,
+  editor: createEditorFind(() => historyView.modifiedEditor ?? diffView.modifiedEditor ?? editorPort.editor),
   preview: findBar,
 });
 container.addEventListener('focusin', (e) => {
   const target = e.target;
   if (!(target instanceof Node)) return;
   if (layout.previewPane.contains(target)) findRouter.noteFocus('preview');
-  else if (layout.editorPane.contains(target) || layout.diffPane.contains(target)) findRouter.noteFocus('editor');
+  else if (layout.editorPane.contains(target) || layout.diffPane.contains(target) || layout.historyPane.contains(target)) findRouter.noteFocus('editor');
 });
 
 changes.whatChanged = new WhatChanged({
@@ -308,23 +360,25 @@ const richCopy = new RichCopy({
 // Diagrams draw with the theme's colours (ADR 0293): a theme switch or a new user stylesheet draws them again.
 new MutationObserver(() => {
   preview.refreshThemedBlocks();
+  historyView.refreshThemedBlocks();
 }).observe(root, { attributes: true, attributeFilter: ['data-folio-theme'] });
 
 // Region cycling (folio-1nw, ADR 0821): the host owns the order across the window; the page names its regions. The editor
 // pane holds the splitter too (it belongs to the editor's edge), and the diff view stands in for the editor while it is open.
 const regionTargets: RegionTargets = {
   whatChanged: {
-    isShown: () => changes.whatChanged?.visible === true && !diffView.isOpen, // CSS hides the bar behind a diff (ADR 0356)
+    isShown: () => changes.whatChanged?.visible === true && !diffView.isOpen && !historyView.isOpen, // CSS hides the bar behind a diff or a version view (ADR 0356, 0833)
     contains: (element) => changes.whatChanged?.element.contains(element) === true,
     focus: () => {
       changes.whatChanged?.focus();
     },
   },
   editor: {
-    isShown: () => diffView.isOpen || !layout.editorPane.hidden,
-    contains: (element) => layout.editorPane.contains(element) || layout.splitter.contains(element) || layout.diffPane.contains(element),
+    isShown: () => historyView.isOpen || diffView.isOpen || !layout.editorPane.hidden,
+    contains: (element) =>
+      layout.editorPane.contains(element) || layout.splitter.contains(element) || layout.diffPane.contains(element) || layout.historyPane.contains(element),
     focus: () => {
-      if (!diffView.focus()) editorPort.editor.focus();
+      if (!historyView.focus() && !diffView.focus()) editorPort.editor.focus();
     },
   },
   preview: {
@@ -444,6 +498,13 @@ async function connectHost(): Promise<void> {
           if (session.current?.docId === payload.docId) diffView.close('host');
         },
       },
+      history: {
+        openDiff: (payload) => historyView.openDiff(payload),
+        openVersion: (payload) => historyView.openVersion(payload),
+        close: (payload) => {
+          if (session.current?.docId === payload.docId) historyView.close('host');
+        },
+      },
       exportHtml: ({ docId, theme }) => {
         const snapshot = session.exportSnapshot(docId);
         return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId), theme });
@@ -468,6 +529,7 @@ async function connectHost(): Promise<void> {
       },
       onSettings: (settings) => {
         preview.setThresholdBytes(settings.previewThresholdBytes);
+        historyView.setThresholdBytes(settings.previewThresholdBytes);
         applyInterfaceScale(root, settings.interfaceScale);
       },
       onContentPolicy: (docId, policy) => {

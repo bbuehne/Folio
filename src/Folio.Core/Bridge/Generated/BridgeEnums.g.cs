@@ -704,6 +704,63 @@ public sealed class DiffKindJsonConverter : JsonConverter<DiffKind>
 }
 
 /// <summary>
+/// What a history view shows (ADR 0833 addendum): <c>diff</c> is two versions in Monaco's diff editor, both sides read-only; <c>rendered</c> is one version drawn by the preview's own renderer (Markdown, CSV, TSV); <c>text</c> is one version as read-only text in Monaco (every format without a page-side rendered view; for HTML the rendered view is the host's isolated one).
+/// </summary>
+[JsonConverter(typeof(HistoryViewKindJsonConverter))]
+public enum HistoryViewKind
+{
+    /// <summary>Wire value <c>diff</c>.</summary>
+    Diff,
+    /// <summary>Wire value <c>rendered</c>.</summary>
+    Rendered,
+    /// <summary>Wire value <c>text</c>.</summary>
+    Text,
+}
+
+/// <summary>Wire names of <see cref="HistoryViewKind"/>.</summary>
+public static class HistoryViewKindWire
+{
+    public static string ToWire(this HistoryViewKind value) => value switch
+    {
+        HistoryViewKind.Diff => "diff",
+        HistoryViewKind.Rendered => "rendered",
+        HistoryViewKind.Text => "text",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out HistoryViewKind value)
+    {
+        switch (wire)
+        {
+            case "diff": value = HistoryViewKind.Diff; return true;
+            case "rendered": value = HistoryViewKind.Rendered; return true;
+            case "text": value = HistoryViewKind.Text; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="HistoryViewKind"/> as its wire string. Unknown values fail.</summary>
+public sealed class HistoryViewKindJsonConverter : JsonConverter<HistoryViewKind>
+{
+    public override HistoryViewKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("HistoryViewKind must be a JSON string.");
+        }
+
+        return HistoryViewKindWire.TryParse(reader.GetString(), out HistoryViewKind value) ? value : throw new JsonException("Unknown HistoryViewKind value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, HistoryViewKind value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// What the host did with a link (ADR 0232): <c>external</c> opened in the system browser or mail client, <c>document</c> opened (or activated) in Folio, <c>refused</c> not allowed (scheme, target outside what Folio opens), <c>notFound</c> a local file that does not exist.
 /// </summary>
 [JsonConverter(typeof(LinkOpenOutcomeJsonConverter))]
@@ -1008,6 +1065,8 @@ public enum Milestone
     M7,
     /// <summary>Wire value <c>M8</c>.</summary>
     M8,
+    /// <summary>Wire value <c>M9</c>.</summary>
+    M9,
 }
 
 /// <summary>Wire names of <see cref="Milestone"/>.</summary>
@@ -1022,6 +1081,7 @@ public static class MilestoneWire
         Milestone.M6 => "M6",
         Milestone.M7 => "M7",
         Milestone.M8 => "M8",
+        Milestone.M9 => "M9",
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
     };
 
@@ -1036,6 +1096,7 @@ public static class MilestoneWire
             case "M6": value = Milestone.M6; return true;
             case "M7": value = Milestone.M7; return true;
             case "M8": value = Milestone.M8; return true;
+            case "M9": value = Milestone.M9; return true;
             default: value = default; return false;
         }
     }

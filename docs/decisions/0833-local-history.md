@@ -127,3 +127,72 @@ append cuts its partial line back, best effort.
   (`<64 hex>.jsonl`, `.lock`, `.jsonl.<32 hex>.tmp`); links and other names are counted as ignored and never followed or
   deleted; a `History`, `blobs` or `files` that is a link (or a file) makes every operation refuse, and nothing is created
   through it.
+
+## Addendum: read-only version views in the page (folio-d64.1.3)
+
+Built to the "Viewing" decision above. The History panel (folio-d64.1.4) and capture (folio-d64.1.1/.2) are other tasks; this is the
+page's two views, their bridge messages and the thin sending API in `Folio.ViewModels`.
+
+- **Bridge (M9, additive, `protocolVersion` stays 1; `Milestone` gained `M9`).** Generated C# regenerated with `gen:bridge`.
+
+  | Message | Direction | Payload | Result |
+  |---|---|---|---|
+  | `history.openDiff` | host to page, request, 60 s | `{docId, left, right, differsOnlyInEncoding?}` | `{kind}` or error `not_found` |
+  | `history.openVersion` | host to page, request, 60 s | `{docId, version}` | `{kind}` or error `not_found` |
+  | `history.close` | host to page, event | `{docId}` | none; ignored when none is open |
+  | `history.state` | page to host, event | `{docId, open, kind?, changeCount?, currentChange?, closeReason?}` | none |
+
+  A version is `{text, label, languageId}`: the text as Core decoded it (line terminators kept, chunked above 1 MiB like `doc.open`),
+  a caption such as `14:02 · agent`, and the language of its format. `kind` is `diff`, `rendered` or `text`: what the page chose.
+  `closeReason` reuses `DiffCloseReason` (`user`, `host`, `documentReplaced`). The page reports `history.state` when a view opens (a
+  diff after it has compared), when the current change moves (F8) and when it closes. Separate from `diff.*` on purpose: that view's
+  contract is "the live model on the right, accept into it" (ADR 0350, 0351), this one has no model of the document at all.
+- **Read-only, three layers.** (1) The versions live in models of their own (`createModel`), made for the view and disposed with it;
+  the Raw editor's model, `DiffView` and the session are never passed to it. (2) Every Monaco editor is created `readOnly: true`
+  (diff: also `originalEditable: false`, `renderMarginRevertIcon: false`) and each sub-editor gets `readOnly` and `domReadOnly` again
+  after creation, because the diff widget re-derives sub-editor options on layout changes. (3) There is no accept, revert or restore
+  action, no key for one and no code path from the view to the session or to `doc.applyEdits`. Tests type, select-all, delete, cut,
+  undo, redo and press Alt+Enter on both sides and compare both sides' text, the live document and the `doc.changed` events.
+  Monaco's own "cannot edit in read-only editor" message appears when a user types; Escape dismisses it first, then clears a
+  selection, then closes the view (the existing diff view has the same order).
+- **Layout and focus restore.** `ViewLayout.setHistoryOpen` only toggles `hidden` on the editor, splitter, preview and diff panes (as
+  `setDiffOpen` does), so modes, split ratio, scroll, an open disk diff and its state are untouched while the view is open. The
+  view remembers `document.activeElement` when it first opens (a second open while it is open keeps the first) and, on close,
+  focuses that element again; if it is gone or cannot take focus, the diff view or Raw editor does, as the diff view does. After
+  `documentReplaced` it does not take focus. The e2e tests compare the host's data attributes, the panes' `hidden` flags and boxes
+  and the tagged focused element before and after, in Raw, Rendered and Split, with and without a disk diff open.
+- **Diff.** Monaco's diff editor in `renderSideBySide` with `ignoreTrimWhitespace: false` and `hideUnchangedRegions` as the existing
+  view (3 lines of context). F8 and Shift+F8 (capture phase, wrapping), Escape closes, a polite `role="status"` line: `Change 2 of 5`,
+  `No differences`, `Differs only in line endings or encoding` (when the host sets `differsOnlyInEncoding` and no change is shown:
+  Monaco compares lines, not terminators, ADR 0350), `Comparing...`. Both sides are named for axe (`<label> (left, read-only)`).
+  Themes use the same custom-property approach as `diff.css` (`history.css`) and the global Monaco theme.
+- **Large text: same limits as the existing view.** Monaco's `maxFileSize` is 50 MB per side and its computation stops after 5 s
+  (default `maxComputationTime`), exactly as for ADR 0351; the page also checks each side against 50 MB of UTF-8 and, if one is over,
+  the status says `The right version is over 50 MB: shown without comparing` (or left, or both). Chunked transfer of a 60,000-line
+  pair is tested; a version over 50 MB was not (see Not verified).
+- **Rendered view.** A second `LivePreview` (the page's own preview class) draws into the history pane: same worker, sanitizer,
+  DOMPurify hooks, URL policy, math, code and block renderers (a second `AsyncBlockHost` over the shared Mermaid, chart and map
+  renderers and its own code toolbar). Nothing of the pipeline is copied. It is created on the first rendered version, so a page that
+  never shows one has no second preview in its DOM. Each version is its own document (`<docId>#<n>`) with the open document's content
+  policy; task checkboxes stay disabled (no `toggleTask`), a link never navigates the page and is not handed to the host (no
+  `openLink`), remote content stays blocked (`requestRemote` answers no), nothing is reported to the host as a render
+  (`render.completed` and the page's render state belong to the live document). The preview's size threshold applies (a large
+  version shows its notice). The banner is the bar above it: "Viewing version", the label, "Read-only rendered version" and Close.
+  The e2e test renders one hostile Markdown text in the live preview and as a version and requires identical HTML.
+- **Which formats.** Rendered in the page: Markdown, CSV and TSV (the formats the page's preview renders). Everything else, **HTML
+  included**, is read-only text in Monaco (`kind: text`). HTML's rendered view is the host's isolated WebView2 (ADR 0400, 0406), which the
+  page cannot and must not host: a rendered HTML version needs a host-side view of a version, which the History panel task
+  (folio-d64.1.4) has to decide; this task's bridge answers `text` for it, and the status says so.
+- **Host API (ViewModels).** `BridgeSession.OpenVersionDiffAsync(older, newer, differOnlyInEncoding)`, `OpenVersionAsync(version)`,
+  `CloseHistoryView()`, `HistoryView` (the kind or null), `HistoryChangeCount`, `HistoryCurrentChange` and the
+  `HistoryViewStateChanged` event, in `BridgeSession.History.cs`. A new page load ends the state, as for the diff. Not added to
+  `IEditorPageLink`: the panel task decides what its tab view model needs.
+- **Not covered here.** Find acts on the version's Monaco editor (diff, text) through the existing router but not on the rendered
+  version (the preview's find bar belongs to the live preview pane). Region cycling treats the view as the editor region. The outline,
+  the "What changed" bar and the diff toolbar are hidden while a version view is open, as behind the diff.
+
+### Retest when this contract changes
+
+`src/Folio.Web/tests/unit/bridge/*` (goldens `tests/bridge-contract/valid/history.*.json`), `tests/Folio.Core.Tests/Bridge/*`,
+`BridgeSessionHistoryViewTests`, `tests/e2e/history.spec.ts`, the history case of `a11y.spec.ts`, `viewLayout.test.ts`. `graphify affected
+"ProtocolMap"` listed `catalogue.ts`, `client.ts`, `envelope.ts` and `contract.test.ts` on the page side.

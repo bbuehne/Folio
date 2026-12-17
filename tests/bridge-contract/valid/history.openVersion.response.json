@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-41",
+  "kind": "response",
+  "type": "history.openVersion",
+  "correlationId": "h-32",
+  "payload": { "kind": "rendered" }
+}

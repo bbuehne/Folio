@@ -57,6 +57,18 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>When set, <c>diff.open</c> is answered with this error instead of a result (a page without the document).</summary>
     public BridgeError? DiffOpenError { get; set; }
 
+    /// <summary>The <c>history.openDiff</c> payloads the host sent, in order (a chunked one is reassembled first).</summary>
+    public ConcurrentQueue<HistoryOpenDiffPayload> HistoryDiffOpens { get; } = new();
+
+    /// <summary>The <c>history.openVersion</c> payloads the host sent, in order.</summary>
+    public ConcurrentQueue<HistoryOpenVersionPayload> HistoryVersionOpens { get; } = new();
+
+    /// <summary>When set, the history opens are answered with this error instead of a result (a page without the document).</summary>
+    public BridgeError? HistoryOpenError { get; set; }
+
+    /// <summary>What the page answers <c>history.openVersion</c> with (Rendered unless a test says the format has no rendered view).</summary>
+    public HistoryViewKind VersionAnswer { get; set; } = HistoryViewKind.Rendered;
+
     /// <summary>The <c>export.html</c> payloads the host sent, in order.</summary>
     public ConcurrentQueue<ExportHtmlPayload> ExportRequests { get; } = new();
 
@@ -310,6 +322,14 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
         {
             DiffOpens.Enqueue(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.DiffOpenPayload)!);
         }
+        else if (envelope.Kind == Kind.Request && envelope.Type == "history.openDiff")
+        {
+            HistoryDiffOpens.Enqueue(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.HistoryOpenDiffPayload)!);
+        }
+        else if (envelope.Kind == Kind.Request && envelope.Type == "history.openVersion")
+        {
+            HistoryVersionOpens.Enqueue(envelope.Payload!.Value.Deserialize(BridgeJsonContext.Default.HistoryOpenVersionPayload)!);
+        }
 
         lock (_gate)
         {
@@ -389,6 +409,20 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 long version;
                 lock (_gate) version = Version;
                 await ReplyAsync(request, new DiffOpenResult { Version = version }, BridgeJsonContext.Default.DiffOpenResult);
+                break;
+            }
+
+            case "history.openDiff":
+            case "history.openVersion":
+            {
+                if (HistoryOpenError is { } historyError)
+                {
+                    await ReplyErrorAsync(request, historyError);
+                    break;
+                }
+
+                HistoryViewKind kind = request.Type == "history.openDiff" ? HistoryViewKind.Diff : VersionAnswer;
+                await ReplyAsync(request, new HistoryOpenResult { Kind = kind }, BridgeJsonContext.Default.HistoryOpenResult);
                 break;
             }
 

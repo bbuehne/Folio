@@ -79,3 +79,51 @@ What already exists and shapes the design:
   delta; full blobs with dedupe are simpler and each version stands alone. Revisit if disk use is a problem in practice.
 - **Snapshots next to the user's file** (`.folio-history\`). Visible to agents and version control, and changes the user's
   folder. Rejected (Folio never changes a user's folder except on explicit save).
+
+## Addendum (2026-12-16, folio-d64.1.1): store locking, record/collect ordering, and details of the store
+
+Status of this addendum: **Accepted (revisit)**, decided while building `Folio.Core.History.HistoryStore`.
+
+**The problem.** A record is two steps: write the blob (when the content is new), then append the index line. Garbage
+collection deletes blobs that no index line refers to. If a collection ran between the two steps it would delete the blob the
+line is about to name. The same happens with dedupe: a record that finds the blob already there (so writes nothing) can race a
+collection that has just found that blob unreferenced (its last line was trimmed). A grace period on the blob's age does not
+cover the dedupe case (the blob is old), and touching the blob's time to refresh it is itself racy.
+
+**Decision: a cross-process reader-writer lock, `History\store.lock`.** A file held by an open handle, so the OS releases it
+when a holder exits or crashes (as `CacheFileLock`, ADR 0202), and it works between Folio processes:
+
+- *Shared* (read access, sharing read): a record holds it from before the blob check until after the line is appended. Records
+  never exclude each other.
+- *Exclusive* (read-write access, no sharing): trim + collection (`MaintainAsync`), Clear this file's history, Clear all.
+  Under it no record is in flight, so the set of referenced hashes read from the indexes is exact, and any `*.tmp` left by
+  `AtomicFile` is a crash leftover and is removed.
+- Lock order is store lock, then the per-file `files\<key>.lock`; every per-file lock holder holds the store lock, so an
+  exclusive holder may delete lock files whose index is gone.
+- Waits poll (25 ms store, 10 ms file) on real time, up to `HistoryOptions.LockTimeout` (30 s); a record that times out returns
+  `Busy` (logged), a maintenance pass that times out returns `Busy` and is retried later. Collection runs off the UI thread
+  and is short (directory listings plus small index files), so records seldom wait.
+
+**Crash consistency.** The line is appended only after its blob exists (written with `AtomicFile`: temp, flush, rename). A
+crash can leave an unreferenced blob (collected later), an `AtomicFile` temp (removed under the exclusive lock), or a torn last
+index line: reads skip a line without its newline and the next append under the file's lock cuts it off first. A failing
+append cuts its partial line back, best effort.
+
+**Other choices made while building (revisit with the capture and panel tasks):**
+
+- *File key:* SHA-256 of `RecentPath.Normalize(path).ToUpperInvariant()` (the identity of recent files and tab colours,
+  ADR 0059, compared without case as Windows does). Two spellings of one path share one history.
+- *Opened* versions equal to the file's newest version are not added again (`AlreadyCurrent`): reopening an unchanged file
+  adds nothing. Saves, external changes and restores are always added, even with equal bytes.
+- *Deleted* may be recorded without content (hash null, length 0); every other kind needs bytes or a hash already stored.
+- *Existing blob:* not written again when its length matches (content addressed); a blob of the wrong length is rewritten.
+  Reads always verify the SHA-256 and report `Corrupt`/`Missing`, never throw.
+- *Total cap* counts distinct blob bytes on disk, each once; index files are not counted (a few hundred bytes a version).
+  Retention order: age, then versions per file, then the total, oldest first across all files (equal times by line order).
+- *Disabled* stops recording only; existing history stays readable and is still trimmed by maintenance.
+- *Rewrite drops unknown lines:* an index is rewritten only when retention removes lines; torn or unknown lines (for example a
+  kind a later Folio adds) are dropped by that rewrite. A later version of the format should keep unknown lines verbatim.
+- *Deletion safety (ADR 0829):* only plain files directly in `blobs` (`<64 hex>`, `<64 hex>.<32 hex>.tmp`) and `files`
+  (`<64 hex>.jsonl`, `.lock`, `.jsonl.<32 hex>.tmp`); links and other names are counted as ignored and never followed or
+  deleted; a `History`, `blobs` or `files` that is a link (or a file) makes every operation refuse, and nothing is created
+  through it.

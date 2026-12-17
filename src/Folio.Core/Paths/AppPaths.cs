@@ -68,6 +68,12 @@ public sealed class AppPaths
     /// <summary>Where the release notes Folio shows in a read-only tab are written (ADR 0822); Folio's own files, never a user's.</summary>
     public string ReleaseNotesDirectory => Path.Combine(CacheDirectory, "ReleaseNotes");
     public string HotExitDirectory => Path.Combine(LocalRoot, "HotExit");
+
+    /// <summary>
+    /// Local history (ADR 0833): versions of documents, kept across updates and uninstall like settings. Not under
+    /// <see cref="CacheDirectory"/>: history cannot be regenerated.
+    /// </summary>
+    public string HistoryDirectory => Path.Combine(LocalRoot, "History");
     public string LogsDirectory => Path.Combine(LocalRoot, "Logs");
     public string CrashDirectory => Path.Combine(LocalRoot, "Crash");
     public string CacheDirectory => Path.Combine(LocalRoot, "Cache");

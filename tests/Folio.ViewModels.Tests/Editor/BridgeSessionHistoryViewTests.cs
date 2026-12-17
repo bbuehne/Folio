@@ -298,4 +298,45 @@ public sealed class BridgeSessionHistoryViewTests : IAsyncDisposable
         });
         Assert.Equal(0, _page.Count("doc.applyEdits"));
     }
+
+    [Fact]
+    public async Task The_page_state_reaches_the_tab_so_the_shell_can_lay_out_the_version_view()
+    {
+        await StartAsync("a\n");
+        await OnUi(() => Session.OpenVersionAsync(V("# One\n")));
+        await _ui.RunAsync(() =>
+        {
+            Assert.True(_tab!.IsHistoryViewOpen); // an HTML or LaTeX tab then shows its editor page (TabEditor.Panes)
+            return Task.CompletedTask;
+        });
+
+        await _page.SendEventAsync(BridgeMessages.HistoryState, new HistoryStatePayload { DocId = Session.DocId, Open = false, CloseReason = DiffCloseReason.User });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => !_tab!.IsHistoryViewOpen, "the tab to see the view close"));
+    }
+
+    [Fact]
+    public async Task Restore_goes_to_the_page_as_one_apply_edits_batch_and_leaves_the_tab_dirty_without_writing_the_file()
+    {
+        await StartAsync("one\ntwo\nthree\n");
+        string path = _tab!.FilePath!;
+        PageEditOutcome outcome = await OnUi(() =>
+        {
+            TextDocument current = _tab.Document;
+            TextDocument target = TextDocument.Create("one\nTWO\nthree\nfour\n", current.Encoding, current.NewLineEnding, current.Disk);
+            return _tab.RestoreVersionAsync(current, target);
+        });
+
+        Assert.Equal(PageEditOutcome.Applied, outcome);
+        DocApplyEditsPayload batch = Assert.Single(_page.ApplyEdits); // one batch: Monaco records it as one undo step
+        Assert.Equal(ApplyEditsReason.Revert, batch.Reason);
+        Assert.False(batch.Highlight);
+        Assert.Equal("one\nTWO\nthree\nfour\n", _page.Text);
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal("one\nTWO\nthree\nfour\n", _tab.Document.Text);
+            Assert.True(_tab.IsDirty);
+            return Task.CompletedTask;
+        });
+        Assert.Equal("one\ntwo\nthree\n", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+    }
 }

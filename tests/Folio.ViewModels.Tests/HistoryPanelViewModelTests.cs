@@ -1,0 +1,580 @@
+using System.Text;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
+using Folio.Core.History;
+using Folio.Core.Paths;
+using Folio.Core.Watching;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Editor;
+using Folio.ViewModels.Focus;
+using Folio.ViewModels.History;
+using Folio.ViewModels.Settings;
+using Folio.ViewModels.Shell;
+using Xunit;
+using DocTextEdit = Folio.Core.Documents.TextEdit;
+
+namespace Folio.ViewModels.Tests;
+
+/// <summary>
+/// The History panel of a tab (folio-d64.1.4, ADR 0833 panel addendum) over a real history store in a temp data directory and a
+/// scripted editor page: the list (newest first, kinds, times, size changes) and its refresh when a version is stored, selection
+/// to the page's read-only views, Compare with current and previous, Restore (one replacement through the page, dirty, the tab's
+/// encoding, undecodable bytes asked about), Clear this file's history, history off, a change too large to keep, and the
+/// command. Posts to the UI thread are held (<see cref="FakeDispatcher.Deferred"/>) and pumped by the test, so the recorder's
+/// worker never runs panel code.
+/// </summary>
+public sealed class HistoryPanelViewModelTests : IDisposable
+{
+    private readonly TestApp _t = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly SettingsHarness _settings = new();
+    private readonly HistoryStore _store;
+    private readonly HistoryRecorder _recorder;
+
+    public HistoryPanelViewModelTests()
+    {
+        _t.App.AttachSettings(_settings.Store, new FakeSettingsPresenter(), _time);
+        AppPaths paths = AppPaths.Resolve(_t.Temp.File("history-data"), _ => null, _ => throw new InvalidOperationException("no real folders in tests"));
+        _store = HistoryStore.For(paths);
+        _recorder = new HistoryRecorder(_store, clock: _time);
+        _t.App.AttachHistory(_recorder);
+        _t.Dispatcher.Deferred = true; // posts wait for SettleAsync: the recorder's worker never runs panel code
+    }
+
+    private static CancellationToken Ct => TestToken.Ct;
+
+    private HistoryCapture Capture => _t.App.History!;
+
+    public void Dispose()
+    {
+        _recorder.ShutdownAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        _t.Dispose();
+        _settings.Dispose();
+    }
+
+    private async Task<DocumentTabViewModel> OpenAsync(string name, byte[] bytes)
+    {
+        string path = _t.Temp.Write(name, bytes);
+        WindowViewModel window = _t.App.MostRecentWindow ?? _t.App.NewWindow();
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(path, Ct)).Tab!;
+        await SettleAsync();
+        return tab;
+    }
+
+    private Task<DocumentTabViewModel> OpenAsync(string name, string text) => OpenAsync(name, Encoding.UTF8.GetBytes(text));
+
+    /// <summary>Lets the recorder finish, then runs the UI-thread posts it made (the panels' refresh), then waits for the panels.</summary>
+    private async Task SettleAsync(params HistoryPanelViewModel[] panels)
+    {
+        await _recorder.WhenIdleAsync(Ct);
+        _t.Dispatcher.Pump();
+        foreach (HistoryPanelViewModel panel in panels)
+        {
+            await panel.Idle;
+        }
+    }
+
+    /// <summary>Another program wrote <paramref name="bytes"/> <paramref name="after"/> after now; stored as the monitor's capture would be.</summary>
+    private async Task AgentWritesAsync(DocumentTabViewModel tab, byte[] bytes, TimeSpan after)
+    {
+        _time.Advance(after);
+        File.WriteAllBytes(tab.FilePath!, bytes);
+        var snapshot = new FileContentSnapshot(Folio.Core.Text.ContentHash.Compute(bytes), bytes.Length, File.GetLastWriteTimeUtc(tab.FilePath!), bytes);
+        Assert.True(Capture.External(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, tab.Document.Disk?.Sha256, snapshot)));
+        await SettleAsync();
+    }
+
+    private Task AgentWritesAsync(DocumentTabViewModel tab, string text, TimeSpan after) => AgentWritesAsync(tab, Encoding.UTF8.GetBytes(text), after);
+
+    private HistoryPanelViewModel OpenPanel(DocumentTabViewModel tab, FakePage? page = null)
+    {
+        if (page is not null)
+        {
+            tab.PageLink = page;
+        }
+
+        HistoryPanelViewModel panel = tab.HistoryPanel;
+        panel.Clock = _time;
+        panel.Open();
+        return panel;
+    }
+
+    private static string Kinds(HistoryPanelViewModel panel) => string.Join(" | ", panel.Items.Select(i => i.KindText));
+
+    // ---- list ---------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_panel_lists_versions_newest_first_with_kind_relative_time_size_and_size_change()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await AgentWritesAsync(tab, "one\ntwo\n", TimeSpan.FromMinutes(1));
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        Assert.True(panel.IsOpen);
+        Assert.True(tab.IsHistoryPanelOpen);
+        Assert.Equal("Changed outside Folio | Opened", Kinds(panel));
+        HistoryItemViewModel agent = panel.Items[0];
+        Assert.Equal("5 min ago", agent.TimeText);
+        Assert.Equal("8 B", agent.SizeText);
+        Assert.Equal("+4 B", agent.SizeChangeText);
+        Assert.Equal("first version", panel.Items[1].SizeChangeText);
+        Assert.Equal("6 min ago", panel.Items[1].TimeText);
+        DateTimeOffset local = agent.Entry.Time.ToLocalTime();
+        Assert.Equal(local.ToString("dddd, d MMMM yyyy HH:mm:ss", System.Globalization.CultureInfo.CurrentCulture), agent.AbsoluteTimeText);
+        Assert.Equal("Changed outside Folio, 5 min ago, 8 B, +4 B", agent.Name);
+        Assert.EndsWith(" · agent", agent.Label, StringComparison.Ordinal);
+        Assert.Empty(panel.NoteText);
+    }
+
+    [Fact]
+    public async Task A_version_stored_while_the_panel_is_open_appears_at_the_top_and_the_selection_stays()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+        HistoryItemViewModel opened = Assert.Single(panel.Items);
+        await panel.SetSelectionAsync([opened]);
+
+        tab.ApplyEdits([new DocTextEdit(1, 1, 1, 1, "zero\n")]);
+        Assert.True(await tab.SaveAsync(Ct));
+        await SettleAsync(panel);
+
+        Assert.Equal("Saved by you | Opened", Kinds(panel));
+        Assert.Same(opened, panel.Items[1]); // the same row object: a list keeps its selection
+        Assert.Same(opened, Assert.Single(panel.Selected));
+    }
+
+    [Fact]
+    public async Task An_untitled_tab_says_history_starts_once_it_is_saved()
+    {
+        WindowViewModel window = _t.App.NewWindow();
+        DocumentTabViewModel tab = window.NewDocument();
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        Assert.Empty(panel.Items);
+        Assert.False(panel.HasItems);
+        Assert.Contains("Save this document", panel.EmptyText, StringComparison.Ordinal);
+        Assert.False(panel.CanClear);
+    }
+
+    [Fact]
+    public async Task History_turned_off_says_so_and_keeps_listing_what_was_kept()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        _settings.Store.Update(s => s with { History = s.History with { Enabled = false } });
+        _t.Dispatcher.Pump();
+
+        Assert.Contains("Local history is off", panel.NoteText, StringComparison.Ordinal);
+        await panel.RefreshAsync();
+        Assert.Single(panel.Items);
+
+        _settings.Store.Update(s => s with { History = s.History with { Enabled = true } });
+        _t.Dispatcher.Pump();
+        Assert.Empty(panel.NoteText);
+    }
+
+    [Fact]
+    public async Task A_change_too_large_to_keep_is_noted_with_its_time_and_size_until_a_newer_version_is_kept()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        // The monitor sends no bytes above its content limit: the file is not read, the version is not kept.
+        _time.Advance(TimeSpan.FromMinutes(2));
+        var snapshot = new FileContentSnapshot(new string('a', 64), 600L * 1024 * 1024, DateTime.UtcNow, Bytes: null);
+        Assert.False(Capture.External(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, null, snapshot)));
+        _t.Dispatcher.Pump();
+
+        string at = _time.GetUtcNow().ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture);
+        Assert.Equal($"A change at {at} (600 MB) was too large to keep.", panel.NoteText);
+        Assert.Single(panel.Items);
+
+        await AgentWritesAsync(tab, "small again\n", TimeSpan.FromMinutes(1));
+        await SettleAsync(panel);
+        Assert.Empty(panel.NoteText);
+        Assert.Equal(2, panel.Items.Count);
+    }
+
+    // ---- views --------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Selecting_one_version_shows_it_read_only_in_the_page_with_its_text_label_and_language()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "# One\r\n");
+        await AgentWritesAsync(tab, "# Two\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        await panel.SetSelectionAsync([panel.Items[1]]);
+
+        HistoryVersion shown = Assert.Single(page.Versions);
+        Assert.Equal("# One\r\n", shown.Text); // terminators as the file had them
+        Assert.Equal(panel.Items[1].Label, shown.Label);
+        Assert.EndsWith(" · opened", shown.Label, StringComparison.Ordinal);
+        Assert.Equal("markdown", shown.LanguageId);
+        Assert.Empty(page.Diffs);
+        Assert.Equal("Showing a version, rendered and read-only", panel.ViewStatusText);
+        Assert.True(tab.IsHistoryViewOpen);
+        Assert.False(tab.IsDirty); // a view never touches the document
+        Assert.Equal("# One\r\n", tab.Document.Text); // the tab was not reloaded here (no monitor): it holds what it opened
+    }
+
+    [Fact]
+    public async Task Selecting_two_versions_compares_the_older_on_the_left_and_flags_a_line_ending_only_difference()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "a\nb\n");
+        await AgentWritesAsync(tab, "a\nB\n", TimeSpan.FromMinutes(1));
+        await AgentWritesAsync(tab, "a\r\nB\r\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        // Reported in any order: the panel sorts newest first and puts the older on the left.
+        await panel.SetSelectionAsync([panel.Items[2], panel.Items[1]]);
+        (HistoryVersion left, HistoryVersion right, bool onlyEncoding) = Assert.Single(page.Diffs);
+        Assert.Equal("a\nb\n", left.Text);
+        Assert.Equal("a\nB\n", right.Text);
+        Assert.False(onlyEncoding);
+
+        await panel.SetSelectionAsync([panel.Items[0], panel.Items[1]]);
+        (left, right, onlyEncoding) = page.Diffs[1];
+        Assert.Equal("a\nB\n", left.Text);
+        Assert.Equal("a\r\nB\r\n", right.Text);
+        Assert.True(onlyEncoding);
+        page.ReportDiff(changeCount: 0);
+        Assert.Equal("Comparing: the text is the same; only line endings or the encoding differ", panel.ViewStatusText);
+
+        await panel.SetSelectionAsync([.. panel.Items]);
+        Assert.Equal(2, page.Diffs.Count); // three selected: nothing new is shown
+        Assert.Equal("Select one version to see it, or two to compare them.", panel.StatusText);
+    }
+
+    [Fact]
+    public async Task Compare_with_current_puts_the_unsaved_buffer_on_the_right_and_compare_with_previous_the_older_version_on_the_left()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await AgentWritesAsync(tab, "two\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        tab.ApplyEdits([new DocTextEdit(1, 1, 1, 1, "typed ")]);
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        Assert.True(panel.CanCompareWithCurrent);
+        Assert.True(panel.CanCompareWithPrevious);
+        await panel.CompareWithCurrentAsync();
+        (HistoryVersion left, HistoryVersion right, _) = Assert.Single(page.Diffs);
+        Assert.Equal("two\n", left.Text);
+        Assert.Equal("typed one\n", right.Text); // the buffer (the tab was not reloaded here), not a version
+        Assert.Equal("Current, not saved", right.Label);
+
+        await panel.CompareWithPreviousAsync();
+        (left, right, _) = page.Diffs[1];
+        Assert.Equal("one\n", left.Text);
+        Assert.Equal("two\n", right.Text);
+        page.ReportDiff(changeCount: 1, currentChange: 1);
+        Assert.Equal("Comparing: change 1 of 1 (F8 for the next)", panel.ViewStatusText);
+
+        await panel.SetSelectionAsync([panel.Items[1]]); // the oldest has no previous
+        Assert.False(panel.CanCompareWithPrevious);
+    }
+
+    [Fact]
+    public async Task A_version_no_longer_in_the_store_says_so_and_shows_nothing()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        File.Delete(Path.Combine(_store.BlobsDirectory, panel.Items[0].Entry.Hash!));
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+
+        Assert.Empty(page.Versions);
+        Assert.Equal("This version is no longer in history (it was cleared or removed).", panel.StatusText);
+    }
+
+    // ---- restore ------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Restore_puts_the_version_in_as_one_unsaved_replacement_through_the_page_and_the_next_save_is_recorded_as_restored()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "mine\n");
+        tab.ApplyEdits([new DocTextEdit(1, 1, 1, 5, "saved")]);
+        Assert.True(await tab.SaveAsync(Ct)); // the file now holds "saved"
+        await SettleAsync();
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        Assert.Equal("Saved by you | Opened", Kinds(panel));
+        await panel.SetSelectionAsync([panel.Items[1]]); // "mine", opened
+        Assert.True(panel.CanRestore);
+
+        await panel.RestoreAsync();
+
+        PageReplacement replacement = Assert.Single(page.Replacements); // one doc.applyEdits batch: one undo step in Monaco
+        Assert.Equal(ApplyEditsReason.Revert, replacement.Reason);
+        Assert.False(replacement.Highlight);
+        Assert.True(replacement.WaitWhileBusy);
+        Assert.Equal("mine\n", tab.Document.Text);
+        Assert.True(tab.IsDirty);
+        Assert.Equal("saved\n", File.ReadAllText(tab.FilePath!)); // nothing written
+        Assert.Equal(1, page.Closes); // the version view gives the editor back
+        Assert.StartsWith("Restored the version from ", panel.StatusText, StringComparison.Ordinal);
+
+        Assert.True(await tab.SaveAsync(Ct));
+        await SettleAsync(panel);
+        Assert.Equal(HistoryVersionKind.Restored, panel.Items[0].Entry.Kind);
+        Assert.Equal("Restored", panel.Items[0].KindText);
+
+        tab.ApplyEdits([new DocTextEdit(1, 1, 1, 1, "more ")]);
+        Assert.True(await tab.SaveAsync(Ct));
+        await SettleAsync(panel);
+        Assert.Equal(HistoryVersionKind.Saved, panel.Items[0].Entry.Kind); // only the save of the restored text counts
+    }
+
+    [Fact]
+    public async Task Restore_decodes_with_the_tabs_encoding_and_keeps_it()
+    {
+        byte[] cafe = [0x63, 0x61, 0x66, 0xE9, 0x0A]; // "café\n" in Windows-1252
+        DocumentTabViewModel tab = await OpenAsync("w.txt", cafe);
+        Assert.Equal(TextEncodingKind.Windows1252, tab.Document.Encoding.Kind);
+        await AgentWritesAsync(tab, [0x6F, 0x6C, 0xE9, 0x0A], TimeSpan.FromMinutes(1)); // "olé\n"
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        await panel.RestoreAsync();
+
+        Assert.Equal("olé\n", tab.Document.Text);
+        Assert.Equal(TextEncodingKind.Windows1252, tab.Document.Encoding.Kind);
+        Assert.Empty(_t.Dialogs.Confirms); // valid in the tab's encoding: nothing to ask
+    }
+
+    [Fact]
+    public async Task Restore_of_bytes_not_valid_in_the_tabs_encoding_asks_first_and_says_how_they_were_read()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.txt", "plain\n");
+        byte[] utf16 = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("wide\n")];
+        await AgentWritesAsync(tab, utf16, TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        await panel.SetSelectionAsync([panel.Items[0]]);
+        TextDocument before = tab.Document;
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(false);
+        await panel.RestoreAsync();
+        ConfirmRequest asked = Assert.Single(_t.Dialogs.Confirms);
+        Assert.Equal("Restore as text?", asked.Title);
+        Assert.Contains("is not valid UTF-8", asked.Message, StringComparison.Ordinal);
+        Assert.Contains("read as UTF-16 LE", asked.Message, StringComparison.Ordinal);
+        Assert.Same(before, tab.Document); // declined: nothing changed
+        Assert.Empty(page.Replacements);
+        Assert.Equal("Not restored.", panel.StatusText);
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        await panel.RestoreAsync();
+        Assert.Equal("wide\n", tab.Document.Text);
+        Assert.Equal(TextEncodingKind.Utf8, tab.Document.Encoding.Kind); // the tab keeps its encoding
+        Assert.Contains("It was read as UTF-16 LE", panel.StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Restore_of_a_binary_version_is_refused_with_a_message_and_restore_is_off_for_a_read_only_tab()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.txt", "plain\n");
+        await AgentWritesAsync(tab, [0x00, 0x01, 0x02, 0x00, 0xFF, 0x00, 0x13], TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        await panel.SetSelectionAsync([panel.Items[0]]);
+
+        await panel.RestoreAsync();
+
+        (string title, _) = Assert.Single(_t.Dialogs.Errors);
+        Assert.Equal("Cannot restore this version", title);
+        Assert.Equal("plain\n", tab.Document.Text);
+        Assert.Empty(page.Replacements);
+
+        tab.SetFileReadOnly(true);
+        Assert.False(panel.CanRestore);
+    }
+
+    [Fact]
+    public async Task Restore_overtaken_by_an_edit_keeps_the_edit_and_says_so()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await AgentWritesAsync(tab, "two\n", TimeSpan.FromMinutes(1));
+        var page = new FakePage(tab) { Outcome = PageEditOutcome.Overtaken };
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        await panel.SetSelectionAsync([panel.Items[1]]);
+
+        await panel.RestoreAsync();
+
+        Assert.Equal("one\n", tab.Document.Text); // what the tab held: the page did not commit
+        Assert.False(tab.IsDirty);
+        Assert.Equal("Not restored: the document changed meanwhile. Your edit is kept.", panel.StatusText);
+    }
+
+    // ---- clear --------------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Clear_this_files_history_asks_and_removes_only_this_files_versions()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        DocumentTabViewModel other = await OpenAsync("b.md", "other\n");
+        var page = new FakePage(tab);
+        HistoryPanelViewModel panel = OpenPanel(tab, page);
+        await panel.Idle;
+        Assert.True(panel.CanClear);
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(false);
+        await panel.ClearFileHistoryAsync();
+        Assert.Single(panel.Items);
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        await panel.ClearFileHistoryAsync();
+        await SettleAsync(panel);
+
+        Assert.Equal("Clear this file's history?", _t.Dialogs.Confirms[^1].Title);
+        Assert.Empty(panel.Items);
+        Assert.Equal("This file's history was cleared.", panel.StatusText);
+        Assert.Single((await _store.ListAsync(other.FilePath!, Ct)).Entries);
+        Assert.Equal("one\n", File.ReadAllText(tab.FilePath!)); // the file itself is untouched
+    }
+
+    // ---- command, layout, settings ------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task The_view_history_command_toggles_the_active_tabs_panel_and_makes_it_the_last_focus_region()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Assert.True(_t.App.Commands.TryGet(CommandIds.ViewHistory, out FolioCommand? command));
+        Assert.Equal("Ctrl+Alt+H", command!.DefaultGesture);
+        Assert.Equal(1, _t.App.Commands.Commands.Count(c => c.DefaultGesture == "Ctrl+Alt+H"));
+
+        await _t.App.Commands.ExecuteAsync(CommandIds.ViewHistory, cancellationToken: Ct);
+        Assert.True(tab.HistoryPanel.IsOpen);
+        Assert.True(tab.IsHistoryPanelOpen);
+        FocusLayout layout = FocusRegions.LayoutOf(_t.App.MostRecentWindow!, pageLive: true, page: null);
+        Assert.Equal(FocusRegion.History, FocusRegions.Visible(layout)[^1]);
+        Assert.Equal(FocusRegion.TabStrip, FocusRegions.Next(FocusRegions.Visible(layout), FocusRegion.History, forward: true));
+
+        await _t.App.Commands.ExecuteAsync(CommandIds.ViewHistory, cancellationToken: Ct);
+        Assert.False(tab.HistoryPanel.IsOpen);
+        Assert.DoesNotContain(FocusRegion.History, FocusRegions.Visible(FocusRegions.LayoutOf(_t.App.MostRecentWindow!, pageLive: true, page: null)));
+    }
+
+    [Fact]
+    public async Task Settings_measure_the_space_used_and_clear_all_history_after_asking()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        await AgentWritesAsync(tab, "two\n", TimeSpan.FromMinutes(1));
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+        using var settings = new SettingsViewModel(_settings.Store, _t.Dispatcher, _t.Dialogs, services: new SettingsWindowServices
+        {
+            HistoryFolder = Capture.Store.RootDirectory,
+            GetHistorySpaceUsed = () => Capture.Store.GetSpaceUsedAsync(),
+            ClearHistory = () => Capture.ClearAllAsync(),
+        });
+        await settings.HistoryIdle;
+
+        Assert.True(settings.HasHistoryService);
+        Assert.Equal(_store.RootDirectory, settings.HistoryFolderText);
+        HistorySpaceUsed used = await _store.GetSpaceUsedAsync(Ct);
+        Assert.Equal($"{HistoryItemViewModel.FormatBytes(used.TotalBytes)} used, for 1 file.", settings.HistorySpaceText);
+        Assert.True(settings.ClearHistoryCommand.CanExecute(null));
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        await settings.ClearHistoryCommand.ExecuteAsync(null);
+        await settings.HistoryIdle;
+        await SettleAsync(panel);
+
+        Assert.Equal("Clear all local history?", _t.Dialogs.Confirms[^1].Title);
+        Assert.Equal("History cleared.", settings.HistoryStatusText);
+        Assert.Equal("Nothing stored yet.", settings.HistorySpaceText);
+        Assert.Empty(panel.Items); // open panels follow
+        Assert.Equal("two\n", File.ReadAllText(tab.FilePath!));
+    }
+
+    [Fact]
+    public void Settings_without_a_history_service_hide_the_stored_history_card()
+    {
+        using var settings = new SettingsViewModel(_settings.Store, _t.Dispatcher, _t.Dialogs);
+        Assert.False(settings.HasHistoryService);
+        Assert.False(settings.Rows["#historyStorage"].IsVisible);
+        Assert.False(settings.ClearHistoryCommand.CanExecute(null));
+        Assert.True(settings.Rows["history.enabled"].IsVisible);
+    }
+
+    /// <summary>The editor page as the panel sees it: records the version views, the diffs and the replacements it is sent.</summary>
+    private sealed class FakePage(DocumentTabViewModel tab) : IEditorPageLink
+    {
+        public List<HistoryVersion> Versions { get; } = [];
+
+        public List<(HistoryVersion Left, HistoryVersion Right, bool OnlyEncoding)> Diffs { get; } = [];
+
+        public List<PageReplacement> Replacements { get; } = [];
+
+        public int Closes { get; private set; }
+
+        /// <summary>What a replacement ends in; Applied commits it as the page's echo would.</summary>
+        public PageEditOutcome Outcome { get; set; } = PageEditOutcome.Applied;
+
+        public Task<HistoryViewKind?> OpenVersionAsync(HistoryVersion version, CancellationToken cancellationToken)
+        {
+            Versions.Add(version);
+            tab.NoteHistoryView(HistoryViewKind.Rendered, 0, 0);
+            return Task.FromResult<HistoryViewKind?>(HistoryViewKind.Rendered);
+        }
+
+        public Task<HistoryViewKind?> OpenVersionDiffAsync(HistoryVersion older, HistoryVersion newer, bool differOnlyInEncoding, CancellationToken cancellationToken)
+        {
+            Diffs.Add((older, newer, differOnlyInEncoding));
+            tab.NoteHistoryView(HistoryViewKind.Diff, 0, 0);
+            return Task.FromResult<HistoryViewKind?>(HistoryViewKind.Diff);
+        }
+
+        public void ReportDiff(int changeCount, int currentChange = 0) => tab.NoteHistoryView(HistoryViewKind.Diff, changeCount, currentChange);
+
+        public void CloseHistoryView()
+        {
+            Closes++;
+            tab.NoteHistoryView(null, 0, 0);
+        }
+
+        public Task<PageEditOutcome> ReplaceThroughPageAsync(PageReplacement replacement, CancellationToken cancellationToken)
+        {
+            Replacements.Add(replacement);
+            if (Outcome == PageEditOutcome.Applied)
+            {
+                replacement.Commit();
+            }
+
+            return Task.FromResult(Outcome);
+        }
+
+        public Task<Folio.Core.Changes.ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<bool> OpenDiffAsync(string diskText, string? diskLabel, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<HtmlExportAttempt> ExportHtmlAsync(ThemeMode? theme, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Folio.Core.Ipc.RenderReport> RenderReportAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+}

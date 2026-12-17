@@ -226,7 +226,12 @@ public sealed partial class SettingsViewModel
         foreach (SettingRowViewModel row in _rows)
         {
             row.IsAvailable = !row.Info.InstalledOnly || _services.WindowsIntegrationApplies;
-            row.IsPresent = row.Id != "#defaultApp" || DefaultApp is not null;
+            row.IsPresent = row.Id switch
+            {
+                "#defaultApp" => DefaultApp is not null,
+                "#historyStorage" => HasHistoryService,
+                _ => true,
+            };
             row.DefaultText = row.Info.Format?.Invoke(FolioSettings.Defaults) ?? string.Empty;
         }
 

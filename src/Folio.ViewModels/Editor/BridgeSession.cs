@@ -377,6 +377,10 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         if (ReferenceEquals(_tab.PageLink, this))
         {
             _tab.PageLink = null;
+            if (_historyKind is not null)
+            {
+                _tab.NoteHistoryView(null, 0, 0); // the page that showed a version is gone (ADR 0833)
+            }
         }
 
         _pageEdit = null;

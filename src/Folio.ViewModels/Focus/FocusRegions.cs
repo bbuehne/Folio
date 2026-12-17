@@ -37,6 +37,12 @@ public enum FocusRegion
 
     /// <summary>The editor page's outline panel, while it is open.</summary>
     Outline,
+
+    /// <summary>
+    /// The active tab's History panel (local history, ADR 0833), while it is open. It is drawn to the right of the whole editor
+    /// area, an HTML tab's isolated view included, so it comes last.
+    /// </summary>
+    History,
 }
 
 /// <summary>Where Focus Next Region / Focus Previous Region was pressed or chosen (folio-1nw, ADR 0821).</summary>
@@ -89,6 +95,9 @@ public sealed record FocusLayout
 
     /// <summary>The active HTML tab's isolated rendered view is shown (it is the <see cref="FocusRegion.Preview"/> region).</summary>
     public bool HtmlView { get; init; }
+
+    /// <summary>The active tab's History panel is open (ADR 0833); it is the last region.</summary>
+    public bool History { get; init; }
 }
 
 /// <summary>
@@ -126,6 +135,7 @@ public static class FocusRegions
 
         List<FocusRegion> ordered = [.. Order.Where(shown.Contains)];
         if (layout.HtmlView) ordered.Add(FocusRegion.Preview);
+        if (layout.History && layout.TabStrip) ordered.Add(FocusRegion.History);
         return ordered;
     }
 
@@ -204,14 +214,15 @@ public static class FocusRegions
         if (tab is not null)
         {
             bool html = tab.Format.HasIsolatedRenderedView;
-            bool pageShown = pageLive && (!html || tab.ViewMode != ViewMode.Rendered);
+            bool version = tab.IsHistoryViewOpen; // a version of local history shows the page alone (ADR 0833)
+            bool pageShown = pageLive && (!html || version || tab.ViewMode != ViewMode.Rendered);
             if (pageShown)
             {
                 IReadOnlyList<FocusRegion> reported = page?.Regions ?? DefaultPageRegions(tab);
                 pageRegions = html ? [.. reported.Where(r => r != FocusRegion.Preview)] : reported;
             }
 
-            htmlView = html && tab.ViewMode is ViewMode.Rendered or ViewMode.Split;
+            htmlView = html && !version && tab.ViewMode is ViewMode.Rendered or ViewMode.Split;
         }
 
         return new FocusLayout
@@ -223,6 +234,7 @@ public static class FocusRegions
             ChangeBanner = tab?.ExternalChange.HasNotice ?? false,
             PageRegions = pageRegions,
             HtmlView = htmlView,
+            History = tab?.IsHistoryPanelOpen ?? false,
         };
     }
 
@@ -269,7 +281,12 @@ public static class FocusRegions
         _ => null,
     };
 
-    private static int Rank(FocusRegion region, bool htmlView) => htmlView && region == FocusRegion.Preview ? int.MaxValue : (int)region;
+    private static int Rank(FocusRegion region, bool htmlView) => region switch
+    {
+        FocusRegion.History => int.MaxValue, // right of everything, an HTML tab's isolated view included
+        FocusRegion.Preview when htmlView => int.MaxValue - 1,
+        _ => (int)region,
+    };
 
     private static int IndexOf(IReadOnlyList<FocusRegion> list, FocusRegion region)
     {

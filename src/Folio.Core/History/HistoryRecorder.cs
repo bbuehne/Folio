@@ -4,18 +4,44 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folio.Core.History;
 
-/// <summary>The part of <see cref="HistoryStore"/> the recorder uses: a seam so capture can be tested with a failing or slow store.</summary>
+/// <summary>
+/// <see cref="HistoryStore"/> as the recorder, the History panel and Settings use it: a seam so capture and the panel can be
+/// tested with a failing or slow store.
+/// </summary>
 public interface IHistoryStore
 {
     /// <summary>The limits and the on/off switch, read afresh by every operation.</summary>
     HistoryOptions Options { get; set; }
+
+    /// <summary>The history folder (<see cref="HistoryStore.RootDirectory"/>), shown in Settings.</summary>
+    string RootDirectory { get; }
 
     /// <summary>See <see cref="HistoryStore.RecordAsync"/>.</summary>
     Task<HistoryRecordResult> RecordAsync(HistoryRecordRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>See <see cref="HistoryStore.MaintainAsync"/>.</summary>
     Task<HistoryMaintenanceResult> MaintainAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>See <see cref="HistoryStore.ListAsync"/>.</summary>
+    Task<HistoryListResult> ListAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>See <see cref="HistoryStore.ReadAsync"/>.</summary>
+    Task<HistoryReadResult> ReadAsync(string hash, CancellationToken cancellationToken = default);
+
+    /// <summary>See <see cref="HistoryStore.ClearFileAsync"/>.</summary>
+    Task<HistoryMaintenanceResult> ClearFileAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>See <see cref="HistoryStore.ClearAllAsync"/>.</summary>
+    Task<HistoryMaintenanceResult> ClearAllAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>See <see cref="HistoryStore.GetSpaceUsedAsync"/>.</summary>
+    Task<HistorySpaceUsed> GetSpaceUsedAsync(CancellationToken cancellationToken = default);
 }
+
+/// <summary>A queued version reached the store (<see cref="HistoryRecorder.Recorded"/>).</summary>
+/// <param name="Request">What was queued (its path as the capture gave it).</param>
+/// <param name="Status">How the record ended; null when it threw (logged).</param>
+public sealed record HistoryRecordedEventArgs(HistoryRecordRequest Request, HistoryRecordStatus? Status);
 
 /// <summary>Bounds and cadence of <see cref="HistoryRecorder"/> (ADR 0833 capture addendum).</summary>
 public sealed record HistoryRecorderOptions
@@ -141,6 +167,15 @@ public sealed class HistoryRecorder : IAsyncDisposable
 
     /// <summary>True while history is on.</summary>
     public bool IsEnabled => _store.Options.Enabled;
+
+    /// <summary>The store the versions go to (the History panel lists and reads through it).</summary>
+    public IHistoryStore Store => _store;
+
+    /// <summary>
+    /// Raised on the recorder's worker thread after each queued version reached the store (stored, already current, refused or
+    /// failed), so a History panel can list it. Handlers must be quick and must not throw (an exception is logged and ignored).
+    /// </summary>
+    public event EventHandler<HistoryRecordedEventArgs>? Recorded;
 
     /// <summary>Captures waiting to be written.</summary>
     public int PendingCount
@@ -411,6 +446,7 @@ public sealed class HistoryRecorder : IAsyncDisposable
     private async Task RecordAsync(Pending item, CancellationToken stop)
     {
         HistoryRecordRequest request = item.Request;
+        HistoryRecordStatus? status = null;
         try
         {
             if (!_store.Options.Enabled)
@@ -420,6 +456,7 @@ public sealed class HistoryRecorder : IAsyncDisposable
             }
 
             HistoryRecordResult result = await _store.RecordAsync(request, stop).ConfigureAwait(false);
+            status = result.Status;
             switch (result.Status)
             {
                 case HistoryRecordStatus.Stored:
@@ -461,6 +498,25 @@ public sealed class HistoryRecorder : IAsyncDisposable
         {
             Count(ref _faulted);
             _log.LogWarning(ex, "History: recording a {Kind} version of {File} failed", request.Kind, LogPrivacy.HashPath(request.Path));
+        }
+
+        RaiseRecorded(request, status);
+    }
+
+    private void RaiseRecorded(HistoryRecordRequest request, HistoryRecordStatus? status)
+    {
+        if (Recorded is not { } handler)
+        {
+            return;
+        }
+
+        try
+        {
+            handler(this, new HistoryRecordedEventArgs(request, status));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "History: a Recorded handler threw for {File}", LogPrivacy.HashPath(request.Path));
         }
     }
 

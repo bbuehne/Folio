@@ -94,7 +94,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 ParseThreshold),
             [nameof(HistoryMaxAgeDaysText)] = new(
                 s => s.History.MaxAgeDays.ToString(Culture),
-                text => ParseInt(text, HistorySettings.MinMaxAgeDays, HistorySettings.MaxMaxAgeDays, "Keeping history", "days",
+                text => ParseInt(text, HistorySettings.MinMaxAgeDays, HistorySettings.MaxMaxAgeDays, "History age", "days",
                     v => s => s with { History = s.History with { MaxAgeDays = v } })),
             [nameof(HistoryMaxVersionsText)] = new(
                 s => s.History.MaxVersionsPerFile.ToString(Culture),
@@ -114,6 +114,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
 
         RefreshDiagnostics();
+        InitializeHistory();
         InitializeNavigation();
         _store.Changed += OnStoreChanged;
         _store.DiagnosticsChanged += OnStoreDiagnosticsChanged;

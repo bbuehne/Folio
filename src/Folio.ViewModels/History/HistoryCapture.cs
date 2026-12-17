@@ -3,6 +3,7 @@ using Folio.Core.History;
 using Folio.Core.Logging;
 using Folio.Core.Settings;
 using Folio.Core.Watching;
+using Folio.ViewModels.Shell;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,25 +18,87 @@ namespace Folio.ViewModels.History;
 public sealed class HistoryCapture : IDisposable
 {
     private readonly SettingsStore? _settings;
+    private readonly IUiDispatcher? _dispatcher;
     private readonly ILogger _log;
+    private readonly Lock _notKeptLock = new();
+    private readonly Dictionary<string, HistoryChangedEventArgs> _lastNotKept = new(StringComparer.Ordinal);
     private long _withoutBytes;
     private bool _disposed;
 
+    /// <summary>Files whose last change too large to keep is remembered for the History panel, at most.</summary>
+    internal const int MaxNotKeptRemembered = 256;
+
     /// <summary>Starts following <paramref name="settings"/> (null: the recorder keeps its options).</summary>
-    public HistoryCapture(HistoryRecorder recorder, SettingsStore? settings = null, ILogger? log = null)
+    /// <param name="recorder">The queue the captures go to.</param>
+    /// <param name="settings">The settings to follow, or null.</param>
+    /// <param name="log">Diagnostics, or null.</param>
+    /// <param name="dispatcher">Where <see cref="Changed"/> is raised (the UI thread); null raises it on the thread that saw the change.</param>
+    public HistoryCapture(HistoryRecorder recorder, SettingsStore? settings = null, ILogger? log = null, IUiDispatcher? dispatcher = null)
     {
         Recorder = recorder ?? throw new ArgumentNullException(nameof(recorder));
         _settings = settings;
+        _dispatcher = dispatcher;
         _log = log ?? NullLogger.Instance;
         if (settings is not null)
         {
             Apply(settings.Current.History);
             settings.Changed += OnSettingsChanged;
         }
+
+        Recorder.Recorded += OnRecorded;
     }
 
     /// <summary>The queue the captures go to.</summary>
     public HistoryRecorder Recorder { get; }
+
+    /// <summary>The store behind the recorder: the History panel lists, reads and clears through it.</summary>
+    public IHistoryStore Store => Recorder.Store;
+
+    /// <summary>True while history records new versions (<c>history.enabled</c>).</summary>
+    public bool IsEnabled => Recorder.IsEnabled;
+
+    /// <summary>
+    /// Something about a file's history changed: a version reached the store, a change was too large to keep, or history was
+    /// cleared (<see cref="HistoryChangedEventArgs.Path"/> null: all files) or turned on or off. Raised on the UI thread when a
+    /// dispatcher was given (the History panels and Settings listen), never while a lock is held.
+    /// </summary>
+    public event EventHandler<HistoryChangedEventArgs>? Changed;
+
+    /// <summary>
+    /// The newest change of <paramref name="path"/> that was too large to keep while Folio ran (for the History panel's note),
+    /// or null. Forgotten once a later version of the file is stored or its history is cleared.
+    /// </summary>
+    public HistoryChangedEventArgs? LastNotKept(string? path)
+    {
+        if (HistoryStore.FileKey(path) is not { } key)
+        {
+            return null;
+        }
+
+        lock (_notKeptLock)
+        {
+            return _lastNotKept.GetValueOrDefault(key);
+        }
+    }
+
+    /// <summary>Removes one file's history (the panel's "Clear this file's history"); <see cref="Changed"/> follows.</summary>
+    public async Task<HistoryMaintenanceResult> ClearFileAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        HistoryMaintenanceResult result = await Store.ClearFileAsync(path, cancellationToken).ConfigureAwait(false);
+        _log.LogInformation("History of {File} cleared: {Status}, {Lines} versions removed", LogPrivacy.HashPath(path), result.Status, result.LinesRemoved);
+        Raise(new HistoryChangedEventArgs(path, HistoryChange.Cleared));
+        return result;
+    }
+
+    /// <summary>Removes all history (Settings, "Clear history"); <see cref="Changed"/> follows for all files.</summary>
+    public async Task<HistoryMaintenanceResult> ClearAllAsync(CancellationToken cancellationToken = default)
+    {
+        HistoryMaintenanceResult result = await Store.ClearAllAsync(cancellationToken).ConfigureAwait(false);
+        _log.LogInformation("All history cleared: {Status}, {Blobs} blobs ({Bytes} bytes) removed", result.Status, result.BlobsRemoved, result.BytesFreed);
+        Raise(new HistoryChangedEventArgs(null, HistoryChange.Cleared));
+        return result;
+    }
 
     /// <summary>External changes not kept because the monitor sent no bytes (file above its content limit); the file was not read.</summary>
     public long SkippedWithoutBytes => Interlocked.Read(ref _withoutBytes);
@@ -59,8 +122,12 @@ public sealed class HistoryCapture : IDisposable
         }
     }
 
-    /// <summary>A successful save: the exact bytes written (<see cref="SaveResult.Bytes"/>).</summary>
-    public bool Saved(SaveResult result)
+    /// <summary>
+    /// A successful save: the exact bytes written (<see cref="SaveResult.Bytes"/>). <paramref name="kind"/> is
+    /// <see cref="HistoryVersionKind.Restored"/> when what was saved is a version the user restored from history (ADR 0833 panel
+    /// addendum), else <see cref="HistoryVersionKind.Saved"/>.
+    /// </summary>
+    public bool Saved(SaveResult result, HistoryVersionKind kind = HistoryVersionKind.Saved)
     {
         try
         {
@@ -69,7 +136,12 @@ public sealed class HistoryCapture : IDisposable
                 return false;
             }
 
-            return Recorder.Capture(HistoryRecordRequest.WithBytes(result.Disk.Path, HistoryVersionKind.Saved, bytes, result.Disk.Sha256));
+            if (kind is not (HistoryVersionKind.Saved or HistoryVersionKind.Restored))
+            {
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, "A save is recorded as saved or restored.");
+            }
+
+            return Recorder.Capture(HistoryRecordRequest.WithBytes(result.Disk.Path, kind, bytes, result.Disk.Sha256));
         }
         catch (Exception ex)
         {
@@ -103,6 +175,7 @@ public sealed class HistoryCapture : IDisposable
                         _log.LogInformation(
                             "History: an external change of {File} ({Bytes} bytes) is above the monitor's content limit; not kept",
                             LogPrivacy.HashPath(change.Path), content.Length);
+                        Raise(new HistoryChangedEventArgs(change.Path, HistoryChange.TooLarge) { Length = content.Length, Time = change.ObservedAtUtc });
                         return false;
                     }
 
@@ -157,6 +230,7 @@ public sealed class HistoryCapture : IDisposable
         }
 
         _disposed = true;
+        Recorder.Recorded -= OnRecorded;
         if (_settings is not null)
         {
             _settings.Changed -= OnSettingsChanged;
@@ -168,7 +242,87 @@ public sealed class HistoryCapture : IDisposable
         if (e.OldSettings.History != e.NewSettings.History)
         {
             Apply(e.NewSettings.History);
+            if (e.OldSettings.History.Enabled != e.NewSettings.History.Enabled)
+            {
+                Raise(new HistoryChangedEventArgs(null, HistoryChange.Switched));
+            }
         }
+    }
+
+    /// <summary>The recorder's worker finished a record: panels showing that file refresh.</summary>
+    private void OnRecorded(object? sender, HistoryRecordedEventArgs e)
+    {
+        HistoryChange change = e.Status == HistoryRecordStatus.TooLarge ? HistoryChange.TooLarge : HistoryChange.Recorded;
+        Raise(new HistoryChangedEventArgs(e.Request.Path, change)
+        {
+            Length = e.Request.Bytes?.Length,
+            Time = e.Request.Time,
+            Status = e.Status,
+        });
+    }
+
+    private void Remember(HistoryChangedEventArgs args)
+    {
+        lock (_notKeptLock)
+        {
+            if (args.Path is null)
+            {
+                if (args.Change == HistoryChange.Cleared)
+                {
+                    _lastNotKept.Clear();
+                }
+
+                return;
+            }
+
+            if (HistoryStore.FileKey(args.Path) is not { } key)
+            {
+                return;
+            }
+
+            if (args.Change == HistoryChange.TooLarge)
+            {
+                if (_lastNotKept.Count >= MaxNotKeptRemembered && !_lastNotKept.ContainsKey(key))
+                {
+                    _lastNotKept.Remove(_lastNotKept.MinBy(p => p.Value.Time ?? DateTimeOffset.MinValue).Key);
+                }
+
+                _lastNotKept[key] = args;
+            }
+            else if (args.Change == HistoryChange.Cleared)
+            {
+                _lastNotKept.Remove(key);
+            }
+            else if (args.Status == HistoryRecordStatus.Stored
+                && _lastNotKept.TryGetValue(key, out HistoryChangedEventArgs? note)
+                && (note.Time is null || args.Time is null || args.Time >= note.Time))
+            {
+                _lastNotKept.Remove(key); // a newer version was kept (an older queued one finishing late does not count)
+            }
+        }
+    }
+
+    private void Raise(HistoryChangedEventArgs args)
+    {
+        Remember(args);
+        if (_disposed || Changed is null)
+        {
+            return;
+        }
+
+        if (_dispatcher is null || _dispatcher.CheckAccess())
+        {
+            Changed?.Invoke(this, args);
+            return;
+        }
+
+        _dispatcher.Post(() =>
+        {
+            if (!_disposed)
+            {
+                Changed?.Invoke(this, args);
+            }
+        });
     }
 
     private void Apply(HistorySettings settings)
@@ -178,4 +332,35 @@ public sealed class HistoryCapture : IDisposable
             "History {State}: {Days} days, {Versions} versions per file, {Bytes} bytes in all",
             settings.Enabled ? "on" : "off", settings.MaxAgeDays, settings.MaxVersionsPerFile, settings.MaxTotalBytes);
     }
+}
+
+/// <summary>What changed about a file's history (<see cref="HistoryCapture.Changed"/>).</summary>
+public enum HistoryChange
+{
+    /// <summary>A queued version reached the store (see <see cref="HistoryChangedEventArgs.Status"/>).</summary>
+    Recorded,
+
+    /// <summary>A version was not kept because it is too large (the monitor sent no bytes, or the store refused it).</summary>
+    TooLarge,
+
+    /// <summary>The file's history, or all history, was cleared.</summary>
+    Cleared,
+
+    /// <summary>History was turned on or off.</summary>
+    Switched,
+}
+
+/// <summary>A change of local history (<see cref="HistoryCapture.Changed"/>).</summary>
+/// <param name="Path">The file, as the capture or the clear named it; null for all files.</param>
+/// <param name="Change">What happened.</param>
+public sealed record HistoryChangedEventArgs(string? Path, HistoryChange Change)
+{
+    /// <summary>For <see cref="HistoryChange.Recorded"/> and <see cref="HistoryChange.TooLarge"/>: the content length, when known.</summary>
+    public long? Length { get; init; }
+
+    /// <summary>When the version happened, when known.</summary>
+    public DateTimeOffset? Time { get; init; }
+
+    /// <summary>For <see cref="HistoryChange.Recorded"/>: how the store answered; null when the record threw.</summary>
+    public HistoryRecordStatus? Status { get; init; }
 }

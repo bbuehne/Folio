@@ -330,4 +330,13 @@ public sealed record SettingsWindowServices
 
     /// <summary>Opens the Command Palette, which lists every command with its shortcut; null disables "Show keyboard shortcuts".</summary>
     public Func<Task>? ShowCommandPalette { get; init; }
+
+    /// <summary>The local history folder (ADR 0833), shown on the Files page; null hides the "Stored history" card.</summary>
+    public string? HistoryFolder { get; init; }
+
+    /// <summary>Measures the space local history uses; null shows no figure.</summary>
+    public Func<Task<Folio.Core.History.HistorySpaceUsed>>? GetHistorySpaceUsed { get; init; }
+
+    /// <summary>Removes all local history (asked first by the window); null disables "Clear history".</summary>
+    public Func<Task<Folio.Core.History.HistoryMaintenanceResult>>? ClearHistory { get; init; }
 }

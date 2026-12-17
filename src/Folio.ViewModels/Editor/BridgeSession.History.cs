@@ -75,6 +75,17 @@ public sealed partial class BridgeSession
         }
     }
 
+    /// <inheritdoc cref="IEditorPageLink.OpenVersionDiffAsync"/>
+    Task<HistoryViewKind?> IEditorPageLink.OpenVersionDiffAsync(HistoryVersion older, HistoryVersion newer, bool differOnlyInEncoding, CancellationToken cancellationToken) =>
+        OpenVersionDiffAsync(older, newer, differOnlyInEncoding, cancellationToken);
+
+    /// <inheritdoc cref="IEditorPageLink.OpenVersionAsync"/>
+    Task<HistoryViewKind?> IEditorPageLink.OpenVersionAsync(HistoryVersion version, CancellationToken cancellationToken) =>
+        OpenVersionAsync(version, cancellationToken);
+
+    /// <inheritdoc cref="IEditorPageLink.CloseHistoryView"/>
+    void IEditorPageLink.CloseHistoryView() => CloseHistoryView();
+
     private async Task<HistoryViewKind?> OpenHistoryViewAsync<TPayload>(
         BridgeRequestType<TPayload, HistoryOpenResult> type,
         TPayload payload,
@@ -134,6 +145,11 @@ public sealed partial class BridgeSession
         _historyKind = kind;
         _historyChangeCount = count;
         _historyCurrentChange = current;
+        if (ReferenceEquals(_tab.PageLink, this) || kind is null)
+        {
+            _tab.NoteHistoryView(kind, count, current); // the History panel's status, and the HTML/LaTeX layout (ADR 0833)
+        }
+
         HistoryViewStateChanged?.Invoke(this, new HistoryViewStateChangedEventArgs(kind, count, current, closeReason));
     }
 }

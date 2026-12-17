@@ -53,8 +53,18 @@ public sealed partial class HistoryStore : IHistoryStore
         ReturnSpecialDirectories = false,
     };
 
+    /// <summary>Read size of the compare of an existing blob with new content.</summary>
+    private const int CompareChunk = 1024 * 1024;
+
+    /// <summary>Blobs remembered as verified (about 100 bytes each); the set is emptied when full.</summary>
+    private const int MaxVerifiedBlobs = 4096;
+
     private readonly TimeProvider _clock;
     private readonly ILogger _log;
+    private readonly Dictionary<string, (long Length, DateTime WrittenUtc)> _verified = new(StringComparer.Ordinal);
+    private readonly Lock[] _blobGates = [.. Enumerable.Range(0, 32).Select(_ => new Lock())];
+    private readonly Lock _verifiedGate = new();
+    private long _blobComparisons;
     private HistoryOptions _options;
 
     /// <param name="historyDirectory">The history folder (<see cref="AppPaths.HistoryDirectory"/>); created on the first record.</param>
@@ -275,30 +285,130 @@ public sealed partial class HistoryStore : IHistoryStore
 
     private static HistoryRecordResult Refuse(HistoryRecordStatus status, string? reason) => new(status, null, false, reason);
 
-    /// <summary>Writes the blob unless a blob of the same length is already there. Returns true when it wrote.</summary>
+    /// <summary>
+    /// Writes the blob unless a correct one is already there. Returns true when it wrote. An existing blob of the right length is
+    /// trusted only when it was verified by this store since its last write (<see cref="IsVerified"/>); otherwise it is compared
+    /// with <paramref name="bytes"/> (which hash to its name, so equal bytes mean a correct blob), and a blob that differs
+    /// (damaged on disk, a partial copy put back) is written again (ADR 0833 addendum, folio-d64.1.6).
+    /// </summary>
     private bool EnsureBlob(string hash, ReadOnlySpan<byte> bytes)
     {
         string path = BlobPath(hash);
-        var info = new FileInfo(path);
-        if (info.Exists)
+        // One check-and-repair of a blob at a time in this process, so two records of the same content do not read the blob
+        // while the other replaces it. Under the shared store lock: collection (exclusive) cannot run meanwhile.
+        lock (BlobGate(hash))
         {
-            if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            var info = new FileInfo(path);
+            if (info.Exists)
             {
-                throw new IOException("A link is in the history folder where a version should be; it is left alone.");
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    throw new IOException("A link is in the history folder where a version should be; it is left alone.");
+                }
+
+                if (info.Length == bytes.Length)
+                {
+                    if (IsVerified(hash, info))
+                    {
+                        return false;
+                    }
+
+                    if (BlobEquals(path, bytes))
+                    {
+                        RememberVerified(hash, info);
+                        return false;
+                    }
+
+                    _log.LogWarning("History: a stored version did not match its hash (damaged on disk) and is written again from a new copy of its content");
+                }
+                else
+                {
+                    _log.LogWarning("History: a stored version had the wrong length and is written again");
+                }
             }
 
-            if (info.Length == bytes.Length)
-            {
-                return false; // content-addressed: same name, same bytes (reads verify the hash anyway)
-            }
+            // Another process may write the same new content now; AtomicFile turns the loser's move into a replace with equal bytes.
+            AtomicFile.WriteAllBytes(path, bytes);
+            info.Refresh();
+            RememberVerified(hash, info);
+            return true;
+        }
+    }
 
-            _log.LogWarning("History: a stored version had the wrong length and is written again");
+    /// <summary>Exact compare of the blob with <paramref name="bytes"/>, streamed in 1 MB reads (blobs can be hundreds of MB).</summary>
+    private bool BlobEquals(string path, ReadOnlySpan<byte> bytes)
+    {
+        Interlocked.Increment(ref _blobComparisons);
+        using SafeFileHandle handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, SharedFile.Sharing, FileOptions.SequentialScan);
+        if (RandomAccess.GetLength(handle) != bytes.Length)
+        {
+            return false;
         }
 
-        // Two records of the same new content may race here; AtomicFile turns the loser's move into a replace with equal bytes.
-        AtomicFile.WriteAllBytes(path, bytes);
-        return true;
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(CompareChunk);
+        try
+        {
+            long offset = 0;
+            while (offset < bytes.Length)
+            {
+                int want = (int)Math.Min(CompareChunk, bytes.Length - offset);
+                int read = RandomAccess.Read(handle, buffer.AsSpan(0, want), offset);
+                if (read == 0 || !buffer.AsSpan(0, read).SequenceEqual(bytes.Slice((int)offset, read)))
+                {
+                    return false;
+                }
+
+                offset += read;
+            }
+
+            return true;
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
+
+    private Lock BlobGate(string hash) => _blobGates[Convert.ToInt32(hash[..2], 16) % _blobGates.Length];
+
+    /// <summary>True when this store verified the blob and its length and last write time have not changed since.</summary>
+    private bool IsVerified(string hash, FileInfo info)
+    {
+        lock (_verifiedGate)
+        {
+            return _verified.TryGetValue(hash, out (long Length, DateTime WrittenUtc) seen)
+                && seen.Length == info.Length && seen.WrittenUtc == info.LastWriteTimeUtc;
+        }
+    }
+
+    private void RememberVerified(string hash, FileInfo info)
+    {
+        if (!info.Exists)
+        {
+            return;
+        }
+
+        lock (_verifiedGate)
+        {
+            if (_verified.Count >= MaxVerifiedBlobs && !_verified.ContainsKey(hash))
+            {
+                _verified.Clear(); // bounded memory; the cost is one more compare per blob recorded again
+            }
+
+            _verified[hash] = (info.Length, info.LastWriteTimeUtc);
+        }
+    }
+
+    private void ForgetVerified(string hash)
+    {
+        lock (_verifiedGate)
+        {
+            _verified.Remove(hash);
+        }
+    }
+
+    /// <summary>How many times an existing blob was read to compare it (tests check the cost bound of ADR 0833's addendum).</summary>
+    internal long BlobComparisons => Interlocked.Read(ref _blobComparisons);
 
     /// <summary>
     /// Appends one line. A last line without its newline is the remains of an append that crashed or failed: it is cut off
@@ -475,9 +585,11 @@ public sealed partial class HistoryStore : IHistoryStore
             if (!string.Equals(ContentHash.Compute(bytes), name, StringComparison.Ordinal))
             {
                 _log.LogWarning("History: a stored version does not match its hash (damaged on disk)");
+                ForgetVerified(name!); // the next record of this content compares and writes it again
                 return new HistoryReadResult(HistoryReadStatus.Corrupt, null, "The stored version is damaged.");
             }
 
+            RememberVerified(name!, info); // as it was before the read: a change since makes the next record compare again
             return new HistoryReadResult(HistoryReadStatus.Ok, bytes, null);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
@@ -536,13 +648,46 @@ public sealed partial class HistoryStore : IHistoryStore
         }
     }
 
-    private sealed class IndexState(string path, List<HistoryEntry> entries, int skipped)
+    /// <summary>
+    /// An index under maintenance. <see cref="Entries"/> are the versions this Folio understands (retention works on them by
+    /// their position in that list: <see cref="Removed"/>); <see cref="Lines"/> are all the lines a rewrite keeps, unknown ones
+    /// included (<see cref="RemovedUnknown"/> holds the line positions of unknown lines trimmed by age).
+    /// </summary>
+    private sealed class IndexState
     {
-        public string Path { get; } = path;
-        public List<HistoryEntry> Entries { get; } = entries;
-        public int Skipped { get; } = skipped;
+        public IndexState(string path, List<HistoryIndex.IndexLine> lines)
+        {
+            Path = path;
+            Lines = lines;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                if (lines[i].Entry is { } entry)
+                {
+                    Entries.Add(entry);
+                    EntryLines.Add(i);
+                }
+            }
+        }
+
+        public string Path { get; }
+        public List<HistoryIndex.IndexLine> Lines { get; }
+        public List<HistoryEntry> Entries { get; } = [];
+        public List<int> EntryLines { get; } = [];
         public HashSet<int> Removed { get; } = [];
+        public HashSet<int> RemovedUnknown { get; } = [];
         public bool OnDiskAsKept { get; set; }
+
+        /// <summary>Positions in <see cref="Lines"/> of every removed line, known or unknown.</summary>
+        public HashSet<int> RemovedLines()
+        {
+            var removed = new HashSet<int>(RemovedUnknown);
+            foreach (int entry in Removed)
+            {
+                removed.Add(EntryLines[entry]);
+            }
+
+            return removed;
+        }
     }
 
     /// <summary>Under the exclusive lock: optional retention trim, then removal of unreferenced blobs and leftovers.</summary>
@@ -560,8 +705,8 @@ public sealed partial class HistoryStore : IHistoryStore
             {
                 try
                 {
-                    List<HistoryEntry> entries = HistoryIndex.Parse(SharedFile.ReadAllBytes(item.FullName), out int skipped);
-                    indexes.Add(new IndexState(item.FullName, entries, skipped));
+                    List<HistoryIndex.IndexLine> lines = HistoryIndex.ParseLines(SharedFile.ReadAllBytes(item.FullName), out _);
+                    indexes.Add(new IndexState(item.FullName, lines));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -589,11 +734,15 @@ public sealed partial class HistoryStore : IHistoryStore
             Trim(indexes, options);
         }
 
+        var removedLines = new Dictionary<IndexState, HashSet<int>>();
         foreach (IndexState state in indexes)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // Only an index that loses lines is rewritten; torn or unknown lines (a later Folio's) go with that rewrite only.
-            if (state.Removed.Count == 0)
+            // Only an index that loses lines is rewritten. The rewrite keeps every other line verbatim and in order, lines this
+            // Folio does not understand included (a later Folio's: ADR 0833, folio-d64.1.6); it drops a torn last line and lines
+            // that are not JSON objects with a time.
+            HashSet<int> removed = removedLines[state] = state.RemovedLines();
+            if (removed.Count == 0)
             {
                 state.OnDiskAsKept = true;
                 continue;
@@ -602,11 +751,11 @@ public sealed partial class HistoryStore : IHistoryStore
             try
             {
                 List<byte> kept = [];
-                for (int i = 0; i < state.Entries.Count; i++)
+                for (int i = 0; i < state.Lines.Count; i++)
                 {
-                    if (!state.Removed.Contains(i))
+                    if (!removed.Contains(i))
                     {
-                        kept.AddRange(HistoryIndex.Serialize(state.Entries[i]));
+                        kept.AddRange(state.Lines[i].Raw);
                     }
                 }
 
@@ -621,7 +770,7 @@ public sealed partial class HistoryStore : IHistoryStore
 
                 state.OnDiskAsKept = true;
                 rewritten++;
-                linesRemoved += state.Removed.Count;
+                linesRemoved += removed.Count;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -633,9 +782,11 @@ public sealed partial class HistoryStore : IHistoryStore
         var referenced = new HashSet<string>(StringComparer.Ordinal);
         foreach (IndexState state in indexes)
         {
-            for (int i = 0; i < state.Entries.Count; i++)
+            // Unknown lines count too: a later Folio's line that names a blob keeps it.
+            HashSet<int> removed = removedLines[state];
+            for (int i = 0; i < state.Lines.Count; i++)
             {
-                if ((!state.OnDiskAsKept || !state.Removed.Contains(i)) && state.Entries[i].Hash is { } hash)
+                if ((!state.OnDiskAsKept || !removed.Contains(i)) && state.Lines[i].Hash is { } hash)
                 {
                     referenced.Add(hash);
                 }
@@ -705,6 +856,15 @@ public sealed partial class HistoryStore : IHistoryStore
                 else
                 {
                     alive.Add(i);
+                }
+            }
+
+            // Unknown lines (a later Folio's) are trimmed by age only: they are not versions this Folio can count or size.
+            for (int i = 0; i < state.Lines.Count; i++)
+            {
+                if (state.Lines[i].Entry is null && state.Lines[i].Time < cutoff)
+                {
+                    state.RemovedUnknown.Add(i);
                 }
             }
 

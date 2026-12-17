@@ -152,6 +152,24 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.DiffStatePayload> DiffState { get; } = new(
         "diff.state", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M3, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.DiffStatePayload);
 
+    /// <summary><c>history.openDiff</c>: request, hostToPage, M9.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.HistoryOpenDiffPayload, global::Folio.Core.Bridge.Protocol.HistoryOpenResult> HistoryOpenDiff { get; } = new(
+        "history.openDiff", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::System.TimeSpan.FromMilliseconds(60000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryOpenDiffPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryOpenResult);
+
+    /// <summary><c>history.openVersion</c>: request, hostToPage, M9.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.HistoryOpenVersionPayload, global::Folio.Core.Bridge.Protocol.HistoryOpenResult> HistoryOpenVersion { get; } = new(
+        "history.openVersion", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::System.TimeSpan.FromMilliseconds(60000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryOpenVersionPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryOpenResult);
+
+    /// <summary><c>history.close</c>: event, hostToPage, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.HistoryClosePayload> HistoryClose { get; } = new(
+        "history.close", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryClosePayload);
+
+    /// <summary><c>history.state</c>: event, pageToHost, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.HistoryStatePayload> HistoryState { get; } = new(
+        "history.state", global::Folio.Core.Bridge.Protocol.Direction.PageToHost, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.HistoryStatePayload);
+
     /// <summary><c>export.html</c>: request, hostToPage, M6.</summary>
     public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.ExportHtmlPayload, global::Folio.Core.Bridge.Protocol.ExportHtmlResult> ExportHtml { get; } = new(
         "export.html", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M6, global::System.TimeSpan.FromMilliseconds(120000),
@@ -210,6 +228,10 @@ public static class BridgeMessages
         DiffOpen,
         DiffClose,
         DiffState,
+        HistoryOpenDiff,
+        HistoryOpenVersion,
+        HistoryClose,
+        HistoryState,
         ExportHtml,
         ClipboardRichSelection,
         RenderReport,

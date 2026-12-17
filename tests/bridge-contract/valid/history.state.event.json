@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-42",
+  "kind": "event",
+  "type": "history.state",
+  "payload": { "docId": "d-7f3a", "open": true, "kind": "diff", "changeCount": 5, "currentChange": 2 }
+}

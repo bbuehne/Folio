@@ -1089,6 +1089,129 @@
       ],
       "description": "`diff.state` (W->H event, M3, ADR 0350): the diff view opened, its number of changes changed (the user accepted one, or the buffer changed) or it closed. `hunkCount` is the number of changed blocks the diff editor computed; it is 0 once the buffer equals the disk text, and while a closed view reports 0 with `closeReason` set."
     },
+    "HistoryVersion": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "Short caption naming the version, for example `14:02 · agent`."
+        },
+        "languageId": {
+          "type": "string",
+          "description": "Language id of the version's format (`markdown`, `html`, `plaintext`, ...), as in `doc.open`."
+        }
+      },
+      "required": [
+        "text",
+        "label",
+        "languageId"
+      ],
+      "description": "One version of the document as the history views show it (ADR 0833): the text as Core decoded it (any line terminators), a caption such as `14:02 · agent` and the language of its format. The page keeps it in models of its own; the live document model is never used or changed."
+    },
+    "HistoryViewKind": {
+      "type": "string",
+      "enum": [
+        "diff",
+        "rendered",
+        "text"
+      ],
+      "description": "What a history view shows (ADR 0833 addendum): `diff` is two versions in Monaco's diff editor, both sides read-only; `rendered` is one version drawn by the preview's own renderer (Markdown, CSV, TSV); `text` is one version as read-only text in Monaco (every format without a page-side rendered view; for HTML the rendered view is the host's isolated one)."
+    },
+    "HistoryOpenDiffPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "left": {
+          "$ref": "#/definitions/HistoryVersion"
+        },
+        "right": {
+          "$ref": "#/definitions/HistoryVersion"
+        },
+        "differsOnlyInEncoding": {
+          "type": "boolean",
+          "description": "True when Core found the two versions equal after decoding but different as bytes (line endings, BOM or encoding)."
+        }
+      },
+      "required": [
+        "docId",
+        "left",
+        "right"
+      ],
+      "description": "`history.openDiff` (H->W request, M9, ADR 0833): show the read-only diff of two versions of the open document, `left` (older) against `right` (newer). Neither side can be edited and nothing is accepted. Opening again replaces what is shown. Errors: `not_found` (the document is not open in this page)."
+    },
+    "HistoryOpenVersionPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "version": {
+          "$ref": "#/definitions/HistoryVersion"
+        }
+      },
+      "required": [
+        "docId",
+        "version"
+      ],
+      "description": "`history.openVersion` (H->W request, M9, ADR 0833): show one version of the open document read-only, rendered when its format has a page-side rendered view, else as text. The page answers with what it chose. Errors: `not_found`."
+    },
+    "HistoryOpenResult": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/HistoryViewKind"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "description": "`history.openDiff` and `history.openVersion` result: what the page shows now."
+    },
+    "HistoryClosePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`history.close` (H->W event, M9, ADR 0833): hide the history view and give back the layout and focus it replaced. Ignored when none is open."
+    },
+    "HistoryStatePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "open": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/definitions/HistoryViewKind"
+        },
+        "changeCount": {
+          "$ref": "#/definitions/Int"
+        },
+        "currentChange": {
+          "$ref": "#/definitions/Int"
+        },
+        "closeReason": {
+          "$ref": "#/definitions/DiffCloseReason"
+        }
+      },
+      "required": [
+        "docId",
+        "open"
+      ],
+      "description": "`history.state` (W->H event, M9, ADR 0833): a history view opened, moved to another change or closed. `changeCount` and `currentChange` (1-based, 0 for none) are set for a diff; a closed view carries `closeReason`."
+    },
     "ClipboardPasteImagePayload": {
       "type": "object",
       "properties": {
@@ -1573,7 +1696,8 @@
         "M5",
         "M6",
         "M7",
-        "M8"
+        "M8",
+        "M9"
       ]
     },
     "ProtocolMap": {
@@ -2512,6 +2636,128 @@
             "payload"
           ]
         },
+        "history.openDiff": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 60000
+            },
+            "payload": {
+              "$ref": "#/definitions/HistoryOpenDiffPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/HistoryOpenResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "history.openVersion": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 60000
+            },
+            "payload": {
+              "$ref": "#/definitions/HistoryOpenVersionPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/HistoryOpenResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
+        "history.close": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/HistoryClosePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
+        "history.state": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/HistoryStatePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "export.html": {
           "type": "object",
           "properties": {
@@ -2703,6 +2949,10 @@
         "diff.open",
         "diff.close",
         "diff.state",
+        "history.openDiff",
+        "history.openVersion",
+        "history.close",
+        "history.state",
         "export.html",
         "clipboard.richSelection",
         "render.report",

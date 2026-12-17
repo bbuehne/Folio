@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-33",
+  "kind": "event",
+  "type": "history.close",
+  "payload": { "docId": "d-7f3a" }
+}

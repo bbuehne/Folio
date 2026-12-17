@@ -33,14 +33,20 @@ export interface ViewLayout {
   readonly splitter: HTMLElement;
   /** The diff view's seam (folio-e33.6, ADR 0351): shown instead of the editor and preview panes while a diff is open. */
   readonly diffPane: HTMLElement;
+  /** The history view's seam (folio-d64.1.3, ADR 0833): shown instead of every other pane while a version view is open. */
+  readonly historyPane: HTMLElement;
   readonly mode: ViewMode;
   /** The editor pane's share of the host width in split mode. */
   readonly splitRatio: number;
   /** True while the diff view is shown. It replaces the panes of every mode; the mode itself is unchanged. */
   readonly diffOpen: boolean;
+  /** True while the history (version) view is shown. It covers every other pane, the diff view included, and leaves their state alone. */
+  readonly historyOpen: boolean;
   setMode(mode: ViewMode): void;
   /** Shows or hides the diff pane (and hides or restores the editor, splitter and preview). */
   setDiffOpen(open: boolean): void;
+  /** Shows or hides the history pane. Only `hidden` flags change: the editor, preview, splitter and diff pane keep everything else. */
+  setHistoryOpen(open: boolean): void;
   setSplitRatio(ratio: number): void;
   dispose(): void;
 }
@@ -79,18 +85,28 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
   diffPane.className = 'folio-pane folio-pane-diff';
   diffPane.hidden = true;
 
-  host.append(editorPane, splitter, previewPane, diffPane);
+  const historyPane = doc.createElement('div');
+  historyPane.id = 'folio-history';
+  historyPane.className = 'folio-pane folio-pane-history';
+  historyPane.hidden = true;
+
+  host.append(editorPane, splitter, previewPane, diffPane, historyPane);
 
   let mode: ViewMode = initial;
   let ratio = SPLIT_DEFAULT;
   let diffOpen = false;
+  let historyOpen = false;
 
   const apply = (): void => {
     host.dataset['folioViewMode'] = mode;
-    editorPane.hidden = diffOpen || mode === 'rendered';
-    previewPane.hidden = diffOpen || mode === 'raw';
-    splitter.hidden = diffOpen || mode !== 'split';
-    diffPane.hidden = !diffOpen;
+    // The history view only hides the other panes (like the diff view): their state, models and scroll stay as they were.
+    editorPane.hidden = historyOpen || diffOpen || mode === 'rendered';
+    previewPane.hidden = historyOpen || diffOpen || mode === 'raw';
+    splitter.hidden = historyOpen || diffOpen || mode !== 'split';
+    diffPane.hidden = historyOpen || !diffOpen;
+    historyPane.hidden = !historyOpen;
+    if (historyOpen) host.dataset['folioHistory'] = 'open';
+    else delete host.dataset['folioHistory'];
     if (diffOpen) host.dataset['folioDiff'] = 'open';
     else delete host.dataset['folioDiff'];
     const editorShare = mode === 'split' ? ratio : 1;
@@ -146,6 +162,10 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
     previewPane,
     splitter,
     diffPane,
+    historyPane,
+    get historyOpen() {
+      return historyOpen;
+    },
     get diffOpen() {
       return diffOpen;
     },
@@ -165,6 +185,11 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
       diffOpen = open;
       apply();
     },
+    setHistoryOpen(open) {
+      if (open === historyOpen) return;
+      historyOpen = open;
+      apply();
+    },
     setSplitRatio: setRatio,
     dispose() {
       splitter.removeEventListener('pointerdown', onPointerDown);
@@ -175,6 +200,8 @@ export function createViewLayout(host: HTMLElement, initial: ViewMode = 'raw'): 
       host.classList.remove('folio-views', 'folio-splitting');
       delete host.dataset['folioViewMode'];
       delete host.dataset['folioDiff'];
+      delete host.dataset['folioHistory'];
+      historyPane.remove();
       diffPane.remove();
       editorPane.remove();
       splitter.remove();

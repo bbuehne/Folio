@@ -518,6 +518,73 @@ export interface DiffStatePayload {
   kind?: DiffKind;
 }
 
+// ---- M9: local history, read-only version views (folio-d64.1.3, ADR 0833) ---------------------
+
+/**
+ * One version of the document as the history views show it (ADR 0833): the text as Core decoded it (any line
+ * terminators), a caption such as `14:02 · agent` and the language of its format. The page keeps it in models of its
+ * own; the live document model is never used or changed.
+ */
+export interface HistoryVersion {
+  text: string;
+  /** Short caption naming the version, for example `14:02 · agent`. */
+  label: string;
+  /** Language id of the version's format (`markdown`, `html`, `plaintext`, ...), as in `doc.open`. */
+  languageId: string;
+}
+
+/**
+ * What a history view shows (ADR 0833 addendum): `diff` is two versions in Monaco's diff editor, both sides read-only;
+ * `rendered` is one version drawn by the preview's own renderer (Markdown, CSV, TSV); `text` is one version as read-only
+ * text in Monaco (every format without a page-side rendered view; for HTML the rendered view is the host's isolated one).
+ */
+export type HistoryViewKind = 'diff' | 'rendered' | 'text';
+
+/**
+ * `history.openDiff` (H->W request, M9, ADR 0833): show the read-only diff of two versions of the open document, `left`
+ * (older) against `right` (newer). Neither side can be edited and nothing is accepted. Opening again replaces what is shown.
+ * Errors: `not_found` (the document is not open in this page).
+ */
+export interface HistoryOpenDiffPayload {
+  docId: string;
+  left: HistoryVersion;
+  right: HistoryVersion;
+  /** True when Core found the two versions equal after decoding but different as bytes (line endings, BOM or encoding). */
+  differsOnlyInEncoding?: boolean;
+}
+
+/**
+ * `history.openVersion` (H->W request, M9, ADR 0833): show one version of the open document read-only, rendered when its
+ * format has a page-side rendered view, else as text. The page answers with what it chose. Errors: `not_found`.
+ */
+export interface HistoryOpenVersionPayload {
+  docId: string;
+  version: HistoryVersion;
+}
+
+/** `history.openDiff` and `history.openVersion` result: what the page shows now. */
+export interface HistoryOpenResult {
+  kind: HistoryViewKind;
+}
+
+/** `history.close` (H->W event, M9, ADR 0833): hide the history view and give back the layout and focus it replaced. Ignored when none is open. */
+export interface HistoryClosePayload {
+  docId: string;
+}
+
+/**
+ * `history.state` (W->H event, M9, ADR 0833): a history view opened, moved to another change or closed. `changeCount` and
+ * `currentChange` (1-based, 0 for none) are set for a diff; a closed view carries `closeReason`.
+ */
+export interface HistoryStatePayload {
+  docId: string;
+  open: boolean;
+  kind?: HistoryViewKind;
+  changeCount?: Int;
+  currentChange?: Int;
+  closeReason?: DiffCloseReason;
+}
+
 // ---- M2: Markdown editing helpers ------------------------------------------------------------
 
 /**
@@ -781,7 +848,7 @@ export interface ErrorReportPayload {
 
 export type Direction = 'hostToPage' | 'pageToHost' | 'both';
 
-export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7' | 'M8';
+export type Milestone = 'M1' | 'M2' | 'M3' | 'M5' | 'M6' | 'M7' | 'M8' | 'M9';
 
 /**
  * Every message type with its kind, direction, milestone, payload and (requests) result type and
@@ -1004,6 +1071,34 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M3';
     payload: DiffStatePayload;
+  };
+  'history.openDiff': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    timeoutMs: 60000;
+    payload: HistoryOpenDiffPayload;
+    result: HistoryOpenResult;
+  };
+  'history.openVersion': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    timeoutMs: 60000;
+    payload: HistoryOpenVersionPayload;
+    result: HistoryOpenResult;
+  };
+  'history.close': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: HistoryClosePayload;
+  };
+  'history.state': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M9';
+    payload: HistoryStatePayload;
   };
   'export.html': {
     kind: 'request';

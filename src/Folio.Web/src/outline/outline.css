@@ -207,7 +207,9 @@ html[data-folio-theme='highContrast'] .folio-outline-toggle {
 
 /* The diff view replaces the panes of every mode; the outline would point into text it hides. */
 .folio-views[data-folio-diff='open'] > .folio-outline,
-.folio-views[data-folio-diff='open'] > .folio-outline-toggle {
+.folio-views[data-folio-diff='open'] > .folio-outline-toggle,
+.folio-views[data-folio-history='open'] > .folio-outline,
+.folio-views[data-folio-history='open'] > .folio-outline-toggle {
   display: none;
 }
 

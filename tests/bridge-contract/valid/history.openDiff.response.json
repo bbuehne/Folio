@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-40",
+  "kind": "response",
+  "type": "history.openDiff",
+  "correlationId": "h-31",
+  "payload": { "kind": "diff" }
+}

@@ -24,8 +24,10 @@ describe('view layout (ADR 0170)', () => {
   });
 
   it('builds the editor pane, the splitter and the empty preview seam, starting in raw', () => {
-    expect([...host.children]).toEqual([layout.editorPane, layout.splitter, layout.previewPane, layout.diffPane]);
+    expect([...host.children]).toEqual([layout.editorPane, layout.splitter, layout.previewPane, layout.diffPane, layout.historyPane]);
     expect(layout.diffPane.hidden).toBe(true);
+    expect(layout.historyPane.hidden).toBe(true);
+    expect(layout.historyPane.id).toBe('folio-history');
     expect(layout.diffPane.id).toBe('folio-diff');
     expect(layout.previewPane.id).toBe('folio-preview');
     expect(layout.previewPane.dataset['folioPreviewRoot']).toBe('');
@@ -50,6 +52,25 @@ describe('view layout (ADR 0170)', () => {
     expect(shown()).toEqual(before);
     expect(layout.diffPane.hidden).toBe(true);
     expect(host.dataset['folioDiff']).toBeUndefined();
+  });
+
+  it.each<ViewMode>(['raw', 'rendered', 'split'])('the history pane covers the panes of %s mode, with or without a diff, and gives back exactly what was there (ADR 0833)', (mode) => {
+    layout.setMode(mode);
+    layout.setSplitRatio(0.4);
+    for (const withDiff of [false, true]) {
+      layout.setDiffOpen(withDiff);
+      const before = { ...shown(), diff: !layout.diffPane.hidden, ratio: layout.splitRatio, mode: layout.mode, flag: host.dataset['folioDiff'] };
+      layout.setHistoryOpen(true);
+      expect(layout.historyOpen).toBe(true);
+      expect(shown()).toEqual({ editor: false, splitter: false, preview: false });
+      expect(layout.diffPane.hidden).toBe(true);
+      expect(layout.historyPane.hidden).toBe(false);
+      expect(host.dataset['folioHistory']).toBe('open');
+      layout.setHistoryOpen(false);
+      expect({ ...shown(), diff: !layout.diffPane.hidden, ratio: layout.splitRatio, mode: layout.mode, flag: host.dataset['folioDiff'] }).toEqual(before);
+      expect(layout.historyPane.hidden).toBe(true);
+      expect(host.dataset['folioHistory']).toBeUndefined();
+    }
   });
 
   it.each<[ViewMode, { editor: boolean; splitter: boolean; preview: boolean }]>([

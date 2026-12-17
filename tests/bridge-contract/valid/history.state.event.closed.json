@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-43",
+  "kind": "event",
+  "type": "history.state",
+  "payload": { "docId": "d-7f3a", "open": false, "closeReason": "user" }
+}

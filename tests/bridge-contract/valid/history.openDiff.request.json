@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "id": "h-31",
+  "kind": "request",
+  "type": "history.openDiff",
+  "payload": {
+    "docId": "d-7f3a",
+    "left": { "text": "# Title\r\nbody\r\n", "label": "14:02 · agent", "languageId": "markdown" },
+    "right": { "text": "# Title\nbody\n", "label": "14:09 · you", "languageId": "markdown" },
+    "differsOnlyInEncoding": true
+  }
+}

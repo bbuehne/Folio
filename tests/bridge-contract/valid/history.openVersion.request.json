@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "h-32",
+  "kind": "request",
+  "type": "history.openVersion",
+  "payload": {
+    "docId": "d-7f3a",
+    "version": { "text": "# Title\nbody\n", "label": "14:02 · agent", "languageId": "markdown" }
+  }
+}

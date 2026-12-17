@@ -37,7 +37,8 @@
 .folio-outline,
 .folio-outline-toggle,
 .folio-whatchanged,
-.folio-diff-bar {
+.folio-diff-bar,
+.folio-history-bar {
   zoom: var(--folio-ui-scale, 1);
 }
 

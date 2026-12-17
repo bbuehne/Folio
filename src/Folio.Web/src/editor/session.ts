@@ -35,6 +35,7 @@ import type {
   DocOpenResult,
   DocSavedPayload,
   DiffStatePayload,
+  HistoryStatePayload,
   DocSetOptionsPayload,
   EditorSettings,
   EditorViewState,
@@ -71,6 +72,8 @@ export interface SessionEvents {
   'render.completed': RenderCompletedPayload;
   /** Sent by the diff view (folio-e33.6), through the same emitter. */
   'diff.state': DiffStatePayload;
+  /** Sent by the history view (folio-d64.1.3, ADR 0833), through the same emitter. */
+  'history.state': HistoryStatePayload;
   /** Page diagnostics for the Folio log (task clicks that did not become an edit, folio-6e8), through the same emitter. */
   'log.write': LogWritePayload;
   /** Sent by the outline for an HTML document (folio-y2u.7, ADR 0533), through the same emitter. */

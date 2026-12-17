@@ -2436,3 +2436,31 @@ Evidence for both (this worktree, 2026-12-16): `dotnet build Folio.slnx -c Debug
 9 skipped: real-Tectonic opt-in), ViewModels 964 passed, Architecture 17 passed. The fixed and new tests (both read/rename races,
 all `HtmlExportFileTests` and `AtomicFileTests`, 21 tests) 40 runs in a loop, then 30 more on the final build: 0 failures. Full Core suite 10 runs in a loop:
 0 failures (2855 each, 9 skipped). App.Wpf, UI tests, Folio.Snap and Playwright not run (slot held by another agent; no web or shell code changed).
+
+## M9 Local history  (status: in progress; sections below are per task)
+
+### Read-only version views in the page (folio-d64.1.3)
+
+Built to the addendum of ADR 0833 (the ADR is still Proposed, owner q38-q41).
+
+- **Built.** A read-only diff of two versions (Monaco diff editor, separate models, both sides read-only, no accept or revert, F8 and
+  Shift+F8 wrapping, Escape, polite status `Change 2 of 5` / `No differences` / `Differs only in line endings or encoding`,
+  `hideUnchangedRegions`, light/dark/high contrast); a read-only rendered view of one version through a second `LivePreview`
+  (Markdown, CSV, TSV; banner naming the version and Close) and read-only Monaco text for every other format. Bridge M9:
+  `history.openDiff`, `history.openVersion` (requests), `history.close` (event), `history.state` (page event); C# regenerated;
+  `BridgeSession.OpenVersionDiffAsync`, `OpenVersionAsync`, `CloseHistoryView` and the `HistoryViewStateChanged` event.
+- **Contract check before the change.** `graphify affected "ProtocolMap"`: `catalogue.ts`, `client.ts`, `envelope.ts`, `contract.test.ts`
+  (plus the generated C# registry and the contract tests that read `tests/bridge-contract/valid`). All were re-run (counts below).
+- **Deferred, with reason.** (1) A rendered HTML version: HTML's rendered view is the host's isolated WebView2, which the page cannot
+  host; an HTML version is shown as read-only text and the status says so. The History panel task (folio-d64.1.4) has to decide how
+  the host shows a rendered HTML version. (2) Find in the rendered version (Monaco versions are covered). (3) Links in a version are
+  inert (they are not handed to the host); an external link in an old version does nothing.
+- **Known behaviour.** Typing into a read-only version shows Monaco's "cannot edit in read-only editor" message; Escape dismisses it, then
+  clears a selection, then closes the view.
+- **Evidence (this worktree).** `pnpm run ci`: typecheck, ESLint, Vitest 77 files / 1887 tests, build. `pnpm run test:e2e`: 378 passed
+  (19 in `history.spec.ts`, 3 axe cases in `a11y.spec.ts`). `dotnet build Folio.slnx -c Debug`: 0 warnings, 0 errors. Core 2863 (2854
+  passed, 9 skipped), ViewModels 976 passed (12 new), Architecture 17 passed.
+- **Not verified.** A version over 50 MB (the page's size check and the status for it are covered by Vitest only, not end to end: a
+  51 MB Playwright transfer was judged too heavy); the real WebView2 app (Playwright runs Edge against a fake host); FlaUI, Folio.Snap
+  and the App.Wpf suite were not run (not wanted for this task); the views cannot be reached from the app until the panel
+  (folio-d64.1.4) calls the new `BridgeSession` methods; screenshots were not taken.

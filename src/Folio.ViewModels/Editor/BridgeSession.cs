@@ -169,6 +169,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.ViewReady, p => Post(() => OnViewReady(p)));
         endpoint.OnEvent(BridgeMessages.RenderCompleted, p => Post(() => OnRenderCompleted(p)));
         endpoint.OnEvent(BridgeMessages.DiffState, p => Post(() => OnDiffState(p)));
+        endpoint.OnEvent(BridgeMessages.HistoryState, p => Post(() => OnHistoryState(p)));
         endpoint.OnEvent(BridgeMessages.ViewRevealPreview, p => Post(() => OnRevealPreview(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
@@ -208,6 +209,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             _lateModel = null;
             Interlocked.Exchange(ref _resyncing, 0);
             SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
+            SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
             UpdateRenderState();
             SignalIdle();
         }).ConfigureAwait(false);

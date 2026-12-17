@@ -1,0 +1,66 @@
+using System.Xml.Linq;
+using Xunit;
+
+namespace Folio.App.Wpf.Tests;
+
+/// <summary>
+/// The shell's pieces of the lasting change marks (folio-d64.2.2, ADR 0834), read from the XAML so no window or WebView2 is
+/// needed: the View menu items and their access keys, the status bar item, and the Settings card with its three choices.
+/// </summary>
+public sealed class ChangeMarksChromeTests
+{
+    private static readonly XNamespace Wpf = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+
+    private static XDocument Load(string file) => XDocument.Load(Path.Combine(RepoRoot(), "src", "Folio.App.Wpf", file));
+
+    private static string RepoRoot()
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "Folio.slnx")))
+        {
+            dir = Path.GetDirectoryName(dir);
+        }
+
+        return dir ?? throw new InvalidOperationException("Folio.slnx not found above the test folder.");
+    }
+
+    private static string? AutomationId(XElement e) =>
+        e.Attributes().FirstOrDefault(a => a.Name.LocalName == "AutomationProperties.AutomationId")?.Value;
+
+    [Fact]
+    public void The_View_menu_has_the_three_commands_each_with_an_access_key()
+    {
+        XElement view = Load("MainWindow.xaml").Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_View");
+        var items = view.Elements(Wpf + "MenuItem").ToDictionary(m => (string?)m.Attribute("Tag") ?? "", m => (string)m.Attribute("Header")!);
+
+        Assert.Equal("Nex_t Change", items["view.nextChange"]);
+        Assert.Equal("Pre_vious Change", items["view.previousChange"]);
+        Assert.Equal("Clear Change _Marks", items["view.clearChangeMarks"]);
+        string[] headers = [.. view.Elements(Wpf + "MenuItem").Select(m => (string)m.Attribute("Header")!)];
+        string[] keys = [.. headers.Select(h => h[(h.IndexOf('_', StringComparison.Ordinal) + 1)..][..1].ToUpperInvariant())];
+        Assert.Equal(keys.Length, keys.Distinct().Count()); // the View menu's access keys are unique
+    }
+
+    [Fact]
+    public void The_status_bar_item_is_named_for_screen_readers_and_hidden_without_marks()
+    {
+        XElement item = Load("MainWindow.xaml").Descendants(Wpf + "TextBlock").Single(e => AutomationId(e) == "StatusChangeMarks");
+
+        Assert.Contains("ChangeMarksAccessibleName", (string)item.Attributes().Single(a => a.Name.LocalName == "AutomationProperties.Name"), StringComparison.Ordinal);
+        Assert.Contains("ChangeMarksDisplay", (string)item.Attribute("Text")!, StringComparison.Ordinal);
+        Assert.Contains("ChangeMarksDisplay", (string)item.Attribute("Visibility")!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_settings_card_offers_the_three_modes_in_the_changes_group()
+    {
+        XDocument doc = Load(Path.Combine("Settings", "SettingsWindow.xaml"));
+        XElement card = doc.Descendants().Single(e => e.Name.LocalName == "SettingCard" && ((string?)e.Attribute("Row"))?.Contains("editor.changeMarks", StringComparison.Ordinal) == true);
+        string[] ids = [.. card.Descendants(Wpf + "RadioButton").Select(r => AutomationId(r)!)];
+
+        Assert.Equal(["Setting_ChangeMarks_UntilNextWrite", "Setting_ChangeMarks_UntilCleared", "Setting_ChangeMarks_Fade"], ids);
+        // The card sits in the "When a file changes on disk" group, next to Reload automatically.
+        Assert.Contains("files.changes", (string)card.Parent!.Elements().First().Attribute("Text")!, StringComparison.Ordinal);
+        Assert.Contains(card.Parent.Elements(), e => e.Name.LocalName == "SettingCard" && ((string?)e.Attribute("Row"))?.Contains("autoReloadWhenClean", StringComparison.Ordinal) == true);
+    }
+}

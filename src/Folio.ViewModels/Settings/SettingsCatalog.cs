@@ -1,5 +1,6 @@
 using System.Globalization;
 using Folio.Core.Settings;
+using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
 
 namespace Folio.ViewModels.Settings;
 
@@ -94,6 +95,20 @@ public static class SettingsCatalog
         new(DefaultViewMode.Split, "Split"),
         new(DefaultViewMode.Raw, "Raw"),
     ];
+
+    /// <summary>The choices for how the marks of a change another program made stay on the page (ADR 0834).</summary>
+    public static IReadOnlyList<SettingsChoice<ChangeMarksMode>> ChangeMarksChoices { get; } =
+    [
+        new(ChangeMarksMode.UntilNextWrite, "Next change"),
+        new(ChangeMarksMode.UntilCleared, "Until cleared"),
+        new(ChangeMarksMode.Fade, "Flash only"),
+    ];
+
+    /// <summary>What each choice of <see cref="ChangeMarksChoices"/> does, in plain words; shown under the card.</summary>
+    public const string ChangeMarksExplanation =
+        "Next change: the marks stay until the next change from outside replaces them.\n"
+        + "Until cleared: marks add up from one change to the next until you press Esc or choose View, Clear Change Marks.\n"
+        + "Flash only: a brief flash only. No marks stay, so there is nothing to step through and no count.";
 
     /// <summary>The paper sizes of an exported PDF (ADR 0610).</summary>
     public static IReadOnlyList<SettingsChoice<PrintPageSize>> PrintPageSizeChoices { get; } =
@@ -218,6 +233,10 @@ public static class SettingsCatalog
         Switch("autoReloadWhenClean", "files", "files.changes", "Reload automatically",
             "When a file has no unsaved edits, show the new version at once and highlight what changed.",
             "auto reload agent watch external change", s => s.AutoReloadWhenClean) with { Glyph = "" },
+        Value("editor.changeMarks", "files", "files.changes", "Change marks",
+            "How long Folio marks what another program changed. F8 and Shift+F8 step through the marks.",
+            "change marks highlight highlights changed agent external outside f8 next previous clear fade keep persist",
+            s => Choice(ChangeMarksChoices, s.Editor.ChangeMarks)) with { Glyph = "\uE7E6" },
         Switch("autosave.enabled", "files", "files.saving", "Save automatically",
             "Never saves untitled documents, read-only files, or a file that changed on disk.",
             "autosave auto save", s => s.Autosave.Enabled) with { Glyph = "" },

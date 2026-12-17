@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Folio.Core.Settings;
 using Folio.ViewModels.Settings;
+using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
 using Xunit;
 using static Folio.ViewModels.Tests.SettingsHarness;
 using static Folio.ViewModels.Tests.TestToken;
@@ -25,6 +26,8 @@ public sealed class SettingsViewModelTests
         Assert.Equal(ThemeMode.System, vm.Theme);
         Assert.Equal(DefaultViewMode.Rendered, vm.DefaultViewMode); // ADR 0733
         Assert.Equal([DefaultViewMode.Rendered, DefaultViewMode.Split, DefaultViewMode.Raw], vm.DefaultViewModeChoices.Select(c => c.Value));
+        Assert.Equal(ChangeMarksMode.UntilNextWrite, vm.ChangeMarks); // ADR 0834
+        Assert.Equal([ChangeMarksMode.UntilNextWrite, ChangeMarksMode.UntilCleared, ChangeMarksMode.Fade], vm.ChangeMarksChoices.Select(c => c.Value));
         Assert.True(vm.AutoReloadWhenClean);
         Assert.True(vm.HotExit);
         Assert.False(vm.AutosaveEnabled);
@@ -107,6 +110,7 @@ public sealed class SettingsViewModelTests
 
         vm.Theme = ThemeMode.Dark;
         vm.DefaultViewMode = DefaultViewMode.Split;
+        vm.ChangeMarks = ChangeMarksMode.UntilCleared;
         vm.AutoReloadWhenClean = false;
         vm.HotExit = false;
         vm.AutosaveEnabled = true;
@@ -131,6 +135,7 @@ public sealed class SettingsViewModelTests
         FolioSettings s = h.Store.Current;
         Assert.Equal(ThemeMode.Dark, s.Theme);
         Assert.Equal(DefaultViewMode.Split, s.View.DefaultMode);
+        Assert.Equal(ChangeMarksMode.UntilCleared, s.Editor.ChangeMarks);
         Assert.False(s.AutoReloadWhenClean);
         Assert.False(s.HotExit);
         Assert.True(s.Autosave.Enabled);

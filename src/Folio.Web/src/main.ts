@@ -410,18 +410,21 @@ const regionTargets: RegionTargets = {
 // Change marks (folio-d64.2.1, ADR 0834): F8 / Shift+F8 go to the next / previous mark in the view that has the focus, Escape
 // clears them. The diff and version views keep their own F8 (they take it in their own capture phase, so this stays out while
 // one is open); Escape waits for whatever else wants it (Monaco's widgets and multi-cursor, the find bar, the "What changed" bar).
+/** Goes to the next (1) / previous (-1) change mark in the view that has the focus; false when there is none or a diff or version view is open. */
+function stepChangeMark(dir: 1 | -1): boolean {
+  if (diffView.isOpen || historyView.isOpen) return false;
+  const active = document.activeElement;
+  const inPreview = active !== null && layout.previewPane.contains(active);
+  const inEditor = active !== null && layout.editorPane.contains(active);
+  const rendered = inPreview || (!inEditor && layout.mode === 'rendered');
+  return rendered ? preview.goToMark(dir) : session.goToChangeMark(dir);
+}
+
 window.addEventListener(
   'keydown',
   (e) => {
     if (e.isComposing || e.key !== 'F8' || e.ctrlKey || e.altKey || e.metaKey) return;
-    if (diffView.isOpen || historyView.isOpen) return;
-    const active = document.activeElement;
-    const inPreview = active !== null && layout.previewPane.contains(active);
-    const inEditor = active !== null && layout.editorPane.contains(active);
-    const rendered = inPreview || (!inEditor && layout.mode === 'rendered');
-    const dir = e.shiftKey ? -1 : 1;
-    const moved = rendered ? preview.goToMark(dir) : session.goToChangeMark(dir);
-    if (moved) {
+    if (stepChangeMark(e.shiftKey ? -1 : 1)) {
       e.preventDefault();
       e.stopPropagation();
     }
@@ -479,6 +482,9 @@ function sessionStorageOrUndefined(): Storage | undefined {
 
 /** `editor.action` prefix of a link fragment to reveal as a heading (folio-dz3, ADR 0284); `EditorActions.RevealFragmentPrefix` on the host. */
 const CLEAR_CHANGE_MARKS_ACTION = 'clearChangeMarks';
+/** `editor.action` of View, Next change / Previous change: the same steps as F8 / Shift+F8 (ADR 0834); `EditorActions.NextChange` / `PreviousChange` on the host. */
+const NEXT_CHANGE_ACTION = 'nextChange';
+const PREVIOUS_CHANGE_ACTION = 'previousChange';
 const REVEAL_FRAGMENT_PREFIX = 'revealFragment:';
 
 /** Reveals the heading a link fragment names, in the editor and the preview, like picking it in the outline. No match: nothing moves. */
@@ -565,6 +571,8 @@ async function connectHost(): Promise<void> {
         if (find !== undefined) findRouter.run(find);
         else if (action === 'formatTable') markdownHelpers.formatTable();
         else if (action === CLEAR_CHANGE_MARKS_ACTION) session.clearChangeMarks();
+        else if (action === NEXT_CHANGE_ACTION) stepChangeMark(1);
+        else if (action === PREVIOUS_CHANGE_ACTION) stepChangeMark(-1);
         else if (action.startsWith(REVEAL_FRAGMENT_PREFIX)) void revealLinkFragment(docId, action.slice(REVEAL_FRAGMENT_PREFIX.length));
       },
       onToggleOutline: ({ docId, open }) => {

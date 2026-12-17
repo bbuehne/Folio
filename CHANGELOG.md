@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Change marks stay after an outside change.** The places an agent or another program changed in an open file stay marked, in the raw and rendered views, CSV and TSV, with a dashed line where text was deleted. F8 and Shift+F8 (also View > Next Change and Previous Change) step through them, Esc or View > Clear Change Marks removes them, and the status bar counts them ("2 changes"). Settings > Files > Change marks chooses between until the next change (the default), until you clear them, and the old brief flash only. (folio-d64.2, ADR 0834)
+
 ## [0.9.9] - 2026-12-17
 
 Local history: every version of an open file, to compare and restore.

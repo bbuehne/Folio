@@ -620,7 +620,7 @@ export interface EditorActionPayload {
   docId: string;
   /**
    * `formatTable`: format the Markdown table at the caret. `clearChangeMarks`: remove the marks of outside writes (ADR 0834).
-   * Unknown actions are ignored.
+   * `nextChange` / `previousChange`: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). Unknown actions are ignored.
    */
   action: string;
 }

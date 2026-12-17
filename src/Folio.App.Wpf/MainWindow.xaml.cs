@@ -222,9 +222,11 @@ public partial class MainWindow : Window
                 }
 
                 item.Command = command;
-                item.InputGestureText = command!.DefaultGesture ?? string.Empty;
+                // A shortcut the editor page takes itself (F8, ADR 0834) is shown, never bound: the shell must not also act on it.
+                string? shown = command!.DefaultGesture ?? (command.GestureScope == FolioCommand.DocumentScope ? command.ScopedGesture : null);
+                item.InputGestureText = shown ?? string.Empty;
                 AutomationProperties.SetAutomationId(item, id);
-                if (command.DefaultGesture is { } gesture)
+                if (shown is { } gesture)
                 {
                     // Screen readers announce the shortcut from the UIA AcceleratorKey property.
                     AutomationProperties.SetAcceleratorKey(item, gesture);

@@ -90,6 +90,19 @@ After an automatic reload, the changed lines are tinted for a moment and a **Wha
 
 ![Split view just after an agent rewrote three lines](screenshots/guide/agent-reload-highlight-light.png)
 
+### Change marks
+
+After an automatic reload the places that changed stay marked, so you can see what an agent did even if you looked away. The mark is a light tint with a bar in the margin (an outline in Windows high contrast). A place where text was deleted shows a thin dashed line in the rendered view. It works in the raw and rendered views of Markdown and in CSV and TSV tables.
+
+Choose how long marks stay in Settings > Files > Change marks:
+- **Next change** (the default). Marks stay until the next outside change replaces them.
+- **Until cleared.** Marks add up from one outside change to the next, and move with the text as you and agents edit around them, until you clear them.
+- **Flash only.** A brief flash and nothing else: no marks stay, no count, nothing to step through.
+
+Press **F8** to go to the next marked place and **Shift+F8** for the previous one. At the last place the next press wraps to the first. In the rendered view the marked block takes the keyboard focus, and a screen reader says "Changed outside Folio"; where text was deleted it says "Content removed here". **Esc** clears the marks (when nothing else in the view uses Esc first, for example a search bar). The View menu has the same commands: **Next Change**, **Previous Change** and **Clear Change Marks**; they are also in the Command Palette. F8 and Shift+F8 work while the document has the keyboard; with the menu or palette you can step from anywhere.
+
+The status bar shows how many places are marked ("2 changes"), for the tab you are looking at. It is hidden when there are none, and in the flash-only mode. Typing in a marked place, undo, redo, Revert and closing the file remove marks; in the raw view any typing removes them all, while the rendered view keeps the marks you did not touch. In a diff or a Local History view F8 keeps its own meaning (the next difference). Marks are not saved: they are gone when you close the tab or Folio.
+
 When you have unsaved edits and the file changes too, the banner is yellow and offers Reload, Show diff and Keep mine:
 
 ![The banner for a file that changed on disk while you have unsaved edits](screenshots/guide/diverged-banner-light.png)

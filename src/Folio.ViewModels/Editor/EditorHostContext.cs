@@ -262,6 +262,7 @@ public sealed class EditorHostContext
             PreviewThresholdBytes = settings.LargeFile.PreviewThresholdBytes,
             DefaultZoom = settings.Editor.Zoom,
             InterfaceScale = interfaceScale,
+            ChangeMarks = settings.Editor.ChangeMarks,
         };
     }
 

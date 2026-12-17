@@ -251,6 +251,16 @@
                                           AutomationProperties.AutomationId="Setting_AutoReload" AutomationProperties.Name="{Binding Rows[autoReloadWhenClean].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[autoReloadWhenClean].HelpText}" />
                             </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[editor.changeMarks]}" DescriptionAutomationId="Setting_ChangeMarksHint">
+                                <s:ChoiceGroupPanel AutomationProperties.AutomationId="Setting_ChangeMarks"
+                                                    AutomationProperties.Name="{Binding Rows[editor.changeMarks].Label}" AutomationProperties.HelpText="{Binding Rows[editor.changeMarks].HelpText}">
+                                    <RadioButton MinWidth="0" Content="{Binding ChangeMarksChoices[0].Label}" Margin="0,0,16,0" IsChecked="{Binding ChangeMarks, Converter={StaticResource EnumEquals}, ConverterParameter=UntilNextWrite}" AutomationProperties.AutomationId="Setting_ChangeMarks_UntilNextWrite" />
+                                    <RadioButton MinWidth="0" Content="{Binding ChangeMarksChoices[1].Label}" Margin="0,0,16,0" IsChecked="{Binding ChangeMarks, Converter={StaticResource EnumEquals}, ConverterParameter=UntilCleared}" AutomationProperties.AutomationId="Setting_ChangeMarks_UntilCleared" />
+                                    <RadioButton MinWidth="0" Content="{Binding ChangeMarksChoices[2].Label}" IsChecked="{Binding ChangeMarks, Converter={StaticResource EnumEquals}, ConverterParameter=Fade}" AutomationProperties.AutomationId="Setting_ChangeMarks_Fade" />
+                                </s:ChoiceGroupPanel>
+                            </s:SettingCard>
+                            <TextBlock Text="{Binding ChangeMarksExplanation}" Style="{StaticResource SettingsNoteText}" Margin="12,6,12,0"
+                                       AutomationProperties.AutomationId="Setting_ChangeMarks_Explanation" />
                         </StackPanel>
                         <StackPanel Visibility="{Binding Groups[files.saving].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.saving].Heading}" Style="{StaticResource SettingsGroupHeading}" />

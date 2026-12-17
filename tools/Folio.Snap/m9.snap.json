@@ -53,6 +53,32 @@
         { "step": "scrollIntoView", "id": "Settings_ClearHistory", "timeoutSeconds": 20 },
         { "step": "waitElement", "id": "Settings_HistorySpace", "nameContains": "used", "timeoutSeconds": 20 }
       ]
+    },
+    {
+      // Change marks (folio-d64.2.2, ADR 0834): two places another program rewrote while the file was open, marked in the rendered
+      // view, with "2 changes" in the status bar. The status item waits for the page's own count; Next change then moves to the
+      // first mark through the View menu's command (it takes the keyboard focus inside the page).
+      "name": "change-marks",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "editFile", "file": "alerts.md", "find": "Useful information that users should know, even when skimming content.", "replaceWith": "Useful information that users should know. An agent reworded this note while the file was open." },
+        { "step": "editFile", "file": "alerts.md", "find": "Advises about risks or negative outcomes of certain actions.", "replaceWith": "Advises about risks, rewritten by the agent." },
+        { "step": "waitElement", "id": "StatusChangeMarks", "name": "Changes from outside Folio: 2", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.nextChange" },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Settings > Files > When a file changes on disk: Reload automatically and the three choices for change marks.
+      "name": "settings-change-marks",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_files", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Setting_ChangeMarks", "timeoutSeconds": 20 }
+      ]
     }
   ]
 }

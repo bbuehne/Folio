@@ -176,6 +176,22 @@ test.describe('lasting marks in the raw view', () => {
     await expect.poll(() => markedLines(page)).toContain('Ten.');
   });
 
+  test('the host actions nextChange and previousChange step like F8 and Shift+F8 (View menu), once each', async ({ page }) => {
+    await openEditorPage(page, { hello: helloWith() });
+    await open(page);
+    await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.'), replaceParagraph(30, 'Thirty.')]);
+    await page.locator('.monaco-editor textarea').first().focus();
+    await page.keyboard.press('Control+Home');
+    const act = async (action: string): Promise<number> => {
+      await emit(page, 'editor.action', { docId: 'd1', action });
+      return cursorLine(page);
+    };
+    await expect.poll(() => act('nextChange')).toBe(lineOf(3));
+    expect(await act('nextChange')).toBe(lineOf(10));
+    expect(await act('previousChange')).toBe(lineOf(3));
+    expect(await act('previousChange')).toBe(lineOf(30)); // wraps
+  });
+
   test('a mark plays the fade first (animation) and with reduced motion is steady at once', async ({ page }) => {
     await openEditorPage(page, { hello: helloWith(undefined, { reducedMotion: false }) });
     await page.emulateMedia({ reducedMotion: 'no-preference' });

@@ -185,6 +185,41 @@ describe('AsyncBlockHost', () => {
     expect(host.run(root)).toEqual({ blocks: 1, errors: 0 });
     expect(mounts).toBe(0);
   });
+
+  it('mountWithin mounts the blocks in the given nodes now; the next run counts them and mounts the rest (folio-kwn)', async () => {
+    const mounted: string[] = [];
+    let release: () => void = () => undefined;
+    const host = new AsyncBlockHost({
+      renderers: [
+        { kind: 'code', mount: (e) => void mounted.push(e.id) },
+        { kind: 'wait', mount: (e) => (mounted.push(e.id), new Promise<void>((r) => (release = r))) },
+      ],
+    });
+    const root = document.createElement('div');
+    const first = document.createElement('section');
+    first.append(Object.assign(block('code'), { id: 'a' }), Object.assign(block('wait'), { id: 'b' }));
+    const self = Object.assign(block('code'), { id: 'c' }); // a node that is itself a block
+    const later = Object.assign(block('code'), { id: 'd' });
+    root.append(first, self, later, document.createTextNode('text'));
+    host.mountWithin([first, self, root.lastChild as Node]);
+    expect(mounted).toEqual(['a', 'b', 'c']);
+    expect(host.pending).toBe(1);
+    const run = host.run(root);
+    expect(mounted).toEqual(['a', 'b', 'c', 'd']); // each element once
+    expect(run).toBeInstanceOf(Promise); // waits for the block mountWithin started
+    release();
+    expect(await run).toEqual({ blocks: 4, errors: 0 });
+    expect(host.run(root)).toEqual({ blocks: 0, errors: 0 }); // counted once
+  });
+
+  it('reset forgets what mountWithin mounted since the last run', () => {
+    const host = new AsyncBlockHost({ renderers: [{ kind: 'code', mount: () => undefined }] });
+    const root = document.createElement('div');
+    root.append(block('code'));
+    host.mountWithin([...root.childNodes]);
+    host.reset();
+    expect(host.run(document.createElement('div'))).toEqual({ blocks: 0, errors: 0 });
+  });
 });
 
 describe('CodeTools', () => {

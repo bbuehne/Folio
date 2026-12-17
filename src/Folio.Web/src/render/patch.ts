@@ -245,7 +245,9 @@ export interface PatchTask {
  * - Into a non-empty preview the new blocks are built first, slice by slice, outside the page; removing, inserting and
  *   re-numbering run together in the last slice, so the preview never mixes the old and the new render.
  * `beforeApply` runs just before the first DOM change (to read the scroll anchor and focus then, not when the patch
- * started). Throws {@link MissingBlockError} synchronously, before building or changing anything.
+ * started). `onInsert` runs after each batch a progressive patch inserts, with that batch's nodes (folio-kwn: the
+ * preview mounts their async blocks then, rather than all of them in the task that ends the render). Throws
+ * {@link MissingBlockError} synchronously, before building or changing anything.
  */
 export function startPatch(
   root: Element,
@@ -254,8 +256,9 @@ export function startPatch(
   policy: ContentPolicy,
   slicing: PatchSlicing | undefined,
   beforeApply?: () => void,
+  onInsert?: (nodes: readonly Node[]) => void,
 ): PatchTask {
-  const progress: Progress = { mounted: [], flush: () => undefined };
+  const progress: Progress = { mounted: [], flush: () => undefined, onInsert };
   const progressive = mounted.length === 0;
   const steps = patchSteps(root, mounted, next, policy, progress, beforeApply);
   let result: PatchResult | undefined;
@@ -342,6 +345,8 @@ interface Progress {
   readonly mounted: MountedBlock[];
   /** Inserts the blocks built since the last flush (a no-op for a patch of a non-empty preview). */
   flush: () => void;
+  /** Called after `flush` inserted blocks, with their nodes in order. */
+  readonly onInsert?: ((nodes: readonly Node[]) => void) | undefined;
 }
 
 /**
@@ -374,7 +379,9 @@ function* patchSteps(
       if (batch.length === 0) return;
       root.insertBefore(fragment, before);
       for (const block of batch) progress.mounted.push(block);
+      const inserted = batch;
       batch = [];
+      progress.onInsert?.(inserted.map((b) => b.node));
     };
     for (const block of next) {
       if (block.node === undefined) continue; // unreachable: refused above

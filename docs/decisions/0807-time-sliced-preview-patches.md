@@ -64,3 +64,39 @@ host messages wait at most one slice plus one frame.
   the DOM and the scroll map; not done.
 - Not measured inside Folio's WebView2 (Folio.Perf launches windows, which this task could not run); `postTask` versus the
   WebView2 host's `message` events was only inferred from the Edge measurement above.
+
+## Addendum (folio-kwn, 2026-12-17): the frame that ends a long first render
+
+**Symptom.** `tests/e2e/slicedRender.spec.ts` (1.5 MiB) failed on CI now and then with a longest task of 506 ms (limit
+400 ms); locally it measured 64 to 101 ms.
+
+**Reproduced** with Chromium's CPU throttled 6x (CDP `Emulation.setCPUThrottlingRate`) in
+`tests/perf/slicedRenderThrottled.spec.ts` (part of `test:perf`). Before the fix, 8 interleaved runs: longest task 234, 234,
+244, 249, 384, 399, 425, 475 ms (two over 400 ms; earlier runs up to 459 ms, 546 ms while tracing).
+
+**Attributed** with Long Animation Frame entries and a CDP trace with invalidation tracking. Every outlier was the same
+frame: the one right after the last slice.
+- The last slice's task (about 200 ms at 6x): the last batch inserted, then `#patched`. Its 104 to 127 ms of forced style
+  and layout come from reading the scroll position for the restore, after the last batch went in.
+- The next task (384 to 546 ms at 6x) is no script at all: Blink's rendering update (style 122 ms, layout 136 ms of 2,028
+  dirty objects, pre-paint 118 ms, paint 57 ms in a traced run, against about 45 / 70 / 65 / 28 ms for an ordinary batch
+  frame). The invalidations behind the extra work were made by `#patched` in that last task:
+  `AsyncBlockHost.run` built the toolbar of every code block of the document at once (253 toolbars, 759 buttons added to
+  layout), and `#syncTasks` enabled 1,047 task checkboxes (style recalc of each).
+- Not the cause: the worker answer's deserialization plus the first slice (one `Worker.onmessage` task, 188 to 212 ms at
+  6x), the 16-block minimum slice (most slice tasks 13 to 34 ms at 6x; some, likely those that insert a batch, 85 to
+  166 ms, not broken down further), and the batch frames (about 230 to 290 ms at 6x, growing with the document, as
+  recorded above).
+
+**Fix.** A progressive patch reports each batch it inserts (`startPatch`'s `onInsert`), and `LivePreview` mounts that
+batch's async blocks then (`AsyncBlockHost.mountWithin`): the code toolbars arrive with their blocks, spread over the batch
+frames. `#patched`'s `run` counts the blocks mounted early (their errors and pending waits included) and mounts whatever is
+left; render-complete still waits for every block as before. `reset` (content cleared) drops the early ones. Task
+checkboxes still change state only when the render completed (unchanged rule).
+
+**Result** (same machine, interleaved with the old build, 8 runs each at 6x): longest task 219 to 259 ms, median 230 ms
+(before 234 to 475 ms, median 316 ms); the end-of-render frame fell from 585 to 632 ms to 286 to 304 ms; longest wait for a
+queued task 406 to 441 ms (before up to 680 ms). Unthrottled, render-complete is unchanged within noise (4 interleaved
+rounds, medians: 1 MiB 1555 ms before, 1566 ms after; 4.8 MiB 8764 ms before, 8844 ms after); the e2e spec passed 10 of
+10 with a longest task of 64 to 101 ms. What is left under 6x is the per-frame cost of a long article (layout, pre-paint
+and paint walk all of it) and the worker answer's task; the `content-visibility` note above still applies.

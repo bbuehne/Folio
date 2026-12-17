@@ -79,7 +79,7 @@ public sealed class HistoryItemViewModel : ObservableObject
         private set => SetProperty(ref _sizeChangeText, value);
     }
 
-    /// <summary>The caption the page shows for this version: "14:02 · agent" (today) or "12 Dec 14:02 · agent".</summary>
+    /// <summary>The caption the page shows for this version: "14:02:09 · agent" (today) or "12 Dec 14:02:09 · agent".</summary>
     public string Label { get; private set; } = string.Empty;
 
     /// <summary>What a screen reader says for the row.</summary>
@@ -126,7 +126,8 @@ public sealed class HistoryItemViewModel : ObservableObject
     {
         TimeText = Relative(now);
         DateTimeOffset localNow = now.ToLocalTime();
-        string clock = LocalTime.ToString("HH:mm", Culture);
+        // Seconds in the caption: an agent often writes twice in a minute, and two sides of a diff must not read the same.
+        string clock = LocalTime.ToString("HH:mm:ss", Culture);
         Label = (LocalTime.Date == localNow.Date ? clock : LocalTime.ToString("d MMM", Culture) + " " + clock) + " · " + Who;
         SizeChangeText = !HasContent
             ? string.Empty

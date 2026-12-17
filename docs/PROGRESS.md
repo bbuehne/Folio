@@ -2436,3 +2436,27 @@ Evidence for both (this worktree, 2026-12-16): `dotnet build Folio.slnx -c Debug
 9 skipped: real-Tectonic opt-in), ViewModels 964 passed, Architecture 17 passed. The fixed and new tests (both read/rename races,
 all `HtmlExportFileTests` and `AtomicFileTests`, 21 tests) 40 runs in a loop, then 30 more on the final build: 0 failures. Full Core suite 10 runs in a loop:
 0 failures (2855 each, 9 skipped). App.Wpf, UI tests, Folio.Snap and Playwright not run (slot held by another agent; no web or shell code changed).
+
+## M9 Local history  (status: in progress; sections below are per task)
+
+### Local history store in Core (folio-d64.1.1)
+
+Built to ADR 0833 (Accepted) and its addendum (store locking and ordering, Accepted (revisit)).
+
+- Built: `Folio.Core.History`: `HistoryStore` (record, list newest first, read verified bytes, clear one file, clear all,
+  space used, trim + garbage collection), `HistoryOptions` (on, 30 days, 200 per file, 1 GiB, max version bytes = the
+  monitor's `MaxContentBytes` default, lock timeout), `HistoryIndex` (JSON-lines codec, torn and unknown lines skipped),
+  `HistoryStoreLock` (cross-process reader-writer lock: records shared, maintenance and clears exclusive).
+  `AppPaths.HistoryDirectory` = `<LocalRoot>\History` (not under `Cache`). Failures are statuses and log lines, never
+  exceptions (except cancellation of the caller's token).
+- Tests: `HistoryStoreTests` (43: exact bytes of 8 encoding fixtures copied to temp, dedupe across versions and files, order,
+  torn and unknown lines, damaged/missing blobs, refused requests, retention by age/count/total, orphan and leftover
+  collection, clear one/all, junction inside and as the history folder, two writers on one index, collection racing records,
+  lock exclusion and waiting), `AppPathsTests` +2 asserts. The race test fails when the record's shared lock is removed
+  (checked by a temporary mutation, reverted). Architecture: `HistoryStoreLock.cs` added to the refusing-share allowlist
+  (app-data lock file).
+- Not built here: capture from the monitor, saves and opens (folio-d64.1.2), when maintenance runs (startup/idle; wiring is
+  for the capture or panel task), the History panel, restore and settings (folio-d64.1.4).
+- Not verified: behaviour on a really full disk or a denied ACL (simulated by a folder where an index should be and a file
+  where the history folder should be); two real Folio processes (simulated by two stores in one process, which uses the same
+  OS sharing rules); performance with thousands of files or 1 GiB of blobs.

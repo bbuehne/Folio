@@ -30,6 +30,7 @@ public sealed class AppPathsTests
         Assert.Equal(@"C:\Users\u\AppData\Local\Folio\State\session.json", paths.SessionFile);
         Assert.Equal(@"C:\Users\u\AppData\Local\Folio\State\recent.json", paths.RecentFile);
         Assert.Equal(@"C:\Users\u\AppData\Local\Folio\HotExit", paths.HotExitDirectory);
+        Assert.Equal(@"C:\Users\u\AppData\Local\Folio\History", paths.HistoryDirectory);
         Assert.Equal(@"C:\Users\u\AppData\Local\Folio\Logs", paths.LogsDirectory);
         Assert.Equal(@"C:\Users\u\AppData\Local\Folio\Crash", paths.CrashDirectory);
         Assert.Equal(@"C:\Users\u\AppData\Local\Folio\Cache\WebView2\App", paths.WebView2AppDataDirectory);
@@ -46,6 +47,7 @@ public sealed class AppPathsTests
         Assert.Equal(@"D:\tmp\folio-test", paths.OverrideRoot);
         Assert.Equal(@"D:\tmp\folio-test\roaming\settings.json", paths.SettingsFile);
         Assert.Equal(@"D:\tmp\folio-test\local\HotExit", paths.HotExitDirectory);
+        Assert.Equal(@"D:\tmp\folio-test\local\History", paths.HistoryDirectory);
     }
 
     [Fact]

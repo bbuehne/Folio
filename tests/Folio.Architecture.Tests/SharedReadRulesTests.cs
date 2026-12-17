@@ -31,6 +31,7 @@ public class SharedReadRulesTests
         ["src/Folio.Core/Workspace/WorkspaceFileOperations.cs"] = "creates a new file the user asked for (CreateNew, write); nothing is read",
         ["src/Folio.Setup/Payload.cs"] = "the installer's own payload files (write, and a guard on the installed copy)",
         ["src/Folio.Core/Latex/CacheFileLock.cs"] = "an exclusive lock file in Folio's Tectonic cache (install and build locks, ADR 0202); never a user file",
+        ["src/Folio.Core/History/HistoryStoreLock.cs"] = "the history store's reader-writer lock file in Folio's History folder (ADR 0833 addendum); never a user file",
     };
 
     [Fact]

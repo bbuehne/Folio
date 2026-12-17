@@ -2523,3 +2523,38 @@ Built to ADR 0833 and its capture addendum (queue, backpressure and maintenance 
   tests only, not by eye. Behaviour under a real agent burst against the real monitor (tests deliver events directly).
   The "does not read the file" test is indirect: capture has no file access in its code; the test locks the file and checks
   that nothing was queued and nothing faulted, which shows no read was attempted through the recorder.
+
+
+### History panel, restore and settings (folio-d64.1.4)
+
+Built to ADR 0833 and its panel addendum (Accepted (revisit)).
+
+- Built: `HistoryPanelViewModel` and `HistoryItemViewModel` (per tab, `DocumentTabViewModel.HistoryPanel`); WPF `Controls/HistoryPanel`
+  right of each tab's editor (300 px, after the editor in the tree); View > Local History and the palette (`view.history`,
+  Ctrl+Alt+H, access key L); `FocusRegion.History` (last); Settings > Files > Local history "Stored history" card (space used,
+  folder, Clear history..., Open folder...) and reworded cards. Core: `IHistoryStore` widened with the browsing half,
+  `HistoryRecorder.Recorded` and `Store`. ViewModels: `HistoryCapture.Changed` (UI thread), `ClearFileAsync`/`ClearAllAsync`,
+  `LastNotKept`, `Saved(result, kind)`; `IEditorPageLink` gained the three version-view calls; `DocumentTabViewModel.IsHistoryViewOpen`
+  (from `history.state`) so an HTML/LaTeX tab shows its editor page while a version is shown (`TabEditor.Panes`).
+- Decisions (ADR 0833 panel addendum): HTML versions stay source text in the page (no rendering of old markup in the isolated
+  view); Ctrl+Alt+H; restore through `ReplaceThroughPageAsync` (one `doc.applyEdits` batch, reason `revert`, the tab's encoding,
+  undecodable bytes asked about, binary refused); `restored` is recorded for the next save whose text equals the restored text.
+  Version captions carry seconds (two agent writes a second apart read the same at minutes in the diff header, seen in Snap).
+- Tests: ViewModels `HistoryPanelViewModelTests` (18: list and kinds/times/sizes, refresh on capture keeping the selection, untitled,
+  history off, too large note, one version to the page, two compared older-left with the line-ending-only flag, compare with
+  current/previous, missing blob, restore as one replacement + dirty + file untouched + next save `restored` then `saved`, tab
+  encoding kept, undecodable bytes asked (declined and accepted), binary refused and read-only, overtaken restore, clear this file,
+  command toggle + focus region last, Settings space and Clear history, no service hides the card), `BridgeSessionHistoryViewTests`
+  +2 (real bridge: `history.state` reaches the tab; restore sends exactly one `doc.applyEdits` with reason `revert`, tab dirty, file
+  unchanged), `FocusRegionsTests` and `SettingsNavigationTests` updated for the new region and service-dependent row; Core
+  `HistoryRecorderTests` +1 (`Recorded` per record, a throwing handler does not stop the queue). App.Wpf `HistoryPanelTests` (5:
+  brushes in Light/Dark/HC, named pane/rows/actions and selection to the view model, Stored history card). UiTests
+  `HistoryPanelUiTests` (1, real Folio.exe: two writes by another process listed with the opened version, two selected compare,
+  Restore makes the tab dirty, file not written): passed.
+  Totals at this commit: Core 2933 (2924 passed, 9 skipped, environment-dependent, as before), ViewModels 1017, Architecture 17,
+  App.Wpf 509, all passing. Build 0 warnings.
+- Screenshots: `docs/screenshots/m9/` history-panel, history-diff, settings-local-history, light and dark (`tools/Folio.Snap/m9.snap.json`),
+  looked at; the caption fix above came from them.
+- Not verified: keyboard focus with real input (F6 to the panel, Esc, Enter in the list) — the WPF test window is never activated and
+  the UI test drives UIA patterns only; a screen reader; AltGr keyboard layouts for Ctrl+Alt+H; restore of a multi-megabyte version
+  (not timed); the other UI test classes were not rerun (only `HistoryPanelUiTests`).

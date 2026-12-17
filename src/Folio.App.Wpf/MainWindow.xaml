@@ -71,6 +71,9 @@
                 <Separator />
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
                 <MenuItem Header="Toggle _Outline" Tag="view.toggleOutline" />
+                <!-- Local history of the active tab (ADR 0833): the History panel to the right of its editor. -->
+                <MenuItem Header="_Local History" Tag="view.history"
+                          IsChecked="{Binding Window.ActiveTab.IsHistoryPanelOpen, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
                 <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->
                 <MenuItem Header="Zoom _In" Tag="view.zoomIn" />
@@ -298,13 +301,23 @@
                                         Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}">
                                     <TextBlock Text="{Binding ReadOnlyMessage}" TextWrapping="Wrap" />
                                 </controls:Region>
-                                <!-- The editor surface (ADR 0130): the window's WindowEditorHost puts every live editor
-                                     (WebView2 + Monaco) of this window's tabs in this panel and shows the active tab's. -->
-                                <controls:Region AutomationProperties.AutomationId="EditorHost"
-                                        AutomationProperties.Name="Editor"
-                                        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
-                                    <controls:EditorHostPanel />
-                                </controls:Region>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <!-- The editor surface (ADR 0130): the window's WindowEditorHost puts every live editor
+                                         (WebView2 + Monaco) of this window's tabs in this panel and shows the active tab's. -->
+                                    <controls:Region Grid.Column="0" AutomationProperties.AutomationId="EditorHost"
+                                            AutomationProperties.Name="Editor"
+                                            Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                                        <controls:EditorHostPanel />
+                                    </controls:Region>
+                                    <!-- Local history (ADR 0833): the tab's History panel, right of the editor while open; after the
+                                         editor in the element tree, so Tab reaches it after the editor, as it is drawn. -->
+                                    <controls:HistoryPanel Grid.Column="1" x:Name="TabHistoryPanel" Width="300" DataContext="{Binding HistoryPanel}"
+                                                           Visibility="{Binding IsOpen, Converter={StaticResource VisibleWhen}}" />
+                                </Grid>
                             </DockPanel>
                         </DataTemplate>
                     </TabControl.ContentTemplate>

@@ -1,0 +1,58 @@
+// Folio.Snap manifest for milestone M9 (Local history): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m9 --manifest tools/Folio.Snap/m9.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // The History panel (folio-d64.1.4, ADR 0833): the file as opened and two rewrites by another program (editFile saves
+      // the way an agent does), newest first; the newest is selected and shown rendered, read-only, in place of the editor.
+      "name": "history-panel",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.history" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Opened", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "even when skimming content.", "replaceWith": "even when skimming content, and agents should keep it short." },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Changed outside Folio", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "Urgent info that", "replaceWith": "Info that" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": ", -", "timeoutSeconds": 30 },
+        { "step": "select", "id": "HistoryItem", "nameContains": ", -", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "HistoryViewStatus", "nameContains": "Showing a version", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Compare with previous: the newest rewrite against the one before it in the page's read-only diff.
+      "name": "history-diff",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.history" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Opened", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "even when skimming content.", "replaceWith": "even when skimming content, and agents should keep it short." },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Changed outside Folio", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "Urgent info that", "replaceWith": "Info that" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": ", -", "timeoutSeconds": 30 },
+        { "step": "select", "id": "HistoryItem", "nameContains": ", -", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "HistoryComparePrevious", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "HistoryViewStatus", "nameContains": "Comparing", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Settings > Files > Local history: the switch, the three limits and the Stored history card (space used, folder,
+      // Clear history), after one file was opened so the space used is not zero.
+      "name": "settings-local-history",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_files", "timeoutSeconds": 20 },
+        { "step": "scrollIntoView", "id": "Settings_ClearHistory", "timeoutSeconds": 20 },
+        { "step": "waitElement", "id": "Settings_HistorySpace", "nameContains": "used", "timeoutSeconds": 20 }
+      ]
+    }
+  ]
+}

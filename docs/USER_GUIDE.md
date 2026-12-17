@@ -104,6 +104,28 @@ When the file is deleted, the banner is red:
 
 ![The diff view: the file on disk on the left, your text on the right](screenshots/guide/diff-view-light.png)
 
+## Local history
+
+Folio keeps earlier versions of the files you have open, so you can see what an agent changed and put an earlier version back. It keeps a version:
+
+- when a file is opened (only if it changed since the last version),
+- each time another program, such as an agent, changes it, and
+- each time you save it.
+
+Versions are kept on this computer only, in Folio's data folder (see [Where Folio keeps its files](#where-folio-keeps-its-files)). History covers what Folio saw while it was running: a change made while Folio was closed, or one that was overwritten before Folio noticed it, is not in it.
+
+**Open the History panel** with View > Local History (Ctrl+Alt+H), or "Local History" in the Command Palette. The panel opens to the right of the document and lists its versions, newest first. Each row says what happened ("Changed outside Folio" for another program, "Saved by you", "Opened", "Restored", "Deleted"), when (hover for the exact time), the size and how much it grew or shrank.
+
+- **Select one version** to see it in place of the editor, read-only. Markdown, CSV and TSV versions are rendered; other files, HTML included, are shown as text.
+- **Select two versions** (Ctrl+click, or Shift+arrow) to compare them side by side, the older on the left. F8 and Shift+F8 move between the changes; Esc closes the comparison. When two versions differ only in line endings or encoding, the panel says so.
+- **Compare with current** compares the selected version with the text in the tab now, saved or not. **Compare with previous** compares it with the version before it. Enter in the list also compares with current.
+- **Restore** puts the selected version into the tab as an unsaved change. Ctrl+Z undoes it, and the file changes only when you save. The version is read with the tab's encoding. If its bytes are not valid in that encoding, Folio asks before it puts the version in as text and says how it was read. That save is listed as "Restored".
+- **Clear this file's history** removes every version of this file, after asking. The file itself is not changed.
+
+When local history is off, or a change was too large to keep (over 512 MB), the panel says so above the list.
+
+**Settings > Files > Local history** turns history on or off and sets how long versions are kept (30 days), how many per file (200) and how much space all of them may use (1 GiB); the oldest go first. The same group shows the space used and the folder, and has **Clear history**, which removes all versions of all files after asking. Uninstalling Folio does not remove history; Clear history, or deleting the folder, does.
+
 ## Find and Replace
 
 **Find** (Ctrl+F, or Edit > Find) searches the open document in the view you are in.
@@ -240,7 +262,7 @@ Folio has these controls for people who need larger text or other settings:
 - **High contrast.** With the System theme, Folio follows Windows high contrast themes.
 - **Reduced motion.** The highlight after a reload fades out. If Windows has animation turned off, the highlight appears without the fade.
 - **Keyboard.** Every common command has a shortcut, and the Command Palette finds the rest. Controls have UI Automation names, and the change banners announce themselves to screen readers without taking focus.
-- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, and the outline. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
+- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, the outline, and the History panel. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
 - **Leave the editor with Tab: Ctrl+M first.** In the editor, Tab types a tab character. Press Ctrl+M to make Tab and Shift+Tab move the keyboard out of the editor instead (press Ctrl+M again to switch back). F6 always leaves the editor, whatever Ctrl+M is set to.
 
 ![The interface at 175%](screenshots/guide/interface-size-175-light.png)
@@ -254,6 +276,7 @@ What has not been checked: no one has run Folio with a real screen reader, under
 | Program (installed copy) | `%LOCALAPPDATA%\FolioApp` |
 | Settings and `preview.css` | `%APPDATA%\Folio` |
 | Session, recent files, tab colors, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
+| Local history (earlier versions of open files; kept when Folio is uninstalled) | `%LOCALAPPDATA%\Folio\History` |
 | Web view cache | `%LOCALAPPDATA%\Folio\Cache` |
 | Tectonic, its TeX packages and compiled PDFs (only after you agree to download it) | `%LOCALAPPDATA%\Folio\Cache\Tectonic` |
 

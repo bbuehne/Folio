@@ -96,6 +96,9 @@ public static class CommandIds
     /// <summary>Show or hide the active document's outline panel (Markdown and HTML; folio-y2u.7, ADR 0534).</summary>
     public const string ViewToggleOutline = "view.toggleOutline";
 
+    /// <summary>Show or hide the active tab's History panel (local history, ADR 0833).</summary>
+    public const string ViewHistory = "view.history";
+
     /// <summary>Zoom every view of the active tab in by one step (Ctrl+=, folio-4x5.16, ADR 0734).</summary>
     public const string ViewZoomIn = "view.zoomIn";
 

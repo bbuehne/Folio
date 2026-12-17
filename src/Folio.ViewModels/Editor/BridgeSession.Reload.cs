@@ -46,6 +46,18 @@ internal interface IEditorPageLink
 
     /// <summary>Gives a page region the keyboard inside the page (<see cref="BridgeSession.FocusPageRegion"/>, ADR 0821); false when it could not be sent.</summary>
     bool FocusPageRegion(Focus.FocusRegion region) => false;
+
+    /// <summary>Shows two versions in the page's read-only diff (<see cref="BridgeSession.OpenVersionDiffAsync"/>, ADR 0833); null when not shown.</summary>
+    Task<HistoryViewKind?> OpenVersionDiffAsync(HistoryVersion older, HistoryVersion newer, bool differOnlyInEncoding, CancellationToken cancellationToken) =>
+        Task.FromResult<HistoryViewKind?>(null);
+
+    /// <summary>Shows one version read-only in the page (<see cref="BridgeSession.OpenVersionAsync"/>, ADR 0833); null when not shown.</summary>
+    Task<HistoryViewKind?> OpenVersionAsync(HistoryVersion version, CancellationToken cancellationToken) => Task.FromResult<HistoryViewKind?>(null);
+
+    /// <summary>Hides the page's version view (<see cref="BridgeSession.CloseHistoryView"/>).</summary>
+    void CloseHistoryView()
+    {
+    }
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

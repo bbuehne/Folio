@@ -185,7 +185,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             throw new InvalidOperationException("History is already attached.");
         }
 
-        _history = new HistoryCapture(recorder, _settingsStore, log);
+        _history = new HistoryCapture(recorder, _settingsStore, log, _dispatcher);
         if (_externalChanges is { } changes)
         {
             changes.History = _history;
@@ -781,6 +781,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     ShowWhatsNew = () => ShowWhatsNewAsync(),
                     CanShowWhatsNew = () => CanShowWhatsNew,
                     ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.AppCommandPalette),
+                    HistoryFolder = _history?.Store.RootDirectory,
+                    GetHistorySpaceUsed = _history is { } spaceOf ? () => spaceOf.Store.GetSpaceUsedAsync() : null,
+                    ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,
                 });
             model.Disposed += (_, _) =>
             {

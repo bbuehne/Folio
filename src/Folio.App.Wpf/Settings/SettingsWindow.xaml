@@ -327,6 +327,31 @@
                                                AutomationProperties.AutomationId="Setting_HistoryMaxTotal" AutomationProperties.Name="Space for history in MiB"
                                                AutomationProperties.HelpText="{Binding Rows[history.maxTotalBytes].HelpText}" />
                             </s:SettingCard>
+                            <!-- Where history lives, the space it uses, Clear history (ADR 0833); present only in the running app. -->
+                            <s:SettingCard Row="{Binding Rows[#historyStorage]}" IsStacked="True">
+                                <s:SettingCard.Footer>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding HistorySpaceText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   AutomationProperties.AutomationId="Settings_HistorySpace" AutomationProperties.Name="{Binding HistorySpaceText}"
+                                                   AutomationProperties.LiveSetting="Polite"
+                                                   Visibility="{Binding HistorySpaceText, Converter={StaticResource VisibleWhen}}" />
+                                        <TextBlock Text="{Binding HistoryFolderText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                   AutomationProperties.AutomationId="Settings_HistoryFolder" AutomationProperties.Name="History folder" />
+                                        <TextBlock Text="{Binding HistoryStatusText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                   AutomationProperties.AutomationId="Settings_HistoryStatus" AutomationProperties.Name="{Binding HistoryStatusText}"
+                                                   AutomationProperties.LiveSetting="Assertive"
+                                                   Visibility="{Binding HistoryStatusText, Converter={StaticResource VisibleWhen}}" />
+                                    </StackPanel>
+                                </s:SettingCard.Footer>
+                                <WrapPanel>
+                                    <Button Content="Clear history..." Padding="12,4" Margin="0,0,8,0" Command="{Binding ClearHistoryCommand}"
+                                            AutomationProperties.AutomationId="Settings_ClearHistory" AutomationProperties.Name="Clear all local history"
+                                            AutomationProperties.HelpText="Removes every version of every file that Folio kept (asks first). Your files are not changed." />
+                                    <Button Content="Open folder..." Padding="12,4" Margin="0,0,8,0" Command="{Binding OpenHistoryFolderCommand}"
+                                            AutomationProperties.AutomationId="Settings_OpenHistoryFolder" AutomationProperties.Name="Open the history folder"
+                                            AutomationProperties.HelpText="Shows the history folder in File Explorer." />
+                                </WrapPanel>
+                            </s:SettingCard>
                         </StackPanel>
                         <Expander Margin="0,20,0,0" Header="Advanced" IsExpanded="{Binding Pages[1].IsAdvancedExpanded, Mode=TwoWay}"
                                   Visibility="{Binding Groups[files.advanced].IsVisible, Converter={StaticResource VisibleWhen}}"

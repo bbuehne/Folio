@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Local history.** Folio keeps a version of each open file when it opens, each time another program (such as an agent) changes it, and each time you save, on this computer only. View > Local History (Ctrl+Alt+H) opens a History panel beside the document: versions newest first with what happened, when and the size change. Select one to see it read-only, two to compare them; Compare with current and Compare with previous do the same in one click. Restore puts a version back as an unsaved change that Ctrl+Z undoes; the file changes only when you save. Clear this file's history, and in Settings > Files > Local history the space used and Clear history, remove versions after asking. On by default: 30 days, 200 versions per file, 1 GiB in all. (folio-d64.1, ADR 0833)
+
 ## [0.9.8] - 2026-12-16
 
 A fix for printing LaTeX documents, and Folio holding files open for less time while agents write them.

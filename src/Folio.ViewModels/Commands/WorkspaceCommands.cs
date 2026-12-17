@@ -172,6 +172,16 @@ internal static class WorkspaceCommands
             },
             () => Active() is { HasOutline: true }));
 
+        // Local history (ADR 0833 panel addendum): the active tab's History panel. Ctrl+Alt+H is bound by no other command and by
+        // neither Monaco nor the page; the page forwards it like every registry gesture (ADR 0123).
+        registry.Register(new FolioCommand(CommandIds.ViewHistory, "Local History", View, "Ctrl+Alt+H",
+            (_, _) =>
+            {
+                Active()!.HistoryPanel.Toggle();
+                return Task.CompletedTask;
+            },
+            () => Active() is not null));
+
         // Content zoom of the active tab (folio-4x5.16, ADR 0734). The editor page forwards these chords (ADR 0123 allows the host
         // to take the zoom keys); Ctrl+Shift+=, the numpad keys and Ctrl+wheel stay the page's own and end in the same zoom.
         registry.Register(new FolioCommand(CommandIds.ViewZoomIn, "Zoom In", View, "Ctrl+Plus",

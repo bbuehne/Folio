@@ -79,7 +79,9 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
     /// the page lays out itself) and the side view (the isolated HTML view, or the PDF view of LaTeX). Raw editor only, Rendered
     /// the side view only, Split both.
     /// </summary>
-    public (bool Editor, bool Html) Panes => !Tab.Format.HasIsolatedRenderedView ? (true, false) : Tab.ViewMode switch
+    /// <remarks>While the page shows a version of local history (ADR 0833), the editor page alone: the version view lives in the
+    /// page, so an HTML or LaTeX tab in Rendered mode would otherwise not show it.</remarks>
+    public (bool Editor, bool Html) Panes => !Tab.Format.HasIsolatedRenderedView ? (true, false) : Tab.IsHistoryViewOpen ? (true, false) : Tab.ViewMode switch
     {
         ViewMode.Rendered => (false, true),
         ViewMode.Split => (true, true),
@@ -352,7 +354,7 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
 
     private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (!_disposed && e.PropertyName is nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format))
+        if (!_disposed && e.PropertyName is nameof(DocumentTabViewModel.ViewMode) or nameof(DocumentTabViewModel.Format) or nameof(DocumentTabViewModel.IsHistoryViewOpen))
         {
             LayoutChanged?.Invoke(this);
         }

@@ -1,0 +1,693 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Bridge.Protocol;
+using Folio.Core.Documents;
+using Folio.Core.History;
+using Folio.ViewModels.Editor;
+using Folio.ViewModels.Shell;
+
+namespace Folio.ViewModels.History;
+
+/// <summary>
+/// The History panel of one tab (local history, ADR 0833 and its panel addendum): the versions Folio kept of the tab's file,
+/// newest first. Selecting one shows it read-only in the editor page (rendered for Markdown, CSV and TSV, else as text);
+/// selecting two, or "Compare with current" / "Compare with previous", shows a read-only diff. "Restore" puts a version into the
+/// tab as an unsaved change (one undo step, owner decision q41); "Clear this file's history" removes the file's versions after
+/// a confirmation. The list follows new versions as the recorder stores them.
+/// </summary>
+/// <remarks>
+/// UI thread only. Reading and decoding versions runs on the thread pool; a newer selection makes the answer of an older one
+/// stale, and stale answers are dropped (a generation counter), so arrowing through the list never shows an old version last.
+/// Nothing here writes the user's file.
+/// </remarks>
+public sealed class HistoryPanelViewModel : ObservableObject
+{
+    private readonly DocumentTabViewModel _tab;
+    private readonly IDialogService _dialogs;
+    private readonly ObservableCollection<HistoryItemViewModel> _items = [];
+    private HistoryCapture? _capture;
+    private IReadOnlyList<HistoryItemViewModel> _selected = [];
+    private bool _isOpen;
+    private bool _isLoading;
+    private bool _isBusy;
+    private string _noteText = string.Empty;
+    private string _statusText = string.Empty;
+    private string _viewStatusText = string.Empty;
+    private string _emptyText = string.Empty;
+    private int _listGeneration;
+    private int _viewGeneration;
+    private bool _lastDiffOnlyEncoding;
+    private Task _idle = Task.CompletedTask;
+
+    internal HistoryPanelViewModel(DocumentTabViewModel tab, IDialogService dialogs)
+    {
+        _tab = tab ?? throw new ArgumentNullException(nameof(tab));
+        _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
+        Items = new ReadOnlyObservableCollection<HistoryItemViewModel>(_items);
+        _tab.PropertyChanged += OnTabPropertyChanged;
+        OnCaptureChanged();
+    }
+
+    /// <summary>Raised when the shell should put the keyboard in the version list (the panel was opened by the user).</summary>
+    public event EventHandler? FocusRequested;
+
+    /// <summary>The clock for relative times ("5 min ago"); tests set a fixed one.</summary>
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    /// <summary>The versions, newest first.</summary>
+    public ReadOnlyObservableCollection<HistoryItemViewModel> Items { get; }
+
+    /// <summary>Whether the panel is shown.</summary>
+    public bool IsOpen
+    {
+        get => _isOpen;
+        private set
+        {
+            if (SetProperty(ref _isOpen, value))
+            {
+                _tab.NoteHistoryPanelOpen();
+            }
+        }
+    }
+
+    /// <summary>True while the list is being read.</summary>
+    public bool IsLoading
+    {
+        get => _isLoading;
+        private set => SetProperty(ref _isLoading, value);
+    }
+
+    /// <summary>True when the list has versions.</summary>
+    public bool HasItems => _items.Count > 0;
+
+    /// <summary>What the list says when it is empty: why there are no versions.</summary>
+    public string EmptyText
+    {
+        get => _emptyText;
+        private set => SetProperty(ref _emptyText, value);
+    }
+
+    /// <summary>A standing note above the list: history is off, the file is unsaved, a change was too large to keep. Empty when none.</summary>
+    public string NoteText
+    {
+        get => _noteText;
+        private set => SetProperty(ref _noteText, value);
+    }
+
+    /// <summary>The outcome of the last action ("Restored the version from 14:02 ..."), announced politely. Empty when none.</summary>
+    public string StatusText
+    {
+        get => _statusText;
+        private set => SetProperty(ref _statusText, value);
+    }
+
+    /// <summary>What the editor page shows: "Showing the version from 14:02, read-only", "Comparing: 3 changes". Empty when nothing.</summary>
+    public string ViewStatusText
+    {
+        get => _viewStatusText;
+        private set => SetProperty(ref _viewStatusText, value);
+    }
+
+    /// <summary>The selected versions, newest first, as the list last reported them.</summary>
+    public IReadOnlyList<HistoryItemViewModel> Selected => _selected;
+
+    /// <summary>"Restore" applies: exactly one version with content is selected and the tab can be edited.</summary>
+    public bool CanRestore => !_isBusy && _selected is [{ HasContent: true }] && !_tab.IsReadOnly;
+
+    /// <summary>"Compare with current" applies: exactly one version with content is selected.</summary>
+    public bool CanCompareWithCurrent => !_isBusy && _selected is [{ HasContent: true }];
+
+    /// <summary>"Compare with previous" applies: one version with content is selected and an older one with content exists.</summary>
+    public bool CanCompareWithPrevious => !_isBusy && _selected is [{ HasContent: true } item] && PreviousWithContent(item) is not null;
+
+    /// <summary>"Clear this file's history" applies: the tab has a file, history is attached and the list is not empty.</summary>
+    public bool CanClear => !_isBusy && _capture is not null && _tab.FilePath is not null && _items.Count > 0;
+
+    /// <summary>Completes when the last started list read, view or action has finished (tests).</summary>
+    internal Task Idle => _idle;
+
+    /// <summary>Shows the panel, reads the list and asks the shell to focus it.</summary>
+    public void Open()
+    {
+        IsOpen = true;
+        StatusText = string.Empty;
+        Track(RefreshAsync());
+        FocusRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Hides the panel and the version view it opened in the page.</summary>
+    public void Close()
+    {
+        if (!IsOpen)
+        {
+            return;
+        }
+
+        IsOpen = false;
+        _viewGeneration++;
+        CloseView();
+    }
+
+    /// <summary>View, History (Ctrl+Alt+H): opens the panel, or closes it when it is open.</summary>
+    public void Toggle()
+    {
+        if (IsOpen)
+        {
+            Close();
+        }
+        else
+        {
+            Open();
+        }
+    }
+
+    /// <summary>Reads the file's versions again and updates the list in place (selected rows stay selected).</summary>
+    public async Task RefreshAsync()
+    {
+        int generation = ++_listGeneration;
+        UpdateNote();
+        if (_capture is not { } capture || _tab.FilePath is not { } path)
+        {
+            Sync([]);
+            EmptyText = _capture is null
+                ? "Local history is not available for this tab."
+                : "Folio keeps the history of saved files. Save this document to start its history.";
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            HistoryListResult list = await capture.Store.ListAsync(path).ConfigureAwait(true);
+            if (generation != _listGeneration)
+            {
+                return;
+            }
+
+            Sync(list.Entries);
+            EmptyText = list.Succeeded
+                ? "No versions yet. History keeps what Folio saw while it was running: the file when it opened, changes by other programs and your saves."
+                : "The history of this file could not be read: " + list.Error;
+        }
+        finally
+        {
+            if (generation == _listGeneration)
+            {
+                IsLoading = false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The list's selection changed: one version is shown read-only in the editor page, two are compared (older on the left);
+    /// more than two only say what to do. An empty selection keeps what is shown.
+    /// </summary>
+    public Task SetSelectionAsync(IReadOnlyList<HistoryItemViewModel> selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        _selected = [.. _items.Where(selection.Contains)]; // newest first, whatever order the list reported
+        RaiseCans();
+        switch (_selected.Count)
+        {
+            case 1:
+                return Track(ShowAsync(_selected[0]));
+            case 2:
+                return Track(CompareAsync(_selected[1], _selected[0]));
+            case > 2:
+                StatusText = "Select one version to see it, or two to compare them.";
+                return Task.CompletedTask;
+            default:
+                return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>"Compare with current": the selected version on the left, the tab's text now (saved or not) on the right.</summary>
+    public Task CompareWithCurrentAsync() =>
+        _selected is [{ HasContent: true } item] ? Track(CompareWithCurrentCoreAsync(item)) : Task.CompletedTask;
+
+    /// <summary>"Compare with previous": the version before the selected one on the left, the selected one on the right.</summary>
+    public Task CompareWithPreviousAsync() =>
+        _selected is [{ HasContent: true } item] && PreviousWithContent(item) is { } older
+            ? Track(CompareAsync(older, item))
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// "Restore" (owner decision q41): the selected version's text becomes the tab's text as an unsaved change, one undo step.
+    /// It is decoded with the tab's encoding; bytes that are not valid in it are offered as text with a note (asked first),
+    /// never put in silently. The file is written only when the user saves; that save is recorded as "Restored".
+    /// </summary>
+    public Task RestoreAsync() => _selected is [{ HasContent: true } item] ? Track(RestoreCoreAsync(item)) : Task.CompletedTask;
+
+    /// <summary>"Clear this file's history": asks, then removes every version of the tab's file. The file itself is not changed.</summary>
+    public Task ClearFileHistoryAsync() => CanClear ? Track(ClearCoreAsync()) : Task.CompletedTask;
+
+    /// <summary>The tab's capture was attached, moved or removed (it moved windows, or closed).</summary>
+    internal void OnCaptureChanged()
+    {
+        if (_capture is not null)
+        {
+            _capture.Changed -= OnHistoryChanged;
+        }
+
+        _capture = _tab.History;
+        if (_capture is not null)
+        {
+            _capture.Changed += OnHistoryChanged;
+        }
+        if (IsOpen)
+        {
+            Track(RefreshAsync());
+        }
+        else
+        {
+            UpdateNote();
+        }
+
+        OnPropertyChanged(nameof(CanClear));
+    }
+
+    /// <summary>The page's version view opened, moved or closed (<see cref="BridgeSession"/> via the tab).</summary>
+    internal void OnPageViewChanged(HistoryViewKind? kind, int changeCount, int currentChange)
+    {
+        ViewStatusText = kind switch
+        {
+            null => string.Empty,
+            HistoryViewKind.Diff when changeCount == 0 => _lastDiffOnlyEncoding
+                ? "Comparing: the text is the same; only line endings or the encoding differ"
+                : "Comparing: no differences",
+            HistoryViewKind.Diff => currentChange > 0
+                ? $"Comparing: change {currentChange} of {changeCount} (F8 for the next)"
+                : $"Comparing: {changeCount} {(changeCount == 1 ? "change" : "changes")} (F8 for the next)",
+            HistoryViewKind.Rendered => "Showing a version, rendered and read-only",
+            _ => "Showing a version as text, read-only",
+        };
+    }
+
+    private Task Track(Task task)
+    {
+        Task previous = _idle;
+        _idle = Task.WhenAll(previous, task);
+        return task;
+    }
+
+    private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(DocumentTabViewModel.FilePath):
+                if (IsOpen)
+                {
+                    Track(RefreshAsync());
+                }
+
+                break;
+            case nameof(DocumentTabViewModel.IsReadOnly):
+                OnPropertyChanged(nameof(CanRestore));
+                break;
+        }
+    }
+
+    private void OnHistoryChanged(object? sender, HistoryChangedEventArgs e)
+    {
+        if (e.Change == HistoryChange.Switched)
+        {
+            UpdateNote();
+            return;
+        }
+
+        if (e.Path is not null && !SameFile(e.Path, _tab.FilePath))
+        {
+            return;
+        }
+
+        if (e.Change == HistoryChange.TooLarge)
+        {
+            UpdateNote();
+            return;
+        }
+        if (IsOpen)
+        {
+            Track(RefreshAsync());
+        }
+    }
+
+    private static bool SameFile(string a, string? b) =>
+        b is not null && HistoryStore.FileKey(a) is { } key && string.Equals(key, HistoryStore.FileKey(b), StringComparison.Ordinal);
+
+    private void UpdateNote()
+    {
+        var notes = new List<string>();
+        if (_capture is { IsEnabled: false })
+        {
+            notes.Add("Local history is off, so new versions are not kept. Turn it on in Settings, Files, Local history.");
+        }
+
+        if (_capture?.LastNotKept(_tab.FilePath) is { } tooLarge)
+        {
+            string when = tooLarge.Time is { } t ? " at " + t.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
+            string size = tooLarge.Length is { } n ? " (" + HistoryItemViewModel.FormatBytes(n) + ")" : string.Empty;
+            notes.Add($"A change{when}{size} was too large to keep.");
+        }
+
+        NoteText = string.Join(" ", notes);
+    }
+
+    /// <summary>Makes the list hold <paramref name="entries"/> (newest first), keeping the row objects of entries already shown.</summary>
+    private void Sync(IReadOnlyList<HistoryEntry> entries)
+    {
+        var existing = new Dictionary<HistoryEntry, Queue<HistoryItemViewModel>>();
+        foreach (HistoryItemViewModel item in _items)
+        {
+            if (!existing.TryGetValue(item.Entry, out Queue<HistoryItemViewModel>? queue))
+            {
+                existing[item.Entry] = queue = new Queue<HistoryItemViewModel>();
+            }
+
+            queue.Enqueue(item);
+        }
+
+        var wanted = new List<HistoryItemViewModel>(entries.Count);
+        foreach (HistoryEntry entry in entries)
+        {
+            wanted.Add(existing.TryGetValue(entry, out Queue<HistoryItemViewModel>? queue) && queue.Count > 0 ? queue.Dequeue() : new HistoryItemViewModel(entry));
+        }
+
+        // Remove rows that went, then move or insert so the order matches; rows that stay keep their selection in the list.
+        for (int i = _items.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(_items[i]))
+            {
+                _items.RemoveAt(i);
+            }
+        }
+
+        for (int i = 0; i < wanted.Count; i++)
+        {
+            int at = _items.IndexOf(wanted[i]);
+            if (at < 0)
+            {
+                _items.Insert(i, wanted[i]);
+            }
+            else if (at != i)
+            {
+                _items.Move(at, i);
+            }
+        }
+
+        DateTimeOffset now = Clock.GetUtcNow();
+        for (int i = 0; i < _items.Count; i++)
+        {
+            _items[i].Update(now, OlderWithContent(i));
+        }
+
+        _selected = [.. _selected.Where(_items.Contains)];
+        OnPropertyChanged(nameof(HasItems));
+        RaiseCans();
+    }
+
+    private HistoryEntry? OlderWithContent(int index)
+    {
+        for (int i = index + 1; i < _items.Count; i++)
+        {
+            if (_items[i].HasContent)
+            {
+                return _items[i].Entry;
+            }
+        }
+
+        return null;
+    }
+
+    private HistoryItemViewModel? PreviousWithContent(HistoryItemViewModel item)
+    {
+        int index = _items.IndexOf(item);
+        for (int i = index + 1; index >= 0 && i < _items.Count; i++)
+        {
+            if (_items[i].HasContent)
+            {
+                return _items[i];
+            }
+        }
+
+        return null;
+    }
+
+    private void RaiseCans()
+    {
+        OnPropertyChanged(nameof(CanRestore));
+        OnPropertyChanged(nameof(CanCompareWithCurrent));
+        OnPropertyChanged(nameof(CanCompareWithPrevious));
+        OnPropertyChanged(nameof(CanClear));
+    }
+
+    private void SetBusy(bool busy)
+    {
+        _isBusy = busy;
+        RaiseCans();
+    }
+
+    private void CloseView()
+    {
+        if (_tab.IsHistoryViewOpen)
+        {
+            _tab.PageLink?.CloseHistoryView();
+        }
+    }
+
+    // ---- showing versions ----
+
+    /// <summary>A version's bytes and its text as the document's detection rules decode it (ADR 0833 "Exact bytes").</summary>
+    private sealed record LoadedVersion(byte[] Bytes, string Text, DocumentEncoding Encoding);
+
+    private async Task<LoadedVersion?> LoadAsync(HistoryItemViewModel item)
+    {
+        if (_capture is not { } capture || item.Entry.Hash is not { } hash)
+        {
+            StatusText = item.Entry.Kind == HistoryVersionKind.Deleted
+                ? $"The file was deleted {item.TimeText}; there is no content to show."
+                : "This version has no content to show.";
+            return null;
+        }
+
+        HistoryReadResult read = await capture.Store.ReadAsync(hash).ConfigureAwait(true);
+        if (read is not { Status: HistoryReadStatus.Ok, Bytes: { } bytes })
+        {
+            StatusText = read.Status switch
+            {
+                HistoryReadStatus.Missing => "This version is no longer in history (it was cleared or removed).",
+                HistoryReadStatus.Corrupt => "The stored copy of this version is damaged, so it cannot be shown.",
+                _ => "This version could not be read: " + read.Reason,
+            };
+            return null;
+        }
+
+        DocumentLoadResult decoded = await Task.Run(() => DocumentCodec.Decode(bytes)).ConfigureAwait(true);
+        if (decoded is not { Status: DocumentLoadStatus.Loaded, Document: { } document })
+        {
+            StatusText = "This version is not text (it looks like binary data), so it cannot be shown.";
+            return null;
+        }
+
+        return new LoadedVersion(bytes, document.Text, document.Encoding);
+    }
+
+    private HistoryVersion Version(string text, string label) => new() { Text = text, Label = label, LanguageId = _tab.Format.LanguageId };
+
+    private async Task ShowAsync(HistoryItemViewModel item)
+    {
+        int generation = ++_viewGeneration;
+        StatusText = string.Empty;
+        LoadedVersion? version = await LoadAsync(item).ConfigureAwait(true);
+        if (generation != _viewGeneration || version is null || !IsOpen)
+        {
+            return;
+        }
+
+        if (_tab.PageLink is not { } page || await page.OpenVersionAsync(Version(version.Text, item.Label), CancellationToken.None).ConfigureAwait(true) is null)
+        {
+            if (generation == _viewGeneration)
+            {
+                StatusText = "The editor could not show this version. Try again once the document has loaded.";
+            }
+        }
+    }
+
+    private async Task CompareAsync(HistoryItemViewModel older, HistoryItemViewModel newer)
+    {
+        int generation = ++_viewGeneration;
+        StatusText = string.Empty;
+        LoadedVersion? left = await LoadAsync(older).ConfigureAwait(true);
+        LoadedVersion? right = left is null ? null : await LoadAsync(newer).ConfigureAwait(true);
+        if (generation != _viewGeneration || left is null || right is null || !IsOpen)
+        {
+            return;
+        }
+
+        bool onlyEncoding = !left.Bytes.AsSpan().SequenceEqual(right.Bytes) && SameLines(left.Text, right.Text);
+        await OpenDiffAsync(generation, Version(left.Text, older.Label), Version(right.Text, newer.Label), onlyEncoding).ConfigureAwait(true);
+    }
+
+    private async Task CompareWithCurrentCoreAsync(HistoryItemViewModel item)
+    {
+        int generation = ++_viewGeneration;
+        StatusText = string.Empty;
+        LoadedVersion? left = await LoadAsync(item).ConfigureAwait(true);
+        if (generation != _viewGeneration || left is null || !IsOpen)
+        {
+            return;
+        }
+
+        TextDocument current = _tab.Document;
+        bool onlyEncoding = SameLines(left.Text, current.Text) && (!string.Equals(left.Text, current.Text, StringComparison.Ordinal) || !left.Encoding.Equals(current.Encoding));
+        string label = _tab.IsDirty ? "Current, not saved" : "Current";
+        await OpenDiffAsync(generation, Version(left.Text, item.Label), Version(current.Text, label), onlyEncoding).ConfigureAwait(true);
+    }
+
+    private async Task OpenDiffAsync(int generation, HistoryVersion older, HistoryVersion newer, bool onlyEncoding)
+    {
+        _lastDiffOnlyEncoding = onlyEncoding;
+        if (_tab.PageLink is not { } page || await page.OpenVersionDiffAsync(older, newer, onlyEncoding, CancellationToken.None).ConfigureAwait(true) is null)
+        {
+            if (generation == _viewGeneration)
+            {
+                StatusText = "The editor could not show the comparison. Try again once the document has loaded.";
+            }
+        }
+    }
+
+    /// <summary>True when the two texts have the same lines and differ at most in their line terminators (Monaco compares lines).</summary>
+    internal static bool SameLines(string a, string b) =>
+        string.Equals(a, b, StringComparison.Ordinal) || string.Equals(Lf(a), Lf(b), StringComparison.Ordinal);
+
+    private static string Lf(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
+    // ---- restore and clear ----
+
+    private async Task RestoreCoreAsync(HistoryItemViewModel item)
+    {
+        if (_tab.IsReadOnly)
+        {
+            StatusText = "This tab is read-only, so a version cannot be restored into it.";
+            return;
+        }
+
+        if (_capture is not { } capture || item.Entry.Hash is not { } hash)
+        {
+            return;
+        }
+
+        SetBusy(true);
+        _viewGeneration++;
+        try
+        {
+            StatusText = string.Empty;
+            HistoryReadResult read = await capture.Store.ReadAsync(hash).ConfigureAwait(true);
+            if (read is not { Status: HistoryReadStatus.Ok, Bytes: { } bytes })
+            {
+                StatusText = read.Status == HistoryReadStatus.Missing
+                    ? "Not restored: this version is no longer in history."
+                    : "Not restored: the stored copy of this version could not be read.";
+                return;
+            }
+
+            TextDocument expected = _tab.Document;
+            DocumentEncoding encoding = expected.Encoding;
+            DocumentLoadResult asTab = await Task.Run(() => DocumentCodec.Decode(bytes, options: new DocumentLoadOptions { ForcedEncoding = encoding.Kind })).ConfigureAwait(true);
+            string text;
+            string note = string.Empty;
+            if (asTab is { Status: DocumentLoadStatus.Loaded, Document: { ReadOnlyReason: not ReadOnlyReason.InvalidEncodedData } decoded })
+            {
+                text = decoded.Text;
+            }
+            else
+            {
+                // Not valid in the tab's encoding: offer it as text read with the detection rules, and say so (never silently).
+                DocumentLoadResult detected = await Task.Run(() => DocumentCodec.Decode(bytes)).ConfigureAwait(true);
+                if (detected is not { Status: DocumentLoadStatus.Loaded, Document: { } other })
+                {
+                    await _dialogs.ShowErrorAsync(
+                        "Cannot restore this version",
+                        $"The version from {item.Label} is not text (it looks like binary data), so it cannot be put into \"{_tab.Title}\". Nothing was changed.").ConfigureAwait(true);
+                    StatusText = "Not restored: the version is not text.";
+                    return;
+                }
+
+                bool lossy = other.ReadOnlyReason == ReadOnlyReason.InvalidEncodedData;
+                string readAs = lossy
+                    ? $"read as {other.Encoding.DisplayName}, with the bytes that cannot be read shown as “�”"
+                    : $"read as {other.Encoding.DisplayName}";
+                bool proceed = await _dialogs.ConfirmAsync(new ConfirmRequest(
+                    "Restore as text?",
+                    $"The version from {item.Label} is not valid {encoding.DisplayName}, the encoding of \"{_tab.Title}\". Folio can put it into the tab as text {readAs}. " +
+                    $"It becomes an unsaved change; saving writes it as {encoding.DisplayName}.",
+                    "Restore as text")).ConfigureAwait(true);
+                if (!proceed)
+                {
+                    StatusText = "Not restored.";
+                    return;
+                }
+
+                text = other.Text;
+                note = $" It was read as {other.Encoding.DisplayName} because it is not valid {encoding.DisplayName}.";
+            }
+
+            if (!ReferenceEquals(_tab.Document, expected))
+            {
+                StatusText = "Not restored: the document changed meanwhile. Your edit is kept.";
+                return;
+            }
+
+            CloseView(); // show the editor again: the restored text is what the user wants to see
+            TextDocument target = TextDocument.Create(text, encoding, expected.NewLineEnding, expected.Disk);
+            PageEditOutcome outcome = await _tab.RestoreVersionAsync(expected, target).ConfigureAwait(true);
+            StatusText = outcome switch
+            {
+                PageEditOutcome.Applied => $"Restored the version from {item.Label} as an unsaved change.{note} Save to keep it; Ctrl+Z undoes it.",
+                PageEditOutcome.Overtaken => "Not restored: the document changed meanwhile. Your edit is kept.",
+                PageEditOutcome.Busy => "Not restored: the editor was busy. Try again.",
+                _ => "Not restored: the editor did not take the change. Nothing was changed.",
+            };
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async Task ClearCoreAsync()
+    {
+        if (_capture is not { } capture || _tab.FilePath is not { } path)
+        {
+            return;
+        }
+
+        bool confirmed = await _dialogs.ConfirmAsync(new ConfirmRequest(
+            "Clear this file's history?",
+            $"Removes every version of \"{_tab.Title}\" that Folio kept on this computer. The file itself is not changed. This cannot be undone.",
+            "Clear history")).ConfigureAwait(true);
+        if (!confirmed)
+        {
+            return;
+        }
+
+        SetBusy(true);
+        try
+        {
+            _viewGeneration++;
+            CloseView();
+            HistoryMaintenanceResult result = await capture.ClearFileAsync(path).ConfigureAwait(true);
+            StatusText = result.Status switch
+            {
+                HistoryMaintenanceStatus.Done when result.Failures == 0 => "This file's history was cleared.",
+                HistoryMaintenanceStatus.Done => "This file's history was cleared; some stored copies could not be removed yet and will be removed later.",
+                HistoryMaintenanceStatus.Busy => "History is busy; nothing was cleared. Try again.",
+                _ => "The history folder could not be changed; nothing was cleared.",
+            };
+            await RefreshAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+}

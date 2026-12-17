@@ -747,7 +747,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             try
             {
                 SaveResult result = await SaveToFileAsync(snapshot, cancellationToken).ConfigureAwait(true);
-                History?.Saved(result); // the exact bytes written (ADR 0833); only queues, never fails the save
+                RecordSave(result, snapshot); // the exact bytes written (ADR 0833); only queues, never fails the save
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
                 return SaveOutcome.Saved;
             }
@@ -817,7 +817,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             {
                 // The dialog already asked about overwriting an existing file.
                 SaveResult result = await SaveAsToFileAsync(snapshot, target, cancellationToken).ConfigureAwait(true);
-                History?.Saved(result);
+                RecordSave(result, snapshot);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.SavedAs);
                 return true;
             }

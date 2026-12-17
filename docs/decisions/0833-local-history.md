@@ -235,3 +235,77 @@ after every 100 stored versions, and one hour after the previous timed request w
 recorder's worker after the queued records, never on the UI thread. At exit the recorder stops accepting captures, cancels a
 running pass at once, gives queued captures up to 3 s, then cancels and waits at most 2 s more; anything left is logged as
 abandoned (it was not seen by the store, so nothing is half-written).
+
+## Addendum (2026-12-16, folio-d64.1.4): the History panel, restore, settings
+
+Status of this addendum: **Accepted (revisit)**, decided while building the panel.
+
+**Panel.** One `HistoryPanelViewModel` per tab (`DocumentTabViewModel.HistoryPanel`, made on first use), shown by
+`Controls/HistoryPanel` to the right of the tab's editor in the tab content template (a 300 px column after the editor, so Tab
+reaches it after the editor, as it is drawn). Versions newest first: kind ("Opened", "Changed outside Folio" for `external`,
+"Saved by you", "Restored", "Deleted", "Renamed"), relative time ("5 min ago", "yesterday 14:02") with the exact local time as the
+tooltip, size and size change against the next older version with content. Notes above the list: history is off; a change too
+large to keep ("A change at 14:02 (600 MB) was too large to keep", remembered by `HistoryCapture.LastNotKept` for at most 256
+files while Folio runs, forgotten when a newer version of that file is stored or its history is cleared). The empty list says
+what history covers. The list follows the store: `HistoryRecorder.Recorded` (after every record, on its worker) becomes
+`HistoryCapture.Changed` on the UI thread; an open panel of that file reads its list again and updates its rows in place (same
+row objects for the same index lines), so a selection survives a new version. `IHistoryStore` gained the browsing half
+(`ListAsync`, `ReadAsync`, `ClearFileAsync`, `ClearAllAsync`, `GetSpaceUsedAsync`, `RootDirectory`) so the panel and Settings go
+through the same seam as the recorder.
+
+**Selection.** One selected version: `OpenVersionAsync` (rendered for Markdown, CSV, TSV; text otherwise). Two: `OpenVersionDiffAsync`
+with the older on the left. More than two: a status line says to select one or two. An empty selection keeps what is shown. Captions sent to the page carry seconds ("23:15:40 · agent"): agents often write
+twice in a minute, and the two sides of a diff must not read the same. Compare
+with current (the buffer, labelled "Current, not saved" when dirty) and Compare with previous are buttons; Enter in the list compares
+with current. Versions are decoded with the document's detection rules (`DocumentCodec.Decode`) off the UI thread; a newer selection
+makes an older answer stale (generation counter). `differsOnlyInEncoding` is set when the bytes differ and the texts have the same
+lines (equal after CR LF and CR become LF), because Monaco compares lines, not terminators. A deleted version without content, a
+blob that is missing or damaged, or bytes that look binary say so in the status line and show nothing.
+
+**HTML versions: source in the page (decided).** A version of an HTML file is shown as read-only text in the page, as folio-d64.1.3
+built it, not rendered in the host's isolated HTML view. Rendering an old version would need a second isolated WebView2 (or reusing
+the live one, which would swap the user's view and its script and remote-content state) fed from bytes Folio did not read from the
+file, and it would run an old version's markup with the tab's current script setting; the source view has none of those risks and
+the diff, which is what a user checking an agent's change needs, is a source diff anyway. Revisit if users ask to see an old HTML
+version rendered. While a version view is open, an HTML or LaTeX tab shows its editor page alone (`TabEditor.Panes`,
+`DocumentTabViewModel.IsHistoryViewOpen` from the page's `history.state`), because in Rendered mode the page has no width; closing
+the view gives the mode back. Focus Next Region treats the page as shown meanwhile.
+
+**Shortcut: Ctrl+Alt+H** for View > Local History (`view.history`, also in the Command Palette). Checked against the command
+registry (no other command and no scoped gesture uses it; the test asserts exactly one), Monaco's default keybindings (none on
+Ctrl+Alt+H) and the page's own keys (Alt+Shift+O outline, F8 changes, Ctrl+F find); the page forwards it like every registry gesture
+(ADR 0123). Ctrl+Alt is AltGr on some layouts, as for the existing Ctrl+Alt+S and Ctrl+Alt+P; no layout in Windows' list maps
+AltGr+H to a character we know of, but that was not tested on every layout.
+
+**Restore (owner decision q41).** The version's bytes are decoded with the tab's encoding (`ForcedEncoding` = the tab's kind). When
+they are not valid in it (or not text), Folio asks: "Restore as text?" naming the tab's encoding and how the bytes read with the
+detection rules (with the replacement character for unreadable bytes when that decode is lossy); declined, nothing changes; bytes that look binary
+are refused with a message. The target is `TextDocument.Create(text, tab encoding, tab new-line ending, tab disk state)`: the
+version's text with its own line terminators, the tab's encoding and BOM, so the next save writes the tab's encoding. The
+replacement goes through `IEditorPageLink.ReplaceThroughPageAsync` exactly like Replace in Files: one `doc.applyEdits` batch (one
+Monaco undo step, `pushStackElement` before and after), Core takes it from the echo, a keystroke that races it wins and the restore
+reports "Not restored: the document changed meanwhile". The wire reason is `revert`: the page treats every host edit alike, and a new
+`restore` value would be a bridge contract change with no difference in behaviour. The version view is closed first so the user
+sees the restored text in the editor. A read-only tab cannot restore (button disabled, status says why).
+
+**When `restored` is recorded (decided).** Not at restore time: the file has not changed then (SPEC 5.3), so there is no version to
+record. The tab remembers the restored text; the next successful save whose text is exactly that text is recorded as `restored`
+instead of `saved` (`HistoryCapture.Saved(result, kind)`), and any save clears the memory. A restore followed by edits and a save
+is a `saved` version: what was written is no longer the restored version.
+
+**Clear.** "Clear this file's history..." in the panel and "Clear history..." (all files) in Settings > Files > Local history, each
+behind a confirmation that says the files themselves are not changed and that it cannot be undone. Both go through
+`HistoryCapture`, which raises `Changed` so open panels empty themselves. Settings also shows the space used ("3 MB used, for 2
+files", measured when the window opens and after a clear) and the history folder with "Open folder..." (a "Stored history" card,
+present only when the app passes a history service). The existing cards were reworded: the switch says where to find the versions,
+the caps say what happens at the limit, and the age error reads "History age must be from 1 to 3650 days".
+
+**Focus.** A new last region, `FocusRegion.History`, right of everything (an HTML tab's isolated view included). F6 gives the
+version list the keyboard (its selected row, else the first, else Close); Esc in the panel closes it (and the version view).
+Everything has a UI Automation name; the list rows read "Changed outside Folio, 5 min ago, 8 B, +4 B"; the view status and the
+action status are polite live regions.
+
+**Not verified.** Keyboard focus in the panel was not checked with real input (the WPF test window is never activated; the UI test
+drives UI Automation patterns). The panel with a real screen reader. A restore into a tab of several megabytes (the line diff runs on
+the thread pool above 256 KB, as for Replace in Files, but was not timed). AltGr layouts for Ctrl+Alt+H.
+

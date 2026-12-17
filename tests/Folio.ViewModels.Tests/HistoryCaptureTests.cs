@@ -366,5 +366,17 @@ public sealed class HistoryCaptureTests : IDisposable
         }
 
         public Task<HistoryMaintenanceResult> MaintainAsync(CancellationToken cancellationToken = default) => inner.MaintainAsync(cancellationToken);
+
+        public string RootDirectory => inner.RootDirectory;
+
+        public Task<HistoryListResult> ListAsync(string path, CancellationToken cancellationToken = default) => inner.ListAsync(path, cancellationToken);
+
+        public Task<HistoryReadResult> ReadAsync(string hash, CancellationToken cancellationToken = default) => inner.ReadAsync(hash, cancellationToken);
+
+        public Task<HistoryMaintenanceResult> ClearFileAsync(string path, CancellationToken cancellationToken = default) => inner.ClearFileAsync(path, cancellationToken);
+
+        public Task<HistoryMaintenanceResult> ClearAllAsync(CancellationToken cancellationToken = default) => inner.ClearAllAsync(cancellationToken);
+
+        public Task<HistorySpaceUsed> GetSpaceUsedAsync(CancellationToken cancellationToken = default) => inner.GetSpaceUsedAsync(cancellationToken);
     }
 }

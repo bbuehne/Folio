@@ -63,6 +63,33 @@ public sealed class HistoryRecorderTests : IDisposable
         Assert.Equal(3, recorder.Counts.Stored);
     }
 
+    [Fact]
+    public async Task Every_record_raises_Recorded_with_the_stores_answer_and_a_throwing_handler_does_not_stop_the_queue()
+    {
+        HistoryRecorder recorder = Recorder();
+        var seen = new List<HistoryRecordedEventArgs>();
+        recorder.Recorded += (_, e) =>
+        {
+            lock (seen) seen.Add(e);
+        };
+        recorder.Recorded += (_, _) => throw new InvalidOperationException("a broken panel");
+        _store.Script.Enqueue(_ => new HistoryRecordResult(HistoryRecordStatus.Stored, null, true, null));
+        _store.Script.Enqueue(_ => new HistoryRecordResult(HistoryRecordStatus.TooLarge, null, false, "too large"));
+
+        Assert.True(recorder.Capture(Version("one")));
+        Assert.True(recorder.Capture(Version("two")));
+        Assert.True(recorder.Capture(Version("three")));
+        await recorder.WhenIdleAsync(Ct);
+
+        lock (seen)
+        {
+            Assert.Equal(["one", "two", "three"], seen.Select(e => TextOf(e.Request)));
+            Assert.Equal([HistoryRecordStatus.Stored, HistoryRecordStatus.TooLarge, HistoryRecordStatus.Stored], seen.Select(e => e.Status));
+        }
+
+        Assert.Same(_store, recorder.Store);
+    }
+
     // ---- backpressure -------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -376,5 +403,18 @@ public sealed class HistoryRecorderTests : IDisposable
 
             return new HistoryMaintenanceResult(HistoryMaintenanceStatus.Done, 0, 0, 0, 0, 0, 0);
         }
+
+        // The recorder only records and maintains; the browsing half of the seam is not scripted.
+        public string RootDirectory => string.Empty;
+
+        public Task<HistoryListResult> ListAsync(string path, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<HistoryReadResult> ReadAsync(string hash, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<HistoryMaintenanceResult> ClearFileAsync(string path, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<HistoryMaintenanceResult> ClearAllAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<HistorySpaceUsed> GetSpaceUsedAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

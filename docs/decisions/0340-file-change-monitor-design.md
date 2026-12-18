@@ -83,3 +83,25 @@ the file open, whatever its sharing mode. Folio cannot avoid that; it keeps the 
   quiet period, never past `MaxDelay` after it was first due, so the probe does not land in the save's rename.
 - Measured before and after in ADR 0375: a 10 MB file saved at a random pace went from 13% to 23% blocked saves to 0;
   a continuous burst is still probed every 400 ms and can collide (0 to 2.5%).
+
+## Amendment 2026-12-18 (folio-dhs): a failed stat is not a missing file
+
+CI run 50224985713 reported `Deleted` then `Reappeared` during 40 quick rename-overs of a watched file
+(`RapidBurst_LandsOnTheFinalContent_WithFewEvents`). The stat used `FileInfo.Exists`, which is false for *any* error, and
+its catch block also returned "missing": an access-denied or delete-pending name while another program renames over the
+file counted as missing, and two such stats `DeleteConfirmDelay` apart confirmed a deletion.
+
+- `IFileSystemAccess.Stat` returns `FileStat.Missing` only for "not found": the file, a folder on the way to it, or a
+  link's final target (`FileNotFoundException`, `DirectoryNotFoundException`, `DriveNotFoundException`, after
+  `FileInfo.Exists` says false it asks again with `File.GetAttributes`, which tells the cases apart). Any other failure is
+  `FileStat.Unknown` (`Indeterminate`).
+- **Probe:** a failed read followed by an indeterminate stat is handled like an unreadable file (the existing read backoff,
+  then one `Unreadable`), never as missing. It neither starts nor confirms a deletion: a pending deletion starts over, so
+  `Deleted` needs "not found" twice, `DeleteConfirmDelay` apart, with no failed or successful look in between.
+- **Poll:** an indeterminate stat schedules a probe (which then applies the rule above).
+- **Folders:** an indeterminate stat of an entry emits nothing for it and requests a rescan, which lists the folder without
+  opening the entry; a rename whose old name cannot be stat'ed is not taken as a clean rename.
+- Consequence: a dropped network share used to become `Deleted` after 300 ms; it is now `Unreadable` after the read backoff
+  (about 4 s), which describes it better. A real deletion is reported exactly as before.
+- Tests: `ChangeMonitorEngineTests` (transient error during a pending deletion, alone, and a failed read with a real
+  not-found), `FolderWatchTests.FailedStat_*`, `PhysicalFileSystemAccessTests.Stat_*`. The integration test is unchanged.

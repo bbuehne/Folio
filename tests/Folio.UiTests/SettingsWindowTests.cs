@@ -43,11 +43,11 @@ public class SettingsWindowTests
             $"The settings window did not show the page '{title}'.");
     }
 
-    private static JsonNode? ReadSettings(TestWorkspace workspace) =>
-        File.Exists(workspace.SettingsFile) ? JsonNode.Parse(File.ReadAllText(workspace.SettingsFile)) : null;
+    // Folio replaces settings.json atomically while these poll it: PolledFile.ReadJson retries a read that lands in the
+    // replace and returns null only for a file that is really absent (folio-tb3, CI run 50224985713).
+    private static JsonNode? ReadSettings(TestWorkspace workspace) => PolledFile.ReadJson(workspace.SettingsFile);
 
-    private static string? ReadTheme(TestWorkspace workspace) =>
-        File.Exists(workspace.SettingsFile) ? (string?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["theme"] : null;
+    private static string? ReadTheme(TestWorkspace workspace) => (string?)ReadSettings(workspace)?["theme"];
 
     private static void WaitForPaintedWindow(Window window, bool light)
     {
@@ -100,7 +100,7 @@ public class SettingsWindowTests
         ShellTests.WaitForTheme(main, "Dark", light: false);
         WaitForPaintedWindow(settings, light: false);
         Assert.True(Retry.WhileFalse(() => ReadTheme(workspace) == "dark", FolioApp.Timeout).Result, "settings.json never got theme dark");
-        Assert.Equal(7, (int?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))!["futureKey"]); // other keys survive
+        Assert.Equal(7, (int?)ReadSettings(workspace)!["futureKey"]); // other keys survive
 
         FolioApp.Find(settings, "Setting_Theme_Light").Patterns.SelectionItem.Pattern.Select();
         ShellTests.WaitForTheme(main, "Light", light: true);
@@ -213,7 +213,7 @@ public class SettingsWindowTests
 
         fontSize.Patterns.Value.Pattern.SetValue("20");
         Assert.True(Retry.WhileFalse(
-            () => File.Exists(workspace.SettingsFile) && (int?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["editor"]?["fontSize"] == 20,
+            () => (int?)ReadSettings(workspace)?["editor"]?["fontSize"] == 20,
             FolioApp.Timeout).Result, "settings.json never got fontSize 20");
     }
 

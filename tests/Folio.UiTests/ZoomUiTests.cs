@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 using Xunit;
@@ -68,7 +67,7 @@ public class ZoomUiTests
         size.Select("150%");
 
         Assert.True(
-            Retry.WhileFalse(() => PolledFile.TryReadText(workspace.SettingsFile) is { } json && (double?)JsonNode.Parse(json)?["display"]?["interfaceScale"] == 1.5, FolioApp.Timeout).Result,
+            Retry.WhileFalse(() => (double?)PolledFile.ReadJson(workspace.SettingsFile)?["display"]?["interfaceScale"] == 1.5, FolioApp.Timeout).Result,
             "settings.json never got display.interfaceScale 1.5");
         double scaledMenu = 0;
         Assert.True(

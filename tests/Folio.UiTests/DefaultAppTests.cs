@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 using Folio.Core.Integration;
@@ -79,8 +78,7 @@ public class DefaultAppTests
 
         Assert.True(
             Retry.WhileFalse(
-                () => File.Exists(workspace.SettingsFile)
-                    && (bool?)JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["fileAssociations"]?["askToMakeDefault"] == false,
+                () => (bool?)PolledFile.ReadJson(workspace.SettingsFile)?["fileAssociations"]?["askToMakeDefault"] == false,
                 FolioApp.Timeout).Result,
             "Don't ask again was not saved.");
         Assert.True(Retry.WhileFalse(() => !BannerShown(main), FolioApp.Timeout).Result, "The notice stayed.");

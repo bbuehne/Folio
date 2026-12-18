@@ -70,6 +70,39 @@ public sealed class PhysicalFileSystemAccessTests
         Assert.True(Fs.Stat(temp.File("folder.md")).IsDirectory); // The engine treats this as "missing" (ChangeMonitorEngine.Probe).
     }
 
+    [Fact]
+    public void Stat_NotFound_IsMissing_NotUnknown_ForTheFileAndForAMissingFolderOnTheWay()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("there.md"), "x");
+
+        FileStat there = Fs.Stat(temp.File("there.md"));
+        Assert.True(there.Exists);
+        Assert.False(there.Indeterminate);
+        Assert.Equal(1, there.Length);
+
+        Assert.Equal(FileStat.Missing, Fs.Stat(temp.File("nope.md")));
+        Assert.Equal(FileStat.Missing, Fs.Stat(Path.Combine(temp.Path, "no-folder", "nope.md")));
+        Assert.True(Fs.Stat(temp.File("nope.md")).IsMissing);
+    }
+
+    [Fact]
+    public void Stat_BrokenSymbolicLink_IsMissing()
+    {
+        using var temp = new TempDirectory();
+        string link = temp.File("link.md");
+        try
+        {
+            File.CreateSymbolicLink(link, temp.File("target-that-does-not-exist.md"));
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip("Creating a symbolic link needs Developer Mode or elevation on this machine.");
+        }
+
+        Assert.Equal(FileStat.Missing, Fs.Stat(link));
+    }
+
     private static int MemoryMarshalArrayLength(ReadOnlyMemory<byte> memory) =>
         System.Runtime.InteropServices.MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment) ? segment.Array!.Length : memory.Length;
 }

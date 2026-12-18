@@ -302,6 +302,89 @@ public sealed class ChangeMonitorEngineTests
         Assert.Equal(EngineHarness.Hash("new"), change.Content!.Sha256);
     }
 
+    // folio-dhs: a failed stat (access denied, delete-pending during another program's rename-over) is not "missing".
+    // CI run 50224985713 reported Deleted then Reappeared for 40 rename-overs because such failures counted as missing.
+
+    [Fact]
+    public void TransientError_DuringAPendingDeletion_DoesNotConfirmIt_AndTheRenamedOverFileIsOneChanged()
+    {
+        using var h = new EngineHarness();
+        string path = h.OpenWatched("a.md", "old");
+
+        h.Fs.Delete(path);
+        h.Watchers.Deleted(path);
+        h.RunMs(100); // Probed: not found, the deletion is pending until it is confirmed.
+        Assert.Empty(h.Events);
+
+        // The new file lands, but the confirming probe's read and stat both fail as they do during a rename-over.
+        h.Fs.Write(path, "new");
+        h.Fs.FailTransiently(path, reads: 1, stats: 1);
+        h.RunFor(TimeSpan.FromSeconds(3));
+
+        FileChange change = Assert.Single(h.FileChanges);
+        Assert.Equal(FileChangeKind.Changed, change.Kind);
+        Assert.Equal(EngineHarness.Hash("new"), change.Content!.Sha256);
+    }
+
+    [Fact]
+    public void TransientError_DuringAPendingDeletion_RestartsTheConfirmDelay_ThenARealDeletionIsReported()
+    {
+        using var h = new EngineHarness();
+        string path = h.OpenWatched("a.md", "old");
+
+        h.Fs.Delete(path);
+        h.Watchers.Deleted(path);
+        h.RunMs(100); // Not found at +75 ms: confirmation due at +375 ms.
+        h.Fs.FailTransiently(path, reads: 1, stats: 1);
+        h.RunMs(290); // The +375 ms probe failed: before folio-dhs this confirmed the deletion.
+        Assert.Empty(h.Events);
+
+        // Not found again right after the failure: a full confirm delay from there, then one Deleted.
+        h.RunMs(200);
+        Assert.Empty(h.Events);
+        h.RunMs(300);
+        FileChange deleted = Assert.Single(h.FileChanges);
+        Assert.Equal(FileChangeKind.Deleted, deleted.Kind);
+        Assert.Equal(EngineHarness.Hash("old"), deleted.PreviousSha256);
+    }
+
+    [Fact]
+    public void TransientErrorAlone_NeverReportsDeleted_ButUnreadableOnce_ThenTheChange()
+    {
+        using var h = new EngineHarness();
+        string path = h.OpenWatched("a.md", "old");
+
+        h.Fs.FailTransiently(path, reads: 1000, stats: 1000);
+        h.Watchers.Changed(path);
+        h.RunFor(TimeSpan.FromSeconds(20)); // Probes, backoff retries and stat polls all fail.
+        FileChange unreadable = Assert.Single(h.FileChanges);
+        Assert.Equal(FileChangeKind.Unreadable, unreadable.Kind);
+
+        h.Fs.FailTransiently(path, reads: 0, stats: 0);
+        h.Fs.Write(path, "new");
+        h.Watchers.Changed(path);
+        h.RunFor(TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain(h.FileChanges, c => c.Kind == FileChangeKind.Deleted);
+        Assert.Equal(FileChangeKind.Changed, h.FileChanges.Last().Kind);
+        Assert.Equal(EngineHarness.Hash("new"), h.FileChanges.Last().Content!.Sha256);
+    }
+
+    [Fact]
+    public void FailedRead_WhereTheStatFindsNothing_IsStillADeletionAfterTheConfirmDelay()
+    {
+        using var h = new EngineHarness();
+        string path = h.OpenWatched("a.md", "old");
+
+        h.Fs.Delete(path);
+        h.Fs.FailTransiently(path, reads: 1000, stats: 0); // The read fails, but the stat says "not found".
+        h.Watchers.Deleted(path);
+        h.RunMs(300);
+        Assert.Empty(h.Events);
+        h.RunMs(200);
+        FileChange deleted = Assert.Single(h.FileChanges);
+        Assert.Equal(FileChangeKind.Deleted, deleted.Kind);
+    }
+
     [Fact]
     public void TornRead_IsProbedAgain_InsteadOfReportingAHalfWrittenFile()
     {

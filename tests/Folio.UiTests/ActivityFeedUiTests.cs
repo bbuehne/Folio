@@ -51,8 +51,10 @@ public class ActivityFeedUiTests
         // Open (the row's button, as a screen reader invokes it): the file opens in a tab and the row says it is open.
         FolioApp.Find(rows[1], "ActivityOpen").AsButton().Invoke();
         FolioApp.WaitForTabs(window, "two.md");
-        WaitUntil(() => Rows(panel).FirstOrDefault(r => r.Name.StartsWith("two.md", StringComparison.Ordinal)) is { } r && r.Name.EndsWith("open in a tab", StringComparison.Ordinal),
-            () => "the row of an open file must say so");
+        // The name says the file is open, then the tab's watch mode (ADR 0838: the row shows it; new tabs start Live).
+        WaitUntil(() => Rows(panel).FirstOrDefault(r => r.Name.StartsWith("two.md", StringComparison.Ordinal)) is { } r
+                && r.Name.EndsWith(", open in a tab, Live: changes on disk show automatically", StringComparison.Ordinal),
+            () => "the row of an open file must say so, with the tab's watch mode");
         Assert.Equal("Go to tab two.md", FolioApp.Find(Rows(panel)[1], "ActivityOpen").Name);
 
         // Follow on: a write to a file that is not open opens it in a new tab and selects it.

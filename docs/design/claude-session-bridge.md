@@ -222,3 +222,20 @@ Reported by the CC-Docket orchestrator at the owner's request; facts, not decisi
 - **Privacy:** CC-Docket's README promises nothing leaves a session beyond counts unless the person turns sharing on, so full item
   text reaching Folio needs an **opt-in** in CC-Docket (and a README change). This fits the owner's "toggleable" rule.
 - **Not tested:** whether an organisation's web-fetch policy blocks a mod's request to localhost.
+
+### Owner decision (2026-12-18): develop all three shapes
+
+| Shape | Who builds it | Folio's part |
+| --- | --- | --- |
+| **(a) CC-Docket (or any mod) calls a server Folio runs** | Folio | A local endpoint speaking the inbox protocol, reachable by a mod's `$.http.fetch`. |
+| **(b) CC-Docket starts a helper server; Folio and later a phone talk to it** | CC-Docket | A connector (ADR 0841) that is a client of that server. |
+| **(c) Folio's `folio-link` mod calls `$.docket` and relays to Folio** | Folio (mod), CC-Docket (`$.docket`) | The mod; it reaches Folio through (a) or the bridge. |
+
+All three carry the same versioned messages (ADR 0840), each can be switched off (ADR 0841), and the iOS companion later reaches
+sessions through the desktop hub or a server (ADR 0842), which (a) and (b) are steps towards.
+
+**Security rule for (a):** a server on `127.0.0.1` can be reached by every local process and, through the browser, by web pages
+(cross-site requests, DNS rebinding). So Folio's endpoint must: prefer a **Unix domain socket** in the user's own folder (Windows 10+
+supports them, and `$.http.fetch` can use one) over a TCP port; if TCP is ever used, bind to loopback only, require a per-user
+secret from a file only the user can read, check the `Host` header, and send no CORS headers. The pipe's existing rule stays:
+current user only. This needs its own ADR before it is built.

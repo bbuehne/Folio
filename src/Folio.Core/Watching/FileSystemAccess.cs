@@ -100,7 +100,14 @@ internal interface IFileSystemAccess
     /// As above; with <paramref name="recursive"/> false only the root itself is listed (its direct children, folders included,
     /// are entries; nothing inside them is opened): a children-only watch of a huge folder costs one listing (folio-y2u.10).
     /// </summary>
-    TreeListing EnumerateTree(string root, Func<string, bool> exclude, bool recursive, CancellationToken cancellationToken);
+    TreeListing EnumerateTree(string root, Func<string, bool> exclude, bool recursive, CancellationToken cancellationToken) =>
+        EnumerateTree(root, exclude, static _ => false, recursive, cancellationToken);
+
+    /// <summary>
+    /// As above, and a folder for which <paramref name="doNotDescend"/> is true is an entry of the listing but is not opened
+    /// (folio-844): the workspace watch knows that node_modules, .git, bin and obj are there without listing what is inside.
+    /// </summary>
+    TreeListing EnumerateTree(string root, Func<string, bool> exclude, Func<string, bool> doNotDescend, bool recursive, CancellationToken cancellationToken);
 
     /// <summary>True for paths where change notifications are not trusted and polling is the only mechanism (ADR 0342).</summary>
     bool IsPollOnly(string path);
@@ -279,7 +286,7 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
         return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(Convert.ToHexStringLower(sha.GetHashAndReset()), total, time, null), null, changing);
     }
 
-    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, bool recursive, CancellationToken cancellationToken)
+    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, Func<string, bool> doNotDescend, bool recursive, CancellationToken cancellationToken)
     {
         var result = new List<TreeEntry>();
         var unlisted = new List<string>();
@@ -341,7 +348,7 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
                 result.Add(new TreeEntry(info.FullName, stat));
 
                 // Do not follow directory links/junctions: they can loop and may leave the workspace.
-                if (recursive && isDirectory && info.LinkTarget is null)
+                if (recursive && isDirectory && info.LinkTarget is null && !doNotDescend(info.FullName))
                 {
                     pending.Push(info.FullName);
                 }

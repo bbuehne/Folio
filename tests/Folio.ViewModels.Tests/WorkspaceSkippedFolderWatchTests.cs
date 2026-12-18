@@ -405,3 +405,132 @@ public sealed class SkippedFolderEventRoutingTests : IDisposable
         Assert.Equal(["report.md"], window.ActivityFeed.Rows.Select(r => r.Name));
     }
 }
+
+/// <summary>
+/// folio-844: the workspace watch reports a skipped folder itself appearing, going or being renamed (never what is inside it). The
+/// tree's row follows at once, an expanded one that goes loses its children-only watch, and the activity feed lists none of it
+/// (ADR 0835: it lists files only, and never files inside node_modules, .git, bin or obj).
+/// </summary>
+public sealed class SkippedFolderItselfTests : IDisposable
+{
+    private readonly TestApp _t = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeFolderChangeSource _source = new();
+    private readonly ExternalChangeService _service;
+    private readonly string _root;
+
+    public SkippedFolderItselfTests()
+    {
+        _t.App.ActivityTime = _time;
+        _service = new ExternalChangeService(
+            _source, _t.Dispatcher, _t.Dialogs, _t.App.CloseTabFromNoticeAsync, null, NullLogger.Instance, _time, null, startReader: false);
+        _t.App.AttachChangeMonitor(_service);
+        _root = _t.Temp.File("ws");
+        Directory.CreateDirectory(_root);
+    }
+
+    private static CancellationToken Ct => TestToken.Ct;
+
+    public void Dispose()
+    {
+        _t.Dispose();
+        _source.Dispose();
+    }
+
+    private string Write(string relative, string text = "x\n")
+    {
+        string path = Path.Combine(_root, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    // An event of the workspace's own (recursive) watch, as the monitor reports it.
+    private async Task DeliverAsync(WorkspaceViewModel workspace, string path, FolderEntryChangeKind kind, string? oldPath = null)
+    {
+        await _service.DeliverAsync(new FolderEntryChange(_time.GetUtcNow(), PathPolicy.Normalize(_root), path, kind, IsDirectory: true, oldPath));
+        await workspace.WhenIdleAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(1));
+    }
+
+    private async Task<(WindowViewModel Window, WorkspaceViewModel Workspace)> OpenAsync()
+    {
+        WindowViewModel window = _t.App.NewWindow();
+        await window.OpenFolderAsync(_root);
+        WorkspaceViewModel workspace = window.Workspace!;
+        await workspace.WhenIdleAsync(Ct);
+        return (window, workspace);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("docs")]
+    public async Task A_skipped_folder_appearing_and_going_updates_the_tree_at_once_and_never_the_feed(string parent)
+    {
+        Write("docs/a.md");
+        (WindowViewModel window, WorkspaceViewModel workspace) = await OpenAsync();
+        IReadOnlyList<WorkspaceItemViewModel> level = workspace.Items;
+        if (parent.Length > 0)
+        {
+            WorkspaceItemViewModel folder = workspace.Items.Single(i => i.Name == parent);
+            folder.IsExpanded = true;
+            await workspace.WhenIdleAsync(Ct);
+            level = folder.Children;
+        }
+
+        string nm = Path.Combine(_root, parent, "node_modules");
+        Write(Path.Combine(parent, "node_modules", "left-pad", "index.js"));
+        await DeliverAsync(workspace, nm, FolderEntryChangeKind.Created);
+
+        WorkspaceItemViewModel row = Assert.Single(level, i => i.Name == "node_modules");
+        Assert.True(row.IsFolder);
+        Assert.True(row.IsIgnored); // shown dimmed, as after a Refresh
+        Assert.Empty(window.ActivityFeed.Rows);
+
+        Directory.Delete(nm, recursive: true);
+        await DeliverAsync(workspace, nm, FolderEntryChangeKind.Deleted);
+
+        Assert.DoesNotContain(level, i => i.Name == "node_modules");
+        Assert.Empty(window.ActivityFeed.Rows);
+    }
+
+    [Fact]
+    public async Task An_expanded_skipped_folder_that_is_deleted_loses_its_row_and_its_children_watch()
+    {
+        Write("node_modules/left-pad/index.js");
+        (WindowViewModel window, WorkspaceViewModel workspace) = await OpenAsync();
+        string nm = Path.Combine(_root, "node_modules");
+        workspace.Items.Single(i => i.Name == "node_modules").IsExpanded = true;
+        await workspace.WhenIdleAsync(Ct);
+        (_, FakeChangeSource.FakeWatch handle) = Assert.Single(_source.ChildWatches);
+        Assert.True(workspace.WatchesChildrenOf(nm));
+
+        Directory.Delete(nm, recursive: true); // rm -rf node_modules
+        await DeliverAsync(workspace, nm, FolderEntryChangeKind.Deleted);
+
+        Assert.DoesNotContain(workspace.Items, i => i.Name == "node_modules");
+        Assert.True(handle.Disposed);
+        Assert.False(workspace.WatchesChildrenOf(nm));
+        Assert.Empty(window.ActivityFeed.Rows);
+    }
+
+    [Fact]
+    public async Task A_folder_renamed_to_a_skipped_name_moves_its_row_and_its_files_leave_the_feed()
+    {
+        string a = Write("staging/a.md");
+        (WindowViewModel window, WorkspaceViewModel workspace) = await OpenAsync();
+        await _service.DeliverAsync(new FolderEntryChange(_time.GetUtcNow(), PathPolicy.Normalize(_root), a, FolderEntryChangeKind.Changed, false, Length: 2));
+        await workspace.WhenIdleAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(["a.md"], window.ActivityFeed.Rows.Select(r => r.Name)); // the feed is listening
+
+        string staging = Path.Combine(_root, "staging");
+        string nm = Path.Combine(_root, "node_modules");
+        Directory.Move(staging, nm);
+        await DeliverAsync(workspace, nm, FolderEntryChangeKind.Renamed, staging);
+
+        Assert.Equal(["node_modules"], workspace.Items.Select(i => i.Name));
+        Assert.True(workspace.Items[0].IsIgnored);
+        Assert.Empty(window.ActivityFeed.Rows); // its files are inside a skipped folder now, which the feed never lists
+    }
+}

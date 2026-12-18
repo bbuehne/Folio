@@ -547,7 +547,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         || path.EndsWith(Path.Combine(".git", "info", "exclude"), StringComparison.OrdinalIgnoreCase);
 
     // The workspace watch does not descend into the default skipped folders (node_modules, .git, bin, obj), which can be huge and
-    // busy (ADR 0523); an expanded one gets a children-only watch instead (SyncChildWatches, folio-y2u.10).
+    // busy (ADR 0523); an expanded one gets a children-only watch instead (SyncChildWatches, folio-y2u.10). The folder itself is
+    // still reported (folio-844), so its row appears or goes as npm install or rm -rf node_modules runs.
     private static bool IsWatchExcluded(string fullPath) =>
         WorkspaceDefaults.ExcludedDirectoryNames.Contains(Path.GetFileName(fullPath), StringComparer.OrdinalIgnoreCase);
 

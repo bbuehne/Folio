@@ -151,7 +151,11 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
         Clear();
     }
 
-    /// <summary>A change under the window's watched folder (routed by <see cref="AppViewModel"/>, ADR 0523).</summary>
+    /// <summary>
+    /// A change under the window's watched folder (routed by <see cref="AppViewModel"/>, ADR 0523). A skipped folder itself
+    /// appearing, going or renamed (node_modules, folio-844) lists nothing: folders are never rows, nothing inside a skipped folder
+    /// is ever a row, and rows moved into one leave the feed (<see cref="MoveRowsUnder"/>).
+    /// </summary>
     internal void OnFolderChange(FolderEntryChange change)
     {
         ArgumentNullException.ThrowIfNull(change);

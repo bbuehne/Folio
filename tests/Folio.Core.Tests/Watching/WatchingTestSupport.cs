@@ -16,6 +16,7 @@ internal sealed class FakeFileSystem : IFileSystemAccess
     private readonly Dictionary<string, FakeFile> _files = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _directories = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pollOnlyPrefixes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _opened = [];
     private long _clock = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
 
     public int ReadCount { get; private set; }
@@ -269,7 +270,19 @@ internal sealed class FakeFileSystem : IFileSystemAccess
     /// <summary>Children-only listings so far (<c>recursive: false</c>, folio-y2u.10).</summary>
     public int ChildListingCount { get; private set; }
 
-    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, bool recursive, CancellationToken cancellationToken)
+    /// <summary>
+    /// Folders a listing opened (read the entries of) at or below <paramref name="folder"/>, counting each listing: a skipped
+    /// folder is an entry of its parent's listing but is never opened (folio-844).
+    /// </summary>
+    public int OpensAtOrBelow(string folder)
+    {
+        lock (_gate)
+        {
+            return _opened.Count(d => d.Equals(folder, StringComparison.OrdinalIgnoreCase) || Under(d, folder));
+        }
+    }
+
+    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, Func<string, bool> doNotDescend, bool recursive, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
@@ -290,7 +303,7 @@ internal sealed class FakeFileSystem : IFileSystemAccess
             foreach (string dir in _failingListings.Where(f => f.Value > 0).Select(f => f.Key).OrderBy(d => d.Length).ToList())
             {
                 bool reached = _directories.Contains(dir)
-                    && (dir.Equals(root, StringComparison.OrdinalIgnoreCase) || (recursive && Under(dir, root) && !ExcludedOnTheWay(root, dir, exclude)))
+                    && (dir.Equals(root, StringComparison.OrdinalIgnoreCase) || (recursive && Under(dir, root) && !ExcludedOnTheWay(root, dir, exclude) && !doNotDescend(dir) && !InsideNotDescended(root, dir, doNotDescend)))
                     && !unlisted.Any(u => Under(dir, u));
                 if (reached)
                 {
@@ -300,7 +313,17 @@ internal sealed class FakeFileSystem : IFileSystemAccess
             }
 
             bool Listed(string path) => Under(path, root) && !ExcludedOnTheWay(root, path, exclude) && !unlisted.Any(u => Under(path, u))
-                && (recursive || string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase));
+                && (recursive ? !InsideNotDescended(root, path, doNotDescend) : string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase));
+
+            if (!unlisted.Contains(root, StringComparer.OrdinalIgnoreCase))
+            {
+                _opened.Add(root);
+            }
+
+            if (recursive)
+            {
+                _opened.AddRange(_directories.Where(d => Listed(d) && !doNotDescend(d) && !unlisted.Contains(d, StringComparer.OrdinalIgnoreCase)));
+            }
 
             var entries = new List<TreeEntry>();
             foreach (string dir in _directories)
@@ -334,6 +357,20 @@ internal sealed class FakeFileSystem : IFileSystemAccess
     }
 
     public string? LinkTargetDirectory(string path) => null;
+
+    // Like the real listing: a folder doNotDescend matches is an entry, but nothing below it is (folio-844).
+    private static bool InsideNotDescended(string root, string path, Func<string, bool> doNotDescend)
+    {
+        for (string? current = Path.GetDirectoryName(path); current is not null && current.Length > root.Length; current = Path.GetDirectoryName(current))
+        {
+            if (doNotDescend(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool ExcludedOnTheWay(string root, string path, Func<string, bool> exclude)
     {

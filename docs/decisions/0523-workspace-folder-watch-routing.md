@@ -87,3 +87,56 @@ watching the whole skipped tree.
 
 - The workspace watch still never reports a skipped folder itself appearing or disappearing (for example `npm install` creating
   `node_modules` at the root): the exclude predicate drops the folder, not only its contents. Pre-existing; Beads folio-844.
+  Resolved by the folio-844 addendum below.
+
+## Addendum 2026-12-18 (folio-844): the skipped folder itself is an entry
+
+- **Status:** Accepted (revisit)
+
+### Context
+
+The exclude predicate of the workspace watch (`node_modules`, `.git`, `bin`, `obj` by name) dropped the matching path itself, not
+only what is inside it, and the watch's listing left such folders out. So `npm install` creating `node_modules`, or
+`rm -rf node_modules`, was never reported: the tree's row appeared or went only when something else re-listed the parent, or on
+Refresh. The tree itself has always shown these folders (dimmed, `IsIgnored`) once listed.
+
+### Decision
+
+- **Core:** the predicate now means "do not look inside". `ChangeMonitorEngine` drops an event only when a folder *between* the path
+  and the root matches (`IsInsideSkipped`); the matching folder is an entry of its parent like any other, so its creation, deletion
+  and rename are reported, as one `FolderEntryChange` each (`IsDirectory = true`, not `ChildrenOnly`). Its contents are still dropped
+  on arrival, never stat'ed and never listed.
+- `IFileSystemAccess.EnumerateTree` gained a `doNotDescend` predicate: a folder it matches is an entry of the listing but is not opened.
+  The watch's rescans and subtree listings pass the skipped names there (and Folio's scratch files as `exclude`, as before). A subtree
+  added under a skipped name (a folder renamed to `node_modules`) is not listed; a skipped folder renamed to an ordinary name is
+  listed under its new name, as any new folder is.
+- A storm inside `node_modules` costs what it did after folio-y2u.10 plus, per coalesced burst, at most one stat of `node_modules`
+  itself (Windows reports the folder's own write time changing as children are added); a folder's time change is not an event.
+- Listing failures (folio-pfn) are unchanged: a parent that cannot be listed keeps its known `node_modules` entry. A skipped folder
+  is never opened, so it can never be "unlisted" or relisted with the backoff.
+- Side effect, intended: a *file* named `bin` or `obj` is now reported like any file. The tree has always skipped these names only for
+  folders (`WorkspaceTreeLister`), so the watch now agrees with it.
+- **ViewModels:** no change of logic was needed. The event re-lists the parent if it is loaded, so the row appears or goes (dimmed,
+  as after a Refresh). An expanded skipped folder that is deleted loses its row, and with it its children-only watch
+  (`SyncChildWatches` runs when rows are removed); the parent re-list that the folio-844 issue proposed for a children-only watch
+  finding its folder gone is not needed, since the workspace watch now reports it.
+- **Activity feed: ignores these events** (ADR 0835), rather than listing the folder once. The feed lists files only, never folders,
+  and never anything inside a skipped folder, so a `node_modules` row would be the one folder row in the feed and would announce
+  every `npm install` in the middle of the agent's edits. It needs no code: a created folder is not a row, a deleted skipped folder
+  has no rows under it, and rows of a folder renamed to a skipped name leave the feed (`MoveRowsUnder` drops rows whose new path
+  the feed excludes). Before folio-844 that rename was reported as the old folder's deletion, so those rows showed as deleted.
+- Quick Open's index is invalidated by these events as by any folder event (one rebuild per `npm install`); its list does not
+  change for a created or deleted skipped folder. Not optimised: one rebuild per such event is cheap next to the install.
+
+### Platforms
+
+- Logic is in Core (`ChangeMonitorEngine`, `PhysicalFileSystemAccess.EnumerateTree`); no new platform service.
+- **Windows:** the recursive `ReadDirectoryChangesW` watcher already delivers the folder's own events; only the engine's filter
+  changed.
+- **macOS (ADR 0842):** FSEvents reports the folder's own creation and removal like any path; the same filter applies. Design note,
+  not built or tested.
+- **Linux (later):** with inotify the folder's own create/delete arrives on its parent's watch, which exists; the requirement from
+  the folio-y2u.10 addendum stands (the recursive watcher must not add watches below skipped folders), and the `doNotDescend`
+  predicate is the natural place to give it. Design note, not built or tested.
+- **iOS companion:** no folder watching (ADR 0842); not applicable.
+- No stored data and no protocol change.

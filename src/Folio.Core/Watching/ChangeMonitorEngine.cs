@@ -114,7 +114,10 @@ internal sealed class ChangeMonitorEngine : IDisposable
     }
 
     /// <param name="root">The folder.</param>
-    /// <param name="exclude">Optional filter on full paths (recursive watches only); an excluded folder is not descended into.</param>
+    /// <param name="exclude">
+    /// Optional filter on full paths (recursive watches only): a folder it matches is not descended into. The folder itself is
+    /// still an entry, so its appearing, disappearing and renaming are reported (folio-844); nothing inside it is.
+    /// </param>
     /// <param name="recursive">
     /// False for a watch of the folder's direct children only (folio-y2u.10, ADR 0523 addendum): one non-recursive watcher, a
     /// listing of that one folder, and events only for entries whose parent is the folder. Events say so
@@ -392,7 +395,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         foreach (FolderEntry folder in FoldersContaining(key))
         {
-            if (folder.Recursive && IsExcluded(folder, key))
+            if (folder.Recursive && IsInsideSkipped(folder, key))
             {
                 continue; // Inside a skipped folder (node_modules, .git): never looked at, so not even remembered (folio-y2u.10).
             }
@@ -703,7 +706,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         var changes = new List<FolderEntryChange>();
         foreach ((string oldKey, string newKey) in folder.Renames)
         {
-            if (IsExcluded(folder, oldKey) || IsExcluded(folder, newKey)
+            if (IsInsideSkipped(folder, oldKey) || IsInsideSkipped(folder, newKey)
                 || !folder.Snapshot.TryGetValue(oldKey, out FileStat before) || folder.Snapshot.ContainsKey(newKey))
             {
                 continue;
@@ -725,7 +728,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         folder.Renames.Clear();
         foreach (string path in folder.Pending.Order(StringComparer.Ordinal))
         {
-            if (IsExcluded(folder, path))
+            if (IsInsideSkipped(folder, path))
             {
                 continue;
             }
@@ -781,7 +784,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private void Rescan(FolderEntry folder, DateTimeOffset now, bool emit)
     {
         var fresh = new Dictionary<string, FileStat>(PathPolicy.Comparer);
-        TreeListing listing = _fs.EnumerateTree(folder.Key, path => IsExcluded(folder, path), folder.Recursive, _cancellation);
+        TreeListing listing = _fs.EnumerateTree(folder.Key, PathPolicy.IsFolioScratchFile, folder.Exclude, folder.Recursive, _cancellation);
         foreach (TreeEntry entry in listing.Entries)
         {
             fresh[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
@@ -848,12 +851,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private HashSet<string> AddSubtree(FolderEntry folder, string path, FileStat stat)
     {
         folder.Snapshot[path] = stat;
-        if (!stat.IsDirectory || !folder.Recursive)
+        if (!stat.IsDirectory || !folder.Recursive || folder.Exclude(path))
         {
-            return []; // A children-only watch never looks inside a child folder.
+            // A children-only watch never looks inside a child folder; the workspace watch never looks inside a skipped one
+            // (node_modules appearing is one entry, folio-844).
+            return [];
         }
 
-        TreeListing listing = _fs.EnumerateTree(path, p => IsExcluded(folder, p), _cancellation);
+        TreeListing listing = _fs.EnumerateTree(path, PathPolicy.IsFolioScratchFile, folder.Exclude, recursive: true, _cancellation);
         foreach (TreeEntry entry in listing.Entries)
         {
             folder.Snapshot[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
@@ -940,15 +945,17 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     private static HashSet<string> NormalizedSet(IEnumerable<string> paths) => paths.Select(PathPolicy.Normalize).ToHashSet(PathPolicy.Comparer);
 
-    private bool IsExcluded(FolderEntry folder, string path)
+    // True for Folio's scratch files and for anything inside a skipped folder (below the root). The skipped folder itself is not:
+    // it is an entry like any other, only never looked into (folio-844), so the tree hears of node_modules appearing or going.
+    private static bool IsInsideSkipped(FolderEntry folder, string path)
     {
         if (PathPolicy.IsFolioScratchFile(path))
         {
             return true;
         }
 
-        // The path or any folder between it and the root may be excluded.
-        for (string? current = path; current is not null && current.Length > folder.Key.Length; current = Path.GetDirectoryName(current))
+        // Any folder between the path and the root may be skipped.
+        for (string? current = Path.GetDirectoryName(path); current is not null && current.Length > folder.Key.Length; current = Path.GetDirectoryName(current))
         {
             if (folder.Exclude(current))
             {

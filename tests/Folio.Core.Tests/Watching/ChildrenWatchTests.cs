@@ -210,6 +210,8 @@ public sealed class ChildrenWatchTests
         Assert.Equal(
             [Nm(".package-lock.json"), Nm("left-pad")],
             Changes(h).Where(c => c.ChildrenOnly && c.Kind == FolderEntryChangeKind.Deleted).Select(c => c.Path).Order(StringComparer.Ordinal).ToList());
-        Assert.DoesNotContain(Changes(h), c => !c.ChildrenOnly); // The workspace watch never looked inside node_modules.
+        // The workspace watch reports node_modules itself gone (folio-844; before it, nothing), never what was inside it.
+        FolderEntryChange own = Assert.Single(Changes(h), c => !c.ChildrenOnly);
+        Assert.Equal((NodeModules, FolderEntryChangeKind.Deleted, Root), (own.Path, own.Kind, own.Root));
     }
 }

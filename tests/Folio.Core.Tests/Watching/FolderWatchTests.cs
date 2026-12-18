@@ -190,8 +190,10 @@ public sealed class FolderWatchTests
     }
 
     [Fact]
-    public void ExcludedPaths_AreNeitherScannedNorReported()
+    public void ExcludedFolder_IsReportedItself_ItsContentsAreNeitherScannedNorReported()
     {
+        // Before folio-844 the excluded folder itself was dropped too, so `npm install` creating node_modules was never reported
+        // and the tree's row appeared only on a later re-list. The folder is an entry now; what is inside it still is not.
         using EngineHarness h = Watched(path => Path.GetFileName(path) == "node_modules");
         h.Fs.Write(R("node_modules", "pkg", "index.js"), "x");
         h.Watchers.Created(R("node_modules"));
@@ -199,7 +201,11 @@ public sealed class FolderWatchTests
         h.RunMs(200);
         h.Watchers.Error(Root, overflow: true);
         h.RunMs(10);
-        Assert.Empty(h.Events);
+
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("node_modules"), FolderEntryChangeKind.Created, true), (change.Path, change.Kind, change.IsDirectory));
+        Assert.Equal(0, h.Fs.StatsOf(R("node_modules", "pkg", "index.js")));
+        Assert.Equal(0, h.Fs.OpensAtOrBelow(R("node_modules"))); // The overflow's rescan listed the root, not node_modules.
     }
 
     [Fact]

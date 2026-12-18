@@ -32,8 +32,7 @@ public class WelcomeWindowTests
     private static Window? FindWindow(FolioApp app, Window main, string automationId, TimeSpan timeout) =>
         Retry.WhileNull(() => FindWindowNow(app, main, automationId), timeout, TimeSpan.FromMilliseconds(100)).Result;
 
-    private static JsonNode? ReadSettings(TestWorkspace workspace) =>
-        File.Exists(workspace.SettingsFile) ? JsonNode.Parse(File.ReadAllText(workspace.SettingsFile)) : null;
+    private static JsonNode? ReadSettings(TestWorkspace workspace) => PolledFile.ReadJson(workspace.SettingsFile); // folio-tb3
 
     [Fact]
     public void A_first_run_shows_the_Welcome_with_every_change_off_and_Done_saves_the_choices()

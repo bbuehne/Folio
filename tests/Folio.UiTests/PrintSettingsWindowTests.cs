@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 using Xunit;
@@ -55,7 +54,5 @@ public class PrintSettingsWindowTests
     }
 
     private static string? ReadPrint(TestWorkspace workspace, string key) =>
-        File.Exists(workspace.SettingsFile)
-            ? JsonNode.Parse(File.ReadAllText(workspace.SettingsFile))?["print"]?[key]?.ToString()
-            : null;
+        PolledFile.ReadJson(workspace.SettingsFile)?["print"]?[key]?.ToString(); // tolerant of the app's atomic replace (folio-tb3)
 }

@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         WireStatusButton(StatusEncodingButton, CommandIds.EncodingChange);
         WireStatusButton(StatusLineEndingButton, CommandIds.LineEndingChange);
         WireStatusButton(StatusZoomButton, CommandIds.ViewZoomReset);
+        StatusWatchModeButton.Click += OnStatusWatchModeClick;
         AddKeyBindings(app.Commands);
         RebuildRecentMenu();
         app.PropertyChanged += OnAppPropertyChanged;
@@ -251,6 +252,24 @@ public partial class MainWindow : Window
         }
 
         button.Command = command;
+    }
+
+    /// <summary>The status bar's watch mode item opens the three choices above it (ADR 0838): the same items as the tab's menu.</summary>
+    private void OnStatusWatchModeClick(object sender, RoutedEventArgs e)
+    {
+        if (Model.Window.ActiveTab is not { } tab)
+        {
+            return;
+        }
+
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            PlacementTarget = StatusWatchModeButton,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Top,
+        };
+        AutomationProperties.SetAutomationId(menu, "StatusBar_WatchModeMenu");
+        Controls.WatchModeMenu.AddItems(menu, tab, "StatusBar_WatchMode_");
+        menu.IsOpen = true;
     }
 
     /// <summary>Toolbar buttons carry a command id in Tag, like menu items: bind the registry command, name the button, show the gesture in its tooltip.</summary>

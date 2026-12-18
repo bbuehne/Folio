@@ -203,6 +203,12 @@ internal static class WorkspaceCommands
             },
             () => Window() is not null));
 
+        // Per-tab watch mode (folio-q81.2, ADR 0838): the same three choices as the tab's menu and the status bar item. No gestures:
+        // a mode is chosen rarely, and every default chord is taken or the page's own.
+        RegisterWatchMode(registry, CommandIds.ViewWatchLive, "Watch for Changes: Live", Core.Changes.WatchMode.Live, Active);
+        RegisterWatchMode(registry, CommandIds.ViewWatchMonitored, "Watch for Changes: Monitored", Core.Changes.WatchMode.Monitored, Active);
+        RegisterWatchMode(registry, CommandIds.ViewWatchStatic, "Watch for Changes: Static", Core.Changes.WatchMode.Static, Active);
+
         // Change marks (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys (a window capture listener that also
         // leaves them to the diff and version views), so they are ScopedGesture, not DefaultGesture: the shell binds no key for
         // them and the page forwards none, so a press is never handled twice. The menu and palette show them; Clear has none
@@ -426,4 +432,18 @@ internal static class WorkspaceCommands
                 return Task.CompletedTask;
             },
             () => active() is { } tab && tab.AvailableViewModes.Contains(mode)));
+
+    private static void RegisterWatchMode(
+        CommandRegistry registry,
+        string id,
+        string name,
+        Core.Changes.WatchMode mode,
+        Func<DocumentTabViewModel?> active) =>
+        registry.Register(new FolioCommand(id, name, View, null,
+            (_, _) =>
+            {
+                active()!.SetWatchModeCommand.Execute(mode);
+                return Task.CompletedTask;
+            },
+            () => active() is not null));
 }

@@ -80,7 +80,7 @@ public sealed class DocumentTabControlTests
                 var item = (TabItem)control.ItemContainerGenerator.ContainerFromItem(untitled);
 
                 Assert.Equal("Unsaved document", item.ToolTip);
-                Assert.Equal("Unsaved document", AutomationProperties.GetHelpText(item));
+                Assert.Equal("Unsaved document. Live: changes on disk show automatically", AutomationProperties.GetHelpText(item)); // path, then the watch mode (ADR 0838)
             }
             finally
             {

@@ -21,7 +21,7 @@ public class ShellTests
         Window window = app.WaitForWindow();
 
         AutomationElement tab = Assert.Single(FolioApp.WaitForTabs(window, "alerts.md"));
-        Assert.Equal(file, tab.HelpText); // the full path: the tab's tool tip text (folio-8gx.6)
+        Assert.StartsWith(file + ". ", tab.HelpText, StringComparison.Ordinal); // the full path (the tab's tool tip text, folio-8gx.6), then the watch mode (ADR 0838)
         Assert.True(Retry.WhileFalse(() => window.Title == "alerts.md - Folio", FolioApp.Timeout).Result, window.Title);
         Assert.NotNull(FolioApp.TryEditorHost(window));
     }
@@ -53,7 +53,7 @@ public class ShellTests
         FolioApp.InvokeMenu(window, "Menu_File", "file.new");
 
         AutomationElement untitled = Assert.Single(FolioApp.WaitForTabs(window, "Untitled-1"));
-        Assert.Equal("Unsaved document", untitled.HelpText); // the tab's tool tip text (folio-8gx.6)
+        Assert.StartsWith("Unsaved document. ", untitled.HelpText, StringComparison.Ordinal); // the tab's tool tip text (folio-8gx.6), then the watch mode (ADR 0838)
         // An untitled tab is Markdown (ADR 0063) and the status bar shows it.
         FolioApp.WaitForStatus(window, "StatusLanguage", e => e.Name == "Language: Markdown");
     }

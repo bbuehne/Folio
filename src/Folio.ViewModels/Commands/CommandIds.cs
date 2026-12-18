@@ -105,6 +105,15 @@ public static class CommandIds
     /// <summary>Turn follow mode on or off for the window: show the file an outside write changed (folio-d64.3.2, ADR 0835).</summary>
     public const string ViewFollowChanges = "view.followChanges";
 
+    /// <summary>Set the active tab's watch mode to Live: changes on disk show automatically (ADR 0838).</summary>
+    public const string ViewWatchLive = "view.watchLive";
+
+    /// <summary>Set the active tab's watch mode to Monitored: a newer version on disk is shown, loaded on the user's command (ADR 0838).</summary>
+    public const string ViewWatchMonitored = "view.watchMonitored";
+
+    /// <summary>Set the active tab's watch mode to Static: the file is not watched (ADR 0838).</summary>
+    public const string ViewWatchStatic = "view.watchStatic";
+
     /// <summary>Go to the next change another program made (F8 in the document, folio-d64.2.2, ADR 0834).</summary>
     public const string ViewNextChange = "view.nextChange";
 

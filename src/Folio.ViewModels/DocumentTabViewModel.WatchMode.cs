@@ -35,6 +35,9 @@ public sealed partial class DocumentTabViewModel
             if (SetProperty(ref _watchMode, value))
             {
                 OnPropertyChanged(nameof(WatchModeDescription));
+                OnPropertyChanged(nameof(WatchModeLabel));
+                OnPropertyChanged(nameof(TabAccessibleDescription));
+                OnPropertyChanged(nameof(WatchModeAccessibleName));
             }
         }
     }
@@ -44,6 +47,18 @@ public sealed partial class DocumentTabViewModel
     /// accessibility).
     /// </summary>
     public string WatchModeDescription => DescribeWatchMode(_watchMode);
+
+    /// <summary>
+    /// The tab's accessible description (UI Automation HelpText): the full path or "Unsaved document", then the watch mode in words
+    /// ("C:\\notes.md. Static: not watching for changes", ADR 0838 accessibility).
+    /// </summary>
+    public string TabAccessibleDescription => $"{TabToolTip}. {WatchModeDescription}";
+
+    /// <summary>The mode's name alone ("Live", "Monitored", "Static"): the status bar item's text.</summary>
+    public string WatchModeLabel => LabelFor(_watchMode);
+
+    /// <summary>"Watch mode: Live": the status bar item's accessible name (the value is part of the name, ADR 0838 accessibility).</summary>
+    public string WatchModeAccessibleName => $"Watch mode: {LabelFor(_watchMode)}";
 
     /// <summary>Sets <see cref="WatchMode"/> to the command parameter (tab menu, status bar, View menu, palette).</summary>
     public IRelayCommand<WatchMode> SetWatchModeCommand => _setWatchModeCommand ??= new RelayCommand<WatchMode>(mode => WatchMode = mode);
@@ -56,6 +71,14 @@ public sealed partial class DocumentTabViewModel
     /// <see cref="DocumentFile.ComputeDiskHashAsync"/>). Production code never sets it.
     /// </summary>
     internal Func<string, CancellationToken, Task<string>>? DiskHashReader { get; set; }
+
+    /// <summary>The mode's name: "Live", "Monitored" or "Static".</summary>
+    public static string LabelFor(WatchMode mode) => mode switch
+    {
+        WatchMode.Monitored => "Monitored",
+        WatchMode.Static => "Static",
+        _ => "Live",
+    };
 
     /// <summary>"Live: …", "Monitored: …", "Static: …": the words for a mode.</summary>
     public static string DescribeWatchMode(WatchMode mode) => mode switch

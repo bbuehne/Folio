@@ -30,7 +30,7 @@ public class TabMoveTests
         Window second = windows.Single(w => !w.Properties.NativeWindowHandle.Value.Equals(first.Properties.NativeWindowHandle.Value));
         FolioApp.WaitForTabs(first, "alerts.md");
         AutomationElement moved = Assert.Single(FolioApp.WaitForTabs(second, "sample.json"));
-        Assert.Equal(b, moved.HelpText);
+        Assert.StartsWith(b + ". ", moved.HelpText, StringComparison.Ordinal); // path, then the watch mode (ADR 0838)
         Assert.True(Retry.WhileFalse(() => second.Title == "sample.json - Folio", FolioApp.Timeout).Result, second.Title);
         FolioApp.WaitForStatus(second, "StatusLanguage", e => e.Name == "Language: JSON");
         Assert.NotNull(FolioApp.TryEditorHost(second));

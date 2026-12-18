@@ -114,6 +114,9 @@ public sealed class ActivityRowViewModel : ObservableObject
     /// </summary>
     public WatchMode? TabWatchMode => _tabWatchMode;
 
+    /// <summary>"Tab: Live" for a file open in a tab, empty otherwise (the row's subtle mode line; the accessible name already carries the full words).</summary>
+    public string WatchModeText => _tabWatchMode is { } mode ? $"Tab: {DocumentTabViewModel.LabelFor(mode)}" : string.Empty;
+
     /// <summary>"Go to tab" for an open file, "Open" otherwise: the panel's label for <see cref="OpenCommand"/>.</summary>
     public string OpenText => _isOpenInTab ? "Go to tab" : "Open";
 
@@ -210,6 +213,7 @@ public sealed class ActivityRowViewModel : ObservableObject
         _canShowChanges = canShowChanges;
         _tabWatchMode = tabWatchMode;
         OnPropertyChanged(nameof(TabWatchMode));
+        OnPropertyChanged(nameof(WatchModeText));
         OnPropertyChanged(nameof(IsOpenInTab));
         OnPropertyChanged(nameof(OpenText));
         OnPropertyChanged(nameof(CanShowChanges));

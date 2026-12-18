@@ -102,6 +102,7 @@ public sealed partial class DocumentTabViewModel
         else if (e.PropertyName == nameof(TabToolTip))
         {
             base.OnPropertyChanged(new PropertyChangedEventArgs(nameof(TabHoverText)));
+            base.OnPropertyChanged(new PropertyChangedEventArgs(nameof(TabAccessibleDescription)));
         }
     }
 

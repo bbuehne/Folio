@@ -251,3 +251,18 @@ sessions through the desktop hub or a server (ADR 0842), which (a) and (b) are s
 supports them, and `$.http.fetch` can use one) over a TCP port; if TCP is ever used, bind to loopback only, require a per-user
 secret from a file only the user can read, check the `Host` header, and send no CORS headers. The pipe's existing rule stays:
 current user only. This needs its own ADR before it is built.
+
+### Probe results from CC-Docket (2026-12-18, desktop app, Claude Code 2.1.352)
+
+- **A `dependencies` entry is a hard dependency.** Installing a consumer mod installed its declared provider automatically, and
+  Claude Code refused to disable the provider while the consumer was on. So **`folio-link` must not list CC-Docket under
+  `dependencies`** (owner rule: no hard dependency).
+- **Without the entry the link is optional and fails cleanly.** A mod may call another mod's interface undeclared (`claude plugin
+  validate` accepts it). Provider present: calls work. Provider disabled: the consumer still loads and the call throws an ordinary
+  catchable `TypeError`. So `folio-link` wraps every `$.docket` call in try/catch, detects presence by calling (validate refuses
+  `typeof $.docket`), and shows nothing docket-related when it is absent. Cost: no type contract is laid into `folio-link`'s folder,
+  so it keeps its own copy of the interface's types.
+- **Change notices (R2) work two ways:** a streaming method on the provider (`async *changes(e, { signal })`: the consumer opens it
+  once, gets the current queue, then each change pushed with no polling), or the consumer's `on('state.set')` hook on the provider's
+  state writes (works, but couples to the provider's internal storage). The streaming method is the expected route if the owner
+  approves it in CC-Docket's planning.

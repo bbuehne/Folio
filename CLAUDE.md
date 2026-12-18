@@ -34,6 +34,14 @@ Read in this order: `SPEC.md` (product + operating rules; wins over everything),
 
 Use Folio.Snap often, not just at gates. It waits on the render-complete signal (`data-folio-render-state="complete"`), never fixed sleeps (ARCHITECTURE 10.1).
 
+## Machine load (owner rule, 2026-12-18)
+The owner works on this PC while agents run; on 2026-12-18 five parallel agents with builds, repeated suite runs, Playwright and window tests made it nearly unresponsive. So:
+- At most **2 agents at a time**, and only **one** of them doing heavy work (full builds, test suites, Playwright, window tests) at any moment.
+- **No repeat-until-fail loops locally.** At most 3 consecutive runs of a suite to chase a flake; more repetition goes to CI (dispatch the workflow), not this machine.
+- Playwright locally with `--workers=2`. `dotnet build`/`test` with `-m:2 -nodeReuse:false`, and `dotnet build-server shutdown` when done, so no MSBuild workers linger.
+- Before heavy work, check CPU (`\Processor(_Total)\% Processor Time`); above ~60% wait or ask.
+- Prefer CI for verification that is heavy but not urgent.
+
 ## Operating rules when unattended (SPEC 9)
 - Do not stop to ask. On ambiguity pick the option most consistent with SPEC, write an ADR in `docs/decisions/` with status **"Accepted (revisit)"**, continue.
 - Stop and wait for the owner ONLY when: a credential, payment or account is required; an action affects anything outside this repo folder and app data (system-wide installs, registry beyond per-user HKCU test keys, other repos); the only workable dependency has a disallowed license; or the same blocker has defeated three genuinely different approaches. When stopping: write it in `docs/PROGRESS.md` and a Beads issue, then do any other unblocked work before idling.

@@ -3048,7 +3048,7 @@ icon, UI test and screenshots are folio-q81.2.
   the likely trigger is load and frame timing (test windows sit off screen at -32000,-32000) rather than leftover state. The
   fix does not depend on which test it is, but one clean full run does not prove the flake is gone.
 
-### Reverted before push (2026-12-18): folio-fnl and folio-fk3
+### Reverted before push (2026-12-18): folio-fnl (folio-fk3 was also reverted, then fixed: see its section above)
 - **folio-fnl** (view-mode icons inside the TabControl template): CI UI tests could not find the `ViewToolbar` region, and WPF's
   TabControl automation peer exposes only its items, so the three buttons were likely absent from the UI Automation tree (screen
   readers could not reach them). Reverted; the fix needs an automation peer that includes `HeaderEnd` in order. Branch kept.
@@ -3090,3 +3090,12 @@ icon, UI test and screenshots are folio-q81.2.
   and all FlaUI UI tests, including the new `InboxPanelUiTests` and the extended `SettingsWindowTests`. Not verified: the panel,
   badge and taskbar overlay by eye (no Folio.Snap screenshots yet), and anything with a real Claude session (folio-ltg.2).
 - UIA (second fix, after CI showed `ViewToolbar` missing from the UI Automation tree): the default tab control peer lists only tab items, so a template-hosted element vanished. `DocumentTabControl` now has its own `TabControlAutomationPeer` that appends the `HeaderEnd` element's peer (the `ViewToolbar` pane with its three buttons) after the tab items; the document stays under the selected tab item as before (tests find `EditorHost` there), so UIA order is tab items (with the document) then toolbar, while Tab order is headers, buttons, document. `FolioApp.TryRegion` finds `ViewToolbar` under `TabHost`. New windowless test `The_automation_tree_lists_the_tab_items_then_the_toolbar_with_its_buttons`. CI UI proof: `DefaultViewModeTests`, `ShellFeatureTests.The_view_toolbar_switches_the_mode_through_UI_Automation...`, `RegionFocusTests` (opt-in).
+
+### folio-fk3 hang in CI found and fixed (test cause; the product is UI-thread-only)
+- Cause: `A_folder_that_is_really_gone_...` expanded two folders at once. `WorkspaceViewModel` is UI-thread-only (its busy count and
+  idle task are not thread safe); ViewModels tests have no UI thread, so two listings raced on the busy count and
+  `WhenIdleAsync` never completed. Reproduced locally: 1 hang in 300 runs of two concurrent expansions (not in 8 runs of the
+  test itself, so it is timing dependent). Fixed in the test: one expansion at a time, every wait limited to 30 s.
+- The product cannot race this way (WPF dispatcher serialises the view model). A listing that fails on every call does not block
+  `RefreshAsync` or `WhenIdleAsync` (a waiting backoff is not busy) and stops after `MaxListingRetries` per trigger; new test
+  `A_listing_that_fails_on_every_call_...` covers it. Not verified: the CI run itself.

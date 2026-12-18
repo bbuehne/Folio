@@ -189,10 +189,15 @@
                                                     VirtualizingPanel.VirtualizationMode="Recycling">
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <StackPanel x:Name="Row" Orientation="Horizontal" ToolTip="{Binding FullPath}">
+                                    <StackPanel x:Name="Row" Orientation="Horizontal" ToolTip="{Binding ToolTipText}"
+                                                AutomationProperties.Name="{Binding AccessibleName}">
                                         <TextBlock x:Name="Icon" FontFamily="{StaticResource IconFont}" Text="&#xE8A5;" FontSize="13"
                                                    VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="12" Margin="6,0,0,0"
+                                                   VerticalAlignment="Center" AutomationProperties.AutomationId="WorkspaceFolderWarning"
+                                                   Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                                                   Visibility="{Binding Warning, Converter={StaticResource VisibleWhen}}" />
                                     </StackPanel>
                                     <HierarchicalDataTemplate.Triggers>
                                         <DataTrigger Binding="{Binding Kind}" Value="Folder">

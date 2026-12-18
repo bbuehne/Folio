@@ -111,6 +111,12 @@ public sealed class HistoryPanelViewModel : ObservableObject
     /// <summary>The selected versions, newest first, as the list last reported them.</summary>
     public IReadOnlyList<HistoryItemViewModel> Selected => _selected;
 
+    /// <summary>
+    /// The built-in pattern the tab's file name matches when local history never records it because such files usually hold
+    /// secrets (<see cref="HistoryExclusions"/>), else null.
+    /// </summary>
+    public HistoryExclusionPattern? Exclusion => HistoryExclusions.Match(_tab.FilePath);
+
     /// <summary>"Restore" applies: exactly one version with content is selected and the tab can be edited.</summary>
     public bool CanRestore => !_isBusy && _selected is [{ HasContent: true }] && !_tab.IsReadOnly;
 
@@ -185,9 +191,12 @@ public sealed class HistoryPanelViewModel : ObservableObject
             }
 
             Sync(list.Entries);
-            EmptyText = list.Succeeded
-                ? "No versions yet. History keeps what Folio saw while it was running: the file when it opened, changes by other programs and your saves."
-                : "The history of this file could not be read: " + list.Error;
+            EmptyText = !list.Succeeded
+                ? "The history of this file could not be read: " + list.Error
+                : Exclusion is not null
+                    ? "No versions are kept for this file."
+                    : "No versions yet. History keeps what Folio saw while it was running: the file when it opened, changes by other programs and your saves.";
+            UpdateNote(); // the secret-file note depends on whether versions from before are listed
         }
         finally
         {
@@ -295,9 +304,14 @@ public sealed class HistoryPanelViewModel : ObservableObject
         switch (e.PropertyName)
         {
             case nameof(DocumentTabViewModel.FilePath):
+                OnPropertyChanged(nameof(Exclusion));
                 if (IsOpen)
                 {
                     Track(RefreshAsync());
+                }
+                else
+                {
+                    UpdateNote();
                 }
 
                 break;
@@ -342,6 +356,11 @@ public sealed class HistoryPanelViewModel : ObservableObject
             notes.Add("Local history is off, so new versions are not kept. Turn it on in Settings, Files, Local history.");
         }
 
+        if (_capture is not null && Exclusion is { } exclusion)
+        {
+            notes.Add(ExclusionNote(exclusion, HasItems));
+        }
+
         if (_capture?.LastNotKept(_tab.FilePath) is { } tooLarge)
         {
             string when = tooLarge.Time is { } t ? " at " + t.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
@@ -350,6 +369,16 @@ public sealed class HistoryPanelViewModel : ObservableObject
         }
 
         NoteText = string.Join(" ", notes);
+    }
+
+    /// <summary>"History is off for this file: files named like .env usually hold secrets." and, when versions from before are listed, what to do about them.</summary>
+    internal static string ExclusionNote(HistoryExclusionPattern exclusion, bool hasEarlierVersions)
+    {
+        ArgumentNullException.ThrowIfNull(exclusion);
+        string note = $"History is off for this file: files named like {exclusion.Pattern} usually hold secrets, so Folio does not keep their versions.";
+        return hasEarlierVersions
+            ? note + " The versions below were kept before; they are removed as they age, or now with Clear this file's history."
+            : note;
     }
 
     /// <summary>Makes the list hold <paramref name="entries"/> (newest first), keeping the row objects of entries already shown.</summary>

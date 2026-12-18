@@ -15,6 +15,12 @@ public sealed partial class SettingsViewModel
     private string _historyStatusText = string.Empty;
     private Task _historyIdle = Task.CompletedTask;
 
+    /// <summary>
+    /// The built-in names local history never records (ADR 0833 secret files addendum), one line per group, for the read-only
+    /// "Files history never keeps" card: "Environment: .env, .env.*, *.env".
+    /// </summary>
+    public string HistoryExcludedPatternsText { get; } = FormatExclusions();
+
     /// <summary>The local history folder, or empty when the window has no history service.</summary>
     public string HistoryFolderText => _services.HistoryFolder ?? string.Empty;
 
@@ -82,6 +88,22 @@ public sealed partial class SettingsViewModel
             HistorySpaceText = "The space used could not be measured.";
         }
     }
+
+    internal static string FormatExclusions() =>
+        string.Join(
+            Environment.NewLine,
+            HistoryExclusions.BuiltIn
+                .GroupBy(p => p.Group)
+                .Select(g => GroupLabel(g.Key) + ": " + string.Join(", ", g.Select(p => p.Pattern))));
+
+    private static string GroupLabel(HistoryExclusionGroup group) => group switch
+    {
+        HistoryExclusionGroup.Environment => "Environment files",
+        HistoryExclusionGroup.Keys => "Keys and certificates",
+        HistoryExclusionGroup.Credentials => "Passwords and tokens",
+        HistoryExclusionGroup.Infrastructure => "Infrastructure",
+        _ => group.ToString(),
+    };
 
     /// <summary>"12.3 MB for 14 files" (all blobs and indexes), "Nothing stored yet".</summary>
     internal static string FormatSpace(HistorySpaceUsed used)

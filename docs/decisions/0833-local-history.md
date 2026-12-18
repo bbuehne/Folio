@@ -379,3 +379,51 @@ for the writer, one compare per new process, one more after the write time chang
 records of damaged content all `Stored`, one repair; unknown lines verbatim and in order through a per-file trim, their blob kept;
 a known line with an extra member kept verbatim; torn and non-object lines still dropped; unknown lines trimmed by age with their
 blob released; an index without removals left byte for byte. The existing `HistoryStoreTests` (43) pass unchanged.
+
+## Addendum (2026-12-18, folio-a0n.2): files that usually hold secrets are never recorded
+
+Status of this addendum: **Accepted (revisit)**, decided while building it (ADR 0839 decision 6).
+
+**The problem.** History copies every open tab's versions into the data folder for 30 days. Opening a `.env` or a private key would
+copy the secret there, outside the folder the user protects (and outside any `.gitignore` or secret scanner).
+
+**Decision: a built-in list of file-name patterns history never records** (`Folio.Core.History.HistoryExclusions`).
+
+- *What is skipped:* everything. No blob, no index line, no `opened` version, no `deleted` or `renamed` line, no "too large to keep"
+  note. The recorder refuses the capture before it is queued (its bytes are not kept even in memory; counted as
+  `HistoryRecorderCounts.Excluded`) and the store refuses it again (`HistoryRecordStatus.Excluded`), so a caller that goes around the
+  recorder cannot record one either. The tab itself is unaffected: it opens, saves and follows outside writes as usual.
+- *Matching:* the file name only (folders do not matter), the whole name, case-insensitive, with Windows' rules: trailing dots and
+  spaces dropped (`.env.` opens `.env`), an alternate data stream suffix ignored (`secrets.json:x`), `\` and `/` both separators, a
+  drive-relative `C:.env` understood. Globs: `*` any run, `?` one character. No file system access.
+- *The list* (`HistoryExclusions.BuiltIn`, shown in Settings in four groups):
+  - Environment files: `.env`, `.env.*`, `*.env`.
+  - Keys and certificates: `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.ppk`, `*.jks`, `*.keystore`, `id_rsa`, `id_dsa`, `id_ecdsa`,
+    `id_ecdsa_sk`, `id_ed25519`, `id_ed25519_sk`. Public keys (`*.pub`) are not excluded: they are meant to be shared. `*.pem` also
+    covers public certificates; that false positive is accepted.
+  - Passwords and tokens: `.npmrc`, `.pypirc`, `.netrc`, `_netrc`, `.pgpass`, `.git-credentials`, `.htpasswd`, `credentials` (the AWS
+    file), `credentials.json`, `secrets.json`, `*.kdbx`. Binary files are recorded like any other (the store keeps bytes, not text), so
+    `*.kdbx`, `*.p12`, `*.pfx`, `*.jks` are listed even though Folio rarely opens them.
+  - Infrastructure: `*.tfvars`, `*.tfvars.json`, `*.tfstate`, `*.tfstate.backup` (Terraform state holds resource secrets in plain text).
+  - *Leaning:* a false positive only means a file has no history; a false negative keeps a secret for weeks. So the list errs towards
+    excluding (`*.env`, `.npmrc` without a token, a public `*.pem`). Not listed because too generic to name a secret: `config.json`
+    (also Docker's credential file), `secrets.yaml`, `*.asc`, `settings.json`.
+- *Templates are kept:* `.env.example`, `.env.sample`, `.env.template`, `.env.dist` (`HistoryExclusions.EnvironmentTemplates`). They are
+  committed to version control for everyone to read, by convention hold placeholders only, and agents edit them often; their history
+  is worth having. A user who puts real values in one gets history for it (the cost of the exception, accepted).
+- *User patterns:* not in this task. The settings schema has no list-of-strings setting kind yet (only bool, int, long, double and
+  enums); adding one is its own change. Follow-up folio-a0n.4 (`history.exclude`); the built-in list stays non-removable.
+- *History already recorded for a now-excluded name is left alone* (not purged at startup). The rules above say history is removed
+  only by retention or by the user's explicit clear ("Disabled stops recording only"; Clear this file's history and Clear history ask
+  first), and an automatic purge would be a new kind of silent deletion. Such history can only predate this change (M9 builds), ages
+  out with `history.maxAgeDays` (30 days by default), and the panel says so: for an excluded file the History panel's note reads
+  "History is off for this file: files named like .env usually hold secrets, so Folio does not keep their versions." and, when older
+  versions are listed, adds that they are removed as they age or now with Clear this file's history. With nothing listed the empty
+  line says "No versions are kept for this file." Revisit (a purge in maintenance, under the exclusive lock, by the index's `path`) if
+  the owner prefers.
+- *Settings:* Files > Local history gets a read-only card "Files history never keeps" with the reason and the patterns by group
+  (`SettingsViewModel.HistoryExcludedPatternsText`, automation id `Settings_HistoryExcluded`); searchable by "secrets", "env",
+  "credentials" and similar.
+- *Known gaps:* the test is on the name as Folio was given it; an 8.3 short name (`CREDEN~1.JSO`) or a hard link or symbolic link with an
+  ordinary name to a secret file is not recognised (resolving them would need file system calls on every capture). A secret in a file
+  with an ordinary name (`notes.md`) is recorded; the list is about names, not content.

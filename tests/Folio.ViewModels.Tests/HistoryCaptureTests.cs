@@ -283,6 +283,92 @@ public sealed class HistoryCaptureTests : IDisposable
         Assert.Equal(Hash("one\r\n"), saved.Hash);
     }
 
+    // ---- secret files (folio-a0n.2) -------------------------------------------------------------------------------------
+
+    private string BlobsDirectory => Path.Combine(_real.RootDirectory, "blobs");
+
+    private int BlobCount => Directory.Exists(BlobsDirectory) ? Directory.GetFiles(BlobsDirectory).Length : 0;
+
+    [Theory]
+    [InlineData(".env")]
+    [InlineData(".env.local")]
+    [InlineData("server.pem")]
+    [InlineData("id_rsa")]
+    [InlineData("credentials.json")]
+    public async Task Opening_a_secret_file_records_nothing(string name)
+    {
+        DocumentTabViewModel tab = await OpenAsync(name, "API_KEY=sk-live-123\n");
+
+        Assert.Empty(await VersionsAsync(tab.FilePath!));
+        Assert.Equal(0, BlobCount);
+        Assert.Equal(0, _recorder.Counts.Accepted);
+        Assert.Equal(1, _recorder.Counts.Excluded);
+    }
+
+    [Fact]
+    public async Task Outside_writes_to_an_open_secret_file_record_nothing_and_leave_no_too_large_note()
+    {
+        DocumentTabViewModel tab = await OpenAsync(".env", "A=1\n");
+
+        await ExternalWriteAsync(tab, "A=2\n");
+        Assert.Equal("A=2\n", tab.Document.Text); // the tab still follows the file; only history skips it
+        byte[] large = Encoding.UTF8.GetBytes(new string('x', 4096));
+        File.WriteAllBytes(tab.FilePath!, large);
+        var withoutBytes = new FileContentSnapshot(ContentHash.Compute(large), large.Length, DateTime.UtcNow, Bytes: null);
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, Hash("A=2\n"), withoutBytes));
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Deleted, ContentHash.Compute(large), null));
+
+        Assert.Empty(await VersionsAsync(tab.FilePath!));
+        Assert.Equal(0, BlobCount);
+        Assert.Null(Capture.LastNotKept(tab.FilePath));
+        Assert.Equal(0, Capture.SkippedWithoutBytes);
+        Assert.Equal(0, _recorder.Counts.Accepted);
+    }
+
+    [Fact]
+    public async Task Saving_a_secret_file_records_nothing()
+    {
+        DocumentTabViewModel tab = await OpenAsync("id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\n");
+        Type(tab, "x");
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        Assert.Empty(await VersionsAsync(tab.FilePath!));
+        Assert.Equal(0, BlobCount);
+        Assert.Equal(2, _recorder.Counts.Excluded); // opened, saved
+        Assert.Empty(_t.Dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task Save_As_to_a_secret_name_records_nothing_under_the_new_path_and_keeps_the_old_files_history()
+    {
+        DocumentTabViewModel tab = await OpenAsync("draft.md", "TOKEN=abc\n");
+        string draft = tab.FilePath!;
+        string target = _t.Temp.File(".env.production");
+        _t.Dialogs.SaveAsAnswers.Enqueue(target);
+
+        Assert.True(await tab.SaveAsAsync(Ct));
+        await ExternalWriteAsync(tab, "TOKEN=def\n");
+
+        Assert.Empty(await VersionsAsync(target));
+        Assert.Equal([HistoryVersionKind.Opened], (await VersionsAsync(draft)).Select(v => v.Kind));
+    }
+
+    [Fact]
+    public void A_rename_to_a_secret_name_records_nothing()
+    {
+        Assert.False(Capture.Moved(_t.Temp.File("id_rsa"), Hash("x\n")));
+        Assert.Equal(1, _recorder.Counts.Excluded);
+    }
+
+    [Fact]
+    public async Task An_environment_template_keeps_its_history()
+    {
+        DocumentTabViewModel tab = await OpenAsync(".env.example", "API_KEY=\n");
+
+        Assert.Equal([HistoryVersionKind.Opened], (await VersionsAsync(tab.FilePath!)).Select(v => v.Kind));
+    }
+
     // ---- failures -----------------------------------------------------------------------------------------------------
 
     [Fact]

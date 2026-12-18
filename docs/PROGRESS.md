@@ -2842,3 +2842,23 @@ icon, UI test and screenshots are folio-q81.2.
 - Verified: in-memory hive tests only (registration, on/off snapshot with other apps' keys present, unregister keeps another app's capability, uninstall).
 - Not verified: how Explorer shows Text.ico and the "Open with" lists on a real hive; the Settings/Welcome window load tests and UI tests were
   updated for the new ids but not run (they open windows). Manual check on an installed copy.
+### Local history skips secret files (folio-a0n.2, ADR 0833 secret files addendum, ADR 0839 decision 6)
+
+- Core: `History.HistoryExclusions` (built-in file-name globs, `Match`/`IsExcluded`, Windows name rules: case, trailing dots and spaces,
+  stream suffix, both separators), `HistoryRecordStatus.Excluded` (the store refuses before writing anything), `HistoryRecorder.Capture`
+  refuses before queueing (`HistoryRecorderCounts.Excluded`). Templates `.env.example|sample|template|dist` keep history.
+- ViewModels: `HistoryCapture.External` skips excluded paths before the "too large" note; `HistoryPanelViewModel.Exclusion` and the note
+  "History is off for this file: files named like .env usually hold secrets..." (plus how to remove versions kept before), empty line "No
+  versions are kept for this file."; Settings > Files > Local history: read-only card "Files history never keeps"
+  (`#historyExcluded` row, `SettingsViewModel.HistoryExcludedPatternsText`). WPF: one XAML card (`Settings_HistoryExcluded`), no code.
+- Decided: existing history of a now-excluded name is not purged (retention or the user's clear removes it; the panel says so). User
+  patterns deferred to folio-a0n.4: the settings schema has no string-list setting kind.
+- Tests: Core `HistoryExclusionsTests` (101 cases: positives per pattern, negatives incl. `*.pub` and templates, case, Windows name rules,
+  no-name paths, glob, store refusal per kind with no blob and no index, deleted/renamed refused, template stored, recorder not
+  queueing, earlier history listed and clearable); ViewModels `HistoryCaptureTests` (+10: opened for 5 names, outside writes incl. no-bytes
+  and deleted, own save, Save As to a secret name, rename, template), `HistoryPanelViewModelTests` (+5: note and empty line, earlier
+  versions with clear, Save As turns the note on, template, Settings card text).
+- Counts (this worktree, Debug): build 0 warnings; Core 3103 (3094 passed, 9 skipped as before); ViewModels 1112; Architecture 18. All passed.
+- Not run (owner is using the machine): App.Wpf window tests and FlaUI UI tests. The orchestrator should run `SettingsWindowLoadTests`, `SettingsWindowStructureTests`,
+  `SettingsWindowTests` and `HistoryPanelTests` (new Settings card, id `Settings_HistoryExcluded`). Not verified on screen: the card's layout.
+- Known gaps: 8.3 short names and links with ordinary names to a secret file are not recognised (name-only test, no file system calls).

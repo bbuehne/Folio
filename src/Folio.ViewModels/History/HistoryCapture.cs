@@ -14,6 +14,8 @@ namespace Folio.ViewModels.History;
 /// reports for an open tab, and every Folio save, each from bytes Folio already has, never by another read of the user's file.
 /// Every method only queues on the <see cref="HistoryRecorder"/> (thread-safe, no I/O) and never throws: history is never a
 /// reason an open, a save or a reload fails. Also keeps the recorder's options in step with the <c>history.*</c> settings.
+/// Files that usually hold secrets (<see cref="HistoryExclusions"/>) are never captured: the recorder refuses them before
+/// queueing, and the store refuses them again.
 /// </summary>
 public sealed class HistoryCapture : IDisposable
 {
@@ -161,6 +163,11 @@ public sealed class HistoryCapture : IDisposable
         try
         {
             ArgumentNullException.ThrowIfNull(change);
+            if (HistoryExclusions.IsExcluded(change.Path))
+            {
+                return false; // usually holds secrets: never recorded, and no "too large to keep" note either
+            }
+
             switch (change.Kind)
             {
                 case FileChangeKind.Changed or FileChangeKind.Reappeared:

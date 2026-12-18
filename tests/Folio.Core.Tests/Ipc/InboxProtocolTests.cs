@@ -295,15 +295,23 @@ public sealed class InboxProtocolTests : IAsyncLifetime
     [Fact]
     public async Task TheSessionConnection_OutlivesTheHandshakeTimeout()
     {
+        // The session's own handshake must finish inside the timeout, so it cannot be tiny: under the full suite a whole inbox
+        // connect was measured at up to ~0.8 s, which a 300 ms timeout refused now and then (folio-j45).
         InstanceIdentity identity = NewIdentity();
         await using InstanceServer server = InstanceServer.Start(
             identity.PipeName,
             new FakeShell().HandleAsync,
-            new InstanceServerOptions { HandshakeTimeout = TimeSpan.FromMilliseconds(300), Inbox = new InboxEndpoint(_host) });
+            new InstanceServerOptions { HandshakeTimeout = TimeSpan.FromSeconds(3), Inbox = new InboxEndpoint(_host) });
         await using InboxClient client = await InboxClient.ConnectAsync(identity.PipeName, Hello, Guard, Guard, Ct);
         FakeSession session = await _host.NextSessionAsync();
 
-        await Task.Delay(TimeSpan.FromMilliseconds(800), Ct);
+        // A signal, not a guessed sleep: a silent connection made after the session's has a later handshake deadline, so once
+        // the server times it out, the session's deadline has passed as well.
+        await using (NamedPipeClientStream silent = await ConnectRawAsync(identity))
+        {
+            Assert.Equal(IpcProtocol.ErrorCodes.Timeout, await ReceiveErrorCodeAsync(silent));
+        }
+
         await client.SendAsync(new SessionItemAdd("s-1", "late", InboxItemKind.Note, "Still here", null, [], null, null, InboxPriority.Low, false), Ct);
 
         Assert.Equal("late", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);

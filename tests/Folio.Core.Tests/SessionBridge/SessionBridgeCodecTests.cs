@@ -37,6 +37,45 @@ public sealed class SessionBridgeCodecTests
     }
 
     [Fact]
+    public void Waiting_RoundTrips_AndTravelsOnlyToTheSession()
+    {
+        var waiting = new SessionWaiting(SessionBridgeProtocol.WaitReasons.Permission, "Folio is asking the person.");
+        Assert.Equal(waiting, RoundTrip(waiting));
+        Assert.Equal("""{"type":"waiting","reason":"permission","message":"Folio is asking the person."}""", SessionBridgeCodec.Serialize(waiting));
+        Assert.Equal(SessionBridgeDirection.ToSession, SessionBridgeCodec.DirectionOf(SessionBridgeProtocol.MessageTypes.Waiting));
+
+        // A session cannot send it.
+        Assert.Equal(Codes.UnknownType, Code("""{"type":"waiting","reason":"permission","message":"m"}"""));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"waiting","reason":"permission"}""")] // no message
+    [InlineData("""{"type":"waiting","message":"m"}""")] // no reason
+    [InlineData("""{"type":"waiting","reason":"ask person","message":"m"}""")] // reason is a code: letters and digits
+    [InlineData("""{"type":"waiting","reason":"permission","message":"two\nlines"}""")] // single-line message
+    [InlineData("""{"type":"waiting","reason":"permission","message":"m","session":"s"}""")] // field of another type
+    public void BadWaiting_IsRefused(string line)
+    {
+        SessionParseResult parsed = SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToSession);
+        Assert.Null(parsed.Message);
+        Assert.Equal(Codes.Invalid, parsed.Error!.Code);
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionWaiting("ask person", "m")));
+    }
+
+    [Fact]
+    public void ProtocolVersions_OneAndTwo_AreSpoken_AndNoProtocolMeansOne()
+    {
+        Assert.Equal(2, SessionBridgeProtocol.Version);
+        Assert.True(SessionBridgeProtocol.IsSupported(1));
+        Assert.True(SessionBridgeProtocol.IsSupported(2));
+        Assert.False(SessionBridgeProtocol.IsSupported(3));
+        Assert.False(SessionBridgeProtocol.IsSupported(0));
+        Assert.Equal(1, SessionBridgeProtocol.VersionOf(new SessionHello("s", "n", "c", "x")));
+        Assert.Equal(2, SessionBridgeProtocol.VersionOf(new SessionHello("s", "n", "c", "x", 2)));
+        Assert.Equal(TimeSpan.FromMinutes(2), SessionBridgeProtocol.PermissionAnswerTimeout);
+    }
+
+    [Fact]
     public void ItemAdd_RoundTrips_WithEveryField_AndWithTheMinimum()
     {
         var full = new SessionItemAdd(

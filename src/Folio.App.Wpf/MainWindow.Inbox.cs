@@ -28,12 +28,28 @@ public partial class MainWindow
             _inboxNotifications.PropertyChanged += OnInboxNotificationsChanged;
             UpdateTaskbarBadge();
         }
+
+        Model.App.PropertyChanged += OnAppPropertyChangedForPrompt;
+        UpdateSessionPermissionTarget();
     }
+
+    private void OnAppPropertyChangedForPrompt(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Folio.ViewModels.AppViewModel.MostRecentWindow) or nameof(Folio.ViewModels.AppViewModel.SessionPermission))
+        {
+            UpdateSessionPermissionTarget();
+        }
+    }
+
+    /// <summary>The "session asks to connect" bar shows in the most recently active window only (ADR 0844 amendment).</summary>
+    private void UpdateSessionPermissionTarget() =>
+        SessionPermissionNotice.IsTargetWindow = ReferenceEquals(Model.App.MostRecentWindow, Model.Window);
 
     private void UnwireInbox()
     {
         InboxPane.CloseRequested -= OnInboxCloseRequested;
         Model.Window.InboxPanelFocusRequested -= OnInboxPanelFocusRequested;
+        Model.App.PropertyChanged -= OnAppPropertyChangedForPrompt;
         if (_inboxNotifications is not null)
         {
             _inboxNotifications.PropertyChanged -= OnInboxNotificationsChanged;

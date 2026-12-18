@@ -30,6 +30,32 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AllowSetForegroundWindow(int processId);
 
+    /// <summary>FLASHWINFO.dwFlags: stop flashing and restore the window's normal state.</summary>
+    public const uint FlashwStop = 0;
+
+    /// <summary>FLASHWINFO.dwFlags: flash the taskbar button.</summary>
+    public const uint FlashwTray = 0x00000002;
+
+    /// <summary>FLASHWINFO.dwFlags: flash continuously until the window comes to the foreground.</summary>
+    public const uint FlashwTimerNoFg = 0x0000000C;
+
+    /// <summary>FLASHWINFO (winuser.h).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct FlashWindowInfo
+    {
+        public uint Size;
+        public nint Hwnd;
+        public uint Flags;
+        public uint Count;
+        public uint Timeout;
+    }
+
+    /// <summary>FlashWindowEx: flashes a window's caption or taskbar button. It never activates the window. The return value is
+    /// the window's state before the call, not an error.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FlashWindowEx(ref FlashWindowInfo info);
+
     /// <summary>GetWindowLongPtr index of the extended window style.</summary>
     public const int GwlExStyle = -20;
 

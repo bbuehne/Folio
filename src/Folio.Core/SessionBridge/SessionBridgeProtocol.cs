@@ -13,8 +13,37 @@ namespace Folio.Core.SessionBridge;
 /// </summary>
 public static class SessionBridgeProtocol
 {
-    /// <summary>The protocol version this build speaks (the only one so far).</summary>
-    public const int Version = 1;
+    /// <summary>The newest protocol version this build speaks. Version 2 (ADR 0844 amendment, folio-ltg.13) is version 1 plus the
+    /// Folio -> session message <see cref="MessageTypes.Waiting"/>; nothing else changed.</summary>
+    public const int Version = 2;
+
+    /// <summary>The oldest protocol version this build still speaks. A <c>hello</c> without <c>protocol</c> means this version.
+    /// A session is welcomed with the version it said (<c>welcome {protocol}</c>) and is sent only that version's messages.</summary>
+    public const int MinVersion = 1;
+
+    /// <summary>The first version that has <see cref="MessageTypes.Waiting"/>.</summary>
+    public const int WaitingVersion = 2;
+
+    /// <summary>How long a session's hello waits for the person's answer while the connector is off (ADR 0844 amendment, owner
+    /// answer q52); then it is refused with <see cref="ErrorCodes.ConnectorOff"/>, "not answered".</summary>
+    public static readonly TimeSpan PermissionAnswerTimeout = TimeSpan.FromMinutes(2);
+
+    /// <summary>True when this build speaks <paramref name="version"/>.</summary>
+    public static bool IsSupported(int version) => version is >= MinVersion and <= Version;
+
+    /// <summary>The version a hello asks for: its <c>protocol</c>, or <see cref="MinVersion"/> without one.</summary>
+    public static int VersionOf(SessionHello hello)
+    {
+        ArgumentNullException.ThrowIfNull(hello);
+        return hello.Protocol ?? MinVersion;
+    }
+
+    /// <summary>Values of <c>waiting.reason</c>.</summary>
+    public static class WaitReasons
+    {
+        /// <summary>The Claude sessions connector is off and Folio asks the person whether this session may connect.</summary>
+        public const string Permission = "permission";
+    }
 
     /// <summary>Largest line, in UTF-8 bytes without the line end. A longer line is discarded up to its end and answered with
     /// <see cref="ErrorCodes.LineTooLong"/>.</summary>
@@ -88,6 +117,11 @@ public static class SessionBridgeProtocol
 
         /// <summary>Folio or the bridge -> session: <c>{code, message, id?}</c>.</summary>
         public const string Error = "error";
+
+        /// <summary>Folio -> session, protocol 2 and later, only before <see cref="Welcome"/>: <c>{reason, message}</c>. The hello
+        /// is held (for example <c>reason: "permission"</c>: Folio asks the person whether this session may connect); a
+        /// <c>welcome</c> or an <c>error</c> follows. Sent at most once per hello.</summary>
+        public const string Waiting = "waiting";
     }
 
     /// <summary>Values of <c>error.code</c>. A receiver that does not know a code treats it as a refusal of the message it names.</summary>
@@ -177,6 +211,6 @@ public enum SessionBridgeDirection
     /// answer.delivered, answer.failed, bye.</summary>
     ToFolio,
 
-    /// <summary>From Folio (or the bridge itself) to a session: welcome, answer, error.</summary>
+    /// <summary>From Folio (or the bridge itself) to a session: welcome, answer, error, waiting.</summary>
     ToSession,
 }

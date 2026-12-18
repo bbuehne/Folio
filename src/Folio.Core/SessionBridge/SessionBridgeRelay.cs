@@ -44,10 +44,26 @@ public static class SessionBridgeRelay
             return ExitCodes.Success;
         }
 
+        int sessionVersion = SessionBridgeProtocol.VersionOf(hello);
+
+        // While Folio is reached (and may ask the person, up to two minutes), standard input is still watched: a session that ends
+        // meanwhile stops the attempt, so Folio's prompt for it goes away. A line that arrives meanwhile is kept for the relay.
+        Task<SessionParseResult?> firstLine = ReadOrEndAsync(reader, logger, cancellationToken);
         IInboxConnection connection;
+        using var connecting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
-            connection = await connector.ConnectAsync(hello, cancellationToken).ConfigureAwait(false);
+            Task<IInboxConnection> connect = connector.ConnectAsync(
+                hello, (waiting, ct) => OnWaitingAsync(waiting, sessionVersion, writer, hello.Session, logger), connecting.Token);
+            if (await Task.WhenAny(connect, firstLine).ConfigureAwait(false) == firstLine && await firstLine.ConfigureAwait(false) is null)
+            {
+                logger.LogInformation("folio bridge: session {Session} ended before Folio welcomed it", hello.Session);
+                await connecting.CancelAsync().ConfigureAwait(false);
+                await AbandonAsync(connect, hello.Session, logger).ConfigureAwait(false);
+                return ExitCodes.Success;
+            }
+
+            connection = await connect.ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InboxUnavailableException or SessionRefusedException)
         {
@@ -69,7 +85,9 @@ public static class SessionBridgeRelay
         await using (connection.ConfigureAwait(false))
         {
             logger.LogInformation("folio bridge: session {Session} connected", hello.Session);
-            if (!await writer.TryWriteAsync(connection.Welcome).ConfigureAwait(false))
+            // The session hears the version it said (or an older Folio's), never more than it speaks.
+            var welcome = new SessionWelcome(Math.Min(sessionVersion, connection.Welcome.Protocol));
+            if (!await writer.TryWriteAsync(welcome).ConfigureAwait(false))
             {
                 await TrySendByeAsync(connection, hello.Session, logger).ConfigureAwait(false);
                 return ExitCodes.Success;
@@ -77,7 +95,7 @@ public static class SessionBridgeRelay
 
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task<int> fromFolio = PumpFromFolioAsync(connection, writer, hello.Session, logger, stop.Token);
-            Task<int> fromSession = PumpFromSessionAsync(reader, writer, connection, hello.Session, logger, stop.Token);
+            Task<int> fromSession = PumpFromSessionAsync(reader, firstLine, writer, connection, hello.Session, logger, stop.Token);
             Task<int> first = await Task.WhenAny(fromFolio, fromSession).ConfigureAwait(false);
             await stop.CancelAsync().ConfigureAwait(false);
             if (first == fromSession)
@@ -109,10 +127,11 @@ public static class SessionBridgeRelay
                 case null:
                     await writer.TryWriteAsync(parsed.Error!).ConfigureAwait(false);
                     break;
-                case SessionHello { Protocol: { } version } when version != SessionBridgeProtocol.Version:
+                case SessionHello { Protocol: { } version } when !SessionBridgeProtocol.IsSupported(version):
                     await writer.TryWriteAsync(SessionBridgeCodec.Error(
                         SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol,
-                        $"This Folio speaks session bridge protocol {SessionBridgeProtocol.Version}, not {version}.")).ConfigureAwait(false);
+                        $"This Folio speaks session bridge protocol {SessionBridgeProtocol.MinVersion} to {SessionBridgeProtocol.Version}, not {version}."))
+                        .ConfigureAwait(false);
                     break;
                 case SessionHello hello:
                     return hello;
@@ -148,21 +167,66 @@ public static class SessionBridgeRelay
         }
     }
 
-    private static async Task<int> PumpFromSessionAsync(
-        JsonLineReader reader, LineWriter writer, IInboxConnection connection, string session, ILogger logger, CancellationToken cancellationToken)
+    // ReadMessageAsync, with a broken standard input read as its end.
+    private static async Task<SessionParseResult?> ReadOrEndAsync(JsonLineReader reader, ILogger logger, CancellationToken cancellationToken)
     {
+        try
+        {
+            return await ReadMessageAsync(reader, cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException ex)
+        {
+            logger.LogInformation("folio bridge: standard input broke ({Message}); ending the session", ex.Message);
+            return null;
+        }
+    }
+
+    // Folio holds the hello (it asks the person). A session of protocol 2 or later gets the 'waiting' line; an older one cannot
+    // read it, so the wait is only logged (standard error) and the session simply hears its welcome or refusal later. Standard
+    // output stays protocol lines only.
+    private static async Task OnWaitingAsync(SessionWaiting waiting, int sessionVersion, LineWriter writer, string session, ILogger logger)
+    {
+        logger.LogInformation("folio bridge: Folio holds session {Session}'s hello ({Reason}): {Message}", session, waiting.Reason, waiting.Message);
+        if (sessionVersion >= SessionBridgeProtocol.WaitingVersion)
+        {
+            await writer.TryWriteAsync(waiting).ConfigureAwait(false);
+        }
+    }
+
+    // The session ended while its hello was still on the way: whatever the attempt became, the session is not there to use it.
+    private static async Task AbandonAsync(Task<IInboxConnection> connect, string session, ILogger logger)
+    {
+        try
+        {
+            IInboxConnection connection = await connect.ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                await TrySendByeAsync(connection, session, logger).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IpcException or TimeoutException or UnauthorizedAccessException or IOException)
+        {
+            // Cancelled, refused or unreachable: nothing to close.
+        }
+    }
+
+    private static async Task<int> PumpFromSessionAsync(
+        JsonLineReader reader,
+        Task<SessionParseResult?> firstLine,
+        LineWriter writer,
+        IInboxConnection connection,
+        string session,
+        ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        Task<SessionParseResult?>? pending = firstLine;
         while (true)
         {
-            SessionParseResult? parsed;
-            try
-            {
-                parsed = await ReadMessageAsync(reader, cancellationToken).ConfigureAwait(false);
-            }
-            catch (IOException ex)
-            {
-                logger.LogInformation("folio bridge: standard input broke ({Message}); ending the session", ex.Message);
-                parsed = null;
-            }
+            // The first line was already being read while Folio was reached.
+            SessionParseResult? parsed = pending is not null
+                ? await pending.WaitAsync(cancellationToken).ConfigureAwait(false)
+                : await ReadOrEndAsync(reader, logger, cancellationToken).ConfigureAwait(false);
+            pending = null;
 
             if (parsed is null)
             {

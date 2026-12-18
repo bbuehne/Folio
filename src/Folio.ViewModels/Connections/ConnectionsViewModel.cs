@@ -65,13 +65,13 @@ public sealed class ConnectionsViewModel : ObservableObject, IDisposable
     /// <summary>True when Claude sessions may connect (the setting).</summary>
     public bool IsClaudeSessionsOn => _claudeSessionsOn;
 
-    /// <summary>"Off: Folio refuses Claude sessions", "On, no session connected", "On, 1 session connected", "On, 3 sessions connected".</summary>
+    /// <summary>"Off: Folio asks you before a Claude session connects", "On, no session connected", "On, 1 session connected", "On, 3 sessions connected".</summary>
     public string ClaudeSessionsStateText => StateText(_claudeSessionsOn, _inbox.LiveSessionCount);
 
     /// <summary>The state line for a connector that is <paramref name="on"/> with <paramref name="connected"/> sessions.</summary>
     public static string StateText(bool on, int connected) => (on, connected) switch
     {
-        (false, _) => "Off: Folio refuses Claude sessions",
+        (false, _) => "Off: Folio asks you before a Claude session connects",
         (true, 0) => "On, no session connected",
         (true, 1) => "On, 1 session connected",
         _ => "On, " + connected.ToString(CultureInfo.CurrentCulture) + " sessions connected",

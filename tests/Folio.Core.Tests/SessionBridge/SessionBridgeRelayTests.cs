@@ -178,6 +178,72 @@ public sealed class SessionBridgeRelayTests
         Assert.Single(bridge.Connector.Hellos);
     }
 
+    private static readonly SessionWaiting Asking = new(SessionBridgeProtocol.WaitReasons.Permission, "Folio is asking the person.");
+
+    [Fact]
+    public async Task AProtocol2Session_HearsThatFolioAsks_ThenItsWelcome()
+    {
+        await using var bridge = new Harness(new FakeConnector { Waiting = Asking });
+        bridge.Connection.Welcome = new SessionWelcome(2);
+
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+
+        Assert.Equal(Asking, await bridge.ReadAsync());
+        bridge.Connector.Release.SetResult();
+        Assert.Equal(new SessionWelcome(2), await bridge.ReadAsync());
+    }
+
+    [Fact]
+    public async Task AProtocol1Session_NeverGetsTheWaitingLine_ItCannotRead()
+    {
+        await using var bridge = new Harness(new FakeConnector { Waiting = Asking });
+        bridge.Connection.Welcome = new SessionWelcome(2);
+
+        await bridge.WriteAsync(HelloLine); // no protocol: version 1
+        await bridge.Connector.Asked.Task.WaitAsync(Guard, Ct); // the bridge heard Folio say it waits
+        bridge.Connector.Release.SetResult();
+
+        // Standard output carries only what version 1 knows: the first line is the welcome, at version 1.
+        Assert.Equal(new SessionWelcome(1), await bridge.ReadAsync());
+    }
+
+    [Fact]
+    public async Task AnOlderFolio_WelcomesAProtocol2Session_AtItsOwnVersion()
+    {
+        await using var bridge = new Harness();
+
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+
+        Assert.Equal(new SessionWelcome(1), await bridge.ReadAsync()); // the fake Folio speaks 1
+    }
+
+    [Fact]
+    public async Task TheSessionEndingWhileFolioAsks_StopsTheAttempt_AndExitsZero()
+    {
+        await using var bridge = new Harness(new FakeConnector { Waiting = Asking });
+
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+        Assert.Equal(Asking, await bridge.ReadAsync());
+        await bridge.CloseInputAsync();
+
+        await bridge.Connector.Cancelled.Task.WaitAsync(Guard, Ct); // Folio's prompt for it goes with the connection
+        Assert.Equal(ExitCodes.Success, await bridge.ExitCodeAsync());
+    }
+
+    [Fact]
+    public async Task ALineSentWhileFolioAsks_IsRelayedAfterTheWelcome()
+    {
+        await using var bridge = new Harness(new FakeConnector { Waiting = Asking });
+
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+        Assert.Equal(Asking, await bridge.ReadAsync());
+        await bridge.WriteAsync("""{"type":"item.add","session":"s-1","id":"q1","kind":"note","title":"early"}""");
+        bridge.Connector.Release.SetResult();
+
+        Assert.IsType<SessionWelcome>(await bridge.ReadAsync());
+        Assert.Equal("q1", Assert.IsType<SessionItemAdd>(await bridge.Connection.SentAsync()).Id);
+    }
+
     private static (string Code, string? Id) Error(SessionMessage message)
     {
         SessionError error = Assert.IsType<SessionError>(message);
@@ -264,11 +330,39 @@ public sealed class SessionBridgeRelayTests
 
         public FakeConnection Connection { get; } = new();
 
-        public Task<IInboxConnection> ConnectAsync(SessionHello hello, CancellationToken cancellationToken)
+        /// <summary>When set, the connect says this (Folio holds the hello) and then waits for <see cref="Release"/>.</summary>
+        public SessionWaiting? Waiting { get; init; }
+
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IInboxConnection> ConnectAsync(SessionHello hello, Func<SessionWaiting, CancellationToken, Task>? onWaiting, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _connects);
             Hellos.Add(hello);
-            return Failure is { } failure ? Task.FromException<IInboxConnection>(failure) : Task.FromResult<IInboxConnection>(Connection);
+            if (Waiting is { } waiting)
+            {
+                if (onWaiting is not null)
+                {
+                    await onWaiting(waiting, cancellationToken);
+                    Asked.TrySetResult();
+                }
+
+                try
+                {
+                    await Release.Task.WaitAsync(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    Cancelled.TrySetResult();
+                    throw;
+                }
+            }
+
+            return Failure is { } failure ? throw failure : Connection;
         }
     }
 
@@ -277,7 +371,7 @@ public sealed class SessionBridgeRelayTests
         private readonly Channel<SessionMessage> _sent = Channel.CreateUnbounded<SessionMessage>();
         private readonly Channel<SessionMessage?> _incoming = Channel.CreateUnbounded<SessionMessage?>();
 
-        public SessionWelcome Welcome { get; } = new(1);
+        public SessionWelcome Welcome { get; set; } = new(1);
 
         public bool Disposed { get; private set; }
 

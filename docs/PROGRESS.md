@@ -3119,6 +3119,40 @@ icon, UI test and screenshots are folio-q81.2.
   badge and taskbar overlay by eye (no Folio.Snap screenshots yet), and anything with a real Claude session (folio-ltg.2).
 - UIA (second fix, after CI showed `ViewToolbar` missing from the UI Automation tree): the default tab control peer lists only tab items, so a template-hosted element vanished. `DocumentTabControl` now has its own `TabControlAutomationPeer` that appends the `HeaderEnd` element's peer (the `ViewToolbar` pane with its three buttons) after the tab items; the document stays under the selected tab item as before (tests find `EditorHost` there), so UIA order is tab items (with the document) then toolbar, while Tab order is headers, buttons, document. `FolioApp.TryRegion` finds `ViewToolbar` under `TabHost`. New windowless test `The_automation_tree_lists_the_tab_items_then_the_toolbar_with_its_buttons`. CI UI proof: `DefaultViewModeTests`, `ShellFeatureTests.The_view_toolbar_switches_the_mode_through_UI_Automation...`, `RegionFocusTests` (opt-in).
 
+### M9: Inbox connector off: a connecting session asks the person (folio-ltg.13, ADR 0844 amendment, owner answer q52)
+
+- Built: Core `InboxGate` now holds a hello while the connector is off (`AdmitAsync`, `Waiting`, `WaitingChanged`, `AllowOnce`,
+  `Deny`; opening the gate admits every waiting hello; each request refused as "Not answered" after 2 minutes from its arrival on
+  a `TimeProvider` timer; at most 32 wait; a request whose connection closes leaves the queue). Session bridge **protocol 2**:
+  new Folio -> session message `waiting {reason, message}` (validated like every type; sent only to a version 2 hello, before its
+  welcome); this build speaks 1 and 2, a hello without `protocol` means 1, the welcome carries the session's version.
+  `InboxEndpoint` asks the gate and watches the connection meanwhile; refusals are `connectorOff` with "Denied: ...",
+  "Not answered: ..." or "too many waiting". `InboxClient` hears `waiting` and allows the welcome 3 minutes after it.
+  `folio bridge`: speaks 2 on the pipe (falls back to the session's hello on an older Folio), writes `waiting` to standard output
+  only for a version 2 session (logged otherwise), keeps reading standard input while Folio asks (a session ending cancels the
+  attempt; an early line is relayed after the welcome). ViewModels: `SessionPermissionPromptViewModel` (queue one at a time,
+  name/folder/client as reported, "Request 1 of N", announcement text, Allow this session / Always allow Claude sessions (writes
+  the setting) / Deny), `ITaskbarAttention` shell seam, `InboxNotifications` counts the requests in the badge, `AppViewModel.SessionPermission`,
+  the F6 window-banner region includes the bar in the asking window. WPF: `SessionPermissionBar` (live region, `Region` content,
+  buttons with UIA names, shown only in the most recently active window), `TaskbarAttention` (`FlashWindowEx`
+  `FLASHW_TRAY | FLASHW_TIMERNOFG`, stop when none waits), texts of the Connections state, setting description and panel note.
+- Decisions: ADR 0844 amendment "As built" (Accepted (revisit)): protocol 2 for `waiting`, timing from arrival, deny per
+  connection (no denied-id list), prompt in the most recently active window, access keys Alt+A/L/Y; ADR 0840 gets a note.
+- Changed tests (and why): Core `InboxGateTests` "off refuses" and "undecided then off refuses" now expect the hello to wait and be
+  asked about (the amendment changed the behaviour), the switch-off test's final hello waits and is admitted when switched on;
+  `InboxProtocolTests` expects welcome 1 for a hello without protocol and refuses version 3 (2 is now spoken);
+  `PipeInboxConnectorTests` expect the pipe hello and welcome at version 2; ViewModels state text "Off: Folio asks you before a
+  Claude session connects"; FlaUI `InboxPanelUiTests` second test rewritten for the prompt.
+- New tests: Core gate 14 (8 new), codec +7 cases, protocol +1, relay +5; ViewModels `SessionPermissionPromptTests` 6; App.Wpf
+  `SessionPermissionBarTests` 4 (window-free).
+- Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3361 (3352 passed, 9 skipped as
+  before); ViewModels 1227/1227; Architecture 18/18; App.Wpf only `SessionPermissionBarTests` 4/4 and the activation source check
+  1/1.
+- Not run (machine-load rule; CI runs them): the rest of App.Wpf tests and all FlaUI tests, including the rewritten
+  `InboxPanelUiTests`. Not verified: the bar, flash and badge by eye (no Folio.Snap screenshot), the Narrator announcement, the
+  fallback to an older Folio that refuses protocol 2 (no test can make the endpoint speak only 1), and anything with a real
+  Claude session and the `folio-link` mod (folio-ltg.2: the mod must learn `waiting` and protocol 2 to show the wait).
+
 ### folio-fk3 hang in CI found and fixed (test cause; the product is UI-thread-only)
 - Cause: `A_folder_that_is_really_gone_...` expanded two folders at once. `WorkspaceViewModel` is UI-thread-only (its busy count and
   idle task are not thread safe); ViewModels tests have no UI thread, so two listings raced on the busy count and

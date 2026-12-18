@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.SessionBridge;
+using Folio.ViewModels.Connections;
 using Folio.ViewModels.Inbox;
 
 namespace Folio.ViewModels.Notifications;
@@ -34,6 +35,7 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
 
     private readonly InboxViewModel _inbox;
     private readonly IInboxToastPresenter? _toasts;
+    private readonly SessionPermissionPromptViewModel? _prompt;
     private readonly HashSet<InboxSessionViewModel> _sessions = [];
     private readonly HashSet<InboxItemViewModel> _items = [];
     private readonly HashSet<InboxItemViewModel> _toasted = [];
@@ -41,10 +43,17 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
 
     /// <param name="inbox">The app's Inbox.</param>
     /// <param name="toasts">Shows toasts; null shows none (the badge still counts).</param>
-    public InboxNotifications(InboxViewModel inbox, IInboxToastPresenter? toasts = null)
+    /// <param name="prompt">Sessions that ask to connect while the connector is off (ADR 0844 amendment); the badge counts them too.</param>
+    public InboxNotifications(InboxViewModel inbox, IInboxToastPresenter? toasts = null, SessionPermissionPromptViewModel? prompt = null)
     {
         _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
         _toasts = toasts;
+        _prompt = prompt;
+        if (_prompt is not null)
+        {
+            _prompt.PropertyChanged += OnPromptPropertyChanged;
+        }
+
         _inbox.PropertyChanged += OnInboxPropertyChanged;
         ((INotifyCollectionChanged)_inbox.Sessions).CollectionChanged += OnSessionsChanged;
         foreach (InboxSessionViewModel session in _inbox.Sessions)
@@ -53,8 +62,12 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Items that wait for the person (<see cref="InboxViewModel.OpenItemCount"/>).</summary>
-    public int Count => _inbox.OpenItemCount;
+    /// <summary>What waits for the person: Inbox items (<see cref="InboxViewModel.OpenItemCount"/>) and sessions that ask to
+    /// connect (<see cref="SessionPermissionPromptViewModel.PendingCount"/>).</summary>
+    public int Count => _inbox.OpenItemCount + ConnectRequestCount;
+
+    /// <summary>Sessions that ask to connect (ADR 0844 amendment).</summary>
+    public int ConnectRequestCount => _prompt?.PendingCount ?? 0;
 
     /// <summary>True when the badge is shown (something waits).</summary>
     public bool HasBadge => Count > 0;
@@ -66,12 +79,19 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     public string MenuText => HasBadge ? $"Inbo_x ({BadgeText})" : "Inbo_x";
 
     /// <summary>"3 items wait for you in the Inbox", "Nothing waits in the Inbox": for screen readers and the taskbar tooltip.</summary>
-    public string AccessibleText => Count switch
+    public string AccessibleText => (_inbox.OpenItemCount, ConnectRequestCount) switch
     {
-        0 => "Nothing waits for you in the Inbox",
-        1 => "1 item waits for you in the Inbox",
-        _ => Count.ToString(CultureInfo.CurrentCulture) + " items wait for you in the Inbox",
+        (0, 0) => "Nothing waits for you in the Inbox",
+        (1, 0) => "1 item waits for you in the Inbox",
+        (var items, 0) => items.ToString(CultureInfo.CurrentCulture) + " items wait for you in the Inbox",
+        (0, var asks) => AsksText(asks),
+        (var items, var asks) => (items == 1 ? "1 item waits" : items.ToString(CultureInfo.CurrentCulture) + " items wait")
+            + " for you in the Inbox, and " + char.ToLowerInvariant(AsksText(asks)[0]) + AsksText(asks)[1..],
     };
+
+    private static string AsksText(int asks) => asks == 1
+        ? "1 Claude session asks to connect"
+        : asks.ToString(CultureInfo.CurrentCulture) + " Claude sessions ask to connect";
 
     /// <summary>"3", "99+", or empty for <paramref name="count"/> of 0 or less.</summary>
     public static string FormatBadge(int count) =>
@@ -94,6 +114,11 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
 
         _disposed = true;
         _inbox.PropertyChanged -= OnInboxPropertyChanged;
+        if (_prompt is not null)
+        {
+            _prompt.PropertyChanged -= OnPromptPropertyChanged;
+        }
+
         ((INotifyCollectionChanged)_inbox.Sessions).CollectionChanged -= OnSessionsChanged;
         foreach (InboxSessionViewModel session in _sessions)
         {
@@ -113,12 +138,26 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     {
         if (e.PropertyName == nameof(InboxViewModel.OpenItemCount))
         {
-            OnPropertyChanged(nameof(Count));
-            OnPropertyChanged(nameof(HasBadge));
-            OnPropertyChanged(nameof(BadgeText));
-            OnPropertyChanged(nameof(MenuText));
-            OnPropertyChanged(nameof(AccessibleText));
+            RaiseCountChanged();
         }
+    }
+
+    private void OnPromptPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SessionPermissionPromptViewModel.PendingCount))
+        {
+            OnPropertyChanged(nameof(ConnectRequestCount));
+            RaiseCountChanged();
+        }
+    }
+
+    private void RaiseCountChanged()
+    {
+        OnPropertyChanged(nameof(Count));
+        OnPropertyChanged(nameof(HasBadge));
+        OnPropertyChanged(nameof(BadgeText));
+        OnPropertyChanged(nameof(MenuText));
+        OnPropertyChanged(nameof(AccessibleText));
     }
 
     private void OnSessionsChanged(object? sender, NotifyCollectionChangedEventArgs e)

@@ -377,7 +377,7 @@ public static class SettingsCatalog
 
         // ---- Connections (ADR 0841, 0844) ----
         Switch("connections.claudeSessions", "connections", "connections.connectors", "Claude sessions",
-            "Claude Code sessions with the folio-link mod, through folio bridge. They may show items in the Inbox and receive your answers; they never see your documents. Off: Folio refuses them and ends the connected ones.",
+            "Claude Code sessions with the folio-link mod, through folio bridge. They may show items in the Inbox and receive your answers; they never see your documents. Off: a session that connects waits while Folio asks you (Allow this session, Always allow, Deny), and switching off ends the connected ones.",
             "claude code session inbox connector connection bridge folio-link mod docket questions answers agent",
             s => s.Connections.ClaudeSessions) with { Glyph = "\uE8BD" },
 

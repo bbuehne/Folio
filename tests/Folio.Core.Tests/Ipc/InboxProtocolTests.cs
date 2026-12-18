@@ -92,7 +92,7 @@ public sealed class InboxProtocolTests : IAsyncLifetime
         await using InboxClient client = await ConnectAsync();
 
         FakeSession session = await _host.NextSessionAsync();
-        Assert.Equal(new SessionWelcome(SessionBridgeProtocol.Version), client.Welcome);
+        Assert.Equal(new SessionWelcome(SessionBridgeProtocol.MinVersion), client.Welcome); // a hello without protocol speaks 1
         Assert.Equal(Hello, session.Hello);
     }
 
@@ -188,9 +188,18 @@ public sealed class InboxProtocolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AProtocol2Hello_IsWelcomedAtVersion2()
+    {
+        await using InboxClient client = await ConnectAsync(Hello with { Protocol = 2 });
+
+        Assert.Equal(new SessionWelcome(2), client.Welcome);
+        Assert.Equal(2, (await _host.NextSessionAsync()).Hello.Protocol);
+    }
+
+    [Fact]
     public async Task AnUnsupportedProtocol_IsRefused()
     {
-        SessionRefusedException refused = await Assert.ThrowsAsync<SessionRefusedException>(() => ConnectAsync(Hello with { Protocol = 2 }));
+        SessionRefusedException refused = await Assert.ThrowsAsync<SessionRefusedException>(() => ConnectAsync(Hello with { Protocol = SessionBridgeProtocol.Version + 1 }));
 
         Assert.Equal(Codes.UnsupportedProtocol, refused.Error.Code);
         Assert.Empty(_host.Hellos);

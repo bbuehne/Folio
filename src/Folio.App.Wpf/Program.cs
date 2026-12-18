@@ -140,8 +140,8 @@ internal static class Program
         AutomationHost? automation = options.Automation ? new AutomationHost(paths, logging.LoggerFactory.CreateLogger("Folio.Automation")) : null;
         // The display commands of folio mcp (ADR 0711); always offered by a primary.
         var display = new Display.DisplayHost(logging.LoggerFactory.CreateLogger("Folio.Display"));
-        // The inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): always offered by a primary, but a session's hello is
-        // refused (error connectorOff) unless connections.claudeSessions is on; the gate follows the setting live.
+        // The inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): always offered by a primary; while connections.claudeSessions
+        // is off a hello waits while Folio asks the person (ADR 0844 amendment); the gate follows the setting live.
         var inbox = new SessionBridge.InboxHostBridge();
 
         InstanceLaunch launch;

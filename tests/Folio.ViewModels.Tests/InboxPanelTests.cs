@@ -229,7 +229,7 @@ public sealed class InboxPanelTests : IDisposable
         Assert.True(gate.IsDecided);
         Assert.False(gate.IsOpen);
         Assert.False(await gate.IsOpenAsync(Ct));
-        Assert.Equal("Off: Folio refuses Claude sessions", connections.ClaudeSessionsStateText);
+        Assert.Equal("Off: Folio asks you before a Claude session connects", connections.ClaudeSessionsStateText);
 
         int closed = 0;
         gate.Closed += (_, _) => closed++;
@@ -246,7 +246,7 @@ public sealed class InboxPanelTests : IDisposable
         settings.Store.Update(s => s with { Connections = s.Connections with { ClaudeSessions = false } });
         Assert.False(gate.IsOpen);
         Assert.Equal(1, closed); // the endpoint ends the live sessions on this event (Core tests)
-        Assert.Equal("Off: Folio refuses Claude sessions", connections.ClaudeSessionsStateText);
+        Assert.Equal("Off: Folio asks you before a Claude session connects", connections.ClaudeSessionsStateText);
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class InboxPanelTests : IDisposable
 
         Assert.False(vm.ClaudeSessionsConnection);
         Assert.Equal("Show items in the Inbox and receive your answers", vm.ClaudeSessionsCapabilities);
-        Assert.Equal("Off: Folio refuses Claude sessions", vm.ClaudeSessionsStateText);
+        Assert.Equal("Off: Folio asks you before a Claude session connects", vm.ClaudeSessionsStateText);
         Assert.Equal("connections", SettingsCatalog.Row("connections.claudeSessions").PageId);
         Assert.Equal("Off", SettingsCatalog.Row("connections.claudeSessions").Format!(FolioSettings.Defaults));
 

@@ -16,7 +16,7 @@ public abstract record SessionMessage
 /// <param name="Name">A readable name for the session.</param>
 /// <param name="Cwd">The session's working folder, as text.</param>
 /// <param name="Client">What sent it, e.g. <c>folio-link/0.1</c>.</param>
-/// <param name="Protocol">The protocol version the session speaks; null means <see cref="SessionBridgeProtocol.Version"/>.</param>
+/// <param name="Protocol">The protocol version the session speaks; null means <see cref="SessionBridgeProtocol.MinVersion"/> (1).</param>
 public sealed record SessionHello(string Session, string Name, string Cwd, string Client, int? Protocol = null) : SessionMessage
 {
     public override string Type => SessionBridgeProtocol.MessageTypes.Hello;
@@ -96,4 +96,12 @@ public sealed record SessionBye(string Session) : SessionMessage
 public sealed record SessionError(string Code, string Message, string? Id = null) : SessionMessage
 {
     public override string Type => SessionBridgeProtocol.MessageTypes.Error;
+}
+
+/// <summary><c>waiting</c> (protocol 2): Folio holds the session's hello, for <paramref name="Reason"/> (a code such as
+/// <see cref="SessionBridgeProtocol.WaitReasons.Permission"/>); <paramref name="Message"/> says so in words. A
+/// <c>welcome</c> or an <c>error</c> follows.</summary>
+public sealed record SessionWaiting(string Reason, string Message) : SessionMessage
+{
+    public override string Type => SessionBridgeProtocol.MessageTypes.Waiting;
 }

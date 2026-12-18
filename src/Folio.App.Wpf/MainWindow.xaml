@@ -128,6 +128,10 @@
             </MenuItem>
         </Menu>
 
+        <!-- "A Claude session asks to connect" (ADR 0844 amendment): only in the most recently active window, never activating it;
+             null model (no Inbox) = collapsed. -->
+        <controls:SessionPermissionBar x:Name="SessionPermissionNotice" DockPanel.Dock="Top" DataContext="{Binding App.SessionPermission}" />
+
         <!-- "Make Folio the default for Markdown files?" (ADR 0735): offered at most once per run; null model = collapsed. -->
         <controls:DefaultAppBanner x:Name="DefaultAppNotice" DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
 

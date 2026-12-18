@@ -132,3 +132,55 @@ the panel, notifications, the answer history, and the switch, and turns the capa
 - Allow this session admits only that session id for its connection; the setting stays off.
 - Platforms (ADR 0842): the iOS companion shows the same request in its Inbox and as a push notification through the server.
 - Task: folio-ltg.13.
+
+### As built (folio-ltg.13), with what had to be decided (Accepted (revisit))
+
+1. **Protocol 2, message `waiting {reason, message}`** (Folio -> session, only before `welcome`, at most once per hello; `reason`
+   is a code of ASCII letters and digits, today only `permission`; `message` is a single line). A new type cannot be added to
+   protocol 1 without breaking it: each direction accepts only its own closed set of types (ADR 0840 decision 1), so a strict
+   version 1 reader would refuse it. So `SessionBridgeProtocol.Version` is now **2** and this build speaks **1 and 2**
+   (`MinVersion` 1); a `hello` without `protocol` now means **1** (ADR 0840 said "the current version", which was 1). Folio
+   welcomes a session with the version it said (`welcome {protocol: 1|2}`) and sends `waiting` only to a version 2 hello; a version
+   1 session simply waits for its welcome or refusal. Versions outside 1..2 get `unsupportedProtocol` as before.
+2. **`folio bridge` keeps standard output protocol-only.** On the pipe it always says protocol 2 (it understands `waiting`
+   whatever the session speaks); to the session it writes `waiting` only when the session's own hello said 2, and the welcome at
+   the session's version (never more than it said). For a version 1 session the wait goes to the log (standard error) only. An
+   older Folio that refuses protocol 2 gets the session's own hello again (`PipeInboxConnector`). While Folio asks, the bridge
+   keeps reading standard input: if the session ends meanwhile, the attempt is cancelled and the bridge exits 0; a line that
+   arrives meanwhile is relayed after the welcome. `InboxClient` allows the welcome `PermissionAnswerTimeout` + 1 minute once it
+   heard `waiting` (otherwise 30 s as before).
+3. **Timing.** Each request's two minutes run from its own arrival (`SessionBridgeProtocol.PermissionAnswerTimeout`, a
+   `TimeProvider` timer in `InboxGate`), not from when it is shown: a session never waits longer than two minutes whatever is
+   queued before it. The refusal is `connectorOff` with a message starting "Not answered:" (the error type has no reason field;
+   protocol 1 errors are `code` + `message`). Deny is `connectorOff` starting "Denied:". At most 32 hellos wait
+   (`InboxGate.MaxWaiting`); more are refused at once with `connectorOff` without asking.
+4. **Deny lasts for that connection.** The refusal ends the connection (the bridge exits 4), so it is not asked about again on
+   it; a new connection (the mod starting a new bridge) asks again. A mod must not retry on exit 4 (ADR 0840 decision 4). Folio
+   keeps no list of denied session ids (revisit if mods retry).
+5. **A connection that goes away while it waits leaves the queue**: the endpoint starts the connection's first read while the
+   hello waits; when the pipe closes the request is withdrawn and the prompt moves on. A session that sends anything before its
+   welcome gets `helloFirst` and is closed.
+6. **Where the prompt is.** `SessionPermissionPromptViewModel` (ViewModels, `Connections` namespace, outside the Inbox model so
+   its structural trust tests are unchanged) holds the queue from `InboxGate.Waiting`; the bar `SessionPermissionBar` is shown
+   in the **most recently active window** only (`AppViewModel.MostRecentWindow`), under the menu like the "Make Folio the
+   default" bar. It is a live region (assertive) named with the session name and folder, its buttons are in the Tab order and in
+   the F6 window-banner region of that window, and its access keys are Alt+A, Alt+L, Alt+Y (Alt+W is the Window menu, Alt+D the default-app bar's "Don't ask again"). It never takes focus or activates.
+   "Request 1 of 3" shows the queue. The Inbox badge (status bar, View menu, taskbar overlay) counts waiting requests with the
+   items ("1 Claude session asks to connect").
+7. **Taskbar flash.** Shell seam `ITaskbarAttention` (ViewModels) with the Windows implementation `TaskbarAttention`:
+   `FlashWindowEx` with `FLASHW_TRAY | FLASHW_TIMERNOFG` on the most recently active window (it flashes until the person brings that
+   window forward; FlashWindowEx does not activate), once per new request; `FLASHW_STOP` when no request waits. A source test keeps
+   `FlashWindowEx` in that class only.
+8. **Always allow** writes `connections.claudeSessions = true` through the settings store (the same switch as Settings,
+   Connections), which opens the gate and admits every waiting session. If the settings cannot be written, the bar says so and the
+   request stays.
+9. Texts changed with it: the Connections state "Off: Folio asks you before a Claude session connects", the setting's description
+   and the Inbox panel's off note.
+- Tests: Core `InboxGateTests` (14: at the real pipe with a fake clock, pending, waiting told to v2 only, allow once, always,
+  deny, not answered at 2 min, a queue of two, a closed connection leaving the queue; the gate alone: queue of three answered and
+  timed out one by one, full queue, cancellation), codec (`waiting` round trip, direction, 5 bad shapes, versions), protocol
+  (welcome at 2), relay (5: forwards `waiting` to a v2 session only, welcome version, input ending while waiting, early line
+  relayed); ViewModels `SessionPermissionPromptTests` (6: queue and text, the three answers, timeout, flash and stop, badge,
+  the app wiring without activation and the F6 region in the asking window only); App.Wpf `SessionPermissionBarTests` (4,
+  window-free); FlaUI `InboxPanelUiTests` second test rewritten (off: a fake session asks, the bar appears without the foreground,
+  Allow this session, the item shows), written for CI and not run on the development machine.

@@ -1,0 +1,66 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.SessionPermissionBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Folio.App.Wpf"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
+             IsTabStop="False"
+             Focusable="False"
+             AutomationProperties.AutomationId="SessionPermissionBar"
+             AutomationProperties.Name="{Binding AnnouncementText}"
+             AutomationProperties.HelpText="{Binding TimeoutText}"
+             AutomationProperties.LiveSetting="Assertive">
+    <!-- "A Claude session asks to connect" (ADR 0844 amendment, folio-ltg.13). DataContext: AppViewModel.SessionPermission (null
+         without an Inbox: collapsed). Shown only in the most recently active window (IsTargetWindow, set by MainWindow) while a
+         session waits. A non-modal bar under the menu like the "Changed on disk" bar: it never takes focus or activates the
+         window when it appears; its buttons are in the Tab order and in the F6 window-banner region. The session's name and folder
+         are plain text, never links. Fluent theme brushes only. -->
+    <UserControl.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
+    </UserControl.Resources>
+    <controls:Region Padding="12,8" BorderThickness="0,0,0,1"
+                     Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                     BorderBrush="{DynamicResource SystemFillColorAttentionBrush}"
+                     AutomationProperties.AutomationId="SessionPermission_Content"
+                     AutomationProperties.Name="{Binding Heading}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" FontFamily="{DynamicResource IconFont}" FontSize="16" Margin="0,1,12,0" VerticalAlignment="Top"
+                       Text="&#xE8D7;" Foreground="{DynamicResource SystemFillColorAttentionBrush}" />
+            <StackPanel Grid.Column="1">
+                <TextBlock TextWrapping="Wrap">
+                    <Run Text="{Binding Heading, Mode=OneWay}" FontWeight="SemiBold" />
+                    <Run Text="{Binding QueueText, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </TextBlock>
+                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           AutomationProperties.AutomationId="SessionPermission_Detail" />
+                <TextBlock Text="{Binding TimeoutText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AutomationId="SessionPermission_Timeout" />
+                <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                           AutomationProperties.AutomationId="SessionPermission_Error"
+                           Visibility="{Binding ErrorText, Converter={StaticResource VisibleWhen}}" />
+                <WrapPanel Margin="0,8,0,0" Orientation="Horizontal">
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding AllowSessionCommand}"
+                            Content="_Allow this session"
+                            AutomationProperties.AutomationId="SessionPermission_Allow"
+                            AutomationProperties.Name="Allow this session"
+                            ToolTip="Let only this session connect, until it disconnects. Claude sessions stay off in Settings." />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding AlwaysAllowCommand}"
+                            Content="Always a_llow Claude sessions"
+                            AutomationProperties.AutomationId="SessionPermission_AlwaysAllow"
+                            AutomationProperties.Name="Always allow Claude sessions"
+                            ToolTip="Turn on Claude sessions in Settings, Connections: this and later sessions connect without asking." />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding DenyCommand}"
+                            Content="Den_y"
+                            AutomationProperties.AutomationId="SessionPermission_Deny"
+                            AutomationProperties.Name="Deny"
+                            ToolTip="Refuse this session. It does not ask again until it reconnects." />
+                </WrapPanel>
+            </StackPanel>
+        </Grid>
+    </controls:Region>
+</UserControl>

@@ -11,7 +11,11 @@ public interface IInboxConnector
     /// <exception cref="SessionRefusedException">Folio refused the hello.</exception>
     /// <exception cref="TimeoutException">No connection or no welcome in time.</exception>
     /// <exception cref="IpcException">The connection broke.</exception>
-    Task<IInboxConnection> ConnectAsync(SessionHello hello, CancellationToken cancellationToken);
+    /// <param name="hello">The session's hello as the session sent it.</param>
+    /// <param name="onWaiting">Hears Folio's <c>waiting</c> (it holds the hello while it asks the person, ADR 0844 amendment)
+    /// before the welcome or the refusal; null ignores it.</param>
+    /// <param name="cancellationToken">Ends the attempt (for example: the session's input ended while it waited).</param>
+    Task<IInboxConnection> ConnectAsync(SessionHello hello, Func<SessionWaiting, CancellationToken, Task>? onWaiting, CancellationToken cancellationToken);
 }
 
 /// <summary>A session's open connection to Folio.</summary>
@@ -43,13 +47,25 @@ public sealed class PipeInboxConnector(InstanceIdentity identity, Func<IStartedP
     private readonly Func<IStartedPrimary> _startPrimary = startPrimary ?? throw new ArgumentNullException(nameof(startPrimary));
     private readonly SingleInstanceOptions _options = options ?? new SingleInstanceOptions();
 
-    public async Task<IInboxConnection> ConnectAsync(SessionHello hello, CancellationToken cancellationToken)
+    public async Task<IInboxConnection> ConnectAsync(SessionHello hello, Func<SessionWaiting, CancellationToken, Task>? onWaiting, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(hello);
 
         // Proves a primary serves the pipe (starting one when none runs); that connection carries no request.
         InstanceLaunch launch = await SingleInstance.ConnectOrStartPrimaryAsync(_identity, _startPrimary, _options, cancellationToken).ConfigureAwait(false);
         await launch.DisposeAsync().ConfigureAwait(false);
-        return await InboxClient.ConnectAsync(_identity.PipeName, hello, ConnectTimeout, WelcomeTimeout, cancellationToken).ConfigureAwait(false);
+
+        // On the pipe the bridge speaks the newest protocol whatever the session speaks (it understands 'waiting' and passes on
+        // to the session only what the session's version has; SessionBridgeRelay). An older Folio refuses that version: then
+        // the session's own hello is sent as it was.
+        SessionHello onPipe = hello with { Protocol = SessionBridgeProtocol.Version };
+        try
+        {
+            return await InboxClient.ConnectAsync(_identity.PipeName, onPipe, ConnectTimeout, WelcomeTimeout, onWaiting, cancellationToken).ConfigureAwait(false);
+        }
+        catch (SessionRefusedException ex) when (ex.Error.Code == SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol && onPipe != hello)
+        {
+            return await InboxClient.ConnectAsync(_identity.PipeName, hello, ConnectTimeout, WelcomeTimeout, onWaiting, cancellationToken).ConfigureAwait(false);
+        }
     }
 }

@@ -12,7 +12,8 @@ namespace Folio.UiTests;
 /// instance pipe with Core's <see cref="InboxClient"/> (what <c>folio bridge</c> uses): with Claude sessions switched on, a
 /// high-priority question shows the status-bar badge; View, Inbox shows it with its options; the person chooses one, types, Send;
 /// the session receives exactly that answer; its delivery is shown; the answer is kept in the history; bye marks the session ended.
-/// With the switch off (the default) the hello is refused with <c>connectorOff</c>. Driven through UI Automation patterns only
+/// With the switch off (the default) the hello waits while a bar asks the person (ADR 0844 amendment); Allow this session lets it
+/// in. Driven through UI Automation patterns only
 /// (ADR 0072) in no-activate mode (ADR 0114); no Folio window may take the foreground.
 /// <para>Written for CI; not run on the development machine when it was written (machine-load rule).</para>
 /// </summary>
@@ -76,18 +77,50 @@ public class InboxPanelUiTests
     }
 
     [Fact]
-    public async Task With_Claude_sessions_off_by_default_the_hello_is_refused_with_connectorOff()
+    public async Task With_Claude_sessions_off_a_session_asks_and_Allow_this_session_lets_it_in_without_taking_the_foreground()
     {
+        // ADR 0844 amendment (owner answer q52, folio-ltg.13): off by default, a hello waits while Folio asks in a bar of the active
+        // window, the badge counts it and the taskbar button flashes; nothing activates a window.
         using var workspace = new TestWorkspace();
         using FolioApp app = FolioApp.Launch(workspace.Args());
         Window window = app.WaitForWindow();
 
-        SessionRefusedException refused = await Assert.ThrowsAsync<SessionRefusedException>(() => InboxClient.ConnectAsync(
-            PipeName(workspace), new SessionHello("ui-2", "Refused", @"C:\src", "folio-ui-tests/1"), FolioApp.Timeout, FolioApp.Timeout, Ct));
-        Assert.Equal(SessionBridgeProtocol.ErrorCodes.ConnectorOff, refused.Error.Code);
+        var heard = new System.Collections.Concurrent.ConcurrentQueue<SessionWaiting>();
+        var hello = new SessionHello("ui-2", "Asking session", @"C:\src\asking", "folio-ui-tests/1", SessionBridgeProtocol.Version);
+        Task<InboxClient> connecting = InboxClient.ConnectAsync(
+            PipeName(workspace),
+            hello,
+            FolioApp.Timeout,
+            FolioApp.Timeout,
+            (waiting, _) =>
+            {
+                heard.Enqueue(waiting);
+                return Task.CompletedTask;
+            },
+            Ct);
 
+        AutomationElement bar = FolioApp.WaitForRegion(window, "SessionPermissionBar");
+        Assert.Contains("Asking session", bar.Name, StringComparison.Ordinal);
+        Assert.Contains(@"C:\src\asking", FolioApp.Find(bar, "SessionPermission_Detail").Name, StringComparison.Ordinal);
+        FolioApp.WaitForStatus(window, "StatusInbox", e => e.Name == "1 Claude session asks to connect");
+        Assert.False(ForegroundWatcher.FolioIsForeground(), "the prompt must not take the foreground");
+        Assert.False(connecting.IsCompleted);
+        WaitUntil(() => !heard.IsEmpty, () => "the session must be told that its hello waits");
+        Assert.Equal(SessionBridgeProtocol.WaitReasons.Permission, heard.Single().Reason);
+
+        FolioApp.Find(bar, "SessionPermission_Allow").AsButton().Invoke();
+
+        await using InboxClient session = await connecting.WaitAsync(FolioApp.Timeout, Ct);
+        Assert.Equal(new SessionWelcome(SessionBridgeProtocol.Version), session.Welcome);
+        WaitUntil(() => FolioApp.TryRegion(window, "SessionPermissionBar") is null, () => "the prompt must go once answered");
+
+        await session.SendAsync(
+            new SessionItemAdd("ui-2", "q1", InboxItemKind.Note, "Allowed once", null, [], null, null, InboxPriority.Medium, false), Ct);
         FolioApp.InvokeMenu(window, "Menu_View", "view.inbox");
         AutomationElement panel = FolioApp.WaitForRegion(window, "InboxPanel");
+        FolioApp.WaitForElement(panel, "InboxItem", e => e.Name == "Allowed once");
+
+        // Allow this session leaves the switch off.
         FolioApp.WaitForElement(panel, "InboxConnectorOff");
         Assert.False(ForegroundWatcher.FolioIsForeground(), "a Folio window is the foreground window");
     }

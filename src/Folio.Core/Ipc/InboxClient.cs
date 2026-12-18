@@ -79,8 +79,26 @@ public sealed class InboxClient : IInboxConnection
     /// <exception cref="TimeoutException">No connection or no welcome in time.</exception>
     /// <exception cref="IpcException">The connection broke or the reply was malformed.</exception>
     /// <exception cref="UnauthorizedAccessException">The pipe is not the current user's alone (it is never used).</exception>
+    public static Task<InboxClient> ConnectAsync(
+        string pipeName, SessionHello hello, TimeSpan connectTimeout, TimeSpan responseTimeout, CancellationToken cancellationToken) =>
+        ConnectAsync(pipeName, hello, connectTimeout, responseTimeout, onWaiting: null, cancellationToken);
+
+    /// <summary>How long a hello may wait for its welcome after Folio said <c>waiting</c> (the person's answer, at most
+    /// <see cref="SessionBridgeProtocol.PermissionAnswerTimeout"/>, plus a margin).</summary>
+    public static readonly TimeSpan WaitingTimeout = SessionBridgeProtocol.PermissionAnswerTimeout + TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Like <see cref="ConnectAsync(string, SessionHello, TimeSpan, TimeSpan, CancellationToken)"/>; when Folio holds the hello
+    /// (<c>waiting</c>, protocol 2: it asks the person), <paramref name="onWaiting"/> hears it and the time allowed for the welcome
+    /// becomes <see cref="WaitingTimeout"/>. Folio sends <c>waiting</c> only to a hello of protocol 2 or later.
+    /// </summary>
     public static async Task<InboxClient> ConnectAsync(
-        string pipeName, SessionHello hello, TimeSpan connectTimeout, TimeSpan responseTimeout, CancellationToken cancellationToken)
+        string pipeName,
+        SessionHello hello,
+        TimeSpan connectTimeout,
+        TimeSpan responseTimeout,
+        Func<SessionWaiting, CancellationToken, Task>? onWaiting,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(hello);
         byte[] helloJson = SessionBridgeCodec.SerializeToUtf8(hello);
@@ -99,8 +117,22 @@ public sealed class InboxClient : IInboxConnection
             try
             {
                 await channel.SendRawAsync(InboxProtocol.MessageTypes.Inbox, helloJson, timeout.Token).ConfigureAwait(false);
-                reply = await ReceiveMessageAsync(channel, timeout.Token).ConfigureAwait(false)
-                    ?? throw new IpcConnectionLostException("Folio closed the connection before welcoming the session.");
+                while (true)
+                {
+                    reply = await ReceiveMessageAsync(channel, timeout.Token).ConfigureAwait(false)
+                        ?? throw new IpcConnectionLostException("Folio closed the connection before welcoming the session.");
+                    if (reply is not SessionWaiting waiting)
+                    {
+                        break;
+                    }
+
+                    // Folio asks the person; the welcome (or a refusal) comes when they answer or the time limit passes.
+                    timeout.CancelAfter(WaitingTimeout);
+                    if (onWaiting is not null)
+                    {
+                        await onWaiting(waiting, timeout.Token).ConfigureAwait(false);
+                    }
+                }
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {

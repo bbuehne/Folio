@@ -18,6 +18,22 @@ public sealed class InboxEndpoint
     public const string ConnectorOffMessage =
         "Claude sessions are switched off in Folio. Turn them on in Folio's Settings, Connections, to send items to Folio.";
 
+    /// <summary>The <c>waiting</c> text a session gets while Folio asks the person (ADR 0844 amendment).</summary>
+    public const string WaitingMessage =
+        "Claude sessions are switched off in Folio. Folio is asking the person whether this session may connect (up to 2 minutes).";
+
+    /// <summary>The refusal after the person chose Deny.</summary>
+    public const string DeniedMessage =
+        "Denied: the person did not let this session connect to Folio. Claude sessions are switched off in Folio's Settings, Connections.";
+
+    /// <summary>The refusal when nobody answered in time ("not answered").</summary>
+    public const string NotAnsweredMessage =
+        "Not answered: Folio asked whether this session may connect, and nobody answered within 2 minutes. Claude sessions are switched off in Folio's Settings, Connections.";
+
+    /// <summary>The refusal when too many sessions wait for an answer already.</summary>
+    public const string TooManyWaitingMessage =
+        "Claude sessions are switched off in Folio, and too many sessions are already waiting for the person's answer. Try again later.";
+
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(5);
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<CancellationTokenSource, byte> _live = new();
@@ -70,37 +86,92 @@ public sealed class InboxEndpoint
                 return;
             }
 
-            if (hello.Protocol is { } version && version != SessionBridgeProtocol.Version)
+            int version = SessionBridgeProtocol.VersionOf(hello);
+            if (!SessionBridgeProtocol.IsSupported(version))
             {
                 peer.Post(SessionBridgeCodec.Error(
                     SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol,
-                    $"This Folio speaks session bridge protocol {SessionBridgeProtocol.Version}, not {version}."));
+                    $"This Folio speaks session bridge protocol {SessionBridgeProtocol.MinVersion} to {SessionBridgeProtocol.Version}, not {version}."));
                 return;
             }
 
             peer.Session = hello.Session;
+            peer.Version = version;
+
+            // The first read starts now: while the hello waits for the gate (the person's answer), it notices the connection
+            // going away. A session sends nothing before its welcome; once admitted, this read is the session's first message.
+            Task<IpcMessage?> firstRead = channel.ReceiveAsync(shutdown);
 
             // Registered before the gate is read: a switch-off between the check and the session's start still reaches it.
             using var off = new CancellationTokenSource();
             _live.TryAdd(off, 0);
             try
             {
-                if (Gate is { } gate && !await gate.IsOpenAsync(shutdown).ConfigureAwait(false))
+                if (Gate is { } gate && !await AdmitAsync(gate, peer, hello, version, firstRead, shutdown).ConfigureAwait(false))
                 {
-                    peer.Post(SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.ConnectorOff, ConnectorOffMessage));
                     return;
                 }
 
-                await RunAttachedAsync(channel, peer, hello, off, shutdown).ConfigureAwait(false);
+                await RunAttachedAsync(channel, peer, hello, firstRead, off, shutdown).ConfigureAwait(false);
             }
             finally
             {
                 _live.TryRemove(off, out _);
+
+                // A refused or abandoned connection leaves its first read behind; the channel closes after this returns.
+                Observe(firstRead);
             }
         }
     }
 
-    private async Task RunAttachedAsync(IpcChannel channel, PipePeer peer, SessionHello hello, CancellationTokenSource off, CancellationToken shutdown)
+    /// <summary>
+    /// Asks the gate (ADR 0844 and its amendment). True: go on. False: the session was refused (told why) or its connection went
+    /// away while it waited. A session of protocol 2 or later is told when its hello waits for the person (<c>waiting</c>).
+    /// </summary>
+    private static async Task<bool> AdmitAsync(
+        InboxGate gate, PipePeer peer, SessionHello hello, int version, Task<IpcMessage?> firstRead, CancellationToken shutdown)
+    {
+        Action? onWaiting = version >= SessionBridgeProtocol.WaitingVersion
+            ? () => peer.Post(new SessionWaiting(SessionBridgeProtocol.WaitReasons.Permission, WaitingMessage))
+            : null;
+        using var admitting = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+        Task<InboxAdmission> admit = gate.AdmitAsync(hello, onWaiting, admitting.Token);
+        if (await Task.WhenAny(admit, firstRead).ConfigureAwait(false) != admit)
+        {
+            // The connection closed (or the session spoke before its welcome) while the hello waited: it leaves the queue.
+            await admitting.CancelAsync().ConfigureAwait(false);
+            Observe(admit);
+            if (firstRead.IsCompletedSuccessfully && firstRead.Result is not null)
+            {
+                peer.Post(SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.HelloFirst, "Wait for 'welcome' before sending more."));
+            }
+
+            return false;
+        }
+
+        InboxAdmission admission = await admit.ConfigureAwait(false);
+        string? refusal = admission switch
+        {
+            InboxAdmission.Admitted => null,
+            InboxAdmission.Denied => DeniedMessage,
+            InboxAdmission.NotAnswered => NotAnsweredMessage,
+            InboxAdmission.TooManyWaiting => TooManyWaitingMessage,
+            _ => ConnectorOffMessage,
+        };
+        if (refusal is null)
+        {
+            return true;
+        }
+
+        peer.Post(SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.ConnectorOff, refusal));
+        return false;
+    }
+
+    private static void Observe(Task task) =>
+        task.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    private async Task RunAttachedAsync(
+        IpcChannel channel, PipePeer peer, SessionHello hello, Task<IpcMessage?> firstRead, CancellationTokenSource off, CancellationToken shutdown)
     {
         InboxAttachResult attach = await Host.AttachAsync(hello, peer, shutdown).ConfigureAwait(false);
         if (attach.Sink is not { } sink)
@@ -114,7 +185,7 @@ public sealed class InboxEndpoint
         try
         {
             await peer.SendWelcomeAsync(session.Token).ConfigureAwait(false);
-            end = await RunSessionAsync(channel, peer, hello.Session, sink, session.Token).ConfigureAwait(false);
+            end = await RunSessionAsync(channel, firstRead, peer, hello.Session, sink, session.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
         {
@@ -137,14 +208,17 @@ public sealed class InboxEndpoint
     }
 
     private static async Task<InboxSessionEnd> RunSessionAsync(
-        IpcChannel channel, PipePeer peer, string session, IInboxSessionSink sink, CancellationToken shutdown)
+        IpcChannel channel, Task<IpcMessage?>? firstRead, PipePeer peer, string session, IInboxSessionSink sink, CancellationToken shutdown)
     {
         while (true)
         {
             IpcMessage? message;
             try
             {
-                message = await channel.ReceiveAsync(shutdown).ConfigureAwait(false);
+                // The first message was already being read while the hello waited (HandleAsync).
+                Task<IpcMessage?> read = firstRead ?? channel.ReceiveAsync(shutdown);
+                firstRead = null;
+                message = await read.WaitAsync(shutdown).ConfigureAwait(false);
             }
             catch (IpcConnectionLostException)
             {
@@ -247,6 +321,9 @@ public sealed class InboxEndpoint
         /// <summary>The session of this connection's validated hello; set once, before the host sees the peer.</summary>
         public string? Session { get; set; }
 
+        /// <summary>The protocol version of this connection's hello (its welcome says it); set once, before the gate is asked.</summary>
+        public int Version { get; set; } = SessionBridgeProtocol.MinVersion;
+
         public async Task SendAnswerAsync(SessionAnswer answer, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(answer);
@@ -272,13 +349,14 @@ public sealed class InboxEndpoint
             // queued: the single writer keeps queue order, so no answer can reach the bridge before the welcome. Setting the
             // flag only after the write completed raced with the bridge, which can see the welcome (and a host answer) before
             // this continuation runs on a busy thread pool (folio-ltg.1 flaky test).
-            Task written = EnqueueAsync(new SessionWelcome(SessionBridgeProtocol.Version), cancellationToken);
+            Task written = EnqueueAsync(new SessionWelcome(Version), cancellationToken);
             _welcomed = true;
             await written.ConfigureAwait(false);
         }
 
-        /// <summary>Queues an error without waiting for it to be written (from the read loop, which must keep reading).</summary>
-        public void Post(SessionError error) => _ = ObserveAsync(EnqueueAsync(error, CancellationToken.None));
+        /// <summary>Queues an error (or, before the welcome, <c>waiting</c>) without waiting for it to be written (from the read
+        /// loop, which must keep reading).</summary>
+        public void Post(SessionMessage message) => _ = ObserveAsync(EnqueueAsync(message, CancellationToken.None));
 
         public void Close()
         {

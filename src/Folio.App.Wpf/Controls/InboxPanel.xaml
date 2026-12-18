@@ -62,7 +62,7 @@
             <!-- Why nothing is here: the connector is off (the default), or no session has connected. -->
             <StackPanel DockPanel.Dock="Top" Margin="10,0,10,6">
                 <TextBlock Style="{StaticResource SmallText}" AutomationProperties.AutomationId="InboxConnectorOff"
-                           Text="Claude sessions are switched off. Turn them on in Settings, Connections to let sessions with the folio-link mod send their questions here."
+                           Text="Claude sessions are switched off: Folio asks you before each one connects. Turn them on in Settings, Connections to let sessions with the folio-link mod connect without asking."
                            Visibility="{Binding Connections.IsClaudeSessionsOn, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert, FallbackValue=Collapsed}" />
                 <TextBlock Style="{StaticResource SmallText}" AutomationProperties.AutomationId="InboxEmpty"
                            Text="No session has sent anything yet."

@@ -34,11 +34,11 @@ public sealed class PipeInboxConnectorTests
         int starts = 0;
         var connector = new PipeInboxConnector(identity, () => { starts++; throw new InvalidOperationException("must not start"); });
 
-        await using IInboxConnection connection = await connector.ConnectAsync(Hello, Ct);
+        await using IInboxConnection connection = await connector.ConnectAsync(Hello, null, Ct);
 
         Assert.Equal(0, starts);
-        Assert.Equal(1, connection.Welcome.Protocol);
-        Assert.Equal(Hello, (await host.NextSessionAsync()).Hello);
+        Assert.Equal(SessionBridgeProtocol.Version, connection.Welcome.Protocol); // on the pipe the bridge speaks the newest version
+        Assert.Equal(Hello with { Protocol = SessionBridgeProtocol.Version }, (await host.NextSessionAsync()).Hello);
     }
 
     [Fact]
@@ -57,10 +57,10 @@ public sealed class PipeInboxConnectorTests
 
         try
         {
-            await using IInboxConnection connection = await connector.ConnectAsync(Hello, Ct);
+            await using IInboxConnection connection = await connector.ConnectAsync(Hello, null, Ct);
 
             Assert.Equal(1, starts);
-            Assert.Equal(Hello, (await host.NextSessionAsync()).Hello);
+            Assert.Equal(Hello with { Protocol = SessionBridgeProtocol.Version }, (await host.NextSessionAsync()).Hello);
         }
         finally
         {

@@ -659,7 +659,7 @@
                     </StackPanel>
 
                     <!-- ================= Connections (folio-ltg.3, ADR 0841, 0844) ================= -->
-                    <!-- Each connector Folio knows: its switch, what it may do, and its state. Off: Folio refuses it at the pipe. -->
+                    <!-- Each connector Folio knows: its switch, what it may do, and its state. Off: a session waits at the pipe while Folio asks the person. -->
                     <StackPanel Visibility="{Binding Pages[7].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_connections">
                         <TextBlock Text="{Binding Pages[7].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
                         <StackPanel Visibility="{Binding Groups[connections.connectors].IsVisible, Converter={StaticResource VisibleWhen}}">

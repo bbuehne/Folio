@@ -6,7 +6,7 @@ namespace Folio.ViewModels.Settings;
 /// <summary>The Connections page (ADR 0841 decision 3, ADR 0844): each known connector, its switch, what it may do and its state.</summary>
 public sealed partial class SettingsViewModel
 {
-    /// <summary>Claude sessions may connect (<c>connections.claudeSessions</c>, off by default). Off: Folio refuses them.</summary>
+    /// <summary>Claude sessions may connect (<c>connections.claudeSessions</c>, off by default). Off: Folio asks the person before one connects (ADR 0844 amendment).</summary>
     public bool ClaudeSessionsConnection
     {
         get => _shown.Connections.ClaudeSessions;
@@ -17,7 +17,7 @@ public sealed partial class SettingsViewModel
     public string ClaudeSessionsCapabilities => ConnectorCatalog.ClaudeSessions.Capabilities;
 
     /// <summary>
-    /// "On, 2 sessions connected", "Off: Folio refuses Claude sessions": from the running app's connectors; without them (tests,
+    /// "On, 2 sessions connected", "Off: Folio asks you before a Claude session connects": from the running app's connectors; without them (tests,
     /// Folio.Snap) only the switch is known, so the line says that no session can be counted here.
     /// </summary>
     public string ClaudeSessionsStateText => _services.Connections is { } connections

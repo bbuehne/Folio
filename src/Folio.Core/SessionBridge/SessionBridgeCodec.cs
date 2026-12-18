@@ -35,6 +35,7 @@ public static class SessionBridgeCodec
         [SessionBridgeProtocol.MessageTypes.AnswerFailed] = ["id", "reason", "session"],
         [SessionBridgeProtocol.MessageTypes.Bye] = ["session"],
         [SessionBridgeProtocol.MessageTypes.Error] = ["code", "message", "id"],
+        [SessionBridgeProtocol.MessageTypes.Waiting] = ["reason", "message"],
     };
 
     /// <summary>The direction a message type travels in, or null for a type that does not exist.</summary>
@@ -44,6 +45,7 @@ public static class SessionBridgeCodec
             or SessionBridgeProtocol.MessageTypes.ItemRemove or SessionBridgeProtocol.MessageTypes.AnswerDelivered
             or SessionBridgeProtocol.MessageTypes.AnswerFailed or SessionBridgeProtocol.MessageTypes.Bye => SessionBridgeDirection.ToFolio,
         SessionBridgeProtocol.MessageTypes.Welcome or SessionBridgeProtocol.MessageTypes.Answer or SessionBridgeProtocol.MessageTypes.Error
+            or SessionBridgeProtocol.MessageTypes.Waiting
             => SessionBridgeDirection.ToSession,
         _ => null,
     };
@@ -195,6 +197,9 @@ public static class SessionBridgeCodec
                     RequiredCode(w.Code),
                     RequiredText(w.Message, "message", SessionBridgeProtocol.MaxMessageLength),
                     w.Id is null ? null : RequiredId(w.Id, "id")),
+                SessionBridgeProtocol.MessageTypes.Waiting => new SessionWaiting(
+                    RequiredCode(w.Reason, "reason"),
+                    RequiredText(w.Message, "message", SessionBridgeProtocol.MaxMessageLength)),
                 _ => throw new FieldException($"The type '{w.Type}' is not known."),
             };
             return new SessionParseResult(message, null);
@@ -258,10 +263,10 @@ public static class SessionBridgeCodec
         : IsId(value) ? value
         : throw new FieldException($"'{field}' must be 1 to {SessionBridgeProtocol.MaxIdLength} of the characters A-Z a-z 0-9 . _ : -");
 
-    private static string RequiredCode(string? value) =>
+    private static string RequiredCode(string? value, string field = "code") =>
         value is { Length: > 0 and <= SessionBridgeProtocol.MaxCodeLength } && value.All(char.IsAsciiLetterOrDigit)
             ? value
-            : throw new FieldException($"'code' is required: 1 to {SessionBridgeProtocol.MaxCodeLength} ASCII letters or digits.");
+            : throw new FieldException($"'{field}' is required: 1 to {SessionBridgeProtocol.MaxCodeLength} ASCII letters or digits.");
 
     // A single-line display string: not empty or blank, no control or bidirectional override characters, at most max chars.
     private static string RequiredText(string? value, string field, int max)
@@ -415,6 +420,7 @@ public static class SessionBridgeCodec
         SessionAnswerFailed m => new SessionWire { Type = m.Type, Id = m.Id, Reason = m.Reason, Session = m.Session },
         SessionBye m => new SessionWire { Type = m.Type, Session = m.Session },
         SessionError m => new SessionWire { Type = m.Type, Code = m.Code, Message = m.Message, Id = m.Id },
+        SessionWaiting m => new SessionWire { Type = m.Type, Reason = m.Reason, Message = m.Message },
         _ => throw new ArgumentException($"Unknown message type {message.GetType().Name}.", nameof(message)),
     };
 

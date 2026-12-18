@@ -55,6 +55,10 @@ The session side (a `folio-link` Claude Code mod) is folio-ltg.2 and is not veri
    the panel exists; every primary registers the endpoint, and a switch (`connections.claudeSessions`, off by default) refuses
    hellos with `error connectorOff` while it is off.
 
+**Amended 2026-12-18 by the [ADR 0844](0844-inbox-panel-notifications-history-and-connector-switch.md) amendment (folio-ltg.13):**
+protocol **2** adds one Folio -> session type, `waiting {reason, message}`, sent only before `welcome` to a version 2 hello; this
+build speaks 1 and 2, and a `hello` without `protocol` means 1. Nothing else changed.
+
 ## Choices that depend on the owner's open questions (concept section 7)
 
 - q1 scope: v1 has no Folio -> session message other than `answer`; "tell session X ..." would be a new type and a new trust

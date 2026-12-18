@@ -2707,3 +2707,31 @@ Built to ADR 0835 and its folio-d64.3.1 addendum (Accepted (revisit)); the panel
 - Not verified: anything on screen (no panel yet; App.Wpf, UI tests and Folio.Snap not run); the follow timing against a real agent
   and a real WebView2 page; the UI-thread cost of reading `.gitignore` files for a folder the tree has not listed (not measured);
   a file open in another window is deliberately not followed.
+
+### Activity panel, follow wiring, UI test and screenshots (folio-d64.3.2, folio-d64.3.3)
+
+Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revisit)). With folio-d64.3.1 the activity feed and follow mode are complete.
+
+- Built: `Controls/ActivityPanel` (right of the document area, 320 px): Follow switch with the last announcement, filter box, status line (polite),
+  rows newest first (name, folder, kind, count, time with the absolute time in the tooltip, size, open marker, Open / Go to tab and Show changes buttons,
+  the unopened-file note), empty text; Enter opens, Ctrl+Enter shows changes, double-click opens, Escape clears the filter then closes; a 15 s timer
+  for `RefreshTimes` while shown. View > Activity (`_Activity`, **Ctrl+Shift+A**, checked while open) and View > Follow Changes (`_Follow Changes`, no
+  gesture, checked while on), both in the palette; `FocusRegion.Activity` (last in F6, after History).
+- Wiring: a polite UI Automation notification for `Follow.Announced`; the scroll signal: page event `view.userActive` (new bridge event, throttled, from
+  wheel / pointerdown / keydown / touchmove in the editor page, so editor and preview) and, for the isolated HTML view, a 1 s scroll-position read only while follow
+  is on (`HtmlPreviewView.SetScrollWatch`); go to the first change mark: `editor.action` `firstChange` (page goes to the first mark in every shown view, retries
+  for marks still being applied) sent from `Follow.Switched` for a tab that was open. For a tab follow just opened nothing is sent: it has no marks.
+- Decisions (details in the ADR addendum): Ctrl+Alt+A rejected (AltGr+A is a letter on Polish layouts); the page reports the user's input, not the scroll position,
+  so follow's own scrolls never hold follow; the panel has a fixed width (no splitter yet).
+- Changed existing tests: `FocusRegionsTests.The_order_is_the_window_reading_order` lists the new last region. Nothing weakened or skipped. `Folio.ViewModels` now
+  has `InternalsVisibleTo Folio.App.Wpf.Tests` (the panel test feeds the feed folder events directly).
+- Tests: ViewModels 1067 passed (new: first-change request, user-active report through `BridgeSession`, user activity hold, commands and unique shortcut, focus
+  region order); Core 2963 (2954 passed, 9 skipped as before; includes the two new bridge goldens); Architecture 18; Web `ci` 1934 Vitest; Playwright
+  `changeMarks.spec.ts` 23 (3 new); App.Wpf `ActivityPanelTests` 6 (see the full-suite note below); FlaUI `ActivityFeedUiTests` 1 (three outside writes listed newest
+  first, Open, Follow opens and selects a new tab then an open one, off stops it; no Folio window is the foreground window; plus the suite's foreground guard).
+- Screenshots (`docs/screenshots/m9/`): `activity-panel-light/dark.png`, `activity-follow-light/dark.png`; looked at all four. Seen and kept: the filter box
+  has the keyboard when the panel opens with no rows (its accent underline shows); the follow line sits between the switch and the filter.
+- Not verified: a real screen reader reading the notification; real wheel input in the real WebView2 window (Playwright sends wheel and keys to the page);
+  the isolated HTML view's scroll poll against a real page (no automated test); Ctrl+Shift+A and Ctrl+Enter on a real keyboard; the panel at high contrast and
+  at a large interface scale; the keyboard actually entering the panel in an active window (the App.Wpf test cannot take focus by design); follow timing with a
+  real agent writing quickly.

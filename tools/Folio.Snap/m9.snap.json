@@ -79,6 +79,44 @@
         { "step": "select", "id": "SettingsPage_files", "timeoutSeconds": 20 },
         { "step": "waitElement", "id": "Setting_ChangeMarks", "timeoutSeconds": 20 }
       ]
+    },
+    {
+      // The Activity panel (folio-d64.3.3, ADR 0835): a folder is open with alerts.md in a tab; another program creates three files and
+      // rewrites the open one. The feed lists them newest first: the open file marks itself and offers Show changes, the others say
+      // they are not open. The waits are for the panel's own rows.
+      "name": "activity-panel",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "workspace": true,
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.activity" },
+        { "step": "waitElement", "id": "ActivityEmpty", "nameContains": "No file in this folder has changed", "timeoutSeconds": 30 },
+        { "step": "writeFile", "file": "api-changes.md", "text": "# API changes\n\nThe orders endpoint now returns 201 Created.\n" },
+        { "step": "waitElement", "id": "ActivityItem", "nameContains": "api-changes.md", "timeoutSeconds": 30 },
+        { "step": "writeFile", "file": "release-plan.md", "text": "# Release plan\n\n1. Freeze\n2. Test\n3. Ship\n" },
+        { "step": "waitElement", "id": "ActivityItem", "nameContains": "release-plan.md", "timeoutSeconds": 30 },
+        { "step": "writeFile", "file": "agent-notes.md", "text": "# Notes\n\nWorking through the migration.\n" },
+        { "step": "waitElement", "id": "ActivityItem", "nameContains": "agent-notes.md", "timeoutSeconds": 30 },
+        { "step": "editFile", "file": "alerts.md", "find": "Advises about risks or negative outcomes of certain actions.", "replaceWith": "Advises about risks, rewritten by the agent." },
+        { "step": "waitElement", "id": "ActivityItem", "nameContains": "alerts.md, folder root, Changed", "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "StatusChangeMarks", "name": "Changes from outside Folio: 1", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Follow changes on (folio-d64.3.3, ADR 0835): the panel's switch is on and an agent writes a file that is not open; Folio opens
+      // it in a new tab and shows it, and the panel says so. The window does not come forward and no key moves.
+      "name": "activity-follow",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "workspace": true,
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.activity" },
+        { "step": "toggle", "id": "ActivityFollow", "timeoutSeconds": 20 },
+        { "step": "writeFile", "file": "agent-notes.md", "text": "# Agent notes\n\nFollow mode opened this file when it was written.\n\n- migrated the orders table\n- added the retry setting\n" },
+        { "step": "waitElement", "id": "ActivityFollowStatus", "nameContains": "Following: opened agent-notes.md", "timeoutSeconds": 40 },
+        { "step": "waitRendered" }
+      ]
     }
   ]
 }

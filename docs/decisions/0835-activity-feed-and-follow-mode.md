@@ -129,3 +129,62 @@ rows of files it shows again come back with their next change.
   folio-d64.3.2: add an `editor.action` value (for example `goToFirstChangeMark`, through `protocol.ts` and the generator) that the
   page runs once the document is shown, raised from `Switched`.
 - Announcements: "Following: switched to a.md" / "Following: opened a.md"; nothing else is announced by the model.
+
+## Addendum 2026-12-17: the panel, shortcut, scroll signal and first-change action (folio-d64.3.2, folio-d64.3.3, Accepted (revisit))
+
+### The panel
+
+`Controls/ActivityPanel` (a UserControl over `ActivityFeedViewModel`) sits in its own column of the window right of the document area
+(320 px, no splitter yet), shown while `WindowViewModel.IsActivityPanelOpen`. Rows are a `ListBox` of `ActivityRowViewModel`; Enter opens,
+**Ctrl+Enter shows the changes** (the key chosen for Show changes; the same actions are buttons on the row for the mouse and UI Automation, with
+`IsTabStop` off so Tab walks the list once, not two buttons per file), double-click opens, Down in the filter goes to the list, Escape
+clears the filter and then closes the panel. Row names are `AccessibleName`; the unopened-file note is the row's help text and a visible line.
+Relative times are recomputed every 15 s by a `DispatcherTimer` that runs only while the panel is visible (and once when it opens). The
+panel is `FocusRegion.Activity`, last in the F6 order (after History), and View, Activity gives its list the keyboard (the filter box when
+there is no row). Closing it with the keyboard inside returns the keyboard to the tab strip.
+
+### Commands and the shortcut
+
+- `view.activity` "Activity", View menu `_Activity` (checked while open), **Ctrl+Shift+A**. Checked against the command registry (a test
+  asserts exactly one command has it, scoped gestures included), Monaco's defaults (none; its block comment is Shift+Alt+A), the page's own
+  keys (Alt+Shift+O, F8, Ctrl+F) and the tool's own: it is not an AltGr combination. Ctrl+Alt+A was rejected: AltGr+A is a letter on
+  Polish layouts. Edge's own use of this chord (search tabs) does not apply: the app's pages turn browser accelerator keys off unless developer features are on (`AppPageLockdown`). Not tested on a real keyboard.
+- `view.followChanges` "Follow Changes", View menu `_Follow Changes` (checked while on); **no default gesture** (it is a switch for a
+  while, reached from the panel, the menu and the palette). Both are in the palette like every registry command.
+
+### The scroll signal (what the shell reports to `NoteUserActivity(Scrolling)`)
+
+- **Editor page (editor and preview, one signal):** a new throttled page-to-host event `view.userActive` (`{ docId }`, M9, at most one per second, no key, position or
+  content), through `protocol.ts`, `catalogue.ts` and `gen:bridge` (generated C#, schema, goldens `view.userActive.event.json`). The page sends it from capture
+  listeners for `wheel`, `pointerdown`, `keydown` and `touchmove` on its root. It reports **input, not scroll position**, on purpose: a scroll that Folio or the page makes
+  (a reload keeping its place, go-to-first-mark) raises none of these, so follow's own work never holds follow. `BridgeSession` turns it into `DocumentTabViewModel.UserActive`
+  and the window into `Follow.NoteUserActivity(Scrolling)`. Keys count too (navigating by keyboard is the user's own navigation).
+- **Isolated HTML view (no bridge, windowed WebView2: the host cannot see the wheel in the browser's child window):** while follow is on, `HtmlPreviewView.SetScrollWatch`
+  reads `[scrollX, scrollY]` once a second on the WebView2 thread (the same `ReadScrollAsync` script and 250 ms timeout the view already runs for
+  keeping its place on a reload). A change that Folio did not make raises `UserScrolled` on the UI thread; the baseline is reset by every load, outline reveal and
+  scroll restore. No script runs in the page while follow is off. A page that scrolls itself (an animation, an auto-scroll) holds follow like a user would; accepted.
+  Not covered: a page with scripts disabled (the read gets nothing) and the PDF view of a LaTeX tab (no signal; a switch away from it is the user's to see).
+
+### Go to the first change mark
+
+New `editor.action` value **`firstChange`** (`EditorActions.FirstChange`), through `protocol.ts` (doc comment), the page handler in `main.ts` and the host constant; no schema or
+generated C# change, since `action` is a string. `WindowViewModel` sends it from `Follow.Switched` when `GoToFirstChangeMark` is true (a tab that was open: the write was applied
+as a marked reload). The page goes to the first mark of the document in **every shown view** (the editor and the preview of a split tab): `session.goToChangeMark(1, first)`
+(`stepRun` from line 0) and `preview.goToMark(1, first)` (index 0). It does not need the page's focus, so it never asks for it. The reload that makes the marks may still be on
+its way when the action arrives (follow switches right after the tab handled the event), so the page looks again every 150 ms for up to 3 s when there is no mark yet.
+For a tab follow **just opened** nothing is sent: a new tab has no marks (nothing changed under it yet), so there is nothing to go to; the document is shown from the top.
+
+### Announcements
+
+`Follow.Announced` is raised as a UI Automation **notification** on the window's automation peer (`RaiseNotificationEvent`, `MostRecent` processing): polite, needs no visible or
+focused element, so it works with the panel closed and never moves focus or activates the window. The panel also shows the text ("Following: opened a.md") as plain text.
+
+### Tests and what was not verified
+
+App.Wpf `ActivityPanelTests` (named pane, ordered named rows, filter, Follow switch and Open through UI Automation patterns, brushes in the three Fluent themes, menu/column structure,
+every control named, row buttons out of the tab order); ViewModels (first-change request for a tab that was open and none for a new one, the page's `view.userActive` through
+`BridgeSession`, the commands and the unique shortcut, the focus region order); Playwright (`firstChange` in raw and rendered, also for marks that arrive after it; `view.userActive` only from
+the user's input and throttled; neither a host reload nor go-to-mark sends it); FlaUI `ActivityFeedUiTests` (three outside writes listed newest first, Open, Follow opens and selects a new tab, then an
+open one, Follow off stops it; no Folio window is the foreground window, plus the suite's foreground guard). Not verified: a real screen reader reading the notification; real wheel input
+(Playwright sends wheel and key events to the page; the real WebView2 child window was not driven); the isolated HTML view's scroll poll against a real page (no automated test; the code
+path is the existing `ReadScrollAsync`); Ctrl+Shift+A and Ctrl+Enter on a real keyboard; the panel at high contrast and large interface scale.

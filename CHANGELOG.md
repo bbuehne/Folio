@@ -7,6 +7,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ## [Unreleased]
 
 ### Added
+- **Activity panel and Follow changes.** View > Activity (Ctrl+Shift+A) lists the files under the open folder that another program changed, newest first: name, folder, what happened (created, changed, deleted, renamed), how many times, when, size, and whether the file is open in a tab. Open (or Go to tab) is a button and Enter; Show changes (Ctrl+Enter) compares an open file's version before the newest outside write with its current text; a filter narrows the list; F6 reaches the panel. Follow changes (a switch in the panel, View > Follow Changes, off by default) shows the file an agent writes: it selects the file's tab or opens a new one, and goes to the first changed place, without bringing Folio forward or taking the keyboard, and it waits while you scroll, type or switch tabs. A screen reader is told which file it switched to. Folio reads no file to build the list.
 - **Change marks stay after an outside change.** The places an agent or another program changed in an open file stay marked, in the raw and rendered views, CSV and TSV, with a dashed line where text was deleted. F8 and Shift+F8 (also View > Next Change and Previous Change) step through them, Esc or View > Clear Change Marks removes them, and the status bar counts them ("2 changes"). Settings > Files > Change marks chooses between until the next change (the default), until you clear them, and the old brief flash only. (folio-d64.2, ADR 0834)
 
 ## [0.9.9] - 2026-12-17

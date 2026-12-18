@@ -167,6 +167,24 @@ public sealed class PhysicalFileSystemAccessTests
         Assert.Empty(tree.Unlisted);
     }
 
+    [Fact]
+    public void EnumerateTree_NotRecursive_ListsOnlyTheDirectChildren()
+    {
+        // A children-only watch of an expanded node_modules lists that one folder (folio-y2u.10).
+        using var temp = new TempDirectory();
+        string root = temp.File("node_modules");
+        Directory.CreateDirectory(Path.Combine(root, "pkg", "lib"));
+        File.WriteAllText(Path.Combine(root, "pkg", "lib", "deep.js"), "d");
+        File.WriteAllText(Path.Combine(root, ".package-lock.json"), "{}");
+
+        TreeListing tree = Fs.EnumerateTree(root, _ => false, recursive: false, Ct);
+
+        Assert.Equal(
+            [(Path.Combine(root, ".package-lock.json"), false), (Path.Combine(root, "pkg"), true)],
+            tree.Entries.Select(e => (e.FullPath, e.Stat.IsDirectory)).OrderBy(e => e.FullPath, StringComparer.Ordinal));
+        Assert.Empty(tree.Unlisted);
+    }
+
     private static int MemoryMarshalArrayLength(ReadOnlyMemory<byte> memory) =>
         System.Runtime.InteropServices.MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment) ? segment.Array!.Length : memory.Length;
 }

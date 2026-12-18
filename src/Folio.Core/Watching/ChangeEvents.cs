@@ -101,6 +101,10 @@ public enum FolderEntryChangeKind
 /// For a file that exists after the change (created, changed, renamed): its size in bytes from the same directory metadata the
 /// watch compares (no file is opened). Null for folders, deletions, and events built without it.
 /// </param>
+/// <param name="ChildrenOnly">
+/// True when the event comes from a children-only watch (<see cref="FileChangeMonitor.WatchFolderChildren"/>, an expanded
+/// always-skipped folder in the tree, folio-y2u.10): <paramref name="Root"/> is that folder, not a workspace root.
+/// </param>
 public sealed record FolderEntryChange(
     DateTimeOffset ObservedAtUtc,
     string Root,
@@ -108,4 +112,5 @@ public sealed record FolderEntryChange(
     FolderEntryChangeKind Kind,
     bool IsDirectory,
     string? OldPath = null,
-    long? Length = null) : ChangeEvent(ObservedAtUtc);
+    long? Length = null,
+    bool ChildrenOnly = false) : ChangeEvent(ObservedAtUtc);

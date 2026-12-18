@@ -367,6 +367,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>Starts watching a workspace folder through the app's change monitor; null when none is attached.</summary>
     internal IDisposable? WatchFolder(string root, Func<string, bool> exclude) => _folderSource?.WatchFolder(root, exclude);
 
+    /// <summary>Watches one folder's direct children (an expanded skipped folder, folio-y2u.10); null when no monitor is attached.</summary>
+    internal IDisposable? WatchFolderChildren(string folder) => _folderSource?.WatchFolderChildren(folder);
+
     internal IDisposable? PauseAutosave() => _autosave?.Pause();
 
     internal void RecordRecentFolder(string fullPath) => _recent.AddFolder(fullPath);
@@ -398,6 +401,18 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     {
         foreach (WindowViewModel window in _windows.ToArray())
         {
+            if (change.ChildrenOnly)
+            {
+                // An expanded skipped folder's own watch (folio-y2u.10): only the tree that holds that watch re-lists it. The activity
+                // feed never sees these, as it never sees anything under node_modules, .git, bin or obj (ADR 0835).
+                if (window.Workspace is { } owner && owner.WatchesChildrenOf(change.Root))
+                {
+                    owner.OnFolderChange(change);
+                }
+
+                continue;
+            }
+
             if (window.Workspace is { } workspace && PathPolicy.Comparer.Equals(PathPolicy.Normalize(workspace.Root), change.Root))
             {
                 workspace.OnFolderChange(change);

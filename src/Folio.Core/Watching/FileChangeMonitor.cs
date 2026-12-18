@@ -94,8 +94,22 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     public IDisposable WatchFolder(string root, Func<string, bool>? exclude = null)
     {
         string key = PathPolicy.Normalize(root);
-        Post(new AddFolderInput(key, exclude));
-        return new Subscription(this, new RemoveFolderInput(key));
+        Post(new AddFolderInput(key, exclude, Recursive: true));
+        return new Subscription(this, new RemoveFolderInput(key, Recursive: true));
+    }
+
+    /// <summary>
+    /// Watches only the folder's direct children until the returned handle is disposed (folio-y2u.10, ADR 0523 addendum): one
+    /// non-recursive watcher and a listing of that one folder, however big the tree below it is. For a folder the workspace
+    /// watch skips (node_modules, .git) while the tree shows it expanded. Events carry <see cref="FolderEntryChange.ChildrenOnly"/>;
+    /// a burst of more than <see cref="FileChangeMonitorOptions.MaxPendingChildChanges"/> names becomes one listing.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    public IDisposable WatchFolderChildren(string folder)
+    {
+        string key = PathPolicy.Normalize(folder);
+        Post(new AddFolderInput(key, null, Recursive: false));
+        return new Subscription(this, new RemoveFolderInput(key, Recursive: false));
     }
 
     /// <summary>
@@ -255,10 +269,10 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
                 _engine.RemoveFile(remove.Path);
                 break;
             case AddFolderInput add:
-                _engine.AddFolder(add.Root, add.Exclude);
+                _engine.AddFolder(add.Root, add.Exclude, add.Recursive);
                 break;
             case RemoveFolderInput remove:
-                _engine.RemoveFolder(remove.Root);
+                _engine.RemoveFolder(remove.Root, remove.Recursive);
                 break;
             case SetKnownInput known:
                 _engine.SetKnown(known.Path, known.Sha256);
@@ -303,9 +317,9 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
 
     private sealed record RemoveFileInput(string Path) : Input;
 
-    private sealed record AddFolderInput(string Root, Func<string, bool>? Exclude) : Input;
+    private sealed record AddFolderInput(string Root, Func<string, bool>? Exclude, bool Recursive) : Input;
 
-    private sealed record RemoveFolderInput(string Root) : Input;
+    private sealed record RemoveFolderInput(string Root, bool Recursive) : Input;
 
     private sealed record SetKnownInput(string Path, string Sha256) : Input;
 

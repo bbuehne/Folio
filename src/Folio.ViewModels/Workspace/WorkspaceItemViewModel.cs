@@ -167,6 +167,9 @@ public sealed class WorkspaceItemViewModel : ObservableObject
                 return;
             }
 
+            // An expanded skipped folder is watched, a collapsed one not (folio-y2u.10). Before the first listing starts, so no
+            // change between the listing and the watch is missed.
+            _workspace?.OnExpansionChanged();
             if (value && (!IsLoaded || !HasListing))
             {
                 _workspace?.LoadFolderInBackground(this);

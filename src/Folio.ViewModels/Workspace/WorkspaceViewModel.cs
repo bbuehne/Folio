@@ -32,6 +32,9 @@ internal interface IWorkspaceHost
     /// <summary>Starts watching the folder tree; null when no change monitor is attached.</summary>
     IDisposable? WatchFolder(string root, Func<string, bool> exclude);
 
+    /// <summary>Starts watching one folder's direct children (an expanded skipped folder); null when no change monitor is attached.</summary>
+    IDisposable? WatchFolderChildren(string folder);
+
     /// <summary>Holds autosave off while a rename runs; null when autosave is not attached.</summary>
     IDisposable? PauseAutosave();
 }
@@ -51,6 +54,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private readonly IWorkspaceHost _host;
     private readonly ObservableCollection<WorkspaceItemViewModel> _items = [];
     private readonly HashSet<string> _pendingFolders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IDisposable> _childWatches = new(PathPolicy.Comparer);
     private TaskCompletionSource _idle = CompletedIdle();
     private IDisposable? _watch;
     private WorkspaceFileIndex? _fileIndex;
@@ -144,6 +148,9 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
     /// <summary>True when the folder is watched for changes by other programs.</summary>
     public bool IsWatching => _watch is not null;
+
+    /// <summary>Expanded skipped folders whose direct children are watched now (folio-y2u.10; for tests).</summary>
+    internal IReadOnlyCollection<string> ChildWatchFolders => _childWatches.Keys;
 
     internal WorkspaceTreeLister Lister { get; }
 
@@ -449,11 +456,15 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         bool rules = IsIgnoreFile(change.Path) || (change.OldPath is { } old && IsIgnoreFile(old));
-        _fileIndex?.Invalidate(
-            change.Path,
-            affectsList: change.Kind != FolderEntryChangeKind.Changed || rules,
-            isDirectory: change.IsDirectory,
-            deleted: change.Kind == FolderEntryChangeKind.Deleted);
+        // Quick Open's index leaves the skipped folders out, so a children-only event (folio-y2u.10) does not touch it.
+        if (!change.ChildrenOnly)
+        {
+            _fileIndex?.Invalidate(
+                change.Path,
+                affectsList: change.Kind != FolderEntryChangeKind.Changed || rules,
+                isDirectory: change.IsDirectory,
+                deleted: change.Kind == FolderEntryChangeKind.Deleted);
+        }
         if (rules)
         {
             _pendingFolders.Add(Root);
@@ -488,10 +499,22 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         _fileIndex?.Dispose();
         _watch?.Dispose();
         _watch = null;
+        foreach (IDisposable childWatch in _childWatches.Values)
+        {
+            childWatch.Dispose();
+        }
+
+        _childWatches.Clear();
         _idle.TrySetResult();
     }
 
     internal void LoadFolderInBackground(WorkspaceItemViewModel folder) => _ = LoadFolderAsync(folder);
+
+    /// <summary>A folder row was expanded or collapsed: start or stop the children-only watches of skipped folders.</summary>
+    internal void OnExpansionChanged() => SyncChildWatches();
+
+    /// <summary>True while this tree watches the direct children of <paramref name="folder"/> (routing, folio-y2u.10).</summary>
+    internal bool WatchesChildrenOf(string folder) => _childWatches.ContainsKey(PathPolicy.Normalize(folder));
 
     internal void OnItemSelectionChanged(WorkspaceItemViewModel item, bool selected)
     {
@@ -523,13 +546,72 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         string.Equals(Path.GetFileName(path), ".gitignore", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(Path.Combine(".git", "info", "exclude"), StringComparison.OrdinalIgnoreCase);
 
-    // The monitor does not descend into the default skipped folders (node_modules, .git, bin, obj): rows inside them are not
-    // updated live (ADR 0523). .git/info/exclude still matters for the rules, but the folder is too busy to watch.
+    // The workspace watch does not descend into the default skipped folders (node_modules, .git, bin, obj), which can be huge and
+    // busy (ADR 0523); an expanded one gets a children-only watch instead (SyncChildWatches, folio-y2u.10).
     private static bool IsWatchExcluded(string fullPath) =>
         WorkspaceDefaults.ExcludedDirectoryNames.Contains(Path.GetFileName(fullPath), StringComparer.OrdinalIgnoreCase);
 
-    private static IEnumerable<WorkspaceItemViewModel> AllFolders(IEnumerable<WorkspaceItemViewModel> items)
+    // The workspace watch skips node_modules, .git, bin and obj (ADR 0523), so a skipped folder the user has expanded gets a watch
+    // of its own direct children (folio-y2u.10, ADR 0523 addendum): only while it, and every folder above it, is expanded, so the
+    // number of watches follows what the tree shows, never the size of the folder. A watch that starts for a folder listed earlier
+    // re-lists it, since nothing watched it in between. Runs on every expand/collapse and after rows are added or removed.
+    private void SyncChildWatches()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        var wanted = new Dictionary<string, WorkspaceItemViewModel>(PathPolicy.Comparer);
+        CollectExpandedSkipped(_items, insideSkipped: false, wanted);
+        foreach (string key in _childWatches.Keys.Where(k => !wanted.ContainsKey(k)).ToList())
+        {
+            _childWatches.Remove(key, out IDisposable? handle);
+            handle?.Dispose();
+        }
+
+        bool relist = false;
+        foreach ((string key, WorkspaceItemViewModel folder) in wanted)
+        {
+            if (_childWatches.ContainsKey(key) || _host.WatchFolderChildren(folder.FullPath) is not { } handle)
+            {
+                continue;
+            }
+
+            _childWatches[key] = handle;
+            if (folder.IsLoaded && folder.HasListing)
+            {
+                _pendingFolders.Add(folder.FullPath);
+                relist = true;
+            }
+        }
+
+        if (relist && !_drainingChanges)
+        {
+            _ = DrainChangesAsync();
+        }
+    }
+
+    private static void CollectExpandedSkipped(IEnumerable<WorkspaceItemViewModel> items, bool insideSkipped, Dictionary<string, WorkspaceItemViewModel> wanted)
+    {
+        foreach (WorkspaceItemViewModel item in items)
+        {
+            if (!item.IsFolder || !item.IsExpanded)
+            {
+                continue;
+            }
+
+            bool skipped = insideSkipped || IsWatchExcluded(item.FullPath);
+            if (skipped)
+            {
+                wanted[PathPolicy.Normalize(item.FullPath)] = item;
+            }
+
+            CollectExpandedSkipped(item.MutableChildren, skipped, wanted);
+        }
+    }
+
+    private static IEnumerable<WorkspaceItemViewModel> AllFolders(IEnumerable<WorkspaceItemViewModel> items)    {
         foreach (WorkspaceItemViewModel item in items.Where(i => i.IsFolder).ToList())
         {
             yield return item;
@@ -751,6 +833,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 
             children.Clear();
             children.Add(WorkspaceItemViewModel.Placeholder(folder, WorkspaceItemKind.Error, listing.Message));
+            SyncChildWatches();
             folder.Warning = null;
             if (listing.Gone)
             {
@@ -844,6 +927,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
             target.RemoveAt(target.Count - 1);
             Deselect(removed);
         }
+
+        SyncChildWatches(); // a removed or renamed skipped folder's watch stops; a renamed one's starts under the new path
     }
 
     private void Deselect(WorkspaceItemViewModel removed)

@@ -81,6 +81,13 @@ public sealed record FileChangeMonitorOptions
     /// <summary><see cref="FileSystemWatcher.InternalBufferSize"/> per watcher (64 KB is the documented maximum).</summary>
     public int WatcherBufferBytes { get; init; } = 64 * 1024;
 
+    /// <summary>
+    /// Changed names a children-only folder watch (an expanded skipped folder, folio-y2u.10) remembers between two processings.
+    /// Past it the names are dropped and the folder is listed once when the burst is quiet: a storm in node_modules costs one
+    /// listing, not a stat per name.
+    /// </summary>
+    public int MaxPendingChildChanges { get; init; } = 256;
+
     internal void Validate()
     {
         static void Positive(TimeSpan value, string name)
@@ -107,5 +114,6 @@ public sealed record FileChangeMonitorOptions
         ArgumentOutOfRangeException.ThrowIfNegative(MaxContentBytes, nameof(MaxContentBytes));
         ArgumentOutOfRangeException.ThrowIfNegative(HashSweepMaxBytes, nameof(HashSweepMaxBytes));
         ArgumentOutOfRangeException.ThrowIfLessThan(WatcherBufferBytes, 4096, nameof(WatcherBufferBytes));
+        ArgumentOutOfRangeException.ThrowIfLessThan(MaxPendingChildChanges, 1, nameof(MaxPendingChildChanges));
     }
 }

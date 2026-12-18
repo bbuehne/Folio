@@ -80,6 +80,8 @@ internal sealed class ListingOnlyHost : IWorkspaceHost
 
     public IDisposable? WatchFolder(string root, Func<string, bool> exclude) => null;
 
+    public IDisposable? WatchFolderChildren(string folder) => null;
+
     public IDisposable? PauseAutosave() => null;
 }
 

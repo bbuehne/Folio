@@ -27,4 +27,11 @@ public interface IFolderChangeSource
     /// <param name="root">The folder.</param>
     /// <param name="exclude">Optional filter on full paths; an excluded folder is not descended into. Runs on the monitor's loop.</param>
     IDisposable WatchFolder(string root, Func<string, bool>? exclude = null);
+
+    /// <summary>
+    /// Watches only the folder's direct children until the returned handle is disposed (see
+    /// <see cref="FileChangeMonitor.WatchFolderChildren"/>): an expanded always-skipped folder in the tree (folio-y2u.10).
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    IDisposable WatchFolderChildren(string folder);
 }

@@ -266,11 +266,18 @@ internal sealed class FakeFileSystem : IFileSystemAccess
     /// <summary>Tree enumerations so far.</summary>
     public int ListingCount { get; private set; }
 
-    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken)
+    /// <summary>Children-only listings so far (<c>recursive: false</c>, folio-y2u.10).</summary>
+    public int ChildListingCount { get; private set; }
+
+    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, bool recursive, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             ListingCount++;
+            if (!recursive)
+            {
+                ChildListingCount++;
+            }
 
             // Like the real one: a root that is not there lists as empty, with nothing unknown.
             if (!_directories.Contains(root))
@@ -283,7 +290,7 @@ internal sealed class FakeFileSystem : IFileSystemAccess
             foreach (string dir in _failingListings.Where(f => f.Value > 0).Select(f => f.Key).OrderBy(d => d.Length).ToList())
             {
                 bool reached = _directories.Contains(dir)
-                    && (dir.Equals(root, StringComparison.OrdinalIgnoreCase) || (Under(dir, root) && !ExcludedOnTheWay(root, dir, exclude)))
+                    && (dir.Equals(root, StringComparison.OrdinalIgnoreCase) || (recursive && Under(dir, root) && !ExcludedOnTheWay(root, dir, exclude)))
                     && !unlisted.Any(u => Under(dir, u));
                 if (reached)
                 {
@@ -292,7 +299,8 @@ internal sealed class FakeFileSystem : IFileSystemAccess
                 }
             }
 
-            bool Listed(string path) => Under(path, root) && !ExcludedOnTheWay(root, path, exclude) && !unlisted.Any(u => Under(path, u));
+            bool Listed(string path) => Under(path, root) && !ExcludedOnTheWay(root, path, exclude) && !unlisted.Any(u => Under(path, u))
+                && (recursive || string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase));
 
             var entries = new List<TreeEntry>();
             foreach (string dir in _directories)

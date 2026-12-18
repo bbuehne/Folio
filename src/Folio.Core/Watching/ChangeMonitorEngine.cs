@@ -17,7 +17,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private readonly CancellationToken _cancellation;
 
     private readonly Dictionary<string, FileEntry> _files = new(PathPolicy.Comparer);
-    private readonly Dictionary<string, FolderEntry> _folders = new(PathPolicy.Comparer);
+    private readonly Dictionary<(string Directory, bool Recursive), FolderEntry> _folders = new(SlotKeyComparer.Instance);
     private readonly Dictionary<(string Directory, bool Recursive), WatcherSlot> _slots = new(SlotKeyComparer.Instance);
     private readonly Dictionary<long, WatcherSlot> _slotsById = [];
     private long _nextWatcherId;
@@ -113,37 +113,47 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
     }
 
-    public void AddFolder(string root, Func<string, bool>? exclude)
+    /// <param name="root">The folder.</param>
+    /// <param name="exclude">Optional filter on full paths (recursive watches only); an excluded folder is not descended into.</param>
+    /// <param name="recursive">
+    /// False for a watch of the folder's direct children only (folio-y2u.10, ADR 0523 addendum): one non-recursive watcher, a
+    /// listing of that one folder, and events only for entries whose parent is the folder. Events say so
+    /// (<see cref="FolderEntryChange.ChildrenOnly"/>).
+    /// </param>
+    public void AddFolder(string root, Func<string, bool>? exclude, bool recursive = true)
     {
         string key = PathPolicy.Normalize(root);
-        if (_folders.TryGetValue(key, out FolderEntry? existing))
+        if (_folders.TryGetValue((key, recursive), out FolderEntry? existing))
         {
             existing.Users++;
             return;
         }
 
-        var folder = new FolderEntry(key, exclude ?? (_ => false))
+        var folder = new FolderEntry(key, recursive ? exclude ?? (_ => false) : _ => false, recursive)
         {
             Users = 1,
             PollOnly = _fs.IsPollOnly(key),
             RescanDue = true,
         };
-        _folders[key] = folder;
-        folder.Slot = Acquire(key, recursive: true, folder.PollOnly);
+        _folders[(key, recursive)] = folder;
+        folder.Slot = Acquire(key, recursive, folder.PollOnly);
         folder.NextPollAt = Now + FolderPollInterval(folder);
     }
 
-    public void RemoveFolder(string root)
+    public void RemoveFolder(string root, bool recursive = true)
     {
         string key = PathPolicy.Normalize(root);
-        if (!_folders.TryGetValue(key, out FolderEntry? folder) || --folder.Users > 0)
+        if (!_folders.TryGetValue((key, recursive), out FolderEntry? folder) || --folder.Users > 0)
         {
             return;
         }
 
-        _folders.Remove(key);
+        _folders.Remove((key, recursive));
         Release(folder.Slot);
     }
+
+    /// <summary>Number of folder watches (for tests: a collapsed folder's watch is gone).</summary>
+    internal int FolderWatchCount => _folders.Count;
 
     /// <summary>Marks every watched path for a full re-check (files probed, folders rescanned).</summary>
     public void RescanAll()
@@ -181,7 +191,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             string newKey = PathPolicy.Normalize(rawEvent.Path);
             foreach (FolderEntry folder in FoldersContaining(newKey))
             {
-                if (PathPolicy.IsUnder(oldKey, folder.Key))
+                if (!folder.Overflowed && Contains(folder, oldKey))
                 {
                     folder.Renames.Add((oldKey, newKey));
                 }
@@ -382,7 +392,24 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         foreach (FolderEntry folder in FoldersContaining(key))
         {
-            folder.Pending.Add(key);
+            if (folder.Recursive && IsExcluded(folder, key))
+            {
+                continue; // Inside a skipped folder (node_modules, .git): never looked at, so not even remembered (folio-y2u.10).
+            }
+
+            if (!folder.Overflowed)
+            {
+                folder.Pending.Add(key);
+                if (!folder.Recursive && folder.Pending.Count + folder.Renames.Count > _options.MaxPendingChildChanges)
+                {
+                    // A storm in a children-only watch (npm install in an expanded node_modules): stop remembering names and list
+                    // the one folder once the storm is quiet (or MaxDelay after it began) instead of a stat per name.
+                    folder.Overflowed = true;
+                    folder.Pending.Clear();
+                    folder.Renames.Clear();
+                }
+            }
+
             folder.FirstEventAt ??= now;
             DateTimeOffset due = now + _options.QuietPeriod;
             DateTimeOffset cap = folder.FirstEventAt.Value + _options.MaxDelay;
@@ -639,8 +666,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private IEnumerable<FolderEntry> FoldersContaining(string path)
     {
         string key = PathPolicy.Normalize(path);
-        return _folders.Values.Where(f => !PathPolicy.Comparer.Equals(f.Key, key) && PathPolicy.IsUnder(key, f.Key));
+        return _folders.Values.Where(f => Contains(f, key));
     }
+
+    // A recursive watch covers everything below its folder; a children-only watch only the folder's direct children.
+    private static bool Contains(FolderEntry folder, string key) =>
+        folder.Recursive
+            ? !PathPolicy.Comparer.Equals(folder.Key, key) && PathPolicy.IsUnder(key, folder.Key)
+            : Path.GetDirectoryName(key) is { } parent && PathPolicy.Comparer.Equals(parent, folder.Key);
 
     private TimeSpan FolderPollInterval(FolderEntry folder) =>
         folder.PollOnly || folder.Slot is not { Handle: not null } ? _options.PollOnlyFolderInterval : _options.LocalFolderPollInterval;
@@ -650,9 +683,10 @@ internal sealed class ChangeMonitorEngine : IDisposable
         DateTimeOffset now = Now;
         folder.DueAt = null;
         folder.FirstEventAt = null;
-        if (folder.RescanDue)
+        if (folder.RescanDue || folder.Overflowed)
         {
             folder.RescanDue = false;
+            folder.Overflowed = false;
             folder.Pending.Clear();
             folder.Renames.Clear();
             Rescan(folder, now, emit: folder.Baselined);
@@ -740,14 +774,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
         folder.Pending.Clear();
         foreach (FolderEntryChange change in changes)
         {
-            _emit(change);
+            _emit(folder.Recursive ? change : change with { ChildrenOnly = true });
         }
     }
 
     private void Rescan(FolderEntry folder, DateTimeOffset now, bool emit)
     {
         var fresh = new Dictionary<string, FileStat>(PathPolicy.Comparer);
-        TreeListing listing = _fs.EnumerateTree(folder.Key, path => IsExcluded(folder, path), _cancellation);
+        TreeListing listing = _fs.EnumerateTree(folder.Key, path => IsExcluded(folder, path), folder.Recursive, _cancellation);
         foreach (TreeEntry entry in listing.Entries)
         {
             fresh[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
@@ -802,7 +836,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         foreach (FolderEntryChange change in changes)
         {
-            _emit(change);
+            _emit(folder.Recursive ? change : change with { ChildrenOnly = true });
         }
     }
 
@@ -814,9 +848,9 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private HashSet<string> AddSubtree(FolderEntry folder, string path, FileStat stat)
     {
         folder.Snapshot[path] = stat;
-        if (!stat.IsDirectory)
+        if (!stat.IsDirectory || !folder.Recursive)
         {
-            return [];
+            return []; // A children-only watch never looks inside a child folder.
         }
 
         TreeListing listing = _fs.EnumerateTree(path, p => IsExcluded(folder, p), _cancellation);
@@ -1050,11 +1084,21 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public DateTimeOffset NextHashAt { get; set; }
     }
 
-    private sealed class FolderEntry(string key, Func<string, bool> exclude)
+    private sealed class FolderEntry(string key, Func<string, bool> exclude, bool recursive)
     {
         public string Key { get; } = key;
 
         public Func<string, bool> Exclude { get; } = exclude;
+
+        /// <summary>False for a watch of the folder's direct children only (folio-y2u.10).</summary>
+        public bool Recursive { get; } = recursive;
+
+        /// <summary>
+        /// Too many names changed since the last processing (children-only watches,
+        /// <see cref="FileChangeMonitorOptions.MaxPendingChildChanges"/>): names are no longer remembered and the folder is listed
+        /// once it is due.
+        /// </summary>
+        public bool Overflowed { get; set; }
 
         public int Users { get; set; }
 

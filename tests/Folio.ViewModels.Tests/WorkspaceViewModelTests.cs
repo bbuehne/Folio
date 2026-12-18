@@ -86,6 +86,16 @@ internal sealed class FakeFolderChangeSource : IFileChangeSource, IFolderChangeS
         return handle;
     }
 
+    /// <summary>Children-only watches of expanded skipped folders (folio-y2u.10), in the order they were started.</summary>
+    public List<(string Folder, FakeChangeSource.FakeWatch Handle)> ChildWatches { get; } = [];
+
+    public IDisposable WatchFolderChildren(string folder)
+    {
+        var handle = new FakeChangeSource.FakeWatch(folder, null);
+        ChildWatches.Add((folder, handle));
+        return handle;
+    }
+
     public SelfSaveRegistration Register(string path, string sha256) => _registrations.Register(path, sha256);
 
     public void Dispose() => _registrations.Dispose();

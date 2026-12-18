@@ -61,7 +61,9 @@ public class ExternalChangeBannerTests
         AutomationElement banner = WaitForBanner(window, "notes.md");
         Assert.Contains("changed on disk", banner.Name, StringComparison.Ordinal);
         Assert.Equal(["Reload", "Show changes", "Keep mine"], ButtonNames(banner));
-        Assert.True(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "ChangedOnDiskMarker"));
+        // Monitored (auto-reload off): the tab's dot says a newer version is on disk; the info glyph would say it twice (owner, 2026-12-18).
+        Assert.True(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "Tab_WatchModeDot"));
+        Assert.False(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "ChangedOnDiskMarker"), "one marker per state, not two");
         Assert.False(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "ExternallyChangedMarker"), "one marker per state, not two (folio-ojg)");
         FolioApp.WaitForStatus(window, "StatusWordCount", e => e.Name == "Word count: 3 words"); // not reloaded
 
@@ -70,6 +72,7 @@ public class ExternalChangeBannerTests
         FolioApp.WaitForStatus(window, "StatusWordCount", e => e.Name == "Word count: 5 words");
         WaitUntil(() => VisibleBanner(FolioApp.WaitForTabs(window, "notes.md")[0]) is null, "the banner must go after Reload");
         Assert.False(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "ChangedOnDiskMarker"));
+        Assert.False(FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "notes.md")[0], "Tab_WatchModeDot"));
         Assert.Equal(Changed, await File.ReadAllTextAsync(file, Ct));
     }
 
@@ -151,10 +154,12 @@ public class ExternalChangeBannerTests
         await File.WriteAllTextAsync(second, Changed, Ct);
 
         WaitUntil(
-            () => FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "first.md", "second.md")[1], "ChangedOnDiskMarker"),
-            "the background tab must show the changed-on-disk marker");
+            () => FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "first.md", "second.md")[1], "Tab_WatchModeDot"),
+            "the background Monitored tab must show the newer-version dot");
         tabs = FolioApp.WaitForTabs(window, "first.md", "second.md");
+        Assert.False(FolioApp.HasVisibleChild(tabs[1], "ChangedOnDiskMarker"), "the dot replaces the info glyph on a Monitored tab");
         Assert.False(FolioApp.HasVisibleChild(tabs[0], "ChangedOnDiskMarker"));
+        Assert.False(FolioApp.HasVisibleChild(tabs[0], "Tab_WatchModeDot"));
         Assert.Null(VisibleBanner(tabs[0]));
         Assert.Null(VisibleBanner(tabs[1])); // only the selected tab's content is shown
 

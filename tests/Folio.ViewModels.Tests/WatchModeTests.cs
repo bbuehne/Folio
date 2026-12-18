@@ -203,6 +203,43 @@ public sealed class WatchModeTests : IDisposable
     // ---- the "newer version on disk" flag (q48) ----
 
     [Fact]
+    public async Task A_Monitored_tab_with_a_newer_version_shows_the_dot_instead_of_the_info_glyph_and_other_modes_keep_the_glyph()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        tab.WatchMode = WatchMode.Monitored;
+        var raised = 0;
+        tab.ExternalChange.PropertyChanged += (_, e) => raised += e.PropertyName == nameof(ExternalChangeViewModel.ShowsChangedOnDiskMarker) ? 1 : 0;
+        Assert.False(tab.ExternalChange.ShowsChangedOnDiskMarker);
+
+        await ExternalWriteAsync(tab, "two\n");
+        Assert.True(tab.ExternalChange.IsMarked);
+        Assert.True(tab.ExternalChange.HasNewerVersionOnDisk);
+        Assert.False(tab.ExternalChange.ShowsChangedOnDiskMarker); // the dot says it (owner, 2026-12-18)
+
+        // The same notice in Static: no dot, so the glyph comes back (and is raised for the binding).
+        raised = 0;
+        tab.WatchMode = WatchMode.Static;
+        Assert.True(tab.ExternalChange.ShowsChangedOnDiskMarker);
+        Assert.True(raised > 0);
+
+        await tab.ExternalChange.ReloadCommand.ExecuteAsync(null);
+        Assert.False(tab.ExternalChange.ShowsChangedOnDiskMarker);
+    }
+
+    [Fact]
+    public async Task A_Live_tab_with_unsaved_text_and_a_change_on_disk_keeps_the_info_glyph()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Type(tab, "mine ");
+
+        await ExternalWriteAsync(tab, "two\n");
+
+        Assert.Equal(ExternalChangeKind.Diverged, tab.ExternalChange.Kind);
+        Assert.False(tab.ExternalChange.HasNewerVersionOnDisk);
+        Assert.True(tab.ExternalChange.ShowsChangedOnDiskMarker);
+    }
+
+    [Fact]
     public async Task The_newer_version_flag_is_raised_by_a_change_in_Monitored_and_cleared_by_Reload_Keep_mine_or_the_file_returning()
     {
         DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");

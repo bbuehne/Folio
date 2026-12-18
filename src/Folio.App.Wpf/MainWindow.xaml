@@ -296,7 +296,8 @@
                                          ToolTip="A newer version of this file is on disk (not loaded)"
                                          Visibility="{Binding ExternalChange.HasNewerVersionOnDisk, Converter={StaticResource VisibleWhen}}" />
                                 <!-- The file changed on disk and a notice is waiting (ExternalChangeViewModel.IsMarked, SPEC 5.4,
-                                     ADR 0360). A background tab shows only this; the banner shows when the tab is shown. -->
+                                     ADR 0360). A background tab shows only this; the banner shows when the tab is shown. A Monitored tab
+                                     with a newer version shows the dot above instead (owner, 2026-12-18). -->
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="12"
                                            VerticalAlignment="Center" Margin="6,0,0,0"
                                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
@@ -304,7 +305,7 @@
                                            AutomationProperties.Name="Changed on disk"
                                            AutomationProperties.HelpText="{Binding ExternalChange.Message}"
                                            ToolTip="{Binding ExternalChange.Message}"
-                                           Visibility="{Binding ExternalChange.IsMarked, Converter={StaticResource VisibleWhen}}" />
+                                           Visibility="{Binding ExternalChange.ShowsChangedOnDiskMarker, Converter={StaticResource VisibleWhen}}" />
                                 <!-- The user's version is kept over a changed file: saving asks before it overwrites it. -->
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="12"
                                            VerticalAlignment="Center" Margin="6,0,0,0"

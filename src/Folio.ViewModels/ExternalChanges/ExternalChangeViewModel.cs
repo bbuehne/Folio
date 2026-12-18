@@ -91,6 +91,13 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     /// </summary>
     public bool HasNewerVersionOnDisk => _machine?.HasNewerVersionOnDisk ?? false;
 
+    /// <summary>
+    /// The tab's info glyph ("Changed on disk"): a notice is waiting (<see cref="IsMarked"/>) and the Monitored dot
+    /// (<see cref="HasNewerVersionOnDisk"/>) does not already say it. A Monitored tab with a newer version shows only the dot (owner,
+    /// 2026-12-18); deleted or unreadable files, and every notice in the other modes, keep the glyph.
+    /// </summary>
+    public bool ShowsChangedOnDiskMarker => IsMarked && !HasNewerVersionOnDisk;
+
     /// <summary>True while the tab's <see cref="DocumentTabViewModel.WatchMode"/> differs from the default for new tabs (the tab's small mode icon, q49).</summary>
     public bool WatchModeDiffersFromDefault => _service is { } service && _tab.WatchMode != service.DefaultWatchMode;
 
@@ -197,6 +204,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasNewerVersionOnDisk));
+        OnPropertyChanged(nameof(ShowsChangedOnDiskMarker));
         service.OnWatchModeChanged(_tab);
     }
 
@@ -596,6 +604,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         OnPropertyChanged(nameof(HasNotice));
         OnPropertyChanged(nameof(IsMarked));
         OnPropertyChanged(nameof(HasNewerVersionOnDisk));
+        OnPropertyChanged(nameof(ShowsChangedOnDiskMarker));
         OnPropertyChanged(nameof(ShowsDiffersFromDisk));
         OnPropertyChanged(nameof(Kind));
         OnPropertyChanged(nameof(Message));

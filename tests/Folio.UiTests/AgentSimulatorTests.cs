@@ -198,8 +198,8 @@ public class AgentSimulatorTests
 
         using var sim = AgentSim.Start(second, AgentSim.Streaming);
         WaitUntil(
-            () => FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "utf8-bom-lf.md", Fixture)[1], "ChangedOnDiskMarker"),
-            "the background tab must show the changed-on-disk marker");
+            () => FolioApp.HasVisibleChild(FolioApp.WaitForTabs(window, "utf8-bom-lf.md", Fixture)[1], "Tab_WatchModeDot"),
+            "the background Monitored tab must show the newer-version dot");
         sim.WaitForExit(SimTimeout);
 
         Report("background, auto-reload off", sim);
@@ -207,6 +207,7 @@ public class AgentSimulatorTests
         Assert.True(finalWords > initialWords);
         tabs = FolioApp.WaitForTabs(window, "utf8-bom-lf.md", Fixture);
         Assert.False(FolioApp.HasVisibleChild(tabs[0], "ChangedOnDiskMarker"));
+        Assert.False(FolioApp.HasVisibleChild(tabs[1], "ChangedOnDiskMarker"), "the dot replaces the info glyph on a Monitored tab");
         Assert.Null(VisibleBanner(tabs[0]));
 
         tabs[1].AsTabItem().Select();

@@ -111,6 +111,7 @@ public class WatchModeUiTests
             case "monitored":
                 ExternalChangeBannerTests.WaitForBanner(window, "notes.md");
                 ExternalChangeBannerTests.WaitUntil(() => FolioApp.HasVisibleChild(Tab(window), "Tab_WatchModeDot"), "the Monitored tab must show the dot");
+                Assert.False(FolioApp.HasVisibleChild(Tab(window), "ChangedOnDiskMarker"), "the dot replaces the info glyph on a Monitored tab");
                 Assert.Equal("Word count: 3 words", FolioApp.WaitForStatus(window, "StatusWordCount").Name); // not reloaded
                 break;
             default:

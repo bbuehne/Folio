@@ -79,7 +79,8 @@ public partial class RegionFocusTests
         }
 
         // Tab order: tree, tab header, editor; Ctrl+M (Monaco's tab-focus mode) lets Tab leave the editor to the splitter and
-        // preview, then the outline, then the status bar (after the content: it is drawn at the bottom). Tabbing into the
+        // preview, then the outline, then the view-mode buttons (folio-fnl: after the tab control in the tree, so after the tabs
+        // and the document they head; TabUntil skips such stops), then the status bar (after the content: it is drawn at the bottom). Tabbing into the
         // page gives back the page element that had the keyboard last (ADR 0136): the editor, the last page region the
         // Shift+F6 round above visited.
         Keyboard.Type(VirtualKeyShort.TAB);

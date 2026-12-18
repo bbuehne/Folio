@@ -1,0 +1,69 @@
+# 0838. Per-tab watch mode: Static, Monitored or Live
+
+- **Status:** Proposed (owner decisions q47 to q50 pending; the rest is the orchestrator's)
+- **Date:** 2026-12-18
+- **Tasks:** to be filed under a new feature issue
+- **Builds on:** [ADR 0340](0340-file-change-monitor-design.md) (the monitor), [ADR 0343](0343-per-document-change-state-machine.md)
+  (per-document change state machine, notices, `RequiresOverwriteConfirmation`), [ADR 0347](0347-reload-never-discards-input.md)
+  (a reload never discards input), [ADR 0833](0833-local-history.md), [ADR 0834](0834-change-highlights.md),
+  [ADR 0835](0835-activity-feed-and-follow-mode.md)
+
+## Context
+
+The owner (2026-12-18): each open file should be settable as **Static** (does not check for updates), **Monitored** (checks,
+and shows that a newer version is available, loaded on the user's command) or **Live** (changes show up automatically).
+
+Today this is one global switch, `autoReloadWhenClean` (Settings > Files > Reload automatically, default on):
+
+- on = **Live**: a clean buffer reloads by itself (with change marks); a dirty buffer never loses input and gets the Diverged
+  notice (ADR 0347);
+- off = **Monitored**: the state machine shows the "Changed on disk" notice with Reload, Show changes and Keep mine.
+
+**Static** does not exist: every open file is watched.
+
+## Decision
+
+### Decided (orchestrator)
+
+- **One mode per tab**, `WatchMode { Static, Monitored, Live }`, owned by the tab's view model and fed to its change state
+  machine (which already has `SetAutoReload`). Live and Monitored are today's two behaviours, per tab instead of global.
+- **Static** stops the file watch for that tab (`FileChangeMonitor` watch disposed), so nothing is read or reported while
+  Static. To keep Folio's data-safety rule (a user file changes only on an explicit save, and never over someone else's
+  newer version without asking), **Save in a Static tab first compares the file on disk with the last version Folio read or
+  wrote** (one hash read at save time) and, if it differs, shows the existing "File changed on disk … Overwrite?" prompt.
+  Autosave never overwrites a Static tab's file that changed on disk; it pauses with the existing notice instead.
+- **Switching a tab's mode** takes effect at once:
+  - Static → Monitored or Live: the watch resumes and the file is checked immediately; a difference is handled by the new
+    mode (Monitored shows the notice; Live reloads a clean buffer, or shows Diverged for a dirty one).
+  - Live → Monitored: pending automatic reloads stop; a change arriving later shows the notice.
+  - Any → Static: an open notice stays until dismissed; nothing new arrives.
+- **What depends on watching:**
+  - Local history (ADR 0833) records outside writes only while the tab is Monitored or Live (Static reads nothing).
+  - Change marks (ADR 0834) come with reloads, so Live gets them automatically and Monitored when the user chooses Reload.
+  - The activity feed (ADR 0835) still lists the file from the folder watch, which is not per tab; its row shows the tab's
+    mode. Follow mode never switches to a Static tab and never reloads a Monitored one (it may select it; the notice is
+    there).
+- **The default for new tabs** replaces the boolean setting: `watchMode.default` = `live` | `monitored` | `static`
+  (migration: `autoReloadWhenClean` true → `live`, false → `monitored`; the old key keeps being read for one release).
+- **Accessibility:** the mode is in the tab's accessible description ("Static: not watching for changes"), the status bar
+  item has a name and value, and switching is possible from the keyboard (menu, palette).
+
+### For the owner (q47 to q50)
+
+1. **Default for new tabs** (q47): Live (as today), Monitored, or Static.
+2. **How Monitored shows that a newer version is available** (q48): the existing "Changed on disk" banner above the document
+   plus a dot on the tab (visible while another tab is selected); or the tab dot only, with the banner when you click it;
+   or the banner only (as today).
+3. **Where you set a tab's mode** (q49): the tab's right-click menu, a status-bar item (click to choose) and View menu
+   entries, with a small icon on the tab when it is not the default; or only the tab's right-click menu.
+4. **Is the mode remembered** (q50): per tab for the session (restored after a restart, like the view mode); or per file path,
+   so reopening the file later uses its last mode; or not at all (every tab starts with the default).
+
+## Consequences
+
+- A Static tab can show text that is out of date with the file on disk; the tab marks it as Static so this is not a surprise,
+  and Save checks before writing.
+- The global setting becomes a default; tests that toggle `autoReloadWhenClean` move to the per-tab mode or the default.
+- Tests: state machine transitions between modes (Core), Static save check with a changed file (Core/ViewModels), autosave
+  pause in Static, history/feed/follow interactions (ViewModels), the setting migration, UI test switching a tab's mode and
+  an outside write in each mode, screenshots.

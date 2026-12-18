@@ -59,6 +59,35 @@ The session side (a `folio-link` Claude Code mod) is folio-ltg.2 and is not veri
 protocol **2** adds one Folio -> session type, `waiting {reason, message}`, sent only before `welcome` to a version 2 hello; this
 build speaks 1 and 2, and a `hello` without `protocol` means 1. Nothing else changed.
 
+**Amended 2026-12-18 (folio-ltg.11, owner answer q5; Accepted (revisit)): `session.status`.**
+
+1. **Message.** Session -> Folio, `session.status {session, state, report?, at?}`. `state` is `working`, `waitingOnYou` or `idle`
+   (case-sensitive; anything else is `invalid`). `report` is the session's last report: multi-line display text with the
+   character rules of an item body (`\n \r \t` only; no other control, bidirectional formatting or broken surrogate characters),
+   at most **2000** characters. `at` is when the status became true: ISO 8601 with seconds, at most 7 fraction digits and `Z` or an
+   offset (`2026-12-18T10:15:00Z`), at most 40 characters; a time without a zone is refused (it would be read in Folio's zone).
+   Each status replaces the previous one; a status without `report` clears the shown report.
+2. **Version: part of protocol 2, no protocol 3.** Protocol 2 (folio-ltg.13, `waiting`) was introduced in this development cycle
+   and was not released: on 2026-12-18 `origin/main` (f9d646b) did not contain it and no tag did, so no session or Folio speaking
+   a "protocol 2 without `session.status`" exists. Adding the type to 2 keeps one version for one release instead of burning 3.
+   A session must still not send it to a version 1 peer, because version 1 readers refuse unknown types: the endpoint refuses it
+   with `unknownType` on a connection whose hello said 1, and `folio bridge` (which always says 2 on the pipe) refuses it locally
+   when the session was welcomed at 1 (its own hello, or an older Folio's welcome).
+3. **Rate limit, latest wins.** Folio's endpoint passes at most one status per session per **1 s**
+   (`SessionBridgeProtocol.StatusMinInterval`) to the Inbox: the first at once, later ones wait for the end of the interval and a
+   newer one replaces a waiting one (`SessionStatusCoalescer`, a `TimeProvider` timer). Calls into a session's sink are serialized
+   and none follows its `End`; a status still waiting when the session ends is dropped. The Inbox model coalesces again on the UI
+   thread (one pending update per session, the latest). No error is sent for a coalesced status (it was not refused).
+4. **Trust.** The report and state are display data only: shown as plain read-only text, never interpreted as Markdown, never a link
+   or path that is opened or followed, never sent to any session or anywhere else, not kept in the answer history. "As of" is the
+   session's `at` if it is not later than when Folio received the status, else the receipt time (a session's clock cannot put a
+   status in the future). A status does not count as an item that waits (no badge, no toast).
+5. **Panel.** Each session shows an icon and a word ("Working", "Waiting on you", "Idle"; "Not reported yet" before the first status)
+   and "as of <date and time>", in a named Region whose name is the whole line ("Status: Working, as of ..."; "Last reported
+   status: ..." once the session ended); the last report is in an Expander, collapsed by default, headed "Last report, as of ...".
+   This replaces ADR 0844 decision 3's labelled gap.
+6. The `folio-link` mod (folio-ltg.7) sends it; until it does, every session shows "Not reported yet".
+
 ## Choices that depend on the owner's open questions (concept section 7)
 
 - q1 scope: v1 has no Folio -> session message other than `answer`; "tell session X ..." would be a new type and a new trust
@@ -81,8 +110,9 @@ Added 2026-12-18 (ADR 0842).
 - **Platform services:** IPC (Windows named pipe today, behind the instance server); process start of a quiet Folio.
 - **macOS:** Unix domain socket in place of the named pipe, same messages; the mod spawns `folio bridge` the same way.
 - **iOS companion:** no local bridge (no child processes); it receives the same messages from the desktop hub or the server
-  (ADR 0842 decision 3), so the inbox model and message types are shared unchanged.
-- **Data and protocol:** JSON lines, versioned (`protocol`), no Windows types; `cwd` is a string as the session reports it (the
+  (ADR 0842 decision 3), so the inbox model and message types are shared unchanged. It shows the same session status (state
+  word and icon, "as of" time) and the last report, collapsed, as plain text, with the same rate limit applied by the hub.
+- **Data and protocol:** JSON lines, versioned (`protocol`), no Windows types (`session.status` `at` is ISO 8601 text); `cwd` is a string as the session reports it (the
   project-root normalization is for P1 in `docs/design/cc-docket-needs.md`).
 - **Web layer:** item text is rendered by the existing sanitizer; must render the same in WKWebView.
 - **Linux (later):** same as macOS.

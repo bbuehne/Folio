@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.SessionBridge;
@@ -23,6 +24,9 @@ public sealed class InboxSessionViewModel : ObservableObject
     private string _client = string.Empty;
     private bool _isEnded = true;
     private string _endedText = string.Empty;
+    private SessionState? _state;
+    private string? _report;
+    private DateTimeOffset? _statusAsOf;
 
     internal InboxSessionViewModel(InboxViewModel owner, string sessionId)
     {
@@ -76,6 +80,57 @@ public sealed class InboxSessionViewModel : ObservableObject
         private set => SetProperty(ref _endedText, value);
     }
 
+    /// <summary>What the session last said it is doing (<c>session.status</c>, protocol 2); null until it says.</summary>
+    public SessionState? State
+    {
+        get => _state;
+        private set => SetProperty(ref _state, value);
+    }
+
+    /// <summary>True once the session has sent a status.</summary>
+    public bool HasStatus => State is not null;
+
+    /// <summary>The state in words: "Working", "Waiting on you", "Idle", or "Not reported yet".</summary>
+    public string StateText => State switch
+    {
+        SessionState.Working => "Working",
+        SessionState.WaitingOnYou => "Waiting on you",
+        SessionState.Idle => "Idle",
+        _ => "Not reported yet",
+    };
+
+    /// <summary>The session's last report, as it gave it (display text only: never interpreted, opened, followed or passed on);
+    /// null when its last status had none.</summary>
+    public string? Report
+    {
+        get => _report;
+        private set => SetProperty(ref _report, value);
+    }
+
+    /// <summary>True when the last status carried a report.</summary>
+    public bool HasReport => !string.IsNullOrEmpty(Report);
+
+    /// <summary>When the last status was true: the session's own <c>at</c> if it gave one that is not later than when Folio
+    /// received the status, else when Folio received it (a session's clock cannot put a status in the future).</summary>
+    public DateTimeOffset? StatusAsOf
+    {
+        get => _statusAsOf;
+        private set => SetProperty(ref _statusAsOf, value);
+    }
+
+    /// <summary>"as of &lt;local date and time&gt;", or empty before the first status.</summary>
+    public string StatusAsOfText => StatusAsOf is { } at ? "as of " + at.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) : string.Empty;
+
+    /// <summary>The status line for screen readers and the status area's name, e.g. "Status: Working, as of ...". Once the session
+    /// ended it says "Last reported status", since the session no longer reports.</summary>
+    public string StatusAccessibleText =>
+        !HasStatus ? "Status: not reported yet"
+        : IsEnded ? $"Last reported status: {StateText}, {StatusAsOfText}"
+        : $"Status: {StateText}, {StatusAsOfText}";
+
+    /// <summary>The header of the (collapsed) last report: "Last report, as of ...".</summary>
+    public string ReportHeader => HasReport ? "Last report, " + StatusAsOfText : string.Empty;
+
     /// <summary>The session's items: high priority first, then in the order they arrived.</summary>
     public ReadOnlyObservableCollection<InboxItemViewModel> Items { get; }
 
@@ -94,6 +149,7 @@ public sealed class InboxSessionViewModel : ObservableObject
         Client = hello.Client;
         EndedText = string.Empty;
         IsEnded = false;
+        OnPropertyChanged(nameof(StatusAccessibleText));
         return _connection;
     }
 
@@ -117,7 +173,7 @@ public sealed class InboxSessionViewModel : ObservableObject
                 }
                 else
                 {
-                    Report(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio has no open item with this id.", update.Id);
+                    ReportError(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio has no open item with this id.", update.Id);
                 }
 
                 break;
@@ -128,25 +184,45 @@ public sealed class InboxSessionViewModel : ObservableObject
                 }
                 else
                 {
-                    Report(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio has no item with this id.", remove.Id);
+                    ReportError(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio has no item with this id.", remove.Id);
                 }
 
                 break;
             case SessionAnswerDelivered delivered:
                 if (Find(delivered.Id) is not { } deliveredItem || !deliveredItem.MarkDelivered())
                 {
-                    Report(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio sent no answer to this item.", delivered.Id);
+                    ReportError(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio sent no answer to this item.", delivered.Id);
                 }
 
                 break;
             case SessionAnswerFailed failed:
                 if (Find(failed.Id) is not { } failedItem || !failedItem.MarkFailed(failed.Reason))
                 {
-                    Report(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio sent no answer to this item.", failed.Id);
+                    ReportError(SessionBridgeProtocol.ErrorCodes.UnknownItem, "Folio sent no answer to this item.", failed.Id);
                 }
 
                 break;
         }
+    }
+
+    /// <summary>The latest status of this connection (coalesced by the endpoint and the sink), received at <paramref name="receivedAt"/>.
+    /// It replaces the previous one; a status without a report clears the report shown.</summary>
+    internal void ApplyStatus(object connection, SessionStatus status, DateTimeOffset receivedAt)
+    {
+        if (connection != _connection || IsEnded)
+        {
+            return;
+        }
+
+        State = status.State;
+        Report = status.Report;
+        StatusAsOf = status.At is { } at && at <= receivedAt ? at : receivedAt;
+        OnPropertyChanged(nameof(HasStatus));
+        OnPropertyChanged(nameof(StateText));
+        OnPropertyChanged(nameof(HasReport));
+        OnPropertyChanged(nameof(StatusAsOfText));
+        OnPropertyChanged(nameof(StatusAccessibleText));
+        OnPropertyChanged(nameof(ReportHeader));
     }
 
     internal void End(object connection, InboxSessionEnd reason)
@@ -165,6 +241,7 @@ public sealed class InboxSessionViewModel : ObservableObject
             _ => "Connection lost",
         };
         IsEnded = true;
+        OnPropertyChanged(nameof(StatusAccessibleText));
         foreach (InboxItemViewModel item in _items)
         {
             item.OnSessionEnded();
@@ -181,7 +258,7 @@ public sealed class InboxSessionViewModel : ObservableObject
         {
             if (!existing.IsSessionEnded)
             {
-                Report(SessionBridgeProtocol.ErrorCodes.DuplicateItem, "An open item already has this id.", add.Id);
+                ReportError(SessionBridgeProtocol.ErrorCodes.DuplicateItem, "An open item already has this id.", add.Id);
                 return;
             }
 
@@ -191,7 +268,7 @@ public sealed class InboxSessionViewModel : ObservableObject
 
         if (_items.Count(i => !i.IsSessionEnded) >= InboxViewModel.MaxItemsPerSession)
         {
-            Report(SessionBridgeProtocol.ErrorCodes.TooManyItems, $"Folio keeps at most {InboxViewModel.MaxItemsPerSession} items per session.", add.Id);
+            ReportError(SessionBridgeProtocol.ErrorCodes.TooManyItems, $"Folio keeps at most {InboxViewModel.MaxItemsPerSession} items per session.", add.Id);
             return;
         }
 
@@ -223,7 +300,7 @@ public sealed class InboxSessionViewModel : ObservableObject
     private static bool Before(InboxItemViewModel a, InboxItemViewModel b) =>
         a.Priority != b.Priority ? a.Priority > b.Priority : a.Sequence < b.Sequence;
 
-    private void Report(string code, string message, string id)
+    private void ReportError(string code, string message, string id)
     {
         if (Peer is { } peer)
         {

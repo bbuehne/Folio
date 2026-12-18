@@ -85,6 +85,17 @@ public sealed record SessionAnswerFailed(string Id, string Reason, string? Sessi
     public override string Type => SessionBridgeProtocol.MessageTypes.AnswerFailed;
 }
 
+/// <summary><c>session.status</c> (protocol 2): what the session is doing and its last report. Display data only: the report is
+/// shown as plain text, never interpreted, opened, followed or passed on.</summary>
+/// <param name="Session">The session's id.</param>
+/// <param name="State">What the session is doing.</param>
+/// <param name="Report">The session's last report (multi-line, at most <see cref="SessionBridgeProtocol.MaxReportLength"/>), or null.</param>
+/// <param name="At">When the session says this status became true, or null (Folio then uses when it received it).</param>
+public sealed record SessionStatus(string Session, SessionState State, string? Report = null, DateTimeOffset? At = null) : SessionMessage
+{
+    public override string Type => SessionBridgeProtocol.MessageTypes.SessionStatus;
+}
+
 /// <summary><c>bye</c>: the session ends.</summary>
 public sealed record SessionBye(string Session) : SessionMessage
 {

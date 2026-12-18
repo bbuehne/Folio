@@ -244,6 +244,52 @@ public sealed class SessionBridgeRelayTests
         Assert.Equal("q1", Assert.IsType<SessionItemAdd>(await bridge.Connection.SentAsync()).Id);
     }
 
+    private const string StatusLine = """{"type":"session.status","session":"s-1","state":"waitingOnYou","report":"Need the port.\nSee q1.","at":"2026-12-18T10:15:00Z"}""";
+
+    [Fact]
+    public async Task AStatusFromAProtocol2Session_IsRelayedToFolio()
+    {
+        await using var bridge = new Harness();
+        bridge.Connection.Welcome = new SessionWelcome(2);
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+        Assert.Equal(new SessionWelcome(2), await bridge.ReadAsync());
+
+        await bridge.WriteAsync(StatusLine);
+        await bridge.WriteAsync(StatusLine.Replace("s-1", "s-2", StringComparison.Ordinal));
+        await bridge.WriteAsync("""{"type":"session.status","session":"s-1","state":"asleep"}""");
+
+        SessionStatus status = Assert.IsType<SessionStatus>(await bridge.Connection.SentAsync());
+        Assert.Equal((SessionState.WaitingOnYou, "Need the port.\nSee q1."), (status.State, status.Report));
+        Assert.Equal(Codes.WrongSession, Error(await bridge.ReadAsync()).Code);
+        Assert.Equal(Codes.Invalid, Error(await bridge.ReadAsync()).Code);
+        Assert.False(bridge.Connection.TryGetSent(out _));
+    }
+
+    [Fact]
+    public async Task AStatusFromAProtocol1Session_IsRefusedLocally_AndNeverReachesFolio()
+    {
+        await using var bridge = await Harness.ConnectedAsync(); // version 1
+
+        await bridge.WriteAsync(StatusLine);
+        await bridge.WriteAsync("""{"type":"item.add","session":"s-1","id":"q1","kind":"note","title":"after"}""");
+
+        Assert.Equal(Codes.UnknownType, Error(await bridge.ReadAsync()).Code);
+        Assert.Equal("q1", Assert.IsType<SessionItemAdd>(await bridge.Connection.SentAsync()).Id);
+    }
+
+    [Fact]
+    public async Task AStatusFromAProtocol2Session_ToAnOlderFolio_IsRefusedLocally()
+    {
+        await using var bridge = new Harness(); // the fake Folio welcomes at 1
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+        Assert.Equal(new SessionWelcome(1), await bridge.ReadAsync());
+
+        await bridge.WriteAsync(StatusLine);
+
+        Assert.Equal(Codes.UnknownType, Error(await bridge.ReadAsync()).Code);
+        Assert.False(bridge.Connection.TryGetSent(out _));
+    }
+
     private static (string Code, string? Id) Error(SessionMessage message)
     {
         SessionError error = Assert.IsType<SessionError>(message);

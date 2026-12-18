@@ -326,4 +326,77 @@ public sealed class InboxProtocolTests : IAsyncLifetime
         Assert.Equal("late", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
         Assert.False(session.HasEnded);
     }
+
+    // ---- session.status (protocol 2, folio-ltg.11) --------------------------------------------------------------------------
+
+    private static SessionItemAdd Marker(string id) => new("s-1", id, InboxItemKind.Note, "marker", null, [], null, null, InboxPriority.Low, false);
+
+    [Fact]
+    public async Task AStatus_ReachesItsSessionsHost_Coalesced_AndOnlyForThatConnection()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        InstanceIdentity identity = NewIdentity();
+        await using InstanceServer server = StartServer(identity, new InboxEndpoint(_host, time: time));
+        await using InboxClient one = await InboxClient.ConnectAsync(identity.PipeName, Hello with { Protocol = 2 }, Guard, Guard, Ct);
+        FakeSession sessionOne = await _host.NextSessionAsync();
+        await using InboxClient two = await InboxClient.ConnectAsync(identity.PipeName, Hello with { Session = "s-2", Protocol = 2 }, Guard, Guard, Ct);
+        FakeSession sessionTwo = await _host.NextSessionAsync();
+
+        // A flood: the first passes at once, the rest wait for the interval and only the latest is passed on.
+        for (int i = 0; i < 50; i++)
+        {
+            await one.SendAsync(new SessionStatus("s-1", SessionState.Working, "step " + i), Ct);
+        }
+
+        await one.SendAsync(Marker("after-flood"), Ct); // read after every status: they have all been handled
+
+        Assert.Equal("step 0", Assert.IsType<SessionStatus>(await sessionOne.NextMessageAsync()).Report);
+        Assert.Equal("after-flood", Assert.IsType<SessionItemAdd>(await sessionOne.NextMessageAsync()).Id);
+        Assert.False(sessionOne.TryGetMessage(out _));
+
+        time.Advance(SessionBridgeProtocol.StatusMinInterval);
+        Assert.Equal("step 49", Assert.IsType<SessionStatus>(await sessionOne.NextMessageAsync()).Report);
+
+        // A status naming another session is refused on this connection and never reaches either host session.
+        await one.SendAsync(new SessionStatus("s-2", SessionState.Idle, "spoof"), Ct);
+        Assert.Equal(Codes.WrongSession, Assert.IsType<SessionError>(await ReceiveAsync(one)).Code);
+        await two.SendAsync(Marker("two") with { Session = "s-2" }, Ct);
+        Assert.Equal("two", Assert.IsType<SessionItemAdd>(await sessionTwo.NextMessageAsync()).Id);
+        Assert.False(sessionTwo.TryGetMessage(out _));
+        Assert.False(sessionOne.TryGetMessage(out _));
+    }
+
+    [Fact]
+    public async Task AStatus_FromAProtocol1Session_IsRefusedAsUnknown_AndTheConnectionGoesOn()
+    {
+        await using InboxClient client = await ConnectAsync(); // no protocol: version 1
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(new SessionStatus("s-1", SessionState.Working, "hi"), Ct);
+        await client.SendAsync(Marker("still"), Ct);
+
+        Assert.Equal(Codes.UnknownType, Assert.IsType<SessionError>(await ReceiveAsync(client)).Code);
+        Assert.Equal("still", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        Assert.False(session.TryGetMessage(out _));
+    }
+
+    [Fact]
+    public async Task AWaitingStatus_IsDropped_WhenTheSessionEnds_AndTheEndComesLast()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        InstanceIdentity identity = NewIdentity();
+        await using InstanceServer server = StartServer(identity, new InboxEndpoint(_host, time: time));
+        InboxClient client = await InboxClient.ConnectAsync(identity.PipeName, Hello with { Protocol = 2 }, Guard, Guard, Ct);
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(new SessionStatus("s-1", SessionState.Working), Ct);
+        await client.SendAsync(new SessionStatus("s-1", SessionState.Idle), Ct); // waits for the interval
+        await client.SendAsync(new SessionBye("s-1"), Ct);
+
+        Assert.Equal(InboxSessionEnd.Bye, await session.Ended);
+        time.Advance(SessionBridgeProtocol.StatusMinInterval * 2);
+        Assert.Equal(SessionState.Working, Assert.IsType<SessionStatus>(await session.NextMessageAsync()).State);
+        Assert.False(session.TryGetMessage(out _));
+        await client.DisposeAsync();
+    }
 }

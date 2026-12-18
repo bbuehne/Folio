@@ -3100,7 +3100,7 @@ icon, UI test and screenshots are folio-q81.2.
   settings window.
 - Deferred, with reason: the **Windows toast** (rule and seam built and tested; no WPF presenter, so no toast appears) needs a new
   dependency, an AppUserModelID registration and click handling that cannot take focus: folio-ltg.10. **Session status and last
-  report** (owner q5): protocol v1 carries neither; the panel shows a labelled gap: folio-ltg.11. **"Blocked by your
+  report** (owner q5): protocol v1 carries neither; the panel shows a labelled gap: folio-ltg.11 (built since, see below). **"Blocked by your
   organisation's policy"** state: needs the mod to report it: folio-ltg.12. **Markdown rendering of bodies**: the sanitized
   renderer is in the web layer, a native panel shows plain text (ADR 0844 decision 2).
 - Decisions: ADR 0844 (Accepted (revisit)): switch default off; the endpoint is always registered and the gate refuses at hello
@@ -3152,6 +3152,31 @@ icon, UI test and screenshots are folio-q81.2.
   `InboxPanelUiTests`. Not verified: the bar, flash and badge by eye (no Folio.Snap screenshot), the Narrator announcement, the
   fallback to an older Folio that refuses protocol 2 (no test can make the endpoint speak only 1), and anything with a real
   Claude session and the `folio-link` mod (folio-ltg.2: the mod must learn `waiting` and protocol 2 to show the wait).
+
+### M9: Session status and last report in the Inbox (folio-ltg.11, owner answer q5, ADR 0840 amendment Accepted (revisit))
+
+- Built: session bridge message `session.status {session, state: working|waitingOnYou|idle, report?, at?}` (session -> Folio),
+  validated like every type: state an enum, report multi-line with the body character rules and capped at 2000, `at` ISO 8601 with
+  `Z` or an offset. **Part of protocol 2, not a protocol 3**: protocol 2 (folio-ltg.13) is not on `origin/main` (f9d646b) and no tag
+  has it, so it was never released. A version 1 connection gets `unknownType` for it (endpoint), and `folio bridge` refuses it
+  locally when the session was welcomed at 1. Rate limit: `SessionStatusCoalescer` in the endpoint passes at most one status per
+  session per second, the latest (a waiting one is dropped when the session ends; no sink call after `End`); the Inbox model
+  coalesces again on the UI thread. ViewModels: `InboxSessionViewModel.State/StateText/Report/StatusAsOf/StatusAsOfText/
+  StatusAccessibleText/ReportHeader` ("as of" never later than receipt). WPF: the labelled gap is replaced by a named `Region`
+  (`InboxSessionStatus`, name = the status line) with an icon per state and the word, "as of", and the last report in a collapsed
+  Expander (plain read-only text). ADR 0844 decision 3 marked superseded.
+- Trust: display text only; never interpreted, opened, followed, sent to a session or kept in the answer history; no badge or toast.
+- New tests: Core codec 19 (round trips, report cap and characters, 17 bad shapes), `SessionStatusCoalescerTests` 4 (flood of
+  10,000 -> 1 per interval, latest wins, pass-through order, nothing after Close), `InboxProtocolTests` 3 (real pipe, fake clock:
+  coalesced delivery, wrong session refused and isolated, protocol 1 refused, waiting status dropped at bye), relay 3;
+  ViewModels `InboxSessionStatusTests` 6; App.Wpf `InboxPanelStatusTests` 3 (window-free, XAML).
+- Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3390 (3381 passed, 9 skipped as
+  before); Architecture 18/18; ViewModels: first full run 1232/1233 with **one failure whose name was not captured** (output cut by
+  the command), second full run showed no failure line, a filtered run of the Inbox classes 45/45; App.Wpf only
+  `InboxPanelStatusTests` + `SessionPermissionBarTests` 7/7.
+- Not run (machine-load rule; CI runs them): the rest of App.Wpf and all FlaUI tests (no FlaUI test was extended). Not verified:
+  the panel by eye (no Folio.Snap screenshot), Narrator reading the status Region, and anything with a real session: the
+  `folio-link` mod does not send `session.status` yet (folio-ltg.7 note), so every session shows "Not reported yet".
 
 ### folio-fk3 hang in CI found and fixed (test cause; the product is UI-thread-only)
 - Cause: `A_folder_that_is_really_gone_...` expanded two folders at once. `WorkspaceViewModel` is UI-thread-only (its busy count and

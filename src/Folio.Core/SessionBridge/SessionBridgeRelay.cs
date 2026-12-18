@@ -95,7 +95,7 @@ public static class SessionBridgeRelay
 
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task<int> fromFolio = PumpFromFolioAsync(connection, writer, hello.Session, logger, stop.Token);
-            Task<int> fromSession = PumpFromSessionAsync(reader, firstLine, writer, connection, hello.Session, logger, stop.Token);
+            Task<int> fromSession = PumpFromSessionAsync(reader, firstLine, writer, connection, hello.Session, welcome.Protocol, logger, stop.Token);
             Task<int> first = await Task.WhenAny(fromFolio, fromSession).ConfigureAwait(false);
             await stop.CancelAsync().ConfigureAwait(false);
             if (first == fromSession)
@@ -216,6 +216,7 @@ public static class SessionBridgeRelay
         LineWriter writer,
         IInboxConnection connection,
         string session,
+        int version,
         ILogger logger,
         CancellationToken cancellationToken)
     {
@@ -253,6 +254,14 @@ public static class SessionBridgeRelay
             {
                 await writer.TryWriteAsync(SessionBridgeCodec.Error(
                     SessionBridgeProtocol.ErrorCodes.WrongSession, "The message names another session than this bridge's 'hello'.", id)).ConfigureAwait(false);
+                continue;
+            }
+
+            // The bridge always speaks the newest protocol on the pipe, so Folio cannot see what the session said: the version the
+            // session was welcomed at (its own, or an older Folio's) decides here.
+            if (message is SessionStatus && version < SessionBridgeProtocol.StatusVersion)
+            {
+                await writer.TryWriteAsync(InboxEndpoint.StatusNeedsVersion(version)).ConfigureAwait(false);
                 continue;
             }
 

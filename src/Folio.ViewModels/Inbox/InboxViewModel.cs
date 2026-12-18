@@ -22,8 +22,9 @@ namespace Folio.ViewModels.Inbox;
 /// endpoint refuses an answer for another session as well.</item>
 /// <item>Nothing here activates or shows a window: the model depends on <see cref="IUiDispatcher"/> only, and raises nothing
 /// but property and collection changes (a badge can bind to <see cref="OpenItemCount"/>).</item>
-/// <item>Incoming text is never interpreted: titles, bodies, options, names and folders are kept and shown as given (the panel
-/// renders bodies through the sanitizer); nothing opens a path or follows a link.</item>
+/// <item>Incoming text is never interpreted: titles, bodies, options, names, folders and status reports are kept and shown as
+/// given (plain text in the panel, ADR 0844 decision 2); nothing opens a path or follows a link, and no session's text is sent
+/// to any session.</item>
 /// </list>
 /// <para>Threading: <see cref="IInboxHost.AttachAsync"/> and the sinks are called on pipe threads and marshal through the
 /// dispatcher, in order; everything else runs on the UI thread.</para>
@@ -38,6 +39,7 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
     public const int MaxItemsPerSession = 200;
 
     private readonly IUiDispatcher _dispatcher;
+    private readonly TimeProvider _time;
     private readonly ObservableCollection<InboxSessionViewModel> _sessions = [];
 
     /// <param name="dispatcher">The UI thread.</param>
@@ -46,8 +48,9 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
     public InboxViewModel(IUiDispatcher dispatcher, InboxHistoryStore? history = null, TimeProvider? time = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _time = time ?? TimeProvider.System;
         Sessions = new ReadOnlyObservableCollection<InboxSessionViewModel>(_sessions);
-        History = new InboxHistoryViewModel(_dispatcher, history, time ?? TimeProvider.System);
+        History = new InboxHistoryViewModel(_dispatcher, history, _time);
     }
 
     /// <summary>The answers the person gave, kept 30 days (ADR 0844).</summary>
@@ -124,16 +127,51 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
     }
 
     /// <summary>One connection's messages, posted to the UI thread in order. A late message of an earlier connection of the
-    /// same session (after it reconnected) is ignored.</summary>
+    /// same session (after it reconnected) is ignored. Statuses are coalesced here too: while one waits for the UI thread, a newer
+    /// one replaces it instead of queuing a second update (latest wins), so a busy UI thread never falls behind on them.</summary>
     private sealed class Sink(InboxViewModel owner, InboxSessionViewModel session, object connection) : IInboxSessionSink
     {
+        private readonly Lock _statusGate = new();
+        private SessionStatus? _waitingStatus;
+
         public void Receive(SessionMessage message)
         {
             ArgumentNullException.ThrowIfNull(message);
+            if (message is SessionStatus status)
+            {
+                ReceiveStatus(status);
+                return;
+            }
+
             owner._dispatcher.Post(() =>
             {
                 session.Apply(connection, message);
                 owner.Refresh();
+            });
+        }
+
+        private void ReceiveStatus(SessionStatus status)
+        {
+            lock (_statusGate)
+            {
+                bool posted = _waitingStatus is not null;
+                _waitingStatus = status;
+                if (posted)
+                {
+                    return;
+                }
+            }
+
+            owner._dispatcher.Post(() =>
+            {
+                SessionStatus latest;
+                lock (_statusGate)
+                {
+                    latest = _waitingStatus!;
+                    _waitingStatus = null;
+                }
+
+                session.ApplyStatus(connection, latest, owner._time.GetUtcNow());
             });
         }
 

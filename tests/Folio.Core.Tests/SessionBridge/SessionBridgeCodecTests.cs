@@ -327,4 +327,71 @@ public sealed class SessionBridgeCodecTests
 
         Assert.Equal(cwd, hello.Cwd);
     }
+
+    // ---- session.status (protocol 2, folio-ltg.11) --------------------------------------------------------------------------
+
+    [Fact]
+    public void Status_RoundTrips_WithEveryField_AndWithTheMinimum_AndTravelsOnlyToFolio()
+    {
+        var full = new SessionStatus("s-1", SessionState.WaitingOnYou, "Built the panel.\nTests: 12 pass.\tNext: docs", new DateTimeOffset(2026, 12, 18, 10, 15, 30, TimeSpan.FromHours(1)));
+        Assert.Equal(full, RoundTrip(full));
+        Assert.Equal(
+            """{"type":"session.status","session":"s-1","state":"waitingOnYou","report":"Built the panel.\nTests: 12 pass.\tNext: docs","at":"2026-12-18T09:15:30Z"}""",
+            SessionBridgeCodec.Serialize(full));
+
+        var minimum = new SessionStatus("s-1", SessionState.Working);
+        Assert.Equal(minimum, RoundTrip(minimum));
+        Assert.Equal("""{"type":"session.status","session":"s-1","state":"working"}""", SessionBridgeCodec.Serialize(minimum));
+        Assert.Equal(SessionState.Idle, ((SessionStatus)RoundTrip(minimum with { State = SessionState.Idle })).State);
+
+        // Fractions and offsets are read; the instant is kept.
+        var parsed = (SessionStatus)SessionBridgeCodec.Parse(
+            """{"type":"session.status","session":"s","state":"idle","at":"2026-12-18T10:15:30.1234567-05:30"}""", SessionBridgeDirection.ToFolio).Message!;
+        Assert.Equal(new DateTimeOffset(2026, 12, 18, 15, 45, 30, TimeSpan.Zero).AddTicks(1234567), parsed.At);
+
+        Assert.Equal(SessionBridgeDirection.ToFolio, SessionBridgeCodec.DirectionOf(SessionBridgeProtocol.MessageTypes.SessionStatus));
+        SessionParseResult fromFolio = SessionBridgeCodec.Parse("""{"type":"session.status","session":"s","state":"idle"}""", SessionBridgeDirection.ToSession);
+        Assert.Equal(Codes.UnknownType, fromFolio.Error!.Code);
+        Assert.Equal(2, SessionBridgeProtocol.StatusVersion);
+    }
+
+    [Fact]
+    public void AStatusReport_HasTheCharacterRulesOfABody_AndIsCappedAt2000()
+    {
+        string max = new('r', SessionBridgeProtocol.MaxReportLength);
+        Assert.Equal(2000, SessionBridgeProtocol.MaxReportLength);
+        Assert.Equal(max, ((SessionStatus)RoundTrip(new SessionStatus("s", SessionState.Working, max))).Report);
+
+        Assert.Equal(Codes.Invalid, Code($$"""{"type":"session.status","session":"s","state":"working","report":"{{max}}r"}"""));
+        Assert.Equal(Codes.Invalid, Code("""{"type":"session.status","session":"s","state":"working","report":"bell\u0007"}"""));
+        Assert.Equal(Codes.Invalid, Code("""{"type":"session.status","session":"s","state":"working","report":"abc\u202Edef"}"""));
+        Assert.Null(SessionBridgeCodec.Parse("""{"type":"session.status","session":"s","state":"working","report":"broken \uD800 pair"}""", SessionBridgeDirection.ToFolio).Message);
+        Assert.Equal("one\ntwo\r\nthree\tfour", ((SessionStatus)SessionBridgeCodec.Parse(
+            """{"type":"session.status","session":"s","state":"working","report":"one\ntwo\r\nthree\tfour"}""", SessionBridgeDirection.ToFolio).Message!).Report);
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionStatus("s", SessionState.Working, max + "r")));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"session.status","session":"s"}""")] // no state
+    [InlineData("""{"type":"session.status","state":"working"}""")] // no session
+    [InlineData("""{"type":"session.status","session":"s","state":"busy"}""")] // not a state
+    [InlineData("""{"type":"session.status","session":"s","state":"Working"}""")] // states are case-sensitive
+    [InlineData("""{"type":"session.status","session":"s","state":"waiting_on_you"}""")]
+    [InlineData("""{"type":"session.status","session":"s","state":3}""")] // wrong value type (malformed)
+    [InlineData("""{"type":"session.status","session":"bad id","state":"idle"}""")]
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","id":"q1"}""")] // field of another type
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","command":"rm"}""")] // unknown field (malformed)
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":"2026-12-18T10:15:00"}""")] // no zone
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":"2026-12-18"}""")] // no time
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":"18/12/2026 10:15"}""")]
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":"2026-13-45T10:15:00Z"}""")] // no such date
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":"2026-12-18T10:15:00.12345678Z"}""")] // 8 digits
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":" 2026-12-18T10:15:00Z"}""")]
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","at":"2026-12-18T10:15:00Z\n"}""")]
+    [InlineData("""{"type":"session.status","session":"s","state":"idle","state":"working"}""")] // duplicate field (malformed)
+    public void BadStatuses_AreRefused(string line)
+    {
+        SessionError error = ToFolioError(line);
+        Assert.Contains(error.Code, new[] { Codes.Invalid, Codes.Malformed });
+    }
 }

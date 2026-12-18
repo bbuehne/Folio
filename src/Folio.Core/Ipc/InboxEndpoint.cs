@@ -40,11 +40,13 @@ public sealed class InboxEndpoint
 
     /// <param name="host">The Inbox model.</param>
     /// <param name="gate">The connector's switch (ADR 0844); null accepts every session (tests of the protocol alone).</param>
-    public InboxEndpoint(IInboxHost host, InboxGate? gate = null)
+    /// <param name="time">The clock that spaces each session's <c>session.status</c> messages (tests pass a fake one).</param>
+    public InboxEndpoint(IInboxHost host, InboxGate? gate = null, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         Host = host;
         Gate = gate;
+        Time = time ?? TimeProvider.System;
         if (gate is not null)
         {
             gate.Closed += (_, _) => SwitchOffLiveSessions();
@@ -54,6 +56,8 @@ public sealed class InboxEndpoint
     internal IInboxHost Host { get; }
 
     internal InboxGate? Gate { get; }
+
+    internal TimeProvider Time { get; }
 
     private void SwitchOffLiveSessions()
     {
@@ -181,11 +185,12 @@ public sealed class InboxEndpoint
         }
 
         using var session = CancellationTokenSource.CreateLinkedTokenSource(shutdown, off.Token);
+        using var into = new SessionStatusCoalescer(sink, Time);
         InboxSessionEnd end = InboxSessionEnd.ConnectionLost;
         try
         {
             await peer.SendWelcomeAsync(session.Token).ConfigureAwait(false);
-            end = await RunSessionAsync(channel, firstRead, peer, hello.Session, sink, session.Token).ConfigureAwait(false);
+            end = await RunSessionAsync(channel, firstRead, peer, hello.Session, peer.Version, into, session.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
         {
@@ -201,14 +206,21 @@ public sealed class InboxEndpoint
         }
         finally
         {
-            // No answer can go out once the host hears the end.
+            // No answer can go out once the host hears the end, and no status (one may wait for its interval) comes after it.
             peer.Close();
+            into.Close();
             sink.End(end);
         }
     }
 
     private static async Task<InboxSessionEnd> RunSessionAsync(
-        IpcChannel channel, Task<IpcMessage?>? firstRead, PipePeer peer, string session, IInboxSessionSink sink, CancellationToken shutdown)
+        IpcChannel channel,
+        Task<IpcMessage?>? firstRead,
+        PipePeer peer,
+        string session,
+        int version,
+        SessionStatusCoalescer sink,
+        CancellationToken shutdown)
     {
         while (true)
         {
@@ -264,7 +276,20 @@ public sealed class InboxEndpoint
                 return InboxSessionEnd.Bye;
             }
 
-            sink.Receive(received);
+            if (received is SessionStatus status)
+            {
+                if (version < SessionBridgeProtocol.StatusVersion)
+                {
+                    peer.Post(StatusNeedsVersion(version));
+                    continue;
+                }
+
+                // Coalesced: at most one status per interval reaches the Inbox, the latest one (ADR 0840 amendment).
+                sink.Offer(status);
+                continue;
+            }
+
+            sink.Deliver(received);
         }
     }
 
@@ -273,8 +298,15 @@ public sealed class InboxEndpoint
             ? SessionBridgeCodec.Parse(Encoding.UTF8.GetBytes(payload.GetRawText()), SessionBridgeDirection.ToFolio)
             : new SessionParseResult(null, SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.Malformed, "The inbox message has no payload."));
 
+    /// <summary>The refusal of a <c>session.status</c> on a connection whose hello said a version without it.</summary>
+    internal static SessionError StatusNeedsVersion(int version) =>
+        SessionBridgeCodec.Error(
+            SessionBridgeProtocol.ErrorCodes.UnknownType,
+            $"'{SessionBridgeProtocol.MessageTypes.SessionStatus}' needs session bridge protocol {SessionBridgeProtocol.StatusVersion}; this session's hello said {version}.");
+
     internal static string? SessionOf(SessionMessage message) => message switch
     {
+        SessionStatus m => m.Session,
         SessionHello m => m.Session,
         SessionItemAdd m => m.Session,
         SessionItemUpdate m => m.Session,

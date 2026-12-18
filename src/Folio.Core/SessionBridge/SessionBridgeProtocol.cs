@@ -13,8 +13,10 @@ namespace Folio.Core.SessionBridge;
 /// </summary>
 public static class SessionBridgeProtocol
 {
-    /// <summary>The newest protocol version this build speaks. Version 2 (ADR 0844 amendment, folio-ltg.13) is version 1 plus the
-    /// Folio -> session message <see cref="MessageTypes.Waiting"/>; nothing else changed.</summary>
+    /// <summary>The newest protocol version this build speaks. Version 2 is version 1 plus the Folio -> session message
+    /// <see cref="MessageTypes.Waiting"/> (ADR 0844 amendment, folio-ltg.13) and the session -> Folio message
+    /// <see cref="MessageTypes.SessionStatus"/> (ADR 0840 amendment, folio-ltg.11); both were added before version 2 was
+    /// released, so version 2 has always had both.</summary>
     public const int Version = 2;
 
     /// <summary>The oldest protocol version this build still speaks. A <c>hello</c> without <c>protocol</c> means this version.
@@ -23,6 +25,21 @@ public static class SessionBridgeProtocol
 
     /// <summary>The first version that has <see cref="MessageTypes.Waiting"/>.</summary>
     public const int WaitingVersion = 2;
+
+    /// <summary>The first version that has <see cref="MessageTypes.SessionStatus"/>. A session whose hello said an older version
+    /// gets <see cref="ErrorCodes.UnknownType"/> for it (from the bridge, or from Folio's endpoint).</summary>
+    public const int StatusVersion = 2;
+
+    /// <summary>Longest <c>session.status</c> <c>report</c> (multi-line, the character rules of an item body).</summary>
+    public const int MaxReportLength = 2_000;
+
+    /// <summary>Longest <c>session.status</c> <c>at</c> (an ISO 8601 date and time with <c>Z</c> or an offset).</summary>
+    public const int MaxTimestampLength = 40;
+
+    /// <summary>The shortest time between two <c>session.status</c> messages of one session that Folio passes on to the Inbox.
+    /// Statuses that arrive faster are coalesced: the latest one waits for the end of the interval and replaces any that waited
+    /// before it (latest wins), so a chatty session costs Folio at most one status update per interval.</summary>
+    public static readonly TimeSpan StatusMinInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>How long a session's hello waits for the person's answer while the connector is off (ADR 0844 amendment, owner
     /// answer q52); then it is refused with <see cref="ErrorCodes.ConnectorOff"/>, "not answered".</summary>
@@ -122,6 +139,13 @@ public static class SessionBridgeProtocol
         /// is held (for example <c>reason: "permission"</c>: Folio asks the person whether this session may connect); a
         /// <c>welcome</c> or an <c>error</c> follows. Sent at most once per hello.</summary>
         public const string Waiting = "waiting";
+
+        /// <summary>Session -> Folio, protocol 2 and later: <c>{session, state, report?, at?}</c>. What the session is doing now
+        /// (<c>state</c>: <c>working</c>, <c>waitingOnYou</c> or <c>idle</c>) and its last report (multi-line display text, at
+        /// most <see cref="MaxReportLength"/>), as of <c>at</c> (ISO 8601 with <c>Z</c> or an offset). Each one replaces the
+        /// previous one; Folio shows the text only (never interprets it, follows it or passes it on) and passes on at most one per
+        /// <see cref="StatusMinInterval"/> (latest wins).</summary>
+        public const string SessionStatus = "session.status";
     }
 
     /// <summary>Values of <c>error.code</c>. A receiver that does not know a code treats it as a refusal of the message it names.</summary>
@@ -204,11 +228,24 @@ public enum InboxPriority
     High,
 }
 
+/// <summary>What a session is doing (<c>session.status</c> <c>state</c>).</summary>
+public enum SessionState
+{
+    /// <summary><c>working</c>: the session is busy on its task.</summary>
+    Working,
+
+    /// <summary><c>waitingOnYou</c>: the session cannot go on until the person does or answers something.</summary>
+    WaitingOnYou,
+
+    /// <summary><c>idle</c>: the session has nothing to do.</summary>
+    Idle,
+}
+
 /// <summary>Which way a message travels; each direction accepts its own closed set of types.</summary>
 public enum SessionBridgeDirection
 {
     /// <summary>From a session (the mod, through the bridge) to Folio: hello, item.add, item.update, item.remove,
-    /// answer.delivered, answer.failed, bye.</summary>
+    /// answer.delivered, answer.failed, session.status (protocol 2), bye.</summary>
     ToFolio,
 
     /// <summary>From Folio (or the bridge itself) to a session: welcome, answer, error, waiting.</summary>

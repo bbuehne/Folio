@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Folio.Core.SessionBridge;
 
@@ -18,7 +20,7 @@ public sealed record SessionParseResult(SessionMessage? Message, SessionError? E
 /// back instead. <see cref="Serialize"/> writes one line without the line end, and refuses (throws) a message that its own
 /// parser would refuse, so nothing invalid is ever written.
 /// </summary>
-public static class SessionBridgeCodec
+public static partial class SessionBridgeCodec
 {
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
@@ -36,6 +38,7 @@ public static class SessionBridgeCodec
         [SessionBridgeProtocol.MessageTypes.Bye] = ["session"],
         [SessionBridgeProtocol.MessageTypes.Error] = ["code", "message", "id"],
         [SessionBridgeProtocol.MessageTypes.Waiting] = ["reason", "message"],
+        [SessionBridgeProtocol.MessageTypes.SessionStatus] = ["session", "state", "report", "at"],
     };
 
     /// <summary>The direction a message type travels in, or null for a type that does not exist.</summary>
@@ -43,7 +46,8 @@ public static class SessionBridgeCodec
     {
         SessionBridgeProtocol.MessageTypes.Hello or SessionBridgeProtocol.MessageTypes.ItemAdd or SessionBridgeProtocol.MessageTypes.ItemUpdate
             or SessionBridgeProtocol.MessageTypes.ItemRemove or SessionBridgeProtocol.MessageTypes.AnswerDelivered
-            or SessionBridgeProtocol.MessageTypes.AnswerFailed or SessionBridgeProtocol.MessageTypes.Bye => SessionBridgeDirection.ToFolio,
+            or SessionBridgeProtocol.MessageTypes.AnswerFailed or SessionBridgeProtocol.MessageTypes.Bye
+            or SessionBridgeProtocol.MessageTypes.SessionStatus => SessionBridgeDirection.ToFolio,
         SessionBridgeProtocol.MessageTypes.Welcome or SessionBridgeProtocol.MessageTypes.Answer or SessionBridgeProtocol.MessageTypes.Error
             or SessionBridgeProtocol.MessageTypes.Waiting
             => SessionBridgeDirection.ToSession,
@@ -200,6 +204,11 @@ public static class SessionBridgeCodec
                 SessionBridgeProtocol.MessageTypes.Waiting => new SessionWaiting(
                     RequiredCode(w.Reason, "reason"),
                     RequiredText(w.Message, "message", SessionBridgeProtocol.MaxMessageLength)),
+                SessionBridgeProtocol.MessageTypes.SessionStatus => new SessionStatus(
+                    RequiredId(w.Session, "session"),
+                    w.State is null ? throw new FieldException("'state' is required.") : ParseState(w.State),
+                    OptionalBlock(w.Report, "report", SessionBridgeProtocol.MaxReportLength),
+                    w.At is null ? null : ParseTimestamp(w.At)),
                 _ => throw new FieldException($"The type '{w.Type}' is not known."),
             };
             return new SessionParseResult(message, null);
@@ -256,6 +265,9 @@ public static class SessionBridgeCodec
         ("reason", w.Reason is not null),
         ("code", w.Code is not null),
         ("message", w.Message is not null),
+        ("state", w.State is not null),
+        ("report", w.Report is not null),
+        ("at", w.At is not null),
     ];
 
     private static string RequiredId(string? value, string field) =>
@@ -379,6 +391,41 @@ public static class SessionBridgeCodec
         _ => throw new FieldException($"'priority' must be low, medium or high, not '{OneLine(value, 40)}'."),
     };
 
+    private static SessionState ParseState(string value) => value switch
+    {
+        "working" => SessionState.Working,
+        "waitingOnYou" => SessionState.WaitingOnYou,
+        "idle" => SessionState.Idle,
+        _ => throw new FieldException($"'state' must be working, waitingOnYou or idle, not '{OneLine(value, 40)}'."),
+    };
+
+    // ISO 8601 date and time in the Gregorian calendar, with seconds, at most 7 fraction digits, and Z or an offset: a time
+    // without a zone would be read in Folio's zone, not the session's, so it is refused.
+    private static DateTimeOffset ParseTimestamp(string value)
+    {
+        if (value.Length > SessionBridgeProtocol.MaxTimestampLength || !TimestampPattern().IsMatch(value)
+            || !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset at))
+        {
+            throw new FieldException("'at' must be an ISO 8601 date and time with Z or an offset, e.g. 2026-12-18T10:15:00Z.");
+        }
+
+        return at;
+    }
+
+    [GeneratedRegex(@"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,7})?(Z|[+-][0-9]{2}:[0-9]{2})\z", RegexOptions.CultureInvariant)]
+    private static partial Regex TimestampPattern();
+
+    private static string ToWire(DateTimeOffset at) =>
+        at.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture);
+
+    private static string ToWire(SessionState state) => state switch
+    {
+        SessionState.Working => "working",
+        SessionState.WaitingOnYou => "waitingOnYou",
+        SessionState.Idle => "idle",
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
     private static string ToWire(InboxItemKind kind) => kind switch
     {
         InboxItemKind.Question => "question",
@@ -421,6 +468,10 @@ public static class SessionBridgeCodec
         SessionBye m => new SessionWire { Type = m.Type, Session = m.Session },
         SessionError m => new SessionWire { Type = m.Type, Code = m.Code, Message = m.Message, Id = m.Id },
         SessionWaiting m => new SessionWire { Type = m.Type, Reason = m.Reason, Message = m.Message },
+        SessionStatus m => new SessionWire
+        {
+            Type = m.Type, Session = m.Session, State = ToWire(m.State), Report = m.Report, At = m.At is { } at ? ToWire(at) : null,
+        },
         _ => throw new ArgumentException($"Unknown message type {message.GetType().Name}.", nameof(message)),
     };
 
@@ -491,6 +542,12 @@ internal sealed class SessionWire
     public string? Code { get; init; }
 
     public string? Message { get; init; }
+
+    public string? State { get; init; }
+
+    public string? Report { get; init; }
+
+    public string? At { get; init; }
 }
 
 [JsonSourceGenerationOptions(

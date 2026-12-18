@@ -82,6 +82,9 @@ announced like `display`).
 - `answer {session, id, text?, choices?[]}` ← from Folio; the mod acknowledges with `answer.delivered {id}` after
   `$.prompt.submit` resolved, or `answer.failed {id, reason}`.
 - `bye {session}` when the session ends; Folio marks its open items "session ended" (answerable only by copying the text).
+- `session.status {session, state: working|waitingOnYou|idle, report?, at?}` (protocol 2, folio-ltg.11, owner q5): the session's
+  status and last report (at most 2000 characters), display text only, at most one per second reaches the Inbox (latest wins).
+  See ADR 0840's amendment.
 
 All text from a session is untrusted display data in Folio (rendered through the existing sanitizer, links not followed
 without a click). All text into a session is only what the person typed or chose in Folio's Inbox.

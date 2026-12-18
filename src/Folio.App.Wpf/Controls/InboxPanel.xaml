@@ -141,10 +141,34 @@
                                 <TextBlock Style="{StaticResource SmallText}" Text="{Binding EndedText}" FontWeight="SemiBold"
                                            AutomationProperties.AutomationId="InboxSessionEnded"
                                            Visibility="{Binding IsEnded, Converter={StaticResource VisibleWhen}}" />
-                                <!-- Owner answer q5 (status and last report) is approved, but protocol v1 carries neither: say so, show nothing invented. -->
-                                <TextBlock Style="{StaticResource SmallText}" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           AutomationProperties.AutomationId="InboxSessionStatusGap"
-                                           Text="Status and last report: not sent by sessions yet (session bridge protocol 1)." />
+                                <!-- Owner answer q5: the session's status (session.status, protocol 2, folio-ltg.11) as an icon and a word,
+                                     "as of" when it was true, and its last report collapsed (plain text, never interpreted). The Region's name
+                                     carries the whole status line for screen readers; the icon is decorative (unnamed; the word says it). Nothing is invented before the
+                                     session reports: "Not reported yet". -->
+                                <controls:Region Margin="0,2,0,0" AutomationProperties.AutomationId="InboxSessionStatus"
+                                                 AutomationProperties.Name="{Binding StatusAccessibleText}">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="StateIcon" FontFamily="{StaticResource PanelIconFont}" FontSize="12" Text="&#xE9CE;"
+                                                       VerticalAlignment="Center" Margin="0,0,5,0"
+                                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                            <TextBlock x:Name="StateWord" Style="{StaticResource SmallText}" Text="{Binding StateText}" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                       AutomationProperties.AutomationId="InboxSessionState" />
+                                            <TextBlock Style="{StaticResource SmallText}" Text="{Binding StatusAsOfText}" Margin="6,0,0,0"
+                                                       AutomationProperties.AutomationId="InboxSessionStatusAsOf"
+                                                       Visibility="{Binding HasStatus, Converter={StaticResource VisibleWhen}}" />
+                                        </StackPanel>
+                                        <Expander x:Name="ReportExpander" IsExpanded="False" Margin="0,2,0,0" FontSize="12"
+                                                  Header="{Binding ReportHeader}"
+                                                  AutomationProperties.AutomationId="InboxSessionReport"
+                                                  AutomationProperties.Name="{Binding ReportHeader}"
+                                                  Visibility="{Binding HasReport, Converter={StaticResource VisibleWhen}}">
+                                            <TextBox Style="{StaticResource SessionText}" Text="{Binding Report, Mode=OneWay}" FontSize="12"
+                                                     AutomationProperties.AutomationId="InboxSessionReportText" AutomationProperties.Name="Last report" />
+                                        </Expander>
+                                    </StackPanel>
+                                </controls:Region>
 
                                 <ItemsControl ItemsSource="{Binding Items}" Focusable="False" Margin="0,4,0,0">
                                     <ItemsControl.ItemTemplate>
@@ -228,6 +252,23 @@
                                 </ItemsControl>
                             </StackPanel>
                             </controls:Region>
+                            <DataTemplate.Triggers>
+                                <!-- The state's icon (decorative; the word and the Region's name say it). -->
+                                <DataTrigger Binding="{Binding HasStatus}" Value="True">
+                                    <Setter TargetName="StateIcon" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <Setter TargetName="StateWord" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Working">
+                                    <Setter TargetName="StateIcon" Property="Text" Value="&#xE768;" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="WaitingOnYou">
+                                    <Setter TargetName="StateIcon" Property="Text" Value="&#xE77B;" />
+                                    <Setter TargetName="StateIcon" Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding State}" Value="Idle">
+                                    <Setter TargetName="StateIcon" Property="Text" Value="&#xE769;" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

@@ -22,10 +22,13 @@ public sealed record InboxAttachResult(IInboxSessionSink? Sink, SessionError? Re
     public static InboxAttachResult Refuse(SessionError refusal) => new(null, refusal ?? throw new ArgumentNullException(nameof(refusal)));
 }
 
-/// <summary>Receives one session's messages, in order. Called from the connection's thread; implementations marshal as they need.</summary>
+/// <summary>Receives one session's messages, in order, one call at a time. Called from the connection's thread, or for a
+/// <c>session.status</c> that waited for its interval from a timer thread (<see cref="SessionStatusCoalescer"/>); implementations
+/// marshal as they need.</summary>
 public interface IInboxSessionSink
 {
-    /// <summary>A validated <c>item.add</c>, <c>item.update</c>, <c>item.remove</c>, <c>answer.delivered</c> or <c>answer.failed</c>
+    /// <summary>A validated <c>item.add</c>, <c>item.update</c>, <c>item.remove</c>, <c>answer.delivered</c>, <c>answer.failed</c>
+    /// or (protocol 2, at most one per <see cref="SessionBridgeProtocol.StatusMinInterval"/>, the latest) <c>session.status</c>
     /// whose session is this one.</summary>
     void Receive(SessionMessage message);
 

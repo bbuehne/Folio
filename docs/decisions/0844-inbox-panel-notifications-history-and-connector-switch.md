@@ -30,6 +30,8 @@ the panel, notifications, the answer history, and the switch, and turns the capa
    WebView in the panel; not done (revisit if bodies need formatting).
 3. **Status and last report (q5): a labelled gap.** Protocol v1 carries neither, so each session shows "Status and last report:
    not sent by sessions yet (session bridge protocol 1)". No value is invented. Follow-up: folio-ltg.11.
+   **Superseded 2026-12-18 (folio-ltg.11):** protocol 2 has `session.status`; the panel shows the state and the last report (ADR
+   0840, amendment for `session.status`).
 4. **Notifications (q4).** `Folio.ViewModels.Notifications.InboxNotifications` counts the items that wait (live sessions,
    unanswered or failed). The count shows as a badge in the panel header, in the View menu's header ("Inbox (3)"), as a status-bar
    button (visible only while something waits; a click opens the panel), and as a **taskbar overlay** (`TaskbarItemInfo.Overlay`,

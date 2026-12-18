@@ -83,6 +83,16 @@
                 <MenuItem Header="Nex_t Change" Tag="view.nextChange" />
                 <MenuItem Header="Pre_vious Change" Tag="view.previousChange" />
                 <MenuItem Header="Clear Change _Marks" Tag="view.clearChangeMarks" />
+                <!-- How the active tab follows its file on disk (folio-q81.2, ADR 0838): the same three choices as the tab's menu and
+                     the status bar item. The items are registry commands, so the palette lists them. -->
+                <MenuItem Header="_Watch for Changes" AutomationProperties.AutomationId="Menu_View_WatchMode">
+                    <MenuItem Header="_Live" Tag="view.watchLive"
+                              IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Live}" />
+                    <MenuItem Header="_Monitored" Tag="view.watchMonitored"
+                              IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Monitored}" />
+                    <MenuItem Header="_Static" Tag="view.watchStatic"
+                              IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Static}" />
+                </MenuItem>
                 <Separator />
                 <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->
                 <MenuItem Header="Zoom _In" Tag="view.zoomIn" />
@@ -266,6 +276,25 @@
                                            ToolTip="Read-only"
                                            Visibility="{Binding IsReadOnly, Converter={StaticResource VisibleWhen}}" />
                                 <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                <!-- The watch mode when it is not the default for new tabs (ADR 0838, q49): Static is a pause glyph, Monitored an
+                                     eye, Live (when the default is another mode) a sync glyph. Hidden for a tab on the default. -->
+                                <TextBlock x:Name="WatchModeIcon" FontFamily="{StaticResource IconFont}" Text="&#xE769;" FontSize="12"
+                                           VerticalAlignment="Center" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                           AutomationProperties.AutomationId="Tab_WatchModeIcon"
+                                           AutomationProperties.Name="{Binding WatchModeAccessibleName}"
+                                           AutomationProperties.HelpText="{Binding WatchModeDescription}"
+                                           ToolTip="{Binding WatchModeDescription}"
+                                           Visibility="Collapsed" />
+                                <!-- Monitored: a newer version is on disk (ADR 0838, q48). Shown on every tab, selected or not; the banner
+                                     shows when the tab is shown. -->
+                                <TextBlock Text="&#x25CF;" FontSize="10" Margin="6,0,0,0" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                         AutomationProperties.AutomationId="Tab_WatchModeDot"
+                                         AutomationProperties.Name="Newer version on disk"
+                                         AutomationProperties.HelpText="The file changed on disk. The change is not loaded; use Reload in the banner to load it."
+                                         ToolTip="A newer version of this file is on disk (not loaded)"
+                                         Visibility="{Binding ExternalChange.HasNewerVersionOnDisk, Converter={StaticResource VisibleWhen}}" />
                                 <!-- The file changed on disk and a notice is waiting (ExternalChangeViewModel.IsMarked, SPEC 5.4,
                                      ADR 0360). A background tab shows only this; the banner shows when the tab is shown. -->
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="12"
@@ -296,6 +325,17 @@
                                         AutomationProperties.Name="{Binding Title, StringFormat='Close {0}'}"
                                         ToolTip="Close tab (Ctrl+W, middle click)" />
                             </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ExternalChange.WatchModeDiffersFromDefault}" Value="True">
+                                    <Setter TargetName="WatchModeIcon" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding WatchMode}" Value="Monitored">
+                                    <Setter TargetName="WatchModeIcon" Property="Text" Value="&#xE7B3;" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding WatchMode}" Value="Live">
+                                    <Setter TargetName="WatchModeIcon" Property="Text" Value="&#xE895;" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </TabControl.ItemTemplate>
                     <TabControl.ContentTemplate>
@@ -408,6 +448,13 @@
                             ToolTip="Reset zoom (Ctrl+0)"
                             Content="{Binding ZoomDisplay}"
                             Visibility="{Binding IsZoomed, Converter={StaticResource VisibleWhen}}" />
+                    <!-- The tab's watch mode (ADR 0838, q49): a click opens Live, Monitored, Static (code-behind builds the menu). -->
+                    <Button x:Name="StatusWatchModeButton" Style="{StaticResource StatusButtonStyle}"
+                            AutomationProperties.AutomationId="StatusBar_WatchMode"
+                            AutomationProperties.Name="{Binding WatchModeAccessibleName}"
+                            AutomationProperties.HelpText="{Binding WatchModeDescription}"
+                            ToolTip="{Binding WatchModeDescription}"
+                            Content="{Binding WatchModeLabel}" />
                     <TextBlock Style="{StaticResource StatusTextStyle}"
                                AutomationProperties.AutomationId="StatusViewMode"
                                AutomationProperties.Name="{Binding ViewMode, StringFormat='View mode: {0}'}"

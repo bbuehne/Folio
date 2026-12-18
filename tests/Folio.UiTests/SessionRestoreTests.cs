@@ -41,7 +41,7 @@ public class SessionRestoreTests
         Window window = app.WaitForWindow();
 
         AutomationElement[] tabs = FolioApp.WaitForTabs(window, "utf8-bom-crlf.md", "Untitled-3");
-        Assert.Equal(file, tabs[0].HelpText);
+        Assert.StartsWith(file + ". ", tabs[0].HelpText, StringComparison.Ordinal); // path, then the watch mode (ADR 0838)
         Assert.True(Retry.WhileFalse(() => window.Title == "utf8-bom-crlf.md* - Folio", FolioApp.Timeout).Result, window.Title);
         Assert.True(HasDirtyMarker(tabs[0]), "the restored file tab must show the unsaved marker");
         Assert.True(HasDirtyMarker(tabs[1]), "the restored untitled tab must show the unsaved marker");

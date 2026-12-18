@@ -250,8 +250,10 @@ public sealed class ActivityFeedWindowTests : IDisposable
 
         stat.WatchMode = Folio.Core.Changes.WatchMode.Monitored; // the row follows the tab's mode
         Assert.Equal(Folio.Core.Changes.WatchMode.Monitored, row.TabWatchMode);
+        Assert.Equal("Tab: Monitored", row.WatchModeText); // the row's subtle mode line (folio-q81.2)
         await window.CloseTabAsync(stat, Ct);
         Assert.Null(row.TabWatchMode);
+        Assert.Equal(string.Empty, row.WatchModeText);
         Assert.Equal(Folio.Core.Changes.WatchMode.Live, live.WatchMode);
     }
 

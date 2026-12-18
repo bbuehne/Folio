@@ -102,6 +102,9 @@
                                 <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis">
                                     <Run Text="{Binding KindText, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding CountText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding SizeText, Mode=OneWay}" />
                                 </TextBlock>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                           Text="{Binding WatchModeText}" AutomationProperties.AutomationId="ActivityWatchMode"
+                                           Visibility="{Binding WatchModeText, Converter={StaticResource VisibleWhen}}" />
                                 <WrapPanel Margin="0,3,0,0">
                                     <Button Style="{StaticResource RowButton}" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
                                             AutomationProperties.AutomationId="ActivityOpen">

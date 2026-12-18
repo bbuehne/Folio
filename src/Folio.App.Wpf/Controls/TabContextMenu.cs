@@ -23,5 +23,11 @@ public static class TabContextMenu
         AutomationProperties.SetAutomationId(color, "TabColor");
         color.Click += (_, _) => tab.ShowColorDialog();
         menu.Items.Add(color);
+
+        // Watch for changes (ADR 0838, q49): Live, Monitored or Static for the tab that was right-clicked.
+        var watch = new MenuItem { Header = "_Watch for changes" };
+        AutomationProperties.SetAutomationId(watch, "TabMenu_WatchMode");
+        WatchModeMenu.AddItems(watch, tab, "TabMenu_WatchMode_");
+        menu.Items.Add(watch);
     }
 }

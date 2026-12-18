@@ -117,6 +117,31 @@
         { "step": "waitElement", "id": "ActivityFollowStatus", "nameContains": "Following: opened agent-notes.md", "timeoutSeconds": 40 },
         { "step": "waitRendered" }
       ]
+    },
+    {
+      // Per-tab watch mode (folio-q81.2, ADR 0838): three tabs, the first Live (the default: no icon), the second Static (pause icon),
+      // the third Monitored with a newer version on disk (eye icon, accent dot, "Changed on disk" banner, tab shown). The status bar
+      // item names the shown tab's mode; the Activity panel row says which mode the open file's tab is in.
+      "name": "watch-mode",
+      "files": [
+        { "path": "../../fixtures/markdown/front-matter.md" },
+        { "path": "../../fixtures/markdown/headings-outline.md" },
+        { "path": "../../fixtures/markdown/alerts.md" }
+      ],
+      "workspace": true,
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "selectTab", "name": "headings-outline.md", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.watchStatic" },
+        { "step": "waitElement", "id": "Tab_WatchModeIcon", "nameContains": "Static", "timeoutSeconds": 30 },
+        { "step": "selectTab", "name": "alerts.md", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.watchMonitored" },
+        { "step": "command", "id": "view.activity" },
+        { "step": "editFile", "file": "alerts.md", "find": "Advises about risks or negative outcomes of certain actions.", "replaceWith": "Advises about risks, rewritten by the agent." },
+        { "step": "waitElement", "id": "Tab_WatchModeDot", "timeoutSeconds": 30 },
+        { "step": "waitElement", "id": "ActivityItem", "nameContains": "alerts.md", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
     }
   ]
 }

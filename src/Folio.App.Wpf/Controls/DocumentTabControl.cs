@@ -239,7 +239,7 @@ public sealed class DocumentTabControl : TabControl
 
         AutomationProperties.SetAutomationId(tabItem, "DocumentTab");
         tabItem.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(DocumentTabViewModel.Title)));
-        tabItem.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(DocumentTabViewModel.TabToolTip)));
+        tabItem.SetBinding(AutomationProperties.HelpTextProperty, new Binding(nameof(DocumentTabViewModel.TabAccessibleDescription)));
         // The tab color in words (ADR 0823): color is never the only cue.
         tabItem.SetBinding(AutomationProperties.ItemStatusProperty, new Binding(nameof(DocumentTabViewModel.ColorDescription)));
         tabItem.SetBinding(ToolTipProperty, new Binding(nameof(DocumentTabViewModel.TabHoverText)));

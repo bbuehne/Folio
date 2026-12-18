@@ -73,7 +73,7 @@ Nothing is ever written next to your files: the PDF is kept in Folio's cache.
 
 Folio watches every open file. When another program (often an AI agent) changes one, a banner appears under the tab bar. The banner never takes the keyboard focus. A tab in the background gets a marker, and its banner appears when you select it.
 
-**If you have no unsaved edits**, by default Folio reloads the file by itself, keeps your place, and briefly highlights the changed lines in both views. A **What changed** button opens a diff of the previous text. If you turn off Settings > Files > Reload automatically, the banner says "Changed on disk" and offers Reload and Show changes.
+**If you have no unsaved edits**, by default Folio reloads the file by itself, keeps your place, and briefly highlights the changed lines in both views. A **What changed** button opens a diff of the previous text. In a Monitored tab (see Watch mode below), the banner says "Changed on disk" and offers Reload and Show changes instead.
 
 **If you have unsaved edits**, Folio never reloads on its own. The banner offers:
 - **Show changes**: a diff of the file on disk against your text.
@@ -89,6 +89,18 @@ When an agent writes many changes in a row, Folio reloads at most a few times a 
 After an automatic reload, the changed lines are tinted for a moment and a **What changed** bar appears at the top of the rendered page:
 
 ![Split view just after an agent rewrote three lines](screenshots/guide/agent-reload-highlight-light.png)
+
+### Watch mode: Live, Monitored or Static
+
+Each tab has its own watch mode:
+
+- **Live**: changes on disk show up by themselves (the behaviour described above). This is the default.
+- **Monitored**: Folio checks the file and tells you a newer version is on disk, but loads it only when you choose Reload. The banner appears as usual, and the tab also gets a small accent-coloured dot, which you can see while another tab is selected.
+- **Static**: Folio does not check the file at all, so nothing is read, reported or reloaded. The tab can show text that is out of date. Saving a Static tab first compares the file on disk with the version the tab was based on and asks before it overwrites a file that changed.
+
+To set a tab's mode, right-click the tab and choose **Watch for changes**; or click the mode in the status bar (bottom right); or use **View > Watch for Changes**; or run "Watch for Changes: Live", "Monitored" or "Static" from the Command Palette. The change takes effect at once: going from Static to Monitored or Live checks the file immediately. Settings > Files > **New tabs watch files** sets the mode that new tabs start in, and the mode of each tab is restored after a restart.
+
+A tab shows a small icon (a pause sign for Static, an eye for Monitored) when its mode is not the default for new tabs. The mode is also in the tab's accessible description and in the status bar item's name. The Activity panel shows the mode of the tab a changed file is open in.
 
 ### Change marks
 
@@ -244,7 +256,7 @@ There are eight pages. This is the Appearance page:
 | Page | What is on it |
 |---|---|
 | **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
-| **Files** | Reload automatically when a file changes and has no unsaved edits. Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. |
+| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content. |

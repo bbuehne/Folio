@@ -2828,3 +2828,33 @@ icon, UI test and screenshots are folio-q81.2.
 - For folio-q81.2 to bind: `DocumentTabViewModel.WatchMode`, `WatchModeDescription`, `SetWatchModeCommand` (CommandParameter a `WatchMode`),
   `ExternalChange.HasNewerVersionOnDisk` (tab dot), `ExternalChange.WatchModeDiffersFromDefault` (tab icon), `ExternalChange.IsWatching`;
   `ExternalChangeService.DefaultWatchMode`; `SettingsViewModel.WatchModeDefault` / `WatchModeChoices`; `ActivityRowViewModel.TabWatchMode`.
+### Per-tab watch mode UI (folio-q81.2, ADR 0838, owner decisions q48 and q49)
+
+- Built: (1) **Monitored indication (q48):** the existing "Changed on disk" banner stays, and the tab header has a small accent dot
+  (`Tab_WatchModeDot`, Name "Newer version on disk", HelpText, tooltip) bound to `ExternalChange.HasNewerVersionOnDisk`, shown on selected and
+  background tabs. (2) **Where it is set (q49):** the tab's right-click menu has a "Watch for changes" submenu (`TabMenu_WatchMode`,
+  items `TabMenu_WatchMode_Live|Monitored|Static`, current one checked, rebuilt on each open, acts on the right-clicked tab) via the new
+  `Controls/WatchModeMenu`; a status bar button (`StatusBar_WatchMode`, text "Live", Name "Watch mode: Live", HelpText = the mode in words) whose click opens
+  the same three items above it (`StatusBar_WatchMode_*`); View > "Watch for Changes" with three checkable items that are registry commands
+  `view.watchLive|watchMonitored|watchStatic` ("Watch for Changes: Live" ... in the palette, no gestures), so the palette lists them. The View menu items
+  keep the shell's convention AutomationId = command id (not `Menu_View_WatchMode_Live`); the submenu itself is `Menu_View_WatchMode`.
+  A tab icon (`Tab_WatchModeIcon`) shows only when `WatchModeDiffersFromDefault`: Static U+E769 (pause), Monitored U+E7B3 (eye), Live U+E895 (sync, for a
+  Live tab when the default is another mode); Name "Watch mode: X", tooltip = description. (3) **Activity panel:** a subtle line "Tab: Monitored"
+  (`ActivityWatchMode`, `ActivityRowViewModel.WatchModeText`) under the kind line; the row's accessible name already carried the description (q81.1).
+  (4) **Accessibility:** the tab's UIA HelpText is now `TabAccessibleDescription` = path (or "Unsaved document") + ". " + the mode description; the existing
+  exact-equals assertions on that HelpText (`DocumentTabControlTests`, `ShellTests` x2, `SessionRestoreTests`, `TabMoveTests`) became path-then-mode
+  (`StartsWith` / the full string): the text changed on purpose, nothing weakened.
+- Tests: ViewModels `WatchModeCommandTests` (commands set the active tab only, need a tab, palette entries, label/name/description notifications) and
+  `ActivityFeedWindowTests` (WatchModeText); App.Wpf `WatchModeChromeTests` (tab submenu items/checks/command, View submenu is registry commands, dot/icon/status bar
+  bindings and ids) and `TabColorTests` (the tab menu now has two items); UiTests `WatchModeUiTests`: one test per default mode (live reloads; monitored shows banner + dot,
+  no reload; static shows nothing, no reload; status bar name; no icon on the default) and a menu-driven test that sets each mode through View > Watch for Changes
+  and writes outside (Live reloads, Monitored banner + dot + icon, Reload clears the dot, Static nothing, Static to Live picks the change up).
+- Docs: USER_GUIDE "Watch mode: Live, Monitored or Static", Settings table wording. Snap manifest: shot `watch-mode` in `tools/Folio.Snap/m9.snap.json`.
+- **Not verified / known issues:** (a) `Folio.Snap` could not run: the display probe sees monitor 3 (`FOLIO_TEST_MONITOR=3`) undrawn, captures are rejected as chrome-less
+  (the shot's steps themselves ran up to the capture). Stand-ins `docs/screenshots/m9/watch-mode-tabrow-offscreen-light|dark.png` are offscreen WPF renders of the
+  real tab `DataTemplate` from MainWindow.xaml with a stub data context (tab row only: Live default, Static icon, Monitored icon + dot + info marker; no status bar, banner
+  or Activity panel), looked at by eye. (b) Every UI test that opens a menu fails here (CommandPaletteTests, ChangeMarksTests, also on `main`'s build: the submenu/menu
+  items do not appear in UI Automation), so the menu-driven `WatchModeUiTests` test has not run; the per-default-mode tests (3) and `ExternalChangeBannerTests` (5) passed.
+  Beads issue filed to run both when the monitor presents. (c) The tab menu popup and the status bar popup were not opened in the real app (mouse/focus); the items and their
+  commands are tested in App.Wpf.Tests. (d) A Monitored tab with a notice shows three marks (mode icon, accent dot, and the existing info glyph `ChangedOnDiskMarker`): the dot
+  and the info glyph say the same; the glyph stays because existing UI tests assert it. Candidate follow-up: drop the glyph in Monitored and move those assertions to the dot.

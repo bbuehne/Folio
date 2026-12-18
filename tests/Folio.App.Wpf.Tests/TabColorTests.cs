@@ -346,7 +346,9 @@ public sealed class TabColorTests
             _ = window.NewDocument();
             var menu = new ContextMenu();
             TabContextMenu.Populate(menu, first);
-            MenuItem item = Assert.IsType<MenuItem>(Assert.Single(menu.Items.Cast<object>()));
+            // Tab Color... first, then the Watch for changes submenu (folio-q81.2, ADR 0838).
+            Assert.Equal(2, menu.Items.Count);
+            MenuItem item = Assert.IsType<MenuItem>(menu.Items[0]);
             Assert.Equal("Tab _Color...", item.Header);
             Assert.Equal("TabColor", AutomationProperties.GetAutomationId(item));
             Assert.True(item.IsEnabled);
@@ -356,7 +358,7 @@ public sealed class TabColorTests
             Click(item);
             Assert.Same(first, presenter.Last!.Tab);
             TabContextMenu.Populate(menu, first); // rebuilt on each open
-            Assert.Single(menu.Items.Cast<object>());
+            Assert.Equal(2, menu.Items.Count);
         });
     }
 

@@ -224,4 +224,134 @@ public sealed class FolderWatchTests
         h.Engine.RemoveFolder(Root);
         Assert.DoesNotContain(h.Watchers.Active, w => w.Recursive);
     }
+
+    // ---------------------------------------------------------------- folders that cannot be listed (folio-pfn)
+
+    private static EngineHarness WatchedDeep()
+    {
+        EngineHarness h = Watched();
+        h.Fs.Write(R("docs", "deep", "b.md"), "b");
+        h.Engine.RescanAll();
+        h.RunMs(10);
+        h.Events.Clear();
+        return h;
+    }
+
+    [Fact]
+    public void SubfolderFailingToListOnce_KeepsItsSubtree_ThenTheRelistReportsWhatReallyChanged()
+    {
+        using EngineHarness h = WatchedDeep();
+        h.Fs.Delete(R("docs", "a.md")); // A real change, hidden while docs cannot be listed.
+        h.Fs.FailListing(R("docs"), 1);
+        h.Engine.RescanAll();
+        h.RunMs(1);
+
+        // Before folio-pfn the listing without docs' contents reported a.md and deep deleted.
+        Assert.Empty(Changes(h));
+
+        h.RunMs(200); // The relist, after the read backoff's first step.
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("docs", "a.md"), FolderEntryChangeKind.Deleted), (change.Path, change.Kind));
+
+        h.Fs.Write(R("docs", "deep", "c.md"), "c");
+        h.Engine.RescanAll();
+        h.RunMs(10);
+        Assert.Equal((R("docs", "deep", "c.md"), FolderEntryChangeKind.Created), (Changes(h)[^1].Path, Changes(h)[^1].Kind));
+        Assert.Equal(2, Changes(h).Count);
+    }
+
+    [Fact]
+    public void SubfolderFailingToListRepeatedly_StaysUnknown_WithBackoff_ThenRecovers()
+    {
+        var options = new FileChangeMonitorOptions();
+        using EngineHarness h = WatchedDeep();
+        h.Fs.FailListing(R("docs"), int.MaxValue);
+        int before = h.Fs.ListingCount;
+        h.Engine.RescanAll();
+        h.RunFor(TimeSpan.FromMinutes(2)); // RunFor fails if the engine lists in a loop without the clock moving.
+
+        Assert.Empty(Changes(h));
+
+        // The read backoff's tries (MaxReadAttempts listings in all), then only the 30 s folder poll (4 in 2 minutes).
+        Assert.InRange(h.Fs.ListingCount - before, options.MaxReadAttempts, options.MaxReadAttempts + 5);
+
+        h.Fs.FailListing(R("docs"), 0);
+        h.Fs.Write(R("docs", "new.md"), "n");
+        h.RunFor(options.LocalFolderPollInterval + TimeSpan.FromSeconds(1));
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("docs", "new.md"), FolderEntryChangeKind.Created), (change.Path, change.Kind));
+    }
+
+    [Fact]
+    public void SubfolderReallyDeleted_IsStillReportedDeleted()
+    {
+        using EngineHarness h = WatchedDeep();
+        h.Fs.Delete(R("docs"));
+        h.Engine.RescanAll();
+        h.RunMs(10);
+
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("docs"), FolderEntryChangeKind.Deleted, true), (change.Path, change.Kind, change.IsDirectory));
+        h.Fs.AddDirectory(R("docs"));
+        h.Engine.RescanAll();
+        h.RunMs(10);
+        Assert.Equal((R("docs"), FolderEntryChangeKind.Created), (Changes(h)[^1].Path, Changes(h)[^1].Kind)); // a.md and deep are gone
+    }
+
+    [Fact]
+    public void RootFailingToList_KeepsTheTree_ThenTheRelistReportsWhatReallyChanged()
+    {
+        using EngineHarness h = WatchedDeep();
+        h.Fs.Delete(R("readme.md"));
+        h.Fs.FailListing(Root, 1);
+        h.Engine.RescanAll();
+        h.RunMs(1);
+
+        Assert.Empty(Changes(h)); // Before folio-pfn: readme.md and docs deleted.
+
+        h.RunMs(200);
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("readme.md"), FolderEntryChangeKind.Deleted), (change.Path, change.Kind));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("docs")]
+    public void FolderFailingToList_AtTheBaseline_IsBaselinedSilentlyWhenItCanBeListed(string sub)
+    {
+        using var h = new EngineHarness();
+        h.Fs.AddDirectory(Root);
+        h.Fs.Write(R("readme.md"), "r");
+        h.Fs.Write(R("docs", "a.md"), "a");
+        h.Fs.FailListing(sub.Length == 0 ? Root : R(sub), 1);
+        h.Engine.AddFolder(Root, null);
+        h.RunMs(200); // The baseline (docs unknown), then the relist.
+
+        Assert.Empty(Changes(h)); // Not "created": the files were there all along.
+
+        h.Fs.Delete(R("docs", "a.md"));
+        h.Watchers.Deleted(R("docs", "a.md"));
+        h.RunMs(200);
+        FolderEntryChange change = Assert.Single(Changes(h)); // The relist did put a.md in the snapshot.
+        Assert.Equal((R("docs", "a.md"), FolderEntryChangeKind.Deleted), (change.Path, change.Kind));
+    }
+
+    [Fact]
+    public void RenamedFolder_ThatCannotBeListedUnderItsNewName_KeepsItsContents()
+    {
+        using EngineHarness h = WatchedDeep();
+        h.Fs.Rename(R("docs"), R("notes"));
+        h.Fs.FailListing(R("notes"), 1);
+        h.Watchers.Renamed(R("docs"), R("notes"));
+        h.RunMs(200); // The rename, then the relist of notes.
+
+        FolderEntryChange change = Assert.Single(Changes(h)); // No "created" for notes\a.md and notes\deep on the relist.
+        Assert.Equal((R("notes"), FolderEntryChangeKind.Renamed), (change.Path, change.Kind));
+
+        h.Fs.Delete(R("notes", "deep", "b.md"));
+        h.Watchers.Deleted(R("notes", "deep", "b.md"));
+        h.RunMs(200);
+        Assert.Equal((R("notes", "deep", "b.md"), FolderEntryChangeKind.Deleted), (Changes(h)[^1].Path, Changes(h)[^1].Kind));
+        Assert.Equal(2, Changes(h).Count);
+    }
 }

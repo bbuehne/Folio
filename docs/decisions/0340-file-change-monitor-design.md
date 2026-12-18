@@ -105,3 +105,43 @@ file counted as missing, and two such stats `DeleteConfirmDelay` apart confirmed
   (about 4 s), which describes it better. A real deletion is reported exactly as before.
 - Tests: `ChangeMonitorEngineTests` (transient error during a pending deletion, alone, and a failed read with a real
   not-found), `FolderWatchTests.FailedStat_*`, `PhysicalFileSystemAccessTests.Stat_*`. The integration test is unchanged.
+
+## Amendment 2026-12-18 (folio-pfn): a folder that cannot be listed is unknown, not empty
+
+Same class as folio-dhs, for folder listings. `PhysicalFileSystemAccess.EnumerateTree` skipped a folder it could not list, and
+with `EnumerationOptions.IgnoreInaccessible = true` an access-denied folder did not even fail: it listed as empty. A rescan then
+diffed against a listing without that folder's contents and reported its whole subtree `Deleted` (and `Created` again once it
+could be listed). For the watched root itself the whole tree went.
+
+- `IFileSystemAccess.EnumerateTree` returns a `TreeListing`: the entries plus `Unlisted`, the folders (the root or below) that
+  could not be listed. `IgnoreInaccessible` is now false so failures surface. On a listing failure the folder is stat'ed: only
+  `FileStat.Missing` (not found) means it is gone (its own entry is dropped; for the root the listing is empty, as before), any
+  other result puts it in `Unlisted`.
+- **Rescan:** everything known below an unlisted folder is kept as it was, so the diff reports nothing there; folders found
+  missing are still reported `Deleted` exactly as before.
+- **Re-list:** an unlisted folder schedules a rescan with the read backoff (`InitialReadRetryDelay` doubling to
+  `MaxReadRetryDelay`, the same `RetryDelay` as the read retry, not a second mechanism) for `MaxReadAttempts` listings, then only
+  at the folder poll interval (30 s local, 5 s poll-only), so a folder that stays unreadable is never listed in a loop. A clean
+  listing resets it.
+- **Baseline:** a folder that could not be listed in the baseline (or in every rescan since) has no known contents. Its first
+  successful listing is a baseline for it: no `Created` events for files that were there all along.
+- **Folders added or renamed between rescans:** `AddSubtree` schedules the re-list when part of the new subtree cannot be listed;
+  a renamed folder that cannot be listed under its new name keeps its old contents under the new name.
+- Not changed: no new event kind; an unreadable folder is silent (the tree and the activity feed simply see no change there
+  until it can be listed). The workspace tree's own lister (`WorkspaceTreeLister`, ViewModels `RefreshRootAsync` /
+  `RefreshFolderAsync`) is a separate path and still shows an error row or empties the root on a listing failure (folio-fk3).
+- Tests: `FolderWatchTests` (subfolder failing once, failing repeatedly with bounded listings then recovering, real deletion,
+  root failing, failing at the baseline for root and subfolder, rename whose new name cannot be listed; each fails against the
+  engine without the corresponding part of the fix), `PhysicalFileSystemAccessTests.EnumerateTree_*` (a real access-denied
+  folder made with a deny ACE for the current user inside the temp folder, and a missing root).
+
+### Platforms
+
+- **Logic:** Core (`ChangeMonitorEngine`, `FileSystemAccess`); no ViewModels or shell change.
+- **Platform services:** file watching / listing behind `IFileSystemAccess`; the Windows implementation is the one above.
+- **macOS:** same rule. `EACCES`/`EPERM`/`EIO`/`EBUSY` on `opendir` map to `Unlisted` (.NET surfaces them as
+  `UnauthorizedAccessException`/`IOException`), `ENOENT`/`ENOTDIR` on the re-stat to gone. FSEvents does not change the rescan diff.
+- **iOS companion:** not applicable (no folder watching; it shows what the desktop reports).
+- **Data and protocol:** none stored or sent; event types unchanged.
+- **Web layer:** not affected.
+- **Linux (later):** same mapping as macOS; a folder whose permissions drop under inotify is handled the same way.

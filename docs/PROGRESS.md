@@ -2961,3 +2961,27 @@ icon, UI test and screenshots are folio-q81.2.
   tree until its listing works or its stat says not found. No new event kind.
 - Known issues: the workspace tree's own listing still empties the root or shows an error row on a listing failure (folio-fk3).
   Not verified: macOS/Linux error mapping (no such build yet); a real dropped network share.
+### App.Wpf test hang on CI: hang dumps and bounded waits (folio-04g, ADR 0843)
+
+- Evidence: CI run 50186209225 attempt 1 (commit ab2ae92): `Folio.App.Wpf.Tests` printed nothing from 23:57:14 until the job
+  timeout at 00:31:33 (normal 7 to 8 min); after "Canceling the test session..." the test host did not exit and was killed as an
+  orphan. MTP prints nothing while tests pass, so the log cannot tell a hang in a test from one at teardown. Not seen again:
+  in the 58 completed CI runs 49852091375 to 50354464311 (27 after the hang, latest attempts only) the unit step took 8 to 11 min.
+- Cause: **not found.** There is no evidence beyond the silent log. Candidates found by reading the code (unbounded before):
+  `WpfUiThread.Dispose` called `Dispatcher.InvokeShutdown` from another thread, which waits without a limit for the UI thread
+  (a UI thread blocked after the last test would hang the run silently at teardown); `WpfUiThread.RunAsync` awaited test
+  bodies (WebView2 creation, `doc.open`, DevTools calls, disposal) without a limit; `Sta.Run` joined its STA thread without a
+  limit (foreground thread, so a stuck one also blocked exit); `UiLatencyProbe.StopAsync` joined a sampler that loops until its
+  last posted sample is handled; `BrowserFreezer` and `UiStallSampler` joined their threads without a limit.
+- Detection: `Microsoft.Testing.Extensions.HangDump` 2.5.3 (MIT, test only, matches MTP 2.5.3) in every xUnit test project. CI
+  passes `--hangdump --hangdump-timeout 8m --hangdump-type Heap` (8 min without test activity; the slowest test is about 70 s),
+  prints each `*_hang.log` (the tests running at the dump) as an error annotation and uploads dump and log as `hang-dumps`; dumps
+  are left out of the TRX artifact. Checked with a scratch test that sleeps: dump and log written, log names the test.
+- Bounded waits (`Infrastructure/TestTimeouts.cs`): UI-thread test body 5 min (says whether the UI thread still answers; if not,
+  its native stack, and later tests fail at once naming the blocking test); `Sta.Run` 2 min with the native stack, background
+  thread; UI thread start and shutdown (`BeginInvokeShutdown` + 30 s join, fails with the stack), browser freezer, latency probe
+  and stall sampler 30 s. Rejected: xUnit `--long-running` (its message did not appear under `dotnet test` on MTP).
+- Verified locally: zero-warning Debug build; Core 3231 (3222 passed, 9 skipped), ViewModels 1149, Architecture 18 passed with the
+  CI hang dump options; App.Wpf.Tests 530 of 530 passed once (5 min 58 s) with them. Unverified: the CI workflow changes (not run
+  on GitHub yet) and the timeout paths themselves (no real hang to trigger them; the message paths were not exercised).
+- Known issue: the next occurrence should name the test; then fix the cause (folio-04g stays open for that).

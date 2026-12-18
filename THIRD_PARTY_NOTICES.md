@@ -71,6 +71,7 @@ shipped. Prompts, seeds and settings are in `assets/brand/plates/README.md` (ADR
 | Component | Version | License | Used by | Source URL |
 |-----------|---------|---------|---------|------------|
 | xunit.v3.mtp-v2 | 4.0.4 | Apache-2.0 | .NET tests | https://github.com/xunit/xunit |
+| Microsoft.Testing.Extensions.HangDump (with Microsoft.Diagnostics.NETCore.Client 0.2.607501 and its dependencies Microsoft.Bcl.AsyncInterfaces 6.0.0 and, where the project pins nothing higher, Microsoft.Extensions.Logging.Abstractions 6.0.4; all MIT) | 2.5.3 | MIT (nuspec license expressions, checked 2026-12-18) | .NET tests: hang dumps on CI (folio-04g, ADR 0843) | https://github.com/microsoft/testfx |
 | FlaUI.Core / FlaUI.UIA3 | 5.0.0 | MIT | UI tests, Folio.Snap (dev tool) | https://github.com/FlaUI/FlaUI |
 | Microsoft.Extensions.TimeProvider.Testing | 11.1.0 | MIT (nuspec license expression, checked 2026-12-10) | Folio.Core.Tests: `FakeTimeProvider` for the change monitor tests (ADR 0340) | https://github.com/dotnet/extensions |
 | vpk (Velopack CLI, local dotnet tool pinned in `dotnet-tools.json`) | 1.2.161 | MIT (nuspec license expression, checked 2026-12-11). Its vendor folder holds build-time tools that are not shipped: signtool.exe (Windows SDK license), zstd.exe (BSD-3-Clause OR GPL-2.0, used as a tool only), and WiX (MS-RL, only for `--msi`, which Folio does not use) | `tools/packaging/Pack-Folio.ps1` and the release workflow (ADR 0700, 0705) | https://github.com/velopack/velopack |

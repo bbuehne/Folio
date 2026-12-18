@@ -75,7 +75,11 @@ internal sealed class UiStallSampler : IDisposable
     public void Dispose()
     {
         _stop = true;
-        _thread.Join();
+        if (!_thread.Join(TestTimeouts.ThreadStartStop)) // bounded (folio-04g); the handle stays open for the sampler then
+        {
+            throw new TimeoutException($"The UI stall sampler did not stop within {TestTimeouts.ThreadStartStop.TotalSeconds:0} s.");
+        }
+
         if (_uiThread != IntPtr.Zero) CloseHandle(_uiThread);
     }
 

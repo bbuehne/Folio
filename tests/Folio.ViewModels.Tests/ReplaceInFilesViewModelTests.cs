@@ -161,6 +161,26 @@ public sealed class ReplaceInFilesViewModelTests : IDisposable
         Assert.InRange(match.ShownPrefix.Length, 2, FindInFilesMatchViewModel.KeptContextBefore + 1);
         Assert.Contains("lorem lorem lorem lorem lorem lorem fox", match.Name, StringComparison.Ordinal);
         Assert.Equal((" tail", "fox", "cat"), (match.Suffix, match.Removed, match.Inserted));
+        Assert.Equal((" tail", "fox", "cat"), (match.ShownSuffix, match.ShownRemoved, match.ShownInserted));
+    }
+
+    [Fact]
+    public async Task The_tooltip_and_accessible_text_hold_the_whole_line_before_and_after_while_the_row_shows_a_window()
+    {
+        string line = "start " + string.Join(' ', Enumerable.Repeat("lorem", 6)) + " fox " + new string('z', 70);
+        Write("a.md", line + "\n");
+        (_, FindInFilesViewModel vm) = await SearchAsync("fox");
+        await PreviewAsync(vm, "cat");
+
+        ReplacePreviewMatchViewModel match = Assert.Single(vm.Replace.PreviewFiles[0].Matches);
+        string before = match.Edit.Preview.Before;
+        string after = match.Edit.Preview.After;
+        Assert.Contains(before, match.Name, StringComparison.Ordinal);
+        Assert.Contains(after, match.Name, StringComparison.Ordinal);
+        Assert.Contains("Before: " + before, match.Tooltip, StringComparison.Ordinal);
+        Assert.Contains("After:  " + after, match.Tooltip, StringComparison.Ordinal);
+        Assert.True(match.ShownPrefix.Length + match.ShownSuffix.Length < before.Length);
+        Assert.Equal(("fox", "cat"), (match.ShownRemoved, match.ShownInserted));
     }
 
     [Fact]

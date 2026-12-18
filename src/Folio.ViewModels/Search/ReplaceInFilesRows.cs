@@ -172,6 +172,7 @@ public sealed class ReplacePreviewMatchViewModel : ObservableObject
     private bool _isChecked = true;
     private bool _isSelected;
     private bool _isExpanded;
+    private ReplacePreviewWindow? _window;
 
     internal ReplacePreviewMatchViewModel(ReplacePreviewFileViewModel file, ReplaceEdit edit)
     {
@@ -193,37 +194,35 @@ public sealed class ReplacePreviewMatchViewModel : ObservableObject
     /// <summary>Text of the line before the match (cut with an ellipsis when long).</summary>
     public string Prefix => Edit.Preview.Prefix;
 
-    /// <summary>
-    /// <see cref="Prefix"/> as the narrow panel shows it: without indentation, and with only the last few words when long
-    /// (as Find in Files does, <see cref="FindInFilesMatchViewModel.KeptContextBefore"/>), so the change stays in view. The
-    /// accessible <see cref="Name"/> keeps the whole <see cref="Prefix"/>.
-    /// </summary>
-    public string ShownPrefix
-    {
-        get
-        {
-            string prefix = Edit.Preview.Prefix.TrimStart();
-            int keep = FindInFilesMatchViewModel.KeptContextBefore;
-            if (prefix.Length <= keep + 6)
-            {
-                return prefix;
-            }
-
-            int skip = prefix.Length - keep;
-            int space = prefix.IndexOf(' ', skip);
-            skip = space >= 0 && space < prefix.Length - 1 ? space + 1 : skip + (char.IsLowSurrogate(prefix[skip]) ? 1 : 0);
-            return "…" + prefix[skip..];
-        }
-    }
-
-    /// <summary>The matched text, shown struck out.</summary>
+    /// <summary>The matched text.</summary>
     public string Removed => Edit.Preview.Removed;
 
-    /// <summary>The replacement, highlighted.</summary>
+    /// <summary>The replacement.</summary>
     public string Inserted => Edit.Preview.Inserted;
 
     /// <summary>Text of the line after the match.</summary>
     public string Suffix => Edit.Preview.Suffix;
+
+    /// <summary>
+    /// What the narrow panel shows of the line (folio-0ih): a window centred on the change, so the matched text and its
+    /// replacement are always visible. <see cref="Tooltip"/> and <see cref="Name"/> keep the whole preview line.
+    /// </summary>
+    public ReplacePreviewWindow Window => _window ??= ReplacePreviewWindow.Create(Prefix, Removed, Inserted, Suffix);
+
+    /// <summary>Text before the change as the row shows it.</summary>
+    public string ShownPrefix => Window.Prefix;
+
+    /// <summary>The matched text as the row shows it (struck out).</summary>
+    public string ShownRemoved => Window.Removed;
+
+    /// <summary>The replacement as the row shows it (highlighted).</summary>
+    public string ShownInserted => Window.Inserted;
+
+    /// <summary>Text after the change as the row shows it.</summary>
+    public string ShownSuffix => Window.Suffix;
+
+    /// <summary>The tooltip and help text: the line before and after on two lines, whole (as far as the preview holds it).</summary>
+    public string Tooltip => $"{File.RelativePath}, line {Line}\nBefore: {Edit.Preview.Before}\nAfter:  {Edit.Preview.After}";
 
     /// <summary>Whether this replacement is made. Default true.</summary>
     public bool IsChecked

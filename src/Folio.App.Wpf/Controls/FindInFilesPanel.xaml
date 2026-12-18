@@ -73,15 +73,16 @@
             </StackPanel>
         </HierarchicalDataTemplate>
         <DataTemplate DataType="{x:Type search:ReplacePreviewMatchViewModel}">
-            <StackPanel Orientation="Horizontal" ToolTip="{Binding Name}">
+            <StackPanel Orientation="Horizontal" ToolTip="{Binding Tooltip}">
                 <CheckBox IsChecked="{Binding IsChecked}" Focusable="False" VerticalAlignment="Center" Margin="0,0,4,0"
-                          AutomationProperties.AutomationId="ReplaceMatchCheck" AutomationProperties.Name="{Binding Name}" />
+                          AutomationProperties.AutomationId="ReplaceMatchCheck" AutomationProperties.Name="{Binding Name}"
+                          AutomationProperties.HelpText="{Binding Tooltip}" />
                 <TextBlock Text="{Binding Line}" MinWidth="28" Margin="0,0,6,0" FontSize="12" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                    <Run Text="{Binding ShownPrefix, Mode=OneWay}" /><Run Text="{Binding Removed, Mode=OneWay}" TextDecorations="Strikethrough"
-                         Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}" /><Run Text="{Binding Inserted, Mode=OneWay}" FontWeight="SemiBold"
-                         Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}" /><Run Text="{Binding Suffix, Mode=OneWay}" />
+                    <Run Text="{Binding ShownPrefix, Mode=OneWay}" /><Run Text="{Binding ShownRemoved, Mode=OneWay}" TextDecorations="Strikethrough"
+                         Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}" /><Run Text="{Binding ShownInserted, Mode=OneWay}" FontWeight="SemiBold"
+                         Background="{DynamicResource SystemFillColorSuccessBackgroundBrush}" /><Run Text="{Binding ShownSuffix, Mode=OneWay}" />
                 </TextBlock>
             </StackPanel>
         </DataTemplate>

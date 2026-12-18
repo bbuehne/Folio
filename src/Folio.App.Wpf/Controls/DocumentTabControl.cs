@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -75,13 +76,92 @@ public sealed class DocumentTabControl : TabControl
         set => SetValue(HeaderEndInsetProperty, value);
     }
 
+    /// <summary>
+    /// The element at the right end of the tab row (the view-mode buttons, ADR 0837). The control places it in the template's grid
+    /// right after the tab headers and before the document, so Tab and the UI Automation tree reach the tab headers, then it,
+    /// then the document, as on screen (WCAG 2.4.3, folio-fnl); a sibling of the control in the window could only come before or after both.
+    /// Once placed it is a child of that grid, so its data context is the control's.
+    /// </summary>
+    public static readonly DependencyProperty HeaderEndProperty = DependencyProperty.Register(
+        nameof(HeaderEnd), typeof(UIElement), typeof(DocumentTabControl),
+        new PropertyMetadata(null, (d, e) => ((DocumentTabControl)d).OnHeaderEndChanged((UIElement?)e.OldValue, (UIElement?)e.NewValue)));
+
+    public UIElement? HeaderEnd
+    {
+        get => (UIElement?)GetValue(HeaderEndProperty);
+        set => SetValue(HeaderEndProperty, value);
+    }
+
+    private void OnHeaderEndChanged(UIElement? oldValue, UIElement? newValue)
+    {
+        if (oldValue is not null)
+        {
+            DetachHeaderEnd(oldValue);
+        }
+
+        AttachHeaderEnd();
+    }
+
+    private static void DetachHeaderEnd(UIElement element)
+    {
+        if (VisualTreeHelper.GetParent(element) is Panel parent)
+        {
+            parent.Children.Remove(element);
+        }
+    }
+
+    /// <summary>Puts <see cref="HeaderEnd"/> into the header panel's grid, in the header's row and column, right after the header panel.</summary>
+    private void AttachHeaderEnd()
+    {
+        if (HeaderEnd is not { } end || _headerPanel?.Parent is not Grid grid)
+        {
+            return;
+        }
+
+        DetachHeaderEnd(end);
+        Grid.SetRow(end, Grid.GetRow(_headerPanel));
+        Grid.SetColumn(end, Grid.GetColumn(_headerPanel));
+        Grid.SetColumnSpan(end, Grid.GetColumnSpan(_headerPanel));
+        grid.Children.Insert(grid.Children.IndexOf(_headerPanel) + 1, end);
+    }
+
+    /// <summary>
+    /// The default tab control peer exposes only the tab items (the selected one holds the document), so an element living in the
+    /// template, like <see cref="HeaderEnd"/>, would be missing from the UI Automation tree (folio-fnl: CI could not find the view-mode
+    /// buttons). This one lists the tab items first and then the header-end element's own peer with its buttons.
+    /// </summary>
+    protected override AutomationPeer OnCreateAutomationPeer() => new DocumentTabControlAutomationPeer(this);
+
+    private sealed class DocumentTabControlAutomationPeer(DocumentTabControl owner) : TabControlAutomationPeer(owner)
+    {
+        protected override string GetClassNameCore() => nameof(DocumentTabControl);
+
+        protected override List<AutomationPeer>? GetChildrenCore()
+        {
+            List<AutomationPeer>? children = base.GetChildrenCore();
+            if (owner.HeaderEnd is { } end && end.Visibility == Visibility.Visible && UIElementAutomationPeer.CreatePeerForElement(end) is { } peer)
+            {
+                children ??= [];
+                children.Add(peer);
+            }
+
+            return children;
+        }
+    }
+
     /// <inheritdoc />
     public override void OnApplyTemplate()
     {
+        if (HeaderEnd is { } previous)
+        {
+            DetachHeaderEnd(previous);
+        }
+
         base.OnApplyTemplate();
         _headerPanel = FindHeaderPanel(this);
         _headerPanelBaseRight = _headerPanel?.Margin.Right ?? 0;
         ApplyHeaderEndInset();
+        AttachHeaderEnd();
     }
 
     private void ApplyHeaderEndInset()

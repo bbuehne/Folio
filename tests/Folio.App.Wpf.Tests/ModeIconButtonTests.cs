@@ -327,6 +327,48 @@ public sealed class ModeIconButtonTests : IDisposable
     }
 
     [Fact]
+    public void The_automation_tree_lists_the_tab_items_then_the_toolbar_with_its_buttons()
+    {
+        // folio-fnl: the template-hosted toolbar must stay in the UI Automation tree (the default tab control peer lists only the items).
+        Sta.Run(() =>
+        {
+            using var t = new TestAppViewModel();
+            WindowViewModel window = t.App.NewWindow();
+            DocumentTabViewModel first = window.NewDocument();
+            window.NewDocument();
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+            for (int i = 0; i < 3; i++)
+            {
+                buttons.Children.Add(new ModeToggleButton { Width = 28, Height = 28 });
+            }
+
+            var toolbar = new Region { Child = buttons };
+            AutomationProperties.SetAutomationId(toolbar, "ViewToolbar");
+            var control = new DocumentTabControl { ItemsSource = window.Tabs, SelectedItem = first, HeaderEnd = toolbar };
+            control.Resources.MergedDictionaries.Add(new ResourceDictionary
+            {
+                Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Light.xaml", UriKind.Absolute),
+            });
+            control.Style = (Style)control.FindResource(typeof(TabControl));
+            control.ApplyTemplate();
+            control.Measure(new Size(400, 200));
+            control.Arrange(new Rect(0, 0, 400, 200));
+            control.UpdateLayout();
+            toolbar.Visibility = Visibility.Visible;
+
+            AutomationPeer peer = UIElementAutomationPeer.CreatePeerForElement(control);
+            List<AutomationPeer> children = peer.GetChildren();
+            Assert.Equal(3, children.Count);
+            Assert.All(children.Take(2), c => Assert.Equal(AutomationControlType.TabItem, c.GetAutomationControlType()));
+            AutomationPeer toolbarPeer = children[2];
+            Assert.Equal("ViewToolbar", toolbarPeer.GetAutomationId());
+            Assert.Equal(AutomationControlType.Pane, toolbarPeer.GetAutomationControlType());
+            Assert.Equal(3, toolbarPeer.GetChildren().Count);
+            Assert.All(toolbarPeer.GetChildren(), b => Assert.Equal(AutomationControlType.Button, b.GetAutomationControlType()));
+        });
+    }
+
+    [Fact]
     public void The_tab_row_keeps_clear_of_the_buttons_by_the_inset()
     {
         Sta.Run(() =>

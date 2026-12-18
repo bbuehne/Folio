@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -122,6 +123,30 @@ public sealed class DocumentTabControl : TabControl
         Grid.SetColumn(end, Grid.GetColumn(_headerPanel));
         Grid.SetColumnSpan(end, Grid.GetColumnSpan(_headerPanel));
         grid.Children.Insert(grid.Children.IndexOf(_headerPanel) + 1, end);
+    }
+
+    /// <summary>
+    /// The default tab control peer exposes only the tab items (the selected one holds the document), so an element living in the
+    /// template, like <see cref="HeaderEnd"/>, would be missing from the UI Automation tree (folio-fnl: CI could not find the view-mode
+    /// buttons). This one lists the tab items first and then the header-end element's own peer with its buttons.
+    /// </summary>
+    protected override AutomationPeer OnCreateAutomationPeer() => new DocumentTabControlAutomationPeer(this);
+
+    private sealed class DocumentTabControlAutomationPeer(DocumentTabControl owner) : TabControlAutomationPeer(owner)
+    {
+        protected override string GetClassNameCore() => nameof(DocumentTabControl);
+
+        protected override List<AutomationPeer>? GetChildrenCore()
+        {
+            List<AutomationPeer>? children = base.GetChildrenCore();
+            if (owner.HeaderEnd is { } end && end.Visibility == Visibility.Visible && UIElementAutomationPeer.CreatePeerForElement(end) is { } peer)
+            {
+                children ??= [];
+                children.Add(peer);
+            }
+
+            return children;
+        }
     }
 
     /// <inheritdoc />

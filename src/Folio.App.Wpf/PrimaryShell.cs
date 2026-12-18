@@ -132,7 +132,8 @@ internal sealed class PrimaryShell
         Automation.AutomationHost? automation = null,
         Display.DisplayHost? display = null,
         Folio.Core.Integration.WelcomeInstallInfo? welcome = null,
-        bool showWelcomeAtStart = false)
+        bool showWelcomeAtStart = false,
+        SessionBridge.InboxHostBridge? inbox = null)
     {
         _showWelcomeAtStart = showWelcomeAtStart && welcome is not null;
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
@@ -360,6 +361,15 @@ internal sealed class PrimaryShell
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
         automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
         display?.Attach(appViewModel, windowManager, application.Dispatcher, _ready.Task); // commands run once the session is restored
+        if (inbox is not null)
+        {
+            // The Inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): one model for every window's panel, answers kept 30 days
+            // in the data folder. AttachInbox decides the pipe's gate from connections.claudeSessions (off by default) and follows it;
+            // hellos that arrived meanwhile were waiting for both.
+            var inboxModel = new Folio.ViewModels.Inbox.InboxViewModel(_dispatcher, Folio.Core.SessionBridge.InboxHistoryStore.For(_paths));
+            appViewModel.AttachInbox(inboxModel, inbox.Gate);
+            inbox.Attach(inboxModel);
+        }
 
         try
         {

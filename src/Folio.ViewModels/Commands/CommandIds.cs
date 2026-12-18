@@ -105,6 +105,9 @@ public static class CommandIds
     /// <summary>Turn follow mode on or off for the window: show the file an outside write changed (folio-d64.3.2, ADR 0835).</summary>
     public const string ViewFollowChanges = "view.followChanges";
 
+    /// <summary>Show or hide the window's Inbox panel: what Claude sessions ask of the person (folio-ltg.9, ADR 0844).</summary>
+    public const string ViewInbox = "view.inbox";
+
     /// <summary>Set the active tab's watch mode to Live: changes on disk show automatically (ADR 0838).</summary>
     public const string ViewWatchLive = "view.watchLive";
 

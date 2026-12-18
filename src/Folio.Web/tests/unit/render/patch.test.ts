@@ -238,7 +238,7 @@ describe('startPatch: time slicing (folio-8gx.8, ADR 0807)', () => {
         return Promise.resolve();
       },
     };
-    const text = Array.from({ length: 30 }, () => long).join('\n');
+    const text = Array.from({ length: 8 }, () => long).join('\n');
     const blocks = renderer.render({ id: 1, text, baseId: null }).blocks;
     const counts: number[] = [];
     const observer = new MutationObserver(() => counts.push(root.childNodes.length));

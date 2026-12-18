@@ -326,6 +326,29 @@ public sealed class HistoryCaptureTests : IDisposable
     }
 
     [Fact]
+    public async Task A_name_the_user_excluded_is_not_recorded_opened_changed_or_saved_and_the_setting_applies_at_once()
+    {
+        _settings.Store.Update(s => s with { History = s.History with { Exclude = Folio.Core.Settings.StringListSetting.From(["*.secret"]) } });
+        Assert.Equal(["*.secret"], Capture.ExcludedPatterns);
+
+        DocumentTabViewModel tab = await OpenAsync("plan.secret", "A=1\n");
+        await ExternalWriteAsync(tab, "A=2\n");
+        Type(tab, "x");
+        Assert.True(await tab.SaveAsync(Ct));
+
+        Assert.Empty(await VersionsAsync(tab.FilePath!));
+        Assert.Equal(0, BlobCount);
+        Assert.Equal(0, _recorder.Counts.Accepted);
+        Assert.Equal(2, _recorder.Counts.Excluded); // opened, saved (the outside write is skipped before the recorder)
+        Assert.Null(Capture.LastNotKept(tab.FilePath));
+
+        _settings.Store.Update(s => s with { History = s.History with { Exclude = Folio.Core.Settings.StringListSetting.Empty } });
+        Assert.Empty(Capture.ExcludedPatterns);
+        DocumentTabViewModel other = await OpenAsync("plan2.secret", "B=1\n");
+        Assert.NotEmpty(await VersionsAsync(other.FilePath!));
+    }
+
+    [Fact]
     public async Task Saving_a_secret_file_records_nothing()
     {
         DocumentTabViewModel tab = await OpenAsync("id_ed25519", "-----BEGIN OPENSSH PRIVATE KEY-----\n");

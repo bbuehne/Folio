@@ -3099,3 +3099,28 @@ icon, UI test and screenshots are folio-q81.2.
 - The product cannot race this way (WPF dispatcher serialises the view model). A listing that fails on every call does not block
   `RefreshAsync` or `WhenIdleAsync` (a waiting backoff is not busy) and stops after `MaxListingRetries` per trigger; new test
   `A_listing_that_fails_on_every_call_...` covers it. Not verified: the CI run itself.
+
+### M9: user exclusion patterns for local history (folio-a0n.4, ADR 0833 user patterns addendum, Accepted (revisit))
+- Core: first list-of-strings setting. `StringListSetting` (immutable, value equality, collection expressions), `Parsers.StringList` /
+  `Writers.StringList` in `SettingsSchema`, key `history.exclude` (default empty, max 100 patterns of max 260 characters, no separators,
+  no `: " < > |` or control characters, no empty, no leading or trailing space or trailing dot; one `HistoryExclusions.ValidatePattern`).
+  `HistoryExclusions.Match(path, userPatterns)` (built-in first, then user; group `User`), `HistoryOptions.ExcludedPatterns`,
+  checked in `HistoryStore.RecordAsync`, `HistoryRecorder.Capture` and `HistoryCapture.External`. Invalid value: ignored as a whole with a
+  warning (like other keys). No migration (absent key = empty).
+- ViewModels: `SettingsViewModel.UserHistoryExclusions` (`HistoryExclusionRowViewModel`: edit, remove, error), add box and command,
+  catalog row `history.exclude`; the panel note names whether a built-in or the user's pattern matched and follows the setting.
+- WPF: one XAML card "Your own excluded names" in Files > Local history (add, edit saved on focus loss, remove; names and help text on
+  every control). Existing history of a newly excluded name is not purged (panel offers clear).
+- graphify: no graph.json in this worktree (`graphify affected` reported it missing), so I used grep: `SettingsSchema` is referenced by
+  `FolioSettings`, `SettingsStore`, `SettingsResetTests`, `SettingsStoreTests`; settings consumers re-tested by the full Core and
+  ViewModels suites below. Not run: `graphify update .` (graph absent).
+- Tests: Core new `HistoryUserExclusionsTests` (pattern rules, matcher incl. case, folder not matched, templates, store refusal, recorder,
+  options from settings, history kept until cleared) and +8 in `HistorySettingsTests` (default and missing key, order and repeats, round
+  trip and reset, equal update not rewritten, invalid values reported, limits, refused update, value equality); ViewModels +9
+  `SettingsViewModelTests` (add, trim, invalid reasons, duplicate, limit, edit, remove, follows store), +2 panel (user note follows the
+  setting, built-in wins) and +1 capture (open, outside write, save skipped; applies at once).
+- Counts (Debug): build 0 warnings; Core 3305 total (3296 passed, 9 skipped as before); ViewModels 1185 passed; Architecture 18 passed.
+- Not run (machine load rule): App.Wpf window tests, FlaUI, Snap screenshots. The XAML card compiles but has not been seen. The
+  orchestrator should run `SettingsWindowLoadTests`, `SettingsWindowStructureTests` and `SettingsWindowTests` on CI and look at the card
+  in light and dark. A FlaUI test for add and remove (`Settings_HistoryUserExcludedNew`, `Settings_HistoryUserExcludedAdd`) was not
+  written. Known limit: a row edit saves when the box loses focus (Tab), not on Enter.

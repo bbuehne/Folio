@@ -224,7 +224,7 @@ public sealed class HistoryRecorder : IAsyncDisposable
             return false;
         }
 
-        if (HistoryExclusions.IsExcluded(request.Path))
+        if (HistoryExclusions.IsExcluded(request.Path, _store.Options.ExcludedPatterns))
         {
             Count(ref _excluded);
             return false;

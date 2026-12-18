@@ -117,6 +117,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
         RefreshDiagnostics();
         InitializeHistory();
+        InitializeHistoryExclusions();
         InitializeConnections();
         InitializeNavigation();
         _store.Changed += OnStoreChanged;
@@ -667,6 +668,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
 
         RefreshDiagnostics();
+        SyncHistoryExclusionRows();
+        _addHistoryExclusionCommand?.NotifyCanExecuteChanged();
         RefreshRows();
         OnPropertyChanged(string.Empty);
     }

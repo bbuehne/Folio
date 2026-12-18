@@ -14,6 +14,9 @@ public enum HistoryExclusionGroup
 
     /// <summary>Infrastructure state and variable files that commonly hold secrets.</summary>
     Infrastructure,
+
+    /// <summary>A pattern the user added in Settings (<c>history.exclude</c>), not one of the built-in list.</summary>
+    User,
 }
 
 /// <summary>One built-in file-name pattern local history never records.</summary>
@@ -76,33 +79,97 @@ public static class HistoryExclusions
     ];
 
     /// <summary>True when local history never records <paramref name="path"/> (see <see cref="Match"/>).</summary>
-    public static bool IsExcluded(string? path) => Match(path) is not null;
+    public static bool IsExcluded(string? path, IReadOnlyList<string>? userPatterns = null) => Match(path, userPatterns) is not null;
 
     /// <summary>
-    /// The built-in pattern <paramref name="path"/>'s file name matches, or null (also for a null, empty or folder path, and for
-    /// an <see cref="EnvironmentTemplates">environment template</see>). Pure: no file system access.
+    /// The pattern <paramref name="path"/>'s file name matches, or null (also for a null, empty or folder path). The built-in list
+    /// is tried first (its <see cref="EnvironmentTemplates">environment templates</see> are exempt from it), then
+    /// <paramref name="userPatterns"/> (<c>history.exclude</c>), whose match has the group <see cref="HistoryExclusionGroup.User"/>;
+    /// an environment template a user pattern names is excluded. Entries of <paramref name="userPatterns"/> that
+    /// <see cref="ValidatePattern"/> refuses are ignored. Pure: no file system access.
     /// </summary>
-    public static HistoryExclusionPattern? Match(string? path)
+    public static HistoryExclusionPattern? Match(string? path, IReadOnlyList<string>? userPatterns = null)
     {
         if (FileNameOf(path) is not { Length: > 0 } name)
         {
             return null;
         }
 
+        if (!IsEnvironmentTemplate(name))
+        {
+            foreach (HistoryExclusionPattern pattern in BuiltIn)
+            {
+                if (GlobMatches(pattern.Pattern, name))
+                {
+                    return pattern;
+                }
+            }
+        }
+
+        if (userPatterns is not null)
+        {
+            foreach (string pattern in userPatterns)
+            {
+                if (ValidatePattern(pattern) is null && GlobMatches(pattern, name))
+                {
+                    return new HistoryExclusionPattern(pattern, HistoryExclusionGroup.User);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsEnvironmentTemplate(string name)
+    {
         foreach (string template in EnvironmentTemplates)
         {
             if (string.Equals(name, template, StringComparison.OrdinalIgnoreCase))
             {
-                return null;
+                return true;
             }
         }
 
-        foreach (HistoryExclusionPattern pattern in BuiltIn)
+        return false;
+    }
+
+    /// <summary>
+    /// Why <paramref name="pattern"/> cannot be a user exclusion pattern, or null when it can. A pattern is a file-name glob
+    /// (<c>*</c> any run, <c>?</c> one character, case-insensitive), so it must be a name Windows can match: not empty, no path
+    /// separator, none of <c>: " &lt; &gt; |</c> or a control character, no leading or trailing space and no trailing dot (Windows
+    /// drops those from a name, so the pattern could never match). The length and count limits are
+    /// <see cref="Settings.HistorySettings.MaxExcludePatternLength"/> and <see cref="Settings.HistorySettings.MaxExcludePatterns"/>.
+    /// </summary>
+    public static string? ValidatePattern(string? pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern))
         {
-            if (GlobMatches(pattern.Pattern, name))
+            return "a pattern cannot be empty";
+        }
+
+        if (pattern.Length > Settings.HistorySettings.MaxExcludePatternLength)
+        {
+            return $"a pattern can have at most {Settings.HistorySettings.MaxExcludePatternLength} characters";
+        }
+
+        if (pattern.AsSpan().IndexOfAny('\\', '/') >= 0)
+        {
+            return "a pattern is a file name, so it cannot contain a folder separator (\\ or /)";
+        }
+
+        foreach (char c in pattern)
+        {
+            if (c is ':' or '"' or '<' or '>' or '|' || char.IsControl(c))
             {
-                return pattern;
+                return c is ':' or '"' or '<' or '>' or '|'
+                    ? $"a file name cannot contain {c}"
+                    : "a pattern cannot contain control characters";
             }
+        }
+
+        if (pattern[0] == ' ' || pattern[^1] == ' ' || pattern[^1] == '.')
+        {
+            return "Windows ignores a space or dot at the end of a name, so it cannot start or end with a space, or end with a dot";
         }
 
         return null;

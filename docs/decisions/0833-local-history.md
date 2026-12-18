@@ -427,3 +427,44 @@ copy the secret there, outside the folder the user protects (and outside any `.g
 - *Known gaps:* the test is on the name as Folio was given it; an 8.3 short name (`CREDEN~1.JSO`) or a hard link or symbolic link with an
   ordinary name to a secret file is not recognised (resolving them would need file system calls on every capture). A secret in a file
   with an ordinary name (`notes.md`) is recorded; the list is about names, not content.
+
+## Addendum (folio-a0n.4): user exclusion patterns, `history.exclude`
+
+Status: Accepted (revisit). Completes the "user patterns" item of the secret files addendum above.
+
+- *Setting:* `history.exclude`, a list of file-name globs, default empty, besides the non-removable built-in list. It is the first
+  list-of-strings setting, so the schema gained a **string-list kind**: value type `StringListSetting` (immutable, value equality so
+  the settings records still compare by value, collection expressions work), `Parsers.StringList(maxCount, maxLength, validateItem,
+  duplicates)`, `Writers.StringList` (a JSON array). Limits: at most 100 patterns (`HistorySettings.MaxExcludePatterns`), at most 260
+  characters each. Rules (`HistoryExclusions.ValidatePattern`, one function for the file, the Settings window and the matcher): not
+  empty or blank, no `\` or `/` (the test is on the file name only), none of `: " < > |` or a control character, no leading or
+  trailing space and no trailing dot (Windows drops them from a name, so such a pattern could never match). `*` and `?` are the only
+  wildcards, case-insensitive, same matcher as the built-in list.
+- *Invalid values:* as for every other setting, a bad value is ignored as a whole (the default, empty list, applies) and one warning
+  names the key and the first bad entry. A file edited by hand with one bad pattern therefore loses all user patterns until fixed; the
+  Settings window never writes such a list (an invalid edit is shown with the reason and not saved), and `SettingsStore.Update` refuses
+  one. Repeats (without case) are kept once, silently. A file without the key needs no migration.
+- *Matching:* `HistoryExclusions.Match(path, userPatterns)` tries the built-in list first (its environment templates stay exempt), then
+  the user's patterns; a user match has group `HistoryExclusionGroup.User`. A user pattern may name an environment template
+  (`.env.example`): the user asked. `HistoryOptions.ExcludedPatterns` carries the list from settings; `HistoryRecorder.Capture`,
+  `HistoryStore.RecordAsync` (status `Excluded`, reason says it was excluded in Settings) and `HistoryCapture.External` check it, and
+  a change applies at once like the other history settings.
+- *Existing history:* the same rule as the secret files: not purged automatically. The History panel lists the earlier versions and says
+  they go with retention or with "Clear this file's history".
+- *Panel note:* "History is off for this file: its name matches *.secret, a name you excluded in Settings, so Folio does not keep its
+  versions." for a user pattern; the secrets wording for a built-in match (also when both match). The note follows the setting while the
+  panel is open.
+- *Settings UI:* Files > Local history, below the read-only "Files history never keeps" card, a card "Your own excluded names": one text
+  box per pattern (saved when the box loses focus; an invalid entry shows the reason and is not saved) with a Remove button, and an
+  add box with Add (Enter adds). Plain WPF bindings to `SettingsViewModel.UserHistoryExclusions` and `HistoryExclusionRowViewModel`; every
+  control has an automation name. The row `history.exclude` in `SettingsCatalog` gives search, the changed marker and reset to default.
+
+### Platforms
+
+- **Logic:** Core: `StringListSetting`, the schema kind, `HistoryExclusions` (matching and validation), `HistoryOptions`. ViewModels:
+  the list model and the panel note. The shell only binds them (one XAML card), so a WinUI 3 port rewrites no logic.
+- **Semantics:** the glob rules are OS-neutral (`*`, `?`, whole file name, no separators). Case-insensitivity and the rejection of
+  trailing dots and spaces and of `: " < > |` follow Windows file names. For a Linux or macOS port: case-sensitive names (macOS usually
+  is not) need a per-platform comparison in `GlobMatches`, and `ValidatePattern` should then allow the characters those systems allow
+  (`:`, trailing dot or space) while still refusing a separator. Not built now (no port is planned in M9); the settings file format
+  needs no change for it.

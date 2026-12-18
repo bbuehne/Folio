@@ -105,6 +105,8 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<int>("history.maxVersionsPerFile", s => s.History.MaxVersionsPerFile, (s, v) => s with { History = s.History with { MaxVersionsPerFile = v } }, Parsers.Int(HistorySettings.MinMaxVersionsPerFile, HistorySettings.MaxMaxVersionsPerFile), Writers.Int));
         list.Add(new SettingDescriptor<long>("history.maxTotalBytes", s => s.History.MaxTotalBytes, (s, v) => s with { History = s.History with { MaxTotalBytes = v } }, Parsers.Long(HistorySettings.MinMaxTotalBytes, HistorySettings.MaxMaxTotalBytes), Writers.Long));
 
+        list.Add(new SettingDescriptor<StringListSetting>("history.exclude", s => s.History.Exclude, (s, v) => s with { History = s.History with { Exclude = v } }, Parsers.StringList(HistorySettings.MaxExcludePatterns, HistorySettings.MaxExcludePatternLength, Folio.Core.History.HistoryExclusions.ValidatePattern, StringComparer.OrdinalIgnoreCase), Writers.StringList));
+
         list.Add(new SettingDescriptor<bool>("connections.claudeSessions", s => s.Connections.ClaudeSessions, (s, v) => s with { Connections = s.Connections with { ClaudeSessions = v } }, Parsers.Bool, Writers.Bool));
 
         return list;
@@ -481,6 +483,63 @@ internal static class Parsers
         return true;
     };
 
+    /// <summary>
+    /// A JSON array of strings. The whole value is refused (the setting uses its default, with a diagnostic naming the first
+    /// problem) when it is not an array, has more than <paramref name="maxCount"/> entries, or an entry is not a string or fails
+    /// <paramref name="validateItem"/> (which returns the problem, or null). Entries equal under <paramref name="duplicates"/> are
+    /// kept once (the first), silently: a repeated entry changes nothing.
+    /// </summary>
+    public static TryParse<StringListSetting> StringList(int maxCount, int maxLength, Func<string?, string?> validateItem, StringComparer duplicates) =>
+        (JsonElement e, out StringListSetting value, out string problem) =>
+        {
+            value = StringListSetting.Empty;
+            problem = $"expected an array of up to {maxCount} strings";
+            if (e.ValueKind != JsonValueKind.Array || e.GetArrayLength() > maxCount)
+            {
+                if (e.ValueKind == JsonValueKind.Array)
+                {
+                    problem = $"has {e.GetArrayLength()} entries; at most {maxCount} are allowed";
+                }
+
+                return false;
+            }
+
+            List<string> items = [];
+            HashSet<string> seen = new(duplicates);
+            int index = 0;
+            foreach (JsonElement item in e.EnumerateArray())
+            {
+                index++;
+                if (item.ValueKind != JsonValueKind.String)
+                {
+                    problem = $"entry {index} must be a string, found {Kind(item)}";
+                    return false;
+                }
+
+                string text = item.GetString() ?? string.Empty;
+                if (text.Length > maxLength)
+                {
+                    problem = $"entry {index} is longer than {maxLength} characters";
+                    return false;
+                }
+
+                if (validateItem(text) is { } itemProblem)
+                {
+                    problem = $"entry {index} (\"{text}\"): {itemProblem}";
+                    return false;
+                }
+
+                if (seen.Add(text))
+                {
+                    items.Add(text);
+                }
+            }
+
+            value = StringListSetting.From(items);
+            problem = "";
+            return true;
+        };
+
     /// <summary>Matches enum names case-insensitively; numeric strings are not accepted.</summary>
     public static bool Enum<TEnum>(JsonElement element, out TEnum value, out string problem)
         where TEnum : struct, Enum
@@ -517,6 +576,8 @@ internal static class Writers
     public static JsonNode Long(long value) => JsonValue.Create(value);
 
     public static JsonNode Double(double value) => JsonValue.Create(value);
+
+    public static JsonNode StringList(StringListSetting value) => new JsonArray([.. value.Select(v => (JsonNode?)JsonValue.Create(v))]);
 
     public static JsonNode Enum<TEnum>(TEnum value)
         where TEnum : struct, Enum => JsonValue.Create(value.ToString().ToLowerInvariant());

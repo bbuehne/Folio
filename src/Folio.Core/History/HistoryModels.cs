@@ -54,11 +54,17 @@ public sealed record HistoryOptions
     /// </summary>
     public long MaxVersionBytes { get; init; } = DocumentLoadOptions.DefaultMaxBytes;
 
+    /// <summary>
+    /// The user's extra file-name patterns (<c>history.exclude</c>) of files never recorded, in addition to
+    /// <see cref="HistoryExclusions.BuiltIn"/>. Default none.
+    /// </summary>
+    public Settings.StringListSetting ExcludedPatterns { get; init; } = Settings.StringListSetting.Empty;
+
     /// <summary>How long an operation waits for the store's locks before it gives up with <see cref="HistoryRecordStatus.Busy"/>.</summary>
     public TimeSpan LockTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// <paramref name="basis"/> (the defaults when null) with the switch and the three caps of <paramref name="settings"/>
+    /// <paramref name="basis"/> (the defaults when null) with the switch, the three caps and the user exclusion patterns of <paramref name="settings"/>
     /// (<c>history.*</c> in settings.json). The values the settings do not name (version size limit, lock timeout) are kept.
     /// </summary>
     public static HistoryOptions FromSettings(Settings.HistorySettings settings, HistoryOptions? basis = null)
@@ -70,6 +76,7 @@ public sealed record HistoryOptions
             MaxAge = TimeSpan.FromDays(settings.MaxAgeDays),
             MaxVersionsPerFile = settings.MaxVersionsPerFile,
             MaxTotalBytes = settings.MaxTotalBytes,
+            ExcludedPatterns = settings.Exclude,
         };
     }
 }

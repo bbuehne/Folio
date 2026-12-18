@@ -112,10 +112,11 @@ public sealed class HistoryPanelViewModel : ObservableObject
     public IReadOnlyList<HistoryItemViewModel> Selected => _selected;
 
     /// <summary>
-    /// The built-in pattern the tab's file name matches when local history never records it because such files usually hold
-    /// secrets (<see cref="HistoryExclusions"/>), else null.
+    /// The pattern the tab's file name matches when local history never records it: a built-in one (such files usually hold
+    /// secrets) or one the user added in Settings (<see cref="HistoryExclusionGroup.User"/>), see <see cref="HistoryExclusions"/>;
+    /// else null.
     /// </summary>
-    public HistoryExclusionPattern? Exclusion => HistoryExclusions.Match(_tab.FilePath);
+    public HistoryExclusionPattern? Exclusion => HistoryExclusions.Match(_tab.FilePath, _capture?.ExcludedPatterns);
 
     /// <summary>"Restore" applies: exactly one version with content is selected and the tab can be edited.</summary>
     public bool CanRestore => !_isBusy && _selected is [{ HasContent: true }] && !_tab.IsReadOnly;
@@ -325,6 +326,7 @@ public sealed class HistoryPanelViewModel : ObservableObject
     {
         if (e.Change == HistoryChange.Switched)
         {
+            OnPropertyChanged(nameof(Exclusion));
             UpdateNote();
             return;
         }
@@ -371,11 +373,13 @@ public sealed class HistoryPanelViewModel : ObservableObject
         NoteText = string.Join(" ", notes);
     }
 
-    /// <summary>"History is off for this file: files named like .env usually hold secrets." and, when versions from before are listed, what to do about them.</summary>
+    /// <summary>"History is off for this file: files named like .env usually hold secrets." (or, for a name the user excluded, "its name matches X, a name you excluded in Settings") and, when versions from before are listed, what to do about them.</summary>
     internal static string ExclusionNote(HistoryExclusionPattern exclusion, bool hasEarlierVersions)
     {
         ArgumentNullException.ThrowIfNull(exclusion);
-        string note = $"History is off for this file: files named like {exclusion.Pattern} usually hold secrets, so Folio does not keep their versions.";
+        string note = exclusion.Group == HistoryExclusionGroup.User
+            ? $"History is off for this file: its name matches {exclusion.Pattern}, a name you excluded in Settings, so Folio does not keep its versions."
+            : $"History is off for this file: files named like {exclusion.Pattern} usually hold secrets, so Folio does not keep their versions.";
         return hasEarlierVersions
             ? note + " The versions below were kept before; they are removed as they age, or now with Clear this file's history."
             : note;

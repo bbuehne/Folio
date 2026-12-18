@@ -316,6 +316,18 @@ public sealed record HistorySettings
     /// Default 1 GiB (1073741824). Range 16 MiB to 2^40.
     /// </summary>
     public long MaxTotalBytes { get; init; } = 1L << 30;
+
+    /// <summary>Most user exclusion patterns (<c>history.exclude</c>).</summary>
+    public const int MaxExcludePatterns = 100;
+
+    /// <summary>Longest user exclusion pattern, in characters (the Windows file name limit is 255; 260 matches MAX_PATH).</summary>
+    public const int MaxExcludePatternLength = 260;
+
+    /// <summary>
+    /// File-name globs of files local history never records, in addition to the built-in list of files that usually hold secrets
+    /// (<c>history.exclude</c>, ADR 0833 user patterns addendum). Default empty. See <c>HistoryExclusions.ValidatePattern</c> for the rules.
+    /// </summary>
+    public StringListSetting Exclude { get; init; } = StringListSetting.Empty;
 }
 
 /// <summary>

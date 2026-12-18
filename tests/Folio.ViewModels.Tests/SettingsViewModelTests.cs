@@ -279,6 +279,176 @@ public sealed class SettingsViewModelTests
         Assert.Null(h.ReadFile());
     }
 
+    // ---- the user's excluded names (history.exclude, folio-a0n.4) ----
+
+    private static string[] StoredExclusions(SettingsHarness h) => [.. h.Store.Current.History.Exclude];
+
+    [Fact]
+    public void The_excluded_names_list_starts_empty_and_has_a_row_in_the_catalog()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        Assert.Empty(vm.UserHistoryExclusions);
+        Assert.False(vm.HasHistoryExclusions);
+        Assert.Equal("No names added yet.", vm.HistoryExclusionsSummary);
+        Assert.False(vm.AddHistoryExclusionCommand.CanExecute(null));
+        Assert.Equal("files.history", vm.Rows["history.exclude"].Info.GroupId);
+        Assert.Equal("None", vm.Rows["history.exclude"].Info.Format!(FolioSettings.Defaults));
+    }
+
+    [Fact]
+    public void Adding_a_name_saves_it_trimmed_clears_the_box_and_adds_a_row()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.NewHistoryExclusionText = "  *.secret ";
+        Assert.True(vm.AddHistoryExclusionCommand.CanExecute(null));
+        vm.AddHistoryExclusionCommand.Execute(null);
+
+        Assert.Equal(["*.secret"], StoredExclusions(h));
+        Assert.Equal(["*.secret"], vm.UserHistoryExclusions.Select(r => r.Text));
+        Assert.Equal(string.Empty, vm.NewHistoryExclusionText);
+        Assert.Null(vm.NewHistoryExclusionError);
+        Assert.Equal("1 name added.", vm.HistoryExclusionsSummary);
+        Assert.Equal("Excluded name *.secret", vm.UserHistoryExclusions[0].EditName);
+        Assert.Equal(["*.secret"], ReadJson(h)["history"]!["exclude"]!.AsArray().Select(n => (string)n!));
+    }
+
+    [Theory]
+    [InlineData("a/b", "separator")]
+    [InlineData("a:b", "cannot contain")]
+    [InlineData("name.", "end with a dot")]
+    public void Adding_an_invalid_name_shows_the_reason_and_saves_nothing(string typed, string reason)
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.NewHistoryExclusionText = typed;
+        vm.AddHistoryExclusionCommand.Execute(null);
+
+        Assert.Contains(reason, vm.NewHistoryExclusionError, StringComparison.Ordinal);
+        Assert.Equal(typed, vm.NewHistoryExclusionText); // kept so it can be corrected
+        Assert.Empty(vm.UserHistoryExclusions);
+        Assert.Null(h.ReadFile());
+
+        vm.NewHistoryExclusionText = typed + "x"; // typing clears the error
+        Assert.Null(vm.NewHistoryExclusionError);
+    }
+
+    [Fact]
+    public void Adding_a_name_already_in_the_list_without_case_is_refused()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        vm.NewHistoryExclusionText = "*.secret";
+        vm.AddHistoryExclusionCommand.Execute(null);
+
+        vm.NewHistoryExclusionText = "*.SECRET";
+        vm.AddHistoryExclusionCommand.Execute(null);
+
+        Assert.Equal("That name is already in the list.", vm.NewHistoryExclusionError);
+        Assert.Equal(["*.secret"], StoredExclusions(h));
+    }
+
+    [Fact]
+    public void The_list_cannot_grow_past_the_limit()
+    {
+        using var h = new SettingsHarness();
+        h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(Enumerable.Range(0, HistorySettings.MaxExcludePatterns).Select(i => "n" + i)) } });
+        using SettingsViewModel vm = Create(h);
+        Assert.Equal(HistorySettings.MaxExcludePatterns, vm.UserHistoryExclusions.Count);
+
+        vm.NewHistoryExclusionText = "one-more";
+        vm.AddHistoryExclusionCommand.Execute(null);
+
+        Assert.Contains("at most 100", vm.NewHistoryExclusionError, StringComparison.Ordinal);
+        Assert.Equal(HistorySettings.MaxExcludePatterns, StoredExclusions(h).Length);
+    }
+
+    [Fact]
+    public void Editing_a_row_saves_a_valid_pattern_and_keeps_an_invalid_one_out_of_the_file()
+    {
+        using var h = new SettingsHarness();
+        h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["*.secret", "b.txt"]) } });
+        using SettingsViewModel vm = Create(h);
+        HistoryExclusionRowViewModel row = vm.UserHistoryExclusions[0];
+
+        row.Text = "*.private";
+        Assert.Null(row.Error);
+        Assert.Equal(["*.private", "b.txt"], StoredExclusions(h));
+        Assert.Same(row, vm.UserHistoryExclusions[0]); // the edited row is kept, not rebuilt
+
+        row.Text = "a/b";
+        Assert.NotNull(row.Error);
+        Assert.True(row.HasError);
+        Assert.Equal("a/b", row.Text);
+        Assert.Equal(["*.private", "b.txt"], StoredExclusions(h)); // the invalid text is not saved
+        Assert.Equal("*.private", row.CommittedText);
+
+        row.Text = "";
+        Assert.Contains("empty", row.Error, StringComparison.Ordinal);
+        Assert.Equal(["*.private", "b.txt"], StoredExclusions(h));
+
+        row.Text = "B.TXT"; // another row's name
+        Assert.Equal("That name is already in the list.", row.Error);
+
+        row.Text = "*.private "; // trimmed: equals what is stored, so valid and no change
+        Assert.Null(row.Error);
+        Assert.Equal(["*.private", "b.txt"], StoredExclusions(h));
+    }
+
+    [Fact]
+    public void A_half_typed_invalid_edit_survives_other_settings_changing_and_never_blocks_saving_valid_names()
+    {
+        using var h = new SettingsHarness();
+        h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["a", "b"]) } });
+        using SettingsViewModel vm = Create(h);
+        vm.UserHistoryExclusions[0].Text = "a/";
+        Assert.NotNull(vm.UserHistoryExclusions[0].Error);
+
+        vm.WordWrap = !vm.WordWrap; // an unrelated setting reloads the window: the list is the same, so the row is left as typed
+        Assert.Equal("a/", vm.UserHistoryExclusions[0].Text);
+        Assert.NotNull(vm.UserHistoryExclusions[0].Error);
+
+        vm.NewHistoryExclusionText = "c";
+        vm.AddHistoryExclusionCommand.Execute(null);
+
+        Assert.Equal(["a", "b", "c"], StoredExclusions(h));
+        Assert.Equal(["a", "b", "c"], vm.UserHistoryExclusions.Select(r => r.CommittedText));
+    }
+
+    [Fact]
+    public void Removing_a_row_saves_the_rest_and_the_last_one_leaves_the_default()
+    {
+        using var h = new SettingsHarness();
+        h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["a", "b"]) } });
+        using SettingsViewModel vm = Create(h);
+        Assert.Equal("Remove a from the excluded names", vm.UserHistoryExclusions[0].RemoveName);
+
+        vm.UserHistoryExclusions[0].RemoveCommand.Execute(null);
+        Assert.Equal(["b"], StoredExclusions(h));
+        Assert.Equal(["b"], vm.UserHistoryExclusions.Select(r => r.Text));
+
+        vm.UserHistoryExclusions[0].RemoveCommand.Execute(null);
+        Assert.Empty(StoredExclusions(h));
+        Assert.Empty(vm.UserHistoryExclusions);
+        Assert.Equal("No names added yet.", vm.HistoryExclusionsSummary);
+    }
+
+    [Fact]
+    public void The_list_follows_the_store_when_the_file_changes_elsewhere()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["x"]) } });
+
+        Assert.Equal(["x"], vm.UserHistoryExclusions.Select(r => r.Text));
+        Assert.True(vm.HasHistoryExclusions);
+    }
+
     [Fact]
     public void Range_ends_are_accepted()
     {

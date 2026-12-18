@@ -187,9 +187,11 @@ public sealed partial class HistoryStore : IHistoryStore
             return Refuse(HistoryRecordStatus.Invalid, "The path is not a full path.");
         }
 
-        if (HistoryExclusions.Match(request.Path) is { } excluded)
+        if (HistoryExclusions.Match(request.Path, options.ExcludedPatterns) is { } excluded)
         {
-            return Refuse(HistoryRecordStatus.Excluded, $"Files named like {excluded.Pattern} usually hold secrets; local history does not record them.");
+            return Refuse(HistoryRecordStatus.Excluded, excluded.Group == HistoryExclusionGroup.User
+                ? $"Files named like {excluded.Pattern} are excluded in Settings; local history does not record them."
+                : $"Files named like {excluded.Pattern} usually hold secrets; local history does not record them.");
         }
 
         string? previous = request.PreviousHash?.ToLowerInvariant();

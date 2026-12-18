@@ -59,6 +59,9 @@ public sealed class HistoryCapture : IDisposable
     /// <summary>True while history records new versions (<c>history.enabled</c>).</summary>
     public bool IsEnabled => Recorder.IsEnabled;
 
+    /// <summary>The user's exclusion patterns now in effect (<c>history.exclude</c>), besides the built-in list.</summary>
+    public IReadOnlyList<string> ExcludedPatterns => Recorder.Options.ExcludedPatterns;
+
     /// <summary>
     /// Something about a file's history changed: a version reached the store, a change was too large to keep, or history was
     /// cleared (<see cref="HistoryChangedEventArgs.Path"/> null: all files) or turned on or off. Raised on the UI thread when a
@@ -163,7 +166,7 @@ public sealed class HistoryCapture : IDisposable
         try
         {
             ArgumentNullException.ThrowIfNull(change);
-            if (HistoryExclusions.IsExcluded(change.Path))
+            if (HistoryExclusions.IsExcluded(change.Path, Recorder.Options.ExcludedPatterns))
             {
                 return false; // usually holds secrets: never recorded, and no "too large to keep" note either
             }
@@ -249,7 +252,7 @@ public sealed class HistoryCapture : IDisposable
         if (e.OldSettings.History != e.NewSettings.History)
         {
             Apply(e.NewSettings.History);
-            if (e.OldSettings.History.Enabled != e.NewSettings.History.Enabled)
+            if (e.OldSettings.History.Enabled != e.NewSettings.History.Enabled || e.OldSettings.History.Exclude != e.NewSettings.History.Exclude)
             {
                 Raise(new HistoryChangedEventArgs(null, HistoryChange.Switched));
             }
@@ -353,7 +356,7 @@ public enum HistoryChange
     /// <summary>The file's history, or all history, was cleared.</summary>
     Cleared,
 
-    /// <summary>History was turned on or off.</summary>
+    /// <summary>History was turned on or off, or the user's exclusion patterns changed (a panel updates its note).</summary>
     Switched,
 }
 

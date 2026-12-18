@@ -220,6 +220,45 @@ public sealed class HistoryPanelViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_name_the_user_excluded_says_so_and_names_the_pattern_and_follows_the_setting()
+    {
+        DocumentTabViewModel tab = await OpenAsync("plan.secret", "x\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+        Assert.Null(panel.Exclusion);
+        Assert.DoesNotContain("History is off", panel.NoteText, StringComparison.Ordinal);
+
+        _settings.Store.Update(s => s with { History = s.History with { Exclude = Folio.Core.Settings.StringListSetting.From(["*.secret"]) } });
+        await SettleAsync(panel);
+
+        Assert.Equal(new HistoryExclusionPattern("*.secret", HistoryExclusionGroup.User), panel.Exclusion);
+        // The version recorded when the file opened, before the name was excluded, is not purged: listed, with how to remove it.
+        Assert.StartsWith("History is off for this file: its name matches *.secret, a name you excluded in Settings, so Folio does not keep its versions.", panel.NoteText, StringComparison.Ordinal);
+        Assert.Contains("The versions below were kept before", panel.NoteText, StringComparison.Ordinal);
+        Assert.Single(panel.Items);
+        Assert.True(panel.CanClear);
+        Assert.DoesNotContain("hold secrets", panel.NoteText, StringComparison.Ordinal); // not the built-in wording
+
+        _settings.Store.Update(s => s with { History = s.History with { Exclude = Folio.Core.Settings.StringListSetting.Empty } });
+        await SettleAsync(panel);
+
+        Assert.Null(panel.Exclusion);
+        Assert.DoesNotContain("History is off", panel.NoteText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_built_in_match_keeps_the_secret_wording_even_when_the_user_also_excluded_the_name()
+    {
+        _settings.Store.Update(s => s with { History = s.History with { Exclude = Folio.Core.Settings.StringListSetting.From([".env"]) } });
+        DocumentTabViewModel tab = await OpenAsync(".env", "A=1\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        Assert.Equal(HistoryExclusionGroup.Environment, panel.Exclusion?.Group);
+        Assert.Contains("usually hold secrets", panel.NoteText, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_secret_file_with_versions_kept_before_lists_them_says_how_to_remove_them_and_can_clear_them()
     {
         // History recorded before the name was excluded (an older Folio) is not purged automatically; simulated by giving the

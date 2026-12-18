@@ -78,7 +78,7 @@ public class AccessibilityAuditTests
         {
             string id = child.Properties.AutomationId.ValueOrDefault ?? string.Empty;
             found.Add((id, child));
-            if (child.Patterns.ExpandCollapse.IsSupported && id is "Menu_File_Export")
+            if (child.Patterns.ExpandCollapse.IsSupported && id is "Menu_File_Export" or "Menu_View_WatchMode")
             {
                 found.AddRange(MenuItems(child.AsMenuItem()));
             }
@@ -257,7 +257,7 @@ public class AccessibilityAuditTests
         FolioApp.WaitForRegion(main, "WorkspaceSidebar");
 
         // Menu items that open a submenu or list files, not commands.
-        string[] notCommands = ["Menu_File_OpenRecent", "Menu_File_Export"];
+        string[] notCommands = ["Menu_File_OpenRecent", "Menu_File_Export", "Menu_View_WatchMode"];
         var menuCommands = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string menuId in TopMenus)
         {

@@ -74,6 +74,11 @@
                 <!-- Local history of the active tab (ADR 0833): the History panel to the right of its editor. -->
                 <MenuItem Header="_Local History" Tag="view.history"
                           IsChecked="{Binding Window.ActiveTab.IsHistoryPanelOpen, Mode=OneWay, FallbackValue=False}" />
+                <!-- The activity feed and follow mode of the window (folio-d64.3.2, ADR 0835): the Activity panel right of the document area. -->
+                <MenuItem Header="_Activity" Tag="view.activity"
+                          IsChecked="{Binding Window.IsActivityPanelOpen, Mode=OneWay}" />
+                <MenuItem Header="_Follow Changes" Tag="view.followChanges"
+                          IsChecked="{Binding Window.ActivityFeed.Follow.IsOn, Mode=OneWay}" />
                 <!-- Changes another program made (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys: the menu only shows them. -->
                 <MenuItem Header="Nex_t Change" Tag="view.nextChange" />
                 <MenuItem Header="Pre_vious Change" Tag="view.previousChange" />
@@ -151,6 +156,7 @@
                     <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
     
                 <!-- Workspace sidebar (SPEC 5.7, folio-y2u.1, ADR 0520): the open folder's tree. Shown while a folder is open. -->
@@ -341,6 +347,11 @@
                     </StackPanel>
                 </controls:Region>
                 </Grid>
+
+                <!-- Activity (folio-d64.3.2, ADR 0835): the files under the open folder that changed, newest first, and Follow. After the
+                     document area in the element tree, so Tab and F6 reach it after the editor and its History panel, as it is drawn. -->
+                <controls:ActivityPanel Grid.Column="3" x:Name="ActivityPane" Width="320" DataContext="{Binding Window.ActivityFeed}"
+                                        Visibility="{Binding DataContext.Window.IsActivityPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
             </Grid>
 
             <!-- Status bar (SPEC 5.10). Line/column, word count and render status need the editor and renderers

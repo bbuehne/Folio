@@ -40,6 +40,7 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.CommandRequested += OnPageKeyCommand;
         Hosts.AddOrUpdate(window, this);
         model.PropertyChanged += OnModelPropertyChanged;
+        model.ActivityFeed.Follow.PropertyChanged += OnFollowChanged;
         ((INotifyCollectionChanged)model.Tabs).CollectionChanged += OnTabsChanged;
     }
 
@@ -257,6 +258,8 @@ internal sealed class WindowEditorHost : IDisposable
         created.CommandRequested += OnHtmlCommand;
         created.PageGotFocus += OnHtmlPageGotFocus;
         created.IsKeyboardFocusWithinChanged += OnHtmlKeyboardFocusWithinChanged;
+        created.UserScrolled += OnHtmlUserScrolled;
+        created.SetScrollWatch(_model.ActivityFeed.Follow.IsOn);
         _panel.Children.Add(created);
         _ = _service.InitializeHtmlViewAsync(editor, created);
     }
@@ -339,6 +342,27 @@ internal sealed class WindowEditorHost : IDisposable
         html.CommandRequested -= OnHtmlCommand;
         html.PageGotFocus -= OnHtmlPageGotFocus;
         html.IsKeyboardFocusWithinChanged -= OnHtmlKeyboardFocusWithinChanged;
+        html.UserScrolled -= OnHtmlUserScrolled;
+        html.SetScrollWatch(false);
+    }
+
+    /// <summary>The reader scrolled an isolated HTML view: follow mode holds its switches (ADR 0835).</summary>
+    private void OnHtmlUserScrolled(object? sender, EventArgs e) =>
+        _model.ActivityFeed.Follow.NoteUserActivity(Folio.ViewModels.Activity.FollowUserActivity.Scrolling);
+
+    /// <summary>Follow mode went on or off: the isolated HTML views read their scroll position only while it is on.</summary>
+    private void OnFollowChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(Folio.ViewModels.Activity.FollowModeViewModel.IsOn))
+        {
+            return;
+        }
+
+        bool on = _model.ActivityFeed.Follow.IsOn;
+        foreach (TabEditor editor in _editors)
+        {
+            editor.HtmlView?.SetScrollWatch(on);
+        }
     }
 
     /// <summary>
@@ -475,6 +499,7 @@ internal sealed class WindowEditorHost : IDisposable
         Keyboard.CommandRequested -= OnPageKeyCommand;
         Keyboard.Dispose();
         _model.PropertyChanged -= OnModelPropertyChanged;
+        _model.ActivityFeed.Follow.PropertyChanged -= OnFollowChanged;
         ((INotifyCollectionChanged)_model.Tabs).CollectionChanged -= OnTabsChanged;
         Hosts.Remove(_window);
         _service.OnHostDisposed(this);

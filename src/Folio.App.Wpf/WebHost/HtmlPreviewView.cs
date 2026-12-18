@@ -128,6 +128,9 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
     private ulong _pendingNavigationId;
     private long _pendingRevision;
     private (double X, double Y)? _restoreScroll;
+    private DispatcherTimer? _scrollTimer;          // follow mode's poll, only while it is on (SetScrollWatch)
+    private (double X, double Y)? _watchedScroll;   // the position the poll saw last; null after anything Folio did to the page
+    private bool _pollingScroll;
     private int? _pendingHeading;               // an outline reveal waiting for the load in flight (ADR 0533)
     private double _hostZoom = 1.0;             // the tab's zoom as last set on the controller (ADR 0734)
     private bool _navigating;                   // between Folio's NavigationStarting and NavigationCompleted
@@ -195,6 +198,13 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
 
     /// <summary>The page (browser) got keyboard focus. Raised on the UI thread.</summary>
     public event Action<HtmlPreviewView>? PageGotFocus;
+
+    /// <summary>
+    /// The page was scrolled by something other than Folio (the reader, or the page itself), seen by <see cref="SetScrollWatch"/>'s poll.
+    /// Raised on the UI thread. Follow mode holds its switches for it (ADR 0835): the isolated view has no bridge and the host cannot
+    /// see the wheel in the browser's child window, so the scroll position is read, as <see cref="ReadScrollAsync"/> already does.
+    /// </summary>
+    public event EventHandler? UserScrolled;
 
     /// <summary>A shell command's gesture was pressed in the page (ADR 0406). Raised on the UI thread with the command id.</summary>
     public event Action<HtmlPreviewView, string>? CommandRequested;
@@ -527,6 +537,8 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
 
     private void TearDownControl()
     {
+        _scrollTimer?.Stop();
+        _scrollTimer = null;
         if (_core is { } core)
         {
             Try(() =>
@@ -587,6 +599,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         // Keep the reader's place across a reload of the same document (ADR 0402): read it before leaving the page. A hostile or
         // hung page cannot hold this up: the read gives up after a short time.
         _restoreScroll = null;
+        _watchedScroll = null; // a load is Folio's own doing: the next read is the new baseline
         if (previous?.DocumentUri is { } before && before == state.DocumentUri)
         {
             _restoreScroll = await ReadScrollAsync(core).ConfigureAwait(true);
@@ -598,6 +611,58 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         _pendingRevision = state.Revision;
         Report(new HtmlViewActivity(HtmlViewActivityKind.Loading, target, $"revision {state.Revision}"));
         Try(() => core.Navigate(target));
+    }
+
+    // ---- Follow mode: has the reader scrolled? (folio-d64.3.2, ADR 0835) --------------------------------------------------
+
+    /// <summary>How often the scroll position is read while the watch is on.</summary>
+    internal static readonly TimeSpan ScrollWatchInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Starts or stops reading the page's scroll position once a second (any thread). Only follow mode turns it on, so a window that
+    /// does not follow runs no script in the page. A change of position that Folio did not make raises <see cref="UserScrolled"/>.
+    /// </summary>
+    internal void SetScrollWatch(bool on)
+    {
+        if (_disposed || _webThread.Dispatcher.HasShutdownStarted) return;
+        _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
+        {
+            _watchedScroll = null;
+            if (on && !_disposed)
+            {
+                _scrollTimer ??= new DispatcherTimer(ScrollWatchInterval, DispatcherPriority.Background, (_, _) => PollScroll(), _webThread.Dispatcher);
+                _scrollTimer.Start();
+            }
+            else
+            {
+                _scrollTimer?.Stop();
+            }
+        });
+    }
+
+    /// <summary>WebView2 thread. Reads the position; a difference from the last read, with nothing of Folio's in between, is the reader's.</summary>
+    private async void PollScroll()
+    {
+        if (_disposed || _pollingScroll || _navigating || _pendingRevision != 0 || _core is not { } core) return;
+        _pollingScroll = true;
+        try
+        {
+            (double X, double Y)? now = await ReadScrollAsync(core).ConfigureAwait(true);
+            if (_disposed || now is not { } position) return;
+            if (_watchedScroll is { } last && (Math.Abs(last.X - position.X) > 0.5 || Math.Abs(last.Y - position.Y) > 0.5))
+            {
+                _ui.Post(() =>
+                {
+                    if (!_disposed) UserScrolled?.Invoke(this, EventArgs.Empty);
+                });
+            }
+
+            _watchedScroll = position;
+        }
+        finally
+        {
+            _pollingScroll = false;
+        }
     }
 
     // ---- Outline: scroll to a heading (folio-y2u.7, ADR 0533) ------------------------------------------------------------
@@ -633,6 +698,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
     /// </summary>
     private async void RunHeadingReveal(CoreWebView2 core, int headingIndex)
     {
+        _watchedScroll = null; // the outline's scroll is not the reader's
         string outcome;
         try
         {
@@ -652,6 +718,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         }
 
         // No Uri: the core may have closed while the script ran, and reading its Source would then throw.
+        _watchedScroll = null;
         Report(new HtmlViewActivity(HtmlViewActivityKind.HeadingRevealed, null, $"heading {headingIndex}: {outcome}"));
     }
 
@@ -717,6 +784,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         long revision = _pendingRevision;
         _pendingRevision = 0;
         bool ok = e.IsSuccess;
+        _watchedScroll = null;
         Report(new HtmlViewActivity(HtmlViewActivityKind.Loaded, _core?.Source, ok ? $"revision {revision}" : $"revision {revision}: {e.WebErrorStatus}"));
         int? heading = _pendingHeading;
         _pendingHeading = null;

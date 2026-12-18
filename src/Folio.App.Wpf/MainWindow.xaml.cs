@@ -55,6 +55,7 @@ public partial class MainWindow : Window
         app.PropertyChanged += OnAppPropertyChanged;
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnBannerClick));
         WireRegionFocus();
+        WireActivity();
     }
 
     internal MainWindowModel Model { get; }
@@ -108,6 +109,7 @@ public partial class MainWindow : Window
         Model.App.PropertyChanged -= OnAppPropertyChanged;
         Model.Window.PropertyChanged -= OnWindowPropertyChanged;
         UnwireRegionFocus();
+        UnwireActivity();
         Close();
     }
 

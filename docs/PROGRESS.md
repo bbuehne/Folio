@@ -3047,3 +3047,11 @@ icon, UI test and screenshots are folio-q81.2.
   load limits). Each test class makes its own WebView2 environment and user data folder, so no WebView2 state carries over;
   the likely trigger is load and frame timing (test windows sit off screen at -32000,-32000) rather than leftover state. The
   fix does not depend on which test it is, but one clean full run does not prove the flake is gone.
+
+### Reverted before push (2026-12-18): folio-fnl and folio-fk3
+- **folio-fnl** (view-mode icons inside the TabControl template): CI UI tests could not find the `ViewToolbar` region, and WPF's
+  TabControl automation peer exposes only its items, so the three buttons were likely absent from the UI Automation tree (screen
+  readers could not reach them). Reverted; the fix needs an automation peer that includes `HeaderEnd` in order. Branch kept.
+- **folio-fk3** (workspace tree keeps rows on a failed listing): CI's hang dump named
+  `WorkspaceListingFailureTests.A_folder_that_is_really_gone_loses_its_rows_but_a_not_found_the_folder_contradicts_does_not`
+  still running after 8 min (run 50371487829). Reverted until the wait is found; it may also hang the app's refresh. Branch kept.

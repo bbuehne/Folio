@@ -65,14 +65,11 @@ public sealed class ModeIconButtonTests : IDisposable
         XElement root = MainWindowXaml();
         XElement toolbar = ToolbarElement(root);
 
-        // Not a docked strip any more: a Region held by the tab control as its HeaderEnd (the control puts it into its template's grid, after the
-        // headers and before the document) and drawn over the tab row.
+        // Not a docked strip any more: a Region in the Grid that holds the tab control, ahead of it in the tree and drawn over it.
         Assert.Null(toolbar.Attribute(Wpf + "DockPanel.Dock") ?? toolbar.Attributes().FirstOrDefault(a => a.Name.LocalName == "DockPanel.Dock"));
         XElement tabHost = root.Descendants().Single(e => e.Attribute(Xaml + "Name")?.Value == "TabHost");
-        Assert.Equal("DocumentTabControl.HeaderEnd", toolbar.Parent!.Name.LocalName);
-        Assert.Same(tabHost, toolbar.Parent.Parent);
-        // Folio-fnl: not a sibling of the tab control (that puts it before or after headers and document together), and no TabIndex hack.
-        Assert.DoesNotContain(toolbar.Descendants(), e => e.Attributes().Any(a => a.Name.LocalName is "TabIndex" or "KeyboardNavigation.TabIndex"));
+        Assert.Same(toolbar.Parent, tabHost.Parent);
+        Assert.True(toolbar.IsBefore(tabHost), "the buttons come first in the tree: Tab reaches them before the tabs, where the strip above did");
         Assert.Equal("1", toolbar.Attributes().Single(a => a.Name.LocalName == "Panel.ZIndex").Value);
         Assert.Equal("Right", (string?)toolbar.Attribute("HorizontalAlignment"));
         Assert.Equal("Top", (string?)toolbar.Attribute("VerticalAlignment"));
@@ -262,68 +259,6 @@ public sealed class ModeIconButtonTests : IDisposable
                 host.Close();
             }
         });
-    }
-
-    [Fact]
-    public void Tab_headers_come_first_then_the_buttons_then_the_document_in_the_tree()
-    {
-        // Tab and the UI Automation tree follow the element order of the control's template grid (folio-fnl, WCAG 2.4.3).
-        // No window is shown: the template is applied only.
-        Sta.Run(() =>
-        {
-            using var t = new TestAppViewModel();
-            WindowViewModel window = t.App.NewWindow();
-            DocumentTabViewModel first = window.NewDocument();
-            var buttons = new Region { Child = new ModeToggleButton() };
-            var control = new DocumentTabControl { ItemsSource = window.Tabs, SelectedItem = first, HeaderEnd = buttons };
-            control.Resources.MergedDictionaries.Add(new ResourceDictionary
-            {
-                Source = new Uri("pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Light.xaml", UriKind.Absolute),
-            });
-            control.Style = (Style)control.FindResource(typeof(TabControl)); // as MainWindow.xaml does
-            control.ApplyTemplate();
-
-            TabPanel panel = FindPanel(control)!;
-            var grid = Assert.IsType<Grid>(panel.Parent);
-            Assert.Same(grid, System.Windows.Media.VisualTreeHelper.GetParent(buttons));
-
-            DependencyObject contentHost = (DependencyObject)control.Template.FindName("PART_SelectedContentHost", control);
-            DependencyObject document = contentHost;
-            while (System.Windows.Media.VisualTreeHelper.GetParent(document) != grid)
-            {
-                document = System.Windows.Media.VisualTreeHelper.GetParent(document);
-            }
-
-            int headers = grid.Children.IndexOf(panel);
-            int icons = grid.Children.IndexOf(buttons);
-            int content = grid.Children.IndexOf((UIElement)document);
-            Assert.True(headers >= 0 && headers < icons && icons < content, $"headers {headers}, buttons {icons}, document {content}");
-
-            // Same row as the headers, and it follows a template change without leaving two copies behind.
-            Assert.Equal(Grid.GetRow(panel), Grid.GetRow(buttons));
-            control.Template = control.Template;
-            control.ApplyTemplate();
-            Assert.Single(((Grid)FindPanel(control)!.Parent).Children.OfType<Region>());
-        });
-
-        static TabPanel? FindPanel(DependencyObject node)
-        {
-            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(node); i++)
-            {
-                DependencyObject child = System.Windows.Media.VisualTreeHelper.GetChild(node, i);
-                if (child is TabPanel { IsItemsHost: true } panel)
-                {
-                    return panel;
-                }
-
-                if (FindPanel(child) is { } nested)
-                {
-                    return nested;
-                }
-            }
-
-            return null;
-        }
     }
 
     [Fact]

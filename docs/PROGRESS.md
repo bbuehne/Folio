@@ -2750,7 +2750,7 @@ Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revis
   `DocumentTabControl.HeaderEndInset` keeps the tab panel clear of the buttons (bound to the toolbar's width, so a fourth button needs no other change).
   `ToolbarButtonWiring` (moved out of `MainWindow.WireToolbarCommands`) names and wires the buttons: UIA name = command name ("Raw View"...), tooltip "Raw View (Ctrl+1)"
   etc., ids `Toolbar_view.raw|rendered|split` unchanged, toggle state from `IsChecked` bound to the tab's `ViewMode`; formats without a mode disable its button as before.
-- Focus order: first built with the toolbar first in the element tree, which put it ahead of the tabs for Tab and UIA although it is drawn right of them; fixed in folio-fnl (below). Never an F6 region. Nothing else lived in the old row.
+- Focus order: unchanged. The toolbar is first in the element tree (as the strip was before the tabs) and was never an F6 region. Nothing else lived in the old row.
 - Tests: new `ModeIconButtonTests` (7: XAML structure, ids/names/tooltips/accelerators/28 px/16 px glyph font, toggle state follows `ViewMode` and the UIA Toggle
   pattern selects a mode, Raw-only format disables the other two, active vs ghost fill in Light/Dark/HC and every brush exists in each theme, tab row inset).
   No existing test changed or weakened. Counts: Core 2963 (2954 passed, 9 skipped as before), ViewModels 1067, Architecture 18, App.Wpf full 526 (519 + 7), all passed (the

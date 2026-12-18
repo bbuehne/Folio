@@ -266,3 +266,26 @@ current user only. This needs its own ADR before it is built.
   once, gets the current queue, then each change pushed with no polling), or the consumer's `on('state.set')` hook on the provider's
   state writes (works, but couples to the provider's internal storage). The streaming method is the expected route if the owner
   approves it in CC-Docket's planning.
+
+### CC-Docket offers `$.docket` (2026-12-18, CC-Docket local branch `folio-interface`, commit 7b7fdc4, 0.6.0-dev; not released)
+
+Reference: `C:\Users\Barry\Development\cc_ui_mod\docs\for-mods.md`; types `cc_ui_mod\types\index.d.ts` (the `Docket*` types).
+Shut until the person runs `/docket mods on` (off by default, owner's minimal-core principle).
+
+| Call | Returns | Covers (cc-docket-needs.md) |
+| --- | --- | --- |
+| `about({})` | `{ api: 1, version, isOpen, session }`; presence check, throws TypeError when CC-Docket is absent | V1 |
+| `items({})` | `{ api, revision, session: { id, name, cwd, root, repoRoot }, items }` | R1, R3, P1 (`repoRoot` = git root or null) |
+| `changes({})` | a stream of the queue: at once, then on every change, ends when shut | R2 |
+| `answer({ id, choices?, text?, from })`, `discuss`, `finish({ id, isDone, note?, from })`, `defer`, `send({ group, from })` | `{ isAccepted: true, outcome }` or `{ isAccepted: false, reason }` | A1-A5, A4 |
+| `from` (<= 40 chars, e.g. "Folio") | shown to Claude: "(answered in Folio)" | T2 |
+
+Item fields: id, kind, title, context, options, isMulti, recommend, because, priority, ifUnanswered, blocks, group, heldAnswer,
+askedAt, status (open|assumed) and assumption, isDeferred, steps, check, askedBy. Answers go through CC-Docket's outbox and reach
+the session when it can take a prompt (about 300 ms in tests). Rules for `folio-link` (tested by CC-Docket): no `dependencies`
+entry; copy the Docket types into folio-link's own contract; one object argument per method; spell every `$.docket.*` call at its
+call site (no passing `$` to helpers).
+
+CC-Docket and the owner are also drafting a permanent **CC-Docket server** (`cc_ui_mod/docs/design/docket-server.md` on that
+branch) that Folio, a phone page, a native Folio phone app and Minuit would connect to, with ADR 0840's format as a candidate for
+client connections. Not built; may change how Folio connects (shape b, folio-ltg.8).

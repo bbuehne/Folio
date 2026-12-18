@@ -5,7 +5,7 @@ import { navigateToEntry } from '../../../src/outline/navigate';
 
 const entry: OutlineEntry = { depth: 2, level: 1, text: 'Two', line: 12, column: 3 };
 
-function run(mode: ViewMode, kind: 'markdown' | 'html', index = 4): string[] {
+function run(mode: ViewMode, kind: 'markdown' | 'html' | 'latex', index = 4): string[] {
   const calls: string[] = [];
   navigateToEntry(entry, index, kind, {
     mode: () => mode,
@@ -43,6 +43,12 @@ describe('outline navigation', () => {
       expect(run(mode, 'html')).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)', 'host.revealPreview(4,12)']);
     }
     expect(run('raw', 'html', 0)).toContain('host.revealPreview(0,12)');
+  });
+
+  it('LaTeX moves the editor only, in every mode, and never asks the host (PDF navigation needs SyncTeX, folio-7kw.5)', () => {
+    for (const mode of ['raw', 'rendered', 'split'] as const) {
+      expect(run(mode, 'latex')).toEqual(['editor.reveal(12,3)', 'editor.scrollToLine(12,0)']);
+    }
   });
 
   it('Markdown never asks the host, and a bad index is not sent', () => {

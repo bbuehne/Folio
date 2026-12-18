@@ -5,7 +5,7 @@
  * - It follows the session as a {@link DocumentObserver}: the list is rebuilt from the live model text a short while after
  *   the last edit (Markdown parses on the main thread, so edits are coalesced), and at once on open and on a language
  *   change. A result for text that has since changed is dropped.
- * - Only Markdown and HTML have an outline (`outlineKindFor`); for other documents the panel and its toggle are hidden.
+ * - Markdown, HTML and LaTeX have an outline (`outlineKindFor`); for other documents the panel and its toggle are hidden.
  * - The panel is closed until the user opens it, and the choice is remembered in `localStorage`. While it is closed it takes
  *   no room: a small button floats at the top-right corner of the page, and Alt+Shift+O toggles it. Open, it takes the
  *   right 240 px and has its own close button. The shell's View > Outline command reaches the panel as `view.toggleOutline`
@@ -269,7 +269,7 @@ export class OutlinePanel implements DocumentObserver {
         const empty = entry.text === '';
         button.textContent = empty ? '(empty heading)' : entry.text;
         if (empty) button.classList.add('folio-outline-empty');
-        button.title = `${empty ? 'Empty heading' : entry.text} (H${String(entry.depth)}, line ${String(entry.line)})`;
+        button.title = `${empty ? 'Empty heading' : entry.text} (${result.kind === 'latex' ? 'level ' : 'H'}${String(entry.depth)}, line ${String(entry.line)})`;
         item.append(button);
         this.#list.append(item);
       });

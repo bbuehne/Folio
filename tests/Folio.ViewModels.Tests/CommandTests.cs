@@ -604,7 +604,7 @@ public sealed class CommandTests
     // ---- Toggle Outline (folio-y2u.7, ADR 0534) ----
 
     [Fact]
-    public async Task Toggle_outline_is_enabled_for_markdown_and_html_only_and_asks_the_editor_page()
+    public async Task Toggle_outline_is_enabled_for_markdown_html_and_latex_and_asks_the_editor_page()
     {
         using var t = new TestApp();
         Assert.False(Enabled(t, CommandIds.ViewToggleOutline));
@@ -616,7 +616,10 @@ public sealed class CommandTests
         Assert.False(Enabled(t, CommandIds.ViewToggleOutline));
         await window.OpenDocumentAsync(t.Temp.Write("paper.tex", "\\section{A}\n"), Ct);
         t.App.Commands.NotifyAllEnabledChanged();
-        Assert.False(Enabled(t, CommandIds.ViewToggleOutline)); // LaTeX has no outline in 1.0 (owner decision q7)
+        Assert.True(Enabled(t, CommandIds.ViewToggleOutline)); // LaTeX sections are listed (folio-06s.4)
+        DocumentTabViewModel tex = window.ActiveTab!;
+        Assert.True(tex.HasOutline);
+        Assert.False(window.Tabs[0].HasOutline); // doc.txt
 
         await window.OpenDocumentAsync(t.Temp.Write("doc.md", "# A\n"), Ct);
         t.App.Commands.NotifyAllEnabledChanged();

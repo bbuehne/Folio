@@ -215,7 +215,7 @@ Folio leaves a file alone, and says why, when it changed since the search (an ag
 
 ![Replace in Files: the preview](screenshots/m8/replace-in-files-preview-light.png)
 
-**Outline** (View > Toggle Outline) lists the headings of the active Markdown or HTML document. Click one to move both views there.
+**Outline** (View > Toggle Outline) lists the headings of the active Markdown or HTML document, or the sections of a LaTeX document (`\part` down to `\subparagraph`, starred forms included; a `\section[short]{long}` shows the long title). Click one to move both views there. For LaTeX, a click moves the source editor; the PDF view does not follow yet.
 
 ![The outline of a Markdown document](screenshots/guide/outline-markdown-light.png)
 

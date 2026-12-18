@@ -4,17 +4,19 @@
  * Markdown documents list their mdast headings (the Markdown module decides what a heading is, so setext
  * headings count and headings inside code fences or front matter do not). HTML documents list `h1` to `h6`
  * elements as parsed by parse5 (through hast-util-from-html), so a heading inside a comment, a `<script>` or a
- * `<textarea>` is not listed. LaTeX is out of 1.0 (owner decision q7: `.tex` is plain text), so it has no outline.
+ * `<textarea>` is not listed. LaTeX documents list `\part` to `\subparagraph` (folio-06s.4, ADR 0201; `latex.ts`), with depth 1
+ * (`\part`) to 7 (`\subparagraph`).
  *
  * DOM-free and Monaco-free. The Markdown and HTML parsers are loaded on first use (dynamic import), so the page's
- * entry chunk does not carry them.
+ * entry chunk does not carry them. The LaTeX scanner is small and synchronous.
  */
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
+import { latexHeadings } from './latex';
 
-export type OutlineKind = 'markdown' | 'html';
+export type OutlineKind = 'markdown' | 'html' | 'latex';
 
 export interface OutlineEntry {
-  /** The heading level, 1 to 6, as written. */
+  /** The heading level as written: 1 to 6 for Markdown and HTML, 1 (`\part`) to 7 (`\subparagraph`) for LaTeX. */
   readonly depth: number;
   /** Nesting level for display: 0 for a top entry, one more per open ancestor. Skipped levels (h1 then h3) nest by one. */
   readonly level: number;
@@ -28,7 +30,7 @@ export interface OutlineEntry {
 
 export type OutlineResult =
   | { readonly status: 'ok'; readonly kind: OutlineKind; readonly entries: readonly OutlineEntry[] }
-  /** The language has no outline (plain text, CSV, LaTeX, code). */
+  /** The language has no outline (plain text, CSV, code). */
   | { readonly status: 'unsupported' }
   /** The text is above {@link MAX_OUTLINE_CHARS}: the outline is not built (a parse would stall the page). */
   | { readonly status: 'too-large'; readonly kind: OutlineKind }
@@ -44,6 +46,8 @@ export function outlineKindFor(languageId: string): OutlineKind | undefined {
       return 'markdown';
     case 'html':
       return 'html';
+    case 'latex':
+      return 'latex';
     default:
       return undefined;
   }
@@ -72,7 +76,7 @@ export async function extractOutline(text: string, languageId: string): Promise<
   if (kind === undefined) return { status: 'unsupported' };
   if (text.length > MAX_OUTLINE_CHARS) return { status: 'too-large', kind };
   try {
-    const headings = kind === 'markdown' ? await markdownHeadings(text) : await htmlHeadings(text);
+    const headings = kind === 'markdown' ? await markdownHeadings(text) : kind === 'html' ? await htmlHeadings(text) : latexHeadings(text);
     return { status: 'ok', kind, entries: withLevels(headings) };
   } catch (e: unknown) {
     return { status: 'failed', kind, message: e instanceof Error ? e.message : String(e) };

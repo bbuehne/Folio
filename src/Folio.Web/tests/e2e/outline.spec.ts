@@ -273,6 +273,32 @@ test.describe('outline panel: click to navigate', () => {
     expect(Math.abs((await previewOffset(page, line)) ?? 1e6)).toBeLessThanOrEqual(40);
   });
 
+  test('LaTeX sections are listed from the source, nested, and a click moves the editor to the command (folio-06s.4)', async ({ page }) => {
+    const tex = [
+      '\\documentclass{article}',
+      '% \\section{Commented out}',
+      '\\begin{document}',
+      '\\section{Intro to \\emph{Folio}}',
+      ...Array.from({ length: 60 }, (_, i) => `Filler ${String(i + 1)}.`),
+      '\\begin{verbatim}',
+      '\\section{In verbatim}',
+      '\\end{verbatim}',
+      '\\subsection*[Short]{Late subsection}',
+      '\\end{document}',
+      '',
+    ].join('\n');
+    const lateLine = tex.split('\n').findIndex((l) => l.startsWith('\\subsection')) + 1;
+    await openEditorPage(page);
+    await open(page, payload(tex, 'latex', 'a.tex'), 'raw');
+    await expect(page.locator('#folio-outline-toggle')).toBeVisible();
+    await openOutline(page);
+    await expect(items(page)).toHaveText(['Intro to Folio', 'Late subsection']);
+    expect(await items(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-depth')))).toEqual(['3', '4']);
+    await items(page).nth(1).click();
+    await expect.poll(async () => (await lastView(page))?.selections[0]?.active.line).toBe(lateLine);
+    expect(await page.evaluate(() => window.__folioHost.events('view.revealPreview'))).toEqual([]);
+  });
+
   test('HTML: the editor goes to the heading line and the host is asked to scroll its rendered view (folio-y2u.7)', async ({ page }) => {
     await openEditorPage(page);
     await open(page, payload(HTML, 'html', 'a.html'), 'raw');

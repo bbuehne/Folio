@@ -173,12 +173,12 @@ public sealed partial class DocumentTabViewModel
     /// <see cref="Editor.BridgeSession"/> forwards it as <c>view.toggleOutline</c>.</summary>
     public event EventHandler<OutlineToggleEventArgs>? OutlineToggleRequested;
 
-    /// <summary>True when the document has an outline: Markdown and HTML (ADR 0530; the page decides by the same language ids).</summary>
-    public bool HasOutline => _format.Kind is FormatKind.Markdown or FormatKind.Html;
+    /// <summary>True when the document has an outline: Markdown, HTML and LaTeX (ADR 0530, folio-06s.4; the page decides by the same language ids).</summary>
+    public bool HasOutline => _format.Kind is FormatKind.Markdown or FormatKind.Html or FormatKind.LaTeX;
 
     /// <summary>
     /// The View > Outline command (folio-y2u.7, ADR 0534): asks the editor page to toggle its outline panel. The panel lives in the
-    /// editor page, which an HTML tab in Rendered mode does not show (ADR 0406), so such a tab switches to Split first and the
+    /// editor page, which an HTML or LaTeX tab in Rendered mode does not show (ADR 0406), so such a tab switches to Split first and the
     /// panel is opened rather than toggled. Does nothing for a document without an outline or without a page.
     /// </summary>
     public void ToggleOutline()
@@ -189,7 +189,7 @@ public sealed partial class DocumentTabViewModel
         }
 
         bool? open = null;
-        if (_format.Kind == FormatKind.Html && _viewMode == ViewMode.Rendered)
+        if (_format.HasIsolatedRenderedView && _viewMode == ViewMode.Rendered)
         {
             ViewMode = ViewMode.Split;
             open = true;

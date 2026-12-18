@@ -1,7 +1,7 @@
 # Porting Folio to other platforms: what to know before planning features
 
-- **Status:** Discussion draft (owner and orchestrator, 2026-12-18). Not a plan to port now: a reference so that features planned
-  from here on take the ports into account.
+- **Status:** Reference (owner decisions 2026-12-18 recorded in [ADR 0842](../decisions/0842-platform-targets.md)). Not a plan
+  to port now: features planned from here on take the ports into account through the ADR template's Platforms section.
 - **Related:** [ADR 0841](../decisions/0841-extensions-are-out-of-process-connectors.md) (connectors, transport-neutral protocol),
   [claude-session-bridge.md](claude-session-bridge.md), [cc-docket-needs.md](cc-docket-needs.md)
 
@@ -88,7 +88,15 @@ Each new ADR gets a short **Platforms** section answering these:
    same ViewModels on a small screen.
 8. **Accessibility** stays in the ViewModels (names, states, descriptions), so each shell exposes it to its platform's screen reader.
 
-## 7. Things only the owner can decide (and that cost money or accounts)
+## 7. Owner decisions (2026-12-18, ADR 0842)
+
+1. **Platforms and order:** macOS desktop, and iOS for phone and tablet (iPhone, iPad). Linux later.
+2. **Companion form:** a store app (App Store), so notifications work properly.
+3. **Reaching sessions from a phone:** both, desktop Folio as hub and a server.
+4. **Accounts:** the owner has an Apple Developer account (macOS notarization, iOS App Store).
+
+The questions as they were put:
+
 
 - Which platforms, in which order (my suggestion: macOS desktop, then a companion, then Linux; or Linux first if no Apple account).
 - The companion's form: App Store apps, or a web app served by the desktop hub first.

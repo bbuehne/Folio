@@ -17,6 +17,22 @@ What we do, in one short paragraph or a few bullets.
 What becomes easier, what becomes harder, and what other work this creates.
 Name the Beads tasks that must act on it.
 
+## Platforms
+
+Required for any decision about a feature, a protocol, stored data or a platform service (ADR 0842; checklist in
+`docs/design/platform-ports.md` section 6). Write "Not applicable: <reason>" for process or tooling decisions.
+
+- **Logic:** where it lives (Core / ViewModels / web layer); the shell only draws and wires.
+- **Platform services:** which it needs (file watching, IPC, shell integration, notifications, secrets, printing, processes),
+  each behind an interface, and the Windows implementation today.
+- **macOS:** what changes (FSEvents, Unix socket, Finder/Quick Look, notarized app), or "same".
+- **iOS companion (iPhone, iPad):** what it shows or does, or "desktop only" and what the companion shows instead.
+- **Data and protocol:** OS-neutral (no registry keys, pipe names or Windows-only types stored or sent; paths normalized with a
+  stated case rule); versioned.
+- **Web layer:** works in WKWebView as well as WebView2 (no WebView2-specific API outside the bridge transport adapter); touch
+  and narrow widths, if the companion shows it.
+- **Linux (later):** anything a Linux port would need that the above does not cover (case-sensitive paths, inotify limits).
+
 ## Alternatives considered
 
 - **Option:** why it was not chosen.

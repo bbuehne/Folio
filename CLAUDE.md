@@ -11,6 +11,7 @@ Read in this order: `SPEC.md` (product + operating rules; wins over everything),
 - `Folio.Web` (TS/Vite/pnpm): Monaco, renderers, preview, diff, outline. Talks to the host only through the versioned bridge. The Markdown module (`src/markdown/`) stays isolated (no Monaco/bridge/DOM imports) for the future WYSIWYG editor.
 - Bridge is exposed only to app pages (origin check). User HTML never gets it.
 - Enforced by: `net10.0` targets, `tests/Folio.Architecture.Tests` (reference rules), ESLint `no-restricted-imports` on the markdown module (ARCHITECTURE 1.2). A `graphify path` query is not a reliable layering gate: in M0 the graph has no `System.Windows` node and `Folio.Core` matches ambiguously, so "no path" proves nothing. The architecture test is the authoritative check; the graphify path query is only a manual aid.
+- Ports (ADR 0842): macOS desktop and an iOS companion are planned, Linux later. Every ADR about a feature, protocol, stored data or platform service fills the template's **Platforms** section (`docs/decisions/0000-adr-template.md`, checklist in `docs/design/platform-ports.md` section 6). Keep platform services behind interfaces and stored data OS-neutral.
 - Layout: `src/` projects, `tests/`, `tools/` (Folio.Snap, Folio.BridgeGen, agent simulator), `fixtures/`, `docs/` (ADRs in `docs/decisions/NNNN-title.md`, screenshots in `docs/screenshots/mN/`). Generated `Bridge/Generated/*.g.cs` is committed and never hand-edited.
 
 ## File preservation (SPEC 5.3, 9.9)

@@ -66,6 +66,21 @@ The session side (a `folio-link` Claude Code mod) is folio-ltg.2 and is not veri
 - The panel task must bind `DraftText` only to a text box the person types in (no "insert selection" or document text), render
   bodies through the existing sanitizer, and set `InstanceServerOptions.Inbox` with one app-level `InboxViewModel`.
 
+## Platforms
+
+Added 2026-12-18 (ADR 0842).
+
+- **Logic:** protocol, codec and relay in Core (`SessionBridge/`, `Ipc/Inbox*`); the inbox model in ViewModels; the shell only
+  dispatches `folio bridge` and will draw the panel.
+- **Platform services:** IPC (Windows named pipe today, behind the instance server); process start of a quiet Folio.
+- **macOS:** Unix domain socket in place of the named pipe, same messages; the mod spawns `folio bridge` the same way.
+- **iOS companion:** no local bridge (no child processes); it receives the same messages from the desktop hub or the server
+  (ADR 0842 decision 3), so the inbox model and message types are shared unchanged.
+- **Data and protocol:** JSON lines, versioned (`protocol`), no Windows types; `cwd` is a string as the session reports it (the
+  project-root normalization is for P1 in `docs/design/cc-docket-needs.md`).
+- **Web layer:** item text is rendered by the existing sanitizer; must render the same in WKWebView.
+- **Linux (later):** same as macOS.
+
 ## Alternatives considered
 
 - **One message per pipe connection (like `display`):** an answer has no connection to travel on; rejected.

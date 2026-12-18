@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.ExceptionServices;
+using Folio.App.Wpf.Tests.Infrastructure;
 using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.ViewModels;
@@ -8,13 +9,20 @@ using Folio.ViewModels.Shell;
 namespace Folio.App.Wpf.Tests;
 
 /// <summary>Runs WPF code on a fresh STA thread (WPF objects require one) and rethrows its failure on the test thread.</summary>
+/// <remarks>
+/// The wait is bounded (folio-04g, ADR 0843): an action still running after <see cref="TestTimeouts.StaThreadTest"/> fails
+/// the test with the thread's native stack instead of holding the test host. The thread is a background thread so that a
+/// stuck one cannot keep the test host from exiting.
+/// </remarks>
 internal static class Sta
 {
     public static void Run(Action action)
     {
         ExceptionDispatchInfo? failure = null;
+        uint nativeThreadId = 0;
         var thread = new Thread(() =>
         {
+            Volatile.Write(ref nativeThreadId, StuckThread.CurrentNativeId());
             try
             {
                 action();
@@ -27,10 +35,20 @@ internal static class Sta
             {
                 ShutDownDispatcher(ref failure);
             }
-        });
+        })
+        {
+            IsBackground = true,
+            Name = "Folio test STA thread",
+        };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        thread.Join();
+        if (!thread.Join(TestTimeouts.StaThreadTest))
+        {
+            throw new TimeoutException(
+                $"The STA test body did not finish within {TestTimeouts.StaThreadTest.TotalMinutes:0} min (folio-04g). " +
+                $"Its native stack: {StuckThread.NativeStackOf(Volatile.Read(ref nativeThreadId))}");
+        }
+
         failure?.Throw();
     }
 

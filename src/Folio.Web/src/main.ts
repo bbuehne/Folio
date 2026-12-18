@@ -441,6 +441,40 @@ const clearMarksOnEscape = (e: KeyboardEvent): void => {
 layout.editorPane.addEventListener('keydown', clearMarksOnEscape);
 layout.previewPane.addEventListener('keydown', clearMarksOnEscape);
 
+// Follow mode (folio-d64.3.2, ADR 0835): after the host showed a file another program changed, go to the first mark of the document
+// in every view that is shown (the editor and the preview of a split tab), without needing the page's focus. The reload that made
+// the marks may still be on its way when the action arrives, so a missing mark is looked for again for a short while.
+const FIRST_MARK_RETRY_MS = 150;
+const FIRST_MARK_TRIES = 20;
+function goToFirstChangeMark(docId: string, tries = FIRST_MARK_TRIES): void {
+  if (session.current?.docId !== docId || diffView.isOpen || historyView.isOpen) return;
+  const editorShown = !layout.editorPane.hidden;
+  const previewShown = !layout.previewPane.hidden;
+  const inEditor = editorShown && session.goToChangeMark(1, true);
+  const inPreview = previewShown && preview.goToMark(1, true);
+  if (inEditor || inPreview || tries <= 1) return;
+  window.setTimeout(() => {
+    goToFirstChangeMark(docId, tries - 1);
+  }, FIRST_MARK_RETRY_MS);
+}
+
+// The user is working in the page (ADR 0835): the host holds follow mode's switches for a few seconds after it. Only the user's own
+// input counts (wheel, keys, pointer, touch); a scroll the host or the page itself makes (a reload keeping its place, a go-to-mark)
+// raises none of these. Throttled; carries no key, position or content.
+const USER_ACTIVE_THROTTLE_MS = 1000;
+let lastUserActive = Number.NEGATIVE_INFINITY;
+const reportUserActive = (): void => {
+  const docId = session.current?.docId;
+  if (docId === undefined) return;
+  const now = performance.now();
+  if (now - lastUserActive < USER_ACTIVE_THROTTLE_MS) return;
+  lastUserActive = now;
+  emit('view.userActive', { docId });
+};
+for (const type of ['wheel', 'pointerdown', 'keydown', 'touchmove'] as const) {
+  container.addEventListener(type, reportUserActive, { capture: true, passive: true });
+}
+
 const keyboard = installKeyboardRouter(window, {
   onCommand: (commandId) => {
     const args = forwardedArgs(commandId, regionTargets, document.activeElement);
@@ -485,6 +519,8 @@ const CLEAR_CHANGE_MARKS_ACTION = 'clearChangeMarks';
 /** `editor.action` of View, Next change / Previous change: the same steps as F8 / Shift+F8 (ADR 0834); `EditorActions.NextChange` / `PreviousChange` on the host. */
 const NEXT_CHANGE_ACTION = 'nextChange';
 const PREVIOUS_CHANGE_ACTION = 'previousChange';
+/** `editor.action` of follow mode: go to the first change mark (ADR 0835); `EditorActions.FirstChange` on the host. */
+const FIRST_CHANGE_ACTION = 'firstChange';
 const REVEAL_FRAGMENT_PREFIX = 'revealFragment:';
 
 /** Reveals the heading a link fragment names, in the editor and the preview, like picking it in the outline. No match: nothing moves. */
@@ -573,6 +609,7 @@ async function connectHost(): Promise<void> {
         else if (action === CLEAR_CHANGE_MARKS_ACTION) session.clearChangeMarks();
         else if (action === NEXT_CHANGE_ACTION) stepChangeMark(1);
         else if (action === PREVIOUS_CHANGE_ACTION) stepChangeMark(-1);
+        else if (action === FIRST_CHANGE_ACTION) goToFirstChangeMark(docId);
         else if (action.startsWith(REVEAL_FRAGMENT_PREFIX)) void revealLinkFragment(docId, action.slice(REVEAL_FRAGMENT_PREFIX.length));
       },
       onToggleOutline: ({ docId, open }) => {

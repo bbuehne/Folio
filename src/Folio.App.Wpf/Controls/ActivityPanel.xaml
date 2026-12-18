@@ -1,0 +1,135 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.ActivityPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Folio.App.Wpf"
+             xmlns:activity="clr-namespace:Folio.ViewModels.Activity;assembly=Folio.ViewModels"
+             IsTabStop="False"
+             AutomationProperties.AutomationId="ActivityPanel"
+             AutomationProperties.Name="Activity">
+    <!-- The activity feed of the window (ADR 0835): the files under the open folder that changed in this session, newest first, and
+         the Follow switch. DataContext: the window's ActivityFeedViewModel. Shown to the right of the document area while open.
+         Every colour is a Fluent theme brush (light, dark, high contrast). Nothing here reads or writes a file. -->
+    <UserControl.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
+        <FontFamily x:Key="PanelIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <Style x:Key="SmallText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <!-- Row buttons are for the mouse and for screen readers (UI Automation Invoke); the keyboard uses Enter and Ctrl+Enter on the
+             row, so Tab does not walk through two buttons per file. -->
+        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="IsTabStop" Value="False" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="10,6,4,4">
+                <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{DynamicResource SidebarButtonStyle}" Content="&#xE711;"
+                        AutomationProperties.AutomationId="ActivityClose" AutomationProperties.Name="Close Activity"
+                        ToolTip="Close (Escape)" />
+                <TextBlock FontFamily="{StaticResource PanelIconFont}" Text="&#xE945;" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Text="Activity" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- Follow: show the file an outside write changed, as soon as the guards allow (ADR 0835). Off by default. -->
+            <StackPanel DockPanel.Dock="Top" Margin="10,0,10,4">
+                <CheckBox x:Name="FollowToggle" Content="Follow changes" IsChecked="{Binding Follow.IsOn, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="ActivityFollow"
+                          AutomationProperties.HelpText="Shows the file another program writes in this window, opening it in a new tab when it is not open. It never takes the keyboard or brings Folio forward, and it waits while you scroll, type or switch tabs."
+                          ToolTip="Shows the file another program writes, in this window, without taking the keyboard" />
+                <TextBlock Margin="22,0,0,0" Style="{StaticResource SmallText}" Text="{Binding Follow.Announcement}"
+                           AutomationProperties.AutomationId="ActivityFollowStatus"
+                           Visibility="{Binding Follow.Announcement, Converter={StaticResource VisibleWhen}}" />
+            </StackPanel>
+
+            <!-- Filter by name or folder. -->
+            <Grid DockPanel.Dock="Top" Margin="10,0,10,6">
+                <TextBox x:Name="FilterBox" Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}" MinHeight="28"
+                         AutomationProperties.AutomationId="ActivityFilter" AutomationProperties.Name="Filter changed files"
+                         AutomationProperties.HelpText="Type part of a file name or folder. Down arrow moves to the list. Escape clears the filter." />
+                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Filter by name"
+                           Visibility="{Binding FilterText, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}" />
+            </Grid>
+
+            <!-- The outcome of the last row action ("No outside write of a.md is in local history yet."), announced politely. -->
+            <TextBlock DockPanel.Dock="Top" Margin="10,0,10,4" Style="{StaticResource SmallText}" Text="{Binding StatusText}"
+                       AutomationProperties.AutomationId="ActivityStatus" AutomationProperties.Name="{Binding StatusText}"
+                       AutomationProperties.LiveSetting="Polite"
+                       Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
+
+            <Grid>
+                <TextBlock Margin="10,6,10,0" Style="{StaticResource SmallText}" Text="{Binding EmptyText}"
+                           AutomationProperties.AutomationId="ActivityEmpty"
+                           Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" />
+                <ListBox x:Name="FileList" ItemsSource="{Binding Rows}" SelectionMode="Single"
+                         BorderThickness="0" Background="Transparent"
+                         AutomationProperties.AutomationId="ActivityList" AutomationProperties.Name="Changed files, newest first"
+                         AutomationProperties.HelpText="Enter opens the file or goes to its tab. Ctrl+Enter shows its changes when the file is open."
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                         Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}, ConverterParameter=Invert}">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                            <Setter Property="AutomationProperties.AutomationId" Value="ActivityItem" />
+                            <Setter Property="AutomationProperties.HelpText" Value="{Binding ChangesNote}" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type activity:ActivityRowViewModel}">
+                            <StackPanel Margin="0,3" ToolTip="{Binding AbsoluteTimeText}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock x:Name="OpenMarker" DockPanel.Dock="Left" FontFamily="{StaticResource PanelIconFont}" Text="&#xE8A5;" FontSize="12"
+                                               VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                               ToolTip="Open in a tab" Visibility="Collapsed" />
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                           Text="{Binding Folder}" ToolTip="{Binding FullPath}"
+                                           Visibility="{Binding Folder, Converter={StaticResource VisibleWhen}}" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis">
+                                    <Run Text="{Binding KindText, Mode=OneWay}" /><Run Text=", " /><Run Text="{Binding CountText, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding SizeText, Mode=OneWay}" />
+                                </TextBlock>
+                                <WrapPanel Margin="0,3,0,0">
+                                    <Button Style="{StaticResource RowButton}" Content="{Binding OpenText}" Command="{Binding OpenCommand}"
+                                            AutomationProperties.AutomationId="ActivityOpen">
+                                        <AutomationProperties.Name>
+                                            <MultiBinding StringFormat="{}{0} {1}">
+                                                <Binding Path="OpenText" />
+                                                <Binding Path="Name" />
+                                            </MultiBinding>
+                                        </AutomationProperties.Name>
+                                    </Button>
+                                    <Button Style="{StaticResource RowButton}" Content="Show changes" Command="{Binding ShowChangesCommand}"
+                                            AutomationProperties.AutomationId="ActivityShowChanges"
+                                            AutomationProperties.Name="{Binding Name, StringFormat='Show changes of {0}'}"
+                                            Visibility="{Binding CanShowChanges, Converter={StaticResource VisibleWhen}}"
+                                            ToolTip="The version before the newest outside write against the current text (Ctrl+Enter)" />
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource SmallText}" Text="{Binding ChangesNote}" AutomationProperties.AutomationId="ActivityNote"
+                                           Visibility="{Binding ChangesNote, Converter={StaticResource VisibleWhen}}" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsOpenInTab}" Value="True">
+                                    <Setter TargetName="OpenMarker" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </DockPanel>
+    </Border>
+</UserControl>

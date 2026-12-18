@@ -192,6 +192,50 @@ test.describe('lasting marks in the raw view', () => {
     expect(await act('previousChange')).toBe(lineOf(30)); // wraps
   });
 
+  test('the host action firstChange (follow mode, ADR 0835) goes to the first mark wherever the caret is, and waits for marks still on their way', async ({ page }) => {
+    await openEditorPage(page, { hello: helloWith() });
+    await open(page);
+    await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(10, 'Ten.'), replaceParagraph(30, 'Thirty.')]);
+    await page.locator('.monaco-editor textarea').first().focus();
+    await page.keyboard.press('Control+End'); // below every mark: F8 would wrap to the first, nextChange from the 10th would not
+    await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
+    await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
+    await emit(page, 'editor.action', { docId: 'd1', action: 'firstChange' });
+    await expect.poll(() => cursorLine(page)).toBe(lineOf(3));
+
+    // Marks that arrive after the action (the reload is still being applied when follow mode asks) are found by its retries.
+    await emit(page, 'editor.action', { docId: 'd1', action: 'clearChangeMarks' });
+    await page.keyboard.press('Control+End');
+    await emit(page, 'editor.action', { docId: 'd1', action: 'firstChange' });
+    await write(page, [replaceParagraph(7, 'Seven.'), replaceParagraph(20, 'Twenty.')]);
+    await expect.poll(() => cursorLine(page)).toBe(lineOf(7));
+  });
+
+  test('only the user\'s own input reports view.userActive (throttled); a host reload and a go-to-mark do not', async ({ page }) => {
+    await openEditorPage(page, { hello: helloWith() });
+    await open(page);
+    const active = (): Promise<number> => page.evaluate(() => window.__folioHost.events('view.userActive').length);
+    await write(page, [replaceParagraph(3, 'Three.'), replaceParagraph(30, 'Thirty.')]);
+    await emit(page, 'editor.action', { docId: 'd1', action: 'firstChange' });
+    await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
+    await page.waitForTimeout(400);
+    expect(await active()).toBe(0);
+
+    await page.mouse.move(300, 200);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(active).toBe(1);
+    // A burst is one event per second, not one per wheel tick or key.
+    await page.mouse.wheel(0, 300);
+    await page.keyboard.press('PageDown');
+    await page.waitForTimeout(300);
+    expect(await active()).toBe(1);
+    await page.waitForTimeout(1000);
+    await page.keyboard.press('PageDown');
+    await expect.poll(active).toBe(2);
+    const events = (await page.evaluate(() => window.__folioHost.events('view.userActive'))) as { docId: string }[];
+    expect(events.every((e) => e.docId === 'd1' && Object.keys(e).length === 1)).toBe(true);
+  });
+
   test('a mark plays the fade first (animation) and with reduced motion is steady at once', async ({ page }) => {
     await openEditorPage(page, { hello: helloWith(undefined, { reducedMotion: false }) });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -351,6 +395,19 @@ test.describe('lasting marks in the rendered view', () => {
     expect((await counts(page)).at(-1)).toBe(0);
     // Without marks Escape and F8 do nothing.
     await page.keyboard.press('F8');
+  });
+
+  test('the host action firstChange goes to the first mark of the rendered view, whatever was visited before', async ({ page }) => {
+    await openEditorPage(page, { hello: helloWith() });
+    await open(page, 'rendered');
+    await write(page, [replaceParagraph(2, 'Paragraph 2 rewritten.'), replaceParagraph(12, 'Paragraph 12 rewritten.'), replaceParagraph(35, 'Paragraph 35 rewritten.')]);
+    await expect.poll(() => renderedMarks(page)).toHaveLength(3);
+    const focused = (): Promise<string> => page.evaluate(() => document.activeElement?.textContent.trim() ?? '');
+    await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
+    await emit(page, 'editor.action', { docId: 'd1', action: 'nextChange' });
+    await expect.poll(focused).toBe('Paragraph 12 rewritten.');
+    await emit(page, 'editor.action', { docId: 'd1', action: 'firstChange' });
+    await expect.poll(focused).toBe('Paragraph 2 rewritten.');
   });
 
   test('F8 stops at a deletion separator and says so', async ({ page }) => {

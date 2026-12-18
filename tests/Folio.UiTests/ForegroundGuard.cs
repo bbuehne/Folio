@@ -58,6 +58,22 @@ internal static partial class ForegroundWatcher
         lock (Gate) _allowed = true;
     }
 
+    /// <summary>True when the foreground window now belongs to a Folio.exe that started after the guard did (the guard's own test, once).</summary>
+    public static bool FolioIsForeground()
+    {
+        nint hwnd = GetForegroundWindow();
+        if (hwnd == 0)
+        {
+            return false;
+        }
+
+        _ = GetWindowThreadProcessId(hwnd, out uint pid);
+        lock (Gate)
+        {
+            return IsFolioProcess((int)pid);
+        }
+    }
+
     public static void BeginTest()
     {
         lock (Gate)

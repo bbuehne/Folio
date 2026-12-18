@@ -99,6 +99,12 @@ public static class CommandIds
     /// <summary>Show or hide the active tab's History panel (local history, ADR 0833).</summary>
     public const string ViewHistory = "view.history";
 
+    /// <summary>Show or hide the window's Activity panel: the files under the open folder that changed, newest first (folio-d64.3.2, ADR 0835).</summary>
+    public const string ViewActivity = "view.activity";
+
+    /// <summary>Turn follow mode on or off for the window: show the file an outside write changed (folio-d64.3.2, ADR 0835).</summary>
+    public const string ViewFollowChanges = "view.followChanges";
+
     /// <summary>Go to the next change another program made (F8 in the document, folio-d64.2.2, ADR 0834).</summary>
     public const string ViewNextChange = "view.nextChange";
 

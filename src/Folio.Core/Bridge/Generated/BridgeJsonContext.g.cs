@@ -65,6 +65,7 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(ClipboardPasteImageResult))]
 [JsonSerializable(typeof(EditorActionPayload))]
 [JsonSerializable(typeof(ChangeMarksCountPayload))]
+[JsonSerializable(typeof(ViewUserActivePayload))]
 [JsonSerializable(typeof(ContentPolicyPayload))]
 [JsonSerializable(typeof(ContentRequestRemotePayload))]
 [JsonSerializable(typeof(ContentRequestRemoteResult))]

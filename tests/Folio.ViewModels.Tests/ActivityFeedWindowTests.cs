@@ -5,6 +5,8 @@ using Folio.Core.History;
 using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.ViewModels.Activity;
+using Folio.ViewModels.Commands;
+using Folio.ViewModels.Focus;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.ExternalChanges;
 using Folio.ViewModels.Workspace;
@@ -220,6 +222,110 @@ public sealed class ActivityFeedWindowTests : IDisposable
         Assert.Same(a, window.ActiveTab);
         _time.Advance(TimeSpan.FromSeconds(1));
         Assert.Same(b, window.ActiveTab);
+    }
+
+    // ---- the panel's wiring (folio-d64.3.2) ----------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Follow_asks_the_page_for_the_first_change_mark_of_a_tab_that_was_open_and_not_of_one_it_just_opened()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        var asked = new List<(string Tab, string Action)>();
+        a.EditorActionRequested += (_, e) => asked.Add(("a", e.Action));
+        b.EditorActionRequested += (_, e) => asked.Add(("b", e.Action));
+        window.ActivityFeed.Follow.IsOn = true;
+
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), a.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.Equal([("a", EditorActions.FirstChange)], asked); // it was open: the write is marked, the page goes to the first mark
+        Assert.Equal("firstChange", EditorActions.FirstChange);
+
+        asked.Clear();
+        _time.Advance(TimeSpan.FromSeconds(2));
+        string created = Write("new.md");
+        await AgentAsync(created, FolderEntryChangeKind.Created);
+        await window.ActivityFeed.Follow.Idle;
+        Assert.Equal(created, window.ActiveTab!.FilePath, ignoreCase: true);
+        Assert.Empty(asked); // a tab follow just opened has no marks: nothing changed under it yet
+        Assert.NotSame(b, window.ActiveTab);
+    }
+
+    [Fact]
+    public async Task The_pages_report_of_the_user_s_input_holds_follow_mode_like_scrolling_does()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        window.ActiveTab = a;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        window.ActivityFeed.Follow.IsOn = true;
+
+        a.NoteUserActive(); // the editor page's view.userActive: the wheel, a key or the pointer
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        Assert.Same(a, window.ActiveTab);
+        _time.Advance(TimeSpan.FromMilliseconds(1999));
+        Assert.Same(a, window.ActiveTab);
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Same(b, window.ActiveTab);
+
+        // The shell's report for the isolated HTML view and the preview is the same public signal.
+        window.ActiveTab = a;
+        _time.Advance(TimeSpan.FromSeconds(3));
+        window.ActivityFeed.Follow.NoteUserActivity(FollowUserActivity.Scrolling);
+        await _service.DeliverAsync(new FileChange(_time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, "0", null));
+        _time.Advance(TimeSpan.FromMilliseconds(2999));
+        Assert.Same(a, window.ActiveTab);
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.Same(b, window.ActiveTab);
+    }
+
+    [Fact]
+    public async Task The_activity_and_follow_commands_toggle_the_panel_and_the_mode_and_the_shortcut_is_unique()
+    {
+        WindowViewModel window = _t.App.NewWindow();
+        Assert.True(_t.App.Commands.TryGet(CommandIds.ViewActivity, out FolioCommand? activity));
+        Assert.Equal("Ctrl+Shift+A", activity!.DefaultGesture);
+        Assert.Equal(1, _t.App.Commands.Commands.Count(c => c.DefaultGesture == "Ctrl+Shift+A" || c.ScopedGesture == "Ctrl+Shift+A"));
+        Assert.True(_t.App.Commands.TryGet(CommandIds.ViewFollowChanges, out FolioCommand? follow));
+        Assert.Null(follow!.DefaultGesture);
+
+        int focusRequests = 0;
+        window.ActivityPanelFocusRequested += (_, _) => focusRequests++;
+        Assert.False(window.IsActivityPanelOpen);
+        await _t.App.Commands.ExecuteAsync(CommandIds.ViewActivity, cancellationToken: Ct);
+        Assert.True(window.IsActivityPanelOpen);
+        Assert.Equal(1, focusRequests); // opening gives the list the keyboard
+        await _t.App.Commands.ExecuteAsync(CommandIds.ViewActivity, cancellationToken: Ct);
+        Assert.False(window.IsActivityPanelOpen);
+        Assert.Equal(1, focusRequests);
+
+        Assert.False(window.ActivityFeed.Follow.IsOn);
+        await _t.App.Commands.ExecuteAsync(CommandIds.ViewFollowChanges, cancellationToken: Ct);
+        Assert.True(window.ActivityFeed.Follow.IsOn);
+        await _t.App.Commands.ExecuteAsync(CommandIds.ViewFollowChanges, cancellationToken: Ct);
+        Assert.False(window.ActivityFeed.Follow.IsOn);
+    }
+
+    [Fact]
+    public async Task The_open_panel_is_the_last_focus_region_after_the_history_panel()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        window.IsActivityPanelOpen = true;
+        tab.HistoryPanel.Toggle();
+
+        FocusLayout layout = FocusRegions.LayoutOf(window, pageLive: false, page: null);
+        Assert.True(layout.Activity);
+        Assert.Equal([FocusRegion.FolderTree, FocusRegion.TabStrip, FocusRegion.History, FocusRegion.Activity], FocusRegions.Visible(layout));
+        Assert.Equal(FocusRegion.Activity, FocusRegions.Next([.. FocusRegions.Visible(layout)], FocusRegion.History, forward: true));
+        Assert.Equal(FocusRegion.FolderTree, FocusRegions.Next([.. FocusRegions.Visible(layout)], FocusRegion.Activity, forward: true));
+        // Closed while the keyboard was in it: the next region counts from its place, last.
+        window.IsActivityPanelOpen = false;
+        Assert.Equal(FocusRegion.FolderTree, FocusRegions.Next([.. FocusRegions.Visible(FocusRegions.LayoutOf(window, false, null))], FocusRegion.Activity, forward: true));
+        Assert.Equal(FocusRegion.History, FocusRegions.Next([.. FocusRegions.Visible(FocusRegions.LayoutOf(window, false, null))], FocusRegion.Activity, forward: false));
     }
 }
 

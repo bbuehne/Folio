@@ -139,6 +139,29 @@ When local history is off, or a change was too large to keep (over 512 MB), the 
 
 **Settings > Files > Local history** turns history on or off and sets how long versions are kept (30 days), how many per file (200) and how much space all of them may use (1 GiB); the oldest go first. The same group shows the space used and the folder, and has **Clear history**, which removes all versions of all files after asking. Uninstalling Folio does not remove history; Clear history, or deleting the folder, does.
 
+## Activity and Follow
+
+When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+A) shows which ones, in what order. The Activity panel opens to the right of the document and lists every file under the open folder that changed since you opened it, newest first. A row has the file's name, its folder, what happened last (Created, Changed, Deleted, or Renamed from the old path), how many changes, when ("just now", "12 s ago"; the exact time is in the tooltip), its size and a mark when the file is open in a tab. A burst of writes to one file is one row whose count goes up. Folio reads no file for this list, and the list lasts for the session: closing the folder or Folio clears it (local history is what Folio keeps).
+
+![The Activity panel after an agent created three files and rewrote the open one](screenshots/m9/activity-panel-light.png)
+
+- **Open** opens the file, or **Go to tab** if it is already open. With a row selected, press Enter. Double-clicking the row does the same.
+- **Show changes** (open files only; Ctrl+Enter on the row) shows the version before the newest outside write against the text in the tab, in the read-only diff of local history. A file that is not open says "Not open: open it to see its changes from the next write on", because Folio only keeps versions of files that are open. The panel's status line says when no outside write is in history yet.
+- **Filter by name** narrows the list by file name or folder. Down arrow moves from the filter to the list; Escape clears the filter, and Escape again closes the panel. F6 includes the panel; it comes after the History panel.
+- Files the folder tree hides (hidden files, ignored files while the tree leaves them out, `node_modules`, `.git`, build folders) are not listed. The panel keeps at most 1,000 files, dropping the oldest activity first. With no folder open it lists only changes to the files open in this window's tabs.
+
+**Follow changes** (a switch in the panel and View > Follow Changes; off by default, one per window) shows the file an agent writes. While it is on, a write to a file under the folder selects that file's tab, or opens the file in a new tab when it is not open, and goes to the first changed place of the write (see [Change marks](#change-marks)). Follow never brings Folio to the front and never takes the keyboard from another program: it only changes which tab is shown in the window. It also waits for you:
+
+- at most one switch every 2 seconds;
+- no switch for 3 seconds after you scroll, type or change tabs in that window (a switch that was held back happens afterwards, to the newest file written meanwhile);
+- a file open in another window is not switched to, and only files Folio knows how to open are opened (so build output and images do not open tabs).
+
+Turning Follow off stops it at once. When Follow switches, the panel says "Following: opened a.md" or "Following: switched to a.md", and a screen reader is told once, politely. Opening a file this way also starts its local history, so its next change can be compared.
+
+![Follow changes on: a file written by an agent opened in a new tab](screenshots/m9/activity-follow-light.png)
+
+Both commands are in the Command Palette ("Activity", "Follow Changes"). Follow has no shortcut.
+
 ## Find and Replace
 
 **Find** (Ctrl+F, or Edit > Find) searches the open document in the view you are in.
@@ -275,7 +298,7 @@ Folio has these controls for people who need larger text or other settings:
 - **High contrast.** With the System theme, Folio follows Windows high contrast themes.
 - **Reduced motion.** The highlight after a reload fades out. If Windows has animation turned off, the highlight appears without the fade.
 - **Keyboard.** Every common command has a shortcut, and the Command Palette finds the rest. Controls have UI Automation names, and the change banners announce themselves to screen readers without taking focus.
-- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, the outline, and the History panel. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
+- **Move between parts of the window: F6.** F6 moves the keyboard to the next part of the window, and Shift+F6 to the previous one. The order is: a notice at the top of the window, the folder tree (or Find in Files while it is open), the tab bar, the "changed on disk" banner, the What changed bar, the editor, the preview, the outline, the History panel, and the Activity panel. Only the parts you can see count, and after the last part F6 starts again at the first. F6 works in the editor, the preview and the HTML view too. Both commands are also in the Window menu (Focus Next Region, Focus Previous Region).
 - **Leave the editor with Tab: Ctrl+M first.** In the editor, Tab types a tab character. Press Ctrl+M to make Tab and Shift+Tab move the keyboard out of the editor instead (press Ctrl+M again to switch back). F6 always leaves the editor, whatever Ctrl+M is set to.
 
 ![The interface at 175%](screenshots/guide/interface-size-175-light.png)

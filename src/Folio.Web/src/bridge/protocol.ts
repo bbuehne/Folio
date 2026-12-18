@@ -620,7 +620,9 @@ export interface EditorActionPayload {
   docId: string;
   /**
    * `formatTable`: format the Markdown table at the caret. `clearChangeMarks`: remove the marks of outside writes (ADR 0834).
-   * `nextChange` / `previousChange`: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). Unknown actions are ignored.
+   * `nextChange` / `previousChange`: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834).
+   * `firstChange`: go to the first change mark of the document in the shown view(s), whatever was visited before; follow mode asks it
+   * after it showed the file (ADR 0835). Unknown actions are ignored.
    */
   action: string;
 }
@@ -632,6 +634,15 @@ export interface EditorActionPayload {
 export interface ChangeMarksCountPayload {
   docId: string;
   count: Int;
+}
+
+/**
+ * `view.userActive` (W->H event, M9, ADR 0835): the user is working in the page (wheel, keys, pointer or touch in the editor or the
+ * preview). Throttled to at most one per second. Follow mode holds its switches for a few seconds after it, so the user's own
+ * scrolling and navigation win. Carries no content, key or position.
+ */
+export interface ViewUserActivePayload {
+  docId: string;
 }
 
 // ---- M2: preview content and links (folio-7aq.5) ---------------------------------------------
@@ -1122,6 +1133,12 @@ export interface ProtocolMap {
     direction: 'pageToHost';
     milestone: 'M9';
     payload: ChangeMarksCountPayload;
+  };
+  'view.userActive': {
+    kind: 'event';
+    direction: 'pageToHost';
+    milestone: 'M9';
+    payload: ViewUserActivePayload;
   };
   'history.state': {
     kind: 'event';

@@ -12,6 +12,8 @@
   <ItemGroup>
     <!-- Save-writer test seams on DocumentTabViewModel are internal. -->
     <InternalsVisibleTo Include="Folio.ViewModels.Tests" />
+    <!-- The Activity panel test feeds the window's feed folder events directly (ActivityFeedViewModel.OnFolderChange, ADR 0835). -->
+    <InternalsVisibleTo Include="Folio.App.Wpf.Tests" />
   </ItemGroup>
 
   <ItemGroup>

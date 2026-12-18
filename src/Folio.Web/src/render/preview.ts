@@ -515,18 +515,21 @@ export class LivePreview {
   /**
    * F8 (`dir` 1) / Shift+F8 (-1) in the rendered view: goes to the next / previous mark in document order, wrapping, and
    * scrolls only as needed. A marked block takes the focus (so a screen reader reads it and its description); a separator is
-   * announced. False when nothing is marked.
+   * announced. False when nothing is marked. `first` goes to the first mark of the document, whatever was visited before (follow
+   * mode, ADR 0835).
    */
-  goToMark(dir: 1 | -1): boolean {
+  goToMark(dir: 1 | -1, first = false): boolean {
     const marks = [...this.#root.querySelectorAll<HTMLElement>('[data-folio-changed], [data-folio-removed]')];
     if (marks.length === 0) return false;
     const top = this.#root.getBoundingClientRect().top;
     const current = this.#navCurrent === undefined ? undefined : marks.indexOf(this.#navCurrent as HTMLElement);
-    const index = stepMark(
-      marks.map((m) => m.getBoundingClientRect().top - top),
-      current === -1 ? undefined : current,
-      dir,
-    );
+    const index = first
+      ? 0
+      : stepMark(
+          marks.map((m) => m.getBoundingClientRect().top - top),
+          current === -1 ? undefined : current,
+          dir,
+        );
     const target = index === undefined ? undefined : marks[index];
     if (target === undefined) return false;
     this.#navCurrent = target;

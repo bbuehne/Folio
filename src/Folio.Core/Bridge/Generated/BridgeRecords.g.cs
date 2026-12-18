@@ -938,7 +938,7 @@ public sealed record EditorActionPayload
     public required string DocId { get; init; }
 
     /// <summary>
-    /// <c>formatTable</c>: format the Markdown table at the caret. <c>clearChangeMarks</c>: remove the marks of outside writes (ADR 0834). <c>nextChange</c> / <c>previousChange</c>: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). Unknown actions are ignored.
+    /// <c>formatTable</c>: format the Markdown table at the caret. <c>clearChangeMarks</c>: remove the marks of outside writes (ADR 0834). <c>nextChange</c> / <c>previousChange</c>: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). <c>firstChange</c>: go to the first change mark of the document in the shown view(s), whatever was visited before; follow mode asks it after it showed the file (ADR 0835). Unknown actions are ignored.
     /// </summary>
     [JsonPropertyName("action")]
     public required string Action { get; init; }
@@ -954,6 +954,15 @@ public sealed record ChangeMarksCountPayload
 
     [JsonPropertyName("count")]
     public required long Count { get; init; }
+}
+
+/// <summary>
+/// <c>view.userActive</c> (W-&gt;H event, M9, ADR 0835): the user is working in the page (wheel, keys, pointer or touch in the editor or the preview). Throttled to at most one per second. Follow mode holds its switches for a few seconds after it, so the user's own scrolling and navigation win. Carries no content, key or position.
+/// </summary>
+public sealed record ViewUserActivePayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
 }
 
 /// <summary>

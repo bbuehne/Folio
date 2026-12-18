@@ -111,6 +111,8 @@ public partial class MainWindow
                     return FocusRegion.FindInFiles;
                 case HistoryPanel:
                     return FocusRegion.History;
+                case ActivityPanel:
+                    return FocusRegion.Activity;
                 case TabItem:
                     return FocusRegion.TabStrip;
             }
@@ -149,6 +151,8 @@ public partial class MainWindow
                 return tab is not null && TabHost.ItemContainerGenerator.ContainerFromItem(tab) is TabItem { IsVisible: true } item && item.Focus();
             case FocusRegion.History:
                 return Descendants(TabHost).OfType<HistoryPanel>().FirstOrDefault(p => p.IsVisible) is { } history && history.FocusList();
+            case FocusRegion.Activity:
+                return ActivityPane.FocusList();
             case FocusRegion.ChangeBanner:
                 return Descendants(TabHost).OfType<ExternalChangeBanner>().FirstOrDefault(b => b.IsVisible) is { } banner && FocusFirstIn(banner);
             case FocusRegion.Preview when htmlView:

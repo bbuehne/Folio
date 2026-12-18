@@ -137,6 +137,28 @@ public sealed class ChangeMarksHostTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task The_pages_report_of_the_user_s_input_reaches_the_tab_and_one_for_another_document_does_not()
+    {
+        await StartAsync();
+        int active = 0;
+        await _ui.RunAsync(() =>
+        {
+            _tab!.UserActive += (_, _) => active++;
+            return Task.CompletedTask;
+        });
+
+        await _page.SendEventAsync(BridgeMessages.ViewUserActive, new ViewUserActivePayload { DocId = "another" });
+        await _page.SendEventAsync(BridgeMessages.ViewUserActive, new ViewUserActivePayload { DocId = Session.DocId });
+        await _ui.RunAsync(() => TestUiThread.UntilAsync(() => active == 1, "the user activity"));
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await _ui.RunAsync(() =>
+        {
+            Assert.Equal(1, active);
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
     public async Task A_count_for_another_document_is_ignored()
     {
         await StartAsync();

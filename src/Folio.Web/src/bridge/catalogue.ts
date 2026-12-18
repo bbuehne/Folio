@@ -62,6 +62,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'history.close': { kind: 'event', direction: 'hostToPage', milestone: 'M9' },
   'history.state': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'changeMarks.count': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
+  'view.userActive': { kind: 'event', direction: 'pageToHost', milestone: 'M9' },
   'export.html': { kind: 'request', direction: 'hostToPage', milestone: 'M6', timeoutMs: 120000 },
   'clipboard.richSelection': { kind: 'request', direction: 'hostToPage', milestone: 'M6', timeoutMs: 30000 },
   'render.report': { kind: 'request', direction: 'hostToPage', milestone: 'M7', timeoutMs: 10000 },

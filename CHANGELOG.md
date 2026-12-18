@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Changed
+- **The view modes are three icon buttons at the right end of the tab row.** Raw (braces), Rendered (eye) and Split (two panes) replace the strip of text buttons above the tabs, so the document gains a row of height. The active mode is filled and underlined; each button has a tooltip with its shortcut (Ctrl+1, Ctrl+2, Ctrl+3), a screen reader name and toggle state, and is disabled when the file type lacks that view, as before. The View menu is unchanged. (folio-fqz, ADR 0837)
+
 ## [0.9.10] - 2026-12-17
 
 Watching agents: change marks that stay, and an Activity panel with Follow changes.

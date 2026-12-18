@@ -2742,3 +2742,24 @@ Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revis
   the isolated HTML view's scroll poll against a real page (no automated test); Ctrl+Shift+A and Ctrl+Enter on a real keyboard; the panel at high contrast and
   at a large interface scale; the keyboard actually entering the panel in an active window (the App.Wpf test cannot take focus by design); follow timing with a
   real agent writing quickly.
+
+### M9: view modes as icon buttons in the tab row (folio-fqz, ADR 0837, owner choice q46 option D)
+- Built: the Raw / Rendered / Split strip above the tabs is gone; the same `ViewToolbar` Region is a right-aligned overlay on the tab row with three 28 px ghost
+  `ModeToggleButton`s (`ModeIconButtonStyle`): Raw U+E943 (braces: neither icon font has `</>`), Rendered U+E7B3 (eye), Split U+F57C (two panes), Segoe Fluent Icons /
+  Segoe MDL2 Assets at 16 px. Active mode: subtle selected fill + accent underline; hover, pressed, keyboard focus outline, disabled states; theme brushes only.
+  `DocumentTabControl.HeaderEndInset` keeps the tab panel clear of the buttons (bound to the toolbar's width, so a fourth button needs no other change).
+  `ToolbarButtonWiring` (moved out of `MainWindow.WireToolbarCommands`) names and wires the buttons: UIA name = command name ("Raw View"...), tooltip "Raw View (Ctrl+1)"
+  etc., ids `Toolbar_view.raw|rendered|split` unchanged, toggle state from `IsChecked` bound to the tab's `ViewMode`; formats without a mode disable its button as before.
+- Focus order: unchanged. The toolbar is first in the element tree (as the strip was before the tabs) and was never an F6 region. Nothing else lived in the old row.
+- Tests: new `ModeIconButtonTests` (7: XAML structure, ids/names/tooltips/accelerators/28 px/16 px glyph font, toggle state follows `ViewMode` and the UIA Toggle
+  pattern selects a mode, Raw-only format disables the other two, active vs ghost fill in Light/Dark/HC and every brush exists in each theme, tab row inset).
+  No existing test changed or weakened. Counts: Core 2963 (2954 passed, 9 skipped as before), ViewModels 1067, Architecture 18, App.Wpf full 526 (519 + 7), all passed (the
+  known order-dependent folio-a8y failure did not appear in this run). UiTests run: `ShellFeatureTests`, `DefaultViewModeTests`, `RegionFocusTests`: 15 total, 14 passed, 1 skipped (the
+  opt-in Tab-through test, skipped as before).
+- Screenshots: `docs/screenshots/m9/` (history-panel, history-diff, change-marks, activity-panel, activity-follow; light and dark; the two settings shots show no
+  window chrome and were left as they were) and the README/User guide set `docs/screenshots/guide/` (all 16 re-taken; they all show the chrome); every one looked at only
+  by sampling (see below). M1 to M8 folders untouched.
+- Not verified: high contrast on screen (the style uses theme brushes, the brush names exist in Fluent HC by test, but no HC screenshot); a real screen reader; the tab row when
+  many tabs wrap (the inset is tested on the panel margin, not looked at with a real wrapped strip); Windows 10 (glyphs rendered from MDL2 here, on Windows 11).
+  Of the 30 shots I looked at 6 (history-panel light, activity-follow dark, change-marks light, history-diff dark, README hero dark, interface-size-175); the rest were not
+  opened individually.

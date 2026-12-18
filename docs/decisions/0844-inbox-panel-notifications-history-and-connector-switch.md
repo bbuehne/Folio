@@ -116,3 +116,19 @@ the panel, notifications, the answer history, and the switch, and turns the capa
 - Concept docs/design/claude-session-bridge.md sections 6, 7 (owner answers), 10, 11; Beads folio-ltg.9, folio-ltg.3, folio-ltg.10,
   folio-ltg.11, folio-ltg.12.
 - WPF `TaskbarItemInfo.Overlay`: https://learn.microsoft.com/dotnet/api/system.windows.shell.taskbariteminfo.overlay
+
+## Amendment (owner answer q52, 2026-12-18): off by default, but an attempt asks
+
+- **Status of this part:** Accepted (owner).
+- The Claude sessions connector stays **off** by default. A session that connects while it is off is no longer refused at once:
+  its hello **waits** while Folio asks the person, and the session is told it is waiting for permission.
+- **The prompt never takes focus** (Folio's rule: nothing in the Inbox activates a window). It is a prompt inside Folio, in the
+  active Folio window (a bar like the "Changed on disk" banner, plus the Inbox badge), with the taskbar button flashing
+  without activation. It names the session and its folder as the session reported them (display text only), and offers:
+  **Allow this session**, **Always allow Claude sessions** (turns the connector on), **Deny**.
+- **No answer:** after a time limit (2 minutes) the hello is refused with `connectorOff` and the reason "not answered"; the prompt
+  goes. **Deny** refuses that session for its lifetime, so it does not ask again until it reconnects. Several sessions asking at
+  once are queued in one prompt, one at a time, never stacked dialogs.
+- Allow this session admits only that session id for its connection; the setting stays off.
+- Platforms (ADR 0842): the iOS companion shows the same request in its Inbox and as a push notification through the server.
+- Task: folio-ltg.13.

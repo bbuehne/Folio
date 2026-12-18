@@ -25,6 +25,10 @@ public sealed class InstanceServerOptions
     /// <summary>When set, the server also accepts the display commands (<see cref="DisplayProtocol"/>, used by <c>folio mcp</c>,
     /// ADR 0711) and announces <see cref="DisplayProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
     public DisplayEndpoint? Display { get; init; }
+
+    /// <summary>When set, the server also accepts session connections (<see cref="InboxProtocol"/>, used by <c>folio bridge</c>,
+    /// ADR 0840) and announces <see cref="InboxProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
+    public InboxEndpoint? Inbox { get; init; }
 }
 
 /// <summary>
@@ -199,6 +203,12 @@ public sealed class InstanceServer : IAsyncDisposable
                     // ReceiveRequestAsync only lets display requests through when the display endpoint is set.
                     await _server._options.Display!.HandleAsync(_channel, request, _shutdown).ConfigureAwait(false);
                 }
+                else if (InboxProtocol.MessageTypes.IsRequest(request.Type))
+                {
+                    // ReceiveRequestAsync only lets inbox messages through when the inbox endpoint is set. The connection
+                    // then lives as long as the session (ADR 0840); the handshake timeout no longer applies.
+                    await _server._options.Inbox!.HandleAsync(_channel, request, _shutdown).ConfigureAwait(false);
+                }
                 else
                 {
                     // ReceiveRequestAsync only lets automation requests through when automation is enabled.
@@ -320,6 +330,11 @@ public sealed class InstanceServer : IAsyncDisposable
 
             bool displayEnabled = _server._options.Display is not null;
             if (displayEnabled && DisplayProtocol.MessageTypes.IsRequest(message.Type))
+            {
+                return (hello.ClientProcessId, message);
+            }
+
+            if (_server._options.Inbox is not null && InboxProtocol.MessageTypes.IsRequest(message.Type))
             {
                 return (hello.ClientProcessId, message);
             }
@@ -472,6 +487,11 @@ public sealed class InstanceServer : IAsyncDisposable
             if (options.Display is not null)
             {
                 capabilities.Add(DisplayProtocol.Capability);
+            }
+
+            if (options.Inbox is not null)
+            {
+                capabilities.Add(InboxProtocol.Capability);
             }
 
             return [.. capabilities];

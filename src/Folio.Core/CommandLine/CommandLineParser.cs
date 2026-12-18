@@ -31,6 +31,7 @@ public static class CommandLineParser
         """
         Usage: folio [options] [--] [path ...]
                folio mcp [--data-dir PATH]
+               folio bridge [--data-dir PATH]
 
         Opens files and folders in Folio. If Folio is already running for this user,
         the paths are sent to the running instance and open as tabs there.
@@ -54,6 +55,10 @@ public static class CommandLineParser
         it never edits or saves). Add it to Claude Code with:
           claude mcp add folio -- folio mcp
         To open a file named "mcp", use folio .\mcp or folio -- mcp.
+
+        folio bridge relays one Claude session's questions and to-dos to Folio's
+        Inbox as JSON lines on standard input and output, and the answers back
+        (started by the folio-link plugin; it shows no window of its own).
 
         Exit codes:
           0  success
@@ -81,6 +86,9 @@ public static class CommandLineParser
 
     /// <summary>The <c>folio mcp</c> subcommand (ADR 0710): only as the first argument, exactly this word.</summary>
     public const string McpCommand = "mcp";
+
+    /// <summary>The <c>folio bridge</c> subcommand (ADR 0840): only as the first argument, exactly this word.</summary>
+    public const string BridgeCommand = "bridge";
     private static readonly char[] ForbiddenPathChars = ['"', '<', '>', '|', '*', '?'];
 
     /// <param name="args">Arguments without the program name, as the OS split them.</param>
@@ -107,9 +115,9 @@ public static class CommandLineParser
             return CommandLineParseResult.Version();
         }
 
-        if (args.Count > 0 && args[0] == McpCommand)
+        if (args.Count > 0 && args[0] is McpCommand or BridgeCommand)
         {
-            return ParseMcp(args, workingDirectory);
+            return ParseSubcommand(args, workingDirectory);
         }
 
         var targets = new List<OpenTarget>();
@@ -277,9 +285,10 @@ public static class CommandLineParser
         });
     }
 
-    // folio mcp [--data-dir PATH]: nothing else, so a typo never turns into "open a file called --wait" or similar.
-    private static CommandLineParseResult ParseMcp(IReadOnlyList<string> args, string workingDirectory)
+    // folio mcp|bridge [--data-dir PATH]: nothing else, so a typo never turns into "open a file called --wait" or similar.
+    private static CommandLineParseResult ParseSubcommand(IReadOnlyList<string> args, string workingDirectory)
     {
+        string command = args[0];
         string? dataDir = null;
         for (int i = 1; i < args.Count; i++)
         {
@@ -287,7 +296,7 @@ public static class CommandLineParser
             (string name, string? inlineValue) = SplitOption(arg);
             if (name != DataDirOption)
             {
-                return CommandLineParseResult.Fail($"folio mcp takes no paths and no options other than --data-dir, but got '{arg}'.");
+                return CommandLineParseResult.Fail($"folio {command} takes no paths and no options other than --data-dir, but got '{arg}'.");
             }
 
             if (dataDir is not null)
@@ -306,7 +315,9 @@ public static class CommandLineParser
             }
         }
 
-        return CommandLineParseResult.Run(new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, mcp: true));
+        return CommandLineParseResult.Run(command == McpCommand
+            ? new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, mcp: true)
+            : new LaunchOptions(workingDirectory, [], newWindow: false, wait: false, dataDir, sessionBridge: true));
     }
 
     private static CommandLineAction? FindHelpOrVersion(IReadOnlyList<string> args)

@@ -229,6 +229,19 @@ public sealed class InstanceClient : IAsyncDisposable
 
     public ValueTask DisposeAsync() => _pipe.DisposeAsync();
 
+    /// <summary>Hands the negotiated channel to a long conversation (the inbox capability, ADR 0840) instead of one request.
+    /// The connection then carries no <c>open</c> or other request.</summary>
+    internal IpcChannel BeginConversation()
+    {
+        if (_acknowledged is not null || _requestSent)
+        {
+            throw new InvalidOperationException("A connection carries one request.");
+        }
+
+        _requestSent = true;
+        return _channel;
+    }
+
     /// <summary>Sends one request (an automation command) and returns the reply; an <c>error</c> reply throws
     /// <see cref="IpcRemoteErrorException"/>, a reply of another type than <paramref name="expectedType"/> throws
     /// <see cref="IpcProtocolException"/>, no reply within <paramref name="timeout"/> throws <see cref="TimeoutException"/>.</summary>

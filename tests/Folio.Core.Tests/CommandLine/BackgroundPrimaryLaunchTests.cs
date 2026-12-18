@@ -37,6 +37,16 @@ public sealed class BackgroundPrimaryLaunchTests
     }
 
     [Fact]
+    public void Folio_bridge_also_starts_a_quiet_background_primary()
+    {
+        // ADR 0840: a Claude session starting its bridge must never bring Folio forward.
+        var bridge = new LaunchOptions(@"C:\work", [], newWindow: false, wait: false, @"D:\data", sessionBridge: true);
+
+        Assert.Equal(["--background-primary", "--quiet-start", "--data-dir", @"D:\data"], BackgroundPrimaryLaunch.Arguments(bridge));
+        Assert.True(CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(bridge), @"C:\elsewhere").Options!.QuietStart);
+    }
+
+    [Fact]
     public void Arguments_ParseBackAsABackgroundPrimaryLaunch()
     {
         CommandLineParseResult parsed = CommandLineParser.Parse(BackgroundPrimaryLaunch.Arguments(WaitLaunch(@"D:\data")), @"C:\elsewhere");

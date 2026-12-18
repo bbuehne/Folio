@@ -1,0 +1,496 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Folio.Core.SessionBridge;
+
+/// <summary>The outcome of <see cref="SessionBridgeCodec.Parse(ReadOnlySpan{byte}, SessionBridgeDirection)"/>: exactly one of
+/// <see cref="Message"/> and <see cref="Error"/> is set.</summary>
+public sealed record SessionParseResult(SessionMessage? Message, SessionError? Error)
+{
+    /// <summary>True when the line was a valid message.</summary>
+    public bool IsValid => Message is not null;
+}
+
+/// <summary>
+/// Reads and writes session bridge messages (ADR 0840) as single-line JSON objects. <see cref="Parse(ReadOnlySpan{byte}, SessionBridgeDirection)"/>
+/// is strict (see <see cref="SessionBridgeProtocol"/>) and never throws for bad input: it returns an <c>error</c> message to send
+/// back instead. <see cref="Serialize"/> writes one line without the line end, and refuses (throws) a message that its own
+/// parser would refuse, so nothing invalid is ever written.
+/// </summary>
+public static class SessionBridgeCodec
+{
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    // Fields each type allows (besides "type"); required ones are checked per type below.
+    private static readonly Dictionary<string, string[]> AllowedFields = new(StringComparer.Ordinal)
+    {
+        [SessionBridgeProtocol.MessageTypes.Hello] = ["session", "name", "cwd", "client", "protocol"],
+        [SessionBridgeProtocol.MessageTypes.Welcome] = ["protocol"],
+        [SessionBridgeProtocol.MessageTypes.ItemAdd] = ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect"],
+        [SessionBridgeProtocol.MessageTypes.ItemUpdate] = ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect"],
+        [SessionBridgeProtocol.MessageTypes.ItemRemove] = ["session", "id", "reason"],
+        [SessionBridgeProtocol.MessageTypes.Answer] = ["session", "id", "text", "choices"],
+        [SessionBridgeProtocol.MessageTypes.AnswerDelivered] = ["id", "session"],
+        [SessionBridgeProtocol.MessageTypes.AnswerFailed] = ["id", "reason", "session"],
+        [SessionBridgeProtocol.MessageTypes.Bye] = ["session"],
+        [SessionBridgeProtocol.MessageTypes.Error] = ["code", "message", "id"],
+    };
+
+    /// <summary>The direction a message type travels in, or null for a type that does not exist.</summary>
+    public static SessionBridgeDirection? DirectionOf(string type) => type switch
+    {
+        SessionBridgeProtocol.MessageTypes.Hello or SessionBridgeProtocol.MessageTypes.ItemAdd or SessionBridgeProtocol.MessageTypes.ItemUpdate
+            or SessionBridgeProtocol.MessageTypes.ItemRemove or SessionBridgeProtocol.MessageTypes.AnswerDelivered
+            or SessionBridgeProtocol.MessageTypes.AnswerFailed or SessionBridgeProtocol.MessageTypes.Bye => SessionBridgeDirection.ToFolio,
+        SessionBridgeProtocol.MessageTypes.Welcome or SessionBridgeProtocol.MessageTypes.Answer or SessionBridgeProtocol.MessageTypes.Error
+            => SessionBridgeDirection.ToSession,
+        _ => null,
+    };
+
+    /// <summary>Parses one line (UTF-8, without the line end) travelling in <paramref name="direction"/>.</summary>
+    public static SessionParseResult Parse(ReadOnlySpan<byte> utf8Line, SessionBridgeDirection direction)
+    {
+        if (utf8Line.Length > SessionBridgeProtocol.MaxLineBytes)
+        {
+            return Fail(SessionBridgeProtocol.ErrorCodes.LineTooLong, $"The line is longer than {SessionBridgeProtocol.MaxLineBytes} bytes.");
+        }
+
+        try
+        {
+            StrictUtf8.GetCharCount(utf8Line);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Fail(SessionBridgeProtocol.ErrorCodes.Malformed, "The line is not valid UTF-8.");
+        }
+
+        SessionWire? wire;
+        try
+        {
+            wire = JsonSerializer.Deserialize(utf8Line, SessionWireContext.Default.SessionWire);
+        }
+        catch (JsonException ex)
+        {
+            return Fail(SessionBridgeProtocol.ErrorCodes.Malformed, "The line is not a valid message: " + OneLine(ex.Message, 300));
+        }
+
+        if (wire is null)
+        {
+            return Fail(SessionBridgeProtocol.ErrorCodes.Malformed, "The line is not a JSON object.");
+        }
+
+        return Validate(wire, direction);
+    }
+
+    /// <summary>Parses one line given as text.</summary>
+    public static SessionParseResult Parse(string line, SessionBridgeDirection direction)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return Parse(Encoding.UTF8.GetBytes(line), direction);
+    }
+
+    /// <summary>Writes <paramref name="message"/> as one line of JSON (no line end; non-ASCII and HTML-sensitive characters escaped).</summary>
+    /// <exception cref="ArgumentException">The message is not valid (it would be refused by <see cref="Parse(ReadOnlySpan{byte}, SessionBridgeDirection)"/>).</exception>
+    public static string Serialize(SessionMessage message) => Encoding.UTF8.GetString(SerializeToUtf8(message));
+
+    /// <summary><see cref="Serialize"/> as UTF-8 bytes.</summary>
+    /// <exception cref="ArgumentException">The message is not valid.</exception>
+    public static byte[] SerializeToUtf8(SessionMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(ToWire(message), SessionWireContext.Default.SessionWire);
+        SessionParseResult check = Parse(bytes, DirectionOf(message.Type)!.Value);
+        return check.IsValid
+            ? bytes
+            : throw new ArgumentException($"The '{message.Type}' message is not valid: {check.Error!.Message}", nameof(message));
+    }
+
+    /// <summary>An <c>error</c> message whose text is made safe to send: one line, cut to the allowed length; the id is kept only
+    /// when it is a valid id.</summary>
+    public static SessionError Error(string code, string message, string? id = null) =>
+        new(code, OneLine(message, SessionBridgeProtocol.MaxMessageLength), id is not null && IsId(id) ? id : null);
+
+    /// <summary>True when <paramref name="value"/> is a valid session or item id.</summary>
+    public static bool IsId(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > SessionBridgeProtocol.MaxIdLength)
+        {
+            return false;
+        }
+
+        foreach (char c in value)
+        {
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or ':' or '-'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static SessionParseResult Validate(SessionWire w, SessionBridgeDirection direction)
+    {
+        if (w.Type is null)
+        {
+            return Fail(SessionBridgeProtocol.ErrorCodes.Invalid, "The message has no 'type'.", w.Id);
+        }
+
+        if (DirectionOf(w.Type) is not { } typeDirection || typeDirection != direction)
+        {
+            return Fail(
+                SessionBridgeProtocol.ErrorCodes.UnknownType,
+                $"The type '{OneLine(w.Type, 64)}' is not accepted here.",
+                w.Id);
+        }
+
+        string[] allowed = AllowedFields[w.Type];
+        foreach ((string name, bool present) in Present(w))
+        {
+            if (present && Array.IndexOf(allowed, name) < 0)
+            {
+                return Fail(SessionBridgeProtocol.ErrorCodes.Invalid, $"The field '{name}' is not allowed in '{w.Type}'.", w.Id);
+            }
+        }
+
+        try
+        {
+            SessionMessage message = w.Type switch
+            {
+                SessionBridgeProtocol.MessageTypes.Hello => new SessionHello(
+                    RequiredId(w.Session, "session"),
+                    RequiredText(w.Name, "name", SessionBridgeProtocol.MaxNameLength),
+                    RequiredText(w.Cwd, "cwd", SessionBridgeProtocol.MaxCwdLength),
+                    RequiredText(w.Client, "client", SessionBridgeProtocol.MaxClientLength),
+                    w.Protocol is { } p ? (p >= 1 ? p : throw new FieldException("'protocol' must be 1 or greater.")) : null),
+                SessionBridgeProtocol.MessageTypes.Welcome => new SessionWelcome(
+                    w.Protocol is { } wp and >= 1 ? wp : throw new FieldException("'protocol' is required and must be 1 or greater.")),
+                SessionBridgeProtocol.MessageTypes.ItemAdd => new SessionItemAdd(
+                    RequiredId(w.Session, "session"),
+                    RequiredId(w.Id, "id"),
+                    w.Kind is null ? throw new FieldException("'kind' is required.") : ParseKind(w.Kind),
+                    RequiredText(w.Title, "title", SessionBridgeProtocol.MaxTitleLength),
+                    OptionalBlock(w.Body, "body", SessionBridgeProtocol.MaxBodyLength),
+                    Options(w.Options, "options", SessionBridgeProtocol.MaxOptionLength) ?? [],
+                    OptionalBlock(w.Recommend, "recommend", SessionBridgeProtocol.MaxNoteLength),
+                    OptionalBlock(w.Because, "because", SessionBridgeProtocol.MaxNoteLength),
+                    w.Priority is null ? InboxPriority.Medium : ParsePriority(w.Priority),
+                    w.MultiSelect ?? false),
+                SessionBridgeProtocol.MessageTypes.ItemUpdate => ItemUpdate(w),
+                SessionBridgeProtocol.MessageTypes.ItemRemove => new SessionItemRemove(
+                    RequiredId(w.Session, "session"),
+                    RequiredId(w.Id, "id"),
+                    RequiredText(w.Reason, "reason", SessionBridgeProtocol.MaxReasonLength)),
+                SessionBridgeProtocol.MessageTypes.Answer => Answer(w),
+                SessionBridgeProtocol.MessageTypes.AnswerDelivered => new SessionAnswerDelivered(
+                    RequiredId(w.Id, "id"),
+                    w.Session is null ? null : RequiredId(w.Session, "session")),
+                SessionBridgeProtocol.MessageTypes.AnswerFailed => new SessionAnswerFailed(
+                    RequiredId(w.Id, "id"),
+                    RequiredText(w.Reason, "reason", SessionBridgeProtocol.MaxReasonLength),
+                    w.Session is null ? null : RequiredId(w.Session, "session")),
+                SessionBridgeProtocol.MessageTypes.Bye => new SessionBye(RequiredId(w.Session, "session")),
+                SessionBridgeProtocol.MessageTypes.Error => new SessionError(
+                    RequiredCode(w.Code),
+                    RequiredText(w.Message, "message", SessionBridgeProtocol.MaxMessageLength),
+                    w.Id is null ? null : RequiredId(w.Id, "id")),
+                _ => throw new FieldException($"The type '{w.Type}' is not known."),
+            };
+            return new SessionParseResult(message, null);
+        }
+        catch (FieldException ex)
+        {
+            return Fail(SessionBridgeProtocol.ErrorCodes.Invalid, $"'{w.Type}': {ex.Message}", w.Id);
+        }
+    }
+
+    private static SessionItemUpdate ItemUpdate(SessionWire w) =>
+        new(
+            RequiredId(w.Session, "session"),
+            RequiredId(w.Id, "id"),
+            w.Kind is null ? null : ParseKind(w.Kind),
+            w.Title is null ? null : RequiredText(w.Title, "title", SessionBridgeProtocol.MaxTitleLength),
+            OptionalBlock(w.Body, "body", SessionBridgeProtocol.MaxBodyLength),
+            Options(w.Options, "options", SessionBridgeProtocol.MaxOptionLength),
+            OptionalBlock(w.Recommend, "recommend", SessionBridgeProtocol.MaxNoteLength),
+            OptionalBlock(w.Because, "because", SessionBridgeProtocol.MaxNoteLength),
+            w.Priority is null ? null : ParsePriority(w.Priority),
+            w.MultiSelect);
+
+    private static SessionAnswer Answer(SessionWire w)
+    {
+        string? text = OptionalBlock(w.Text, "text", SessionBridgeProtocol.MaxBodyLength);
+        IReadOnlyList<string> choices = Options(w.Choices, "choices", SessionBridgeProtocol.MaxOptionLength) ?? [];
+        if (string.IsNullOrWhiteSpace(text) && choices.Count == 0)
+        {
+            throw new FieldException("an answer needs 'text' or at least one of 'choices'.");
+        }
+
+        return new SessionAnswer(RequiredId(w.Session, "session"), RequiredId(w.Id, "id"), string.IsNullOrEmpty(text) ? null : text, choices);
+    }
+
+    private static IEnumerable<(string Name, bool Present)> Present(SessionWire w) =>
+    [
+        ("session", w.Session is not null),
+        ("name", w.Name is not null),
+        ("cwd", w.Cwd is not null),
+        ("client", w.Client is not null),
+        ("protocol", w.Protocol is not null),
+        ("id", w.Id is not null),
+        ("kind", w.Kind is not null),
+        ("title", w.Title is not null),
+        ("body", w.Body is not null),
+        ("options", w.Options is not null),
+        ("recommend", w.Recommend is not null),
+        ("because", w.Because is not null),
+        ("priority", w.Priority is not null),
+        ("multiSelect", w.MultiSelect is not null),
+        ("text", w.Text is not null),
+        ("choices", w.Choices is not null),
+        ("reason", w.Reason is not null),
+        ("code", w.Code is not null),
+        ("message", w.Message is not null),
+    ];
+
+    private static string RequiredId(string? value, string field) =>
+        value is null ? throw new FieldException($"'{field}' is required.")
+        : IsId(value) ? value
+        : throw new FieldException($"'{field}' must be 1 to {SessionBridgeProtocol.MaxIdLength} of the characters A-Z a-z 0-9 . _ : -");
+
+    private static string RequiredCode(string? value) =>
+        value is { Length: > 0 and <= SessionBridgeProtocol.MaxCodeLength } && value.All(char.IsAsciiLetterOrDigit)
+            ? value
+            : throw new FieldException($"'code' is required: 1 to {SessionBridgeProtocol.MaxCodeLength} ASCII letters or digits.");
+
+    // A single-line display string: not empty or blank, no control or bidirectional override characters, at most max chars.
+    private static string RequiredText(string? value, string field, int max)
+    {
+        if (value is null)
+        {
+            throw new FieldException($"'{field}' is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new FieldException($"'{field}' must not be empty.");
+        }
+
+        CheckText(value, field, max, multiLine: false);
+        return value;
+    }
+
+    // A multi-line display string (line breaks and tabs allowed); null stays null.
+    private static string? OptionalBlock(string? value, string field, int max)
+    {
+        if (value is not null)
+        {
+            CheckText(value, field, max, multiLine: true);
+        }
+
+        return value;
+    }
+
+    private static string[]? Options(string?[]? values, string field, int maxLength)
+    {
+        if (values is null)
+        {
+            return null;
+        }
+
+        if (values.Length > SessionBridgeProtocol.MaxOptions)
+        {
+            throw new FieldException($"'{field}' has more than {SessionBridgeProtocol.MaxOptions} entries.");
+        }
+
+        var result = new string[values.Length];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < values.Length; i++)
+        {
+            result[i] = RequiredText(values[i], $"{field}[{i}]", maxLength);
+            if (!seen.Add(result[i]))
+            {
+                throw new FieldException($"'{field}' lists '{OneLine(result[i], 60)}' twice.");
+            }
+        }
+
+        return result;
+    }
+
+    private static void CheckText(string value, string field, int max, bool multiLine)
+    {
+        if (value.Length > max)
+        {
+            throw new FieldException($"'{field}' is longer than {max} characters.");
+        }
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 < value.Length && char.IsLowSurrogate(value[i + 1]))
+                {
+                    i++;
+                    continue;
+                }
+
+                throw new FieldException($"'{field}' holds a broken surrogate pair.");
+            }
+
+            if (char.IsLowSurrogate(c))
+            {
+                throw new FieldException($"'{field}' holds a broken surrogate pair.");
+            }
+
+            if (char.IsControl(c) && !(multiLine && c is '\n' or '\r' or '\t'))
+            {
+                throw new FieldException($"'{field}' holds a control character (U+{(int)c:X4}).");
+            }
+
+            if (IsBidiControl(c))
+            {
+                throw new FieldException($"'{field}' holds a bidirectional formatting character (U+{(int)c:X4}).");
+            }
+        }
+    }
+
+    // Embedding, override and isolate controls: they can make shown text read differently from what it is.
+    private static bool IsBidiControl(char c) => c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';
+
+    private static InboxItemKind ParseKind(string value) => value switch
+    {
+        "question" => InboxItemKind.Question,
+        "task" => InboxItemKind.Task,
+        "note" => InboxItemKind.Note,
+        _ => throw new FieldException($"'kind' must be question, task or note, not '{OneLine(value, 40)}'."),
+    };
+
+    private static InboxPriority ParsePriority(string value) => value switch
+    {
+        "low" => InboxPriority.Low,
+        "medium" => InboxPriority.Medium,
+        "high" => InboxPriority.High,
+        _ => throw new FieldException($"'priority' must be low, medium or high, not '{OneLine(value, 40)}'."),
+    };
+
+    private static string ToWire(InboxItemKind kind) => kind switch
+    {
+        InboxItemKind.Question => "question",
+        InboxItemKind.Task => "task",
+        InboxItemKind.Note => "note",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
+
+    private static string ToWire(InboxPriority priority) => priority switch
+    {
+        InboxPriority.Low => "low",
+        InboxPriority.Medium => "medium",
+        InboxPriority.High => "high",
+        _ => throw new ArgumentOutOfRangeException(nameof(priority), priority, null),
+    };
+
+    private static SessionWire ToWire(SessionMessage message) => message switch
+    {
+        SessionHello m => new SessionWire { Type = m.Type, Session = m.Session, Name = m.Name, Cwd = m.Cwd, Client = m.Client, Protocol = m.Protocol },
+        SessionWelcome m => new SessionWire { Type = m.Type, Protocol = m.Protocol },
+        SessionItemAdd m => new SessionWire
+        {
+            Type = m.Type, Session = m.Session, Id = m.Id, Kind = ToWire(m.Kind), Title = m.Title, Body = m.Body,
+            Options = m.Options is { Count: > 0 } o ? [.. o] : null, Recommend = m.Recommend, Because = m.Because,
+            Priority = ToWire(m.Priority), MultiSelect = m.MultiSelect ? true : null,
+        },
+        SessionItemUpdate m => new SessionWire
+        {
+            Type = m.Type, Session = m.Session, Id = m.Id, Kind = m.Kind is { } k ? ToWire(k) : null, Title = m.Title, Body = m.Body,
+            Options = m.Options is { } o ? [.. o] : null, Recommend = m.Recommend, Because = m.Because,
+            Priority = m.Priority is { } p ? ToWire(p) : null, MultiSelect = m.MultiSelect,
+        },
+        SessionItemRemove m => new SessionWire { Type = m.Type, Session = m.Session, Id = m.Id, Reason = m.Reason },
+        SessionAnswer m => new SessionWire
+        {
+            Type = m.Type, Session = m.Session, Id = m.Id, Text = m.Text, Choices = m.Choices is { Count: > 0 } c ? [.. c] : null,
+        },
+        SessionAnswerDelivered m => new SessionWire { Type = m.Type, Id = m.Id, Session = m.Session },
+        SessionAnswerFailed m => new SessionWire { Type = m.Type, Id = m.Id, Reason = m.Reason, Session = m.Session },
+        SessionBye m => new SessionWire { Type = m.Type, Session = m.Session },
+        SessionError m => new SessionWire { Type = m.Type, Code = m.Code, Message = m.Message, Id = m.Id },
+        _ => throw new ArgumentException($"Unknown message type {message.GetType().Name}.", nameof(message)),
+    };
+
+    private static SessionParseResult Fail(string code, string message, string? id = null) => new(null, Error(code, message, id));
+
+    // Text of our own error messages, made single-line and short: control characters become spaces.
+    private static string OneLine(string text, int max)
+    {
+        var builder = new StringBuilder(Math.Min(text.Length, max + 1));
+        foreach (char c in text)
+        {
+            if (builder.Length >= max - 1)
+            {
+                builder.Append('…');
+                break;
+            }
+
+            builder.Append(char.IsControl(c) || IsBidiControl(c) || char.IsSurrogate(c) ? ' ' : c);
+        }
+
+        string result = builder.ToString().Trim();
+        return result.Length == 0 ? "(no message)" : result;
+    }
+
+    private sealed class FieldException(string message) : Exception(message);
+}
+
+/// <summary>The flat wire shape of every message (one optional property per field name).</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed class SessionWire
+{
+    public string? Type { get; init; }
+
+    public string? Session { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? Cwd { get; init; }
+
+    public string? Client { get; init; }
+
+    public int? Protocol { get; init; }
+
+    public string? Id { get; init; }
+
+    public string? Kind { get; init; }
+
+    public string? Title { get; init; }
+
+    public string? Body { get; init; }
+
+    public string?[]? Options { get; init; }
+
+    public string? Recommend { get; init; }
+
+    public string? Because { get; init; }
+
+    public string? Priority { get; init; }
+
+    public bool? MultiSelect { get; init; }
+
+    public string? Text { get; init; }
+
+    public string?[]? Choices { get; init; }
+
+    public string? Reason { get; init; }
+
+    public string? Code { get; init; }
+
+    public string? Message { get; init; }
+}
+
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    AllowDuplicateProperties = false,
+    MaxDepth = 4)]
+[JsonSerializable(typeof(SessionWire))]
+internal sealed partial class SessionWireContext : JsonSerializerContext;

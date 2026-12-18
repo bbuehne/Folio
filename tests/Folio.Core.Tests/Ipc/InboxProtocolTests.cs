@@ -1,0 +1,308 @@
+using System.Collections.Concurrent;
+using System.IO.Pipes;
+using System.Text.Json;
+using Folio.Core.Ipc;
+using Folio.Core.SessionBridge;
+using Folio.Core.Tests.SessionBridge;
+using Xunit;
+using static Folio.Core.Tests.Ipc.IpcTestSupport;
+using Codes = Folio.Core.SessionBridge.SessionBridgeProtocol.ErrorCodes;
+
+namespace Folio.Core.Tests.Ipc;
+
+/// <summary>The <c>inbox</c> capability over the real instance pipe (ADR 0840): negotiation, the session conversation, the
+/// endpoint's own validation, routing of answers to their session only, and how a session ends.</summary>
+public sealed class InboxProtocolTests : IAsyncLifetime
+{
+    private static readonly SessionHello Hello = new("s-1", "Folio work", @"C:\src\folio", "test/1");
+
+    private readonly FakeInboxHost _host = new();
+    private readonly ConcurrentQueue<Exception> _connectionErrors = new();
+    private InstanceIdentity? _identity;
+    private InstanceServer? _server;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private InstanceIdentity Identity => _identity!;
+
+    public ValueTask InitializeAsync()
+    {
+        _identity = NewIdentity();
+        _server = StartServer(_identity, new InboxEndpoint(_host));
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync() => await _server!.DisposeAsync();
+
+    private InstanceServer StartServer(InstanceIdentity identity, InboxEndpoint? inbox, DisplayEndpoint? display = null) =>
+        InstanceServer.Start(
+            identity.PipeName,
+            new FakeShell().HandleAsync,
+            new InstanceServerOptions
+            {
+                HandshakeTimeout = TimeSpan.FromSeconds(5),
+                ConnectionError = _connectionErrors.Enqueue,
+                Inbox = inbox,
+                Display = display,
+            });
+
+    private Task<InboxClient> ConnectAsync(SessionHello? hello = null) =>
+        InboxClient.ConnectAsync(Identity.PipeName, hello ?? Hello, Guard, Guard, Ct);
+
+    private static async Task<SessionMessage> ReceiveAsync(InboxClient client) =>
+        await client.ReceiveAsync(Ct).WaitAsync(Guard, Ct) ?? throw new Xunit.Sdk.XunitException("Folio closed the connection.");
+
+    private static string Inbox(string payload) => $$"""{"v":1,"type":"inbox","payload":{{payload}}}""";
+
+    private static async Task<JsonElement> ReceiveInboxPayloadAsync(Stream pipe)
+    {
+        (string type, JsonElement payload) = (await IpcTestSupport.ReceiveAsync(pipe))!.Value;
+        Assert.Equal("inbox", type);
+        return payload;
+    }
+
+    [Fact]
+    public async Task Welcome_AnnouncesInbox_AfterTheOtherCapabilities()
+    {
+        await using InstanceClient client = await IpcTestSupport.ConnectAsync(Identity);
+        Assert.Equal([IpcProtocol.OpenCapability, InboxProtocol.Capability], client.ServerCapabilities);
+
+        InstanceIdentity both = NewIdentity();
+        await using InstanceServer server = StartServer(both, new InboxEndpoint(_host), new DisplayEndpoint(new Mcp.FakeDisplay()));
+        await using InstanceClient bothClient = await IpcTestSupport.ConnectAsync(both);
+        Assert.Equal([IpcProtocol.OpenCapability, DisplayProtocol.Capability, InboxProtocol.Capability], bothClient.ServerCapabilities);
+    }
+
+    [Fact]
+    public async Task WithoutTheEndpoint_TheClientReportsInboxUnavailable_AndTheTypeIsUnknown()
+    {
+        InstanceIdentity identity = NewIdentity();
+        await using InstanceServer server = StartServer(identity, inbox: null);
+
+        await Assert.ThrowsAsync<InboxUnavailableException>(() => InboxClient.ConnectAsync(identity.PipeName, Hello, Guard, Guard, Ct));
+
+        await using NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(identity);
+        await SendJsonAsync(pipe, Inbox(SessionBridgeCodec.Serialize(Hello)));
+        Assert.Equal(IpcProtocol.ErrorCodes.UnknownType, await ReceiveErrorCodeAsync(pipe));
+    }
+
+    [Fact]
+    public async Task Hello_IsWelcomed_AndTheHostSeesTheSession()
+    {
+        await using InboxClient client = await ConnectAsync();
+
+        FakeSession session = await _host.NextSessionAsync();
+        Assert.Equal(new SessionWelcome(SessionBridgeProtocol.Version), client.Welcome);
+        Assert.Equal(Hello, session.Hello);
+    }
+
+    [Fact]
+    public async Task Items_ReachTheHost_InOrder()
+    {
+        await using InboxClient client = await ConnectAsync();
+        FakeSession session = await _host.NextSessionAsync();
+        var add = new SessionItemAdd("s-1", "q1", InboxItemKind.Question, "Port?", "Body", ["80", "8080"], "8080", "free", InboxPriority.High, false);
+
+        await client.SendAsync(add, Ct);
+        await client.SendAsync(new SessionItemUpdate("s-1", "q1", Title: "Which port?"), Ct);
+        await client.SendAsync(new SessionItemRemove("s-1", "q1", "assumed"), Ct);
+        await client.SendAsync(new SessionAnswerDelivered("q0"), Ct);
+        await client.SendAsync(new SessionAnswerFailed("q0", "busy", "s-1"), Ct);
+
+        Assert.Equal("q1", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        Assert.Equal("Which port?", Assert.IsType<SessionItemUpdate>(await session.NextMessageAsync()).Title);
+        Assert.IsType<SessionItemRemove>(await session.NextMessageAsync());
+        Assert.IsType<SessionAnswerDelivered>(await session.NextMessageAsync());
+        Assert.Equal("busy", Assert.IsType<SessionAnswerFailed>(await session.NextMessageAsync()).Reason);
+    }
+
+    [Fact]
+    public async Task AMessageForAnotherSession_IsRefused_AndNeverReachesTheHost()
+    {
+        await using InboxClient client = await ConnectAsync();
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(new SessionItemAdd("s-2", "q1", InboxItemKind.Note, "Spoof", null, [], null, null, InboxPriority.High, false), Ct);
+        await client.SendAsync(new SessionAnswerDelivered("q9", "s-2"), Ct);
+        await client.SendAsync(new SessionItemAdd("s-1", "q2", InboxItemKind.Note, "Real", null, [], null, null, InboxPriority.Low, false), Ct);
+
+        SessionError first = Assert.IsType<SessionError>(await ReceiveAsync(client));
+        SessionError second = Assert.IsType<SessionError>(await ReceiveAsync(client));
+        Assert.Equal((Codes.WrongSession, "q1"), (first.Code, first.Id));
+        Assert.Equal((Codes.WrongSession, "q9"), (second.Code, second.Id));
+        Assert.Equal("q2", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        Assert.False(session.TryGetMessage(out _));
+    }
+
+    [Fact]
+    public async Task ASecondHello_IsRefused_AndTheConnectionGoesOn()
+    {
+        await using InboxClient client = await ConnectAsync();
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(Hello with { Session = "s-2" }, Ct);
+        await client.SendAsync(new SessionItemAdd("s-1", "q1", InboxItemKind.Note, "n", null, [], null, null, InboxPriority.Low, false), Ct);
+
+        Assert.Equal(Codes.HelloFirst, Assert.IsType<SessionError>(await ReceiveAsync(client)).Code);
+        Assert.IsType<SessionItemAdd>(await session.NextMessageAsync());
+        Assert.Single(_host.Hellos);
+    }
+
+    [Fact]
+    public async Task InvalidPayloads_AreAnsweredWithAnError_AndTheConnectionGoesOn()
+    {
+        await using NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(Identity);
+        await SendJsonAsync(pipe, Inbox(SessionBridgeCodec.Serialize(Hello)));
+        Assert.Equal("welcome", (await ReceiveInboxPayloadAsync(pipe)).GetProperty("type").GetString());
+        FakeSession session = await _host.NextSessionAsync();
+
+        await SendJsonAsync(pipe, Inbox("""{"type":"approve","session":"s-1"}"""));
+        await SendJsonAsync(pipe, Inbox("""{"type":"item.add","session":"s-1","id":"q1","kind":"note","title":"\u202Eevil"}"""));
+        await SendJsonAsync(pipe, Inbox("""{"type":"answer","session":"s-1","id":"q1","text":"self-answer"}"""));
+        await SendJsonAsync(pipe, Inbox("\"just a string\""));
+        await SendJsonAsync(pipe, Inbox("""{"type":"item.add","session":"s-1","id":"q2","kind":"note","title":"ok"}"""));
+
+        string[] codes = new string[4];
+        for (int i = 0; i < codes.Length; i++)
+        {
+            JsonElement error = await ReceiveInboxPayloadAsync(pipe);
+            Assert.Equal("error", error.GetProperty("type").GetString());
+            codes[i] = error.GetProperty("code").GetString()!;
+        }
+
+        Assert.Equal([Codes.UnknownType, Codes.Invalid, Codes.UnknownType, Codes.Malformed], codes);
+        Assert.Equal("q2", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        Assert.False(session.HasEnded);
+    }
+
+    [Fact]
+    public async Task AFirstMessageThatIsNotHello_IsRefused_AndTheConnectionEnds()
+    {
+        await using NamedPipeClientStream pipe = await ConnectRawAfterHelloAsync(Identity);
+
+        await SendJsonAsync(pipe, Inbox("""{"type":"item.add","session":"s-1","id":"q1","kind":"note","title":"t"}"""));
+
+        Assert.Equal(Codes.HelloFirst, (await ReceiveInboxPayloadAsync(pipe)).GetProperty("code").GetString());
+        Assert.Null(await IpcTestSupport.ReceiveAsync(pipe));
+        Assert.Empty(_host.Hellos);
+    }
+
+    [Fact]
+    public async Task AnUnsupportedProtocol_IsRefused()
+    {
+        SessionRefusedException refused = await Assert.ThrowsAsync<SessionRefusedException>(() => ConnectAsync(Hello with { Protocol = 2 }));
+
+        Assert.Equal(Codes.UnsupportedProtocol, refused.Error.Code);
+        Assert.Empty(_host.Hellos);
+    }
+
+    [Fact]
+    public async Task TheHostsRefusal_ReachesTheBridge()
+    {
+        _host.Refusal = SessionBridgeCodec.Error(Codes.TooManySessions, "full");
+
+        SessionRefusedException refused = await Assert.ThrowsAsync<SessionRefusedException>(() => ConnectAsync());
+
+        Assert.Equal(Codes.TooManySessions, refused.Error.Code);
+    }
+
+    [Fact]
+    public async Task AnAnswer_GoesToItsSessionOnly()
+    {
+        await using InboxClient one = await ConnectAsync();
+        FakeSession sessionOne = await _host.NextSessionAsync();
+        await using InboxClient two = await ConnectAsync(Hello with { Session = "s-2", Name = "Other" });
+        FakeSession sessionTwo = await _host.NextSessionAsync();
+
+        // The pipe has no buffer: a send completes when the bridge has read it, as the real bridge always does.
+        Task toTwo = sessionTwo.Peer.SendAnswerAsync(new SessionAnswer("s-2", "q1", "for two", []), Ct);
+        Task toOne = sessionOne.Peer.SendAnswerAsync(new SessionAnswer("s-1", "q1", null, ["yes"]), Ct);
+
+        Assert.Equal("for two", Assert.IsType<SessionAnswer>(await ReceiveAsync(two)).Text);
+        Assert.Equal(["yes"], Assert.IsType<SessionAnswer>(await ReceiveAsync(one)).Choices);
+        await Task.WhenAll(toTwo, toOne).WaitAsync(Guard, Ct);
+
+        // A peer refuses an answer addressed to any other session, so one session's answer can never travel on another's pipe.
+        await Assert.ThrowsAsync<ArgumentException>(() => sessionOne.Peer.SendAnswerAsync(new SessionAnswer("s-2", "q1", "cross", []), Ct));
+    }
+
+    [Fact]
+    public async Task ABridgeThatStopsReading_DoesNotStopFolioFromReadingIt()
+    {
+        await using InboxClient client = await ConnectAsync();
+        FakeSession session = await _host.NextSessionAsync();
+
+        // Three refusals queue up unread while the session keeps sending; the next valid item still arrives.
+        for (int i = 0; i < 3; i++)
+        {
+            await client.SendAsync(new SessionItemAdd("s-2", $"x{i}", InboxItemKind.Note, "n", null, [], null, null, InboxPriority.Low, false), Ct);
+        }
+
+        await client.SendAsync(new SessionItemAdd("s-1", "ok", InboxItemKind.Note, "n", null, [], null, null, InboxPriority.Low, false), Ct);
+
+        Assert.Equal("ok", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        for (int i = 0; i < 3; i++)
+        {
+            Assert.Equal(Codes.WrongSession, Assert.IsType<SessionError>(await ReceiveAsync(client)).Code);
+        }
+    }
+
+    [Fact]
+    public async Task Bye_EndsTheSession_OnceAndAsBye()
+    {
+        InboxClient client = await ConnectAsync();
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(new SessionBye("s-1"), Ct);
+
+        Assert.Equal(InboxSessionEnd.Bye, await session.Ended);
+        await client.DisposeAsync();
+        await Assert.ThrowsAsync<IpcConnectionLostException>(() => session.Peer.SendAnswerAsync(new SessionAnswer("s-1", "q1", "late", []), Ct));
+        Assert.Equal(1, session.EndCalls);
+    }
+
+    [Fact]
+    public async Task ClosingThePipe_EndsTheSession_AsConnectionLost()
+    {
+        InboxClient client = await ConnectAsync();
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.DisposeAsync();
+
+        Assert.Equal(InboxSessionEnd.ConnectionLost, await session.Ended);
+    }
+
+    [Fact]
+    public async Task FolioShuttingDown_EndsTheSession_AndTheBridgeHearsIt()
+    {
+        InstanceIdentity identity = NewIdentity();
+        InstanceServer server = StartServer(identity, new InboxEndpoint(_host));
+        await using InboxClient client = await InboxClient.ConnectAsync(identity.PipeName, Hello, Guard, Guard, Ct);
+        FakeSession session = await _host.NextSessionAsync();
+        Task<SessionMessage?> receive = client.ReceiveAsync(Ct); // the bridge always listens
+
+        await server.DisposeAsync();
+
+        Assert.Equal(InboxSessionEnd.FolioShuttingDown, await session.Ended);
+        IpcRemoteErrorException error = await Assert.ThrowsAsync<IpcRemoteErrorException>(() => receive.WaitAsync(Guard, Ct));
+        Assert.Equal(IpcProtocol.ErrorCodes.ShuttingDown, error.Code);
+    }
+
+    [Fact]
+    public async Task TheSessionConnection_OutlivesTheHandshakeTimeout()
+    {
+        InstanceIdentity identity = NewIdentity();
+        await using InstanceServer server = InstanceServer.Start(
+            identity.PipeName,
+            new FakeShell().HandleAsync,
+            new InstanceServerOptions { HandshakeTimeout = TimeSpan.FromMilliseconds(300), Inbox = new InboxEndpoint(_host) });
+        await using InboxClient client = await InboxClient.ConnectAsync(identity.PipeName, Hello, Guard, Guard, Ct);
+        FakeSession session = await _host.NextSessionAsync();
+
+        await Task.Delay(TimeSpan.FromMilliseconds(800), Ct);
+        await client.SendAsync(new SessionItemAdd("s-1", "late", InboxItemKind.Note, "Still here", null, [], null, null, InboxPriority.Low, false), Ct);
+
+        Assert.Equal("late", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        Assert.False(session.HasEnded);
+    }
+}

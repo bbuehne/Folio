@@ -1,0 +1,178 @@
+namespace Folio.Core.SessionBridge;
+
+/// <summary>
+/// The Claude session bridge protocol (ADR 0840, concept docs/design/claude-session-bridge.md section 5): JSON lines between a
+/// session's <c>folio-link</c> mod and <c>folio bridge</c> (one object per line, UTF-8, <c>\n</c> or <c>\r\n</c> ends a line), and the
+/// same objects carried on Folio's instance pipe under the <c>inbox</c> capability (<see cref="Ipc.InboxProtocol"/>).
+/// <para>Every object has a <c>type</c>. The set of types is closed: a session can add, change and remove items (questions,
+/// tasks, notes) and acknowledge answers; Folio can only welcome, answer with what the person typed or chose, and report errors.
+/// There is no type that approves a permission prompt, changes a mode or runs a command (concept section 6).</para>
+/// <para>Validation is strict: unknown types and unknown or misplaced fields are rejected, sizes are capped, identifiers use a
+/// small character set, and display text may not hold control characters (single-line fields) or bidirectional override
+/// characters. Every string from a session is display data for Folio: never a path to open, a link to follow or a command.</para>
+/// </summary>
+public static class SessionBridgeProtocol
+{
+    /// <summary>The protocol version this build speaks (the only one so far).</summary>
+    public const int Version = 1;
+
+    /// <summary>Largest line, in UTF-8 bytes without the line end. A longer line is discarded up to its end and answered with
+    /// <see cref="ErrorCodes.LineTooLong"/>.</summary>
+    public const int MaxLineBytes = 64 * 1024;
+
+    /// <summary>Longest <c>session</c> and item <c>id</c>: 1..128 of <c>A-Z a-z 0-9 . _ : -</c>.</summary>
+    public const int MaxIdLength = 128;
+
+    /// <summary>Longest session <c>name</c> (single line).</summary>
+    public const int MaxNameLength = 200;
+
+    /// <summary>Longest <c>cwd</c> (single line; shown only, never opened or resolved).</summary>
+    public const int MaxCwdLength = 1024;
+
+    /// <summary>Longest <c>client</c> (single line).</summary>
+    public const int MaxClientLength = 100;
+
+    /// <summary>Longest item <c>title</c> (single line).</summary>
+    public const int MaxTitleLength = 500;
+
+    /// <summary>Longest item <c>body</c> and answer <c>text</c> (multi-line: <c>\n</c>, <c>\r</c> and <c>\t</c> allowed).</summary>
+    public const int MaxBodyLength = 20_000;
+
+    /// <summary>Most <c>options</c> of an item and <c>choices</c> of an answer.</summary>
+    public const int MaxOptions = 12;
+
+    /// <summary>Longest option label (single line).</summary>
+    public const int MaxOptionLength = 300;
+
+    /// <summary>Longest <c>recommend</c> and <c>because</c> (multi-line).</summary>
+    public const int MaxNoteLength = 2_000;
+
+    /// <summary>Longest <c>reason</c> (single line).</summary>
+    public const int MaxReasonLength = 500;
+
+    /// <summary>Longest error <c>code</c>.</summary>
+    public const int MaxCodeLength = 64;
+
+    /// <summary>Longest error <c>message</c> (single line).</summary>
+    public const int MaxMessageLength = 2_000;
+
+    /// <summary>Wire names of the message types.</summary>
+    public static class MessageTypes
+    {
+        /// <summary>Session -> Folio, first: <c>{session, name, cwd, client, protocol?}</c>.</summary>
+        public const string Hello = "hello";
+
+        /// <summary>Folio -> session, the answer to <see cref="Hello"/>: <c>{protocol}</c>.</summary>
+        public const string Welcome = "welcome";
+
+        /// <summary>Session -> Folio: <c>{session, id, kind, title, body?, options?, recommend?, because?, priority?, multiSelect?}</c>.</summary>
+        public const string ItemAdd = "item.add";
+
+        /// <summary>Session -> Folio: <c>{session, id}</c> plus any of the fields of <see cref="ItemAdd"/> that changed.</summary>
+        public const string ItemUpdate = "item.update";
+
+        /// <summary>Session -> Folio: <c>{session, id, reason}</c>.</summary>
+        public const string ItemRemove = "item.remove";
+
+        /// <summary>Folio -> session: <c>{session, id, text?, choices?}</c>, only what the person typed or chose.</summary>
+        public const string Answer = "answer";
+
+        /// <summary>Session -> Folio: <c>{id, session?}</c>, the answer reached the session.</summary>
+        public const string AnswerDelivered = "answer.delivered";
+
+        /// <summary>Session -> Folio: <c>{id, reason, session?}</c>, the answer could not be given to the session.</summary>
+        public const string AnswerFailed = "answer.failed";
+
+        /// <summary>Session -> Folio: <c>{session}</c>, the session ends.</summary>
+        public const string Bye = "bye";
+
+        /// <summary>Folio or the bridge -> session: <c>{code, message, id?}</c>.</summary>
+        public const string Error = "error";
+    }
+
+    /// <summary>Values of <c>error.code</c>. A receiver that does not know a code treats it as a refusal of the message it names.</summary>
+    public static class ErrorCodes
+    {
+        /// <summary>The line is not one JSON object of the expected shape (bad JSON, bad UTF-8, a wrong value type, a duplicate field).</summary>
+        public const string Malformed = "malformed";
+
+        /// <summary>The line is longer than <see cref="MaxLineBytes"/>.</summary>
+        public const string LineTooLong = "lineTooLong";
+
+        /// <summary>The <c>type</c> is not one this side accepts.</summary>
+        public const string UnknownType = "unknownType";
+
+        /// <summary>A field is missing, not allowed for the type, too long, or holds characters that are not allowed.</summary>
+        public const string Invalid = "invalid";
+
+        /// <summary>A message arrived before <c>hello</c>, or a second <c>hello</c> arrived.</summary>
+        public const string HelloFirst = "helloFirst";
+
+        /// <summary>The message names another session than the connection's <c>hello</c>.</summary>
+        public const string WrongSession = "wrongSession";
+
+        /// <summary><c>hello.protocol</c> is not a version this build speaks.</summary>
+        public const string UnsupportedProtocol = "unsupportedProtocol";
+
+        /// <summary>No Folio could be reached or started.</summary>
+        public const string FolioUnavailable = "folioUnavailable";
+
+        /// <summary>The running Folio does not accept sessions (too old, or the Inbox is not available in it).</summary>
+        public const string InboxUnavailable = "inboxUnavailable";
+
+        /// <summary>The connection to Folio was lost; the bridge exits.</summary>
+        public const string Disconnected = "disconnected";
+
+        /// <summary>Another live connection already uses this session id.</summary>
+        public const string SessionInUse = "sessionInUse";
+
+        /// <summary>Folio holds as many sessions as it accepts.</summary>
+        public const string TooManySessions = "tooManySessions";
+
+        /// <summary>The session holds as many items as Folio accepts.</summary>
+        public const string TooManyItems = "tooManyItems";
+
+        /// <summary><c>item.add</c> used an id that is open already.</summary>
+        public const string DuplicateItem = "duplicateItem";
+
+        /// <summary>The message names an item (or an answer) Folio does not have.</summary>
+        public const string UnknownItem = "unknownItem";
+    }
+}
+
+/// <summary>What an item is (<c>kind</c>): <c>question</c>, <c>task</c> or <c>note</c>.</summary>
+public enum InboxItemKind
+{
+    /// <summary>Something the session asks the person; it can be answered.</summary>
+    Question,
+
+    /// <summary>Something only the person can do; it can be answered (done, cannot do, a remark).</summary>
+    Task,
+
+    /// <summary>Information only; it can still be answered with a remark.</summary>
+    Note,
+}
+
+/// <summary>How urgent an item is (<c>priority</c>); <c>medium</c> when not given.</summary>
+public enum InboxPriority
+{
+    /// <summary><c>low</c>.</summary>
+    Low,
+
+    /// <summary><c>medium</c> (the default).</summary>
+    Medium,
+
+    /// <summary><c>high</c>.</summary>
+    High,
+}
+
+/// <summary>Which way a message travels; each direction accepts its own closed set of types.</summary>
+public enum SessionBridgeDirection
+{
+    /// <summary>From a session (the mod, through the bridge) to Folio: hello, item.add, item.update, item.remove,
+    /// answer.delivered, answer.failed, bye.</summary>
+    ToFolio,
+
+    /// <summary>From Folio (or the bridge itself) to a session: welcome, answer, error.</summary>
+    ToSession,
+}

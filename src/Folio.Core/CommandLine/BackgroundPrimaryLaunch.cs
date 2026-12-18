@@ -30,13 +30,14 @@ public static class BackgroundPrimaryLaunch
     /// serves the same identity. Nothing else: the waiting launch forwards its own paths and flags afterwards.
     /// (<c>FOLIO_DATA_DIR</c> and <c>FOLIO_NO_ACTIVATE</c> reach it through the environment.) A <c>folio mcp</c> launch
     /// (<see cref="LaunchOptions.Mcp"/>) adds <see cref="CommandLineParser.QuietStartOption"/>: a primary started for a
-    /// display command never takes the foreground (ADR 0714 amendment, folio-cat).
+    /// display command never takes the foreground (ADR 0714 amendment, folio-cat). So does a <c>folio bridge</c> launch
+    /// (<see cref="LaunchOptions.SessionBridge"/>, ADR 0840): a Claude session starting must never bring Folio forward.
     /// </summary>
     public static IReadOnlyList<string> Arguments(LaunchOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         var arguments = new List<string>(4) { CommandLineParser.BackgroundPrimaryOption };
-        if (options.Mcp)
+        if (options.Mcp || options.SessionBridge)
         {
             arguments.Add(CommandLineParser.QuietStartOption);
         }

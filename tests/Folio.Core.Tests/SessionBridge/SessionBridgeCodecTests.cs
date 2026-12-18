@@ -1,0 +1,291 @@
+using System.Text;
+using Folio.Core.SessionBridge;
+using Xunit;
+using Codes = Folio.Core.SessionBridge.SessionBridgeProtocol.ErrorCodes;
+
+namespace Folio.Core.Tests.SessionBridge;
+
+/// <summary>The session bridge codec (ADR 0840): round trips of every message, and strict validation of everything a session or
+/// Folio may send.</summary>
+public sealed class SessionBridgeCodecTests
+{
+    private static SessionMessage RoundTrip(SessionMessage message)
+    {
+        string line = SessionBridgeCodec.Serialize(message);
+        Assert.DoesNotContain('\n', line);
+        SessionParseResult parsed = SessionBridgeCodec.Parse(line, SessionBridgeCodec.DirectionOf(message.Type)!.Value);
+        Assert.Null(parsed.Error);
+        return parsed.Message!;
+    }
+
+    private static SessionError ToFolioError(string line)
+    {
+        SessionParseResult parsed = SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToFolio);
+        Assert.Null(parsed.Message);
+        return parsed.Error!;
+    }
+
+    private static string Code(string line) => ToFolioError(line).Code;
+
+    [Fact]
+    public void Hello_And_Welcome_RoundTrip()
+    {
+        var hello = new SessionHello("s-1", "Folio work", @"C:\Users\me\Development\Folio", "folio-link/0.1", 1);
+        Assert.Equal(hello, RoundTrip(hello));
+        Assert.Equal(hello with { Protocol = null }, RoundTrip(hello with { Protocol = null }));
+        Assert.Equal(new SessionWelcome(1), RoundTrip(new SessionWelcome(1)));
+    }
+
+    [Fact]
+    public void ItemAdd_RoundTrips_WithEveryField_AndWithTheMinimum()
+    {
+        var full = new SessionItemAdd(
+            "s-1", "q42", InboxItemKind.Question, "Which port?", "Line one\nline two\twith a tab\r\n", ["8080", "9090"],
+            "8080", "It is free.", InboxPriority.High, MultiSelect: true);
+        var parsed = (SessionItemAdd)RoundTrip(full);
+        Assert.Equal(full.Options, parsed.Options);
+        Assert.Equal(full with { Options = parsed.Options }, parsed);
+
+        var minimal = (SessionItemAdd)SessionBridgeCodec.Parse(
+            """{"type":"item.add","session":"s-1","id":"t1","kind":"task","title":"Merge PR 42"}""", SessionBridgeDirection.ToFolio).Message!;
+        Assert.Equal(InboxPriority.Medium, minimal.Priority);
+        Assert.False(minimal.MultiSelect);
+        Assert.Empty(minimal.Options);
+        Assert.Null(minimal.Body);
+        Assert.Equal(InboxItemKind.Task, minimal.Kind);
+    }
+
+    [Fact]
+    public void ItemUpdate_Remove_AnswerAcks_Bye_Error_RoundTrip()
+    {
+        var update = (SessionItemUpdate)RoundTrip(new SessionItemUpdate("s-1", "q42", Title: "New title", Priority: InboxPriority.Low, Options: ["a"]));
+        Assert.Equal(("New title", InboxPriority.Low, (InboxItemKind?)null, (bool?)null), (update.Title, update.Priority, update.Kind, update.MultiSelect));
+        Assert.Equal(["a"], update.Options!);
+
+        Assert.Equal(new SessionItemRemove("s-1", "q42", "assumed"), RoundTrip(new SessionItemRemove("s-1", "q42", "assumed")));
+        Assert.Equal(new SessionAnswerDelivered("q42"), RoundTrip(new SessionAnswerDelivered("q42")));
+        Assert.Equal(new SessionAnswerDelivered("q42", "s-1"), RoundTrip(new SessionAnswerDelivered("q42", "s-1")));
+        Assert.Equal(new SessionAnswerFailed("q42", "turn running"), RoundTrip(new SessionAnswerFailed("q42", "turn running")));
+        Assert.Equal(new SessionBye("s-1"), RoundTrip(new SessionBye("s-1")));
+        Assert.Equal(new SessionError("invalid", "bad", "q42"), RoundTrip(new SessionError("invalid", "bad", "q42")));
+    }
+
+    [Fact]
+    public void Answer_RoundTrips_TextAndOrChoices()
+    {
+        var both = (SessionAnswer)RoundTrip(new SessionAnswer("s-1", "q42", "Use 8080.\nThanks", ["8080"]));
+        Assert.Equal("Use 8080.\nThanks", both.Text);
+        Assert.Equal(["8080"], both.Choices);
+
+        var textOnly = (SessionAnswer)RoundTrip(new SessionAnswer("s-1", "q42", "Yes", []));
+        Assert.Empty(textOnly.Choices);
+
+        var choiceOnly = (SessionAnswer)RoundTrip(new SessionAnswer("s-1", "q42", null, ["a", "b"]));
+        Assert.Null(choiceOnly.Text);
+    }
+
+    [Fact]
+    public void Serialize_EscapesNonAsciiAndMarkup_AndStaysOneLine()
+    {
+        string line = SessionBridgeCodec.Serialize(new SessionAnswer("s-1", "q1", "Grüße <b>&\nnext", []));
+
+        Assert.True(line.All(c => c < 128));
+        Assert.DoesNotContain('\n', line);
+        Assert.DoesNotContain("<b>", line, StringComparison.Ordinal);
+        Assert.Equal("Grüße <b>&\nnext", ((SessionAnswer)SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToSession).Message!).Text);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"approve","session":"s","id":"x"}""")]
+    [InlineData("""{"type":"permission.allow","session":"s"}""")]
+    [InlineData("""{"type":"run","session":"s","text":"rm -rf"}""")]
+    [InlineData("""{"type":"HELLO","session":"s","name":"n","cwd":"c","client":"x"}""")]
+    // A session may not send what only Folio sends.
+    [InlineData("""{"type":"answer","session":"s","id":"x","text":"yes"}""")]
+    [InlineData("""{"type":"welcome","protocol":1}""")]
+    [InlineData("""{"type":"error","code":"invalid","message":"m"}""")]
+    public void UnknownOrWrongDirectionTypes_AreRefused(string line)
+    {
+        Assert.Equal(Codes.UnknownType, Code(line));
+    }
+
+    [Fact]
+    public void Folio_CannotSendSessionTypes_AndASessionCannotSendAnswers()
+    {
+        Assert.Equal(Codes.UnknownType, SessionBridgeCodec.Parse("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t"}""", SessionBridgeDirection.ToSession).Error!.Code);
+        Assert.Null(SessionBridgeCodec.Parse("""{"type":"answer","session":"s","id":"x","text":"yes"}""", SessionBridgeDirection.ToSession).Error);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"bye","session":"s","extra":1}""", Codes.Malformed)] // unknown field
+    [InlineData("""{"type":"bye","Session":"s"}""", Codes.Malformed)] // names are case-sensitive
+    [InlineData("""{"type":"bye","session":"s","session":"t"}""", Codes.Malformed)] // duplicate field
+    [InlineData("""{"type":"bye","session":1}""", Codes.Malformed)] // wrong value type
+    [InlineData("""[{"type":"bye","session":"s"}]""", Codes.Malformed)]
+    [InlineData("""null""", Codes.Malformed)]
+    [InlineData("""{"type":"bye","session":"s"} trailing""", Codes.Malformed)]
+    [InlineData("""not json""", Codes.Malformed)]
+    [InlineData("""{"session":"s"}""", Codes.Invalid)] // no type
+    [InlineData("""{"type":"bye"}""", Codes.Invalid)] // missing session
+    [InlineData("""{"type":"bye","session":"s","title":"t"}""", Codes.Invalid)] // field of another type
+    [InlineData("""{"type":"item.remove","session":"s","id":"x","reason":"r","text":"t"}""", Codes.Invalid)]
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c"}""", Codes.Invalid)] // no client
+    [InlineData("""{"type":"hello","session":"s","name":" ","cwd":"c","client":"x"}""", Codes.Invalid)] // blank name
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":0}""", Codes.Invalid)]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"approval","title":"t"}""", Codes.Invalid)]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"question","title":"t","priority":"urgent"}""", Codes.Invalid)]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","title":"t"}""", Codes.Invalid)] // no kind
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note"}""", Codes.Invalid)] // no title
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","options":["a","a"]}""", Codes.Invalid)]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","options":["a",null]}""", Codes.Invalid)]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","options":[""]}""", Codes.Invalid)]
+    [InlineData("""{"type":"answer.failed","id":"x"}""", Codes.Invalid)] // no reason
+    public void BadShapes_AreRefused(string line, string code)
+    {
+        Assert.Equal(code, Code(line));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("has space")]
+    [InlineData("slash/x")]
+    [InlineData(@"back\slash")]
+    [InlineData("ümlaut")]
+    [InlineData("new\nline")]
+    public void Ids_UseASmallCharacterSet(string id)
+    {
+        string json = $$"""{"type":"bye","session":{{System.Text.Json.JsonSerializer.Serialize(id)}}}""";
+        Assert.Equal(Codes.Invalid, Code(json));
+        Assert.False(SessionBridgeCodec.IsId(id));
+    }
+
+    [Fact]
+    public void Ids_AreCappedAt128()
+    {
+        Assert.True(SessionBridgeCodec.IsId(new string('a', SessionBridgeProtocol.MaxIdLength)));
+        Assert.True(SessionBridgeCodec.IsId("0b1c2d3e-aaaa-bbbb-cccc-1234567890ab"));
+        Assert.True(SessionBridgeCodec.IsId("docket:q42_v1.2"));
+        Assert.Equal(Codes.Invalid, Code($$"""{"type":"bye","session":"{{new string('a', SessionBridgeProtocol.MaxIdLength + 1)}}"}"""));
+    }
+
+    [Theory]
+    [InlineData("title", "\\u0007bell")]
+    [InlineData("title", "two\\nlines")]
+    [InlineData("title", "\\u202Eevil")] // right-to-left override
+    [InlineData("title", "\\u2066isolate")]
+    [InlineData("body", "\\u0000nul")]
+    [InlineData("body", "esc \\u001b[31m")]
+    [InlineData("body", "\\u202Dforce")]
+    [InlineData("body", "c1 \\u0085 next line")]
+    public void ControlAndBidiCharacters_AreRefused(string field, string escaped)
+    {
+        string body = field == "body" ? $",\"body\":\"{escaped}\"" : string.Empty;
+        string title = field == "title" ? escaped : "t";
+        string line = $$"""{"type":"item.add","session":"s","id":"x","kind":"note","title":"{{title}}"{{body}}}""";
+
+        Assert.Equal(Codes.Invalid, Code(line));
+    }
+
+    [Fact]
+    public void ABrokenSurrogatePair_IsRefused()
+    {
+        SessionParseResult parsed = SessionBridgeCodec.Parse(
+            """{"type":"item.add","session":"s","id":"x","kind":"note","title":"broken \ud800 pair"}""", SessionBridgeDirection.ToFolio);
+
+        Assert.Null(parsed.Message);
+        Assert.Contains(parsed.Error!.Code, new[] { Codes.Invalid, Codes.Malformed });
+    }
+
+    [Fact]
+    public void MultiLineFields_AllowLineBreaksAndTabs_AndOrdinaryUnicode()
+    {
+        string line = """{"type":"item.add","session":"s","id":"x","kind":"note","title":"Größe 😀 עברית","body":"a\r\n\tb","recommend":"x\ny","because":"z"}""";
+
+        var add = (SessionItemAdd)SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToFolio).Message!;
+
+        Assert.Equal("Größe 😀 עברית", add.Title);
+        Assert.Equal("a\r\n\tb", add.Body);
+    }
+
+    [Fact]
+    public void Sizes_AreCapped()
+    {
+        string Add(string extra) => $$"""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t"{{extra}}}""";
+
+        Assert.Null(SessionBridgeCodec.Parse(Add($",\"body\":\"{new string('b', SessionBridgeProtocol.MaxBodyLength)}\""), SessionBridgeDirection.ToFolio).Error);
+        Assert.Equal(Codes.Invalid, Code(Add($",\"body\":\"{new string('b', SessionBridgeProtocol.MaxBodyLength + 1)}\"")));
+        Assert.Equal(Codes.Invalid, Code($$"""{"type":"item.add","session":"s","id":"x","kind":"note","title":"{{new string('t', SessionBridgeProtocol.MaxTitleLength + 1)}}"}"""));
+        Assert.Equal(Codes.Invalid, Code(Add($",\"recommend\":\"{new string('r', SessionBridgeProtocol.MaxNoteLength + 1)}\"")));
+        Assert.Equal(Codes.Invalid, Code(Add($",\"options\":[\"{new string('o', SessionBridgeProtocol.MaxOptionLength + 1)}\"]")));
+
+        string twelve = string.Join(',', Enumerable.Range(1, SessionBridgeProtocol.MaxOptions).Select(i => $"\"o{i}\""));
+        Assert.Null(SessionBridgeCodec.Parse(Add($",\"options\":[{twelve}]"), SessionBridgeDirection.ToFolio).Error);
+        Assert.Equal(Codes.Invalid, Code(Add($",\"options\":[{twelve},\"o13\"]")));
+
+        Assert.Equal(Codes.Invalid, Code($$"""{"type":"hello","session":"s","name":"{{new string('n', SessionBridgeProtocol.MaxNameLength + 1)}}","cwd":"c","client":"x"}"""));
+        Assert.Equal(Codes.Invalid, Code($$"""{"type":"hello","session":"s","name":"n","cwd":"{{new string('c', SessionBridgeProtocol.MaxCwdLength + 1)}}","client":"x"}"""));
+    }
+
+    [Fact]
+    public void ALineAboveTheByteLimit_IsRefusedBeforeParsing()
+    {
+        byte[] line = Encoding.UTF8.GetBytes($$"""{"type":"bye","session":"s","x":"{{new string(' ', SessionBridgeProtocol.MaxLineBytes)}}"}""");
+
+        Assert.Equal(Codes.LineTooLong, SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToFolio).Error!.Code);
+    }
+
+    [Fact]
+    public void InvalidUtf8_IsMalformed()
+    {
+        byte[] line = [.. Encoding.UTF8.GetBytes("""{"type":"bye","session":"s"}"""), 0xC3];
+
+        Assert.Equal(Codes.Malformed, SessionBridgeCodec.Parse(line, SessionBridgeDirection.ToFolio).Error!.Code);
+    }
+
+    [Fact]
+    public void AnAnswer_NeedsTextOrAChoice()
+    {
+        Assert.Equal(Codes.Invalid, SessionBridgeCodec.Parse("""{"type":"answer","session":"s","id":"x"}""", SessionBridgeDirection.ToSession).Error!.Code);
+        Assert.Equal(Codes.Invalid, SessionBridgeCodec.Parse("""{"type":"answer","session":"s","id":"x","text":"  "}""", SessionBridgeDirection.ToSession).Error!.Code);
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionAnswer("s", "x", null, [])));
+    }
+
+    [Fact]
+    public void Serialize_RefusesInvalidMessages()
+    {
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionBye("bad id")));
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionAnswer("s", "x", "bell \u0007", [])));
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionAnswer("s", "x", new string('a', SessionBridgeProtocol.MaxBodyLength + 1), [])));
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionItemAdd("s", "x", InboxItemKind.Note, "two\nlines", null, [], null, null, InboxPriority.Low, false)));
+    }
+
+    [Fact]
+    public void ErrorFactory_MakesAnyTextSendable_AndDropsAnInvalidId()
+    {
+        SessionError error = SessionBridgeCodec.Error("invalid", "line\nbreak \u202E" + new string('x', 5000), "not an id");
+
+        Assert.Null(error.Id);
+        Assert.True(error.Message.Length <= SessionBridgeProtocol.MaxMessageLength);
+        Assert.DoesNotContain('\n', error.Message);
+        Assert.Equal(error.Code, ((SessionError)RoundTrip(error)).Code);
+    }
+
+    [Fact]
+    public void ARefusal_NamesTheItem_WhenItsIdIsValid()
+    {
+        SessionError error = ToFolioError("""{"type":"item.add","session":"s","id":"q7","kind":"nope","title":"t"}""");
+
+        Assert.Equal("q7", error.Id);
+        Assert.Contains("kind", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Paths_AreKeptAsText_NeverResolved()
+    {
+        const string cwd = @"..\..\Windows\System32\..\nonexistent";
+        var hello = (SessionHello)SessionBridgeCodec.Parse(
+            $$"""{"type":"hello","session":"s","name":"n","cwd":{{System.Text.Json.JsonSerializer.Serialize(cwd)}},"client":"x"}""", SessionBridgeDirection.ToFolio).Message!;
+
+        Assert.Equal(cwd, hello.Cwd);
+    }
+}

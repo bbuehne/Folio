@@ -51,7 +51,9 @@ The session side (a `folio-link` Claude Code mod) is folio-ltg.2 and is not veri
    and collection changes (no activation); incoming text is stored verbatim and never resolved, opened or followed.
 7. **Not wired into the running app yet.** The primary does not set `InstanceServerOptions.Inbox` until there is an Inbox
    panel: otherwise Folio would accept questions nobody can see. Until then `folio bridge` against a real Folio writes
-   `error inboxUnavailable` and exits 4.
+   `error inboxUnavailable` and exits 4. **Superseded 2026-12-18 by [ADR 0844](0844-inbox-panel-notifications-history-and-connector-switch.md):**
+   the panel exists; every primary registers the endpoint, and a switch (`connections.claudeSessions`, off by default) refuses
+   hellos with `error connectorOff` while it is off.
 
 ## Choices that depend on the owner's open questions (concept section 7)
 

@@ -1,0 +1,235 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.SessionBridge;
+using Folio.ViewModels.Inbox;
+
+namespace Folio.ViewModels.Notifications;
+
+/// <summary>A Windows notification for one high-priority Inbox item (ADR 0844). The text is the session's, shown as given.</summary>
+/// <param name="SessionName">The session that asked.</param>
+/// <param name="Title">The item's title.</param>
+public sealed record InboxToast(string SessionName, string Title);
+
+/// <summary>
+/// Shows <see cref="InboxToast"/>s (the shell's seam, ADR 0844). Contract (owner answer q4, the no-activate rules): <b>no sound,
+/// never activates, restores or focuses a Folio window</b>, and does nothing when notifications cannot be shown.
+/// </summary>
+public interface IInboxToastPresenter
+{
+    /// <summary>Shows <paramref name="toast"/> without sound and without taking focus.</summary>
+    void Show(InboxToast toast);
+}
+
+/// <summary>
+/// How Folio tells the person that sessions wait for them (ADR 0844, owner answer q4): a quiet count (the badge on the View menu's
+/// Inbox entry, the status bar and the taskbar button) of the items that wait, and a toast only for a <b>high-priority</b> item,
+/// once per item, while its session is connected. Nothing here plays a sound, activates a window or moves focus. UI thread only.
+/// </summary>
+public sealed class InboxNotifications : ObservableObject, IDisposable
+{
+    /// <summary>The largest count the badge spells out; above it shows "99+".</summary>
+    public const int MaxBadgeCount = 99;
+
+    private readonly InboxViewModel _inbox;
+    private readonly IInboxToastPresenter? _toasts;
+    private readonly HashSet<InboxSessionViewModel> _sessions = [];
+    private readonly HashSet<InboxItemViewModel> _items = [];
+    private readonly HashSet<InboxItemViewModel> _toasted = [];
+    private bool _disposed;
+
+    /// <param name="inbox">The app's Inbox.</param>
+    /// <param name="toasts">Shows toasts; null shows none (the badge still counts).</param>
+    public InboxNotifications(InboxViewModel inbox, IInboxToastPresenter? toasts = null)
+    {
+        _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
+        _toasts = toasts;
+        _inbox.PropertyChanged += OnInboxPropertyChanged;
+        ((INotifyCollectionChanged)_inbox.Sessions).CollectionChanged += OnSessionsChanged;
+        foreach (InboxSessionViewModel session in _inbox.Sessions)
+        {
+            Watch(session);
+        }
+    }
+
+    /// <summary>Items that wait for the person (<see cref="InboxViewModel.OpenItemCount"/>).</summary>
+    public int Count => _inbox.OpenItemCount;
+
+    /// <summary>True when the badge is shown (something waits).</summary>
+    public bool HasBadge => Count > 0;
+
+    /// <summary>"3", "99+", or empty when nothing waits.</summary>
+    public string BadgeText => FormatBadge(Count);
+
+    /// <summary>"Inbox (3)" for the View menu and the command palette; "Inbox" when nothing waits.</summary>
+    public string MenuText => HasBadge ? $"Inbo_x ({BadgeText})" : "Inbo_x";
+
+    /// <summary>"3 items wait for you in the Inbox", "Nothing waits in the Inbox": for screen readers and the taskbar tooltip.</summary>
+    public string AccessibleText => Count switch
+    {
+        0 => "Nothing waits for you in the Inbox",
+        1 => "1 item waits for you in the Inbox",
+        _ => Count.ToString(CultureInfo.CurrentCulture) + " items wait for you in the Inbox",
+    };
+
+    /// <summary>"3", "99+", or empty for <paramref name="count"/> of 0 or less.</summary>
+    public static string FormatBadge(int count) =>
+        count <= 0 ? string.Empty : count > MaxBadgeCount ? MaxBadgeCount.ToString(CultureInfo.CurrentCulture) + "+" : count.ToString(CultureInfo.CurrentCulture);
+
+    /// <summary>The toast rule (owner answer q4): only a high-priority item that still waits for the person, from a connected
+    /// session, and only once per item.</summary>
+    public static bool ShouldToast(InboxItemViewModel item, bool alreadyToasted)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return !alreadyToasted && item.Priority == InboxPriority.High && item.IsWaitingForPerson;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _inbox.PropertyChanged -= OnInboxPropertyChanged;
+        ((INotifyCollectionChanged)_inbox.Sessions).CollectionChanged -= OnSessionsChanged;
+        foreach (InboxSessionViewModel session in _sessions)
+        {
+            ((INotifyCollectionChanged)session.Items).CollectionChanged -= OnItemsChanged;
+        }
+
+        foreach (InboxItemViewModel item in _items)
+        {
+            item.PropertyChanged -= OnItemPropertyChanged;
+        }
+
+        _sessions.Clear();
+        _items.Clear();
+    }
+
+    private void OnInboxPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(InboxViewModel.OpenItemCount))
+        {
+            OnPropertyChanged(nameof(Count));
+            OnPropertyChanged(nameof(HasBadge));
+            OnPropertyChanged(nameof(BadgeText));
+            OnPropertyChanged(nameof(MenuText));
+            OnPropertyChanged(nameof(AccessibleText));
+        }
+    }
+
+    private void OnSessionsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            Resync();
+            return;
+        }
+
+        foreach (InboxSessionViewModel session in e.OldItems?.OfType<InboxSessionViewModel>() ?? [])
+        {
+            Unwatch(session);
+        }
+
+        foreach (InboxSessionViewModel session in e.NewItems?.OfType<InboxSessionViewModel>() ?? [])
+        {
+            Watch(session);
+        }
+    }
+
+    private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            Resync();
+            return;
+        }
+
+        // A moved item (its priority changed) is removed and inserted again: it keeps its "already toasted" mark.
+        foreach (InboxItemViewModel item in e.OldItems?.OfType<InboxItemViewModel>() ?? [])
+        {
+            item.PropertyChanged -= OnItemPropertyChanged;
+            _items.Remove(item);
+        }
+
+        foreach (InboxItemViewModel item in e.NewItems?.OfType<InboxItemViewModel>() ?? [])
+        {
+            WatchItem(item);
+        }
+
+        // The "already toasted" marks are kept until the session leaves the Inbox: a priority change moves an item with a
+        // remove and an insert (two events), and must not toast it again. The marks are bounded by the Inbox's own limits.
+    }
+
+    private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (sender is InboxItemViewModel item && e.PropertyName == nameof(InboxItemViewModel.Priority))
+        {
+            Consider(item);
+        }
+    }
+
+    private void Watch(InboxSessionViewModel session)
+    {
+        if (_sessions.Add(session))
+        {
+            ((INotifyCollectionChanged)session.Items).CollectionChanged += OnItemsChanged;
+            foreach (InboxItemViewModel item in session.Items)
+            {
+                WatchItem(item);
+            }
+        }
+    }
+
+    private void Unwatch(InboxSessionViewModel session)
+    {
+        if (_sessions.Remove(session))
+        {
+            ((INotifyCollectionChanged)session.Items).CollectionChanged -= OnItemsChanged;
+            foreach (InboxItemViewModel item in session.Items)
+            {
+                item.PropertyChanged -= OnItemPropertyChanged;
+                _items.Remove(item);
+            }
+
+            _toasted.RemoveWhere(i => !_items.Contains(i));
+        }
+    }
+
+    private void WatchItem(InboxItemViewModel item)
+    {
+        if (_items.Add(item))
+        {
+            item.PropertyChanged += OnItemPropertyChanged;
+            Consider(item);
+        }
+    }
+
+    private void Consider(InboxItemViewModel item)
+    {
+        if (_toasts is null || !ShouldToast(item, _toasted.Contains(item)))
+        {
+            return;
+        }
+
+        _toasted.Add(item);
+        string sessionName = _inbox.Sessions.FirstOrDefault(s => s.Items.Contains(item))?.Name ?? string.Empty;
+        _toasts.Show(new InboxToast(sessionName, item.Title));
+    }
+
+    private void Resync()
+    {
+        foreach (InboxSessionViewModel session in _sessions.ToList())
+        {
+            Unwatch(session);
+        }
+
+        foreach (InboxSessionViewModel session in _inbox.Sessions)
+        {
+            Watch(session);
+        }
+    }
+}

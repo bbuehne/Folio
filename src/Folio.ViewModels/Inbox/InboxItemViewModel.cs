@@ -296,6 +296,9 @@ public sealed class InboxItemViewModel : ObservableObject
             {
                 State = InboxAnswerState.Sent;
             }
+
+            // Handed to the session's bridge: keep what the person answered (ADR 0844). A send that failed is not kept.
+            _session.AnswerSent(this, answer);
         }
         catch (ArgumentException)
         {

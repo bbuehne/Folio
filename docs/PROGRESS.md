@@ -3055,3 +3055,37 @@ icon, UI test and screenshots are folio-q81.2.
 - **folio-fk3** (workspace tree keeps rows on a failed listing): CI's hang dump named
   `WorkspaceListingFailureTests.A_folder_that_is_really_gone_loses_its_rows_but_a_not_found_the_folder_contradicts_does_not`
   still running after 8 min (run 50371487829). Reverted until the wait is found; it may also hang the app's refresh. Branch kept.
+### M9: Inbox panel, the inbox wired into the app, and Settings > Connections (folio-ltg.9, folio-ltg.3, ADR 0844 Accepted (revisit))
+
+- Built: Core `InboxGate` (connector switch at the pipe; undecided until the setting is read, so a hello waits instead of being
+  accepted or refused on a guess), `InboxEndpoint` gating (off: hello refused with the new error `connectorOff`; switching off sends
+  `connectorOff` to every live session and closes it, `InboxSessionEnd.SwitchedOff`), `InboxHistoryStore` (answers kept 30 days, at
+  most 1,000, `<LocalRoot>\State\inbox-history.json`, OS-neutral JSON, atomic writes, `SharedFile` reads, unreadable file moved
+  aside), setting `connections.claudeSessions` (default **off**). ViewModels: `InboxHistoryViewModel` (newest first, Clear asks
+  inline), `InboxNotifications` (badge count, "99+", the toast rule: high priority, waiting, live session, once per item),
+  `IInboxToastPresenter` seam, `ConnectionsViewModel` (gate follows the setting, state text), `AppViewModel.AttachInbox`,
+  `WindowViewModel.IsInboxPanelOpen`/`ToggleInboxPanel`, command `view.inbox` (Ctrl+Shift+I), `FocusRegion.Inbox` (last F6 region),
+  Settings page "Connections" with the "Claude sessions" switch, capabilities and state. WPF: `InboxHostBridge` (deferred
+  `IInboxHost` + gate, registered as `InstanceServerOptions.Inbox` by every primary), `InboxPanel` (plain-text session text in
+  read-only boxes, option toggles, answer box, Send, Ctrl+Enter, Escape, delivery state, ended sessions, Dismiss, "Answered"
+  history), View menu entry with the count, status-bar badge button, taskbar overlay badge per window, Connections page in the
+  settings window.
+- Deferred, with reason: the **Windows toast** (rule and seam built and tested; no WPF presenter, so no toast appears) needs a new
+  dependency, an AppUserModelID registration and click handling that cannot take focus: folio-ltg.10. **Session status and last
+  report** (owner q5): protocol v1 carries neither; the panel shows a labelled gap: folio-ltg.11. **"Blocked by your
+  organisation's policy"** state: needs the mod to report it: folio-ltg.12. **Markdown rendering of bodies**: the sanitized
+  renderer is in the web layer, a native panel shows plain text (ADR 0844 decision 2).
+- Decisions: ADR 0844 (Accepted (revisit)): switch default off; the endpoint is always registered and the gate refuses at hello
+  (instead of registering it only when on, which would need a restart); history format and retention; toast deferred.
+- Changed tests (and why): `InboxViewModelTests` constructor check now expects `(IUiDispatcher, InboxHistoryStore, TimeProvider)` and
+  the command list includes the three history commands (the shell-seam and event checks are unchanged); `FocusRegionsTests` order
+  gains `Inbox` last; `SettingsNavigationTests` page list gains `connections` and the wrap test takes one more step; UI
+  `SettingsWindowTests` visits the new page.
+- New tests: Core `InboxGateTests` (6, real pipe), `InboxHistoryStoreTests` (10 cases); ViewModels `InboxPanelTests` (14); FlaUI
+  `InboxPanelUiTests` (2: a fake session over the real pipe is shown, answered, delivered, kept, ended without Folio taking the
+  foreground; off by default refuses with `connectorOff`).
+- Counts (this worktree, Debug, -m:2): solution build 0 warnings 0 errors; Core 3264 (3255 passed, 9 skipped as before);
+  ViewModels 1170/1170; Architecture 18/18.
+- Not run (machine-load rule; CI runs them): App.Wpf tests (the settings window structure tests now include the Connections card)
+  and all FlaUI UI tests, including the new `InboxPanelUiTests` and the extended `SettingsWindowTests`. Not verified: the panel,
+  badge and taskbar overlay by eye (no Folio.Snap screenshots yet), and anything with a real Claude session (folio-ltg.2).

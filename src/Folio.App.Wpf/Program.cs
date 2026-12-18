@@ -140,6 +140,9 @@ internal static class Program
         AutomationHost? automation = options.Automation ? new AutomationHost(paths, logging.LoggerFactory.CreateLogger("Folio.Automation")) : null;
         // The display commands of folio mcp (ADR 0711); always offered by a primary.
         var display = new Display.DisplayHost(logging.LoggerFactory.CreateLogger("Folio.Display"));
+        // The inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): always offered by a primary, but a session's hello is
+        // refused (error connectorOff) unless connections.claudeSessions is on; the gate follows the setting live.
+        var inbox = new SessionBridge.InboxHostBridge();
 
         InstanceLaunch launch;
         try
@@ -154,6 +157,7 @@ internal static class Program
                         ConnectionError = ex => log.LogWarning(ex, "IPC connection failed"),
                         Automation = automation?.Endpoint,
                         Display = display.Endpoint,
+                        Inbox = inbox.Endpoint,
                     },
                 },
                 CancellationToken.None).GetAwaiter().GetResult();
@@ -219,7 +223,7 @@ internal static class Program
             Environment.GetEnvironmentVariable(Folio.Core.Integration.FirstRunWelcome.TestFirstRunVariable),
             options.BackgroundPrimary);
         log.LogInformation("Velopack first run {FirstRun}; Welcome available {Available}, shown at start {Shown}", VelopackStartup.IsFirstRun, welcome is not null, showWelcome);
-        int exitCode = shell.Run(launch, options, updates, automation, display, welcome, showWelcome);
+        int exitCode = shell.Run(launch, options, updates, automation, display, welcome, showWelcome, inbox);
         shell.CompleteCleanExit(); // every store is written: this run ended cleanly (ADR 0800)
         // Last: every window is closed and every store flushed. The updater waits for this process to exit (ADR 0703).
         velopack?.ApplyScheduledUpdate();

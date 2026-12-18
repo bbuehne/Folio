@@ -161,6 +161,7 @@ public sealed class InboxSessionViewModel : ObservableObject
         {
             InboxSessionEnd.Bye => "Session ended",
             InboxSessionEnd.FolioShuttingDown => "Folio is closing",
+            InboxSessionEnd.SwitchedOff => "Claude sessions were switched off in Settings, Connections",
             _ => "Connection lost",
         };
         IsEnded = true;
@@ -171,6 +172,8 @@ public sealed class InboxSessionViewModel : ObservableObject
     }
 
     internal void ItemChanged() => _owner.Refresh();
+
+    internal void AnswerSent(InboxItemViewModel item, SessionAnswer answer) => _owner.AnswerSent(this, item, answer);
 
     private void Add(SessionItemAdd add)
     {

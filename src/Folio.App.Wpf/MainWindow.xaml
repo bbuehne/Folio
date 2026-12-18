@@ -79,6 +79,10 @@
                           IsChecked="{Binding Window.IsActivityPanelOpen, Mode=OneWay}" />
                 <MenuItem Header="_Follow Changes" Tag="view.followChanges"
                           IsChecked="{Binding Window.ActivityFeed.Follow.IsOn, Mode=OneWay}" />
+                <!-- The Inbox of Claude sessions (folio-ltg.9, ADR 0844); its header carries the quiet count of items that wait. -->
+                <MenuItem Header="{Binding Window.App.InboxNotifications.MenuText, FallbackValue=Inbo_x}" Tag="view.inbox"
+                          AutomationProperties.HelpText="{Binding Window.App.InboxNotifications.AccessibleText, FallbackValue=''}"
+                          IsChecked="{Binding Window.IsInboxPanelOpen, Mode=OneWay}" />
                 <!-- Changes another program made (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys: the menu only shows them. -->
                 <MenuItem Header="Nex_t Change" Tag="view.nextChange" />
                 <MenuItem Header="Pre_vious Change" Tag="view.previousChange" />
@@ -145,6 +149,7 @@
                     <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
     
@@ -392,6 +397,11 @@
                      document area in the element tree, so Tab and F6 reach it after the editor and its History panel, as it is drawn. -->
                 <controls:ActivityPanel Grid.Column="3" x:Name="ActivityPane" Width="320" DataContext="{Binding Window.ActivityFeed}"
                                         Visibility="{Binding DataContext.Window.IsActivityPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
+
+                <!-- Inbox (folio-ltg.9, ADR 0844): what Claude sessions ask of the person; the same app-level Inbox in every window. At the
+                     right edge of the window and last in the element tree, so Tab and F6 reach it last, as it is drawn. -->
+                <controls:InboxPanel Grid.Column="4" x:Name="InboxPane" Width="340" DataContext="{Binding Window.App}"
+                                     Visibility="{Binding DataContext.Window.IsInboxPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
             </Grid>
 
             <!-- Status bar (SPEC 5.10). Line/column, word count and render status need the editor and renderers
@@ -405,6 +415,16 @@
                     BorderThickness="0,1,0,0"
                     MinHeight="28"
                     Padding="0,2,12,2">
+                <Grid>
+                <!-- The Inbox badge (folio-ltg.9, ADR 0844, owner answer q4): a quiet count of the items Claude sessions wait on, shown only
+                     while something waits; a click opens the Inbox panel. Never brings the window forward. -->
+                <Button x:Name="StatusInboxButton" Style="{StaticResource StatusButtonStyle}" HorizontalAlignment="Left" Margin="8,0,0,0"
+                        AutomationProperties.AutomationId="StatusInbox"
+                        AutomationProperties.Name="{Binding Window.App.InboxNotifications.AccessibleText}"
+                        ToolTip="{Binding Window.App.InboxNotifications.AccessibleText}"
+                        Content="{Binding Window.App.InboxNotifications.BadgeText}"
+                        ContentStringFormat="Inbox: {0}"
+                        Visibility="{Binding Window.App.InboxNotifications.HasBadge, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                             DataContext="{Binding Window.ActiveTab}"
                             Visibility="{Binding Converter={StaticResource VisibleWhen}}">
@@ -494,6 +514,7 @@
                             ToolTip="Change line endings"
                             Content="{Binding LineEndingDisplay}" />
                 </StackPanel>
+                </Grid>
             </controls:Region>
         </Grid>
     </DockPanel>

@@ -113,12 +113,12 @@ public sealed partial class DefaultAppViewModel : ObservableObject, IDisposable
     public FileTypeDefault? Html { get; private set; }
 
     /// <summary>True when Folio is registered for at least one type (so Windows can offer it as a default).</summary>
-    public bool HasAssociations => _store.Current.FileAssociations.Markdown || _store.Current.FileAssociations.Html || _store.Current.FileAssociations.Latex;
+    public bool HasAssociations => _store.Current.FileAssociations.Markdown || _store.Current.FileAssociations.Html || _store.Current.FileAssociations.Latex || _store.Current.FileAssociations.Text;
 
     /// <summary>The hint under the Settings and Welcome button.</summary>
     public string ButtonHint => HasAssociations
         ? "Opens Windows Settings > Default apps on Folio. Windows asks you to choose; Folio never changes your default app by itself."
-        : "Turn on Markdown, HTML or LaTeX files first: Windows offers only apps registered for a file type.";
+        : "Turn on Markdown, HTML, LaTeX or text files first: Windows offers only apps registered for a file type.";
 
     public bool IsNoticeVisible => NoticeState != DefaultAppNoticeState.Hidden;
 

@@ -343,6 +343,10 @@ public static class SettingsCatalog
             ".tex, the same way.",
             "file associations registry default app open with latex tex", s => s.FileAssociations.Latex)
             with { Glyph = "", Tag = SettingTag.ChangesWindows, InstalledOnly = true, ResetNote = "Folio will stop being offered for .tex files." },
+        Switch("fileAssociations.text", "integration", "integration.open", "Text and config files",
+            ".txt, .log, .json, .yaml, .yml, .toml, .ini and .xml, the same way.",
+            "file associations registry default app open with text txt log json yaml yml toml ini xml config", s => s.FileAssociations.Text)
+            with { Glyph = "", Tag = SettingTag.ChangesWindows, InstalledOnly = true, ResetNote = "Folio will stop being offered for text and config files." },
         Action("#defaultApp", "integration", "integration.open", "Default app",
             "Which app Windows opens these files with, and a way to make Folio the default.",
             "default app make default check again windows settings") with { Child = true },

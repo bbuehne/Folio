@@ -543,6 +543,11 @@
                                           AutomationProperties.AutomationId="Setting_AssociateLatex" AutomationProperties.Name="{Binding Rows[fileAssociations.latex].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[fileAssociations.latex].HelpText}" />
                             </s:SettingCard>
+                            <s:SettingCard Row="{Binding Rows[fileAssociations.text]}">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding AssociateText, Mode=TwoWay}" IsEnabled="{Binding Rows[fileAssociations.text].IsAvailable}"
+                                          AutomationProperties.AutomationId="Setting_AssociateText" AutomationProperties.Name="{Binding Rows[fileAssociations.text].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[fileAssociations.text].HelpText}" />
+                            </s:SettingCard>
                             <!-- "Make Folio the default" (ADR 0735): only where Folio is installed (DefaultApp is null in dev and test builds). -->
                             <s:SettingCard Row="{Binding Rows[#defaultApp]}" IsStacked="True" AutomationProperties.AutomationId="Setting_DefaultAppSection">
                                 <s:SettingCard.Footer>

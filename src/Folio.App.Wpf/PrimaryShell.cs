@@ -536,8 +536,8 @@ internal sealed class PrimaryShell
         if (app.WelcomeModel is { } model)
         {
             _log.LogInformation(
-                "First-run Welcome closed: applied {Applied} (folio on PATH {Path}, markdown {Markdown}, html {Html}, latex {Latex}, check for updates {Updates})",
-                model.Applied, model.AddToPath, model.AssociateMarkdown, model.AssociateHtml, model.AssociateLatex, model.CheckForUpdatesOnStartup);
+                "First-run Welcome closed: applied {Applied} (folio on PATH {Path}, markdown {Markdown}, html {Html}, latex {Latex}, text {Text}, check for updates {Updates})",
+                model.Applied, model.AddToPath, model.AssociateMarkdown, model.AssociateHtml, model.AssociateLatex, model.AssociateText, model.CheckForUpdatesOnStartup);
         }
     }
 

@@ -2828,3 +2828,17 @@ icon, UI test and screenshots are folio-q81.2.
 - For folio-q81.2 to bind: `DocumentTabViewModel.WatchMode`, `WatchModeDescription`, `SetWatchModeCommand` (CommandParameter a `WatchMode`),
   `ExternalChange.HasNewerVersionOnDisk` (tab dot), `ExternalChange.WatchModeDiffersFromDefault` (tab icon), `ExternalChange.IsWatching`;
   `ExternalChangeService.DefaultWatchMode`; `SettingsViewModel.WatchModeDefault` / `WatchModeChoices`; `ActivityRowViewModel.TabWatchMode`.
+
+### M9: text and config file associations (folio-a0n.1, ADR 0839)
+- Built: `FileAssociations.Text` (ProgID `Folio.Text`, "Text document", `.txt .log .json .yaml .yml .toml .ini .xml`, `Text.ico`) in `All`, so Apply,
+  IsRegistered, Unregister/UnregisterAll (uninstall hook), capabilities and the default-app check cover it like the other types. Setting
+  `fileAssociations.text` (default false): `FileAssociationSettings.Text`, schema descriptor, catalog row "Text and config files" (Changes Windows, installed only),
+  `SettingsViewModel.AssociateText`, Settings Files/Windows integration switch (`Setting_AssociateText`), Welcome choice (`Welcome_AssociateText`; Welcome lists
+  each type, so it follows ADR 0731), `ShellIntegrationFollower` reapplies on change. `HasAssociations` counts Text (Windows lists Folio only for
+  registered types) and its hint names it; the make-default offer is unchanged (Markdown only) and a theory case proves Text alone, or every other type
+  on, never offers it. `Text.ico` (new `assets/brand/folio-text*.svg`: a teal "lines of text" badge on the same page, via `tools/brand/render_icons.py`),
+  csproj copy item and the `Pack-Folio.ps1` required-file check. ADR 0839 decisions 3 and 4 (no scripts/.rtf/.url/.svg/.env; no preview handler) are tested
+  by a registry-wide assertion over the widest registration. Core, ViewModels and Architecture tests pass.
+- Verified: in-memory hive tests only (registration, on/off snapshot with other apps' keys present, unregister keeps another app's capability, uninstall).
+- Not verified: how Explorer shows Text.ico and the "Open with" lists on a real hive; the Settings/Welcome window load tests and UI tests were
+  updated for the new ids but not run (they open windows). Manual check on an installed copy.

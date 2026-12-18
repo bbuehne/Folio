@@ -68,14 +68,14 @@ public sealed class ReleaseConfigurationTests
         string script = Read("tools", "packaging", "Pack-Folio.ps1");
         Assert.Contains("'--icon', (Join-Path $RepoRoot 'src\\Folio.App.Wpf\\Assets\\Folio.ico')", script, StringComparison.Ordinal);
         Assert.Contains("'--splashImage', (Join-Path $RepoRoot 'assets\\brand\\installer-splash.png')", script, StringComparison.Ordinal);
-        Assert.Contains("'Assets\\Markdown.ico', 'Assets\\Html.ico', 'Assets\\Latex.ico'", script, StringComparison.Ordinal);
+        Assert.Contains("'Assets\\Markdown.ico', 'Assets\\Html.ico', 'Assets\\Latex.ico', 'Assets\\Text.ico'", script, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(TestFiles.RepoRoot, "src", "Folio.App.Wpf", "Assets", "Folio.ico")));
         Assert.True(File.Exists(Path.Combine(TestFiles.RepoRoot, "assets", "brand", "installer-splash.png")));
 
         XDocument project = XDocument.Parse(Read("src", "Folio.App.Wpf", "Folio.App.Wpf.csproj"));
         Assert.Equal(@"Assets\Folio.ico", project.Descendants("ApplicationIcon").Single().Value);
         Assert.Contains(project.Descendants("None"), n =>
-            (string?)n.Attribute("Include") == @"Assets\Markdown.ico;Assets\Html.ico;Assets\Latex.ico"
+            (string?)n.Attribute("Include") == @"Assets\Markdown.ico;Assets\Html.ico;Assets\Latex.ico;Assets\Text.ico"
             && (string?)n.Attribute("CopyToPublishDirectory") == "PreserveNewest");
     }
 

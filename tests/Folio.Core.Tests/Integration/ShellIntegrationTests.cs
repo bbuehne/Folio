@@ -235,6 +235,22 @@ public sealed class ShellIntegrationTests
     }
 
     [Fact]
+    public void Uninstall_removes_the_Text_registration_whatever_the_settings_say()
+    {
+        InMemoryRegistry registry = Hive();
+        registry.Seed(@"Software\Classes\.txt\OpenWithProgids", "txtfile", RegistryData.Empty);
+        IReadOnlyList<string> before = registry.Snapshot();
+        var integration = new ShellIntegration(registry, new RecordingNotifier(), Root);
+        Assert.True(integration.Apply(new FileAssociationSettings { Text = true }, folioOnPath: false).AssociationsChanged);
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Text, integration.ExePath));
+
+        Assert.True(integration.Uninstall().AssociationsChanged);
+
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Text"));
+        Assert.Equal(before, registry.Snapshot());
+    }
+
+    [Fact]
     public void Install_adds_the_folder_verbs_only_when_the_setting_is_on_and_uninstall_removes_them()
     {
         InMemoryRegistry registry = Hive();

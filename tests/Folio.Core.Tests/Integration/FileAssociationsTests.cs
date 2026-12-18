@@ -385,6 +385,146 @@ public sealed class FileAssociationsTests
         Assert.Equal(RegistryData.String("Other.tex"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".tex"));
     }
 
+    // ---- Text and config files (ADR 0839) ----
+
+    private static readonly string[] TextExtensions = [".txt", ".log", ".json", ".yaml", ".yml", ".toml", ".ini", ".xml"];
+
+    /// <summary>Scripts and other files Windows runs or handles specially, plus secrets: never registered (ADR 0839 decision 3).</summary>
+    private static readonly string[] NeverRegistered = [".bat", ".cmd", ".ps1", ".vbs", ".js", ".reg", ".rtf", ".url", ".svg", ".env"];
+
+    [Fact]
+    public void Registering_Text_writes_the_ProgID_OpenWithProgids_verb_and_capability_for_every_text_extension()
+    {
+        InMemoryRegistry registry = EmptyHive();
+
+        Assert.True(FileAssociations.Register(registry, FileAssociations.Text, Exe));
+
+        Assert.Equal("Folio.Text", FileAssociations.Text.ProgId);
+        Assert.Equal(TextExtensions, FileAssociations.Text.Extensions);
+        Assert.Equal("Text.ico", FileAssociations.Text.IconFile);
+        Assert.Equal(RegistryData.String("Text document"), registry.GetValue(@"Software\Classes\Folio.Text", null));
+        Assert.Equal(RegistryData.String("Text document"), registry.GetValue(@"Software\Classes\Folio.Text", "FriendlyTypeName"));
+        Assert.Equal(
+            RegistryData.String(@"""C:\Users\Ada Lovelace\AppData\Local\FolioApp\current\Assets\Text.ico"",0"),
+            registry.GetValue(@"Software\Classes\Folio.Text\DefaultIcon", null));
+        Assert.Equal(RegistryData.String("\"" + Exe + "\" \"%1\""), registry.GetValue(@"Software\Classes\Folio.Text\shell\open\command", null));
+        foreach (string ext in TextExtensions)
+        {
+            Assert.Equal(RegistryData.Empty, registry.GetValue($@"Software\Classes\{ext}\OpenWithProgids", "Folio.Text"));
+            string verb = $@"Software\Classes\SystemFileAssociations\{ext}\shell\Folio.Open";
+            Assert.Equal(RegistryData.String("Open with Folio"), registry.GetValue(verb, null));
+            Assert.Equal(RegistryData.String("\"" + Exe + "\",0"), registry.GetValue(verb, "Icon"));
+            Assert.Equal(RegistryData.String("\"" + Exe + "\" \"%1\""), registry.GetValue(verb + @"\command", null));
+            Assert.Equal(RegistryData.String("Folio.Text"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ext));
+            // Never the default (ADR 0720): no value on the extension itself.
+            Assert.Null(registry.GetValue($@"Software\Classes\{ext}", null));
+        }
+
+        Assert.Equal(RegistryData.String(@"Software\Folio\Capabilities"), registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+        Assert.DoesNotContain(registry.Keys, k => k.Contains("UserChoice", StringComparison.OrdinalIgnoreCase));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Text, Exe));
+        Assert.False(FileAssociations.Register(registry, FileAssociations.Text, Exe));
+    }
+
+    [Fact]
+    public void The_Text_toggle_on_and_off_restores_a_hive_that_holds_other_apps_text_keys_exactly()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        // What Notepad++, VS Code and Windows leave per user for these extensions.
+        registry.Seed(@"Software\Classes\.txt", null, RegistryData.String("txtfile"));
+        registry.Seed(@"Software\Classes\.txt", "Content Type", RegistryData.String("text/plain"));
+        registry.Seed(@"Software\Classes\.txt\OpenWithProgids", "txtfile", RegistryData.Empty);
+        registry.Seed(@"Software\Classes\.json\OpenWithProgids", "VSCode.json", RegistryData.String(string.Empty));
+        registry.Seed(@"Software\Classes\.yaml\OpenWithProgids", "Notepad++_file", RegistryData.Empty);
+        registry.Seed(@"Software\Classes\SystemFileAssociations\.xml\shell\edit\command", null, RegistryData.String("notepad.exe \"%1\""));
+        registry.Seed(@"Software\Classes\SystemFileAssociations\.log\shell\Folio.Open2\command", null, RegistryData.String("\"C:\\Other.exe\" \"%1\""));
+        registry.Seed(@"Software\Classes\VSCode.json\shell\open\command", null, RegistryData.String("\"C:\\Code.exe\" \"%1\""));
+        IReadOnlyList<string> before = registry.Snapshot();
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Text = true }, Exe));
+        Assert.NotEqual(before, registry.Snapshot());
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Text, Exe));
+        Assert.False(FileAssociations.Apply(registry, new FileAssociationSettings { Text = true }, Exe));
+        // The other apps' values are still there while Folio is registered.
+        Assert.Equal(RegistryData.String("txtfile"), registry.GetValue(@"Software\Classes\.txt", null));
+        Assert.Equal(RegistryData.Empty, registry.GetValue(@"Software\Classes\.txt\OpenWithProgids", "txtfile"));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+        Assert.Equal(before, registry.Snapshot());
+        Assert.False(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+    }
+
+    [Fact]
+    public void Text_follows_its_own_toggle_and_the_capable_application_goes_with_the_last_type()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Text = true }, Exe);
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true }, Exe));
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Text"));
+        Assert.Null(registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".txt"));
+        Assert.True(FileAssociations.IsRegistered(registry, FileAssociations.Markdown, Exe));
+
+        FileAssociations.Apply(registry, new FileAssociationSettings { Text = true }, Exe);
+        Assert.False(registry.KeyExists(@"Software\Classes\Folio.Markdown"));
+        Assert.NotNull(registry.GetValue(@"Software\RegisteredApplications", "Folio"));
+
+        Assert.True(FileAssociations.Apply(registry, new FileAssociationSettings(), Exe));
+        Assert.Equal(EmptyHive().Snapshot(), registry.Snapshot());
+    }
+
+    [Fact]
+    public void Uninstalling_removes_Text_and_keeps_other_apps_text_keys_byte_for_byte()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        registry.Seed(@"Software\Classes\.json", null, RegistryData.String("VSCode.json"));
+        registry.Seed(@"Software\Classes\.json\OpenWithProgids", "VSCode.json", RegistryData.Empty);
+        registry.Seed(@"Software\Classes\.log\OpenWithProgids", "txtfile", RegistryData.Empty);
+        registry.Seed(@"Software\Classes\SystemFileAssociations\.ini\shell\edit\command", null, RegistryData.String("notepad.exe \"%1\""));
+        IReadOnlyList<string> before = registry.Snapshot();
+
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true, Latex = true, Text = true }, Exe);
+        Assert.NotEqual(before, registry.Snapshot());
+        Assert.True(FileAssociations.UnregisterAll(registry));
+
+        Assert.Equal(before, registry.Snapshot());
+    }
+
+    [Fact]
+    public void Unregistering_Text_keeps_a_capability_that_names_another_ProgID()
+    {
+        InMemoryRegistry registry = EmptyHive();
+        FileAssociations.Register(registry, FileAssociations.Text, Exe);
+        registry.SetValue(@"Software\Folio\Capabilities\FileAssociations", ".json", RegistryData.String("Other.json"));
+
+        FileAssociations.Unregister(registry, FileAssociations.Text);
+
+        Assert.Equal(RegistryData.String("Other.json"), registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".json"));
+        Assert.Null(registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ".txt"));
+    }
+
+    [Fact]
+    public void Scripts_rich_text_shortcuts_vector_images_and_secrets_are_in_no_registration()
+    {
+        InMemoryRegistry registry = EmptyHive();
+
+        // Every toggle on, folders too: the widest registration Folio can make.
+        FileAssociations.Apply(registry, new FileAssociationSettings { Markdown = true, Html = true, Latex = true, Text = true, Folders = true }, Exe);
+
+        string[] registered = [.. FileAssociations.All.SelectMany(t => t.Extensions)];
+        foreach (string ext in NeverRegistered)
+        {
+            Assert.DoesNotContain(ext, registered, StringComparer.OrdinalIgnoreCase);
+            Assert.False(registry.KeyExists($@"Software\Classes\{ext}"), ext);
+            Assert.False(registry.KeyExists($@"Software\Classes\SystemFileAssociations\{ext}"), ext);
+            Assert.Null(registry.GetValue(@"Software\Folio\Capabilities\FileAssociations", ext));
+        }
+
+        // No key anywhere in the written hive names one of them as an extension key.
+        Assert.DoesNotContain(registry.Keys, k => NeverRegistered.Any(ext => k.Contains(@"\" + ext + @"\", StringComparison.OrdinalIgnoreCase) || k.EndsWith(@"\" + ext, StringComparison.OrdinalIgnoreCase)));
+    }
+
     // ---- folders (ADR 0737) ----
 
     [Fact]

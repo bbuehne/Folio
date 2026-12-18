@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Text and config file association.** Settings > Windows integration (and the Welcome window) has a Text and config files switch. It is off by default. Turned on, an installed Folio is offered in Open with and Open with Folio for `.txt`, `.log`, `.json`, `.yaml`, `.yml`, `.toml`, `.ini` and `.xml`, like the other types, with its own icon. It never makes Folio the default, and the make-default reminder stays Markdown-only. Scripts, `.reg`, `.rtf`, `.url`, `.svg` and `.env` are deliberately left out. (folio-a0n.1, ADR 0839)
+
 ### Changed
 - **The view modes are three icon buttons at the right end of the tab row.** Raw (braces), Rendered (eye) and Split (two panes) replace the strip of text buttons above the tabs, so the document gains a row of height. The active mode is filled and underlined; each button has a tooltip with its shortcut (Ctrl+1, Ctrl+2, Ctrl+3), a screen reader name and toggle state, and is disabled when the file type lacks that view, as before. The View menu is unchanged. (folio-fqz, ADR 0837)
 

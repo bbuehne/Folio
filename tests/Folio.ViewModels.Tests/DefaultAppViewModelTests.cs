@@ -32,6 +32,8 @@ public sealed class DefaultAppViewModelTests
     [Theory]
     [InlineData("""{ }""")] // nothing associated: Windows would not list Folio
     [InlineData("""{ "fileAssociations": { "html": true } }""")] // the offer is about Markdown only
+    [InlineData("""{ "fileAssociations": { "text": true } }""")] // text and config files are never offered as a default (ADR 0839)
+    [InlineData("""{ "fileAssociations": { "html": true, "latex": true, "text": true } }""")]
     [InlineData("""{ "fileAssociations": { "markdown": true, "askToMakeDefault": false } }""")] // Don't ask again
     public void Not_offered_without_Markdown_associated_or_after_Dont_ask_again(string json)
     {

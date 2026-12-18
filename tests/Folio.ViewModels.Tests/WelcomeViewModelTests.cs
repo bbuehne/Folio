@@ -27,6 +27,7 @@ public sealed class WelcomeViewModelTests
         Assert.False(vm.AssociateMarkdown);
         Assert.False(vm.AssociateHtml);
         Assert.False(vm.AssociateLatex);
+        Assert.False(vm.AssociateText);
         Assert.True(vm.CheckForUpdatesOnStartup); // the setting's default (owner decision q14)
         Assert.Equal(Install.InstallRoot, vm.InstallFolder);
         Assert.Equal(Install.CommandFolder, vm.CommandFolder);
@@ -42,7 +43,7 @@ public sealed class WelcomeViewModelTests
         using var h = new SettingsHarness();
         var vm = new WelcomeViewModel(h.Store, Install);
 
-        Assert.Equal(["shell.folioOnPath", "fileAssociations.markdown", "fileAssociations.html", "fileAssociations.latex", "fileAssociations.folders", "updates.checkOnStartup"],
+        Assert.Equal(["shell.folioOnPath", "fileAssociations.markdown", "fileAssociations.html", "fileAssociations.latex", "fileAssociations.text", "fileAssociations.folders", "updates.checkOnStartup"],
             vm.Choices.Select(c => c.SettingsKey));
         foreach (WelcomeChoice choice in vm.Choices)
         {
@@ -58,6 +59,8 @@ public sealed class WelcomeViewModelTests
         Assert.Equal("Changes Windows", vm.HtmlChoice.TagText);
         Assert.Equal("Changes Windows", vm.LatexChoice.TagText);
         Assert.Equal("Open with Folio", vm.LatexChoice.GroupHeading);
+        Assert.Equal("Changes Windows", vm.TextChoice.TagText);
+        Assert.Equal("Open with Folio", vm.TextChoice.GroupHeading);
         Assert.Equal("Changes Windows", vm.FoldersChoice.TagText);
         Assert.Equal("Open with Folio", vm.FoldersChoice.GroupHeading);
         Assert.Equal("Uses the internet", vm.UpdatesChoice.TagText);
@@ -73,13 +76,14 @@ public sealed class WelcomeViewModelTests
     [Fact]
     public void The_choices_start_from_settings_kept_from_an_earlier_install()
     {
-        using var h = new SettingsHarness("""{ "shell": { "folioOnPath": true }, "fileAssociations": { "html": true, "latex": true }, "updates": { "checkOnStartup": false } }""");
+        using var h = new SettingsHarness("""{ "shell": { "folioOnPath": true }, "fileAssociations": { "html": true, "latex": true, "text": true }, "updates": { "checkOnStartup": false } }""");
         var vm = new WelcomeViewModel(h.Store, Install);
 
         Assert.True(vm.AddToPath);
         Assert.False(vm.AssociateMarkdown);
         Assert.True(vm.AssociateHtml);
         Assert.True(vm.AssociateLatex);
+        Assert.True(vm.AssociateText);
         Assert.False(vm.CheckForUpdatesOnStartup);
     }
 
@@ -115,6 +119,7 @@ public sealed class WelcomeViewModelTests
         vm.AddToPath = true;
         vm.AssociateMarkdown = true;
         vm.AssociateLatex = true;
+        vm.AssociateText = true;
 
         vm.DoneCommand.Execute(null);
 
@@ -123,6 +128,7 @@ public sealed class WelcomeViewModelTests
         Assert.True(s.FileAssociations.Markdown);
         Assert.False(s.FileAssociations.Html);
         Assert.True(s.FileAssociations.Latex);
+        Assert.True(s.FileAssociations.Text);
         Assert.True(s.Updates.CheckOnStartup);
         Assert.Equal(ThemeMode.Dark, s.Theme);
         JsonNode json = JsonNode.Parse(h.ReadFile()!)!;
@@ -130,6 +136,7 @@ public sealed class WelcomeViewModelTests
         Assert.True((bool?)json["fileAssociations"]!["markdown"]);
         Assert.Null(json["fileAssociations"]!["html"]); // unchanged keys are not written
         Assert.True((bool?)json["fileAssociations"]!["latex"]);
+        Assert.True((bool?)json["fileAssociations"]!["text"]);
         Assert.Null(json["updates"]);
         Assert.Equal(1, (int?)json["futureKey"]);
         Assert.True(vm.Applied);

@@ -32,6 +32,7 @@ public sealed class SettingsStoreTests
         Assert.False(s.FileAssociations.Markdown);
         Assert.False(s.FileAssociations.Html);
         Assert.False(s.FileAssociations.Latex); // off by default (ADR 0828)
+        Assert.False(s.FileAssociations.Text); // off by default (ADR 0839)
         Assert.Equal(FolioSettings.Defaults, s);
         Assert.Empty(store.Diagnostics);
         Assert.False(File.Exists(dir.SettingsFile));

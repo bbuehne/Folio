@@ -74,14 +74,41 @@ export const PAGE_ERROR_ATTRIBUTE = 'data-folio-page-error';
 
 /** The blocks of one {@link AsyncBlockHost.run} or re-render. */
 class BlockRun {
-  blocks = 0;
-  errors = 0;
-  readonly waits: Promise<boolean>[] = [];
+  /** Every block counted, so {@link prune} can drop the ones that left the document. */
+  readonly #els: HTMLElement[] = [];
+  readonly #errorEls = new Set<HTMLElement>();
+  readonly #waits = new Map<HTMLElement, Promise<boolean>>();
+
+  /** Counts `el`; `error` when it ended as an error synchronously. */
+  add(el: HTMLElement, error = false): void {
+    this.#els.push(el);
+    if (error) this.#errorEls.add(el);
+  }
+
+  wait(el: HTMLElement, tracked: Promise<boolean>): void {
+    this.#waits.set(el, tracked);
+  }
+
+  /**
+   * Forgets the blocks no longer inside `root` (a cancelled progressive render mounted them, then its content went
+   * away: folio-as6). Their pending work still runs out on its own; nothing waits for it.
+   */
+  prune(root: Element): void {
+    for (const el of this.#els) {
+      if (root.contains(el)) continue;
+      this.#errorEls.delete(el);
+      this.#waits.delete(el);
+    }
+    const kept = this.#els.filter((el) => root.contains(el));
+    this.#els.length = 0;
+    this.#els.push(...kept);
+  }
 
   result(): BlockRunResult | Promise<BlockRunResult> {
-    const { blocks, errors } = this;
-    if (this.waits.length === 0) return { blocks, errors };
-    return Promise.all(this.waits).then((failed) => ({ blocks, errors: errors + failed.filter((f) => f).length }));
+    const blocks = this.#els.length;
+    const errors = this.#errorEls.size;
+    if (this.#waits.size === 0) return { blocks, errors };
+    return Promise.all(this.#waits.values()).then((failed) => ({ blocks, errors: errors + failed.filter((f) => f).length }));
   }
 }
 
@@ -127,6 +154,7 @@ export class AsyncBlockHost {
   run(root: Element): BlockRunResult | Promise<BlockRunResult> {
     const run = this.#carry ?? new BlockRun();
     this.#carry = undefined;
+    run.prune(root);
     const signal = this.#controller.signal;
     for (const el of root.querySelectorAll<HTMLElement>(`[${BLOCK_ATTRIBUTE}]`)) this.#mountNew(run, el, signal);
     return run.result();
@@ -154,11 +182,10 @@ export class AsyncBlockHost {
     const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
     const renderer = this.#renderers.get(kind);
     if (renderer === undefined) return; // rendered completely by the worker
-    run.blocks++;
     if (el.getAttribute('data-folio-error') === 'true') {
       // The worker's error box (counted by the worker), or a copy of a page error box (patch.ts clones
       // duplicates): only the latter is counted here.
-      if (el.hasAttribute(PAGE_ERROR_ATTRIBUTE)) run.errors++;
+      run.add(el, el.hasAttribute(PAGE_ERROR_ATTRIBUTE));
       el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
       return;
     }
@@ -178,7 +205,6 @@ export class AsyncBlockHost {
       const kind = el.getAttribute(BLOCK_ATTRIBUTE) ?? '';
       const renderer = this.#renderers.get(kind);
       if (renderer?.themed !== true || el.getAttribute(BLOCK_STATE_ATTRIBUTE) !== 'done') continue;
-      run.blocks++;
       this.#mounted.add(el);
       this.#mountOne(run, el, kind, renderer, signal);
     }
@@ -193,17 +219,18 @@ export class AsyncBlockHost {
     } catch (e) {
       showBlockError(el, kind, message(e));
       el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'error');
-      run.errors++;
+      run.add(el, true);
       return;
     }
 
+    run.add(el);
     if (result === undefined) {
       el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'done');
       return;
     }
 
     el.setAttribute(BLOCK_STATE_ATTRIBUTE, 'pending');
-    run.waits.push(this.#track(el, kind, result, signal));
+    run.wait(el, this.#track(el, kind, result, signal));
   }
 
   /** Resolves true when the block ended as an error. */

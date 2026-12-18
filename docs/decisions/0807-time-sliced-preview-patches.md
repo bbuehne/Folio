@@ -165,3 +165,18 @@ a slowdown of more than about eight times during exactly that task would still e
 answer's task under a slowdown of more than about ten times. Splitting those needs the structural changes noted above
 (`content-visibility` or grouping blocks so a frame does not walk the whole article; delivering the worker's answer in
 parts), not attempted here.
+
+## Addendum (folio-as6, 2026-12-18): a cancelled first render no longer holds back the next one
+
+A progressive first render mounts each batch's async blocks as it inserts the batch (`AsyncBlockHost.mountWithin`,
+folio-kwn), and the blocks stay in a carried `BlockRun` until the next `run`, whose result (and so the render-complete
+signal, `data-folio-render-state`) counts them. If the render was cancelled without the preview being cleared, those
+blocks left the document but stayed in the carried run: the next render's completion waited for them, and a block
+that never settled only ended at the 10 s pending timeout, as an error.
+
+`run` now prunes the carried run first: blocks no longer inside the root being run are forgotten (not counted, not
+awaited, their errors not added). Their work still runs out unobserved. `BlockRun` keeps the counted elements for this;
+the counts are otherwise unchanged. Test: `asyncBlocksPage.test.ts` ("drops carried blocks that left the document").
+
+**Platforms.** Same on WebView2 and WKWebView: the change is page TypeScript using only `Node.contains`; no host,
+bridge or platform API is involved.

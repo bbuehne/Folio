@@ -3007,3 +3007,12 @@ icon, UI test and screenshots are folio-q81.2.
 - Read: `SettingsStore` (Update, Commit, ProcessDisk, watcher path), `AtomicFile`, `SettingsHarness`, `SettingsViewModel.Commit/SetNumeric`. Finding: the test's harness is built with `watch: false`, so no watcher exists in it. `Update` is synchronous under the store's lock and publishes `Current` before returning; the VM calls `Update` then `Reload()` on the same thread (the test uses `FakeDispatcher`). The reload-vs-update race named in the bug cannot happen in this test. In the product, `ProcessDisk` runs under the same lock and skips on an equal content hash, and `Commit` sets `_lastHash` before `Apply`, so Folio's own write is not re-applied and an in-memory update is never overwritten by a stale disk read; no product race was found.
 - Remaining plausible cause (unproven): a write refused with `SaveError` because an antivirus/indexer held the settings file longer than the 0.15 s `AtomicFile.RetryTransient` budget, or `ReadFile()` inside the commit veto throwing on a sharing violation. The test already prints SaveError, text, store value and file on failure (1ca5ce4), so a recurrence names the cause.
 - Evidence: 15 sequential full ViewModels runs (1156 tests each), 15/15 passed, 0 failed; earlier notes record 600 solo runs and 18 loaded full runs, also clean. No code change made; folio-ij6 stays open until it recurs with the SaveError text.
+### Early-mounted blocks of a cancelled first render stay counted (folio-as6, ADR 0807 third addendum)
+
+- Cause: `AsyncBlockHost.mountWithin` (folio-kwn) puts blocks mounted per batch in a carried `BlockRun`; if the progressive
+  render was cancelled without the preview being cleared, `run()` of the next render still counted and awaited them, so the
+  render-complete signal waited up to the 10 s block timeout (then recorded an error) for blocks no longer in the document.
+- Fix: `BlockRun` keeps its counted elements and `run()` prunes those not inside the run root before mounting. Vitest +1
+  (`drops carried blocks that left the document`); verified to fail on the old file (run returned a promise) and pass on the new.
+- Not verified: no Playwright test added (the unit test drives `AsyncBlockHost` directly; the preview-level cancel path
+  with a real worker is not exercised).

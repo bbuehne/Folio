@@ -115,6 +115,21 @@ without a click). All text into a session is only what the person typed or chose
 9. **Distribution:** the mod ships from a GitHub marketplace (`/plugin install folio-link --marketplace bbuehne/…`); does Folio
    offer to install it, or only document it?
 
+### Owner answers (2026-12-18)
+
+1. **Docket first**, but **no hard dependency between CC-Docket and Folio**; at worst a toggle. The owner asked whether these
+   tool-to-tool bridges should be plugins for Folio (see section 10).
+2. **Option A**, try it and see where it leads.
+3. **Inbox placement:** a panel is fine. Bigger idea: a **CC-Docket server** (to discuss with the CC-Docket orchestrator) would let
+   Folio, and others, work with the docket more broadly. For Folio: work out **project affiliation**, so a document is
+   recognised as belonging to the same project as a Claude Code session and its docket items (section 10).
+4. **Notifications:** as proposed (badge, toast for high priority only, no sound, never takes focus).
+5. **Session status and last report:** approved.
+6. **Review comments over the same link:** agreed (protocol leaves room).
+7. **Answer history 30 days:** agreed.
+8. **Beyond the local machine:** to be considered, tied to the docket-server idea (section 10).
+9. **Distribution:** document only for now; open to discussion.
+
 ## 8. A path to build it (when the concept is settled)
 
 1. **Spike (small):** the mod spawns a bridge that echoes; an answer typed in a console reaches the session via
@@ -135,3 +150,49 @@ without a click). All text into a session is only what the person typed or chose
   spike.
 - How CC-Docket reacts to an item resolved from a message (it does today when answered in chat).
 - `$.prompt.submit` behaviour while a turn is running and the person is typing in the Claude app at the same time.
+
+## 10. Connectors, project affiliation, and beyond this machine (from the owner's answers)
+
+### Connectors instead of a CC-Docket dependency
+
+Folio already knows nothing about CC-Docket: the inbox protocol (ADR 0840) speaks of sessions and items (question, task, note),
+and everything docket-specific lives on the Claude side, in the `folio-link` mod's adapter. So the dependency the owner wants to
+avoid does not exist in Folio's code; what is missing is the **switch**.
+
+Two ways to make "bridges" pluggable:
+
+| | **A. Out-of-process connectors** (recommended) | **B. In-process Folio plugins** |
+| --- | --- | --- |
+| What | Any program that speaks the inbox protocol over the pipe (`folio bridge` is one, a docket server client could be another). Folio lists connected connectors in Settings > Connections, each with an on/off switch and what it may do. | .NET assemblies Folio loads at start-up, with an extension API. |
+| Safety | A connector cannot touch Folio's memory, files or WebViews; the protocol's validation and trust rules apply to every one. | Plugin code runs with Folio's full rights; one bad plugin can read every open document. |
+| Cost | Small: the protocol and pipe capability exist. | Large: a versioned extension API, loading, isolation, updates, a review story. |
+| Limits | Only what the protocol carries. | Anything. |
+
+The protocol *is* the plugin API in option A; a new tool-to-tool bridge is a new program, not new Folio code.
+
+### Project affiliation
+
+Signals Folio can use, strongest first:
+
+1. **What the session touched:** the mod observes the session's Edit/Write calls and can send `files.touched {session, paths}`;
+   those files belong to that session's project.
+2. **The session's working folder** (`hello.cwd`) and its **git root**: a document under it belongs to the project.
+3. **Claude Code's own project key**: Claude stores sessions per working folder (`~/.claude/projects/<encoded path>`), so the
+   same folder is the same project for Claude and Folio.
+4. **Folio's open folder** (the workspace): already a project in Folio's sense.
+
+Proposal: a project is identified by its **root folder** (git root, else the session's working folder); Folio matches documents
+and workspaces to it by path, and the touched-files list adds precision. CC-Docket items would carry the same root.
+
+### Beyond this machine
+
+The inbox protocol is plain JSON messages and does not depend on the pipe, so the same messages could travel over a WebSocket to
+a docket server. What changes is the trust model: authentication, encryption (TLS), which machines and people may answer which
+sessions, and a server someone runs. Folio would be one client of that server. This is a design for the docket server's owner
+first; Folio keeps the protocol transport-neutral meanwhile.
+
+### Questions this raises
+
+1. Connectors: option A (programs over the protocol, with a switch each) or B (in-process plugins)?
+2. Project identity: root folder (git root, else working folder) as proposed, or something explicit (a project file, a name)?
+3. Docket server: talk to the CC-Docket orchestrator now, so its design includes Folio as a client and a project field on items?

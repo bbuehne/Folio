@@ -175,6 +175,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.DiffState, p => Post(() => OnDiffState(p)));
         endpoint.OnEvent(BridgeMessages.HistoryState, p => Post(() => OnHistoryState(p)));
         endpoint.OnEvent(BridgeMessages.ChangeMarksCount, p => Post(() => OnChangeMarksCount(p)));
+        endpoint.OnEvent(BridgeMessages.ViewUserActive, p => Post(() => OnViewUserActive(p)));
         endpoint.OnEvent(BridgeMessages.ViewRevealPreview, p => Post(() => OnRevealPreview(p)));
         endpoint.OnEvent(BridgeMessages.CommandInvoke, p => Post(() => _ = InvokeCommandAsync(p)));
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
@@ -668,6 +669,15 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             ? TabRenderState.None
             : editorReady && previewShown ? TabRenderState.Complete : TabRenderState.Rendering;
         _tab.SetRenderState(state);
+    }
+
+    /// <summary>The user works in the page (<c>view.userActive</c>, ADR 0835): follow mode holds its switches for a few seconds.</summary>
+    private void OnViewUserActive(ViewUserActivePayload payload)
+    {
+        if (!_disposed && string.Equals(payload.DocId, DocId, StringComparison.Ordinal))
+        {
+            _tab.NoteUserActive();
+        }
     }
 
     /// <summary>The page's number of marked places (<c>changeMarks.count</c>, ADR 0834): the tab's status bar item.</summary>

@@ -1258,7 +1258,7 @@
         },
         "action": {
           "type": "string",
-          "description": "`formatTable`: format the Markdown table at the caret. `clearChangeMarks`: remove the marks of outside writes (ADR 0834). `nextChange` / `previousChange`: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). Unknown actions are ignored."
+          "description": "`formatTable`: format the Markdown table at the caret. `clearChangeMarks`: remove the marks of outside writes (ADR 0834). `nextChange` / `previousChange`: go to the next / previous change mark, like F8 / Shift+F8 (ADR 0834). `firstChange`: go to the first change mark of the document in the shown view(s), whatever was visited before; follow mode asks it after it showed the file (ADR 0835). Unknown actions are ignored."
         }
       },
       "required": [
@@ -1282,6 +1282,18 @@
         "count"
       ],
       "description": "`changeMarks.count` (W->H event, M9, ADR 0834): how many places the change marks of the open document cover now (0: none). Sent when the count changes, so the status bar can show it while marks are shown."
+    },
+    "ViewUserActivePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`view.userActive` (W->H event, M9, ADR 0835): the user is working in the page (wheel, keys, pointer or touch in the editor or the preview). Throttled to at most one per second. Follow mode holds its switches for a few seconds after it, so the user's own scrolling and navigation win. Carries no content, key or position."
     },
     "ContentPolicyPayload": {
       "type": "object",
@@ -2787,6 +2799,32 @@
             "payload"
           ]
         },
+        "view.userActive": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "pageToHost"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ViewUserActivePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "history.state": {
           "type": "object",
           "properties": {
@@ -3008,6 +3046,7 @@
         "history.openVersion",
         "history.close",
         "changeMarks.count",
+        "view.userActive",
         "history.state",
         "export.html",
         "clipboard.richSelection",

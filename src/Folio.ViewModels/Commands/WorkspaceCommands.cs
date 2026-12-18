@@ -182,6 +182,27 @@ internal static class WorkspaceCommands
             },
             () => Active() is not null));
 
+        // Activity panel and follow mode (folio-d64.3.2, ADR 0835). Ctrl+Shift+A: no other command or scoped gesture uses it (the test
+        // asserts exactly one), Monaco binds nothing to it (its block comment is Shift+Alt+A) and the page's own keys are Alt+Shift+O,
+        // F8 and Ctrl+F; no AltGr character is involved, unlike Ctrl+Alt+A (a letter on Polish layouts). Follow has no gesture: it is a
+        // switch the user turns on for a while, in the panel, the View menu or the palette.
+        registry.Register(new FolioCommand(CommandIds.ViewActivity, "Activity", View, "Ctrl+Shift+A",
+            (_, _) =>
+            {
+                WindowOrNew().ToggleActivityPanel();
+                return Task.CompletedTask;
+            },
+            () => Window() is not null));
+
+        registry.Register(new FolioCommand(CommandIds.ViewFollowChanges, "Follow Changes", View, null,
+            (_, _) =>
+            {
+                Activity.FollowModeViewModel follow = Window()!.ActivityFeed.Follow;
+                follow.IsOn = !follow.IsOn;
+                return Task.CompletedTask;
+            },
+            () => Window() is not null));
+
         // Change marks (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys (a window capture listener that also
         // leaves them to the diff and version views), so they are ScopedGesture, not DefaultGesture: the shell binds no key for
         // them and the page forwards none, so a press is never handled twice. The menu and palette show them; Clear has none

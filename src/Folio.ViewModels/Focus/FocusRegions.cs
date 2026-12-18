@@ -43,6 +43,12 @@ public enum FocusRegion
     /// area, an HTML tab's isolated view included, so it comes last.
     /// </summary>
     History,
+
+    /// <summary>
+    /// The window's Activity panel (ADR 0835), while it is open. It is drawn to the right of the whole document area, the History
+    /// panel included, so it comes last.
+    /// </summary>
+    Activity,
 }
 
 /// <summary>Where Focus Next Region / Focus Previous Region was pressed or chosen (folio-1nw, ADR 0821).</summary>
@@ -98,6 +104,9 @@ public sealed record FocusLayout
 
     /// <summary>The active tab's History panel is open (ADR 0833); it is the last region.</summary>
     public bool History { get; init; }
+
+    /// <summary>The window's Activity panel is open (ADR 0835); it is the last region.</summary>
+    public bool Activity { get; init; }
 }
 
 /// <summary>
@@ -136,6 +145,7 @@ public static class FocusRegions
         List<FocusRegion> ordered = [.. Order.Where(shown.Contains)];
         if (layout.HtmlView) ordered.Add(FocusRegion.Preview);
         if (layout.History && layout.TabStrip) ordered.Add(FocusRegion.History);
+        if (layout.Activity) ordered.Add(FocusRegion.Activity);
         return ordered;
     }
 
@@ -235,6 +245,7 @@ public static class FocusRegions
             PageRegions = pageRegions,
             HtmlView = htmlView,
             History = tab?.IsHistoryPanelOpen ?? false,
+            Activity = window.IsActivityPanelOpen,
         };
     }
 
@@ -283,8 +294,9 @@ public static class FocusRegions
 
     private static int Rank(FocusRegion region, bool htmlView) => region switch
     {
-        FocusRegion.History => int.MaxValue, // right of everything, an HTML tab's isolated view included
-        FocusRegion.Preview when htmlView => int.MaxValue - 1,
+        FocusRegion.Activity => int.MaxValue, // right of everything, the History panel included
+        FocusRegion.History => int.MaxValue - 1, // right of the editor area, an HTML tab's isolated view included
+        FocusRegion.Preview when htmlView => int.MaxValue - 2,
         _ => (int)region,
     };
 

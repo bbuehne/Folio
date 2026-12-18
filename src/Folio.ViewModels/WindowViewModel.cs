@@ -72,6 +72,7 @@ public sealed class WindowViewModel : ObservableObject
         FindInFiles = new FindInFilesViewModel(new FindHost(this), app.Dispatcher);
         FindInFiles.PropertyChanged += OnFindInFilesPropertyChanged;
         ActivityFeed = new ActivityFeedViewModel(new FeedHost(this), app.Dispatcher, app.ActivityTime);
+        ActivityFeed.Follow.Switched += OnFollowSwitched;
         _tabs.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasDirtyTabs));
@@ -185,6 +186,49 @@ public sealed class WindowViewModel : ObservableObject
     /// session, and the window's own tabs' files. Cleared when the folder closes or another one opens.
     /// </summary>
     public ActivityFeedViewModel ActivityFeed { get; }
+
+    private bool _isActivityPanelOpen;
+
+    /// <summary>Whether the Activity panel (ADR 0835) is shown beside the document area. Per window; closed at the start.</summary>
+    public bool IsActivityPanelOpen
+    {
+        get => _isActivityPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isActivityPanelOpen, value))
+            {
+                ActivityFeed.RefreshTimes(); // the panel was not listening while hidden
+                RaiseStateChanged();
+            }
+        }
+    }
+
+    /// <summary>Raised when View, Activity opened the panel: the shell gives its list the keyboard once it is laid out.</summary>
+    public event EventHandler? ActivityPanelFocusRequested;
+
+    /// <summary>View, Activity: opens the panel and puts the keyboard in it, or closes it.</summary>
+    public void ToggleActivityPanel()
+    {
+        if (IsActivityPanelOpen)
+        {
+            IsActivityPanelOpen = false;
+            return;
+        }
+
+        IsActivityPanelOpen = true;
+        ActivityPanelFocusRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Follow mode reached a tab (ADR 0835): a tab that was open has the outside write marked, so the page goes to its first mark.</summary>
+    private void OnFollowSwitched(object? sender, FollowSwitchedEventArgs e)
+    {
+        // A tab follow just opened has no marks (nothing changed under it yet). The page itself looks for the marks of a reload still being
+        // applied (editor.action firstChange); it never takes the keyboard from another app, and neither does this.
+        if (e.GoToFirstChangeMark)
+        {
+            e.Tab.RequestEditorAction(EditorActions.FirstChange);
+        }
+    }
 
     /// <summary>
     /// Whether the folder tree is shown in the left pane: the sidebar is on and the Find in Files panel, which takes the same
@@ -617,6 +661,7 @@ public sealed class WindowViewModel : ObservableObject
         tab.ColorDialogOpener = _app.ShowTabColorDialog; // the tab's context menu (ADR 0823)
         tab.PropertyChanged += OnTabPropertyChanged;
         tab.DocumentChanged += OnTabDocumentChanged;
+        tab.UserActive += OnTabUserActive;
         _tabs.Insert(Math.Clamp(index, 0, _tabs.Count), tab);
         tab.ColorService = _app.TabColors; // after the insert: a background repository search that ends at once refreshes this tab too
     }
@@ -637,6 +682,7 @@ public sealed class WindowViewModel : ObservableObject
 
         tab.PropertyChanged -= OnTabPropertyChanged;
         tab.DocumentChanged -= OnTabDocumentChanged;
+        tab.UserActive -= OnTabUserActive;
         _tabs.RemoveAt(index);
     }
 
@@ -647,6 +693,7 @@ public sealed class WindowViewModel : ObservableObject
         {
             tab.PropertyChanged -= OnTabPropertyChanged;
             tab.DocumentChanged -= OnTabDocumentChanged;
+            tab.UserActive -= OnTabUserActive;
         }
 
         _tabs.Clear();
@@ -790,6 +837,9 @@ public sealed class WindowViewModel : ObservableObject
             _app.NotifyActivityFeedsOfTabs(); // the feeds' "open in a tab" flags (ADR 0835)
         }
     }
+
+    /// <summary>The editor page of a tab reported the user's wheel, keys or pointer: scrolling holds follow mode (ADR 0835).</summary>
+    private void OnTabUserActive(object? sender, EventArgs e) => ActivityFeed.Follow.NoteUserActivity(FollowUserActivity.Scrolling);
 
     private void OnTabDocumentChanged(object? sender, DocumentChangedEventArgs e)
     {

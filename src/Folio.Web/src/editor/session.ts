@@ -26,6 +26,7 @@ import { fromMonacoChanges } from '../bridge/monaco';
 import type {
   ChangeOrigin,
   ChangeMarksCountPayload,
+  ViewUserActivePayload,
   CommandInvokePayload,
   DocApplyEditsPayload,
   DocApplyEditsResult,
@@ -82,6 +83,8 @@ export interface SessionEvents {
   'view.revealPreview': ViewRevealPreviewPayload;
   /** How many places the change marks cover (folio-d64.2.1, ADR 0834). */
   'changeMarks.count': ChangeMarksCountPayload;
+  /** The user works in the page (wheel, keys, pointer): follow mode's hold (ADR 0835). */
+  'view.userActive': ViewUserActivePayload;
 }
 
 export type EmitFn = <K extends keyof SessionEvents>(type: K, payload: SessionEvents[K]) => void;
@@ -612,12 +615,13 @@ export class EditorSession {
 
   /**
    * F8 / Shift+F8 in the raw view: the caret to the start of the next / previous marked run, wrapping; the view scrolls only
-   * when the line is out of view. False (nothing done) when the raw view has no marks.
+   * when the line is out of view. False (nothing done) when the raw view has no marks. `first` goes to the first marked run of
+   * the document wherever the caret is (follow mode, ADR 0835).
    */
-  goToChangeMark(dir: 1 | -1): boolean {
+  goToChangeMark(dir: 1 | -1, first = false): boolean {
     const state = this.#marks.state;
     if (this.#doc === undefined || !state.rawVisible || state.runs.length === 0) return false;
-    const line = this.#editor.getViewSnapshot().selections[0]?.active.line ?? 1;
+    const line = first ? 0 : (this.#editor.getViewSnapshot().selections[0]?.active.line ?? 1);
     const run = stepRun(state.runs, line, dir);
     if (run === undefined) return false;
     this.#editor.revealChangeMark(run.start);

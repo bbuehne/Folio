@@ -21,6 +21,12 @@ public static class EditorActions
     /// <summary>Go to the previous change mark (Shift+F8).</summary>
     public const string PreviousChange = "previousChange";
 
+    /// <summary>
+    /// Go to the first change mark of the document (follow mode after it showed the file, folio-d64.3.2, ADR 0835). The page looks
+    /// again for a short while when the marks of the write that made follow switch are not applied yet.
+    /// </summary>
+    public const string FirstChange = "firstChange";
+
     /// <summary>Remove the marks of changes other programs made (Esc).</summary>
     public const string ClearChangeMarks = "clearChangeMarks";
 
@@ -116,6 +122,15 @@ public sealed partial class DocumentTabViewModel
 
     /// <summary>True when "Format Markdown Table" can run: a writable Markdown document whose editor is on screen.</summary>
     public bool CanFormatMarkdownTable => _format.Kind == FormatKind.Markdown && !IsReadOnly && _viewMode != ViewMode.Rendered;
+
+    /// <summary>
+    /// Raised when the editor page says the user is working in it (wheel, keys, pointer; <c>view.userActive</c>, ADR 0835). The window
+    /// turns it into follow mode's "the user is scrolling" hold.
+    /// </summary>
+    public event EventHandler? UserActive;
+
+    /// <summary>The editor page reported the user's own input (<see cref="Editor.BridgeSession"/>, UI thread).</summary>
+    internal void NoteUserActive() => UserActive?.Invoke(this, EventArgs.Empty);
 
     /// <summary>Asks the editor page to run <paramref name="action"/> (one of <see cref="EditorActions"/>). Does nothing without a page.</summary>
     public void RequestEditorAction(string action)

@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "w-50",
+  "kind": "event",
+  "type": "view.userActive",
+  "payload": { "docId": "d-7f3a" }
+}

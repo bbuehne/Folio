@@ -221,7 +221,19 @@ Reported by the CC-Docket orchestrator at the owner's request; facts, not decisi
   queue. In shapes (a) and (c), Folio is that collector (every session's mod connects to it).
 - **Privacy:** CC-Docket's README promises nothing leaves a session beyond counts unless the person turns sharing on, so full item
   text reaching Folio needs an **opt-in** in CC-Docket (and a README change). This fits the owner's "toggleable" rule.
-- **Not tested:** whether an organisation's web-fetch policy blocks a mod's request to localhost.
+- **Web-fetch policy (tested later the same day):** with a WebFetch deny rule and `CLAUDE_CODE_DISABLE_WEB_FETCH=1` in project
+  settings, a mod's `$.http.fetch` to `127.0.0.1` still worked (terminal). Per the mods admin page
+  (code.claude.com/docs/en/plugins/mods/admin.md), an **organisation** policy that turns WebFetch off (managed or server-managed
+  settings, for example a HIPAA configuration) refuses every mod's `$.http.fetch`; an administrator can also allow only managed mods
+  or refuse requests with a policy mod. Documented, not reproduced (needs an organisation). **Consequence for Folio:** the
+  `folio-link` mod and any connector must detect a refused request and say so plainly (in the session's status line and in
+  Folio's Settings > Connections as "blocked by your organisation's policy"), never fail silently.
+- **Owner principle for CC-Docket: keep its core minimal** (owner: "I don't want to restrict functionality for companies that may
+  use it, but I think the minimal impact CC-Docket is an important tool to offer"). As the CC-Docket orchestrator reads it, to be
+  confirmed: the core keeps no network calls, no programs started and nothing leaving a session beyond counts; integration features
+  are off by default, turned on deliberately and preferably separable; where a policy blocks a feature it says so and the core keeps
+  working; CC-Docket's integration work stays on a local branch until the owner decides. Folio's side already matches this
+  (ADR 0841: connectors are optional and switchable).
 
 ### Owner decision (2026-12-18): develop all three shapes
 

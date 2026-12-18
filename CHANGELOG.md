@@ -6,7 +6,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
-## [0.9.10] - 2026-12-18
+## [0.9.10] - 2026-12-17
 
 Watching agents: change marks that stay, and an Activity panel with Follow changes.
 

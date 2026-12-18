@@ -262,6 +262,59 @@ test.describe('editor page with a host', () => {
       .toEqual({ anchor: { line: 10, column: 3 }, active: { line: 10, column: 3 } });
   });
 
+  test('view.state reports where a smooth scroll ends, even when no animation frame has run yet (folio-a8y)', async ({ page }) => {
+    await openEditorPage(page);
+    const states = (): Promise<ViewStatePayload[]> => page.evaluate(() => window.__folioHost.events('view.state')) as Promise<ViewStatePayload[]>;
+    // Smooth scrolling is on unless the host asks for reduced motion (the harness default does).
+    await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'light', accent: '#0078d4', reducedMotion: false }));
+    const content = Array.from({ length: 300 }, (_, i) => `Line ${String(i + 1)}`).join('\n');
+    await open(page, docOpen({ content }), 1);
+    await focusEditor(page);
+    // A page whose frames stall (busy, hidden or occluded WebView2, as in a full App.Wpf run before a tab moved): Monaco's
+    // smooth scroll only advances in animation frames, while the view.state throttle is a timer. Two real frames first, so
+    // nothing Monaco already asked for is still pending; then frames are held until the report is in.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              const w = window as unknown as { __held: FrameRequestCallback[]; __release: () => void };
+              const native = window.requestAnimationFrame.bind(window);
+              w.__held = [];
+              window.requestAnimationFrame = (cb) => {
+                w.__held.push(cb);
+                return 0;
+              };
+              w.__release = () => {
+                window.requestAnimationFrame = native;
+                for (const cb of w.__held.splice(0)) native(cb);
+              };
+              resolve();
+            });
+          });
+        }),
+    );
+    const before = (await states()).length;
+    await page.keyboard.press('Control+End');
+    await expect.poll(async () => (await states()).slice(before).some((s) => s.state.cursor.line === 300)).toBe(true);
+    const reported = (await states()).slice(before).find((s) => s.state.cursor.line === 300);
+
+    // Frames run again: the scroll finishes at the end of the document and the page reports where it settled.
+    await page.evaluate(() => {
+      (window as unknown as { __release: () => void }).__release();
+    });
+    const shown = async (): Promise<string[]> => (await page.locator('.monaco-editor .view-line').allTextContents()).map((t) => t.replace(/\s/g, ' '));
+    await expect.poll(shown).toContain('Line 300');
+    const reports = (await states()).length;
+    await page.keyboard.press('ArrowLeft'); // a later report, from the settled view
+    await expect.poll(async () => (await states()).length).toBeGreaterThan(reports);
+    const settled = (await states()).at(-1);
+    // The report sent while no frame had run already named the settled position (the old code sent the top: 0 and line 1).
+    expect(settled?.state.scrollTop).toBeGreaterThan(0);
+    expect(reported?.state.scrollTop).toBe(settled?.state.scrollTop);
+    expect(reported?.state.firstVisibleLine).toBe(settled?.state.firstVisibleLine);
+  });
+
   test('zoom: Ctrl+wheel and Ctrl+= grow the font, Ctrl+0 resets, view.state reports it', async ({ page }) => {
     await openEditorPage(page);
     await open(page, docOpen(), 1);

@@ -84,3 +84,36 @@ Theme and settings changes are pushed as `theme.changed` and `settings.changed`.
 - `BridgeTestPage` records each `doc.open` payload when the message arrives, not when its answer task starts. Before,
   `WaitForAsync("doc.open", 2)` could return before the payload was queued, which made
   `View_state_goes_to_the_tab_and_is_restored_into_doc_open` read the first open's payload (a test race, not a product bug).
+
+## Amendment (folio-a8y): `view.state` names where a smooth scroll ends
+
+- **Status:** Accepted
+- **Date:** 2026-12-18
+
+**Context.** A keyboard reveal (Ctrl+End, PageDown, Find, F8) scrolls Monaco smoothly unless the host asks for reduced
+motion (`smoothScrolling: !reducedMotion`). The animation only advances in animation frames, while the page's `view.state`
+throttle is a 200 ms timer. The page read `getScrollTop()` and `getVisibleRanges()`, which are the frame the view is at. When
+the page's frames stalled (a busy machine, a hidden or occluded WebView2), the report carried the new caret with the old
+scroll position (caret 300, scrollTop 0, first visible line 1). If the page then went away before frames ran again (the tab
+moved to another window, the editor evicted by the cap, the app closed), that stale state was what the next `doc.open`
+restored: the caret at the end, the view at the top. This was the order-dependent failure of
+`TabEditorTests.A_tab_moved_to_another_window_...` (the new page showed Line 1.. with the right caret line).
+
+**Decision.** The editor port's `getViewSnapshot` reads the scroll position from Monaco's public `editor.saveViewState()`
+(`viewState.firstPosition` and `firstPositionDeltaTop`); Monaco builds that from the scrollable's *future* position (the target
+of a smooth scroll in flight; `viewLayout.saveState` in monaco-editor 0.58.0). `scrollTop` is
+`getTopForPosition(firstPosition) - firstPositionDeltaTop`, `firstVisibleLine` is `firstPosition.lineNumber`. Without a
+model the snapshot is the top. With no animation in flight the values are the same as before. The `keepScroll` path of
+`doc.applyEdits` (ADR 0357) reads the same snapshot and so also maps the target, not a mid-animation frame.
+
+**Not chosen.** A test-only wait (a sleep, or waiting for the scroll before the move): the product bug would remain for users
+who move or close a tab right after a keyboard jump on a busy machine. Turning smooth scrolling off: a visible UX change.
+Restoring by revealing the caret: wrong when the user scrolled away from the caret on purpose.
+
+**Tests.** Playwright `monaco.spec.ts` "view.state reports where a smooth scroll ends, even when no animation frame has run
+yet": smooth scrolling on, animation frames held, Ctrl+End; the report sent while frames are held must equal the one sent
+after the scroll settled. It fails on the old adapter (reported scrollTop 460 against 5075 settled) and passes with the fix.
+
+**Platforms.** Logic: web layer (editor port). Platform services: none. macOS: same. iOS companion: same page if it ever
+shows the raw editor. Data and protocol: unchanged (`EditorViewState` fields keep their meaning; values are now the settled
+ones). Web layer: Monaco public API only; works in WKWebView. Linux: nothing extra.

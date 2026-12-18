@@ -3027,3 +3027,23 @@ icon, UI test and screenshots are folio-q81.2.
 - Measured (Debug build, SSD, warm OS cache, `.gitignore` at every level, real files; `WorkspaceTreeListerIgnoreCostTests`): 9 lines per file: 1.2 ms at depth 12, 4.2 ms at depth 30. 450 lines per file (far larger than a typical node project): 3.7 ms at depth 4, 15 ms at depth 12, 121 ms at depth 30. Repeat in the same folder: 0.02 to 3.7 ms (rule matching alone). Cost is linear in depth, dominated by parsing, about 0.1 ms per level for a realistic file.
 - Decision: no move off the UI thread. A realistic deep tree costs about 1 ms once per folder; the 450-lines-at-depth-30 case is a stress shape. Moving it would make the feed's synchronous filter/coalesce/order logic asynchronous for no measured gain. Revisit if a cold-disk, network-share (UNC) or antivirus-scanned workspace shows stalls: this measurement does not cover those (read latency, not parse cost, would dominate there).
 - Tests added (Core, `WorkspaceTreeListerIgnoreCostTests`): reads are at most one per folder on the path and none on repeat; a sibling folder reads only its own file; invalidation reads again; nothing is read while ignored entries are shown. Existing `ActivityFeedWindowTests` already pin that ignored files do not appear with the tree hiding them, others do, and a `.gitignore` change re-evaluates rows.
+### M9: a tab moved right after a keyboard jump opened at the old scroll position (folio-a8y, ADR 0131 amendment folio-a8y)
+- Bug: `TabEditorTests.A_tab_moved_to_another_window_...` failed in some full App.Wpf runs: after the move the new editor had
+  the right caret line but showed Line 1.. instead of Line 300.
+- Cause (product): Ctrl+End scrolls Monaco smoothly (smooth scrolling is on unless reduced motion), and the animation only
+  advances in animation frames, while `view.state` goes out on a 200 ms timer. The page read the current frame's scroll
+  position, so a page whose frames stalled reported caret 300 with scrollTop 0. The test moved the tab as soon as the caret
+  arrived; the old page was then hidden and never ran its frames, so the new page restored scrollTop 0. Users can hit the
+  same thing when they move, evict or close a tab right after a keyboard jump on a busy machine.
+- Fix: `getViewSnapshot` (monacoAdapter.ts) takes the scroll position from Monaco's public `saveViewState()`, which uses the
+  smooth scroll's target. Same values as before when nothing is animating.
+- Evidence: new Playwright test (`monaco.spec.ts`, frames held during Ctrl+End) fails on the old adapter with the same
+  shape as the App.Wpf failure (caret 300, firstVisibleLine 1, scrollTop 0 in one run; 460 against 5075 settled in another)
+  and passes with the fix. The App.Wpf test now logs the view state handed over and the new page's state.
+- Runs (2026-12-18, after merging main at 19cf904): Vitest 1936/1936; Playwright monaco, reload, changeMarks, zoom specs
+  72/72 (`--workers=2`; the full Playwright suite was not run); Core 3247 total, 3238 succeeded, 0 failed (the rest not run: skipped); ViewModels
+  1156/1156; Architecture 18/18; one full App.Wpf run 531/531.
+- Not established: which earlier test makes the old page's frames stall in a full run. No subset bisect was done (machine
+  load limits). Each test class makes its own WebView2 environment and user data folder, so no WebView2 state carries over;
+  the likely trigger is load and frame timing (test windows sit off screen at -32000,-32000) rather than leftover state. The
+  fix does not depend on which test it is, but one clean full run does not prove the flake is gone.

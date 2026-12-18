@@ -2750,7 +2750,7 @@ Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revis
   `DocumentTabControl.HeaderEndInset` keeps the tab panel clear of the buttons (bound to the toolbar's width, so a fourth button needs no other change).
   `ToolbarButtonWiring` (moved out of `MainWindow.WireToolbarCommands`) names and wires the buttons: UIA name = command name ("Raw View"...), tooltip "Raw View (Ctrl+1)"
   etc., ids `Toolbar_view.raw|rendered|split` unchanged, toggle state from `IsChecked` bound to the tab's `ViewMode`; formats without a mode disable its button as before.
-- Focus order: unchanged. The toolbar is first in the element tree (as the strip was before the tabs) and was never an F6 region. Nothing else lived in the old row.
+- Focus order: first built with the toolbar first in the element tree, which put it ahead of the tabs for Tab and UIA although it is drawn right of them; fixed in folio-fnl (below). Never an F6 region. Nothing else lived in the old row.
 - Tests: new `ModeIconButtonTests` (7: XAML structure, ids/names/tooltips/accelerators/28 px/16 px glyph font, toggle state follows `ViewMode` and the UIA Toggle
   pattern selects a mode, Raw-only format disables the other two, active vs ghost fill in Light/Dark/HC and every brush exists in each theme, tab row inset).
   No existing test changed or weakened. Counts: Core 2963 (2954 passed, 9 skipped as before), ViewModels 1067, Architecture 18, App.Wpf full 526 (519 + 7), all passed (the
@@ -3001,3 +3001,8 @@ icon, UI test and screenshots are folio-q81.2.
   existing UI test asserts the old error row (grep of tests/Folio.UiTests and tests/Folio.App.Wpf.Tests); not run here.
 - Not verified: the XAML change (built, not shown in a running window; the owner should look at a folder with a denied
   subfolder); real access-denied folders through the tree (tests use a fake that throws).
+
+### M9: view-mode buttons follow the tabs in focus order (folio-fnl, ADR 0837 addendum)
+- Fixed: `ViewToolbar` moved from before to after `TabHost` in the shared Grid (still `Panel.ZIndex=1`, same alignment, ids, `HeaderEndInset` binding, F6 regions and Ctrl+1/2/3 unchanged). Tab and the UIA tree follow element order, so the keyboard now reaches the tabs, then the document the tab control hosts, then the three buttons. No `KeyboardNavigation.TabIndex` was used: it is a per-scope hack that would also reorder the sidebar and status bar.
+- Known limit: the tab control hosts both header and document, so the buttons come after the document's focus stops, not directly after the tab headers. Putting them straight after the headers needs them inside the tab control template (not done).
+- Tests: `ModeIconButtonTests` structure test asserted the old (wrong) order ("buttons come first"); it now asserts the toolbar follows the tab control and uses no TabIndex. `RegionFocusTests` (opt-in, UI) comment updated: its `TabUntil` already skips intermediate stops. Not run here (window tests were off limits).

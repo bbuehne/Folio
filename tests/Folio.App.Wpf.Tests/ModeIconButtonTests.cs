@@ -65,11 +65,14 @@ public sealed class ModeIconButtonTests : IDisposable
         XElement root = MainWindowXaml();
         XElement toolbar = ToolbarElement(root);
 
-        // Not a docked strip any more: a Region in the Grid that holds the tab control, ahead of it in the tree and drawn over it.
+        // Not a docked strip any more: a Region in the Grid that holds the tab control, after it in the tree and drawn over it.
         Assert.Null(toolbar.Attribute(Wpf + "DockPanel.Dock") ?? toolbar.Attributes().FirstOrDefault(a => a.Name.LocalName == "DockPanel.Dock"));
         XElement tabHost = root.Descendants().Single(e => e.Attribute(Xaml + "Name")?.Value == "TabHost");
         Assert.Same(toolbar.Parent, tabHost.Parent);
-        Assert.True(toolbar.IsBefore(tabHost), "the buttons come first in the tree: Tab reaches them before the tabs, where the strip above did");
+        // Folio-fnl: the buttons sit right of the tabs, so they follow the tab control in the tree. Tab and the UI Automation tree
+        // follow element order; ahead of the tabs they were reached first although they are drawn last (WCAG 2.4.3).
+        Assert.True(toolbar.IsAfter(tabHost), "the buttons follow the tab control in the tree: Tab and UIA order match the visual order, tabs first");
+        Assert.DoesNotContain(toolbar.Descendants(), e => e.Attributes().Any(a => a.Name.LocalName is "TabIndex" or "KeyboardNavigation.TabIndex"));
         Assert.Equal("1", toolbar.Attributes().Single(a => a.Name.LocalName == "Panel.ZIndex").Value);
         Assert.Equal("Right", (string?)toolbar.Attribute("HorizontalAlignment"));
         Assert.Equal("Top", (string?)toolbar.Attribute("VerticalAlignment"));

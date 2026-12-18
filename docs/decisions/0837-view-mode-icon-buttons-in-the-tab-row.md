@@ -41,6 +41,14 @@ style, and left a fourth mode possible later.
   UI tests that look them up work as before. The View menu items are unchanged.
 - Nothing else lived in the old strip.
 
+## Addendum (folio-fnl): focus order
+
+The toolbar was first in the element tree, so Tab and UI Automation reached the buttons before the tabs although they are drawn right of them (WCAG 2.4.3). It now follows the tab control in the same Grid (drawn over by ZIndex as before): tabs, the document, then the buttons. No TabIndex. Limit: the buttons come after the document's stops, not straight after the tab headers.
+
+### Platforms
+
+Windows only (WPF element order). A port rebuilds this with its toolkit's focus-order rules; the requirement is tabs before the mode buttons, matching the visual order.
+
 ## Consequences
 
 - The document gains the strip's height.

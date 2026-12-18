@@ -242,25 +242,6 @@
                               Visibility="{Binding Window.ShowsLeftPane, Converter={StaticResource VisibleWhen}}" />
     
                 <Grid Grid.Column="2">
-                <!-- View-mode switcher (SPEC 5.2, ADR 0170, ADR 0837): ghost icon buttons at the right end of the tab row, the same registry
-                     commands as the View menu (Tag = command id, wired in code-behind); a mode the active format does not offer is disabled.
-                     First in the element tree so Tab reaches it where it did when it was the strip above the tabs (it is not an F6 region),
-                     and drawn over the tab row by ZIndex. A further mode is one more button here: the tab row's inset follows this width. -->
-                <controls:Region x:Name="ViewToolbar" Panel.ZIndex="1"
-                        HorizontalAlignment="Right" VerticalAlignment="Top"
-                        AutomationProperties.AutomationId="ViewToolbar"
-                        AutomationProperties.Name="View mode"
-                        Padding="4,3,6,0"
-                        Visibility="{Binding Window.ActiveTab, Converter={StaticResource VisibleWhen}}">
-                    <StackPanel Orientation="Horizontal">
-                        <controls:ModeToggleButton Style="{StaticResource ModeIconButtonStyle}" Content="&#xE943;" Tag="view.raw"
-                                  IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Raw}" />
-                        <controls:ModeToggleButton Style="{StaticResource ModeIconButtonStyle}" Content="&#xE7B3;" Tag="view.rendered"
-                                  IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Rendered}" />
-                        <controls:ModeToggleButton Style="{StaticResource ModeIconButtonStyle}" Content="&#xF57C;" Tag="view.split"
-                                  IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
-                    </StackPanel>
-                </controls:Region>
                 <controls:DocumentTabControl x:Name="TabHost"
                                              HeaderEndInset="{Binding ActualWidth, ElementName=ViewToolbar}"
                                              Style="{DynamicResource {x:Type TabControl}}"
@@ -377,6 +358,26 @@
                         </DataTemplate>
                     </TabControl.ContentTemplate>
                 </controls:DocumentTabControl>
+                <!-- View-mode switcher (SPEC 5.2, ADR 0170, ADR 0837): ghost icon buttons at the right end of the tab row, the same registry
+                     commands as the View menu (Tag = command id, wired in code-behind); a mode the active format does not offer is disabled.
+                     After the tab control in the element tree, so Tab and the UI Automation tree reach the tabs first and the icons after them,
+                     as they sit on screen (WCAG 2.4.3, folio-fnl; it is not an F6 region), and drawn over the tab row by ZIndex.
+                     A further mode is one more button here: the tab row's inset follows this width. -->
+                <controls:Region x:Name="ViewToolbar" Panel.ZIndex="1"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        AutomationProperties.AutomationId="ViewToolbar"
+                        AutomationProperties.Name="View mode"
+                        Padding="4,3,6,0"
+                        Visibility="{Binding Window.ActiveTab, Converter={StaticResource VisibleWhen}}">
+                    <StackPanel Orientation="Horizontal">
+                        <controls:ModeToggleButton Style="{StaticResource ModeIconButtonStyle}" Content="&#xE943;" Tag="view.raw"
+                                  IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Raw}" />
+                        <controls:ModeToggleButton Style="{StaticResource ModeIconButtonStyle}" Content="&#xE7B3;" Tag="view.rendered"
+                                  IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Rendered}" />
+                        <controls:ModeToggleButton Style="{StaticResource ModeIconButtonStyle}" Content="&#xF57C;" Tag="view.split"
+                                  IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
+                    </StackPanel>
+                </controls:Region>
     
                 <!-- Shown when the window has no tabs (ADR 0063: closing the last tab keeps the window). -->
                 <controls:Region AutomationProperties.AutomationId="EmptyState"

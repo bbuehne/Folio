@@ -505,7 +505,11 @@ public sealed class SessionStore : IDisposable
             windows.Add(new SessionWindow(
                 window.Placement is { Bounds.IsValid: true } placement ? placement : null,
                 tabs,
-                SessionJson.ClampIndex(active, tabs.Count)));
+                SessionJson.ClampIndex(active, tabs.Count))
+            {
+                // ADR 0525 addendum: stored as the shell gave it; a relative or empty value is not stored (restore could not use it).
+                WorkspaceRoot = window.WorkspaceRoot is { Length: > 0 } root && Path.IsPathFullyQualified(root) ? root : null,
+            });
         }
 
         Step(SessionWriteStep.BeforeSessionCommit);
@@ -897,7 +901,11 @@ public sealed class SessionStore : IDisposable
                     tabs.Add(new TabRestore(tab, outcome));
                 }
 
-                windows.Add(new WindowRestore(window.Placement, tabs, window.ActiveTabIndex));
+                windows.Add(new WindowRestore(window.Placement, tabs, window.ActiveTabIndex)
+                {
+                    WorkspaceRoot = window.WorkspaceRoot,
+                    WorkspaceMissing = window.WorkspaceRoot is { } root && !Directory.Exists(root),
+                });
             }
         }
 

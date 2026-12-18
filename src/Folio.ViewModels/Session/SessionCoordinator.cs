@@ -126,7 +126,7 @@ public sealed class SessionCoordinator : IDisposable
                 });
             }
 
-            windows.Add(new WindowSnapshot(window.Placement, tabs, activeTab));
+            windows.Add(new WindowSnapshot(window.Placement, tabs, activeTab) { WorkspaceRoot = window.WorkspaceRoot });
         }
 
         return new SessionSnapshot(windows, activeWindow);
@@ -212,6 +212,7 @@ public sealed class SessionCoordinator : IDisposable
         var usedIds = new HashSet<Guid>();
         var usedUntitled = new HashSet<int>();
         var created = new List<WindowViewModel>();
+        var folders = new List<(string Root, Task Open)>();
 
         // Untitled numbers first, so recovered untitled tabs get numbers above every restored one.
         foreach (TabPlan plan in windowPlans.SelectMany(p => p.Tabs).Select(t => t.Result).OfType<TabPlan>())
@@ -257,6 +258,21 @@ public sealed class SessionCoordinator : IDisposable
             }
 
             vm.ActiveTab = active ?? fallbackActive;
+
+            // The window's folder (ADR 0525 addendum, folio-y2u.8). OpenFolderAsync sets the root before its first await, so the
+            // window has its workspace when it is shown; the tree is listed below, after every window exists. A folder that is
+            // gone is reported like a missing file and the window opens without one.
+            if (window.WorkspaceRoot is { } root)
+            {
+                if (window.WorkspaceMissing)
+                {
+                    notices.Add(Notice(root, $"The folder \"{Name(root)}\" no longer exists, so it was not reopened in its window. If the folder was moved, open it from its new place."));
+                }
+                else
+                {
+                    folders.Add((root, vm.OpenFolderAsync(root, recordRecent: false)));
+                }
+            }
         }
 
         WindowViewModel? activeWindow = created.Count == 0
@@ -295,6 +311,22 @@ public sealed class SessionCoordinator : IDisposable
 
         _persistence.CompleteRestore();
         Start();
+
+        // Phase 3: let each restored folder finish its first listing. A folder that vanished since Core checked it (or cannot be
+        // opened) is reported like one that is gone; the window keeps its tabs and has no workspace.
+        foreach ((string root, Task open) in folders)
+        {
+            try
+            {
+                await open.ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
+            {
+                _log.LogWarning(ex, "Session restore: the workspace folder could not be reopened");
+                notices.Add(Notice(root, $"The folder \"{Name(root)}\" could not be reopened in its window ({ex.Message})."));
+            }
+        }
+
         _log.LogInformation(
             "Session restored: {Windows} windows, {Tabs} tabs ({Dirty} with unsaved changes), {Notices} notices",
             created.Count, tabsRestored, dirtyRestored, notices.Count);
@@ -791,7 +823,7 @@ public sealed class SessionCoordinator : IDisposable
 
     private void OnWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(WindowViewModel.ActiveTab) or nameof(WindowViewModel.Placement))
+        if (e.PropertyName is nameof(WindowViewModel.ActiveTab) or nameof(WindowViewModel.Placement) or nameof(WindowViewModel.WorkspaceRoot))
         {
             Schedule();
         }

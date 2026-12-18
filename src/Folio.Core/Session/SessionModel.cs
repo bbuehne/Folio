@@ -35,7 +35,15 @@ public sealed record SessionModel(
 /// <param name="Placement">Where the window was, or null when unknown (the shell then uses its default placement).</param>
 /// <param name="Tabs">Tabs in display order.</param>
 /// <param name="ActiveTabIndex">Index into <paramref name="Tabs"/> of the selected tab (0 when there are none).</param>
-public sealed record SessionWindow(WindowPlacement? Placement, IReadOnlyList<SessionTab> Tabs, int ActiveTabIndex);
+public sealed record SessionWindow(WindowPlacement? Placement, IReadOnlyList<SessionTab> Tabs, int ActiveTabIndex)
+{
+    /// <summary>
+    /// The folder open as the window's workspace (<c>"workspaceRoot"</c>, ADR 0525 addendum, folio-y2u.8): an absolute path as
+    /// the OS gave it, or null when no folder was open, the session was written by an older Folio, or the stored value was
+    /// unusable (not a string, not absolute).
+    /// </summary>
+    public string? WorkspaceRoot { get; init; }
+}
 
 /// <summary>One tab of a persisted session. A tab always has a <see cref="Path"/>, a <see cref="Buffer"/>, or both.</summary>
 /// <param name="TabId">Opaque id the shell gave the tab; it is also stored inside the tab's hot-exit buffer file.</param>

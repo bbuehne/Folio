@@ -617,6 +617,139 @@ public sealed class SessionCoordinatorTests
         return AppPaths.Resolve(dataDir, _ => null, _ => dataDir);
     }
 
+    // ---- workspace folder per window (ADR 0525 addendum, folio-y2u.8) ----
+
+    [Fact]
+    public async Task The_snapshot_has_each_windows_workspace_root_and_opening_or_closing_a_folder_sends_one()
+    {
+        using var t = new TestApp();
+        var store = new FakePersistence();
+        using var session = new SessionCoordinator(t.App, store, t.Dispatcher);
+        string folder = Directory.CreateDirectory(t.Temp.File("project")).FullName;
+        WindowViewModel withFolder = t.App.NewWindow();
+        WindowViewModel without = t.App.NewWindow();
+        session.Start();
+
+        int before = store.Updates.Count;
+        await withFolder.OpenFolderAsync(folder);
+        Assert.True(store.Updates.Count > before, "opening a folder did not send a snapshot");
+        SessionSnapshot snapshot = store.Updates[^1];
+        Assert.Equal(folder, snapshot.Windows[0].WorkspaceRoot, ignoreCase: true);
+        Assert.Null(snapshot.Windows[1].WorkspaceRoot);
+        Assert.NotSame(withFolder, without);
+
+        before = store.Updates.Count;
+        withFolder.CloseFolder();
+        Assert.True(store.Updates.Count > before, "closing a folder did not send a snapshot");
+        Assert.All(store.Updates[^1].Windows, w => Assert.Null(w.WorkspaceRoot));
+    }
+
+    [Fact]
+    public async Task Restore_reopens_each_windows_folder_without_touching_the_recent_folders()
+    {
+        using var t = new TestApp();
+        string a = Directory.CreateDirectory(t.Temp.File("project-a")).FullName;
+        string b = Directory.CreateDirectory(t.Temp.File("project-b")).FullName;
+        File.WriteAllText(Path.Combine(a, "readme.md"), "# a\n");
+        string file = t.Temp.Write("x.md", "x\n");
+        SessionRestoreResult result = Result(
+            Window(0, Tab(new TabRestoreOutcome.Clean(file))) with { WorkspaceRoot = a },
+            Window(0),
+            Window(0) with { WorkspaceRoot = b });
+        using var session = new SessionCoordinator(t.App, new FakePersistence(), t.Dispatcher);
+
+        SessionRestoreReport report = await session.RestoreAsync(result, OneMonitor, Ct);
+
+        Assert.Empty(report.Notices);
+        Assert.Equal(3, t.App.Windows.Count);
+        Assert.Equal(a, t.App.Windows[0].WorkspaceRoot, ignoreCase: true);
+        Assert.Null(t.App.Windows[1].WorkspaceRoot);
+        Assert.Equal(b, t.App.Windows[2].WorkspaceRoot, ignoreCase: true);
+        Assert.True(t.App.Windows[0].IsSidebarVisible);
+        Assert.Contains(t.App.Windows[0].Workspace!.Items, i => i.Name == "readme.md"); // the tree was listed
+        Assert.Single(t.App.Windows[0].Tabs);
+        Assert.Empty(t.Recent.Folders); // putting back an open folder is not "opening" one
+    }
+
+    [Fact]
+    public async Task A_missing_folder_is_reported_like_a_missing_file_and_does_not_block_the_other_windows()
+    {
+        using var t = new TestApp();
+        string kept = Directory.CreateDirectory(t.Temp.File("kept")).FullName;
+        string gone = t.Temp.File("gone");
+        string file = t.Temp.Write("x.md", "x\n");
+        SessionRestoreResult result = Result(
+            Window(0, Tab(new TabRestoreOutcome.Clean(file))) with { WorkspaceRoot = gone, WorkspaceMissing = true },
+            Window(0) with { WorkspaceRoot = kept });
+        using var session = new SessionCoordinator(t.App, new FakePersistence(), t.Dispatcher);
+
+        SessionRestoreReport report = await session.RestoreAsync(result, OneMonitor, Ct);
+
+        string notice = Assert.Single(report.Notices);
+        Assert.Contains("\"gone\" no longer exists", notice, StringComparison.Ordinal);
+        Assert.EndsWith(Environment.NewLine + gone, notice, StringComparison.Ordinal); // full path on its own line, as for files
+        Assert.Equal(2, report.WindowsRestored);
+        Assert.Null(t.App.Windows[0].WorkspaceRoot);
+        Assert.Single(t.App.Windows[0].Tabs); // the window still opens, with its tabs
+        Assert.Equal(kept, t.App.Windows[1].WorkspaceRoot, ignoreCase: true);
+    }
+
+    [Fact]
+    public async Task A_folder_that_vanished_after_the_check_is_reported_and_the_window_opens_without_one()
+    {
+        using var t = new TestApp();
+        string vanished = t.Temp.File("vanished"); // Core saw it, it is gone now (WorkspaceMissing false)
+        using var session = new SessionCoordinator(t.App, new FakePersistence(), t.Dispatcher);
+
+        SessionRestoreReport report = await session.RestoreAsync(Result(Window(0) with { WorkspaceRoot = vanished }), OneMonitor, Ct);
+
+        Assert.Contains("\"vanished\" could not be reopened", Assert.Single(report.Notices), StringComparison.Ordinal);
+        WindowViewModel w = Assert.Single(t.App.Windows);
+        Assert.Null(w.WorkspaceRoot);
+        Assert.False(w.IsSidebarVisible);
+    }
+
+    [Fact]
+    public async Task With_the_real_store_the_folder_comes_back_after_hot_exit_and_a_torn_off_window_has_none()
+    {
+        using var t = new TestApp();
+        AppPaths paths = PathsOf(t);
+        string folder = Directory.CreateDirectory(t.Temp.File("project")).FullName;
+        string first = t.Temp.Write("first.md", "1\n");
+        string second = t.Temp.Write("second.md", "2\n");
+        WindowViewModel w = t.App.NewWindow();
+        await w.OpenFolderAsync(folder);
+        DocumentTabViewModel a = (await w.OpenDocumentAsync(first, Ct)).Tab!;
+        DocumentTabViewModel b = (await w.OpenDocumentAsync(second, Ct)).Tab!;
+        b.ApplyEdits([new TextEdit(1, 1, 1, 1, "unsaved ")]);
+        WindowViewModel torn = t.App.DetachTab(b)!;
+
+        // Tear-off is unchanged: the new window gets the tab, not the folder; the source keeps its folder.
+        Assert.Null(torn.WorkspaceRoot);
+        Assert.Equal(folder, w.WorkspaceRoot, ignoreCase: true);
+
+        using (var writer = new SessionStore(paths))
+        using (var session = new SessionCoordinator(t.App, new FakePersistence(), t.Dispatcher))
+        {
+            SessionFlushResult exit = await writer.ExitAsync(session.BuildSnapshot(), Ct);
+            Assert.True(exit.Succeeded);
+        }
+
+        using var t2 = new TestApp();
+        using var reader = new SessionStore(paths);
+        SessionRestoreResult result = await reader.RestoreAsync(Ct);
+        using var restoring = new SessionCoordinator(t2.App, new FakePersistence(), t2.Dispatcher);
+        SessionRestoreReport report = await restoring.RestoreAsync(result, OneMonitor, Ct);
+
+        Assert.Empty(report.Notices);
+        Assert.Equal(2, t2.App.Windows.Count);
+        Assert.Equal(folder, t2.App.Windows[0].WorkspaceRoot, ignoreCase: true);
+        Assert.Equal(["first.md"], t2.App.Windows[0].Tabs.Select(x => x.Title));
+        Assert.Null(t2.App.Windows[1].WorkspaceRoot);
+        Assert.True(Assert.Single(t2.App.Windows[1].Tabs).IsDirty);
+        Assert.NotSame(a, t2.App.Windows[0].Tabs[0]);
+    }
+
     private static async Task<TextDocument> LoadAsync(string path) =>
         (await DocumentFile.LoadAsync(path, cancellationToken: Ct)).Document!;
 

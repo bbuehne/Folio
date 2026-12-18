@@ -299,7 +299,13 @@ public sealed class WindowViewModel : ObservableObject
     /// recent folders.
     /// </summary>
     /// <exception cref="DirectoryNotFoundException">The folder does not exist.</exception>
-    public async Task OpenFolderAsync(string folder)
+    public Task OpenFolderAsync(string folder) => OpenFolderAsync(folder, recordRecent: true);
+
+    /// <summary>
+    /// <see cref="OpenFolderAsync(string)"/>; with <paramref name="recordRecent"/> false the recent folders are not touched (session
+    /// restore puts back a folder that was already open, ADR 0525 addendum). The workspace root is set before the first await.
+    /// </summary>
+    internal async Task OpenFolderAsync(string folder, bool recordRecent)
     {
         ThrowIfClosed();
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
@@ -326,7 +332,11 @@ public sealed class WindowViewModel : ObservableObject
         OnPropertyChanged(nameof(WorkspaceRoot));
         OnPropertyChanged(nameof(IsSidebarVisible));
         RaiseStateChanged();
-        _app.RecordRecentFolder(fullPath);
+        if (recordRecent)
+        {
+            _app.RecordRecentFolder(fullPath);
+        }
+
         await workspace.StartAsync().ConfigureAwait(true);
         if (ReferenceEquals(_workspace, workspace) && _activeTab?.FilePath is { } active)
         {

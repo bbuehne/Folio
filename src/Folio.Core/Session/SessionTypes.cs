@@ -17,7 +17,11 @@ public sealed record SessionSnapshot(IReadOnlyList<WindowSnapshot> Windows, int 
 }
 
 /// <summary>One window of a <see cref="SessionSnapshot"/>.</summary>
-public sealed record WindowSnapshot(WindowPlacement? Placement, IReadOnlyList<TabSnapshot> Tabs, int ActiveTabIndex);
+public sealed record WindowSnapshot(WindowPlacement? Placement, IReadOnlyList<TabSnapshot> Tabs, int ActiveTabIndex)
+{
+    /// <summary>The window's workspace folder (<c>WindowViewModel.WorkspaceRoot</c>, ADR 0525 addendum), or null when none is open.</summary>
+    public string? WorkspaceRoot { get; init; }
+}
 
 /// <summary>One tab of a <see cref="SessionSnapshot"/>.</summary>
 /// <param name="TabId">A stable id for the tab (for example its view model id). Must be non-empty.</param>
@@ -70,7 +74,18 @@ public sealed record SessionRestoreResult(
     IReadOnlyList<SessionDiagnostic> Diagnostics);
 
 /// <summary>One window to recreate.</summary>
-public sealed record WindowRestore(WindowPlacement? Placement, IReadOnlyList<TabRestore> Tabs, int ActiveTabIndex);
+public sealed record WindowRestore(WindowPlacement? Placement, IReadOnlyList<TabRestore> Tabs, int ActiveTabIndex)
+{
+    /// <summary>The window's workspace folder from the session (ADR 0525 addendum), or null when it had none.</summary>
+    public string? WorkspaceRoot { get; init; }
+
+    /// <summary>
+    /// True when <see cref="WorkspaceRoot"/> is set but the folder is not there (<see cref="Directory.Exists(string?)"/> is false,
+    /// which includes a drive that is not connected, as for a missing tab file). The shell says so, as it does for a missing file,
+    /// and opens the window without a workspace.
+    /// </summary>
+    public bool WorkspaceMissing { get; init; }
+}
 
 /// <summary>One tab to recreate: what the session said, and what restore found.</summary>
 public sealed record TabRestore(SessionTab Tab, TabRestoreOutcome Outcome);

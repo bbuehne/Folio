@@ -31,6 +31,7 @@ internal static class SessionJson
             {
                 ["placement"] = window.Placement is { } placement ? PlacementToJson(placement) : null,
                 ["activeTab"] = window.ActiveTabIndex,
+                ["workspaceRoot"] = window.WorkspaceRoot,
                 ["tabs"] = tabs,
             });
         }
@@ -155,7 +156,31 @@ internal static class SessionJson
             }
         }
 
-        return new SessionWindow(placement, tabs, ClampIndex(active, tabs.Count));
+        return new SessionWindow(placement, tabs, ClampIndex(active, tabs.Count))
+        {
+            WorkspaceRoot = ReadWorkspaceRoot(json, diagnostics),
+        };
+    }
+
+    /// <summary>
+    /// The window's workspace folder (ADR 0525 addendum, folio-y2u.8). Optional: missing or null means none (older sessions);
+    /// a value that is not a string or not an absolute path is ignored with a diagnostic, and the window opens without a folder.
+    /// </summary>
+    private static string? ReadWorkspaceRoot(JsonObject json, List<SessionDiagnostic> diagnostics)
+    {
+        JsonNode? node = json["workspaceRoot"];
+        if (node is null)
+        {
+            return null;
+        }
+
+        if (Str(node) is { Length: > 0 } root && Path.IsPathFullyQualified(root))
+        {
+            return root;
+        }
+
+        diagnostics.Add(new SessionDiagnostic(SessionDiagnosticCode.InvalidEntry, "A window's workspace folder was not an absolute path and was ignored."));
+        return null;
     }
 
     private static SessionTab? ReadTab(JsonObject json, List<SessionDiagnostic> diagnostics)

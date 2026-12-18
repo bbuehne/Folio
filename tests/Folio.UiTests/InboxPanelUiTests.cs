@@ -40,7 +40,7 @@ public class InboxPanelUiTests
             Ct);
 
         // The quiet badge in the status bar (owner answer q4), before the panel is open.
-        FolioApp.WaitForElement(window, "StatusInbox", e => e.Name == "1 item waits for you in the Inbox");
+        FolioApp.WaitForStatus(window, "StatusInbox", e => e.Name == "1 item waits for you in the Inbox");
 
         FolioApp.InvokeMenu(window, "Menu_View", "view.inbox");
         AutomationElement panel = FolioApp.WaitForRegion(window, "InboxPanel");

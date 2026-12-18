@@ -242,7 +242,9 @@ public sealed class ActivityPanelTests(WpfUiThread ui) : IDisposable
         Assert.Equal("3", (string)panel.Attribute("Grid.Column")!);
         Assert.Contains("Window.ActivityFeed", (string)panel.Attribute("DataContext")!, StringComparison.Ordinal);
         Assert.Contains("IsActivityPanelOpen", (string)panel.Attribute("Visibility")!, StringComparison.Ordinal);
-        Assert.Equal(4, panel.Parent!.Element(Wpf + "Grid.ColumnDefinitions")!.Elements().Count());
+        // Five columns since the Inbox panel (folio-ltg.9) took the right-most one: sidebar, splitter, document, Activity, Inbox.
+        Assert.Equal(5, panel.Parent!.Element(Wpf + "Grid.ColumnDefinitions")!.Elements().Count());
+        Assert.Equal("4", (string)main.Descendants().Single(e => e.Name.LocalName == "InboxPanel").Attribute("Grid.Column")!);
     }
 
     [Fact]

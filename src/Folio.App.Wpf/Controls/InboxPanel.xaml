@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:Folio.App.Wpf"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
              xmlns:inbox="clr-namespace:Folio.ViewModels.Inbox;assembly=Folio.ViewModels"
              IsTabStop="False"
              AutomationProperties.AutomationId="InboxPanel"
@@ -120,8 +121,11 @@
                               AutomationProperties.AutomationId="InboxSessions" AutomationProperties.Name="Sessions">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type inbox:InboxSessionViewModel}">
-                            <StackPanel Margin="0,4,0,10" AutomationProperties.AutomationId="InboxSession"
-                                        AutomationProperties.Name="{Binding Name, StringFormat='Session {0}'}">
+                            <!-- A Region, not a bare panel: panels and borders are not in the UI Automation tree, so a screen reader
+                                 (and the UI tests) could not find the session group or tell where one ends (folio-ltg.9 CI). -->
+                            <controls:Region Margin="0,4,0,10" AutomationProperties.AutomationId="InboxSession"
+                                             AutomationProperties.Name="{Binding Name, StringFormat='Session {0}'}">
+                            <StackPanel>
                                 <!-- Session header: its name and folder as it gave them (display text only, never opened). -->
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Margin="6,0,0,0" Content="Dismiss"
@@ -145,7 +149,7 @@
                                 <ItemsControl ItemsSource="{Binding Items}" Focusable="False" Margin="0,4,0,0">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type inbox:InboxItemViewModel}">
-                                            <Border Margin="0,4,0,0" Padding="8,6" CornerRadius="4" BorderThickness="1"
+                                            <controls:Region Margin="0,4,0,0" Padding="8,6" CornerRadius="4" BorderThickness="1"
                                                     BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
                                                     Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                                                     AutomationProperties.AutomationId="InboxItem" AutomationProperties.Name="{Binding Title}">
@@ -204,7 +208,7 @@
                                                                    Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
                                                     </DockPanel>
                                                 </StackPanel>
-                                            </Border>
+                                            </controls:Region>
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding Priority}" Value="High">
                                                     <Setter TargetName="PriorityRun" Property="Text" Value=", high priority" />
@@ -223,6 +227,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </StackPanel>
+                            </controls:Region>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

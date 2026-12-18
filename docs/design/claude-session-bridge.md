@@ -227,7 +227,7 @@ Reported by the CC-Docket orchestrator at the owner's request; facts, not decisi
 
 | Shape | Who builds it | Folio's part |
 | --- | --- | --- |
-| **(a) CC-Docket (or any mod) calls a server Folio runs** | Folio | A local endpoint speaking the inbox protocol, reachable by a mod's `$.http.fetch`. |
+| **(a) CC-Docket (or any mod) calls a server Folio runs** (lowest priority; deferred, owner 2026-12-18, folio-ltg.6) | Folio | A local endpoint speaking the inbox protocol, reachable by a mod's `$.http.fetch`. |
 | **(b) CC-Docket starts a helper server; Folio and later a phone talk to it** | CC-Docket | A connector (ADR 0841) that is a client of that server. |
 | **(c) Folio's `folio-link` mod calls `$.docket` and relays to Folio** | Folio (mod), CC-Docket (`$.docket`) | The mod; it reaches Folio through (a) or the bridge. |
 

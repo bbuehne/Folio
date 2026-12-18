@@ -249,14 +249,55 @@ internal sealed class FakeFileSystem : IFileSystemAccess
         return result;
     }
 
-    public IReadOnlyList<TreeEntry> EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken)
+    private readonly Dictionary<string, int> _failingListings = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The next <paramref name="count"/> listings of the folder fail ("access denied", a sharing error): the folder is
+    /// reported in <see cref="TreeListing.Unlisted"/> and nothing below it is listed (folio-pfn). 0 ends the failures.
+    /// </summary>
+    public void FailListing(string directory, int count)
     {
         lock (_gate)
         {
+            _failingListings[directory] = count;
+        }
+    }
+
+    /// <summary>Tree enumerations so far.</summary>
+    public int ListingCount { get; private set; }
+
+    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            ListingCount++;
+
+            // Like the real one: a root that is not there lists as empty, with nothing unknown.
+            if (!_directories.Contains(root))
+            {
+                return TreeListing.Empty;
+            }
+
+            // Folders that fail to list this time, outermost first; a folder below one of them is never reached.
+            var unlisted = new List<string>();
+            foreach (string dir in _failingListings.Where(f => f.Value > 0).Select(f => f.Key).OrderBy(d => d.Length).ToList())
+            {
+                bool reached = _directories.Contains(dir)
+                    && (dir.Equals(root, StringComparison.OrdinalIgnoreCase) || (Under(dir, root) && !ExcludedOnTheWay(root, dir, exclude)))
+                    && !unlisted.Any(u => Under(dir, u));
+                if (reached)
+                {
+                    _failingListings[dir]--;
+                    unlisted.Add(dir);
+                }
+            }
+
+            bool Listed(string path) => Under(path, root) && !ExcludedOnTheWay(root, path, exclude) && !unlisted.Any(u => Under(path, u));
+
             var entries = new List<TreeEntry>();
             foreach (string dir in _directories)
             {
-                if (dir.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) && !ExcludedOnTheWay(root, dir, exclude))
+                if (Listed(dir))
                 {
                     entries.Add(new TreeEntry(dir, new FileStat(true, true, 0, default)));
                 }
@@ -264,15 +305,17 @@ internal sealed class FakeFileSystem : IFileSystemAccess
 
             foreach ((string path, FakeFile file) in _files)
             {
-                if (path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) && !ExcludedOnTheWay(root, path, exclude))
+                if (Listed(path))
                 {
                     entries.Add(new TreeEntry(path, new FileStat(true, false, file.Bytes.Length, file.LastWrite)));
                 }
             }
 
-            return entries;
+            return new TreeListing(entries, unlisted);
         }
     }
+
+    private static bool Under(string path, string folder) => path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase);
 
     public bool IsPollOnly(string path)
     {

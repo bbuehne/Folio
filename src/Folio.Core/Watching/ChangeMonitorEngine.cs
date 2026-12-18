@@ -253,6 +253,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             {
                 Consider(folder.RescanDue ? Now : folder.DueAt);
                 Consider(folder.NextPollAt);
+                Consider(folder.RelistAt);
             }
 
             foreach (WatcherSlot slot in _slots.Values)
@@ -319,6 +320,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
             {
                 folder.RescanDue = true;
                 folder.NextPollAt = now + FolderPollInterval(folder);
+            }
+
+            if (folder.RelistAt <= now)
+            {
+                folder.RelistAt = null; // A folder could not be listed (folio-pfn): list again.
+                folder.RescanDue = true;
             }
 
             if (folder.RescanDue || folder.DueAt <= now)
@@ -603,9 +610,15 @@ internal sealed class ChangeMonitorEngine : IDisposable
             return;
         }
 
-        double factor = Math.Pow(2, entry.ReadAttempts - 1);
-        TimeSpan delay = TimeSpan.FromTicks((long)Math.Min(_options.InitialReadRetryDelay.Ticks * factor, _options.MaxReadRetryDelay.Ticks));
-        ScheduleAt(entry, now + delay);
+        ScheduleAt(entry, now + RetryDelay(entry.ReadAttempts));
+    }
+
+    // The read backoff (InitialReadRetryDelay doubling up to MaxReadRetryDelay), also used to list again a folder that could
+    // not be listed (folio-pfn). attempts starts at 1.
+    private TimeSpan RetryDelay(int attempts)
+    {
+        double factor = Math.Pow(2, Math.Min(attempts - 1, 30));
+        return TimeSpan.FromTicks((long)Math.Min(_options.InitialReadRetryDelay.Ticks * factor, _options.MaxReadRetryDelay.Ticks));
     }
 
     private static void ScheduleAt(FileEntry entry, DateTimeOffset at)
@@ -703,13 +716,13 @@ internal sealed class ChangeMonitorEngine : IDisposable
             }
             else if (!had)
             {
-                AddSubtree(folder, path, current);
+                _ = AddSubtree(folder, path, current);
                 changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, current.IsDirectory, Length: FileLength(current)));
             }
             else if (current.IsDirectory != previous.IsDirectory)
             {
                 RemoveSubtree(folder, path);
-                AddSubtree(folder, path, current);
+                _ = AddSubtree(folder, path, current);
                 changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Deleted, previous.IsDirectory));
                 changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, current.IsDirectory, Length: FileLength(current)));
             }
@@ -734,12 +747,24 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private void Rescan(FolderEntry folder, DateTimeOffset now, bool emit)
     {
         var fresh = new Dictionary<string, FileStat>(PathPolicy.Comparer);
-        foreach (TreeEntry entry in _fs.EnumerateTree(folder.Key, path => IsExcluded(folder, path), _cancellation))
+        TreeListing listing = _fs.EnumerateTree(folder.Key, path => IsExcluded(folder, path), _cancellation);
+        foreach (TreeEntry entry in listing.Entries)
         {
             fresh[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
         }
 
+        // A folder that could not be listed (the root included) is unknown, not empty (folio-pfn): keep what was known below
+        // it, so the diff reports nothing there, and list it again with the read backoff.
         Dictionary<string, FileStat> old = folder.Snapshot;
+        HashSet<string> unlisted = NormalizedSet(listing.Unlisted);
+        KeepUnder(fresh, old, unlisted);
+        ScheduleRelist(folder, now, unlisted.Count > 0);
+
+        // Folders never listed since the baseline: their first listing is a baseline too, not a burst of Created events for
+        // files that were there all along.
+        List<string> firstListed = folder.NeverListed.Where(p => !unlisted.Contains(p)).ToList();
+        folder.NeverListed = unlisted.Where(u => !emit || folder.NeverListed.Contains(u)).ToHashSet(PathPolicy.Comparer);
+
         folder.Snapshot = fresh;
         if (!emit)
         {
@@ -759,7 +784,8 @@ internal sealed class ChangeMonitorEngine : IDisposable
         var created = fresh.Keys.Where(k => !old.ContainsKey(k)).ToHashSet(PathPolicy.Comparer);
         foreach (string path in created.Order(StringComparer.Ordinal))
         {
-            if (!created.Contains(Path.GetDirectoryName(path) ?? string.Empty))
+            if (!created.Contains(Path.GetDirectoryName(path) ?? string.Empty)
+                && !firstListed.Any(p => !PathPolicy.Comparer.Equals(p, path) && PathPolicy.IsUnder(path, p)))
             {
                 changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, fresh[path].IsDirectory, Length: FileLength(fresh[path])));
             }
@@ -783,16 +809,30 @@ internal sealed class ChangeMonitorEngine : IDisposable
     // The size a folder event carries (the activity feed shows it, ADR 0835): files only, from the stat already taken.
     private static long? FileLength(FileStat stat) => stat.IsDirectory ? null : stat.Length;
 
-    private void AddSubtree(FolderEntry folder, string path, FileStat stat)
+    // Adds the entry and, for a folder, what is below it. Returns the folders below it that could not be listed (their contents
+    // are unknown; a re-list is scheduled).
+    private HashSet<string> AddSubtree(FolderEntry folder, string path, FileStat stat)
     {
         folder.Snapshot[path] = stat;
-        if (stat.IsDirectory)
+        if (!stat.IsDirectory)
         {
-            foreach (TreeEntry entry in _fs.EnumerateTree(path, p => IsExcluded(folder, p), _cancellation))
-            {
-                folder.Snapshot[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
-            }
+            return [];
         }
+
+        TreeListing listing = _fs.EnumerateTree(path, p => IsExcluded(folder, p), _cancellation);
+        foreach (TreeEntry entry in listing.Entries)
+        {
+            folder.Snapshot[PathPolicy.Normalize(entry.FullPath)] = entry.Stat;
+        }
+
+        HashSet<string> unlisted = NormalizedSet(listing.Unlisted);
+        folder.NeverListed.RemoveWhere(p => PathPolicy.IsUnder(p, path) && !unlisted.Contains(p));
+        if (unlisted.Count > 0)
+        {
+            ScheduleRelist(folder, Now, failed: true);
+        }
+
+        return unlisted;
     }
 
     private static void RemoveSubtree(FolderEntry folder, string path)
@@ -801,13 +841,70 @@ internal sealed class ChangeMonitorEngine : IDisposable
         {
             folder.Snapshot.Remove(key);
         }
+
+        folder.NeverListed.RemoveWhere(p => PathPolicy.IsUnder(p, path));
     }
 
     private void MoveSubtree(FolderEntry folder, string oldKey, string newKey, FileStat newStat)
     {
+        // What was known below the old name, under the new name: kept for any folder the new listing cannot read (folio-pfn).
+        var moved = new Dictionary<string, FileStat>(PathPolicy.Comparer);
+        foreach ((string key, FileStat value) in folder.Snapshot)
+        {
+            if (key.Length > oldKey.Length && PathPolicy.IsUnder(key, oldKey))
+            {
+                moved[newKey + key[oldKey.Length..]] = value;
+            }
+        }
+
         RemoveSubtree(folder, oldKey);
-        AddSubtree(folder, newKey, newStat);
+        HashSet<string> unlisted = AddSubtree(folder, newKey, newStat);
+        KeepUnder(folder.Snapshot, moved, unlisted);
     }
+
+    // Copies into `target` every entry of `previous` strictly below a folder of `unlisted` that `target` does not have: the
+    // contents of a folder that could not be listed stay as they were last known (folio-pfn).
+    private static void KeepUnder(Dictionary<string, FileStat> target, Dictionary<string, FileStat> previous, HashSet<string> unlisted)
+    {
+        if (unlisted.Count == 0)
+        {
+            return;
+        }
+
+        foreach ((string key, FileStat value) in previous)
+        {
+            for (string? parent = Path.GetDirectoryName(key); parent is not null; parent = Path.GetDirectoryName(parent))
+            {
+                if (unlisted.Contains(parent))
+                {
+                    target.TryAdd(key, value);
+                    break;
+                }
+            }
+        }
+    }
+
+    // After a listing: when a folder could not be listed, list again with the read backoff (InitialReadRetryDelay doubling to
+    // MaxReadRetryDelay) for MaxReadAttempts tries, then only at the folder's poll interval, so a folder that stays
+    // unreadable is not listed in a loop. A clean listing resets it.
+    private void ScheduleRelist(FolderEntry folder, DateTimeOffset now, bool failed)
+    {
+        if (!failed)
+        {
+            folder.ListAttempts = 0;
+            folder.RelistAt = null;
+            return;
+        }
+
+        folder.ListAttempts++;
+        DateTimeOffset? at = folder.ListAttempts < _options.MaxReadAttempts ? now + RetryDelay(folder.ListAttempts) : null;
+        if (at is not null && (folder.RelistAt is null || at < folder.RelistAt))
+        {
+            folder.RelistAt = at;
+        }
+    }
+
+    private static HashSet<string> NormalizedSet(IEnumerable<string> paths) => paths.Select(PathPolicy.Normalize).ToHashSet(PathPolicy.Comparer);
 
     private bool IsExcluded(FolderEntry folder, string path)
     {
@@ -970,6 +1067,15 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public bool RescanDue { get; set; }
 
         public Dictionary<string, FileStat> Snapshot { get; set; } = new(PathPolicy.Comparer);
+
+        /// <summary>Folders that could not be listed in any rescan since the baseline: their contents were never known.</summary>
+        public HashSet<string> NeverListed { get; set; } = new(PathPolicy.Comparer);
+
+        /// <summary>Listings in a row that left a folder unlisted (the backoff step).</summary>
+        public int ListAttempts { get; set; }
+
+        /// <summary>When to rescan because a folder could not be listed, or null.</summary>
+        public DateTimeOffset? RelistAt { get; set; }
 
         public HashSet<string> Pending { get; } = new(PathPolicy.Comparer);
 

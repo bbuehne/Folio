@@ -30,6 +30,20 @@ internal readonly record struct FileStat(bool Exists, bool IsDirectory, long Len
 /// <summary>An entry found while enumerating a watched folder.</summary>
 internal readonly record struct TreeEntry(string FullPath, FileStat Stat);
 
+/// <summary>What enumerating a watched tree found (ADR 0340, amendment folio-pfn).</summary>
+/// <param name="Entries">Every file and folder that was listed.</param>
+/// <param name="Unlisted">
+/// Folders (the root or below it) that could not be listed for a reason other than "not found": access denied, a sharing or
+/// device error, a folder being replaced. Their contents are not known, so callers must keep what they knew of them, never
+/// read the absence of entries as deletions, and list them again later. A folder that failed to list and is not found on its
+/// own stat is gone: it is in neither list (for the root, the listing is empty).
+/// </param>
+internal sealed record TreeListing(IReadOnlyList<TreeEntry> Entries, IReadOnlyList<string> Unlisted)
+{
+    /// <summary>Nothing listed and nothing unknown: the root is not there.</summary>
+    public static TreeListing Empty { get; } = new([], []);
+}
+
 internal enum ReadStatus
 {
     Ok = 0,
@@ -75,8 +89,11 @@ internal interface IFileSystemAccess
     /// </summary>
     FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken);
 
-    /// <summary>Every file and folder below <paramref name="root"/>, skipping (and not descending into) excluded paths.</summary>
-    IReadOnlyList<TreeEntry> EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken);
+    /// <summary>
+    /// Every file and folder below <paramref name="root"/>, skipping (and not descending into) excluded paths, plus the folders
+    /// that could not be listed (<see cref="TreeListing.Unlisted"/>). Never throws for I/O conditions.
+    /// </summary>
+    TreeListing EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken);
 
     /// <summary>True for paths where change notifications are not trusted and polling is the only mechanism (ADR 0342).</summary>
     bool IsPollOnly(string path);
@@ -255,15 +272,21 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
         return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(Convert.ToHexStringLower(sha.GetHashAndReset()), total, time, null), null, changing);
     }
 
-    public IReadOnlyList<TreeEntry> EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken)
+    public TreeListing EnumerateTree(string root, Func<string, bool> exclude, CancellationToken cancellationToken)
     {
         var result = new List<TreeEntry>();
+        var unlisted = new List<string>();
+        HashSet<string>? gone = null;
         var pending = new Stack<string>();
         pending.Push(root);
+
+        // IgnoreInaccessible must be false: when it is true, a folder that cannot be opened (access denied) is listed as
+        // empty instead of throwing, and its whole subtree would look deleted (folio-pfn). Listing does not open the entries,
+        // so the only failures left are the folder's own.
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = false,
-            IgnoreInaccessible = true,
+            IgnoreInaccessible = false,
             AttributesToSkip = 0,
             ReturnSpecialDirectories = false,
         };
@@ -276,8 +299,24 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
             {
                 entries = new DirectoryInfo(directory).EnumerateFileSystemInfos("*", options).ToList();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
             {
+                // A failed listing says nothing about what is inside. Only a folder that is not found on its own stat is gone
+                // (it was deleted or renamed after its parent was listed); anything else is unknown and is listed again later.
+                if (Stat(directory).IsMissing)
+                {
+                    if (string.Equals(directory, root, StringComparison.Ordinal))
+                    {
+                        return TreeListing.Empty;
+                    }
+
+                    (gone ??= new HashSet<string>(PathPolicy.Comparer)).Add(directory);
+                }
+                else
+                {
+                    unlisted.Add(directory);
+                }
+
                 continue;
             }
 
@@ -302,7 +341,12 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
             }
         }
 
-        return result;
+        if (gone is not null)
+        {
+            result.RemoveAll(e => gone.Contains(e.FullPath));
+        }
+
+        return new TreeListing(result, unlisted);
     }
 
     public bool IsPollOnly(string path) => PathPolicy.IsPollOnly(path);

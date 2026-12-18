@@ -2943,3 +2943,21 @@ icon, UI test and screenshots are folio-q81.2.
 - Known limits: the 4x render is about 18 percent slower; a batch's rendering (35 to 50 ms here) and the worker answer's
   task are still single tasks, so a long enough slowdown can still pass 400 ms on CI. The 400 ms limit is unchanged.
   Further reduction needs `content-visibility`/grouped blocks or a worker answer in parts (not attempted).
+
+### Folder rescan no longer reports a subtree deleted when one folder cannot be listed (folio-pfn, ADR 0340 amendment folio-pfn)
+- Built: `IFileSystemAccess.EnumerateTree` returns `TreeListing` (entries plus `Unlisted` folders). The physical listing no longer
+  uses `IgnoreInaccessible = true` (which listed an access-denied folder as empty); a folder that fails to list is gone only if
+  its own stat says not found, else it is unlisted. `ChangeMonitorEngine.Rescan` keeps everything known below an unlisted folder
+  (root included), schedules a re-list with the read backoff (`RetryDelay`, shared with the read retry; `MaxReadAttempts`
+  listings, then the folder poll interval), treats a folder's first successful listing after a failed baseline as a baseline,
+  and `AddSubtree`/`MoveSubtree` keep or re-list contents they could not read. Callers found (grep: no `graph.json` in the
+  worktree): `ChangeMonitorEngine.Rescan` and `ChangeMonitorEngine.AddSubtree` (used by the pending-path diff and
+  `MoveSubtree`); the only other folder-listing diff, the workspace tree's own lister, is a separate path (folio-fk3).
+- Tests: `FolderWatchTests` +7 (6 facts, one 2-case theory), `PhysicalFileSystemAccessTests` +2 (real access-denied folder via a
+  deny ACE on a temp subfolder, missing root). Mutation-checked: removing each part of the fix fails at least one of them.
+  Core 3240 (3231 passed, 9 skipped) in 4 of 5 runs; one run had one unrelated IPC failure (folio-j45). ViewModels 1149,
+  Architecture 18 passed.
+- Behaviour changes: an unreadable folder is now silent (no events) instead of reported deleted; a dropped share root keeps the
+  tree until its listing works or its stat says not found. No new event kind.
+- Known issues: the workspace tree's own listing still empties the root or shows an error row on a listing failure (folio-fk3).
+  Not verified: macOS/Linux error mapping (no such build yet); a real dropped network share.

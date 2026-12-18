@@ -103,6 +103,70 @@ public sealed class PhysicalFileSystemAccessTests
         Assert.Equal(FileStat.Missing, Fs.Stat(link));
     }
 
+    [Fact]
+    public void EnumerateTree_AFolderThatCannotBeListed_IsUnlisted_NotEmpty()
+    {
+        // folio-pfn. A deny-ListDirectory entry for the current user on a folder inside the temp folder (no admin needed; the
+        // owner keeps the right to change the folder's permissions, so it is removed again in finally).
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The access-denied folder is made with a Windows ACL.");
+        }
+        else
+        {
+            EnumerateTreeWithADeniedFolder();
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void EnumerateTreeWithADeniedFolder()
+    {
+        using var temp = new TempDirectory();
+        string root = temp.File("root");
+        string locked = Path.Combine(root, "locked");
+        Directory.CreateDirectory(Path.Combine(locked, "inner"));
+        File.WriteAllText(Path.Combine(root, "a.md"), "a");
+        File.WriteAllText(Path.Combine(locked, "x.md"), "x");
+
+        var lockedInfo = new DirectoryInfo(locked);
+        var deny = new System.Security.AccessControl.FileSystemAccessRule(
+            System.Security.Principal.WindowsIdentity.GetCurrent().User!,
+            System.Security.AccessControl.FileSystemRights.ListDirectory,
+            System.Security.AccessControl.AccessControlType.Deny);
+        System.Security.AccessControl.DirectorySecurity security = lockedInfo.GetAccessControl();
+        security.AddAccessRule(deny);
+        lockedInfo.SetAccessControl(security);
+        try
+        {
+            // Why IgnoreInaccessible had to go: with it, the folder lists as empty instead of failing.
+            Assert.Empty(Directory.EnumerateFileSystemEntries(locked, "*", new EnumerationOptions { IgnoreInaccessible = true }));
+            Assert.Throws<UnauthorizedAccessException>(() => Directory.EnumerateFileSystemEntries(locked, "*", new EnumerationOptions { IgnoreInaccessible = false }).ToList());
+
+            TreeListing tree = Fs.EnumerateTree(root, _ => false, Ct);
+            Assert.Equal([Path.Combine(root, "a.md"), locked], tree.Entries.Select(e => e.FullPath).Order(StringComparer.Ordinal));
+            Assert.Equal([locked], tree.Unlisted);
+
+            TreeListing lockedRoot = Fs.EnumerateTree(locked, _ => false, Ct);
+            Assert.Empty(lockedRoot.Entries);
+            Assert.Equal([locked], lockedRoot.Unlisted); // The root itself: unknown, not an empty tree.
+        }
+        finally
+        {
+            security = lockedInfo.GetAccessControl();
+            security.RemoveAccessRule(deny);
+            lockedInfo.SetAccessControl(security);
+        }
+    }
+
+    [Fact]
+    public void EnumerateTree_RootNotFound_IsEmpty_WithNothingUnknown()
+    {
+        using var temp = new TempDirectory();
+        TreeListing tree = Fs.EnumerateTree(temp.File("gone"), _ => false, Ct);
+        Assert.Empty(tree.Entries);
+        Assert.Empty(tree.Unlisted);
+    }
+
     private static int MemoryMarshalArrayLength(ReadOnlyMemory<byte> memory) =>
         System.Runtime.InteropServices.MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment) ? segment.Array!.Length : memory.Length;
 }

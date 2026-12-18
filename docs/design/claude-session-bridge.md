@@ -197,3 +197,28 @@ first; Folio keeps the protocol transport-neutral meanwhile.
    partly because the owner intends to port Folio and this functionality to other platforms, including mobile.
 2. Project identity: root folder (git root, else working folder) as proposed, or something explicit (a project file, a name)?
 3. Docket server: talk to the CC-Docket orchestrator now, so its design includes Folio as a client and a project field on items?
+
+## 11. Findings from the CC-Docket side (2026-12-18, Claude Code 2.1.352)
+
+Reported by the CC-Docket orchestrator at the owner's request; facts, not decisions.
+
+- **Mod-to-mod API works.** A mod can add a named interface to `$` (for example `$.docket`); another mod that lists it under
+  `dependencies` calls it, typed. Tested in the desktop app with two installed throwaway mods: the consumer read the queue,
+  answered an item (accepted), was refused a second answer with a reason ("already answered"), and the provider's own view showed
+  the answer. Rules: each method takes exactly one object argument; the provider passes closures, not the engine itself.
+- **A mod can reach a local server**: `$.http.fetch` to `127.0.0.1` (or a Unix socket) from a mod worked in the desktop app and the
+  terminal, against a long-lived server the mod spawned. A mod **cannot listen** on a port or socket itself.
+- **Child process stdin:** for `$.process.spawn`, the child's stdin is written once at start and then closed; stdout and stderr
+  stream back while it runs. **This contradicts this concept's assumption** (section 2) that the mod keeps writing to the bridge's
+  stdin. Whether `$.process.open` keeps stdin open (as the types file read on 2026-12-18 suggested) is to be confirmed by the spike
+  (folio-ltg.2). If it does not, the mod sends to Folio by `$.http.fetch` (or a socket request) instead of stdin, and receives
+  answers on the bridge's stdout or by polling.
+- **Three possible shapes**, all workable in principle in both surfaces: (a) CC-Docket calls a server Folio runs; (b) CC-Docket
+  starts a small helper server that Folio, or later a phone, talks to; (c) **Folio's own mod (`folio-link`) calls a `$.docket`
+  interface and relays to Folio**. Shape (c) matches ADR 0841 (the CC-Docket knowledge lives in a connector, not in Folio) and
+  replaces the fragile "observe tool calls" of option A with a supported API.
+- **"All sessions at once" (R5) needs a collector outside the sessions:** each session runs its own copy of CC-Docket with its own
+  queue. In shapes (a) and (c), Folio is that collector (every session's mod connects to it).
+- **Privacy:** CC-Docket's README promises nothing leaves a session beyond counts unless the person turns sharing on, so full item
+  text reaching Folio needs an **opt-in** in CC-Docket (and a README change). This fits the owner's "toggleable" rule.
+- **Not tested:** whether an organisation's web-fetch policy blocks a mod's request to localhost.

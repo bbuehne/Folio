@@ -23,11 +23,35 @@ internal static class Sta
             {
                 failure = ExceptionDispatchInfo.Capture(ex);
             }
+            finally
+            {
+                ShutDownDispatcher(ref failure);
+            }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();
         failure?.Throw();
+    }
+
+    /// <summary>
+    /// Shuts down the dispatcher the action created on this thread (if it created one) before the thread ends (folio-iwe).
+    /// WPF's weak-event table (and other ShutDownListeners) of a thread whose dispatcher never shut down stays registered for
+    /// AppDomain.ProcessExit, and at exit it tries <c>Dispatcher.Invoke</c> onto the dead thread with a 300 ms timeout: about
+    /// 310 ms each, measured. With enough of them still alive at exit (it depends on what the GC has collected) the test host
+    /// took over 11 s to exit and xUnit forced it with "Foreground threads were left running" (CI run 50224985713).
+    /// Shutting down here raises ShutdownFinished on the right thread, so each listener cleans up now and stops listening.
+    /// </summary>
+    private static void ShutDownDispatcher(ref ExceptionDispatchInfo? failure)
+    {
+        try
+        {
+            System.Windows.Threading.Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown();
+        }
+        catch (Exception ex)
+        {
+            failure ??= ExceptionDispatchInfo.Capture(ex);
+        }
     }
 }
 

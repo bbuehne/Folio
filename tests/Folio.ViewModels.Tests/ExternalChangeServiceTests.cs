@@ -374,18 +374,20 @@ public sealed class ExternalChangeServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AutoReloadOff_ShowsChangedOnDisk_ForACleanTab()
+    public async Task MonitoredDefault_ShowsChangedOnDisk_ForACleanTab()
     {
+        // Was "auto reload off" (the global switch); now the default watch mode for new tabs is Monitored (ADR 0838).
         using var settings = new SettingsHarness();
-        settings.Store.Update(s => s with { AutoReloadWhenClean = false });
+        settings.Store.Update(s => s with { WatchModeDefault = WatchMode.Monitored });
         using var t = new TestApp();
         using var source = new FakeChangeSource();
         var service = new ExternalChangeService(source, t.Dispatcher, t.Dialogs, t.App.CloseTabFromNoticeAsync, settings.Store, null, _time, null, startReader: false);
         t.App.AttachChangeMonitor(service);
-        Assert.False(service.AutoReload);
+        Assert.Equal(WatchMode.Monitored, service.DefaultWatchMode);
 
         string path = t.Temp.Write("a.md", "one\n");
         DocumentTabViewModel tab = (await t.App.NewWindow().OpenDocumentAsync(path, Ct)).Tab!;
+        Assert.Equal(WatchMode.Monitored, tab.WatchMode);
         byte[] bytes = Encoding.UTF8.GetBytes("two\n");
         await File.WriteAllBytesAsync(path, bytes, Ct);
         await service.DeliverAsync(new FileChange(_time.GetUtcNow(), path, FileChangeKind.Changed, null, new FileContentSnapshot(ContentHash.Compute(bytes), bytes.Length, default, bytes)));

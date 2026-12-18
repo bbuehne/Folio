@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Xunit;
+using Folio.Core.Changes;
 using Folio.Core.Settings;
 
 namespace Folio.Core.Tests.Settings;
@@ -14,7 +15,7 @@ public sealed class SettingsStoreTests
 
         FolioSettings s = store.Current;
         Assert.Equal(ThemeMode.System, s.Theme);
-        Assert.True(s.AutoReloadWhenClean);
+        Assert.Equal(WatchMode.Live, s.WatchModeDefault);
         Assert.True(s.HotExit);
         Assert.False(s.Autosave.Enabled);
         Assert.Equal(1000, s.Autosave.DelayMs);
@@ -72,7 +73,7 @@ public sealed class SettingsStoreTests
         Assert.False(s.HotExit);
         Assert.True(s.Editor.Minimap);
         Assert.Equal(ThemeMode.System, s.Theme);
-        Assert.True(s.AutoReloadWhenClean);
+        Assert.Equal(WatchMode.Live, s.WatchModeDefault);
         Assert.Equal(14, s.Editor.FontSize);
         Assert.Equal(1.0, s.Editor.Zoom);
         Assert.True(s.Editor.LineNumbers);

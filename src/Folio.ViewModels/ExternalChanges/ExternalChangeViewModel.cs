@@ -81,8 +81,18 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     /// <summary>The user kept their version over a changed file: the next save asks before it overwrites (SPEC 5.4).</summary>
     public bool IsDiverged => _machine?.IsDiverged ?? false;
 
-    /// <summary>True while the tab's file is watched.</summary>
+    /// <summary>True while the tab's file is watched (never in <see cref="WatchMode.Static"/>).</summary>
     public bool IsWatching => _watch is not null;
+
+    /// <summary>
+    /// The tab's "newer version on disk" dot (ADR 0838, owner decision q48): true while the tab is <see cref="WatchMode.Monitored"/>
+    /// and its notice that the file changed on disk is unanswered. Cleared by Reload, Keep mine, or the file returning to what the
+    /// tab shows; false in the other modes.
+    /// </summary>
+    public bool HasNewerVersionOnDisk => _machine?.HasNewerVersionOnDisk ?? false;
+
+    /// <summary>True while the tab's <see cref="DocumentTabViewModel.WatchMode"/> differs from the default for new tabs (the tab's small mode icon, q49).</summary>
+    public bool WatchModeDiffersFromDefault => _service is { } service && _tab.WatchMode != service.DefaultWatchMode;
 
     /// <summary>Loads the content on disk. With unsaved edits it asks first (they are discarded).</summary>
     public IAsyncRelayCommand ReloadCommand => _reloadCommand;
@@ -116,10 +126,12 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         }
 
         _service = service;
+        _tab.ApplyDefaultWatchMode(service.DefaultWatchMode); // a new tab starts with the setting; a restored or chosen mode stays
         _tab.DocumentChanged += OnDocumentChanged;
         _tab.PropertyChanged += OnTabPropertyChanged;
         StartWatching();
         Sync();
+        OnPropertyChanged(nameof(WatchModeDiffersFromDefault));
     }
 
     /// <summary>Stops following the tab (closed, or leaving its window). The state machine and notice are kept for a re-attach.</summary>
@@ -134,7 +146,11 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         _tab.PropertyChanged -= OnTabPropertyChanged;
         StopWatching(service);
         _service = null;
+        OnPropertyChanged(nameof(WatchModeDiffersFromDefault));
     }
+
+    /// <summary>The default for new tabs changed (the setting): only whether this tab differs from it changes.</summary>
+    internal void OnDefaultWatchModeChanged() => OnPropertyChanged(nameof(WatchModeDiffersFromDefault));
 
     /// <summary>A confirmed change of the watched file, with its content decoded off the UI thread.</summary>
     internal void OnFileChange(FileChange change, DiskContent? content)
@@ -153,13 +169,35 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         Execute(machine.OnFileChange(change, content, Buffer));
     }
 
-    /// <summary>The "Auto-reload when clean" setting changed.</summary>
-    internal void SetAutoReload(bool autoReload)
+    /// <summary>
+    /// The tab's watch mode changed (ADR 0838): the state machine follows first (a change seen but not applied becomes the notice
+    /// when leaving Live), then the watch: Static disposes it, leaving Static watches again with the last hash seen, so a change
+    /// made meanwhile is reported at once and handled by the new mode.
+    /// </summary>
+    private void ApplyWatchMode()
     {
+        OnPropertyChanged(nameof(WatchModeDiffersFromDefault));
+        if (_service is not { } service)
+        {
+            return;
+        }
+
         if (_machine is { } machine)
         {
-            Execute(machine.SetAutoReload(autoReload, Buffer));
+            Execute(machine.SetWatchMode(_tab.WatchMode, Buffer));
         }
+
+        if (_tab.WatchMode == WatchMode.Static)
+        {
+            SuspendWatch(service);
+        }
+        else
+        {
+            StartWatching();
+        }
+
+        OnPropertyChanged(nameof(HasNewerVersionOnDisk));
+        service.OnWatchModeChanged(_tab);
     }
 
     private bool Allows(ExternalChangeActions action) => _notice?.Allows(action) ?? false;
@@ -190,14 +228,22 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             _machine = new DocumentChangeStateMachine(
                 path,
                 _tab.Document.Disk?.Sha256,
-                service.AutoReload,
+                _tab.WatchMode,
                 diverged: _tab.IsExternallyChanged,
                 service.Time,
                 service.Options);
         }
-        else if (_machine.AutoReload != service.AutoReload)
+        else if (_machine.WatchMode != _tab.WatchMode)
         {
-            Execute(_machine.SetAutoReload(service.AutoReload, Buffer));
+            // The mode changed while the tab was not tracked (between windows).
+            Execute(_machine.SetWatchMode(_tab.WatchMode, Buffer));
+        }
+
+        // Folio's own saves are announced in every mode, so the folder watch and a later re-watch never take them for outside writes.
+        _tab.SelfSaveRegistry = service.Source;
+        if (_tab.WatchMode == WatchMode.Static)
+        {
+            return; // Static: nothing is watched, read or reported (ADR 0838); Save checks the file itself.
         }
 
         try
@@ -212,22 +258,30 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
         _watchedPath = path;
         service.Register(path, this);
-        _tab.SelfSaveRegistry = service.Source;
         OnPropertyChanged(nameof(IsWatching));
     }
 
+    /// <summary>Stops following the file entirely (the tab leaves its window, or belongs to another file now).</summary>
     private void StopWatching(ExternalChangeService service)
     {
         CancelTimer();
+        SuspendWatch(service);
+        if (ReferenceEquals(_tab.SelfSaveRegistry, service.Source))
+        {
+            _tab.SelfSaveRegistry = null;
+        }
+    }
+
+    /// <summary>
+    /// Static (ADR 0838): disposes the file watch and stops taking its events (so local history and the activity feed get none
+    /// from this tab either). The state machine, its notice and its timer (a deletion grace period already running) are kept.
+    /// </summary>
+    private void SuspendWatch(ExternalChangeService service)
+    {
         if (_watchedPath is { } path)
         {
             service.Unregister(path, this);
             _watchedPath = null;
-        }
-
-        if (ReferenceEquals(_tab.SelfSaveRegistry, service.Source))
-        {
-            _tab.SelfSaveRegistry = null;
         }
 
         if (_watch is { } watch)
@@ -276,6 +330,12 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(DocumentTabViewModel.WatchMode))
+        {
+            ApplyWatchMode();
+            return;
+        }
+
         if (e.PropertyName == nameof(DocumentTabViewModel.IsExternallyChanged))
         {
             OnPropertyChanged(nameof(ShowsDiffersFromDisk));
@@ -535,6 +595,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         OnPropertyChanged(nameof(Notice));
         OnPropertyChanged(nameof(HasNotice));
         OnPropertyChanged(nameof(IsMarked));
+        OnPropertyChanged(nameof(HasNewerVersionOnDisk));
         OnPropertyChanged(nameof(ShowsDiffersFromDisk));
         OnPropertyChanged(nameof(Kind));
         OnPropertyChanged(nameof(Message));

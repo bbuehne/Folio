@@ -58,7 +58,7 @@ public sealed class ChangePipelineIntegrationTests
             var monitor = new FileChangeMonitor();
             IDisposable watch = monitor.WatchFile(path, buffer.Disk!.Sha256);
             await monitor.FlushAsync().WaitAsync(Timeout, Ct);
-            return new Live(temp, path, monitor, watch, buffer, new DocumentChangeStateMachine(path, buffer.Disk.Sha256, autoReload: true));
+            return new Live(temp, path, monitor, watch, buffer, new DocumentChangeStateMachine(path, buffer.Disk.Sha256, WatchMode.Live));
         }
 
         /// <summary>Feeds monitor events and due work to the machine until <paramref name="done"/> holds, then for a quiet second.</summary>

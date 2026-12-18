@@ -12,10 +12,10 @@ internal sealed class MachineHarness
 {
     public const string Path = @"C:\work\a.md";
 
-    public MachineHarness(string initial, bool autoReload = true, DocumentChangeOptions? options = null, bool diverged = false)
+    public MachineHarness(string initial, WatchMode mode = WatchMode.Live, DocumentChangeOptions? options = null, bool diverged = false)
     {
         Buffer = Disk(initial).Document!;
-        Machine = new DocumentChangeStateMachine(Path, Buffer.Disk!.Sha256, autoReload, diverged, Time, options);
+        Machine = new DocumentChangeStateMachine(Path, Buffer.Disk!.Sha256, mode, diverged, Time, options);
     }
 
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));
@@ -181,7 +181,7 @@ public sealed class DocumentChangeStateMachineTests
     [Fact]
     public void CleanBuffer_WithAutoReloadOff_ShowsChangedOnDisk_WithReloadAndShowChanges()
     {
-        var h = new MachineHarness("one\n", autoReload: false);
+        var h = new MachineHarness("one\n", mode: WatchMode.Monitored);
         h.Changed("two\n");
 
         Assert.Empty(h.Reloads);
@@ -200,13 +200,14 @@ public sealed class DocumentChangeStateMachineTests
     }
 
     [Fact]
-    public void TurningAutoReloadOn_ReloadsACleanBufferThatHasANotice()
+    public void SwitchingMonitoredToLive_ReloadsACleanBufferThatHasANotice()
     {
-        var h = new MachineHarness("one\n", autoReload: false);
+        // Was "turning the global auto-reload setting on"; the per-tab watch mode replaced it (ADR 0838).
+        var h = new MachineHarness("one\n", mode: WatchMode.Monitored);
         h.Changed("two\n");
         Assert.NotNull(h.Machine.Notice);
 
-        h.Run(h.Machine.SetAutoReload(true, h.State));
+        h.Run(h.Machine.SetWatchMode(WatchMode.Live, h.State));
         Assert.Equal("two\n", h.Buffer.Text);
         Assert.Null(h.Machine.Notice);
     }
@@ -400,7 +401,7 @@ public sealed class DocumentChangeStateMachineTests
     [Fact]
     public void LineEndingOnlyChange_WithAutoReloadOff_IsALineEndingsNotice()
     {
-        var h = new MachineHarness("a\nb\n", autoReload: false);
+        var h = new MachineHarness("a\nb\n", mode: WatchMode.Monitored);
         h.Changed("a\r\nb\r\n");
         Assert.Equal(ExternalChangeKind.LineEndingsOnly, h.Machine.Notice!.Kind);
 
@@ -596,8 +597,8 @@ public sealed class DocumentChangeStateMachineTests
     [Fact]
     public void Options_AreValidated()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DocumentChangeStateMachine(MachineHarness.Path, null, true, options: new DocumentChangeOptions { MinReloadInterval = TimeSpan.FromSeconds(-1) }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new DocumentChangeStateMachine(MachineHarness.Path, null, true, options: new DocumentChangeOptions { MaxReloadRetries = -1 }));
-        Assert.Throws<ArgumentException>(() => new DocumentChangeStateMachine(" ", null, true));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DocumentChangeStateMachine(MachineHarness.Path, null, WatchMode.Live, options: new DocumentChangeOptions { MinReloadInterval = TimeSpan.FromSeconds(-1) }));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DocumentChangeStateMachine(MachineHarness.Path, null, WatchMode.Live, options: new DocumentChangeOptions { MaxReloadRetries = -1 }));
+        Assert.Throws<ArgumentException>(() => new DocumentChangeStateMachine(" ", null, WatchMode.Live));
     }
 }

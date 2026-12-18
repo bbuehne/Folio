@@ -119,7 +119,7 @@ public class SettingsWindowTests
         (string Page, string Title, string[] Ids)[] pages =
         [
             ("appearance", "Appearance", ["Setting_Theme", "Setting_Theme_System", "Setting_Theme_Light", "Setting_Theme_Dark", "Setting_Zoom", "Setting_ZoomHint", "Setting_InterfaceScale", "Setting_FollowWindowsTextSize"]),
-            ("files", "Files", ["Setting_AutoReload", "Setting_AutosaveMode", "Setting_AutosaveDelay", "Setting_HotExit", "Setting_DefaultViewMode", "Setting_DefaultViewMode_Split", "Settings_Advanced_files"]),
+            ("files", "Files", ["Setting_WatchMode", "Setting_AutosaveMode", "Setting_AutosaveDelay", "Setting_HotExit", "Setting_DefaultViewMode", "Setting_DefaultViewMode_Split", "Settings_Advanced_files"]),
             ("editor", "Editor", ["Setting_WordWrap", "Setting_LineNumbers", "Setting_FontSize", "Setting_Minimap"]),
             ("preview", "Preview", ["Setting_CustomCss", "Settings_GoToPrivacy"]),
             ("privacy", "Privacy and security", ["Setting_RemoteContent", "Setting_HtmlScripts", "Setting_HtmlRemoteContent"]),

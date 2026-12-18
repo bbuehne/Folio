@@ -122,6 +122,7 @@ public sealed class SessionCoordinator : IDisposable
                     ViewMode = ViewModeName(tab.ViewMode),
                     ViewState = tab.ViewState,
                     Color = tab.OwnColor is { } color ? TabColorPalette.ToId(color) : null,
+                    WatchMode = tab.IsWatchModeSet ? tab.WatchMode : null, // ADR 0838, q50: restored per tab
                 });
             }
 
@@ -496,6 +497,11 @@ public sealed class SessionCoordinator : IDisposable
         tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom;
         tab.AdoptPageZoomFromOlderSession(); // ADR 0734
         tab.IsExternallyChanged = plan.ExternallyChanged;
+        if (plan.WatchMode is { } watchMode)
+        {
+            tab.WatchMode = watchMode; // before the tab is tracked; without one (an older session) it starts with the default
+        }
+
         return tab;
     }
 
@@ -521,6 +527,7 @@ public sealed class SessionCoordinator : IDisposable
         var basePlan = new TabPlan(null, null, Clean: true, id, tab.UntitledNumber, mode, tab.ViewState, false, [])
         {
             Color = TabColorPalette.ParseOrNull(tab.Color), // ADR 0823; an unknown id restores no color
+            WatchMode = tab.WatchMode, // ADR 0838; null (older session, unknown name) means the default
         };
 
         if (recovered.TryGetValue(tab.TabId, out RecoveredBuffer? newer))
@@ -794,7 +801,7 @@ public sealed class SessionCoordinator : IDisposable
     {
         if (e.PropertyName is nameof(DocumentTabViewModel.IsDirty) or nameof(DocumentTabViewModel.ViewMode)
             or nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.FilePath)
-            or nameof(DocumentTabViewModel.OwnColor))
+            or nameof(DocumentTabViewModel.OwnColor) or nameof(DocumentTabViewModel.WatchMode))
         {
             Schedule();
         }
@@ -817,5 +824,8 @@ public sealed class SessionCoordinator : IDisposable
     {
         /// <summary>The untitled tab's own color from the session (ADR 0823), or null.</summary>
         public TabColor? Color { get; init; }
+
+        /// <summary>The tab's watch mode from the session (ADR 0838), or null for the default.</summary>
+        public Folio.Core.Changes.WatchMode? WatchMode { get; init; }
     }
 }

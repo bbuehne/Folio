@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Settings;
 using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
+using WatchMode = Folio.Core.Changes.WatchMode;
 using Folio.ViewModels.Display;
 using Folio.ViewModels.Shell;
 
@@ -144,6 +145,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>The choices for <see cref="DefaultViewMode"/> (ADR 0733).</summary>
     public IReadOnlyList<SettingsChoice<DefaultViewMode>> DefaultViewModeChoices => SettingsCatalog.DefaultViewModeChoices;
 
+    /// <summary>The choices for <see cref="WatchModeDefault"/> (ADR 0838).</summary>
+    public IReadOnlyList<SettingsChoice<WatchMode>> WatchModeChoices => SettingsCatalog.WatchModeChoices;
+
     /// <summary>The choices for <see cref="ChangeMarks"/> (ADR 0834).</summary>
     public IReadOnlyList<SettingsChoice<ChangeMarksMode>> ChangeMarksChoices => SettingsCatalog.ChangeMarksChoices;
 
@@ -208,11 +212,14 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.Theme == value, s => s with { Theme = value }, nameof(Theme));
     }
 
-    /// <summary>Reload automatically when a file changes on disk and has no unsaved edits.</summary>
-    public bool AutoReloadWhenClean
+    /// <summary>
+    /// The watch mode new tabs start in (<c>watchMode.default</c>, ADR 0838): Live reloads a file without unsaved edits at once,
+    /// Monitored shows that a newer version is on disk, Static does not watch. Open tabs keep their own mode.
+    /// </summary>
+    public WatchMode WatchModeDefault
     {
-        get => _shown.AutoReloadWhenClean;
-        set => Commit(_shown.AutoReloadWhenClean == value, s => s with { AutoReloadWhenClean = value }, nameof(AutoReloadWhenClean));
+        get => _shown.WatchModeDefault;
+        set => Commit(_shown.WatchModeDefault == value, s => s with { WatchModeDefault = value }, nameof(WatchModeDefault));
     }
 
     /// <summary>Unsaved buffers survive quitting and are restored (hot exit).</summary>

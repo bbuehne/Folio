@@ -42,6 +42,9 @@ public sealed record TabSnapshot(string TabId, TextDocument Document, bool IsDir
 
     /// <summary>The tab's own color id (for example <c>blue</c>, ADR 0823), or null for none.</summary>
     public string? Color { get; init; }
+
+    /// <summary>The tab's watch mode (ADR 0838, owner decision q50), or null to restore with the default for new tabs.</summary>
+    public Changes.WatchMode? WatchMode { get; init; }
 }
 
 // ---- restore results ----

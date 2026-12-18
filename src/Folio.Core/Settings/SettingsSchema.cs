@@ -1,4 +1,5 @@
 using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
+using WatchMode = Folio.Core.Changes.WatchMode;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -31,14 +32,30 @@ internal static class SettingsSchema
         AllowTrailingCommas = true,
     };
 
+    /// <summary>The key of the watch mode new tabs start in (ADR 0838).</summary>
+    public const string WatchModeDefaultKey = "watchMode.default";
+
+    /// <summary>
+    /// The boolean key <see cref="WatchModeDefaultKey"/> replaced (ADR 0838). Still read for one release when the new key is
+    /// absent (true means live, false monitored), never written; removed with the new key by <c>ResetToDefault</c>. Drop this
+    /// read (and <see cref="LegacyKeys"/>) one release after 0838 shipped.
+    /// </summary>
+    public const string LegacyAutoReloadKey = "autoReloadWhenClean";
+
     public static IReadOnlyList<SettingDescriptor> All { get; } = BuildDescriptors();
+
+    /// <summary>Keys an older Folio wrote for a setting, by the setting's current key: resetting the setting removes them too.</summary>
+    public static IReadOnlyDictionary<string, string[][]> LegacyKeys { get; } = new Dictionary<string, string[][]>(StringComparer.Ordinal)
+    {
+        [WatchModeDefaultKey] = [[LegacyAutoReloadKey]],
+    };
 
     private static List<SettingDescriptor> BuildDescriptors()
     {
         List<SettingDescriptor> list = [];
 
         list.Add(new SettingDescriptor<ThemeMode>("theme", s => s.Theme, (s, v) => s with { Theme = v }, Parsers.Enum<ThemeMode>, Writers.Enum));
-        list.Add(new SettingDescriptor<bool>("autoReloadWhenClean", s => s.AutoReloadWhenClean, (s, v) => s with { AutoReloadWhenClean = v }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<WatchMode>(WatchModeDefaultKey, s => s.WatchModeDefault, (s, v) => s with { WatchModeDefault = v }, Parsers.Enum<WatchMode>, Writers.Enum));
         list.Add(new SettingDescriptor<bool>("hotExit", s => s.HotExit, (s, v) => s with { HotExit = v }, Parsers.Bool, Writers.Bool));
 
         list.Add(new SettingDescriptor<DefaultViewMode>("view.defaultMode", s => s.View.DefaultMode, (s, v) => s with { View = s.View with { DefaultMode = v } }, Parsers.Enum<DefaultViewMode>, Writers.Enum));
@@ -193,7 +210,30 @@ internal static class SettingsSchema
             settings = descriptor.Read(settings, tree.Root, diagnostics);
         }
 
+        settings = ReadLegacyAutoReload(settings, tree.Root, diagnostics);
         return new ParseResult(settings, tree.Root, null, diagnostics);
+    }
+
+    /// <summary>
+    /// ADR 0838 migration: a file without <see cref="WatchModeDefaultKey"/> that still has the old boolean
+    /// <see cref="LegacyAutoReloadKey"/> keeps its meaning (true: live, false: monitored). The new key wins when both are
+    /// present. The old key is left in the file as it is (it is not a setting any more, so it is kept like any unknown key).
+    /// </summary>
+    private static FolioSettings ReadLegacyAutoReload(FolioSettings settings, JsonObject root, List<SettingsDiagnostic> diagnostics)
+    {
+        if ((root["watchMode"] as JsonObject)?["default"] is not null || root[LegacyAutoReloadKey] is not { } legacy)
+        {
+            return settings;
+        }
+
+        if (!Parsers.Bool(NodeToElement(legacy), out bool autoReload, out string problem))
+        {
+            diagnostics.Add(new SettingsDiagnostic(SettingsDiagnosticSeverity.Warning, SettingsDiagnosticCode.InvalidValue, LegacyAutoReloadKey,
+                $"'{LegacyAutoReloadKey}': {problem}; using the default."));
+            return settings;
+        }
+
+        return settings with { WatchModeDefault = autoReload ? WatchMode.Live : WatchMode.Monitored };
     }
 
     /// <summary>Writes <paramref name="value"/> at the descriptor's path, replacing a non-object parent if the user left junk there.</summary>

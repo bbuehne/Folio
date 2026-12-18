@@ -59,8 +59,9 @@ public sealed class ChangeMarksChromeTests
         string[] ids = [.. card.Descendants(Wpf + "RadioButton").Select(r => AutomationId(r)!)];
 
         Assert.Equal(["Setting_ChangeMarks_UntilNextWrite", "Setting_ChangeMarks_UntilCleared", "Setting_ChangeMarks_Fade"], ids);
-        // The card sits in the "When a file changes on disk" group, next to Reload automatically.
+        // The card sits in the "When a file changes on disk" group, next to the default watch mode (which replaced Reload
+        // automatically, ADR 0838).
         Assert.Contains("files.changes", (string)card.Parent!.Elements().First().Attribute("Text")!, StringComparison.Ordinal);
-        Assert.Contains(card.Parent.Elements(), e => e.Name.LocalName == "SettingCard" && ((string?)e.Attribute("Row"))?.Contains("autoReloadWhenClean", StringComparison.Ordinal) == true);
+        Assert.Contains(card.Parent.Elements(), e => e.Name.LocalName == "SettingCard" && ((string?)e.Attribute("Row"))?.Contains("watchMode.default", StringComparison.Ordinal) == true);
     }
 }

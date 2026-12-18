@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Changes;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Shell;
 
@@ -25,9 +26,10 @@ public sealed record FollowSwitchedEventArgs(DocumentTabViewModel Tab, string Pa
 {
     /// <summary>
     /// True when the page should go to the first change mark of the outside write (ADR 0834) once it shows the document: the tab was
-    /// already open, so the write was applied to it as a reload with marks.
+    /// already open and is <see cref="WatchMode.Live"/>, so the write was applied to it as a reload with marks. A Monitored tab was
+    /// not reloaded (its notice is there, ADR 0838), so it has no new marks to go to.
     /// </summary>
-    public bool GoToFirstChangeMark => !OpenedNewTab;
+    public bool GoToFirstChangeMark => !OpenedNewTab && Tab.WatchMode == WatchMode.Live;
 }
 
 /// <summary>
@@ -44,6 +46,8 @@ public sealed record FollowSwitchedEventArgs(DocumentTabViewModel Tab, string Pa
 /// <item>never activates the window or takes the focus: the window's tab selection is the only thing that changes
 /// (<see cref="IActivityFeedHost.SelectTabForFollow"/>, <see cref="IActivityFeedHost.OpenForFollowAsync"/>).</item>
 /// </list>
+/// <para>Watch modes (ADR 0838): a file whose tab is <see cref="WatchMode.Static"/> is never switched to (the user asked not to follow
+/// it); a <see cref="WatchMode.Monitored"/> tab may be selected but follow never reloads it (its notice is there).</para>
 /// <para>Files open in another window are not switched to (that window's selection is the user's there). A file that is not open is
 /// opened only when Folio knows its format (<see cref="FormatInfo.IsKnownExtension"/>), so an agent's build output or images never
 /// open tabs. UI thread only; the timer's callback is posted through <see cref="IUiDispatcher"/>.</para>
@@ -214,6 +218,11 @@ public sealed class FollowModeViewModel : ObservableObject, IDisposable
         if (tab is not null && !_host.IsInThisWindow(tab))
         {
             return; // shown in another window: that window's selection is not this one's to change
+        }
+
+        if (tab is { WatchMode: WatchMode.Static })
+        {
+            return; // a Static tab is never followed (ADR 0838)
         }
 
         if (tab is null)

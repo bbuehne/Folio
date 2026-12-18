@@ -12,12 +12,12 @@ namespace Folio.Core.Changes;
 /// <para>Inputs: monitor events (<see cref="OnFileChange"/>, with the content already decoded), buffer changes
 /// (<see cref="OnBufferChanged"/>), the document being written or re-read by Folio itself (<see cref="OnSynced"/>), the
 /// result of a reload the machine asked for (<see cref="OnReloadCompleted"/>), the user's answers to the notice
-/// (<see cref="Reload"/>, <see cref="KeepMine"/>, <see cref="KeepOpenAsUnsaved"/>, <see cref="Dismiss"/>) and the
-/// "Auto-reload when clean" setting (<see cref="SetAutoReload"/>). Each returns the effects the host must carry out, in order.</para>
+/// (<see cref="Reload"/>, <see cref="KeepMine"/>, <see cref="KeepOpenAsUnsaved"/>, <see cref="Dismiss"/>) and the tab's
+/// <see cref="Changes.WatchMode"/> (<see cref="SetWatchMode"/>, ADR 0838). Each returns the effects the host must carry out, in order.</para>
 /// <para>Rules:</para>
 /// <list type="bullet">
 /// <item>Content equal to the buffer (same text, encoding and editability): <see cref="DiskAdopted"/>, no notice, the buffer is clean.</item>
-/// <item>Clean buffer, auto-reload on, content that can be edited (or a buffer that is read-only anyway): <see cref="ReloadRequested"/>,
+/// <item>Clean buffer, <see cref="WatchMode.Live"/>, content that can be edited (or a buffer that is read-only anyway): <see cref="ReloadRequested"/>,
 /// at most one per <see cref="DocumentChangeOptions.MinReloadInterval"/>; content that arrives sooner replaces the waiting
 /// content, so intermediate versions are skipped and the last one always lands.</item>
 /// <item>Clean buffer otherwise: <see cref="ExternalChangeKind.ChangedOnDisk"/> notice.</item>
@@ -25,11 +25,14 @@ namespace Folio.Core.Changes;
 /// reload is abandoned the moment the buffer becomes dirty, and a reload that finds the buffer dirty when it is applied
 /// reports <see cref="ReloadOutcome.BufferDirty"/> and becomes the same notice.</item>
 /// <item>Same lines, different line endings or encoding: <see cref="ExternalChangeKind.LineEndingsOnly"/> instead of the two above
-/// (a clean buffer with auto-reload on is simply reloaded).</item>
+/// (a clean buffer in <see cref="WatchMode.Live"/> is simply reloaded).</item>
 /// <item>Deleted: nothing for <see cref="DocumentChangeOptions.DeleteGracePeriod"/>; if the file reappears within it, that is a
 /// modification. Otherwise a <see cref="ExternalChangeKind.Deleted"/> notice (with the new name if it was renamed away). A file
 /// that reappears later is evaluated as a modification too and replaces the notice.</item>
 /// <item>Unreadable, binary or too large: <see cref="ExternalChangeKind.Unreadable"/> notice.</item>
+/// <item><see cref="WatchMode.Static"/>: file events are ignored (the host disposes the watch, so none should arrive); a notice
+/// that was open when the tab became Static stays until the user answers it, and a deletion grace period already running
+/// still ends in its notice.</item>
 /// </list>
 /// <para>Not thread-safe: the host calls it from one thread (the UI thread in Folio).</para>
 /// </remarks>
@@ -41,7 +44,7 @@ public sealed class DocumentChangeStateMachine
 
     private readonly DocumentChangeOptions _options;
     private readonly TimeProvider _time;
-    private bool _autoReload;
+    private WatchMode _mode;
     private bool _diverged;
     private bool _detached;
     private DiskContent? _pending;
@@ -56,25 +59,30 @@ public sealed class DocumentChangeStateMachine
     /// <summary>Creates the machine for one document.</summary>
     /// <param name="path">The watched path (for messages and diagnostics).</param>
     /// <param name="knownSha256">The hash of the content the buffer was loaded from, if known.</param>
-    /// <param name="autoReload">The "Auto-reload when clean" setting.</param>
+    /// <param name="mode">The tab's watch mode (ADR 0838).</param>
     /// <param name="diverged">Start diverged: the buffer is known to differ from the file (a restored tab whose file changed while Folio was closed, ADR 0100).</param>
     /// <param name="time">The clock; null for <see cref="TimeProvider.System"/>.</param>
     /// <param name="options">Timing; null for the defaults.</param>
     public DocumentChangeStateMachine(
         string path,
         string? knownSha256,
-        bool autoReload,
+        WatchMode mode,
         bool diverged = false,
         TimeProvider? time = null,
         DocumentChangeOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!Enum.IsDefined(mode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown watch mode.");
+        }
+
         _options = options ?? new DocumentChangeOptions();
         _options.Validate();
         _time = time ?? TimeProvider.System;
         Path = path;
         LastSeenSha256 = knownSha256;
-        _autoReload = autoReload;
+        _mode = mode;
         _diverged = diverged;
     }
 
@@ -119,8 +127,17 @@ public sealed class DocumentChangeStateMachine
     /// <summary>How many reloads the machine has asked for (diagnostics and tests).</summary>
     public int ReloadsRequested { get; private set; }
 
-    /// <summary>The "Auto-reload when clean" setting.</summary>
-    public bool AutoReload => _autoReload;
+    /// <summary>The tab's watch mode (ADR 0838).</summary>
+    public WatchMode WatchMode => _mode;
+
+    /// <summary>
+    /// True while a <see cref="WatchMode.Monitored"/> tab has an unanswered notice that a different version is on disk (changed,
+    /// diverged, or line endings only): the tab's "newer version on disk" dot (ADR 0838, owner decision q48). Cleared by Reload,
+    /// Keep mine, or the file returning to what the tab shows.
+    /// </summary>
+    public bool HasNewerVersionOnDisk =>
+        _mode == WatchMode.Monitored
+        && Notice?.Kind is ExternalChangeKind.ChangedOnDisk or ExternalChangeKind.Diverged or ExternalChangeKind.LineEndingsOnly;
 
     /// <summary>When <see cref="ProcessDue"/> must next run, or null when nothing is scheduled.</summary>
     public DateTimeOffset? NextDue => (_graceDueAt, _reloadDueAt) switch
@@ -138,6 +155,13 @@ public sealed class DocumentChangeStateMachine
     {
         ArgumentNullException.ThrowIfNull(change);
         var effects = new List<DocumentChangeEffect>();
+        if (_mode == WatchMode.Static)
+        {
+            // Static reads and reports nothing (ADR 0838). An event that was already queued when the watch was disposed is
+            // dropped without touching LastSeenSha256, so a later Save still compares against what the tab was based on.
+            return effects;
+        }
+
         DateTimeOffset now = _time.GetUtcNow();
         switch (change.Kind)
         {
@@ -398,16 +422,32 @@ public sealed class DocumentChangeStateMachine
         return effects;
     }
 
-    /// <summary>The "Auto-reload when clean" setting changed. Turning it on reloads a clean buffer that has a "changed on disk" notice.</summary>
-    public IReadOnlyList<DocumentChangeEffect> SetAutoReload(bool autoReload, BufferState buffer)
+    /// <summary>
+    /// The tab's watch mode changed (ADR 0838); it takes effect at once:
+    /// <list type="bullet">
+    /// <item>A change seen but not yet applied (a rate-limited automatic reload) is evaluated under the new mode: leaving
+    /// <see cref="WatchMode.Live"/> turns it into the notice instead of reloading.</item>
+    /// <item>Becoming <see cref="WatchMode.Live"/> reloads a clean buffer that has a "changed on disk" notice.</item>
+    /// <item>Becoming <see cref="WatchMode.Static"/> keeps an open notice; nothing new arrives (the host disposes the watch).</item>
+    /// <item>Leaving <see cref="WatchMode.Static"/>: the host watches again with <see cref="LastSeenSha256"/>, so a change made
+    /// meanwhile is reported at once and handled by the new mode.</item>
+    /// </list>
+    /// A reload already running finishes; what arrives after it is evaluated under the new mode.
+    /// </summary>
+    public IReadOnlyList<DocumentChangeEffect> SetWatchMode(WatchMode mode, BufferState buffer)
     {
+        if (!Enum.IsDefined(mode))
+        {
+            throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown watch mode.");
+        }
+
         var effects = new List<DocumentChangeEffect>();
-        if (_autoReload == autoReload)
+        if (_mode == mode)
         {
             return effects;
         }
 
-        _autoReload = autoReload;
+        _mode = mode;
         if (_inFlight is null)
         {
             DateTimeOffset now = _time.GetUtcNow();
@@ -415,7 +455,7 @@ public sealed class DocumentChangeStateMachine
             {
                 Evaluate(pending, buffer, effects, now);
             }
-            else if (autoReload && Notice is { Disk: { } disk, Kind: ExternalChangeKind.ChangedOnDisk or ExternalChangeKind.LineEndingsOnly })
+            else if (mode == WatchMode.Live && Notice is { Disk: { } disk, Kind: ExternalChangeKind.ChangedOnDisk or ExternalChangeKind.LineEndingsOnly })
             {
                 Evaluate(disk, buffer, effects, now);
             }
@@ -452,7 +492,8 @@ public sealed class DocumentChangeStateMachine
 
         bool clean = !buffer.IsDirty && !_diverged && !_detached;
         bool editable = !disk.IsReadOnly || buffer.Document.IsReadOnly;
-        if (clean && _autoReload && editable)
+        bool live = _mode == WatchMode.Live;
+        if (clean && live && editable)
         {
             SetNotice(null, effects);
             _pending = content;
@@ -470,7 +511,7 @@ public sealed class DocumentChangeStateMachine
 
         _pending = null;
         _reloadDueAt = null;
-        string? detail = noticeDetail ?? (clean && _autoReload && !editable
+        string? detail = noticeDetail ?? (clean && live && !editable
             ? "The new content contains bytes Folio cannot keep, so reloading would open it read-only."
             : null);
         SetNotice(NoticeFor(content, buffer, now, clean, detail), effects);

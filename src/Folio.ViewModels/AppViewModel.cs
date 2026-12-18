@@ -141,7 +141,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// Connects the app's one change monitor (owned by the composition root, ADR 0348): every tab with a file is watched
     /// from now on, its saves are announced to the monitor, and its notices appear on
     /// <see cref="DocumentTabViewModel.ExternalChange"/>. Call once at startup, after <see cref="AttachSettings"/> (the
-    /// "Auto-reload when clean" setting is read from there; without settings it is on) and before a session is restored.
+    /// default watch mode for new tabs, <c>watchMode.default</c>, is read from there; without settings it is Live) and before a session is restored.
     /// </summary>
     public void AttachChangeMonitor(IFileChangeSource source, ILogger? log = null, TimeProvider? time = null) =>
         AttachChangeMonitor(new ExternalChangeService(source, _dispatcher, Dialogs, CloseTabFromNoticeAsync, _settingsStore, log, time));
@@ -162,6 +162,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         service.History = _history;
         service.FolderChanged += OnFolderChanged;
         service.WatchedFileChanged += OnWatchedFileChanged;
+        service.WatchModeChanged += OnTabWatchModeChanged;
         foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
         {
             service.Track(tab);
@@ -405,6 +406,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             window.ActivityFeed.OnWatchedFileChange(change);
         }
     }
+
+    // A tab's watch mode changed (ADR 0838): the activity feeds' rows show the mode of the file's tab.
+    private void OnTabWatchModeChanged(object? sender, DocumentTabViewModel tab) => NotifyActivityFeedsOfTabs();
 
     /// <summary>The clock of the windows' activity feeds and follow modes (ADR 0835); tests set a fake before creating windows.</summary>
     internal TimeProvider ActivityTime { get; set; } = TimeProvider.System;
@@ -1045,6 +1049,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             changes.FolderChanged -= OnFolderChanged;
             changes.WatchedFileChanged -= OnWatchedFileChanged;
+        changes.WatchModeChanged -= OnTabWatchModeChanged;
         }
 
         foreach (WindowViewModel window in _windows)

@@ -201,7 +201,7 @@ public static class DocumentFile
 
     /// <summary>
     /// Hash of a file's current bytes, read with full sharing. The file is read into memory and closed before it is hashed,
-    /// so it is open only for the read (ADR 0375). Used by tests.
+    /// so it is open only for the read (ADR 0375). Used by the Static save check (ADR 0838) and by tests.
     /// </summary>
     public static async Task<string> ComputeDiskHashAsync(string path, CancellationToken cancellationToken = default)
     {

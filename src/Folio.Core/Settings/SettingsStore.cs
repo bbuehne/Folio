@@ -337,6 +337,14 @@ public sealed class SettingsStore : IDisposable
             foreach (SettingDescriptor d in descriptors)
             {
                 removed |= SettingsSchema.RemoveValue(tree.Root, d.Segments);
+                if (SettingsSchema.LegacyKeys.TryGetValue(d.Path, out string[][]? legacy))
+                {
+                    // An older key that still sets this value (ADR 0838) would otherwise survive the reset.
+                    foreach (string[] segments in legacy)
+                    {
+                        removed |= SettingsSchema.RemoveValue(tree.Root, segments);
+                    }
+                }
             }
 
             if (!removed)

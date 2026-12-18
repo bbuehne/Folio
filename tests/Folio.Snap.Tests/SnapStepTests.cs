@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Folio.Core.Changes;
 using Folio.Core.Paths;
 using Folio.Core.Settings;
 using Folio.Snap;
@@ -327,9 +328,9 @@ public sealed class SnapStepTests : IDisposable
 
         using var store = new SettingsStore(AppPaths.FromEnvironment(data));
         Assert.Empty(store.Diagnostics);
-        Assert.False(store.Current.AutoReloadWhenClean);
+        Assert.Equal(WatchMode.Monitored, store.Current.WatchModeDefault); // the legacy key still applies (ADR 0838)
         Assert.False(store.Current.Editor.Minimap);
-        Assert.True(FolioSettings.Defaults.AutoReloadWhenClean); // the shot's value is a real change from the default
+        Assert.Equal(WatchMode.Live, FolioSettings.Defaults.WatchModeDefault); // the shot's value is a real change from the default
     }
 
     [Fact]

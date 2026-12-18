@@ -19,7 +19,7 @@ internal sealed class Pipeline : IDisposable
     {
         Path = H.OpenWatched("doc.md", text);
         Buffer = DiskContent.FromBytes(Path, Encoding.UTF8.GetBytes(text)).Document!;
-        Machine = new DocumentChangeStateMachine(Path, EngineHarness.Hash(text), autoReload, time: H.Time);
+        Machine = new DocumentChangeStateMachine(Path, EngineHarness.Hash(text), autoReload ? WatchMode.Live : WatchMode.Monitored, time: H.Time);
     }
 
     public EngineHarness H { get; } = new();

@@ -1,8 +1,8 @@
 # 0838. Per-tab watch mode: Static, Monitored or Live
 
-- **Status:** Proposed (owner decisions q47 to q50 pending; the rest is the orchestrator's)
+- **Status:** Accepted (owner decisions q47 to q50, 2026-12-18; the rest is the orchestrator's)
 - **Date:** 2026-12-18
-- **Tasks:** to be filed under a new feature issue
+- **Tasks:** folio-q81 (folio-q81.1 core, folio-q81.2 UI)
 - **Builds on:** [ADR 0340](0340-file-change-monitor-design.md) (the monitor), [ADR 0343](0343-per-document-change-state-machine.md)
   (per-document change state machine, notices, `RequiresOverwriteConfirmation`), [ADR 0347](0347-reload-never-discards-input.md)
   (a reload never discards input), [ADR 0833](0833-local-history.md), [ADR 0834](0834-change-highlights.md),
@@ -48,16 +48,17 @@ Today this is one global switch, `autoReloadWhenClean` (Settings > Files > Reloa
 - **Accessibility:** the mode is in the tab's accessible description ("Static: not watching for changes"), the status bar
   item has a name and value, and switching is possible from the keyboard (menu, palette).
 
-### For the owner (q47 to q50)
+### Owner decisions (q47 to q50, 2026-12-18)
 
-1. **Default for new tabs** (q47): Live (as today), Monitored, or Static.
-2. **How Monitored shows that a newer version is available** (q48): the existing "Changed on disk" banner above the document
-   plus a dot on the tab (visible while another tab is selected); or the tab dot only, with the banner when you click it;
-   or the banner only (as today).
-3. **Where you set a tab's mode** (q49): the tab's right-click menu, a status-bar item (click to choose) and View menu
-   entries, with a small icon on the tab when it is not the default; or only the tab's right-click menu.
-4. **Is the mode remembered** (q50): per tab for the session (restored after a restart, like the view mode); or per file path,
-   so reopening the file later uses its last mode; or not at all (every tab starts with the default).
+1. **Default for new tabs** (q47): **Live**, as today. `watchMode.default` defaults to `live`.
+2. **How Monitored shows a newer version** (q48): the existing "Changed on disk" **banner** above the document **plus a dot
+   on the tab**, so the change is visible while another tab is selected. The dot clears when the notice is resolved (Reload,
+   Keep mine, or the file returns to what the tab shows).
+3. **Where a tab's mode is set** (q49): the tab's **right-click menu**, a **status-bar item** (click to choose), **View menu**
+   entries (and the command palette, which lists menu commands), plus a **small icon on the tab** when its mode differs from
+   the default.
+4. **Is the mode remembered** (q50): **per tab for the session**: saved with the session and restored after a restart, like
+   the view mode. Not remembered per file path; a newly opened tab starts with the default.
 
 ## Consequences
 

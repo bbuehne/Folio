@@ -147,9 +147,19 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         }
 
         gate.SetResult();
-        await Task.Delay(1, Ct); // let the continuation start; WhenIdle then waits for the re-list
-        await workspace.WhenIdleAsync(Ct);
+        await Task.Delay(50, Ct); // let the continuation start; WhenIdle then waits for the re-list
+        await IdleAsync(workspace);
     }
+
+    // The workspace is UI-thread-only (its busy count is not thread safe) and these tests have no UI thread, so they never start two
+    // listings at once, and every wait has a timeout so a regression fails fast instead of hanging the run.
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
+
+    private static async Task IdleAsync(WorkspaceViewModel workspace) => await workspace.WhenIdleAsync(Ct).WaitAsync(WaitLimit, Ct);
+
+    private static async Task RefreshAsync(WorkspaceViewModel workspace) => await workspace.RefreshAsync().WaitAsync(WaitLimit, Ct);
+
+    private static async Task StartAsync(WorkspaceViewModel workspace) => await workspace.StartAsync().WaitAsync(WaitLimit, Ct);
 
     private int DelayCount
     {
@@ -171,16 +181,16 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         Touch(docs, "guide.md");
         Touch(_root, "a.md");
         using WorkspaceViewModel workspace = Open();
-        await workspace.StartAsync();
-        await workspace.WhenIdleAsync(Ct);
+        await StartAsync(workspace);
+        await IdleAsync(workspace);
         WorkspaceItemViewModel docsRow = workspace.Items.Single(i => i.Name == "docs");
         docsRow.IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
         WorkspaceItemViewModel guide = docsRow.Children.Single();
         guide.IsSelected = true;
 
         _fs.Fail(_root, new IOException("sharing violation"));
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
 
         Assert.Equal(["docs", "a.md"], Names(workspace.Items));
         Assert.Same(docsRow, workspace.Items[0]);
@@ -206,15 +216,15 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         string docs = Folder("docs");
         Touch(docs, "guide.md");
         using WorkspaceViewModel workspace = Open();
-        await workspace.StartAsync();
+        await StartAsync(workspace);
         WorkspaceItemViewModel docsRow = workspace.Items.Single();
         docsRow.IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
         WorkspaceItemViewModel guide = docsRow.Children.Single();
         guide.IsSelected = true;
 
         _fs.Fail(docs, new UnauthorizedAccessException("denied"));
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
 
         Assert.Same(guide, Assert.Single(docsRow.Children));
         Assert.Equal(WorkspaceItemKind.File, guide.Kind);
@@ -243,13 +253,13 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         using WorkspaceViewModel workspace = Open();
         workspace.RetryInitialDelay = TimeSpan.FromSeconds(1);
         workspace.MaxRetryDelay = TimeSpan.FromSeconds(5);
-        await workspace.StartAsync();
+        await StartAsync(workspace);
         workspace.Items.Single().IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
         int before = _fs.ListCount(docs);
 
         _fs.Fail(docs, new IOException("busy"));
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
         for (int i = 0; i < WorkspaceViewModel.MaxListingRetries; i++)
         {
             Assert.Equal(i + 1, DelayCount);
@@ -266,7 +276,7 @@ public sealed class WorkspaceListingFailureTests : IDisposable
 
         // An explicit refresh tries again, and a success clears the warning.
         _fs.Heal(docs);
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
         Assert.Null(workspace.Items.Single().Warning);
     }
 
@@ -278,19 +288,20 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         string notes = Folder("notes");
         Touch(notes, "n.md");
         using WorkspaceViewModel workspace = Open();
-        await workspace.StartAsync();
+        await StartAsync(workspace);
         WorkspaceItemViewModel docsRow = workspace.Items.Single(i => i.Name == "docs");
         WorkspaceItemViewModel notesRow = workspace.Items.Single(i => i.Name == "notes");
         docsRow.IsExpanded = true;
+        await IdleAsync(workspace);
         notesRow.IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
 
         // A "not found" for a folder that still exists is a failed listing: rows stay.
         _fs.Fail(notes, new DirectoryNotFoundException("transient"));
         // A folder that is really gone. The root's own listing fails too, so its rows (docs among them) stay for this pass.
         Directory.Delete(docs, recursive: true);
         _fs.Fail(_root, new IOException("busy"));
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
 
         Assert.Equal(["n.md"], Names(notesRow.Children));
         Assert.NotNull(notesRow.Warning);
@@ -306,11 +317,11 @@ public sealed class WorkspaceListingFailureTests : IDisposable
     {
         Touch(_root, "a.md");
         using WorkspaceViewModel workspace = Open();
-        await workspace.StartAsync();
+        await StartAsync(workspace);
         Assert.Single(workspace.Items);
 
         Directory.Delete(_root, recursive: true);
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
 
         Assert.Empty(workspace.Items);
         Assert.Equal("This folder no longer exists.", workspace.Error);
@@ -323,12 +334,12 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         string docs = Folder("docs");
         Touch(docs, "guide.md");
         using WorkspaceViewModel workspace = Open();
-        await workspace.StartAsync();
+        await StartAsync(workspace);
         WorkspaceItemViewModel docsRow = workspace.Items.Single();
         _fs.Fail(docs, new IOException("busy"));
 
         docsRow.IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
 
         WorkspaceItemViewModel only = Assert.Single(docsRow.Children);
         Assert.Equal(WorkspaceItemKind.Error, only.Kind);
@@ -338,7 +349,7 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         _fs.Heal(docs);
         docsRow.IsExpanded = false;
         docsRow.IsExpanded = true; // expand again
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
 
         Assert.Equal(["guide.md"], Names(docsRow.Children));
         Assert.True(docsRow.HasListing);
@@ -350,15 +361,46 @@ public sealed class WorkspaceListingFailureTests : IDisposable
         string docs = Folder("docs");
         Touch(docs, "guide.md");
         using WorkspaceViewModel workspace = Open();
-        await workspace.StartAsync();
+        await StartAsync(workspace);
         WorkspaceItemViewModel docsRow = workspace.Items.Single();
         _fs.Fail(docs, new IOException("busy"));
         docsRow.IsExpanded = true;
-        await workspace.WhenIdleAsync(Ct);
+        await IdleAsync(workspace);
         _fs.Heal(docs);
 
-        await workspace.RefreshAsync();
+        await RefreshAsync(workspace);
 
         Assert.Equal(["guide.md"], Names(docsRow.Children));
+    }
+
+    [Fact]
+    public async Task A_listing_that_fails_on_every_call_never_blocks_refresh_or_idle_and_the_retries_stop()
+    {
+        string docs = Folder("docs");
+        Touch(docs, "guide.md");
+        using WorkspaceViewModel workspace = Open();
+        await StartAsync(workspace);
+        workspace.Items.Single().IsExpanded = true;
+        await IdleAsync(workspace);
+
+        _fs.Fail(_root, new IOException("always"));
+        _fs.Fail(docs, new UnauthorizedAccessException("always"));
+        await RefreshAsync(workspace); // returns while the backoffs are still waiting
+        await IdleAsync(workspace); // a waiting retry is not "busy"
+
+        // Release every wait as it appears: root and folder each retry MaxListingRetries times, then nothing more is scheduled.
+        int released = 0;
+        for (int round = 0; round < 50 && released < DelayCount; round++)
+        {
+            await ReleaseDelayAsync(workspace, released++);
+        }
+
+        Assert.Equal(2 * WorkspaceViewModel.MaxListingRetries, DelayCount);
+        Assert.Equal(DelayCount, released);
+        Assert.Equal(["guide.md"], Names(workspace.Items.Single().Children));
+        Assert.NotNull(workspace.Error);
+        Assert.NotNull(workspace.Items.Single().Warning);
+        await RefreshAsync(workspace); // an explicit refresh still works, and schedules a fresh bounded round
+        await IdleAsync(workspace);
     }
 }

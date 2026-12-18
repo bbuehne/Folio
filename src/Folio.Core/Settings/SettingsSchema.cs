@@ -105,6 +105,8 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<int>("history.maxVersionsPerFile", s => s.History.MaxVersionsPerFile, (s, v) => s with { History = s.History with { MaxVersionsPerFile = v } }, Parsers.Int(HistorySettings.MinMaxVersionsPerFile, HistorySettings.MaxMaxVersionsPerFile), Writers.Int));
         list.Add(new SettingDescriptor<long>("history.maxTotalBytes", s => s.History.MaxTotalBytes, (s, v) => s with { History = s.History with { MaxTotalBytes = v } }, Parsers.Long(HistorySettings.MinMaxTotalBytes, HistorySettings.MaxMaxTotalBytes), Writers.Long));
 
+        list.Add(new SettingDescriptor<bool>("connections.claudeSessions", s => s.Connections.ClaudeSessions, (s, v) => s with { Connections = s.Connections with { ClaudeSessions = v } }, Parsers.Bool, Writers.Bool));
+
         return list;
     }
 

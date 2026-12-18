@@ -44,6 +44,10 @@ public enum InboxSessionEnd
 
     /// <summary>Folio is shutting down.</summary>
     FolioShuttingDown,
+
+    /// <summary>The person switched the connector off (<see cref="InboxGate"/>, ADR 0844); the session was told
+    /// (<c>error connectorOff</c>) and its connection closed.</summary>
+    SwitchedOff,
 }
 
 /// <summary>The way back to one session. Only an <see cref="SessionAnswer"/> (what the person typed or chose) or an

@@ -154,6 +154,7 @@ public static class SettingsCatalog
         new("privacy", "Privacy and security", ""),
         new("print", "Print and PDF", ""),
         new("integration", "Windows integration", ""),
+        new("connections", "Connections", "\uE71B"),
         new("about", "Updates and about", "", Separated: true),
     ];
 
@@ -177,6 +178,7 @@ public static class SettingsCatalog
         new("integration.open", "Open with Folio"),
         new("integration.commandLine", "Command line"),
         new("integration.explorer", "File Explorer"),
+        new("connections.connectors", "Connections"),
         new("about.updates", "Updates"),
         new("about.file", "Settings file"),
         new("about.keyboard", "Keyboard"),
@@ -368,6 +370,12 @@ public static class SettingsCatalog
             "Rendered and read-only when you select an .md file with File Explorer's preview pane open (Alt+P).",
             "file explorer shell extension preview handler", s => s.Shell.ExplorerPreview)
             with { Glyph = "", Tag = SettingTag.ChangesWindows, InstalledOnly = true, ResetNote = "File Explorer will stop previewing Markdown with Folio." },
+
+        // ---- Connections (ADR 0841, 0844) ----
+        Switch("connections.claudeSessions", "connections", "connections.connectors", "Claude sessions",
+            "Claude Code sessions with the folio-link mod, through folio bridge. They may show items in the Inbox and receive your answers; they never see your documents. Off: Folio refuses them and ends the connected ones.",
+            "claude code session inbox connector connection bridge folio-link mod docket questions answers agent",
+            s => s.Connections.ClaudeSessions) with { Glyph = "\uE8BD" },
 
         // ---- Updates and about ----
         Action("#version", "about", "about.updates", "Version",

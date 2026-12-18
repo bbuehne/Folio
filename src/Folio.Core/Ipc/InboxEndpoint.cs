@@ -14,15 +14,45 @@ namespace Folio.Core.Ipc;
 /// </summary>
 public sealed class InboxEndpoint
 {
+    /// <summary>What a session is told when the connector is off (its hello, or its live connection when switched off).</summary>
+    public const string ConnectorOffMessage =
+        "Claude sessions are switched off in Folio. Turn them on in Folio's Settings, Connections, to send items to Folio.";
+
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(5);
 
-    public InboxEndpoint(IInboxHost host)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<CancellationTokenSource, byte> _live = new();
+
+    /// <param name="host">The Inbox model.</param>
+    /// <param name="gate">The connector's switch (ADR 0844); null accepts every session (tests of the protocol alone).</param>
+    public InboxEndpoint(IInboxHost host, InboxGate? gate = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         Host = host;
+        Gate = gate;
+        if (gate is not null)
+        {
+            gate.Closed += (_, _) => SwitchOffLiveSessions();
+        }
     }
 
     internal IInboxHost Host { get; }
+
+    internal InboxGate? Gate { get; }
+
+    private void SwitchOffLiveSessions()
+    {
+        foreach (CancellationTokenSource off in _live.Keys)
+        {
+            try
+            {
+                off.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // That connection ended meanwhile.
+            }
+        }
+    }
 
     /// <summary>Runs one session connection until <c>bye</c>, the pipe closing, or shutdown. <paramref name="first"/> is the
     /// connection's first <c>inbox</c> envelope.</summary>
@@ -49,30 +79,60 @@ public sealed class InboxEndpoint
             }
 
             peer.Session = hello.Session;
-            InboxAttachResult attach = await Host.AttachAsync(hello, peer, shutdown).ConfigureAwait(false);
-            if (attach.Sink is not { } sink)
-            {
-                peer.Post(attach.Refusal!);
-                return;
-            }
 
-            InboxSessionEnd end = InboxSessionEnd.ConnectionLost;
+            // Registered before the gate is read: a switch-off between the check and the session's start still reaches it.
+            using var off = new CancellationTokenSource();
+            _live.TryAdd(off, 0);
             try
             {
-                await peer.SendWelcomeAsync(shutdown).ConfigureAwait(false);
-                end = await RunSessionAsync(channel, peer, hello.Session, sink, shutdown).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
-            {
-                end = InboxSessionEnd.FolioShuttingDown;
-                throw;
+                if (Gate is { } gate && !await gate.IsOpenAsync(shutdown).ConfigureAwait(false))
+                {
+                    peer.Post(SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.ConnectorOff, ConnectorOffMessage));
+                    return;
+                }
+
+                await RunAttachedAsync(channel, peer, hello, off, shutdown).ConfigureAwait(false);
             }
             finally
             {
-                // No answer can go out once the host hears the end.
-                peer.Close();
-                sink.End(end);
+                _live.TryRemove(off, out _);
             }
+        }
+    }
+
+    private async Task RunAttachedAsync(IpcChannel channel, PipePeer peer, SessionHello hello, CancellationTokenSource off, CancellationToken shutdown)
+    {
+        InboxAttachResult attach = await Host.AttachAsync(hello, peer, shutdown).ConfigureAwait(false);
+        if (attach.Sink is not { } sink)
+        {
+            peer.Post(attach.Refusal!);
+            return;
+        }
+
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(shutdown, off.Token);
+        InboxSessionEnd end = InboxSessionEnd.ConnectionLost;
+        try
+        {
+            await peer.SendWelcomeAsync(session.Token).ConfigureAwait(false);
+            end = await RunSessionAsync(channel, peer, hello.Session, sink, session.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+            end = InboxSessionEnd.FolioShuttingDown;
+            throw;
+        }
+        catch (OperationCanceledException) when (off.IsCancellationRequested)
+        {
+            // Switched off in Settings > Connections: the session is told why, then its connection closes (the queue is written
+            // out when the peer is disposed).
+            end = InboxSessionEnd.SwitchedOff;
+            peer.Post(SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.ConnectorOff, ConnectorOffMessage));
+        }
+        finally
+        {
+            // No answer can go out once the host hears the end.
+            peer.Close();
+            sink.End(end);
         }
     }
 

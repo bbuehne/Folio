@@ -607,9 +607,32 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <!-- ================= Updates and about ================= -->
-                    <StackPanel Visibility="{Binding Pages[7].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_about">
+                    <!-- ================= Connections (folio-ltg.3, ADR 0841, 0844) ================= -->
+                    <!-- Each connector Folio knows: its switch, what it may do, and its state. Off: Folio refuses it at the pipe. -->
+                    <StackPanel Visibility="{Binding Pages[7].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_connections">
                         <TextBlock Text="{Binding Pages[7].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
+                        <StackPanel Visibility="{Binding Groups[connections.connectors].IsVisible, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock Text="{Binding Groups[connections.connectors].Heading}" Style="{StaticResource SettingsGroupHeading}" />
+                            <s:SettingCard Row="{Binding Rows[connections.claudeSessions]}" DescriptionAutomationId="Setting_ClaudeSessionsHint">
+                                <s:SettingCard.Footer>
+                                    <StackPanel Margin="0,4,0,0">
+                                        <TextBlock Text="{Binding ClaudeSessionsCapabilities, StringFormat='May: {0}.'}" TextWrapping="Wrap"
+                                                   AutomationProperties.AutomationId="Setting_ClaudeSessionsCapabilities" />
+                                        <TextBlock Text="{Binding ClaudeSessionsStateText}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"
+                                                   AutomationProperties.AutomationId="Setting_ClaudeSessionsState"
+                                                   AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                </s:SettingCard.Footer>
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding ClaudeSessionsConnection, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="Setting_ClaudeSessions" AutomationProperties.Name="{Binding Rows[connections.claudeSessions].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[connections.claudeSessions].HelpText}" />
+                            </s:SettingCard>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- ================= Updates and about ================= -->
+                    <StackPanel Visibility="{Binding Pages[8].IsShown, Converter={StaticResource VisibleWhen}}" AutomationProperties.AutomationId="SettingsContent_about">
+                        <TextBlock Text="{Binding Pages[8].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
                         <StackPanel Visibility="{Binding Groups[about.updates].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[about.updates].Heading}" Style="{StaticResource SettingsGroupHeading}" />
                             <s:SettingCard Row="{Binding Rows[#version]}">

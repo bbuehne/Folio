@@ -41,13 +41,29 @@ test('a large first render keeps the page responsive, shows the top first and en
   const content = generateMarkdown(SIZE);
   await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload(content, 'big'));
   await page.evaluate(() => {
-    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number };
+    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number; __frames: string[] };
     w.__longest = 0;
+    w.__frames = [];
     w.__inputDelay = 0;
     w.__inputs = 0;
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) w.__longest = Math.max(w.__longest, e.duration);
     }).observe({ type: 'longtask', buffered: false });
+    // Diagnostics only (folio-3h5): what a long frame ran, so a CI failure names its cause (a script, the deserialization
+    // before a script's code, or the browser's own style and layout). Not asserted.
+    new PerformanceObserver((list) => {
+      for (const raw of list.getEntries()) {
+        const e = raw as PerformanceEntry & {
+          styleAndLayoutStart: number;
+          scripts: (PerformanceEntry & { invoker: string; executionStart: number; forcedStyleAndLayoutDuration: number })[];
+        };
+        if (e.duration < 150) continue;
+        const r = (n: number): string => String(Math.round(n));
+        const scripts = e.scripts.map((x) => `${x.invoker} pre ${r(x.executionStart - x.startTime)} run ${r(x.duration)} forced ${r(x.forcedStyleAndLayoutDuration)}`);
+        const styleLayout = e.styleAndLayoutStart > 0 ? e.startTime + e.duration - e.styleAndLayoutStart : 0;
+        w.__frames.push(`${r(e.duration)} ms (style+layout ${r(styleLayout)}): ${scripts.length === 0 ? 'no script' : scripts.join('; ')}`);
+      }
+    }).observe({ type: 'long-animation-frame', buffered: false });
     // Event Timing: only events of 16 ms or more are reported; none means every key was handled within a frame.
     new PerformanceObserver((list) => {
       for (const e of list.getEntries() as PerformanceEventTiming[]) w.__inputDelay = Math.max(w.__inputDelay, e.processingStart - e.startTime);
@@ -75,13 +91,14 @@ test('a large first render keeps the page responsive, shows the top first and en
 
   await waitRendered(page, 1);
   const timing = await page.evaluate(() => {
-    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number };
-    return { longestTask: w.__longest, inputDelay: w.__inputDelay, inputs: w.__inputs };
+    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number; __frames: string[] };
+    return { longestTask: w.__longest, inputDelay: w.__inputDelay, inputs: w.__inputs, frames: w.__frames };
   });
   const sliced = await article(page);
   console.log(
     `[sliced] ${String(SIZE / 1024)} KiB: longest task ${String(Math.round(timing.longestTask))} ms, longest wait for a queued task ${String(longestWait)} ms, ` +
-      `${String(timing.inputs)} keys, longest input delay ${String(Math.round(timing.inputDelay))} ms, first shown ${String(partial?.blocks)} of ${String(sliced.blocks)} nodes`,
+      `${String(timing.inputs)} keys, longest input delay ${String(Math.round(timing.inputDelay))} ms, first shown ${String(partial?.blocks)} of ${String(sliced.blocks)} nodes` +
+      (timing.frames.length === 0 ? '' : `; frames of 150 ms or more: ${timing.frames.join(' | ')}`),
   );
 
   expect(partial?.state).toBe('pending');

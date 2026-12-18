@@ -29,6 +29,7 @@ import { blobToDataUrl } from './export/css';
 import { HtmlExporter } from './export/exporter';
 import { COPY_RICH_TEXT_COMMAND, RichCopy } from './clipboard/richCopy';
 import { createDataReader } from './render/chartData';
+import { warmPreviewFontsWhenIdle } from './render/fontWarmup';
 import { MapBlocks } from './render/map';
 import { MermaidBlocks } from './render/mermaid';
 import { CodeTools, mathFontsRenderer } from './render/pageBlocks';
@@ -146,6 +147,8 @@ const preview = new LivePreview({
     emit('log.write', { level: 'warn', message });
   },
 });
+// The preview's fonts are looked up once while the page is idle, not in the first frame of the first render (folio-3h5).
+warmPreviewFontsWhenIdle(layout.previewPane);
 
 // The diff view follows the content zoom (ADR 0734); it is created after the session, which reports the zoom from the start.
 const zoomed: { diff?: DiffView; history?: HistoryView } = {};

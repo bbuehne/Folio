@@ -222,6 +222,29 @@ At 4x and 6x the longest task is mostly the worker answer's task (deserializatio
 change does not touch. Burst mode (`FOLIO_THROTTLE_BURST=<rate>,<ms>` in `slicedRenderThrottled.spec.ts`) exaggerates
 long tasks because CDP changes the throttling rate only between main-thread tasks.
 
+#### The worker answer in parts and fonts used ahead (folio-3h5 second pass, ADR 0807 fourth addendum)
+
+Same machine, 2026-12-18, Edge, fake host, lightly loaded. After CI run 50392429731 failed with a 1038 ms task that no key
+waited for (input delay 89 ms), two first-render tasks were attributed in traces at 4x: the worker answer (deserializing
+all 11,535 blocks plus the first slice, 105 to 109 ms) and the first frame (a layout of 80 objects, 82 to 120 ms, almost all
+first-time font loading and fallback lookups). The worker now sends a large answer in parts of 128 Ki serialized
+characters (22 messages at 1.5 MiB, 68 at 4.8 MiB), and the page lays out a hidden sample of the preview's text styles once
+when idle.
+
+| Measurement (single runs unless noted) | Before | After |
+|---|---|---|
+| 4x, slicedRender scenario, longest task | 119, 130 ms (180 ms traced) | 152 ms (218 ms traced) |
+| 4x, worker answer task | 105 to 109 ms | under 50 ms |
+| 4x, first frame's style and layout, first 4,000 characters (3 runs each) | 114 to 130 ms | 51 to 59 ms |
+| 8x bursts of 600 ms, longest task | 344, 345 ms | 286 ms (354 ms with a smaller warm-up sample) |
+| 8x bursts, worker answer task | 270 to 311 ms | 72 ms |
+| Unthrottled rendered open 1 MiB / 2 MiB / 4.8 MiB | 1517 / 3083 / 8164 ms (earlier, best of 3) | 1464 / 2951 / 7991 ms |
+| Split keystroke to preview, 100 KiB / 1 MiB / 2 MiB (median of 3) | 81 / 635 to 763 / 1194 to 1875 ms (earlier) | 75 / 541 / 1053 ms |
+
+The longest task under bursts is now a batch frame; at 4x the last slice (forced layout for the scroll restore). Both are
+still single tasks. `content-visibility: auto` on the blocks was tried and rejected (10 snapshot differences and one outline
+navigation failure; ADR 0807 fourth addendum).
+
 Monaco large-file mode (folio-3ep): Folio creates models with Monaco's defaults, so above 20 MB or 300,000 lines Monaco
 stops tokenizing and above 50 MiB stops syncing the model to workers; nothing had to be tuned.
 

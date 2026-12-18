@@ -193,6 +193,7 @@ first; Folio keeps the protocol transport-neutral meanwhile.
 
 ### Questions this raises
 
-1. Connectors: option A (programs over the protocol, with a switch each) or B (in-process plugins)?
+1. ~~Connectors: option A or B?~~ **Decided (owner, 2026-12-18): A, out-of-process connectors** ([ADR 0841](../decisions/0841-extensions-are-out-of-process-connectors.md)),
+   partly because the owner intends to port Folio and this functionality to other platforms, including mobile.
 2. Project identity: root folder (git root, else working folder) as proposed, or something explicit (a project file, a name)?
 3. Docket server: talk to the CC-Docket orchestrator now, so its design includes Folio as a client and a project field on items?

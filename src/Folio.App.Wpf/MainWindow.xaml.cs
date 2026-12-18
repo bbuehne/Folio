@@ -265,22 +265,7 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException($"Toolbar button '{button.Content}' refers to unknown command '{id}'.");
                 }
 
-                if (button is Controls.ModeToggleButton mode)
-                {
-                    mode.ModeCommand = command; // see ModeToggleButton: UIA toggles never raise a click
-                }
-                else
-                {
-                    button.Command = command;
-                }
-
-                AutomationProperties.SetAutomationId(button, "Toolbar_" + id);
-                AutomationProperties.SetName(button, command!.DisplayName);
-                button.ToolTip = command.DefaultGesture is { } gesture ? $"{command.DisplayName} ({gesture})" : command.DisplayName;
-                if (command.DefaultGesture is { } accelerator)
-                {
-                    AutomationProperties.SetAcceleratorKey(button, accelerator);
-                }
+                Controls.ToolbarButtonWiring.Apply(button, command!);
             }
 
             if (child is DependencyObject node)

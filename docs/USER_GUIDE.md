@@ -21,7 +21,7 @@ When you start Folio again it reopens your windows, tabs, views and scroll posit
 
 ## Views
 
-Each tab has three views. Switch with the Raw, Rendered and Split buttons, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.
+Each tab has three views. Switch with the three icon buttons at the right end of the tab row (braces for Raw, an eye for Rendered, two panes for Split; hover one for its name and shortcut; the filled, underlined one is the view you are in), the View menu, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.
 
 - **Raw** is a text editor (Monaco). It has find and replace with regular expressions, multiple cursors, word wrap, line numbers and a minimap. Change those in Settings > Editor.
 - **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; LaTeX as its compiled PDF (see LaTeX below).

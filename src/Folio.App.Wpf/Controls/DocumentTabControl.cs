@@ -58,6 +58,61 @@ public sealed class DocumentTabControl : TabControl
     private Vector _grabOffset;
     private bool _ending;
 
+    /// <summary>
+    /// Space (DIPs) kept free at the right end of the tab row for controls drawn over it (the view-mode buttons, ADR 0837):
+    /// added to the right margin of the template's tab panel, so tabs wrap before they reach the controls.
+    /// </summary>
+    public static readonly DependencyProperty HeaderEndInsetProperty = DependencyProperty.Register(
+        nameof(HeaderEndInset), typeof(double), typeof(DocumentTabControl),
+        new PropertyMetadata(0.0, (d, _) => ((DocumentTabControl)d).ApplyHeaderEndInset()));
+
+    private TabPanel? _headerPanel;
+    private double _headerPanelBaseRight;
+
+    public double HeaderEndInset
+    {
+        get => (double)GetValue(HeaderEndInsetProperty);
+        set => SetValue(HeaderEndInsetProperty, value);
+    }
+
+    /// <inheritdoc />
+    public override void OnApplyTemplate()
+    {
+        base.OnApplyTemplate();
+        _headerPanel = FindHeaderPanel(this);
+        _headerPanelBaseRight = _headerPanel?.Margin.Right ?? 0;
+        ApplyHeaderEndInset();
+    }
+
+    private void ApplyHeaderEndInset()
+    {
+        if (_headerPanel is { } panel)
+        {
+            Thickness margin = panel.Margin;
+            panel.Margin = new Thickness(margin.Left, margin.Top, _headerPanelBaseRight + Math.Max(0, HeaderEndInset), margin.Bottom);
+        }
+    }
+
+    private static TabPanel? FindHeaderPanel(DependencyObject node)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(node);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(node, i);
+            if (child is TabPanel { IsItemsHost: true } panel)
+            {
+                return panel;
+            }
+
+            if (child is not TabItem && FindHeaderPanel(child) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
     public ICommand? CloseTabCommand
     {
         get => (ICommand?)GetValue(CloseTabCommandProperty);

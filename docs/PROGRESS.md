@@ -2727,8 +2727,15 @@ Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revis
   has `InternalsVisibleTo Folio.App.Wpf.Tests` (the panel test feeds the feed folder events directly).
 - Tests: ViewModels 1067 passed (new: first-change request, user-active report through `BridgeSession`, user activity hold, commands and unique shortcut, focus
   region order); Core 2963 (2954 passed, 9 skipped as before; includes the two new bridge goldens); Architecture 18; Web `ci` 1934 Vitest; Playwright
-  `changeMarks.spec.ts` 23 (3 new); App.Wpf `ActivityPanelTests` 6 (see the full-suite note below); FlaUI `ActivityFeedUiTests` 1 (three outside writes listed newest
+  `changeMarks.spec.ts` 23 (3 new); App.Wpf full 519 (518 passed, 1 failed, see below); FlaUI `ActivityFeedUiTests` 1 (three outside writes listed newest
   first, Open, Follow opens and selects a new tab then an open one, off stops it; no Folio window is the foreground window; plus the suite's foreground guard).
+- App.Wpf full suite: 519 tests (513 on main before this work + 6 new `ActivityPanelTests`): 518 pass. The 1 failure,
+  `TabEditorTests.A_tab_moved_to_another_window_gets_a_new_editor_there_with_Cores_text_view_state_and_its_last_edit` ("Line 300" not in the new page's
+  rendered lines), **also fails on main (e7047cd) in a full run** (checked in a scratch worktree) and passes when its class runs alone (10/10): a
+  pre-existing, load-dependent failure, not caused by this work; tracked as a Beads issue. Also fixed here: the "brushes exist in every Fluent theme" theories
+  (this class's new one and four older ones) failed with "The URI prefix is not recognized" whenever they ran before any other test had touched WPF (run
+  alone: 12 of 12 failed; in the full run my new class changed the order and 3 older ones failed). `Infrastructure/PackSchemeRegistration` now registers
+  the scheme at module start; 12 of 12 pass alone, and the full run has no such failure.
 - Screenshots (`docs/screenshots/m9/`): `activity-panel-light/dark.png`, `activity-follow-light/dark.png`; looked at all four. Seen and kept: the filter box
   has the keyboard when the panel opens with no rows (its accent underline shows); the follow line sits between the switch and the filter.
 - Not verified: a real screen reader reading the notification; real wheel input in the real WebView2 window (Playwright sends wheel and keys to the page);

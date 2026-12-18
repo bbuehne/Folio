@@ -73,6 +73,9 @@ public sealed class WorkspaceTreeLister
     /// <summary>The workspace root: absolute, without a trailing separator.</summary>
     public string Root { get; }
 
+    /// <summary>True when a folder exists at the path (the second look that confirms a "not found" listing failure).</summary>
+    public bool FolderExists(string folder) => _fileSystem.DirectoryExists(folder);
+
     /// <summary>
     /// Forgets every cached ignore rule (a <c>.gitignore</c> or <c>.git/info/exclude</c> changed); the next listing reads them again.
     /// </summary>

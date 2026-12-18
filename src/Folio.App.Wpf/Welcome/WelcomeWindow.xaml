@@ -165,6 +165,16 @@
                            AutomationProperties.AutomationId="Welcome_AssociateLatexTag" />
             </StackPanel>
             <TextBlock Style="{StaticResource HintText}" Text="{Binding LatexChoice.Description}" AutomationProperties.AutomationId="Welcome_AssociateLatexHint" />
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <CheckBox Content="{Binding TextChoice.Label}" IsChecked="{Binding AssociateText, Mode=TwoWay}"
+                          AutomationProperties.AutomationId="Welcome_AssociateText" AutomationProperties.Name="{Binding TextChoice.Label}"
+                          AutomationProperties.HelpText="{Binding TextChoice.Description}" />
+                <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" FontSize="11" Text="{Binding TextChoice.TagText}"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           Visibility="{Binding TextChoice.HasTag, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="Welcome_AssociateTextTag" />
+            </StackPanel>
+            <TextBlock Style="{StaticResource HintText}" Text="{Binding TextChoice.Description}" AutomationProperties.AutomationId="Welcome_AssociateTextHint" />
             <TextBlock Style="{StaticResource HintText}"
                        Text="Folio never makes itself the default app: you choose it in Windows." />
             <!-- "Make Folio the default" (ADR 0735): shown when the saved settings already associate a type (the registration

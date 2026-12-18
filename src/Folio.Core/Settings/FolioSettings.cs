@@ -120,6 +120,12 @@ public sealed record FileAssociationSettings
     public bool Latex { get; init; }
 
     /// <summary>
+    /// Default false (<c>fileAssociations.text</c>, ADR 0839): offer Folio for text and config files (<c>.txt .log .json .yaml .yml
+    /// .toml .ini .xml</c>) like the other types. Never the default app; the "make default" offer stays Markdown-only.
+    /// </summary>
+    public bool Text { get; init; }
+
+    /// <summary>
     /// Default false (<c>fileAssociations.folders</c>, ADR 0737): an installed Folio adds "Open with Folio" to File Explorer's
     /// menu for folders (right-click a folder, or the empty area inside one); the folder opens as a window's workspace. Off
     /// by default like the file types, so Folio never changes Explorer without a user action. Not a file association: it

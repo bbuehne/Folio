@@ -45,7 +45,7 @@ public static class DefaultApps
 {
     /// <summary>
     /// Test hook, honoured only with an overridden data directory (so never on a real profile): <c>other</c> (another app
-    /// opens Markdown, HTML and LaTeX) or <c>folio</c> (Folio does). The app then uses an in-process fake instead of
+    /// opens Markdown, HTML, LaTeX and text) or <c>folio</c> (Folio does). The app then uses an in-process fake instead of
     /// <c>AssocQueryString</c>, and a recording launcher that appends the URI to <see cref="TestLaunchLogFileName"/> in the
     /// data folder instead of opening Windows Settings; a recorded launch turns the fake to <c>folio</c>, as if the user had
     /// chosen Folio. The registry is never touched in that mode.

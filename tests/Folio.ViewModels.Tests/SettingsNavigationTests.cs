@@ -68,7 +68,7 @@ public sealed class SettingsNavigationTests
     public void The_Windows_settings_are_tagged_and_installed_only_and_the_network_settings_are_tagged()
     {
         string[] windows = [.. SettingsCatalog.Rows.Where(r => r.Tag == SettingTag.ChangesWindows).Select(r => r.Id)];
-        Assert.Equal(["fileAssociations.markdown", "fileAssociations.html", "fileAssociations.latex", "fileAssociations.folders", "shell.folioOnPath", "shell.explorerPreview"], windows);
+        Assert.Equal(["fileAssociations.markdown", "fileAssociations.html", "fileAssociations.latex", "fileAssociations.text", "fileAssociations.folders", "shell.folioOnPath", "shell.explorerPreview"], windows);
         Assert.All(SettingsCatalog.Rows.Where(r => r.Tag == SettingTag.ChangesWindows), r => Assert.True(r.InstalledOnly));
         Assert.All(SettingsCatalog.Rows.Where(r => r.Tag == SettingTag.ChangesWindows), r => Assert.NotNull(r.ResetNote));
         string[] internet = [.. SettingsCatalog.Rows.Where(r => r.Tag == SettingTag.UsesInternet).Select(r => r.Id)];

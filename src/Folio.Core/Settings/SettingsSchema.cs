@@ -84,6 +84,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<bool>("fileAssociations.markdown", s => s.FileAssociations.Markdown, (s, v) => s with { FileAssociations = s.FileAssociations with { Markdown = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.html", s => s.FileAssociations.Html, (s, v) => s with { FileAssociations = s.FileAssociations with { Html = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.latex", s => s.FileAssociations.Latex, (s, v) => s with { FileAssociations = s.FileAssociations with { Latex = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("fileAssociations.text", s => s.FileAssociations.Text, (s, v) => s with { FileAssociations = s.FileAssociations with { Text = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.folders", s => s.FileAssociations.Folders, (s, v) => s with { FileAssociations = s.FileAssociations with { Folders = v } }, Parsers.Bool, Writers.Bool));
         list.Add(new SettingDescriptor<bool>("fileAssociations.askToMakeDefault", s => s.FileAssociations.AskToMakeDefault, (s, v) => s with { FileAssociations = s.FileAssociations with { AskToMakeDefault = v } }, Parsers.Bool, Writers.Bool));
 

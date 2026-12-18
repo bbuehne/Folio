@@ -538,6 +538,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         set => Commit(_shown.FileAssociations.Latex == value, s => s with { FileAssociations = s.FileAssociations with { Latex = value } }, nameof(AssociateLatex));
     }
 
+    /// <summary>Offer Folio for text and config files (<c>.txt .log .json .yaml .yml .toml .ini .xml</c>; never the default app, ADR 0839).</summary>
+    public bool AssociateText
+    {
+        get => _shown.FileAssociations.Text;
+        set => Commit(_shown.FileAssociations.Text == value, s => s with { FileAssociations = s.FileAssociations with { Text = value } }, nameof(AssociateText));
+    }
+
     /// <summary>
     /// "Open with Folio" in File Explorer's menu for folders and folder backgrounds (<c>fileAssociations.folders</c>; opt-in,
     /// default off, ADR 0737).

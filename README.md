@@ -57,7 +57,7 @@ Most editors handle that badly. They ask "file changed, reload?" and lose your c
 
 **Export and print.** Export to PDF, export to one self-contained HTML file, print, and copy a rendered selection as rich text.
 
-**Windows integration.** One running Folio per user: opening a file again adds a tab. A `folio` command for your terminal (also works as `git config core.editor "folio --wait"`). Optional file associations, an "Open with Folio" entry, and a preview in File Explorer's preview pane for `.md` files.
+**Windows integration.** One running Folio per user: opening a file again adds a tab. A `folio` command for your terminal (also works as `git config core.editor "folio --wait"`). Optional file associations (Markdown, HTML, LaTeX, and text and config files such as `.txt`, `.log`, `.json`, `.yaml`, `.toml`, `.ini`, `.xml`), an "Open with Folio" entry, and a preview in File Explorer's preview pane for `.md` files.
 
 **For agents.** `folio mcp` is a small MCP server. See [Use Folio with Claude Code](#use-folio-with-claude-code).
 

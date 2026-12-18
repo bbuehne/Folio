@@ -45,7 +45,7 @@ public sealed class SettingsViewModelTests
         Assert.True(vm.ScriptsEnabledByDefault);
         Assert.False(vm.HtmlAllowRemoteContent);
         Assert.Equal("5", vm.PreviewThresholdMibText);
-        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml || vm.AssociateLatex); // all off (ADR 0828 keeps LaTeX off too)
+        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml || vm.AssociateLatex || vm.AssociateText); // all off (ADR 0828, ADR 0839)
         Assert.False(vm.FolioOnPath); // opt-in (owner decision q15)
         Assert.False(vm.ExplorerPreview); // opt-in (ADR 0736)
         Assert.True(vm.IsEditable);
@@ -102,6 +102,25 @@ public sealed class SettingsViewModelTests
         Assert.False((bool?)ReadJson(h)["fileAssociations"]!["latex"]);
     }
 
+    [Fact]
+    public void The_text_association_shows_the_saved_value_and_writes_back_both_ways()
+    {
+        using var h = new SettingsHarness("""{ "fileAssociations": { "text": true } }""");
+        using SettingsViewModel vm = Create(h);
+        Assert.True(vm.AssociateText);
+        Assert.False(vm.AssociateMarkdown || vm.AssociateHtml || vm.AssociateLatex);
+        Assert.False(vm.HasDiagnostics);
+
+        vm.AssociateText = false;
+        Assert.False(h.Store.Current.FileAssociations.Text);
+        Assert.False((bool?)ReadJson(h)["fileAssociations"]!["text"]);
+
+        vm.AssociateText = true;
+        Assert.True(h.Store.Current.FileAssociations.Text);
+        Assert.True((bool?)ReadJson(h)["fileAssociations"]!["text"]);
+        Assert.Equal("Text and config files", SettingsCatalog.Rows.Single(r => r.Id == "fileAssociations.text").Label);
+    }
+
     // ---- controls to file ----
 
     [Fact]
@@ -130,6 +149,7 @@ public sealed class SettingsViewModelTests
         vm.AssociateMarkdown = true;
         vm.AssociateHtml = true;
         vm.AssociateLatex = true;
+        vm.AssociateText = true;
         vm.AssociateFolders = true;
         vm.FolioOnPath = true;
         vm.ExplorerPreview = true;
@@ -154,6 +174,8 @@ public sealed class SettingsViewModelTests
         Assert.Equal(10L * 1024 * 1024, s.LargeFile.PreviewThresholdBytes);
         Assert.True(s.FileAssociations.Markdown && s.FileAssociations.Html && s.FileAssociations.Latex);
         Assert.True((bool?)ReadJson(h)["fileAssociations"]!["latex"]);
+        Assert.True(s.FileAssociations.Text);
+        Assert.True((bool?)ReadJson(h)["fileAssociations"]!["text"]);
         Assert.True(s.FileAssociations.Folders);
         Assert.True((bool?)ReadJson(h)["fileAssociations"]!["folders"]);
         Assert.True(s.Shell.FolioOnPath);

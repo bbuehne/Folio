@@ -16,7 +16,7 @@ public sealed record RegistryEntry(string Key, string? Name, RegistryData Data);
 /// <c>HKCU\Software\Classes</c> (relative to the <see cref="IRegistryAccess"/> root); nothing under HKLM and never
 /// <c>UserChoice</c>. For each enabled type Folio writes:
 /// <list type="bullet">
-/// <item>its ProgID (<c>Folio.Markdown</c>, <c>Folio.Html</c>, <c>Folio.Latex</c>): type name, the type's own icon (<c>Assets\&lt;type&gt;.ico</c>
+/// <item>its ProgID (<c>Folio.Markdown</c>, <c>Folio.Html</c>, <c>Folio.Latex</c>, <c>Folio.Text</c>): type name, the type's own icon (<c>Assets\&lt;type&gt;.ico</c>
 /// beside the exe) and the open command;</item>
 /// <item><c>.ext\OpenWithProgids\&lt;ProgID&gt;</c> (REG_NONE), so Folio appears in Explorer's "Open with" list and in
 /// Windows' default-apps choice. The extension's default value is never written: Folio never makes itself the default;
@@ -58,8 +58,15 @@ public static class FileAssociations
     /// <summary>LaTeX (ADR 0828): back after ADR 0200 removed it; <c>.tex</c> only (no <c>.latex</c>: Folio opens what the viewer renders).</summary>
     public static FileTypeRegistration Latex { get; } = new("Folio.Latex", "LaTeX document", [".tex"], "Latex.ico");
 
+    /// <summary>
+    /// Text and config files (ADR 0839): plain text, logs and common config/data formats. <c>.yml</c> rides with <c>.yaml</c>.
+    /// Scripts and other text Windows runs on double-click (<c>.bat .cmd .ps1 .vbs .js .reg</c>), <c>.rtf .url .svg .env</c> and
+    /// key/certificate files are deliberately not here: Folio opens them from inside the app but never joins their Explorer menus.
+    /// </summary>
+    public static FileTypeRegistration Text { get; } = new("Folio.Text", "Text document", [".txt", ".log", ".json", ".yaml", ".yml", ".toml", ".ini", ".xml"], "Text.ico");
+
     /// <summary>Every type Folio can register, in a fixed order.</summary>
-    public static IReadOnlyList<FileTypeRegistration> All { get; } = [Markdown, Html, Latex];
+    public static IReadOnlyList<FileTypeRegistration> All { get; } = [Markdown, Html, Latex, Text];
 
     /// <summary>Per-user registered applications (Default Programs), relative to the HKCU root.</summary>
     public const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
@@ -80,7 +87,7 @@ public static class FileAssociations
     public const string CapabilityAssociationsKey = CapabilitiesKey + @"\FileAssociations";
 
     /// <summary>The description Windows shows for Folio (required: without it Folio is not listed).</summary>
-    public const string ApplicationDescription = "View and edit Markdown, HTML and LaTeX files, live as they change.";
+    public const string ApplicationDescription = "View and edit Markdown, HTML, LaTeX and text files, live as they change.";
 
     /// <summary><c>"&lt;exe&gt;" "%1"</c>: the exe always quoted (install paths contain spaces), the file as one argument.</summary>
     public static string OpenCommand(string exePath) => Quote(exePath) + " \"%1\"";
@@ -352,6 +359,7 @@ public static class FileAssociations
         return ReferenceEquals(type, Markdown) ? settings.Markdown
             : ReferenceEquals(type, Html) ? settings.Html
             : ReferenceEquals(type, Latex) ? settings.Latex
+            : ReferenceEquals(type, Text) ? settings.Text
             : throw new ArgumentException("Not one of FileAssociations.All.", nameof(type));
     }
 

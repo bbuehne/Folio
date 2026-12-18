@@ -81,7 +81,11 @@ public sealed record HistoryRecorderOptions
 /// <param name="Faulted">Records that threw an unexpected exception; logged.</param>
 /// <param name="MaintenanceRuns">Maintenance passes that ran (whatever their result).</param>
 public sealed record HistoryRecorderCounts(
-    long Accepted, long Stored, long AlreadyCurrent, long NotStored, long Dropped, long Discarded, long Faulted, long MaintenanceRuns);
+    long Accepted, long Stored, long AlreadyCurrent, long NotStored, long Dropped, long Discarded, long Faulted, long MaintenanceRuns)
+{
+    /// <summary>Captures refused because the file usually holds secrets (<see cref="HistoryExclusions"/>); nothing was queued.</summary>
+    public long Excluded { get; init; }
+}
 
 /// <summary>
 /// Writes captured versions to the history store off the caller's thread, in the order they were captured (ADR 0833 capture
@@ -124,6 +128,7 @@ public sealed class HistoryRecorder : IAsyncDisposable
     private long _notStored;
     private long _dropped;
     private long _discarded;
+    private long _excluded;
     private long _faulted;
     private long _maintenanceRuns;
 
@@ -196,13 +201,18 @@ public sealed class HistoryRecorder : IAsyncDisposable
         {
             lock (_gate)
             {
-                return new HistoryRecorderCounts(_accepted, _stored, _alreadyCurrent, _notStored, _dropped, _discarded, _faulted, _maintenanceRuns);
+                return new HistoryRecorderCounts(_accepted, _stored, _alreadyCurrent, _notStored, _dropped, _discarded, _faulted, _maintenanceRuns)
+                {
+                    Excluded = _excluded,
+                };
             }
         }
     }
 
     /// <summary>
-    /// Queues a version. Returns false (and queues nothing) when history is off or the recorder is shutting down. Never throws
+    /// Queues a version. Returns false (and queues nothing) when history is off, the file is one history never records because it
+    /// usually holds secrets (<see cref="HistoryExclusions"/>; its bytes are not kept even in memory), or the recorder is shutting
+    /// down. Never throws
     /// for the store's problems; never blocks on I/O. A request without a time gets the capture time, so the version carries
     /// when it happened, not when it was written.
     /// </summary>
@@ -211,6 +221,12 @@ public sealed class HistoryRecorder : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(request);
         if (!_store.Options.Enabled)
         {
+            return false;
+        }
+
+        if (HistoryExclusions.IsExcluded(request.Path))
+        {
+            Count(ref _excluded);
             return false;
         }
 
@@ -477,6 +493,9 @@ public sealed class HistoryRecorder : IAsyncDisposable
                     break;
                 case HistoryRecordStatus.Disabled:
                     Count(ref _discarded);
+                    break;
+                case HistoryRecordStatus.Excluded:
+                    Count(ref _excluded); // the store's own check; Capture refuses these first, so this is defence in depth
                     break;
                 case HistoryRecordStatus.TooLarge:
                     Count(ref _notStored);

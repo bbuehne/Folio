@@ -141,6 +141,9 @@ public enum HistoryRecordStatus
     /// <summary>History is turned off.</summary>
     Disabled,
 
+    /// <summary>The file's name is one local history never records because it usually holds secrets (<see cref="HistoryExclusions"/>).</summary>
+    Excluded,
+
     /// <summary>The content is larger than <see cref="HistoryOptions.MaxVersionBytes"/>.</summary>
     TooLarge,
 

@@ -365,6 +365,11 @@
                                             AutomationProperties.HelpText="Shows the history folder in File Explorer." />
                                 </WrapPanel>
                             </s:SettingCard>
+                            <!-- Built-in names local history never records because they usually hold secrets (ADR 0833); read-only. -->
+                            <s:SettingCard Row="{Binding Rows[#historyExcluded]}" IsStacked="True">
+                                <TextBlock Text="{Binding HistoryExcludedPatternsText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="Settings_HistoryExcluded" AutomationProperties.Name="{Binding HistoryExcludedPatternsText}" />
+                            </s:SettingCard>
                         </StackPanel>
                         <Expander Margin="0,20,0,0" Header="Advanced" IsExpanded="{Binding Pages[1].IsAdvancedExpanded, Mode=TwoWay}"
                                   Visibility="{Binding Groups[files.advanced].IsVisible, Converter={StaticResource VisibleWhen}}"

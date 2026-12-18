@@ -203,6 +203,95 @@ public sealed class HistoryPanelViewModelTests : IDisposable
         Assert.Equal(2, panel.Items.Count);
     }
 
+    // ---- secret files (folio-a0n.2) -------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_secret_file_says_history_is_off_for_it_instead_of_an_empty_list()
+    {
+        DocumentTabViewModel tab = await OpenAsync(".env", "API_KEY=sk-live-123\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        Assert.Empty(panel.Items);
+        Assert.Equal(".env", panel.Exclusion?.Pattern);
+        Assert.Equal("History is off for this file: files named like .env usually hold secrets, so Folio does not keep their versions.", panel.NoteText);
+        Assert.Equal("No versions are kept for this file.", panel.EmptyText);
+        Assert.False(panel.CanClear);
+    }
+
+    [Fact]
+    public async Task A_secret_file_with_versions_kept_before_lists_them_says_how_to_remove_them_and_can_clear_them()
+    {
+        // History recorded before the name was excluded (an older Folio) is not purged automatically; simulated by giving the
+        // secret file's key a copy of another file's index.
+        DocumentTabViewModel notes = await OpenAsync("notes.md", "API_KEY=old\n");
+        string secret = _t.Temp.Write("id_rsa", "API_KEY=old\n");
+        string files = Path.Combine(_store.RootDirectory, "files");
+        File.Copy(Path.Combine(files, HistoryStore.FileKey(notes.FilePath!) + ".jsonl"), Path.Combine(files, HistoryStore.FileKey(secret) + ".jsonl"));
+        DocumentTabViewModel tab = (await _t.App.MostRecentWindow!.OpenDocumentAsync(secret, Ct)).Tab!;
+        await SettleAsync();
+
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        Assert.Single(panel.Items); // nothing was added by opening it
+        Assert.StartsWith("History is off for this file: files named like id_rsa usually hold secrets", panel.NoteText, StringComparison.Ordinal);
+        Assert.Contains("Clear this file's history", panel.NoteText, StringComparison.Ordinal);
+        Assert.True(panel.CanClear);
+
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        await panel.ClearFileHistoryAsync();
+        await SettleAsync(panel);
+        Assert.Empty(panel.Items);
+        Assert.Equal("No versions are kept for this file.", panel.EmptyText);
+        Assert.DoesNotContain("Clear this file's history", panel.NoteText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Save_As_to_a_secret_name_turns_the_note_on_and_an_ordinary_name_leaves_it_off()
+    {
+        DocumentTabViewModel tab = await OpenAsync("draft.md", "TOKEN=abc\n");
+        HistoryPanelViewModel panel = tab.HistoryPanel;
+        Assert.Null(panel.Exclusion);
+        Assert.Empty(panel.NoteText);
+
+        _t.Dialogs.SaveAsAnswers.Enqueue(_t.Temp.File("deploy.pem"));
+        Assert.True(await tab.SaveAsAsync(Ct));
+        await SettleAsync();
+
+        Assert.Equal("*.pem", panel.Exclusion?.Pattern);
+        Assert.Contains("files named like *.pem usually hold secrets", panel.NoteText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_environment_template_has_no_secret_note()
+    {
+        DocumentTabViewModel tab = await OpenAsync(".env.example", "API_KEY=\n");
+        HistoryPanelViewModel panel = OpenPanel(tab);
+        await panel.Idle;
+
+        Assert.Null(panel.Exclusion);
+        Assert.Empty(panel.NoteText);
+        Assert.Single(panel.Items);
+    }
+
+    [Fact]
+    public void Settings_list_the_built_in_secret_names_read_only_whether_or_not_a_history_service_is_attached()
+    {
+        using var settings = new SettingsViewModel(_settings.Store, _t.Dispatcher, _t.Dialogs);
+
+        Assert.True(settings.Rows["#historyExcluded"].IsVisible);
+        string[] lines = settings.HistoryExcludedPatternsText.Split(Environment.NewLine);
+        Assert.Equal(4, lines.Length);
+        Assert.Equal("Environment files: .env, .env.*, *.env", lines[0]);
+        Assert.StartsWith("Keys and certificates: *.pem, *.key, ", lines[1], StringComparison.Ordinal);
+        Assert.Contains("id_rsa", lines[1], StringComparison.Ordinal);
+        Assert.StartsWith("Passwords and tokens: .npmrc, ", lines[2], StringComparison.Ordinal);
+        Assert.StartsWith("Infrastructure: *.tfvars", lines[3], StringComparison.Ordinal);
+        Assert.All(HistoryExclusions.BuiltIn, p => Assert.Contains(p.Pattern, settings.HistoryExcludedPatternsText, StringComparison.Ordinal));
+        Assert.Contains(".env.example", settings.Rows["#historyExcluded"].Info.Description, StringComparison.Ordinal);
+    }
+
     // ---- views --------------------------------------------------------------------------------------------------------
 
     [Fact]

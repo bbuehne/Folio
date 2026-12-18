@@ -308,6 +308,7 @@ Status meanings:
 | [0835](0835-activity-feed-and-follow-mode.md) | Activity feed and follow mode: what changed in the open folder, and following the file being written | Accepted (revisit) | 2026-12-17 |
 | [0837](0837-view-mode-icon-buttons-in-the-tab-row.md) | View-mode switcher: ghost icon buttons at the right end of the tab row | Accepted | 2026-12-18 |
 | [0838](0838-per-tab-watch-mode.md) | Per-tab watch mode: Static, Monitored or Live | Accepted | 2026-12-18 |
+| [0839](0839-text-and-config-file-associations.md) | Text and config file associations | Accepted (revisit) | 2026-12-18 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

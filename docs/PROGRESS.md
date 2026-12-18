@@ -2961,3 +2961,19 @@ icon, UI test and screenshots are folio-q81.2.
   tree until its listing works or its stat says not found. No new event kind.
 - Known issues: the workspace tree's own listing still empties the root or shows an error row on a listing failure (folio-fk3).
   Not verified: macOS/Linux error mapping (no such build yet); a real dropped network share.
+
+### Workspace tree keeps its rows when a folder cannot be listed (folio-fk3, ADR 0340 amendment folio-fk3)
+- Built: `WorkspaceViewModel.RefreshRootAsync`/`RefreshFolderAsync` no longer reconcile with an empty list or replace rows with an
+  error row when an already listed folder fails (IOException, UnauthorizedAccessException). Rows, expansion and selection stay;
+  the root shows `Error` ("... Showing the last listing."), a subfolder row gets `Warning` (warning glyph, tooltip and
+  `AutomationProperties.Name` via `AccessibleName`). Retried up to `MaxListingRetries` (4) times with a doubling wait
+  (2 s, capped 30 s; `RetryDelay` is injectable), then only on the next change or an explicit refresh; a success clears the
+  state and applies the real changes. Rows are removed only when `DirectoryNotFoundException` is confirmed by
+  `WorkspaceTreeLister.FolderExists` (new). A folder never listed that fails on first expand keeps the error row, is retried
+  automatically, by expanding again (`HasListing`) and by Refresh.
+- Tests: new `WorkspaceListingFailureTests` (6) with a failing `IWorkspaceFileSystem`; the `WorkspaceViewModel` constructor takes an
+  optional file system. ViewModels 1156 passed. Core 3240 total (3231 passed, rest skipped as before), Architecture 18 passed.
+- WPF: `MainWindow.xaml` only (row ToolTip and AutomationProperties.Name bindings, a warning glyph `WorkspaceFolderWarning`). No
+  existing UI test asserts the old error row (grep of tests/Folio.UiTests and tests/Folio.App.Wpf.Tests); not run here.
+- Not verified: the XAML change (built, not shown in a running window; the owner should look at a folder with a denied
+  subfolder); real access-denied folders through the tree (tests use a fake that throws).

@@ -208,11 +208,11 @@ Reported by the CC-Docket orchestrator at the owner's request; facts, not decisi
   the answer. Rules: each method takes exactly one object argument; the provider passes closures, not the engine itself.
 - **A mod can reach a local server**: `$.http.fetch` to `127.0.0.1` (or a Unix socket) from a mod worked in the desktop app and the
   terminal, against a long-lived server the mod spawned. A mod **cannot listen** on a port or socket itself.
-- **Child process stdin:** for `$.process.spawn`, the child's stdin is written once at start and then closed; stdout and stderr
-  stream back while it runs. **This contradicts this concept's assumption** (section 2) that the mod keeps writing to the bridge's
-  stdin. Whether `$.process.open` keeps stdin open (as the types file read on 2026-12-18 suggested) is to be confirmed by the spike
-  (folio-ltg.2). If it does not, the mod sends to Folio by `$.http.fetch` (or a socket request) instead of stdin, and receives
-  answers on the bridge's stdout or by polling.
+- **Child process stdin (corrected the same day by CC-Docket):** `$.process.spawn` writes the child's stdin once and closes it, but
+  `$.process.open` holds the child open on both pipes, with `$.process.send({ token, text })` to write, `$.process.read({ token })`
+  for the next output, `$.process.end` to close input, `$.process.signal` / `$.process.close`; the child ends on unload, reload or
+  session exit (types of Claude Code 2.1.352). So section 2's stdin/stdout JSON-lines bridge **is supported by the API**; the earlier
+  "contradicts" note is withdrawn. Not yet run: the spike (folio-ltg.2) confirms it.
 - **Three possible shapes**, all workable in principle in both surfaces: (a) CC-Docket calls a server Folio runs; (b) CC-Docket
   starts a small helper server that Folio, or later a phone, talks to; (c) **Folio's own mod (`folio-link`) calls a `$.docket`
   interface and relays to Folio**. Shape (c) matches ADR 0841 (the CC-Docket knowledge lives in a connector, not in Folio) and

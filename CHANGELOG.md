@@ -6,11 +6,20 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-18
+
+Each tab chooses how it follows its file: Live, Monitored or Static. Text and config files can be opened from Explorer, and local history skips files that hold secrets.
+
 ### Added
+- **Watch mode per tab: Live, Monitored or Static.** Live (the default, as before) shows an outside change by itself. Monitored shows the "Changed on disk" banner and a dot on the tab, and loads the new version only when you choose Reload. Static stops watching the file; Save then checks the file first and asks before it overwrites a version someone else wrote. Set it from the tab's right-click menu (Watch for changes), the status bar, View > Watch for Changes or the command palette; a tab whose mode differs from the default shows a small icon. Each tab keeps its mode for the session, and Settings > Files > New tabs watch files sets the default (it replaces the Reload automatically switch, whose setting carries over). The Activity panel shows each open file's mode. (folio-q81, ADR 0838)
+- **Local history skips files that usually hold secrets.** Files named like `.env`, `*.pem`, `*.key`, `id_rsa`, `.npmrc`, `credentials.json` or `*.tfvars` are never recorded; templates such as `.env.example` still are. The History panel says why such a file has no history, and Settings > Files > Local history lists the names. History kept before this version ages out as usual or can be cleared. (folio-a0n.2, ADR 0833)
 - **Text and config file association.** Settings > Windows integration (and the Welcome window) has a Text and config files switch. It is off by default. Turned on, an installed Folio is offered in Open with and Open with Folio for `.txt`, `.log`, `.json`, `.yaml`, `.yml`, `.toml`, `.ini` and `.xml`, like the other types, with its own icon. It never makes Folio the default, and the make-default reminder stays Markdown-only. Scripts, `.reg`, `.rtf`, `.url`, `.svg` and `.env` are deliberately left out. (folio-a0n.1, ADR 0839)
 
 ### Changed
 - **The view modes are three icon buttons at the right end of the tab row.** Raw (braces), Rendered (eye) and Split (two panes) replace the strip of text buttons above the tabs, so the document gains a row of height. The active mode is filled and underlined; each button has a tooltip with its shortcut (Ctrl+1, Ctrl+2, Ctrl+3), a screen reader name and toggle state, and is disabled when the file type lacks that view, as before. The View menu is unchanged. (folio-fqz, ADR 0837)
+
+### Fixed
+- **A file being replaced is no longer briefly reported as deleted.** When another program replaced a watched file while Folio was checking it (access denied for a moment), Folio could count it as missing and report it deleted, then back. Only a file that is really gone counts as deleted now; other errors are checked again. A network share that drops now shows as unreadable after a few seconds instead of deleted. (folio-dhs, ADR 0340)
 
 ## [0.9.10] - 2026-12-17
 

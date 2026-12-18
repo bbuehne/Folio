@@ -7,7 +7,7 @@ import type { Block, LightNode } from '../../../src/render/blocks';
 import {
   buildNode,
   currentInertDocumentForTest,
-  FLUSH_INTERVAL_MS,
+  FLUSH_BUILD_MS,
   INERT_DOCUMENT_BLOCKS,
   MIN_SLICE_BLOCKS,
   MissingBlockError,
@@ -222,7 +222,39 @@ describe('startPatch: time slicing (folio-8gx.8, ADR 0807)', () => {
     const changes = counts.filter((n, i) => i > 0 && n !== counts[i - 1]).length;
     expect(changes).toBeGreaterThan(0);
     expect(changes).toBeLessThan(counts.length - 1); // some slices inserted nothing
-    expect(FLUSH_INTERVAL_MS).toBeGreaterThan(slicing.budgetMs);
+    expect(FLUSH_BUILD_MS).toBeGreaterThan(slicing.budgetMs);
+  });
+
+  it('sizes batches by building time, so slow frames between slices do not shrink them to one slice each (folio-3h5)', async () => {
+    // Each yield takes a long time on the clock, as when the page spends that long rendering the last batch (a slow or
+    // loaded CPU). With batches counted in wall time every slice then inserted its own few blocks.
+    const clock = { now: 0, yields: 0 };
+    const slicing: PatchSlicing = {
+      budgetMs: 4,
+      now: () => clock.now++,
+      yieldToHost: () => {
+        clock.now += 10_000;
+        clock.yields++;
+        return Promise.resolve();
+      },
+    };
+    const text = Array.from({ length: 30 }, () => long).join('\n');
+    const blocks = renderer.render({ id: 1, text, baseId: null }).blocks;
+    const counts: number[] = [];
+    const observer = new MutationObserver(() => counts.push(root.childNodes.length));
+    observer.observe(root, { childList: true });
+    const task = startPatch(root, [], blocks, NO_CONTENT, slicing);
+    const result = await task.done;
+    await Promise.resolve(); // deliver the last mutation records
+    observer.disconnect();
+
+    const slices = clock.yields + 1;
+    const insertions = new Set(counts).size;
+    expect(slices).toBeGreaterThan(40);
+    expect(insertions).toBeGreaterThan(2); // the first slice, at least one batch, the rest
+    expect(insertions).toBeLessThan(slices / 4);
+    expect(result?.stats.created).toBe(blocks.length);
+    expect(root.innerHTML).toBe(unsliced(text));
   });
 
   it('reports every inserted batch to onInsert, in order, as it inserts it (folio-kwn)', async () => {

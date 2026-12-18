@@ -100,3 +100,68 @@ queued task 406 to 441 ms (before up to 680 ms). Unthrottled, render-complete is
 rounds, medians: 1 MiB 1555 ms before, 1566 ms after; 4.8 MiB 8764 ms before, 8844 ms after); the e2e spec passed 10 of
 10 with a longest task of 64 to 101 ms. What is left under 6x is the per-frame cost of a long article (layout, pre-paint
 and paint walk all of it) and the worker answer's task; the `content-visibility` note above still applies.
+
+## Addendum (folio-3h5, 2026-12-18): batches sized by building time
+
+**Symptom.** Main CI run 50244715793 (0.9.11 candidate, no web change since 0.9.10): `slicedRender.spec.ts` longest task
+789 ms (limit 400 ms), with a longest wait for a queued task of only 203 ms and a longest key input delay of 798 ms. In the
+36 CI runs of that spec read for this (17 workflow runs, both attempts where there were two), the longest task was 67 to
+103 ms in 33 runs, 125 and 168 ms once each, 463 ms once (50202873516) and 789 ms once. Every one ran beside
+`sanitize.spec.ts` (the XSS corpus) in the other Playwright worker of the 4-vCPU runner.
+
+**What the long task is.** Locally, in a CDP trace of the same scenario (unthrottled): every main-thread task of 30 ms or
+more during the render is the style, layout tree and layout of the batch just inserted (46 to 85 ms; Layout reports about
+12,000 to 16,000 dirty objects per batch), either in the frame or, when a key arrives first, in the key's own task (the
+keyboard event forces style and layout before it is dispatched). So the input delay of a key pressed after an insertion
+is about the batch's rendering time, which is why the CI logs show input delay close to the longest task in almost every
+run (72/76, 71/70, 78/87 ms ... 789/798 ms). The failing run's other numbers (whole test 10.0 s, the usual 9 to 18 s;
+longest wait 203 ms) say the CPU was not slow for the whole render: one batch, built at full speed, was laid out while the
+runner slowed the page for a moment, about eight times. No major garbage collection on the main thread was seen in the
+render, even with `--js-flags=--single-threaded-gc` (largest pause 20 ms); no synchronous font IPC appeared in the traces.
+Not proven on the CI runner itself (no trace there).
+
+**Cause in the code.** The rendering of a batch is browser work the slicing cannot split, and its size was set by wall
+time: a batch was whatever the slices built in 250 ms. That made it about 75 ms on any machine (rendering a block costs a
+roughly fixed fraction of building it), leaving the 400 ms limit about a 5x margin against a momentary slowdown. Measuring
+it in wall time also had a second fault, found while trying a shorter interval: when a batch's frame takes about as long
+as the interval (Chromium throttled 4x with a 125 ms interval; 6x with 250 ms) the next slice already finds the interval
+over and flushes again, so nearly every slice inserts its own few blocks and each pays the frame's document-wide part
+again. A 125 ms wall-time interval tried first made a 4x-throttled render take 34 to 68 s with 191 to 472 tasks of 50 ms
+or more (10 runs), against 15 to 31 s and 67 to 143 tasks for the 250 ms build earlier the same day (the machine's load
+differed between those runs, so the size of the difference is not exact; the old build's 6x runs below show the same
+effect, and a Vitest case reproduces it deterministically).
+
+**Fix.** `startPatch` counts the slices' own time since the last insertion and inserts a batch when it reaches
+`FLUSH_BUILD_MS` (60 ms) of building, not after an interval of wall time. The first slice's blocks still show at once. A
+batch is then about the same amount of rendering whatever the CPU and however long the frames between slices take, and
+the number of batches no longer grows when frames are slow. 60 ms of building is about half of what a 250 ms wall-time
+batch held on the development machine. The adaptive batch of branch `worktree-agent-abdda6e6197584957` (folio-kwn, not
+merged) sized batches from a measured frame cost with a 100 ms target, which on these machines never acted; this change
+does not measure frames.
+
+**Result** (development machine, Edge, interleaved old/new builds; the machine carried other load during these runs, so
+absolute times vary between rounds):
+- Unthrottled, rendered open time (`tests/perf/preview.spec.ts`, 3 rounds): no main-thread task of 50 ms or more during
+  the render at 256 KiB and 1 MiB (old build: 74 to 95 ms) and 53 ms at most at 2 MiB (old: 80 to 101 ms). Best of 3:
+  1 MiB 1504 ms old, 1517 ms new; 2 MiB 2978 ms, 3083 ms; 4.8 MiB 7857 ms, 8164 ms (about 1 to 4 percent; the spread
+  between rounds was larger than that).
+- 4x throttle, the slicedRender scenario (`tests/perf/slicedRenderThrottled.spec.ts`, 10 interleaved runs each): longest
+  task old 167 to 352 ms (median 188 ms), new 157 to 289 ms (median 199 ms), no run over 400 ms in either: no gain at
+  4x. The longest task at 4x is mostly the worker answer's task (deserialization plus first slice, 130 to 200 ms), which
+  this change does not touch. Render took longer:
+  median about 22.4 s old, 26.6 s new (more, smaller batches, each frame paying the document-wide part 4x slower).
+- 6x throttle (4 interleaved runs each): render 90.7 to 107.4 s old, 69.5 to 71.7 s new (the old build's batches
+  degenerated as described above); longest task 367 to 541 ms old, 352 to 434 ms new.
+- Bursts (`FOLIO_THROTTLE_BURST=8,600`: unthrottled, with 600 ms bursts of 8x CPU throttling at random times, standing in
+  for a runner that slows the page for a moment), 10 interleaved runs each: longest task old 818 to 2730 ms (median
+  about 1600 ms), new 596 to 1106 ms (median about 810 ms). CDP applies a throttling change only between main-thread
+  tasks, so a burst lasts at least as long as the slowed task it caught; this exaggerates every long task but treats both
+  builds alike.
+- The e2e spec (`slicedRender.spec.ts`, unthrottled, 10 runs): no task of 50 ms or more in 9 runs, 58 ms in one (before
+  this change 64 to 101 ms locally, 67 to 103 ms on CI); longest key input delay 33 to 49 ms.
+
+**Limits.** A batch's rendering is still one task (now about 35 to 50 ms on the development machine, close to that on CI);
+a slowdown of more than about eight times during exactly that task would still exceed 400 ms, as would the worker
+answer's task under a slowdown of more than about ten times. Splitting those needs the structural changes noted above
+(`content-visibility` or grouping blocks so a frame does not walk the whole article; delivering the worker's answer in
+parts), not attempted here.

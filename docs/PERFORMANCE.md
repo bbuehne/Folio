@@ -201,6 +201,27 @@ Unthrottled render-complete (`preview.spec.ts`, rendered view open time, 4 inter
 before, 1566 ms after; 4.8 MiB 8764 ms before, 8844 ms after (within run-to-run spread: 8738 to 8836 against 8805 to 8952);
 longest task at 4.8 MiB 155 to 185 ms before, 129 to 158 ms after.
 
+#### Batches sized by building time (folio-3h5, ADR 0807 second addendum)
+
+Same machine, 2026-12-18, Edge, fake host, old and new builds interleaved; the machine carried other load during these
+runs, so absolute times vary between rounds. A progressive first render now inserts a batch after 60 ms of slice time
+(`FLUSH_BUILD_MS`) instead of after 250 ms of wall time. The batch's style and layout (the longest task of a first render
+on an unloaded machine, and the 789 ms task of CI run 50244715793) is about half as long, and slow frames no longer make
+every slice insert its own batch.
+
+| Measurement | Old (250 ms wall time) | New (60 ms of building) |
+|---|---|---|
+| Unthrottled, longest task during the render, 256 KiB / 1 MiB / 2 MiB (3 rounds) | 74 to 95 / 81 to 93 / 80 to 101 ms | none of 50 ms or more / none / 53 ms at most |
+| Unthrottled, rendered open time, best of 3: 1 MiB / 2 MiB / 4.8 MiB | 1504 / 2978 / 7857 ms | 1517 / 3083 / 8164 ms |
+| 4x throttle, slicedRender scenario, longest task (10 runs each) | 167 to 352 ms, median 188 | 157 to 289 ms, median 199 |
+| 4x throttle, render time (median of 10) | about 22.4 s | about 26.6 s |
+| 6x throttle, render time / longest task (4 runs each) | 90.7 to 107.4 s / 367 to 541 ms | 69.5 to 71.7 s / 352 to 434 ms |
+| 8x bursts of 600 ms at random times (10 runs each), longest task | 818 to 2730 ms, median about 1600 | 596 to 1106 ms, median about 810 |
+
+At 4x and 6x the longest task is mostly the worker answer's task (deserialization plus the first slice), which this
+change does not touch. Burst mode (`FOLIO_THROTTLE_BURST=<rate>,<ms>` in `slicedRenderThrottled.spec.ts`) exaggerates
+long tasks because CDP changes the throttling rate only between main-thread tasks.
+
 Monaco large-file mode (folio-3ep): Folio creates models with Monaco's defaults, so above 20 MB or 300,000 lines Monaco
 stops tokenizing and above 50 MiB stops syncing the model to workers; nothing had to be tuned.
 

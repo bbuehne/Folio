@@ -196,6 +196,13 @@ export function blockKey(node: LightNode): string {
   return `${text.length.toString(36)}.${cyrb53(text, 1).toString(36)}.${cyrb53(text, 2).toString(36)}`;
 }
 
+/** The length of the serialization a {@link blockKey} was made from (its first field), or 0 when `key` is not one. */
+export function keyLength(key: string): number {
+  const dot = key.indexOf('.');
+  const n = dot > 0 ? parseInt(key.slice(0, dot), 36) : Number.NaN;
+  return Number.isFinite(n) ? n : 0;
+}
+
 /**
  * The hast root's children as blocks. When `known` is given (the keys of the blocks the page shows
  * now), blocks whose key is in it are sent without their node: the page reuses its own copy.

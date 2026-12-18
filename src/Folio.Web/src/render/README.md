@@ -14,6 +14,8 @@ position and syncs it with the editor.
 | `userCss.ts` | `UserCssLayer`: the user's `preview.css` as a constructable stylesheet applied after the built-in ones, replaced or removed live (ADR 0271, 0272). |
 | `purify.ts` | The page's DOMPurify instance and hooks, run in place on each new block (ADR 0230). |
 | `renderWorker.ts`, `workerBackend.ts` | The dedicated render worker (Vite `?worker`, ADR 0213) and the page side that talks to it. |
+| `renderParts.ts` | A large worker answer in parts of at most `PART_CHARS` serialized characters, one page task each, and their reassembly (folio-3h5, ADR 0807). |
+| `fontWarmup.ts` | Lays out a hidden sample of the preview's text styles once when the page is idle, so the first render pays less for first font use (folio-3h5). |
 | `blocks.ts` | hast to keyed, structured-clone friendly blocks (tag, attributes, text). DOM-free. |
 | `patch.ts` | Builds DOM with `createElement` / `setAttribute` / `createTextNode` (never `innerHTML`) in an inert document, runs DOMPurify on it and adopts it; patches keyed blocks. Its own attribute checks stay as defence in depth. |
 | `scrollMap.ts`, `scrollSync.ts` | Source line to preview position mapping and bidirectional scroll sync with loop suppression (ADR 0217). Pure. |

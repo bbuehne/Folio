@@ -180,3 +180,77 @@ the counts are otherwise unchanged. Test: `asyncBlocksPage.test.ts` ("drops carr
 
 **Platforms.** Same on WebView2 and WKWebView: the change is page TypeScript using only `Node.contains`; no host,
 bridge or platform API is involved.
+
+## Addendum (folio-3h5 second pass, 2026-12-18): the worker answer in parts; fonts used once before the first render; content-visibility rejected
+
+**Symptom.** After the batch-sizing change, main CI run 50392429731 (0aa7efd) failed `slicedRender.spec.ts` again: longest
+task 1038 ms (limit 400 ms), longest wait for a queued task 1146 ms, longest key input delay only 89 ms, first shown 16
+of 11,535 nodes. Unlike the 789 ms run (input delay 798 ms, a batch laid out in a key's task), no key waited for this task:
+the spec presses keys only once blocks show, and the probe that waited 1146 ms was queued behind it. That fits a task
+before or right at the first slice: the worker answer's task, or the frame that lays out the first slice. Not proven on
+the runner (no trace there); the spec now prints every Long Animation Frame of 150 ms or more with its scripts and its
+style and layout time, so the next failure names its frame.
+
+**Measured locally** (Edge, CDP traces, `slicedRenderThrottled.spec.ts` at 4x and in 8x bursts of 600 ms; this machine was
+lightly loaded, so the baseline is faster than the second addendum's):
+- The worker answer: one `Worker.onmessage` task of 105 to 109 ms at 4x and 270 to 311 ms in bursts, deserializing the
+  whole answer (11,535 blocks) plus the first slice.
+- The frame after it: one layout of only 80 layout objects, 82 to 120 ms at 4x and 310 to 345 ms in bursts, nearly all of
+  it text shaping that loaded fonts for the first time: `FontCache::GetFontPlatformData`, `FontDataManager` mapping five
+  font files (Segoe UI, Arial, Times New Roman, Segoe UI Emoji at 12.9 MB, a CJK font), and 15
+  `FontCache::FallbackFontForCharacter` lookups for the document's accented Latin, Arabic, Japanese and emoji text. Later
+  documents on the same page did not pay it. (The second addendum's "no synchronous font IPC" was about the batch tasks it
+  traced; this first-frame cost was not looked at then.) On a runner where the font files are cold on disk this is the
+  step most likely to stretch far beyond what CPU throttling reproduces; that is a hypothesis.
+- Batch frames: style 10 to 40 ms, layout 15 to 60 ms, pre-paint 9 to 38 ms, paint 5 to 28 ms at 4x, the latter two growing
+  with the article (about 700 to 800 dirty objects per batch; 67,000 layout objects at the end).
+
+**Changes.**
+1. **The worker answer in parts** (`renderParts.ts`). The worker sends the blocks in messages of at most `PART_CHARS`
+   (128 Ki) serialized characters, measured by the length each block key already records, and then the end of the answer
+   with the last part; `workerBackend.ts` puts them together and resolves the render when the end arrives. Each part is
+   its own page task. The e2e document is 22 messages (4.8 MiB: 68); Markdown under about 64 KiB is one message, as before.
+   `structuredClone` of all 22 took 64 ms in Node, about 3 ms a part. Nothing else changes: the page sees the same
+   `RenderResponse`, and a worker failure drops partial answers with the waiting renders.
+2. **Fonts used once while the page is idle** (`fontWarmup.ts`, called from `main.ts`). A hidden, off-screen sample in the
+   preview's classes (every printable ASCII character in body text, bold, italic, bold italic, six heading levels, inline
+   and block code, a highlighted code block with its toolbar button font, a table, a quote, a list; plus a line of accented
+   Latin, symbols, Greek, Cyrillic, Hebrew, Arabic, Devanagari, Thai, Chinese, Japanese, Korean and emoji) is laid out once
+   in an idle callback (at most 1 s after start) and removed in the same task. Measured in an ad hoc throttled run (4x,
+   first 4,000 characters of the e2e document, three runs each): the first frame's style and layout 114 to 130 ms without
+   it, 64 to 71 ms with ASCII only, 51 to 59 ms with the scripts line; per element, the first layout of a style fell from
+   5 to 14 ms to 0 to 2 ms. What remains is fallback fonts for size and weight combinations the sample does not cover.
+   This moves the cost to an idle task after the page starts; it does not remove it.
+3. **The e2e spec prints long frames** (diagnostics only; no assertion changed, the 400 ms limit is unchanged).
+
+**Tried and rejected: `content-visibility: auto` on the article's blocks** (page-only stylesheet, `contain-intrinsic-size:
+auto 24px`). With it, 10 of the Markdown snapshot comparisons failed (kitchen sink, mermaid, raw HTML, emoji/deflist,
+light and dark, and two theme-switch cases) and `outline.spec.ts` "Split: the editor and the preview both show the
+heading" failed. The containment it implies changes rendering (paint clipping at each block, margins no longer collapsing
+through a block), and blocks far from the viewport keep a placeholder height, so the scroll map, outline navigation and
+reveal positions are estimates until each block has been rendered once. Fixing that means re-measuring and re-styling, not
+a rule; not pursued. Grouping blocks into section wrappers was not attempted: every part of the preview (the patch, the
+scroll map, change marks, task toggles, the HTML export, the specs' DOM comparisons) relies on blocks being the
+article's direct children.
+
+**Result** (single runs; small samples, the machine's load varies):
+| | Before (this pass, 2026-12-18) | After |
+|---|---|---|
+| 4x, longest task | 119, 130, 180 (traced) ms | 152 ms; 218 ms traced (the last slice, 94 ms of it forced layout for the scroll restore) |
+| 4x, the worker answer task | 105 to 109 ms | below 50 ms (not among the long tasks) |
+| 8x bursts, longest task | 344, 345 ms | 354 ms (light warm-up), 286 ms (final) |
+| 8x bursts, worker answer task | 270 to 311 ms | 72 ms (end part plus first slice) |
+| Unthrottled e2e spec | no task of 50 ms or more | none (3 runs), input delay 39 to 44 ms |
+| Unthrottled rendered open, 1 MiB / 2 MiB / 4.8 MiB (`preview.spec.ts`) | 1517 / 3083 / 8164 ms (second addendum, best of 3) | 1464 / 2951 / 7991 ms (one run); longest task 0 / 0 / 150 ms; budgets passed |
+
+The longest task under bursts is now a batch frame (style and layout 200 to 250 ms at 8x); the worker answer and the
+first frame no longer lead. **Limits:** a batch frame (up to about 130 ms at 4x late in the render) and the last slice
+(180 to 218 ms at 4x, most of it the forced layout for the scroll restore) remain single tasks; a momentary slowdown of
+eight times or more during exactly those can still pass 400 ms. Whether the CI failure was the font step is unproven until the spec's new frame log shows it.
+
+**Platforms.** Page TypeScript only; no host, bridge or Core change. Windows (WebView2): as measured. macOS and the iOS
+companion (WKWebView, ADR 0842): `Worker` and `postMessage` with structured clone are standard, so the parts work
+unchanged. WKWebView has no `requestIdleCallback`; `warmPreviewFontsWhenIdle` falls back to `setTimeout(0)`, which runs the
+warm-up soon after start instead of in idle time. The warmed fonts are whatever the preview's CSS families and the
+system's fallback resolve to there (`-apple-system` and Apple's fallback fonts); the cost profile was not measured on
+WebKit. `content-visibility` (supported by recent WebKit; not verified here) is not used.

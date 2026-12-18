@@ -2944,6 +2944,34 @@ icon, UI test and screenshots are folio-q81.2.
   task are still single tasks, so a long enough slowdown can still pass 400 ms on CI. The 400 ms limit is unchanged.
   Further reduction needs `content-visibility`/grouped blocks or a worker answer in parts (not attempted).
 
+### slicedRender over 400 ms once more: worker answer in parts, fonts used ahead (folio-3h5 second pass, ADR 0807 fourth addendum)
+
+- Evidence: CI run 50392429731 (0aa7efd): longest task 1038 ms, queued-task wait 1146 ms, key input delay 89 ms, first shown
+  16 of 11,535 nodes. No key waited for the task, so it ran before or at the first slice (worker answer or first frame).
+  Not proven on the runner; the spec now logs every long animation frame of 150 ms or more (scripts, style and layout).
+- Attributed locally (traces at 4x): the worker answer's task deserialized the whole answer plus the first slice (105 to
+  109 ms); the frame after it laid out 80 objects in 82 to 120 ms, nearly all first-time font loading (five font files
+  mapped, among them Segoe UI Emoji, 12.9 MB) and 15 fallback lookups for the document's non-Latin text and emoji. This
+  corrects the earlier note that no synchronous font work was seen (that trace covered the batch tasks).
+- Built: `renderParts.ts` (worker sends parts of 128 Ki serialized characters, page reassembles; 22 messages at 1.5 MiB),
+  `fontWarmup.ts` (hidden sample of the preview's styles and scripts laid out once when idle), long-frame log in
+  `slicedRender.spec.ts` (diagnostic, no assertion changed). Vitest +9 (`renderParts.node.test.ts` 7,
+  `fontWarmup.test.ts` 2).
+- Numbers (docs/PERFORMANCE.md; single runs, small samples): 4x longest 152 ms (before 119 to 180 ms: no clear change at 4x,
+  the worker answer task left the long tasks); 8x bursts longest 286 ms (before 344, 345 ms), worker answer task 72 ms
+  (before 270 to 311 ms); first frame at 4x 51 to 59 ms (before 114 to 130 ms). Unthrottled budgets passed: 1 / 2 /
+  4.8 MiB 1464 / 2951 / 7991 ms.
+- Tried and rejected: `content-visibility: auto` on the blocks (10 snapshot differences, one outline navigation failure,
+  scroll map positions estimated until rendered). Grouping blocks into wrappers not attempted (blocks being the article's
+  direct children is relied on throughout).
+- Tests: `pnpm run ci` passed (Vitest 1962); Playwright preview, slicedRender, find, findBaseline, export, exportPrint,
+  changeMarks, outline, fragmentReveal, reload, zoom, explorerPreview, renderingFixes, snapshots: 159 passed
+  (`--workers=2`). Full `test:e2e` not run locally. The 400 ms limit is unchanged.
+- Known limits: a batch frame (up to about 130 ms at 4x) and the last slice (180 to 218 ms at 4x, mostly the forced layout
+  for the scroll restore) remain single tasks; a momentary slowdown of eight times or more during them can still pass
+  400 ms. The font warm-up moves the cost to an idle task after start, it does not remove it. Whether the CI failure was the
+  font step is unproven until the new frame log shows a failing run.
+
 ### Folder rescan no longer reports a subtree deleted when one folder cannot be listed (folio-pfn, ADR 0340 amendment folio-pfn)
 - Built: `IFileSystemAccess.EnumerateTree` returns `TreeListing` (entries plus `Unlisted` folders). The physical listing no longer
   uses `IgnoreInaccessible = true` (which listed an access-denied folder as empty); a folder that fails to list is gone only if

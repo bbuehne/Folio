@@ -212,6 +212,29 @@ describe('AsyncBlockHost', () => {
     expect(host.run(root)).toEqual({ blocks: 0, errors: 0 }); // counted once
   });
 
+  it('drops carried blocks that left the document: the next run does not wait for them or count their timeout (folio-as6)', async () => {
+    vi.useFakeTimers();
+    const host = new AsyncBlockHost({
+      renderers: [
+        { kind: 'wait', mount: () => new Promise<void>(() => undefined) }, // never settles
+        { kind: 'code', mount: () => undefined },
+      ],
+      timeoutMs: 10_000,
+    });
+    // A progressive first render mounts its first batch early, then is cancelled; the content is replaced.
+    const stale = document.createElement('div');
+    stale.append(Object.assign(block('wait'), { id: 'stale' }));
+    host.mountWithin([...stale.childNodes]);
+    expect(host.pending).toBe(1);
+    // The next render's content has its own, quickly settled block.
+    const next = document.createElement('div');
+    next.append(Object.assign(block('code'), { id: 'fresh' }));
+    // Settles at once: no promise to wait 10 s for, and nothing from the stale block.
+    expect(host.run(next)).toEqual({ blocks: 1, errors: 0 });
+    await vi.advanceTimersByTimeAsync(10_001); // the stale block's own timeout runs out unobserved
+    expect(host.run(next)).toEqual({ blocks: 0, errors: 0 });
+  });
+
   it('reset forgets what mountWithin mounted since the last run', () => {
     const host = new AsyncBlockHost({ renderers: [{ kind: 'code', mount: () => undefined }] });
     const root = document.createElement('div');

@@ -3001,3 +3001,13 @@ icon, UI test and screenshots are folio-q81.2.
   existing UI test asserts the old error row (grep of tests/Folio.UiTests and tests/Folio.App.Wpf.Tests); not run here.
 - Not verified: the XAML change (built, not shown in a running window; the owner should look at a folder with a denied
   subfolder); real access-denied folders through the tree (tests use a fake that throws).
+
+### Early-mounted blocks of a cancelled first render stay counted (folio-as6, ADR 0807 third addendum)
+
+- Cause: `AsyncBlockHost.mountWithin` (folio-kwn) puts blocks mounted per batch in a carried `BlockRun`; if the progressive
+  render was cancelled without the preview being cleared, `run()` of the next render still counted and awaited them, so the
+  render-complete signal waited up to the 10 s block timeout (then recorded an error) for blocks no longer in the document.
+- Fix: `BlockRun` keeps its counted elements and `run()` prunes those not inside the run root before mounting. Vitest +1
+  (`drops carried blocks that left the document`); verified to fail on the old file (run returned a promise) and pass on the new.
+- Not verified: no Playwright test added (the unit test drives `AsyncBlockHost` directly; the preview-level cancel path
+  with a real worker is not exercised).

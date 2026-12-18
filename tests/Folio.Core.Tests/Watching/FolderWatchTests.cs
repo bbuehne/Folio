@@ -50,6 +50,20 @@ public sealed class FolderWatchTests
     }
 
     [Fact]
+    public void FailedStat_OfAnEntry_IsNotADeletion_ARescanReportsWhatReallyChanged()
+    {
+        // folio-dhs: a stat that fails (access denied, delete-pending during a rename-over) says nothing about the entry.
+        using EngineHarness h = Watched();
+        h.Fs.Write(R("readme.md"), "rewritten");
+        h.Fs.FailTransiently(R("readme.md"), reads: 0, stats: 1);
+        h.Watchers.Changed(R("readme.md"));
+        h.RunMs(200);
+
+        FolderEntryChange change = Assert.Single(Changes(h));
+        Assert.Equal((R("readme.md"), FolderEntryChangeKind.Changed), (change.Path, change.Kind));
+    }
+
+    [Fact]
     public void FileEvents_CarryTheSizeFromTheStat_FoldersAndDeletionsDoNot()
     {
         // The activity feed shows a size without opening the file (ADR 0835): it comes from the stat the watch compares.

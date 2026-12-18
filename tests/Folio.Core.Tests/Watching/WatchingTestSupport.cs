@@ -137,6 +137,34 @@ internal sealed class FakeFileSystem : IFileSystemAccess
         }
     }
 
+    private readonly Dictionary<string, int> _failingReads = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _failingStats = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The next <paramref name="reads"/> reads of the path fail with "access denied" and the next <paramref name="stats"/>
+    /// stats fail too (<see cref="FileStat.Unknown"/>), whether or not the file is there: what Windows reports for a
+    /// delete-pending name while another program renames over it (folio-dhs).
+    /// </summary>
+    public void FailTransiently(string path, int reads, int stats)
+    {
+        lock (_gate)
+        {
+            _failingReads[path] = reads;
+            _failingStats[path] = stats;
+        }
+    }
+
+    private static bool TakeFailure(Dictionary<string, int> failing, string path)
+    {
+        if (!failing.TryGetValue(path, out int left) || left <= 0)
+        {
+            return false;
+        }
+
+        failing[path] = left - 1;
+        return true;
+    }
+
     public string Text(string path)
     {
         lock (_gate)
@@ -161,6 +189,11 @@ internal sealed class FakeFileSystem : IFileSystemAccess
         lock (_gate)
         {
             _stats[path] = (_stats.TryGetValue(path, out int n) ? n : 0) + 1;
+            if (TakeFailure(_failingStats, path))
+            {
+                return FileStat.Unknown;
+            }
+
             if (_files.TryGetValue(path, out FakeFile? file))
             {
                 return new FileStat(true, false, file.Bytes.Length, file.LastWrite);
@@ -178,6 +211,11 @@ internal sealed class FakeFileSystem : IFileSystemAccess
         {
             ReadCount++;
             _reads[path] = (_reads.TryGetValue(path, out int n) ? n : 0) + 1;
+            if (TakeFailure(_failingReads, path))
+            {
+                return new FileReadResult(ReadStatus.Failed, null, "access denied (fake)");
+            }
+
             if (!_files.TryGetValue(path, out FakeFile? file))
             {
                 return FileReadResult.NotFound;

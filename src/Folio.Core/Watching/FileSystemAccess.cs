@@ -6,9 +6,25 @@ using Microsoft.Win32.SafeHandles;
 namespace Folio.Core.Watching;
 
 /// <summary>What a stat of a path found. Symbolic links are followed to their final target.</summary>
-internal readonly record struct FileStat(bool Exists, bool IsDirectory, long Length, DateTime LastWriteTimeUtc)
+/// <param name="Exists">The path exists. False both for <see cref="Missing"/> and for <see cref="Unknown"/>.</param>
+/// <param name="IsDirectory">The path is a folder.</param>
+/// <param name="Length">The file's length (0 for a folder or when it does not exist).</param>
+/// <param name="LastWriteTimeUtc">The last write time.</param>
+/// <param name="Indeterminate">
+/// The stat failed for a reason other than "not found" (access denied, a delete-pending name while another program renames
+/// over it, a dropped share), so whether the path exists is not known. Callers must not treat this as missing: it neither
+/// starts nor confirms a deletion; they look again later (ADR 0340, amendment folio-dhs).
+/// </param>
+internal readonly record struct FileStat(bool Exists, bool IsDirectory, long Length, DateTime LastWriteTimeUtc, bool Indeterminate = false)
 {
+    /// <summary>The path, or a folder on the way to it, was not found (or a link's final target was not found).</summary>
     public static readonly FileStat Missing = new(false, false, 0, default);
+
+    /// <summary>The stat failed for another reason: whether the path exists is not known.</summary>
+    public static readonly FileStat Unknown = new(false, false, 0, default, Indeterminate: true);
+
+    /// <summary>Known to be absent: not found, as opposed to <see cref="Unknown"/>.</summary>
+    public bool IsMissing => !Exists && !Indeterminate;
 }
 
 /// <summary>An entry found while enumerating a watched folder.</summary>
@@ -47,6 +63,10 @@ internal sealed record FileReadResult(ReadStatus Status, FileContentSnapshot? Co
 /// </summary>
 internal interface IFileSystemAccess
 {
+    /// <summary>
+    /// Stats the path. Returns <see cref="FileStat.Missing"/> only when it is not found (the file, a folder on the way to it,
+    /// or a link's final target); any other failure is <see cref="FileStat.Unknown"/>. Never throws for I/O conditions.
+    /// </summary>
     FileStat Stat(string path);
 
     /// <summary>
@@ -84,7 +104,7 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
                 var dir = new DirectoryInfo(path);
                 if (!dir.Exists)
                 {
-                    return FileStat.Missing;
+                    return WhyAbsent(path);
                 }
 
                 info = dir;
@@ -93,9 +113,14 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
             if (info.LinkTarget is not null)
             {
                 FileSystemInfo? final = info.ResolveLinkTarget(returnFinalTarget: true);
-                if (final is null || !final.Exists)
+                if (final is null)
                 {
-                    return FileStat.Missing;
+                    return FileStat.Unknown; // The link changed between the two calls: look again.
+                }
+
+                if (!final.Exists)
+                {
+                    return WhyAbsent(final.FullName);
                 }
 
                 info = final;
@@ -105,12 +130,46 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
                 ? new FileStat(true, false, file.Length, file.LastWriteTimeUtc)
                 : new FileStat(true, true, 0, info.LastWriteTimeUtc);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (IsNotFound(ex))
         {
-            // An unreachable share or a path that vanished half way: report missing; the next poll looks again.
-            return FileStat.Missing;
+            return FileStat.Missing; // For example a link whose chain breaks while it is resolved.
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
+        {
+            return FileStat.Missing; // A path that is not valid can never exist.
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Access denied, a delete-pending name during another program's replace-rename, an unreachable share: not known
+            // to be gone. The engine re-probes it like an unreadable file instead of starting a deletion (folio-dhs).
+            return FileStat.Unknown;
         }
     }
+
+    /// <summary>
+    /// <see cref="FileSystemInfo.Exists"/> is false for any error, not only for "not found". Asks again in a way that tells
+    /// the two apart: <see cref="File.GetAttributes(string)"/> throws a not-found exception only when the path or a folder on
+    /// the way to it does not exist.
+    /// </summary>
+    private static FileStat WhyAbsent(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return FileStat.Unknown; // It is there now: it changed while it was stat'ed. Look again.
+        }
+        catch (Exception ex) when (IsNotFound(ex))
+        {
+            return FileStat.Missing;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return FileStat.Unknown;
+        }
+    }
+
+    // DriveNotFoundException derives from IOException: a drive letter that does not exist is a folder on the way that is not found.
+    private static bool IsNotFound(Exception ex) => ex is FileNotFoundException or DirectoryNotFoundException or DriveNotFoundException;
 
     public FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken)
     {

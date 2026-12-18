@@ -430,7 +430,11 @@ internal sealed class ChangeMonitorEngine : IDisposable
         entry.NextPollAt = now + PollInterval(entry);
         FileStat stat = _fs.Stat(entry.Key);
         bool exists = stat.Exists && !stat.IsDirectory;
-        bool differs = exists == entry.KnownMissing
+
+        // A stat that failed (stat.Indeterminate) says nothing either way: let a probe look, which treats it like an
+        // unreadable file and never as a deletion (folio-dhs).
+        bool differs = stat.Indeterminate
+            || exists == entry.KnownMissing
             || !entry.HasBaseline
             || (exists && (stat.Length != entry.KnownLength || stat.LastWriteTimeUtc != entry.KnownWriteTimeUtc));
         if (exists && entry.NextHashAt <= now)
@@ -466,12 +470,15 @@ internal sealed class ChangeMonitorEngine : IDisposable
         {
             // A folder now has the name, or the file vanished between the open and the error: that is a missing file.
             FileStat stat = _fs.Stat(entry.Key);
-            if (!stat.Exists || stat.IsDirectory)
+            if (stat.IsMissing || (stat.Exists && stat.IsDirectory))
             {
                 HandleMissing(entry, now);
                 return;
             }
 
+            // The file is there but unreadable, or the stat failed too (access denied or delete-pending while another program
+            // renames over it, folio-dhs) so whether it exists is unknown. Neither starts nor confirms a deletion: a pending
+            // deletion starts over, and the read backoff probes again (then Unreadable, as for a locked file).
             entry.MissingSince = null;
             HandleUnreadable(entry, now, read.Error ?? read.Status.ToString());
             return;
@@ -657,7 +664,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
             FileStat oldNow = _fs.Stat(oldKey);
             FileStat newNow = _fs.Stat(newKey);
-            if (oldNow.Exists || !newNow.Exists || newNow.IsDirectory != before.IsDirectory)
+            if (!oldNow.IsMissing || !newNow.Exists || newNow.IsDirectory != before.IsDirectory)
             {
                 continue; // Not a clean rename any more; the per-path diff below reports what is there.
             }
@@ -678,6 +685,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
             FileStat current = _fs.Stat(path);
             bool had = folder.Snapshot.TryGetValue(path, out FileStat previous);
+            if (current.Indeterminate)
+            {
+                // Not known whether it is there (folio-dhs): no event from a failed stat. A rescan lists the folder, which
+                // does not open the entry, and reports whatever really changed.
+                folder.RescanDue = true;
+                continue;
+            }
+
             if (!current.Exists)
             {
                 if (had)

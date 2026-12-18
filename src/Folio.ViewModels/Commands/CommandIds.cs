@@ -188,6 +188,9 @@ public static class CommandIds
     /// <summary>"Open Folder...": pick a folder and show it in the window's sidebar (SPEC 5.7). With a path argument, opens it.</summary>
     public const string WorkspaceOpenFolder = "workspace.openFolder";
 
+    /// <summary>Open a folder from the recent folders; the argument is the path. A folder that is gone is reported and offered for removal.</summary>
+    public const string WorkspaceOpenRecentFolder = "workspace.openRecentFolder";
+
     /// <summary>"Close Folder": close the window's folder; tabs stay open.</summary>
     public const string WorkspaceCloseFolder = "workspace.closeFolder";
 

@@ -310,7 +310,7 @@ public partial class MainWindow : Window
 
     private void OnAppPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(AppViewModel.RecentFiles))
+        if (e.PropertyName is nameof(AppViewModel.RecentFiles) or nameof(AppViewModel.RecentFolders))
         {
             RebuildRecentMenu();
         }
@@ -325,7 +325,6 @@ public partial class MainWindow : Window
             var none = new MenuItem { Header = "No recent files", IsEnabled = false };
             AutomationProperties.SetAutomationId(none, "RecentFile_None");
             OpenRecentMenu.Items.Add(none);
-            return;
         }
 
         Model.App.Commands.TryGet(CommandIds.FileOpenRecent, out FolioCommand? openRecent);
@@ -342,6 +341,34 @@ public partial class MainWindow : Window
             };
             AutomationProperties.SetAutomationId(item, $"RecentFile_{i}");
             AutomationProperties.SetName(item, entry.Path);
+            OpenRecentMenu.Items.Add(item);
+        }
+
+        // Recent folders are a section of the same submenu (folio-y2u.9, ADR 0525 addendum): the File menu has no free access
+        // key for a second submenu, and the folders have no digits (those belong to the files), so they are reached with the arrow keys.
+        IReadOnlyList<RecentEntry> folders = Model.App.RecentFolders;
+        if (folders.Count == 0)
+        {
+            return;
+        }
+
+        OpenRecentMenu.Items.Add(new Separator());
+        var heading = new MenuItem { Header = "Recent folders", IsEnabled = false };
+        AutomationProperties.SetAutomationId(heading, "RecentFolder_Heading");
+        OpenRecentMenu.Items.Add(heading);
+
+        Model.App.Commands.TryGet(CommandIds.WorkspaceOpenRecentFolder, out FolioCommand? openFolder);
+        for (int i = 0; i < folders.Count; i++)
+        {
+            RecentEntry entry = folders[i];
+            var item = new MenuItem
+            {
+                Header = entry.Path.Replace("_", "__", StringComparison.Ordinal),
+                Command = openFolder,
+                CommandParameter = entry.Path,
+            };
+            AutomationProperties.SetAutomationId(item, $"RecentFolder_{i}");
+            AutomationProperties.SetName(item, $"Folder {entry.Path}");
             OpenRecentMenu.Items.Add(item);
         }
     }

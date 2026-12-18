@@ -90,6 +90,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         Windows = new ReadOnlyObservableCollection<WindowViewModel>(_windows);
         RecentFiles = recent.Files;
+        RecentFolders = recent.Folders;
         Theme = themeService.Current;
         UpdateDownload = new UpdateDownloadViewModel(dispatcher);
 
@@ -117,6 +118,10 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// <summary>Recent files, newest first, kept current on the UI thread.</summary>
     [ObservableProperty]
     public partial IReadOnlyList<RecentEntry> RecentFiles { get; private set; }
+
+    /// <summary>Recent workspace folders, pinned first then newest first, kept current on the UI thread (File > Open Recent, ADR 0525 addendum).</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<RecentEntry> RecentFolders { get; private set; }
 
     /// <summary>The effective light or dark theme, kept current on the UI thread.</summary>
     [ObservableProperty]
@@ -365,6 +370,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     internal IDisposable? PauseAutosave() => _autosave?.Pause();
 
     internal void RecordRecentFolder(string fullPath) => _recent.AddFolder(fullPath);
+
+    /// <summary>Drops a folder from the recent folders (a recent folder that no longer exists, when the user agrees).</summary>
+    internal bool RemoveRecentFolder(string path) => _recent.Remove(RecentKind.Folder, path);
 
     /// <summary>Open tabs, in every window, whose file is <paramref name="path"/> or inside it.</summary>
     internal IReadOnlyList<DocumentTabViewModel> TabsUnder(string path) =>
@@ -1380,6 +1388,17 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 if (!_disposed)
                 {
                     RecentFiles = _recent.Files;
+                }
+            });
+        }
+
+        if (e.FoldersChanged)
+        {
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    RecentFolders = _recent.Folders;
                 }
             });
         }

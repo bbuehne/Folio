@@ -59,3 +59,35 @@ The session now stores each window's workspace folder and puts it back on start 
   macOS) is ignored with a diagnostic, not misread.
 - **Web layer:** not involved.
 - **Linux (later):** same as macOS; case-sensitive folder names are kept as stored.
+
+## Addendum (2026-12-18, folio-y2u.9): recent folders in File > Open Recent and on the jump list
+
+- **Status of this addendum:** Accepted (revisit)
+
+- **Menu:** the recent folders are a **section of the existing File > Open Recent submenu** (separator, a disabled "Recent folders"
+  heading, then one item per folder), not a second submenu. Reason: the File menu has no free access key for another submenu, and
+  the submenu is already where the files are. The folder items have no digit access keys (1 to 9 belong to the files); they are
+  reached with the arrow keys. Items show the full path (underscores doubled so they are not access keys); each has the automation
+  id `RecentFolder_{i}` and the accessible name "Folder {path}"; the heading is `RecentFolder_Heading`. The section is absent when
+  there are no folders. The list is the Core store's order (pinned first, then newest first) and its limit (10, ADR 0058).
+- **Open:** command `workspace.openRecentFolder` (argument: the path) goes through `AppViewModel.OpenPathsAsync`, so
+  `WindowViewModel.OpenDocumentAsync` and this ADR's rule apply: the most recent window if it has no folder or the same one,
+  otherwise a new window.
+- **Missing folder:** a clicked folder that no longer exists shows "Folder not found ... Remove it from the recent folders?" with a
+  Remove button; Remove drops it from the list, Cancel keeps it. Nothing opens. (A missing recent *file* shows an error dialog and
+  is not offered for removal; start-up pruning, ADR 0182, removes gone files and folders alike. Giving the file the same offer is
+  a separate decision.)
+- **No "Clear recent folders" entry:** Open Recent has no "Clear" entry for files either, so none was added for folders.
+  `RecentStore.Clear` exists and is tested; a menu entry for both lists is a follow-up if wanted.
+- **Jump list:** already built in folio-y2u.1 (ADR 0184): a "Recent folders" category (at least three slots kept for folders),
+  items launch `Folio.exe -- "folder"`, which the command line treats as a target like a file. No change was needed here.
+
+### Platforms
+
+- **Logic:** ViewModels (`AppViewModel.RecentFolders`, the command); Core owns the list. The shell only builds menu items.
+- **Platform services:** the Windows jump list stays behind `IJumpListSink`.
+- **macOS:** the same list would feed File > Open Recent and the Dock menu's recent items (ADR 0842); Finder's "Open With" and
+  folder drops arrive as paths on the same open request.
+- **iOS companion (iPhone, iPad):** not applicable (no workspace folders).
+- **Data and protocol:** unchanged (`recent.json`, ADR 0058).
+- **Web layer:** not involved.

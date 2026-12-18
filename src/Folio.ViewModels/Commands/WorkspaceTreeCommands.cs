@@ -37,6 +37,34 @@ internal static class WorkspaceTreeCommands
                 }
             }));
 
+        registry.Register(new FolioCommand(CommandIds.WorkspaceOpenRecentFolder, "Open Recent Folder", "File", null,
+            async (arg, ct) =>
+            {
+                if (arg is not string path)
+                {
+                    throw new ArgumentException($"{CommandIds.WorkspaceOpenRecentFolder} needs the folder path as its argument.", nameof(arg));
+                }
+
+                if (!Directory.Exists(path))
+                {
+                    // A moved or deleted folder is reported, and the user may drop it from the list (a missing recent file is
+                    // pruned at start; this one was clicked, so it is asked).
+                    bool remove = await app.Dialogs.ConfirmAsync(new Shell.ConfirmRequest(
+                        "Folder not found",
+                        $"The folder \"{path}\" no longer exists.\n\nRemove it from the recent folders?",
+                        "Remove")).ConfigureAwait(true);
+                    if (remove)
+                    {
+                        app.RemoveRecentFolder(path);
+                    }
+
+                    return;
+                }
+
+                // Through the open path, so ADR 0525 applies: a window that already shows another folder gets a new window.
+                await app.OpenPathsAsync([path], newWindow: false, ct).ConfigureAwait(true);
+            }));
+
         void RequireShell()
         {
             if (!HasShell())

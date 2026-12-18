@@ -2892,3 +2892,28 @@ icon, UI test and screenshots are folio-q81.2.
   Beads issue filed to run both when the monitor presents. (c) The tab menu popup and the status bar popup were not opened in the real app (mouse/focus); the items and their
   commands are tested in App.Wpf.Tests. (d) A Monitored tab with a notice shows three marks (mode icon, accent dot, and the existing info glyph `ChangedOnDiskMarker`): the dot
   and the info glyph say the same; the glyph stays because existing UI tests assert it. Candidate follow-up: drop the glyph in Monitored and move those assertions to the dot.
+
+### Flaky again: slicedRender longest task 789 ms on main CI (folio-3h5, ADR 0807 second addendum)
+
+- Evidence: CI run 50244715793 attempt 1: longest task 789 ms, longest input delay 798 ms, longest queued-task wait 203 ms,
+  test 10.0 s (normal). 36 CI runs of the spec read: 33 at 67 to 103 ms, then 125, 168, 463 and 789 ms; the spec always
+  runs beside `sanitize.spec.ts` in the other worker. Input delay tracks the longest task in almost every run.
+- Attributed locally (CDP traces, Long Animation Frames): every task of 30 ms or more during an unthrottled render is the
+  style and layout of the batch just inserted (46 to 85 ms), in the frame or in a key's task (the key event forces style
+  and layout first). No main-thread major GC in the render (also with `--single-threaded-gc`: largest pause 20 ms), no
+  synchronous font IPC. Conclusion: on CI a batch built at full speed was laid out while the runner slowed the page about
+  eight times for a moment. Not proven on the runner itself (no trace there).
+- Cause in code: a batch was 250 ms of wall time, so its rendering was about 75 ms on any machine; and when a frame took
+  about as long as the interval, nearly every slice flushed a small batch (degenerate: seen at 6x with 250 ms and at 4x
+  with a 125 ms interval tried first, which was dropped).
+- Fix: `startPatch` inserts a batch after `FLUSH_BUILD_MS` (60 ms) of slice time. Vitest +1 (slow frames between slices do
+  not shrink batches to one slice; fails on the old code: 474 insertions). Perf spec `slicedRenderThrottled.spec.ts`
+  gained `FOLIO_THROTTLE_KIB` (document size) and `FOLIO_THROTTLE_BURST` (random bursts of throttling).
+- Numbers (interleaved, loaded machine; docs/PERFORMANCE.md): unthrottled no task of 50 ms or more up to 1 MiB (old 74 to
+  95 ms); render-complete best of 3 +1 to 4 percent (1 MiB 1504 -> 1517, 4.8 MiB 7857 -> 8164 ms, within the spread);
+  4x longest 157 to 289 ms, median 199 (old 167 to 352, median 188: no gain at 4x), render median 26.6 s (old 22.4 s: slower); 6x render 70 s (old 91 to 107 s);
+  8x bursts longest median 810 ms (old 1600 ms). e2e `slicedRender.spec.ts` 10 of 10 (longest task under 50 ms in 9,
+  58 ms in one; input delay 33 to 49 ms); full `test:e2e` 401 passed; `pnpm run ci` passed (Vitest 1935).
+- Known limits: the 4x render is about 18 percent slower; a batch's rendering (35 to 50 ms here) and the worker answer's
+  task are still single tasks, so a long enough slowdown can still pass 400 ms on CI. The 400 ms limit is unchanged.
+  Further reduction needs `content-visibility`/grouped blocks or a worker answer in parts (not attempted).

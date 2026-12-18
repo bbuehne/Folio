@@ -19,11 +19,18 @@ import { expect, test, type Page } from '@playwright/test';
 import { openEditorPage, waitRendered } from '../e2e/harness';
 import { generateMarkdown } from './perfSupport';
 
-const SIZE = 1536 * 1024;
+const SIZE = Number(process.env['FOLIO_THROTTLE_KIB'] ?? '1536') * 1024;
 const RATE = Number(process.env['FOLIO_THROTTLE'] ?? '6');
 const RUNS = Number(process.env['FOLIO_THROTTLE_RUNS'] ?? '3');
 /** A path prefix: each run also writes a CDP trace (Chrome DevTools format) there. */
 const TRACE = process.env['FOLIO_THROTTLE_TRACE'];
+/**
+ * Burst mode (folio-3h5), `FOLIO_THROTTLE_BURST=<rate>,<ms>`: the render runs unthrottled except for bursts of `<rate>`x
+ * lasting `<ms>`, each after a random gap of 200 to 800 ms, the way a shared CI runner slows the page for a moment rather
+ * than for the whole render. `FOLIO_THROTTLE` is ignored then.
+ */
+const BURST = process.env['FOLIO_THROTTLE_BURST']?.split(',').map(Number);
+const LABEL = BURST === undefined ? `${String(RATE)}x` : `bursts ${String(BURST[0])}x/${String(BURST[1])} ms`;
 
 interface ScriptInfo {
   invoker: string;
@@ -127,7 +134,20 @@ async function run(page: Page, content: string): Promise<RunResult> {
     });
   }
 
-  await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });
+  const bursting = { on: BURST !== undefined };
+  const stillBursting = (): boolean => bursting.on;
+  const bursts = (async (): Promise<void> => {
+    if (BURST === undefined) return;
+    const [rate = 8, ms = 600] = BURST;
+    while (stillBursting()) {
+      await new Promise((resolve) => setTimeout(resolve, 200 + Math.random() * 600));
+      if (!stillBursting()) break;
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    }
+  })();
+  if (BURST === undefined) await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });
   const t0 = Date.now();
   await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'big', mode: 'rendered' }));
   let longestWait = 0;
@@ -144,6 +164,8 @@ async function run(page: Page, content: string): Promise<RunResult> {
   }
 
   const renderMs = Date.now() - t0;
+  bursting.on = false;
+  await bursts;
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
   if (tracing) {
     const complete = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
@@ -165,7 +187,7 @@ async function run(page: Page, content: string): Promise<RunResult> {
 
 const r = (n: number): string => String(Math.round(n));
 
-test(`sliced first render under ${String(RATE)}x CPU throttling: long tasks attributed`, async ({ browser }) => {
+test(`sliced first render under ${LABEL} CPU throttling: long tasks attributed`, async ({ browser }) => {
   test.setTimeout(RUNS * 120_000);
   const content = generateMarkdown(SIZE);
   const longest: number[] = [];
@@ -176,7 +198,7 @@ test(`sliced first render under ${String(RATE)}x CPU throttling: long tasks attr
     await context.close();
     longest.push(result.longestTask);
     console.log(
-      `[throttled ${String(RATE)}x] run ${String(i + 1)}: longest task ${r(result.longestTask)} ms, longest wait ${r(result.longestWait)} ms, ` +
+      `[throttled ${LABEL}] run ${String(i + 1)}: longest task ${r(result.longestTask)} ms, longest wait ${r(result.longestWait)} ms, ` +
         `input delay ${r(result.inputDelay)} ms, render ${r(result.renderMs)} ms, tasks >= 50 ms: ${String(result.tasks.length)}, ` +
         `>= 400 ms: ${String(result.tasks.filter((t) => t.duration >= 400).length)}`,
     );
@@ -193,6 +215,6 @@ test(`sliced first render under ${String(RATE)}x CPU throttling: long tasks attr
   }
 
   const sorted = [...longest].sort((a, b) => a - b);
-  console.log(`[throttled ${String(RATE)}x] longest task per run: ${sorted.map(r).join(', ')} ms; median ${r(sorted[Math.floor(sorted.length / 2)] ?? 0)} ms`);
-  expect(Math.max(...longest)).toBeLessThan(RATE * 1000);
+  console.log(`[throttled ${LABEL}] longest task per run: ${sorted.map(r).join(', ')} ms; median ${r(sorted[Math.floor(sorted.length / 2)] ?? 0)} ms`);
+  expect(Math.max(...longest)).toBeLessThan((BURST?.[0] ?? RATE) * 1000);
 });

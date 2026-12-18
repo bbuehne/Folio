@@ -214,13 +214,22 @@ export const MIN_SLICE_BLOCKS = 16;
 export const SLICE_BUDGET_MS = 8;
 
 /**
- * A progressive patch inserts what it built at most this often. The frame after an insertion lays out the new blocks
- * and walks the ones already there, so its cost has a part that grows with the document: inserting after every slice
- * made a 4.8 MiB first render spend about 1.8 s more in layout and pre-paint than inserting once (Edge trace; 1.7 s
- * against 0.6 s layout, 0.8 s against 0.1 s pre-paint). Batches of this interval keep that overhead to about 0.4 s while
- * the document still visibly grows; each batch's frame took 50 to 100 ms at 4.8 MiB.
+ * A progressive patch inserts what it built after this much building (slice time, not wall time). The frame after an
+ * insertion lays out the new blocks and walks the ones already there, so its cost has a part that grows with the document:
+ * inserting after every slice made a 4.8 MiB first render spend about 1.8 s more in layout and pre-paint than inserting
+ * once (Edge trace; 1.7 s against 0.6 s layout, 0.8 s against 0.1 s pre-paint). Batches keep that overhead small while
+ * the document still visibly grows.
+ *
+ * The other part of that frame (style, layout tree and layout of the new blocks) is browser work the slicing cannot
+ * split, and it is proportional to the batch. Counting building time keeps it about the same on any CPU: rendering a
+ * block costs a roughly fixed fraction of building it, so a slower CPU builds fewer blocks per batch and renders each one
+ * slower. Until folio-3h5 a batch was 250 ms of wall time, which made two things worse: the batch frame was the longest
+ * task of a first render (46 to 123 ms in Edge on the development machine, 70 to 100 ms on CI, and 789 ms once on a CI
+ * runner that slowed the page for a moment while it laid out a batch built at full speed), and where a frame took about
+ * as long as the interval (Chromium throttled 4x to 6x) nearly every slice flushed a small batch and paid the growing
+ * part again (ADR 0807, second addendum).
  */
-export const FLUSH_INTERVAL_MS = 250;
+export const FLUSH_BUILD_MS = 60;
 
 /** A patch started by {@link startPatch}. */
 export interface PatchTask {
@@ -241,7 +250,7 @@ export interface PatchTask {
 /**
  * Starts the same patch as {@link patchBlocks}, with the same final DOM, in slices when `slicing` is given:
  * - Into an empty preview (a first render) blocks are inserted in build order, top first: the first slice's at once,
- *   later ones in batches ({@link FLUSH_INTERVAL_MS}), so the top of a long document shows while the rest is built.
+ *   later ones in batches ({@link FLUSH_BUILD_MS}), so the top of a long document shows while the rest is built.
  * - Into a non-empty preview the new blocks are built first, slice by slice, outside the page; removing, inserting and
  *   re-numbering run together in the last slice, so the preview never mixes the old and the new render.
  * `beforeApply` runs just before the first DOM change (to read the scroll anchor and focus then, not when the patch
@@ -262,7 +271,8 @@ export function startPatch(
   const progressive = mounted.length === 0;
   const steps = patchSteps(root, mounted, next, policy, progress, beforeApply);
   let result: PatchResult | undefined;
-  const state = { cancelled: false, flushedAt: Number.NEGATIVE_INFINITY };
+  /** `builtMs`: slice time since the last insertion (FLUSH_BUILD_MS). */
+  const state = { cancelled: false, flushed: false, builtMs: 0 };
 
   /** Runs one slice; true when the patch is finished. */
   const slice = (): boolean => {
@@ -279,10 +289,12 @@ export function startPatch(
       if (slicing === undefined || blocks < MIN_SLICE_BLOCKS) continue;
       const now = slicing.now();
       if (now - start < slicing.budgetMs) continue;
-      if (now - state.flushedAt >= FLUSH_INTERVAL_MS) {
-        // The first slice's blocks show at once; later ones in batches (FLUSH_INTERVAL_MS).
+      state.builtMs += now - start;
+      if (!state.flushed || state.builtMs >= FLUSH_BUILD_MS) {
+        // The first slice's blocks show at once; later ones in batches of FLUSH_BUILD_MS of building.
         progress.flush();
-        state.flushedAt = now;
+        state.flushed = true;
+        state.builtMs = 0;
       }
 
       return false;

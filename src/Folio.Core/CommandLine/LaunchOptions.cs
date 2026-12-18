@@ -13,7 +13,8 @@ public sealed class LaunchOptions
         string? dataDir,
         bool automation = false,
         bool backgroundPrimary = false,
-        bool mcp = false)
+        bool mcp = false,
+        bool sessionBridge = false)
     {
         ArgumentNullException.ThrowIfNull(workingDirectory);
         ArgumentNullException.ThrowIfNull(targets);
@@ -25,7 +26,13 @@ public sealed class LaunchOptions
         Automation = automation;
         BackgroundPrimary = backgroundPrimary;
         Mcp = mcp;
+        SessionBridge = sessionBridge;
     }
+
+    /// <summary><c>folio bridge</c> (ADR 0840): relay one Claude session's JSON lines between standard input/output and the
+    /// primary's <c>inbox</c> capability instead of running the app. Only <c>--data-dir</c> may follow; there are no targets. The
+    /// process starts a quiet background primary when none runs and is never the primary itself.</summary>
+    public bool SessionBridge { get; }
 
     /// <summary><c>folio mcp</c> (ADR 0710): run the stdio MCP server instead of the app. Only <c>--data-dir</c> may follow;
     /// there are no targets. The process forwards tool calls to the primary (starting one in the background for <c>open</c>)

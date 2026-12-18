@@ -2892,3 +2892,29 @@ icon, UI test and screenshots are folio-q81.2.
   Beads issue filed to run both when the monitor presents. (c) The tab menu popup and the status bar popup were not opened in the real app (mouse/focus); the items and their
   commands are tested in App.Wpf.Tests. (d) A Monitored tab with a notice shows three marks (mode icon, accent dot, and the existing info glyph `ChangedOnDiskMarker`): the dot
   and the info glyph say the same; the glyph stays because existing UI tests assert it. Candidate follow-up: drop the glyph in Monitored and move those assertions to the dot.
+### Claude session bridge: protocol, `folio bridge` relay and `inbox` capability (folio-ltg.1, ADR 0840 Proposed (revisit))
+
+- Built (no UI): Core `SessionBridge` (`SessionBridgeProtocol`, message records, `SessionBridgeCodec` strict JSON-lines codec with caps
+  and character rules, `JsonLineReader` bounded line reader, `SessionBridgeRelay` = the logic of `folio bridge`, `IInboxHost` /
+  `IInboxConnector` seams, `PipeInboxConnector` with the quiet background start); Core `Ipc` (`InboxProtocol` capability `inbox`,
+  `InboxEndpoint` with a single-writer queue because the pipe has no buffer, `InboxClient`, `InstanceServerOptions.Inbox`,
+  `IpcChannel.SendRawAsync`, `InstanceClient.BeginConversation`); command line `folio bridge [--data-dir PATH]`
+  (`LaunchOptions.SessionBridge`, help text, background primary gets `--quiet-start`); WPF `SessionBridge/SessionBridgeLaunch`
+  (stdio wiring only) and the `Program` dispatch; ViewModels `Inbox` (`InboxViewModel` = `IInboxHost`, `InboxSessionViewModel`,
+  `InboxItemViewModel`, `InboxOptionViewModel`) with the concept's section 6 trust rules made structural.
+- Tests: Core `SessionBridgeCodecTests`, `JsonLineReaderTests`, `SessionBridgeRelayTests` (fake stdio + fake connection: hello first,
+  malformed/too-long/invalid-UTF-8 lines refused without crashing, wrong session, answers for another session dropped, EOF -> bye,
+  bye line, Folio lost -> exit 3, unreachable -> 3, no inbox / refused -> 4), `InboxProtocolTests` (real pipe: negotiation, ordering,
+  wrong session, second hello, invalid payloads, refusals, answers to their own session only, bye, pipe loss, shutdown, outliving the
+  handshake timeout, a bridge that stops reading), `PipeInboxConnectorTests` (running primary not restarted; no primary -> started once
+  through the seam; end to end relay over the real pipe), parser and background-launch cases. ViewModels `InboxViewModelTests` (25:
+  grouping, priority order, answering, delivered/failed/resend, session end and reconnect, limits, cross-session isolation, UI-thread
+  marshalling, and reflection checks of the trust rules).
+- Counts (this worktree, Debug): build 0 warnings; Core 3231 (3222 passed, 9 skipped as before); ViewModels 1149; Architecture 18.
+- Not done: the Inbox panel and wiring `InstanceServerOptions.Inbox` into the running primary (ADR 0840 decision 7, waits for the
+  owner's q3/q4). Until then `folio bridge` against a real Folio answers `error inboxUnavailable` and exits 4; if no Folio was running
+  it starts a quiet background Folio first (the same start `folio mcp` uses), which then keeps running.
+- Checked by hand once: the built `Folio.exe bridge --data-dir <temp>` with two lines and no hello wrote two `error` lines
+  (`helloFirst`, `malformed`) on stdout and exited 0 (stdio wiring). Not verified: the real process past `hello` (it would start a
+  background Folio; not done while the owner uses the machine), and everything with a real Claude session and the `folio-link` mod (folio-ltg.2). Not run: App.Wpf window tests
+  and FlaUI UI tests (owner using the machine); nothing in them changed.

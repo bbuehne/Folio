@@ -309,6 +309,7 @@ Status meanings:
 | [0837](0837-view-mode-icon-buttons-in-the-tab-row.md) | View-mode switcher: ghost icon buttons at the right end of the tab row | Accepted | 2026-12-18 |
 | [0838](0838-per-tab-watch-mode.md) | Per-tab watch mode: Static, Monitored or Live | Accepted | 2026-12-18 |
 | [0839](0839-text-and-config-file-associations.md) | Text and config file associations | Accepted (revisit) | 2026-12-18 |
+| [0840](0840-claude-session-bridge-protocol.md) | Claude session bridge: protocol, `folio bridge` and the `inbox` pipe capability | Proposed (revisit) | 2026-12-18 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

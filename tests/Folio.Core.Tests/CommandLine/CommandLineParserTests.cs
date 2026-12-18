@@ -471,4 +471,64 @@ public sealed class CommandLineParserTests
         Assert.Contains("folio mcp", CommandLineParser.HelpText, StringComparison.Ordinal);
         Assert.Contains("claude mcp add folio -- folio mcp", CommandLineParser.HelpText, StringComparison.Ordinal);
     }
+
+    // ---- folio bridge (folio-ltg.1, ADR 0840) -----------------------------------------------------------------------
+
+    [Fact]
+    public void Bridge_AsTheFirstArgument_RunsTheSessionRelay_WithNothingToOpen()
+    {
+        LaunchOptions options = Ok("bridge");
+
+        Assert.True(options.SessionBridge);
+        Assert.False(options.Mcp);
+        Assert.Empty(options.Targets);
+        Assert.False(options.Wait);
+        Assert.False(options.BackgroundPrimary);
+        Assert.Null(options.DataDir);
+        Assert.False(Ok("mcp").SessionBridge);
+    }
+
+    [Theory]
+    [InlineData("--data-dir", @"D:\folio-data")]
+    [InlineData(@"--data-dir=D:\folio-data")]
+    public void Bridge_TakesADataDirectory(params string[] rest)
+    {
+        LaunchOptions options = Ok(["bridge", .. rest]);
+
+        Assert.True(options.SessionBridge);
+        Assert.Equal(@"D:\folio-data", options.DataDir);
+    }
+
+    [Theory]
+    [InlineData("bridge", "notes.md")]
+    [InlineData("bridge", "--wait")]
+    [InlineData("bridge", "--new-window")]
+    [InlineData("bridge", "--automation")]
+    [InlineData("bridge", "--background-primary")]
+    [InlineData("bridge", "mcp")]
+    [InlineData("bridge", "--data-dir")]
+    [InlineData("bridge", "--", "notes.md")]
+    public void Bridge_RefusesAnythingElse(params string[] args)
+    {
+        Fails(args);
+    }
+
+    [Theory]
+    [InlineData(".\\bridge")]
+    [InlineData("--", "bridge")]
+    [InlineData("BRIDGE")]
+    [InlineData("notes.md", "bridge")]
+    public void Bridge_ElsewhereOrSpelledDifferently_IsAFileToOpen(params string[] args)
+    {
+        LaunchOptions options = Ok(args);
+
+        Assert.False(options.SessionBridge);
+        Assert.NotEmpty(options.Targets);
+    }
+
+    [Fact]
+    public void Bridge_IsDocumentedInTheHelp()
+    {
+        Assert.Contains("folio bridge [--data-dir PATH]", CommandLineParser.HelpText, StringComparison.Ordinal);
+    }
 }

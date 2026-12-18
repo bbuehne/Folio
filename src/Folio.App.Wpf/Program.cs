@@ -120,6 +120,12 @@ internal static class Program
             return Mcp.McpLaunch.Run(options, paths, logging, log, Version);
         }
 
+        if (options.SessionBridge)
+        {
+            // folio bridge (ADR 0840): relays one Claude session to the primary's inbox; never the primary itself.
+            return SessionBridge.SessionBridgeLaunch.Run(options, paths, logging, log);
+        }
+
         if (options.Wait)
         {
             // A --wait launch is never the primary (ADR 0150): it starts one in the background when none runs, then

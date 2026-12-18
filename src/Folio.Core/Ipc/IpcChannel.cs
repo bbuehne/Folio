@@ -47,6 +47,32 @@ internal sealed class IpcChannel
         }
     }
 
+    /// <summary>Sends an envelope whose payload is <paramref name="payloadJson"/>, one JSON object already serialized and
+    /// validated by the caller (the inbox capability carries session bridge messages this way, ADR 0840).</summary>
+    public async Task SendRawAsync(string type, ReadOnlyMemory<byte> payloadJson, CancellationToken cancellationToken)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("v", Version);
+            writer.WriteString("type", type);
+            writer.WritePropertyName("payload");
+            writer.WriteRawValue(payloadJson.Span, skipInputValidation: false);
+            writer.WriteEndObject();
+        }
+
+        try
+        {
+            await IpcFraming.WriteFrameAsync(_stream, buffer.WrittenMemory, _maxMessageBytes, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            throw new IpcConnectionLostException("The other Folio process closed the connection.", ex);
+        }
+    }
+
     public Task SendErrorAsync(string code, string message, CancellationToken cancellationToken, int? supportedMin = null, int? supportedMax = null) =>
         SendAsync(
             IpcProtocol.MessageTypes.Error,

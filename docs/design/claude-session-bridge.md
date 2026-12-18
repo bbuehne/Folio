@@ -120,6 +120,11 @@ without a click). All text into a session is only what the person typed or chose
 1. **Spike (small):** the mod spawns a bridge that echoes; an answer typed in a console reaches the session via
    `$.prompt.submit`. Proves the session side.
 2. **Folio side:** the `inbox` pipe capability, `folio bridge`, a minimal Inbox panel; tests with a fake session.
+   *Status 2026-12-18 (folio-ltg.1, [ADR 0840](../decisions/0840-claude-session-bridge-protocol.md), Proposed (revisit)):* the
+   protocol (sections 5 and 6 as built: codec with strict validation), the `inbox` capability, `folio bridge` and a UI-free
+   Inbox model are built and tested against fake sessions and the real current-user pipe. Not done: the Inbox panel, and wiring
+   the endpoint into the running app (waits for q3/q4; until then `folio bridge` against a real Folio reports
+   `inboxUnavailable`). Not verified: anything with a real Claude session (folio-ltg.2).
 3. **Mirror CC-Docket (option A):** observe `ask`/`task`, mirror, answer, remove on resolve.
 4. **Polish:** grouping by session, notifications, history, accessibility, screenshots; decision records for the protocol and
    the trust rules.

@@ -208,8 +208,13 @@ public sealed class InboxEndpoint
 
         public async Task SendWelcomeAsync(CancellationToken cancellationToken)
         {
-            await EnqueueAsync(new SessionWelcome(SessionBridgeProtocol.Version), cancellationToken).ConfigureAwait(false);
+            // EnqueueAsync queues synchronously and then waits for the write. Answers are allowed as soon as the welcome is
+            // queued: the single writer keeps queue order, so no answer can reach the bridge before the welcome. Setting the
+            // flag only after the write completed raced with the bridge, which can see the welcome (and a host answer) before
+            // this continuation runs on a busy thread pool (folio-ltg.1 flaky test).
+            Task written = EnqueueAsync(new SessionWelcome(SessionBridgeProtocol.Version), cancellationToken);
             _welcomed = true;
+            await written.ConfigureAwait(false);
         }
 
         /// <summary>Queues an error without waiting for it to be written (from the read loop, which must keep reading).</summary>

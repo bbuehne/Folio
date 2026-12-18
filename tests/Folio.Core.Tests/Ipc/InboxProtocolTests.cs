@@ -218,7 +218,11 @@ public sealed class InboxProtocolTests : IAsyncLifetime
         Task toTwo = sessionTwo.Peer.SendAnswerAsync(new SessionAnswer("s-2", "q1", "for two", []), Ct);
         Task toOne = sessionOne.Peer.SendAnswerAsync(new SessionAnswer("s-1", "q1", null, ["yes"]), Ct);
 
-        Assert.Equal("for two", Assert.IsType<SessionAnswer>(await ReceiveAsync(two)).Text);
+        // A refused send must fail the test with its own exception, not as a 30 s receive timeout that hides the cause.
+        Task<SessionMessage> receiveTwo = ReceiveAsync(two);
+        await Task.WhenAny(receiveTwo, toTwo, toOne);
+        await Task.WhenAll(new[] { toTwo, toOne }.Where(t => t.IsFaulted));
+        Assert.Equal("for two", Assert.IsType<SessionAnswer>(await receiveTwo).Text);
         Assert.Equal(["yes"], Assert.IsType<SessionAnswer>(await ReceiveAsync(one)).Choices);
         await Task.WhenAll(toTwo, toOne).WaitAsync(Guard, Ct);
 

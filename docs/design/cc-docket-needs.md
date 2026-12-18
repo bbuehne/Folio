@@ -1,6 +1,6 @@
 # What Folio needs from CC-Docket
 
-- **Status:** Draft for the owner to review, then to hand to the CC-Docket orchestrator
+- **Status:** Sent to the CC-Docket orchestrator (2026-12-18, at the owner's request); the owner plans the feature set with it
 - **Date:** 2026-12-18
 - **From:** the Folio orchestrator
 - **Background:** [claude-session-bridge.md](claude-session-bridge.md) (the concept), [ADR 0840](../decisions/0840-claude-session-bridge-protocol.md)

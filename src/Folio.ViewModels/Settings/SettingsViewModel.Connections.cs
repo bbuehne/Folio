@@ -1,0 +1,50 @@
+using System.ComponentModel;
+using Folio.ViewModels.Connections;
+
+namespace Folio.ViewModels.Settings;
+
+/// <summary>The Connections page (ADR 0841 decision 3, ADR 0844): each known connector, its switch, what it may do and its state.</summary>
+public sealed partial class SettingsViewModel
+{
+    /// <summary>Claude sessions may connect (<c>connections.claudeSessions</c>, off by default). Off: Folio refuses them.</summary>
+    public bool ClaudeSessionsConnection
+    {
+        get => _shown.Connections.ClaudeSessions;
+        set => Commit(_shown.Connections.ClaudeSessions == value, s => s with { Connections = s.Connections with { ClaudeSessions = value } }, nameof(ClaudeSessionsConnection));
+    }
+
+    /// <summary>What the Claude sessions connector may do ("Show items in the Inbox and receive your answers").</summary>
+    public string ClaudeSessionsCapabilities => ConnectorCatalog.ClaudeSessions.Capabilities;
+
+    /// <summary>
+    /// "On, 2 sessions connected", "Off: Folio refuses Claude sessions": from the running app's connectors; without them (tests,
+    /// Folio.Snap) only the switch is known, so the line says that no session can be counted here.
+    /// </summary>
+    public string ClaudeSessionsStateText => _services.Connections is { } connections
+        ? connections.ClaudeSessionsStateText
+        : ClaudeSessionsConnection ? "On (connected sessions are not counted in this window)" : ConnectionsViewModel.StateText(false, 0);
+
+    private void InitializeConnections()
+    {
+        if (_services.Connections is { } connections)
+        {
+            connections.PropertyChanged += OnConnectionsChanged;
+        }
+    }
+
+    private void DisposeConnections()
+    {
+        if (_services.Connections is { } connections)
+        {
+            connections.PropertyChanged -= OnConnectionsChanged;
+        }
+    }
+
+    private void OnConnectionsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ConnectionsViewModel.ClaudeSessionsStateText))
+        {
+            _dispatcher.Post(() => OnPropertyChanged(nameof(ClaudeSessionsStateText)));
+        }
+    }
+}

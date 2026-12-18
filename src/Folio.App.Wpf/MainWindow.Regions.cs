@@ -113,6 +113,8 @@ public partial class MainWindow
                     return FocusRegion.History;
                 case ActivityPanel:
                     return FocusRegion.Activity;
+                case InboxPanel:
+                    return FocusRegion.Inbox;
                 case TabItem:
                     return FocusRegion.TabStrip;
             }
@@ -153,6 +155,8 @@ public partial class MainWindow
                 return Descendants(TabHost).OfType<HistoryPanel>().FirstOrDefault(p => p.IsVisible) is { } history && history.FocusList();
             case FocusRegion.Activity:
                 return ActivityPane.FocusList();
+            case FocusRegion.Inbox:
+                return InboxPane.FocusPanel();
             case FocusRegion.ChangeBanner:
                 return Descendants(TabHost).OfType<ExternalChangeBanner>().FirstOrDefault(b => b.IsVisible) is { } banner && FocusFirstIn(banner);
             case FocusRegion.Preview when htmlView:

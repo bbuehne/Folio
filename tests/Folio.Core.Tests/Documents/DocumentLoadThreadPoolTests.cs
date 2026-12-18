@@ -37,7 +37,10 @@ public sealed class DocumentLoadThreadPoolTests
         ThreadPool.GetMinThreads(out int minWorkers, out _);
         ThreadPool.GetMaxThreads(out int maxWorkers, out int maxIo);
         int cap = Math.Max(minWorkers, Environment.ProcessorCount);
-        using var release = new ManualResetEventSlim(false);
+        // Not disposed: the blockers queued below may start after this test has ended (they are still queued when the pool is
+        // released), and Wait on a disposed event throws on a pool thread, which kills the test host (folio-qrb). Once Set, a late
+        // blocker returns at once; one undisposed event per run is the cost.
+        var release = new ManualResetEventSlim(false);
         bool poolFull = false;
         bool firstLoadDone = false;
         bool secondLoadDone = false;

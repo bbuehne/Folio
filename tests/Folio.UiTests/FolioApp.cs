@@ -325,9 +325,13 @@ internal sealed class FolioApp : IDisposable
         Retry.WhileNull(() => TryDialog(owner, automationId), Timeout, poll ?? TimeSpan.FromMilliseconds(100)).Result
         ?? throw new TimeoutException($"No modal window '{automationId}' appeared over '{owner.Title}'.");
 
-    /// <summary>A direct child of <paramref name="window"/> (MainMenu, StatusBar, TabHost, EmptyState), or null if it is not shown.</summary>
+    /// <summary>A direct child of <paramref name="window"/> (MainMenu, StatusBar, TabHost, EmptyState; ViewToolbar, a child of TabHost), or null if it is not shown.</summary>
     public static AutomationElement? TryRegion(Window window, string regionAutomationId) =>
-        window.FindFirstChild(cf => cf.ByAutomationId(regionAutomationId));
+        window.FindFirstChild(cf => cf.ByAutomationId(regionAutomationId))
+        // The view-mode toolbar is the tab control's HeaderEnd (folio-fnl): its UI Automation parent is TabHost, after the tab items.
+        ?? (regionAutomationId == "ViewToolbar"
+            ? window.FindFirstChild(cf => cf.ByAutomationId("TabHost"))?.FindFirstChild(cf => cf.ByAutomationId("ViewToolbar"))
+            : null);
 
     /// <summary>Waits (polling) for the direct child of <paramref name="window"/> with the given AutomationId.</summary>
     public static AutomationElement WaitForRegion(Window window, string regionAutomationId)

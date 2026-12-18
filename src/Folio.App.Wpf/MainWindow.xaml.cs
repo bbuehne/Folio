@@ -50,6 +50,7 @@ public partial class MainWindow : Window
         WireStatusButton(StatusEncodingButton, CommandIds.EncodingChange);
         WireStatusButton(StatusLineEndingButton, CommandIds.LineEndingChange);
         WireStatusButton(StatusZoomButton, CommandIds.ViewZoomReset);
+        WireStatusButton(StatusInboxButton, CommandIds.ViewInbox);
         StatusWatchModeButton.Click += OnStatusWatchModeClick;
         AddKeyBindings(app.Commands);
         RebuildRecentMenu();
@@ -57,6 +58,7 @@ public partial class MainWindow : Window
         AddHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnBannerClick));
         WireRegionFocus();
         WireActivity();
+        WireInbox();
     }
 
     internal MainWindowModel Model { get; }
@@ -111,6 +113,7 @@ public partial class MainWindow : Window
         Model.Window.PropertyChanged -= OnWindowPropertyChanged;
         UnwireRegionFocus();
         UnwireActivity();
+        UnwireInbox();
         Close();
     }
 

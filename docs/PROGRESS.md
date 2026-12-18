@@ -2750,7 +2750,7 @@ Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revis
   `DocumentTabControl.HeaderEndInset` keeps the tab panel clear of the buttons (bound to the toolbar's width, so a fourth button needs no other change).
   `ToolbarButtonWiring` (moved out of `MainWindow.WireToolbarCommands`) names and wires the buttons: UIA name = command name ("Raw View"...), tooltip "Raw View (Ctrl+1)"
   etc., ids `Toolbar_view.raw|rendered|split` unchanged, toggle state from `IsChecked` bound to the tab's `ViewMode`; formats without a mode disable its button as before.
-- Focus order: unchanged. The toolbar is first in the element tree (as the strip was before the tabs) and was never an F6 region. Nothing else lived in the old row.
+- Focus order: first built with the toolbar first in the element tree, which put it ahead of the tabs for Tab and UIA although it is drawn right of them; fixed in folio-fnl (below). Never an F6 region. Nothing else lived in the old row.
 - Tests: new `ModeIconButtonTests` (7: XAML structure, ids/names/tooltips/accelerators/28 px/16 px glyph font, toggle state follows `ViewMode` and the UIA Toggle
   pattern selects a mode, Raw-only format disables the other two, active vs ghost fill in Light/Dark/HC and every brush exists in each theme, tab row inset).
   No existing test changed or weakened. Counts: Core 2963 (2954 passed, 9 skipped as before), ViewModels 1067, Architecture 18, App.Wpf full 526 (519 + 7), all passed (the
@@ -2961,6 +2961,30 @@ icon, UI test and screenshots are folio-q81.2.
   tree until its listing works or its stat says not found. No new event kind.
 - Known issues: the workspace tree's own listing still empties the root or shows an error row on a listing failure (folio-fk3).
   Not verified: macOS/Linux error mapping (no such build yet); a real dropped network share.
+### App.Wpf test hang on CI: hang dumps and bounded waits (folio-04g, ADR 0843)
+
+- Evidence: CI run 50186209225 attempt 1 (commit ab2ae92): `Folio.App.Wpf.Tests` printed nothing from 23:57:14 until the job
+  timeout at 00:31:33 (normal 7 to 8 min); after "Canceling the test session..." the test host did not exit and was killed as an
+  orphan. MTP prints nothing while tests pass, so the log cannot tell a hang in a test from one at teardown. Not seen again:
+  in the 58 completed CI runs 49852091375 to 50354464311 (27 after the hang, latest attempts only) the unit step took 8 to 11 min.
+- Cause: **not found.** There is no evidence beyond the silent log. Candidates found by reading the code (unbounded before):
+  `WpfUiThread.Dispose` called `Dispatcher.InvokeShutdown` from another thread, which waits without a limit for the UI thread
+  (a UI thread blocked after the last test would hang the run silently at teardown); `WpfUiThread.RunAsync` awaited test
+  bodies (WebView2 creation, `doc.open`, DevTools calls, disposal) without a limit; `Sta.Run` joined its STA thread without a
+  limit (foreground thread, so a stuck one also blocked exit); `UiLatencyProbe.StopAsync` joined a sampler that loops until its
+  last posted sample is handled; `BrowserFreezer` and `UiStallSampler` joined their threads without a limit.
+- Detection: `Microsoft.Testing.Extensions.HangDump` 2.5.3 (MIT, test only, matches MTP 2.5.3) in every xUnit test project. CI
+  passes `--hangdump --hangdump-timeout 8m --hangdump-type Heap` (8 min without test activity; the slowest test is about 70 s),
+  prints each `*_hang.log` (the tests running at the dump) as an error annotation and uploads dump and log as `hang-dumps`; dumps
+  are left out of the TRX artifact. Checked with a scratch test that sleeps: dump and log written, log names the test.
+- Bounded waits (`Infrastructure/TestTimeouts.cs`): UI-thread test body 5 min (says whether the UI thread still answers; if not,
+  its native stack, and later tests fail at once naming the blocking test); `Sta.Run` 2 min with the native stack, background
+  thread; UI thread start and shutdown (`BeginInvokeShutdown` + 30 s join, fails with the stack), browser freezer, latency probe
+  and stall sampler 30 s. Rejected: xUnit `--long-running` (its message did not appear under `dotnet test` on MTP).
+- Verified locally: zero-warning Debug build; Core 3231 (3222 passed, 9 skipped), ViewModels 1149, Architecture 18 passed with the
+  CI hang dump options; App.Wpf.Tests 530 of 530 passed once (5 min 58 s) with them. Unverified: the CI workflow changes (not run
+  on GitHub yet) and the timeout paths themselves (no real hang to trigger them; the message paths were not exercised).
+- Known issue: the next occurrence should name the test; then fix the cause (folio-04g stays open for that).
 
 ### Workspace tree keeps its rows when a folder cannot be listed (folio-fk3, ADR 0340 amendment folio-fk3)
 - Built: `WorkspaceViewModel.RefreshRootAsync`/`RefreshFolderAsync` no longer reconcile with an empty list or replace rows with an
@@ -2977,3 +3001,92 @@ icon, UI test and screenshots are folio-q81.2.
   existing UI test asserts the old error row (grep of tests/Folio.UiTests and tests/Folio.App.Wpf.Tests); not run here.
 - Not verified: the XAML change (built, not shown in a running window; the owner should look at a folder with a denied
   subfolder); real access-denied folders through the tree (tests use a fake that throws).
+
+### M9: folio-ij6 investigation, settings autosave test flake (not reproduced, no fix)
+- Question: `SettingsNavigationTests.Autosave_is_a_switch_and_its_delay_is_typed_in_seconds` failed once (77 ms) on 2026-12-16. Suspect was the settings store's file watcher reloading over an unflushed update.
+- Read: `SettingsStore` (Update, Commit, ProcessDisk, watcher path), `AtomicFile`, `SettingsHarness`, `SettingsViewModel.Commit/SetNumeric`. Finding: the test's harness is built with `watch: false`, so no watcher exists in it. `Update` is synchronous under the store's lock and publishes `Current` before returning; the VM calls `Update` then `Reload()` on the same thread (the test uses `FakeDispatcher`). The reload-vs-update race named in the bug cannot happen in this test. In the product, `ProcessDisk` runs under the same lock and skips on an equal content hash, and `Commit` sets `_lastHash` before `Apply`, so Folio's own write is not re-applied and an in-memory update is never overwritten by a stale disk read; no product race was found.
+- Remaining plausible cause (unproven): a write refused with `SaveError` because an antivirus/indexer held the settings file longer than the 0.15 s `AtomicFile.RetryTransient` budget, or `ReadFile()` inside the commit veto throwing on a sharing violation. The test already prints SaveError, text, store value and file on failure (1ca5ce4), so a recurrence names the cause.
+- Evidence: 15 sequential full ViewModels runs (1156 tests each), 15/15 passed, 0 failed; earlier notes record 600 solo runs and 18 loaded full runs, also clean. No code change made; folio-ij6 stays open until it recurs with the SaveError text.
+### Early-mounted blocks of a cancelled first render stay counted (folio-as6, ADR 0807 third addendum)
+
+- Cause: `AsyncBlockHost.mountWithin` (folio-kwn) puts blocks mounted per batch in a carried `BlockRun`; if the progressive
+  render was cancelled without the preview being cleared, `run()` of the next render still counted and awaited them, so the
+  render-complete signal waited up to the 10 s block timeout (then recorded an error) for blocks no longer in the document.
+- Fix: `BlockRun` keeps its counted elements and `run()` prunes those not inside the run root before mounting. Vitest +1
+  (`drops carried blocks that left the document`); verified to fail on the old file (run returned a promise) and pass on the new.
+- Not verified: no Playwright test added (the unit test drives `AsyncBlockHost` directly; the preview-level cancel path
+  with a real worker is not exercised).
+### M9: view-mode buttons follow the tabs in focus order (folio-fnl, ADR 0837 addendum)
+- Fixed: order is tab headers, then the three buttons, then the document (the visual order). `DocumentTabControl` has a new `HeaderEnd` property; `ViewToolbar` is declared as `TabHost`'s `HeaderEnd` and the control inserts it into the Fluent template's grid right after the header `TabPanel` (same row/column, drawn over by `Panel.ZIndex=1`). Tab and the UIA tree follow that order. Ids, alignment, `HeaderEndInset` binding, F6 regions and Ctrl+1/2/3 unchanged. Rejected: a sibling of the tab control (can only be before or after headers and document together; a first attempt, after, gave headers, document, buttons) and `KeyboardNavigation.TabIndex` (a per-scope hack that cannot interleave with the template's own scopes).
+- Risk: it relies on the Fluent `TabControl` template's header panel having a `Grid` parent; if a template does not, the buttons would not appear. The new test checks it against the real Fluent template.
+- Tests: the `ModeIconButtonTests` structure test asserted the old (wrong) order ("buttons come first"); it now asserts the toolbar is the tab control's `HeaderEnd` and uses no TabIndex. New windowless `Tab_headers_come_first_then_the_buttons_then_the_document_in_the_tree` applies the real Fluent template and asserts grid order headers < buttons < document, same row, and no duplicate after a template re-apply. `RegionFocusTests` (opt-in, UI) comment updated: its `TabUntil` already skips intermediate stops. UI/window tests not run here.
+
+### M9: folio-24w, activity feed ignore-rule loading on the UI thread (measured, no code change)
+- Question: does a change under a folder the tree has not listed read that folder's `.gitignore` files on the UI thread? Path: `ActivityFeedViewModel.IsExcluded` -> `IActivityFeedHost.TreeHides` -> `WorkspaceViewModel.TreeHides` -> `WorkspaceTreeLister.IsShown` -> `RulesFor` (one `.gitignore` read per folder from the root down, cached per folder until `InvalidateIgnoreRules`).
+- Finding: yes, but only while the tree leaves ignored entries out (`ShowIgnored` false; the default is true and `IsShown` returns before any rule load), and only for the first change under each folder. Siblings share cached ancestors; repeats read nothing.
+- Measured (Debug build, SSD, warm OS cache, `.gitignore` at every level, real files; `WorkspaceTreeListerIgnoreCostTests`): 9 lines per file: 1.2 ms at depth 12, 4.2 ms at depth 30. 450 lines per file (far larger than a typical node project): 3.7 ms at depth 4, 15 ms at depth 12, 121 ms at depth 30. Repeat in the same folder: 0.02 to 3.7 ms (rule matching alone). Cost is linear in depth, dominated by parsing, about 0.1 ms per level for a realistic file.
+- Decision: no move off the UI thread. A realistic deep tree costs about 1 ms once per folder; the 450-lines-at-depth-30 case is a stress shape. Moving it would make the feed's synchronous filter/coalesce/order logic asynchronous for no measured gain. Revisit if a cold-disk, network-share (UNC) or antivirus-scanned workspace shows stalls: this measurement does not cover those (read latency, not parse cost, would dominate there).
+- Tests added (Core, `WorkspaceTreeListerIgnoreCostTests`): reads are at most one per folder on the path and none on repeat; a sibling folder reads only its own file; invalidation reads again; nothing is read while ignored entries are shown. Existing `ActivityFeedWindowTests` already pin that ignored files do not appear with the tree hiding them, others do, and a `.gitignore` change re-evaluates rows.
+### M9: a tab moved right after a keyboard jump opened at the old scroll position (folio-a8y, ADR 0131 amendment folio-a8y)
+- Bug: `TabEditorTests.A_tab_moved_to_another_window_...` failed in some full App.Wpf runs: after the move the new editor had
+  the right caret line but showed Line 1.. instead of Line 300.
+- Cause (product): Ctrl+End scrolls Monaco smoothly (smooth scrolling is on unless reduced motion), and the animation only
+  advances in animation frames, while `view.state` goes out on a 200 ms timer. The page read the current frame's scroll
+  position, so a page whose frames stalled reported caret 300 with scrollTop 0. The test moved the tab as soon as the caret
+  arrived; the old page was then hidden and never ran its frames, so the new page restored scrollTop 0. Users can hit the
+  same thing when they move, evict or close a tab right after a keyboard jump on a busy machine.
+- Fix: `getViewSnapshot` (monacoAdapter.ts) takes the scroll position from Monaco's public `saveViewState()`, which uses the
+  smooth scroll's target. Same values as before when nothing is animating.
+- Evidence: new Playwright test (`monaco.spec.ts`, frames held during Ctrl+End) fails on the old adapter with the same
+  shape as the App.Wpf failure (caret 300, firstVisibleLine 1, scrollTop 0 in one run; 460 against 5075 settled in another)
+  and passes with the fix. The App.Wpf test now logs the view state handed over and the new page's state.
+- Runs (2026-12-18, after merging main at 19cf904): Vitest 1936/1936; Playwright monaco, reload, changeMarks, zoom specs
+  72/72 (`--workers=2`; the full Playwright suite was not run); Core 3247 total, 3238 succeeded, 0 failed (the rest not run: skipped); ViewModels
+  1156/1156; Architecture 18/18; one full App.Wpf run 531/531.
+- Not established: which earlier test makes the old page's frames stall in a full run. No subset bisect was done (machine
+  load limits). Each test class makes its own WebView2 environment and user data folder, so no WebView2 state carries over;
+  the likely trigger is load and frame timing (test windows sit off screen at -32000,-32000) rather than leftover state. The
+  fix does not depend on which test it is, but one clean full run does not prove the flake is gone.
+
+### Reverted before push (2026-12-18): folio-fnl and folio-fk3
+- **folio-fnl** (view-mode icons inside the TabControl template): CI UI tests could not find the `ViewToolbar` region, and WPF's
+  TabControl automation peer exposes only its items, so the three buttons were likely absent from the UI Automation tree (screen
+  readers could not reach them). Reverted; the fix needs an automation peer that includes `HeaderEnd` in order. Branch kept.
+- **folio-fk3** (workspace tree keeps rows on a failed listing): CI's hang dump named
+  `WorkspaceListingFailureTests.A_folder_that_is_really_gone_loses_its_rows_but_a_not_found_the_folder_contradicts_does_not`
+  still running after 8 min (run 50371487829). Reverted until the wait is found; it may also hang the app's refresh. Branch kept.
+### M9: Inbox panel, the inbox wired into the app, and Settings > Connections (folio-ltg.9, folio-ltg.3, ADR 0844 Accepted (revisit))
+
+- Built: Core `InboxGate` (connector switch at the pipe; undecided until the setting is read, so a hello waits instead of being
+  accepted or refused on a guess), `InboxEndpoint` gating (off: hello refused with the new error `connectorOff`; switching off sends
+  `connectorOff` to every live session and closes it, `InboxSessionEnd.SwitchedOff`), `InboxHistoryStore` (answers kept 30 days, at
+  most 1,000, `<LocalRoot>\State\inbox-history.json`, OS-neutral JSON, atomic writes, `SharedFile` reads, unreadable file moved
+  aside), setting `connections.claudeSessions` (default **off**). ViewModels: `InboxHistoryViewModel` (newest first, Clear asks
+  inline), `InboxNotifications` (badge count, "99+", the toast rule: high priority, waiting, live session, once per item),
+  `IInboxToastPresenter` seam, `ConnectionsViewModel` (gate follows the setting, state text), `AppViewModel.AttachInbox`,
+  `WindowViewModel.IsInboxPanelOpen`/`ToggleInboxPanel`, command `view.inbox` (Ctrl+Shift+I), `FocusRegion.Inbox` (last F6 region),
+  Settings page "Connections" with the "Claude sessions" switch, capabilities and state. WPF: `InboxHostBridge` (deferred
+  `IInboxHost` + gate, registered as `InstanceServerOptions.Inbox` by every primary), `InboxPanel` (plain-text session text in
+  read-only boxes, option toggles, answer box, Send, Ctrl+Enter, Escape, delivery state, ended sessions, Dismiss, "Answered"
+  history), View menu entry with the count, status-bar badge button, taskbar overlay badge per window, Connections page in the
+  settings window.
+- Deferred, with reason: the **Windows toast** (rule and seam built and tested; no WPF presenter, so no toast appears) needs a new
+  dependency, an AppUserModelID registration and click handling that cannot take focus: folio-ltg.10. **Session status and last
+  report** (owner q5): protocol v1 carries neither; the panel shows a labelled gap: folio-ltg.11. **"Blocked by your
+  organisation's policy"** state: needs the mod to report it: folio-ltg.12. **Markdown rendering of bodies**: the sanitized
+  renderer is in the web layer, a native panel shows plain text (ADR 0844 decision 2).
+- Decisions: ADR 0844 (Accepted (revisit)): switch default off; the endpoint is always registered and the gate refuses at hello
+  (instead of registering it only when on, which would need a restart); history format and retention; toast deferred.
+- Changed tests (and why): `InboxViewModelTests` constructor check now expects `(IUiDispatcher, InboxHistoryStore, TimeProvider)` and
+  the command list includes the three history commands (the shell-seam and event checks are unchanged); `FocusRegionsTests` order
+  gains `Inbox` last; `SettingsNavigationTests` page list gains `connections` and the wrap test takes one more step; UI
+  `SettingsWindowTests` visits the new page.
+- New tests: Core `InboxGateTests` (6, real pipe), `InboxHistoryStoreTests` (10 cases); ViewModels `InboxPanelTests` (14); FlaUI
+  `InboxPanelUiTests` (2: a fake session over the real pipe is shown, answered, delivered, kept, ended without Folio taking the
+  foreground; off by default refuses with `connectorOff`).
+- Counts (this worktree, Debug, -m:2): solution build 0 warnings 0 errors; Core 3264 (3255 passed, 9 skipped as before);
+  ViewModels 1170/1170; Architecture 18/18.
+- Not run (machine-load rule; CI runs them): App.Wpf tests (the settings window structure tests now include the Connections card)
+  and all FlaUI UI tests, including the new `InboxPanelUiTests` and the extended `SettingsWindowTests`. Not verified: the panel,
+  badge and taskbar overlay by eye (no Folio.Snap screenshots yet), and anything with a real Claude session (folio-ltg.2).
+- UIA (second fix, after CI showed `ViewToolbar` missing from the UI Automation tree): the default tab control peer lists only tab items, so a template-hosted element vanished. `DocumentTabControl` now has its own `TabControlAutomationPeer` that appends the `HeaderEnd` element's peer (the `ViewToolbar` pane with its three buttons) after the tab items; the document stays under the selected tab item as before (tests find `EditorHost` there), so UIA order is tab items (with the document) then toolbar, while Tab order is headers, buttons, document. `FolioApp.TryRegion` finds `ViewToolbar` under `TabHost`. New windowless test `The_automation_tree_lists_the_tab_items_then_the_toolbar_with_its_buttons`. CI UI proof: `DefaultViewModeTests`, `ShellFeatureTests.The_view_toolbar_switches_the_mode_through_UI_Automation...`, `RegionFocusTests` (opt-in).

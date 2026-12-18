@@ -150,10 +150,14 @@ internal sealed class UiLatencyProbe : IDisposable
     public async Task StopAsync()
     {
         _stop = true;
+        // Bounded (folio-04g): the foreground sampler waits for its last posted sample, which a blocked UI thread never handles.
         await Task.Run(() =>
         {
-            _foreground.Thread!.Join();
-            _input.Thread!.Join();
+            if (!_foreground.Thread!.Join(TestTimeouts.ThreadStartStop) || !_input.Thread!.Join(TestTimeouts.ThreadStartStop))
+            {
+                throw new TimeoutException(
+                    $"The UI latency probe did not stop within {TestTimeouts.ThreadStartStop.TotalSeconds:0} s: its last sample was never handled by the UI thread.");
+            }
         });
         _window.RemoveHook(OnMessage);
         _window.Dispose();

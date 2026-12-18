@@ -8,7 +8,7 @@ namespace Folio.ViewModels.Inbox;
 /// <summary>
 /// The Inbox model (ADR 0840, concept docs/design/claude-session-bridge.md): the questions, tasks and notes that connected Claude
 /// sessions have for the person, grouped by session, and the answers the person gives. It is the <see cref="IInboxHost"/> of the
-/// primary's <c>inbox</c> pipe capability. There is no panel for it yet (owner questions q3/q4 of the concept are open).
+/// primary's <c>inbox</c> pipe capability. The Inbox panel of every window shows it (ADR 0844).
 /// </summary>
 /// <remarks>
 /// <para><b>Trust rules (concept section 6), enforced here by construction.</b></para>
@@ -40,11 +40,21 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
     private readonly IUiDispatcher _dispatcher;
     private readonly ObservableCollection<InboxSessionViewModel> _sessions = [];
 
-    public InboxViewModel(IUiDispatcher dispatcher)
+    /// <param name="dispatcher">The UI thread.</param>
+    /// <param name="history">Where answers are kept 30 days (ADR 0844); null keeps them for this run only.</param>
+    /// <param name="time">The clock of the answer history (tests pass a fake one).</param>
+    public InboxViewModel(IUiDispatcher dispatcher, InboxHistoryStore? history = null, TimeProvider? time = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         Sessions = new ReadOnlyObservableCollection<InboxSessionViewModel>(_sessions);
+        History = new InboxHistoryViewModel(_dispatcher, history, time ?? TimeProvider.System);
     }
+
+    /// <summary>The answers the person gave, kept 30 days (ADR 0844).</summary>
+    public InboxHistoryViewModel History { get; }
+
+    /// <summary>Sessions that are connected now.</summary>
+    public int LiveSessionCount => _sessions.Count(s => !s.IsEnded);
 
     /// <summary>Connected and ended sessions, in the order they first connected.</summary>
     public ReadOnlyObservableCollection<InboxSessionViewModel> Sessions { get; }
@@ -70,7 +80,16 @@ public sealed class InboxViewModel : ObservableObject, IInboxHost
         }
     }
 
-    internal void Refresh() => OnPropertyChanged(nameof(OpenItemCount));
+    internal void Refresh()
+    {
+        OnPropertyChanged(nameof(OpenItemCount));
+        OnPropertyChanged(nameof(LiveSessionCount));
+    }
+
+    /// <summary>An answer of <paramref name="item"/> was handed to its session: keep it in the history.</summary>
+    internal void AnswerSent(InboxSessionViewModel session, InboxItemViewModel item, SessionAnswer answer) =>
+        History.Record(new InboxHistoryEntry(
+            History.Now, session.SessionId, session.Name, session.Cwd, item.Id, item.Kind, item.Title, answer.Text, answer.Choices));
 
     private InboxAttachResult Attach(SessionHello hello, IInboxSessionPeer peer)
     {

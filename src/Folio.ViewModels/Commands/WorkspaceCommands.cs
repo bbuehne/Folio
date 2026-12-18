@@ -203,6 +203,17 @@ internal static class WorkspaceCommands
             },
             () => Window() is not null));
 
+        // The Inbox of Claude sessions (folio-ltg.9, ADR 0844). Ctrl+Shift+I: no other command or scoped gesture uses it (the
+        // registry test asserts exactly one); the editor page binds Ctrl+I (italic) but not Ctrl+Shift+I, Monaco binds it only on
+        // Linux (format document), and WebView2's DevTools key is off outside developer builds (AppPageLockdown).
+        registry.Register(new FolioCommand(CommandIds.ViewInbox, "Inbox", View, "Ctrl+Shift+I",
+            (_, _) =>
+            {
+                WindowOrNew().ToggleInboxPanel();
+                return Task.CompletedTask;
+            },
+            () => Window() is not null && app.Inbox is not null));
+
         // Per-tab watch mode (folio-q81.2, ADR 0838): the same three choices as the tab's menu and the status bar item. No gestures:
         // a mode is chosen rarely, and every default chord is taken or the page's own.
         RegisterWatchMode(registry, CommandIds.ViewWatchLive, "Watch for Changes: Live", Core.Changes.WatchMode.Live, Active);

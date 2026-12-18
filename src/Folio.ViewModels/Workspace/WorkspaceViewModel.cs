@@ -63,15 +63,13 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private string? _error;
     private int _busy;
     private bool _drainingChanges;
-    private int _rootRetries;
-    private bool _rootRetryPending;
     private bool _disposed;
 
-    internal WorkspaceViewModel(string root, IWorkspaceHost host, IWorkspaceFileSystem? fileSystem = null)
+    internal WorkspaceViewModel(string root, IWorkspaceHost host)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        Lister = new WorkspaceTreeLister(root, fileSystem);
+        Lister = new WorkspaceTreeLister(root);
         Items = new ReadOnlyObservableCollection<WorkspaceItemViewModel>(_items);
     }
 
@@ -146,17 +144,6 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     public bool IsWatching => _watch is not null;
 
     internal WorkspaceTreeLister Lister { get; }
-
-    /// <summary>Automatic re-lists of a folder whose listing failed, per failure; then only a change or an explicit refresh tries again.</summary>
-    internal const int MaxListingRetries = 4;
-
-    /// <summary>First wait before re-listing a failed folder; doubles per attempt up to <see cref="MaxRetryDelay"/>. Tests shorten it.</summary>
-    internal TimeSpan RetryInitialDelay { get; set; } = TimeSpan.FromSeconds(2);
-
-    internal TimeSpan MaxRetryDelay { get; set; } = TimeSpan.FromSeconds(30);
-
-    /// <summary>The wait between retries (tests replace it to step the backoff by hand).</summary>
-    internal Func<TimeSpan, Task> RetryDelay { get; set; } = static delay => Task.Delay(delay);
 
     /// <summary>
     /// The file list Quick Open searches (folio-y2u.3, ADR 0541): created and started on first use, then kept current by the
@@ -676,135 +663,52 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         await RefreshFolderAsync(folder).ConfigureAwait(true);
     }
 
-    private async Task RefreshRootAsync(bool isRetry = false)
+    private async Task RefreshRootAsync()
     {
         int version = ++_rootVersion;
         WorkspaceTreeOptions options = Options();
-        Listing listing = await ListAsync(Root, options).ConfigureAwait(true);
+        (IReadOnlyList<WorkspaceTreeEntry>? entries, string? error) = await ListAsync(Root, options).ConfigureAwait(true);
         if (_disposed || version != _rootVersion)
         {
             return;
         }
 
         _rootLoaded = true;
-        if (listing.Entries is { } entries)
-        {
-            _rootRetries = 0;
-            Error = null;
-            Reconcile(_items, null, entries);
-            return;
-        }
-
-        if (listing.Gone)
-        {
-            // Confirmed missing (re-checked): the only failure that removes rows.
-            _rootRetries = 0;
-            Error = listing.Message;
-            Reconcile(_items, null, []);
-            return;
-        }
-
-        // A listing that failed says nothing about what is in the folder: keep the rows, expansion and selection, show the
-        // problem, and try again later (folio-fk3, same rule as the change monitor, ADR 0340 folio-pfn).
-        Error = _items.Count > 0 ? listing.Message + " Showing the last listing." : listing.Message;
-        int done = isRetry ? _rootRetries : 0;
-        if (done < MaxListingRetries && !_rootRetryPending)
-        {
-            _rootRetries = done + 1;
-            _rootRetryPending = true;
-            _ = RetryAfterAsync(done, async () =>
-            {
-                _rootRetryPending = false;
-                await RefreshRootAsync(isRetry: true).ConfigureAwait(true);
-            }, () => _rootRetryPending = false);
-        }
+        Error = error;
+        Reconcile(_items, null, entries ?? []);
     }
 
-    private async Task RefreshFolderAsync(WorkspaceItemViewModel folder, bool isRetry = false)
+    private async Task RefreshFolderAsync(WorkspaceItemViewModel folder)
     {
         int version = ++folder.LoadVersion;
         WorkspaceTreeOptions options = Options();
-        Listing listing = await ListAsync(folder.FullPath, options).ConfigureAwait(true);
+        (IReadOnlyList<WorkspaceTreeEntry>? entries, string? error) = await ListAsync(folder.FullPath, options).ConfigureAwait(true);
         if (_disposed || version != folder.LoadVersion)
         {
             return;
         }
 
         folder.MarkLoaded();
-        if (listing.Entries is { } entries)
+        if (error is not null)
         {
-            folder.RetryAttempts = 0;
-            folder.MarkListed();
-            folder.Warning = null;
-            Reconcile(folder.MutableChildren, folder, entries);
-            return;
-        }
-
-        if (listing.Gone || !folder.HasListing)
-        {
-            // Gone (re-checked), or never listed so there is nothing to keep: the error row stands in for the contents.
             ObservableCollection<WorkspaceItemViewModel> children = folder.MutableChildren;
-            foreach (WorkspaceItemViewModel removed in children.ToList())
-            {
-                Deselect(removed);
-            }
-
             children.Clear();
-            children.Add(WorkspaceItemViewModel.Placeholder(folder, WorkspaceItemKind.Error, listing.Message));
-            folder.Warning = null;
-            if (listing.Gone)
-            {
-                folder.RetryAttempts = 0;
-                return;
-            }
-        }
-        else
-        {
-            folder.Warning = listing.Message + " Showing the last listing.";
-        }
-
-        int done = isRetry ? folder.RetryAttempts : 0;
-        if (done < MaxListingRetries && !folder.RetryPending)
-        {
-            folder.RetryAttempts = done + 1;
-            folder.RetryPending = true;
-            _ = RetryAfterAsync(done, async () =>
-            {
-                folder.RetryPending = false;
-                await RefreshFolderAsync(folder, isRetry: true).ConfigureAwait(true);
-            }, () => folder.RetryPending = false);
-        }
-    }
-
-    // Waits the backoff for attempt `done` (doubling, capped), then runs the re-list under Busy. Never loops: the caller counts attempts.
-    private async Task RetryAfterAsync(int done, Func<Task> refresh, Action cancelled)
-    {
-        TimeSpan delay = TimeSpan.FromTicks(Math.Min(RetryInitialDelay.Ticks << Math.Min(done, 16), MaxRetryDelay.Ticks));
-        await RetryDelay(delay).ConfigureAwait(true);
-        if (_disposed)
-        {
-            cancelled();
+            children.Add(WorkspaceItemViewModel.Placeholder(folder, WorkspaceItemKind.Error, error));
             return;
         }
 
-        using IDisposable busy = Busy();
-        await refresh().ConfigureAwait(true);
+        Reconcile(folder.MutableChildren, folder, entries!);
     }
 
-    private readonly record struct Listing(IReadOnlyList<WorkspaceTreeEntry>? Entries, string Message, bool Gone);
-
-    private async Task<Listing> ListAsync(string folder, WorkspaceTreeOptions options)
+    private async Task<(IReadOnlyList<WorkspaceTreeEntry>? Entries, string? Error)> ListAsync(string folder, WorkspaceTreeOptions options)
     {
         try
         {
-            return new Listing(await Task.Run(() => Lister.List(folder, options)).ConfigureAwait(true), string.Empty, false);
+            return (await Task.Run(() => Lister.List(folder, options)).ConfigureAwait(true), null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            // Only a folder that is confirmed absent by a second look is gone; anything else (sharing violation, access denied, a
-            // not-found that the re-check contradicts) is a failed listing, not an empty folder.
-            bool gone = ex is DirectoryNotFoundException && !await Task.Run(() => Lister.FolderExists(folder)).ConfigureAwait(true);
-            return new Listing(null, gone ? "This folder no longer exists." : $"Cannot list this folder: {ex.Message}", gone);
+            return (null, ex is DirectoryNotFoundException ? "This folder no longer exists." : $"Cannot list this folder: {ex.Message}");
         }
     }
 

@@ -430,7 +430,7 @@ public sealed class InboxViewModelTests
     }
 
     [Fact]
-    public void TheOnlyActions_AreSendingAnAnswer_AndDismissingAnEndedSession()
+    public void TheOnlyActions_AreSendingAnAnswer_DismissingAnEndedSession_AndClearingTheAnswerHistory()
     {
         var commands = InboxTypes
             .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -438,14 +438,20 @@ public sealed class InboxViewModelTests
             .Select(p => $"{p.DeclaringType!.Name}.{p.Name}")
             .Order(StringComparer.Ordinal);
 
-        Assert.Equal(["InboxItemViewModel.SendAnswerCommand", "InboxSessionViewModel.DismissCommand"], commands);
+        // The answer history's three commands (ADR 0844) only remove Folio's own record; none sends anything to a session.
+        Assert.Equal(
+            ["InboxHistoryViewModel.CancelClearCommand", "InboxHistoryViewModel.ClearCommand", "InboxHistoryViewModel.ConfirmClearCommand",
+             "InboxItemViewModel.SendAnswerCommand", "InboxSessionViewModel.DismissCommand"],
+            commands);
     }
 
     [Fact]
-    public void TheInbox_DependsOnTheUiDispatcherOnly_SoItCannotActivateOrOpenAnything()
+    public void TheInbox_DependsOnTheUiDispatcherAndItsHistoryStoreOnly_SoItCannotActivateOrOpenAnything()
     {
+        // ADR 0844 added the answer history store (Core, a file in Folio's data folder) and its clock: neither can show or
+        // activate anything. Toasts and the badge live outside this namespace (Folio.ViewModels.Notifications).
         ConstructorInfo constructor = Assert.Single(typeof(InboxViewModel).GetConstructors());
-        Assert.Equal([typeof(IUiDispatcher)], constructor.GetParameters().Select(p => p.ParameterType));
+        Assert.Equal([typeof(IUiDispatcher), typeof(InboxHistoryStore), typeof(TimeProvider)], constructor.GetParameters().Select(p => p.ParameterType));
 
         Type[] allInboxTypes = [.. typeof(InboxViewModel).Assembly.GetTypes().Where(t => t.Namespace == typeof(InboxViewModel).Namespace)];
         var shellSeams = allInboxTypes

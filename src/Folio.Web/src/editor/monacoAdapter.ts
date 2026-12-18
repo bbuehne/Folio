@@ -178,9 +178,15 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
         anchor: { line: s.selectionStartLineNumber, column: s.selectionStartColumn },
         active: { line: s.positionLineNumber, column: s.positionColumn },
       }));
-      const visible = editor.getVisibleRanges()[0];
-      const firstVisibleLine = visible?.startLineNumber ?? 1;
-      const scrollTop = editor.getScrollTop();
+      // Where the view is going, not the frame it is at (folio-a8y): a keyboard reveal (Ctrl+End, PageDown, Find) scrolls
+      // smoothly, and that animation only advances in animation frames, while view.state goes out on a timer. A page whose
+      // frames stall (busy, hidden or occluded) would report the old position with the new caret, and a tab moved to another
+      // window or restored from the session would open there. saveViewState() reads the scroll target (Monaco's
+      // viewLayout.saveState uses the scrollable's future position); without a model it is null and the view is at the top.
+      const view = editor.saveViewState()?.viewState;
+      if (view === undefined) return { selections, firstVisibleLine: 1, scrollTop: 0, firstVisibleOffset: 0 };
+      const firstVisibleLine = view.firstPosition.lineNumber;
+      const scrollTop = editor.getTopForPosition(view.firstPosition.lineNumber, view.firstPosition.column) - view.firstPositionDeltaTop;
       return { selections, firstVisibleLine, scrollTop, firstVisibleOffset: scrollTop - editor.getTopForLineNumber(firstVisibleLine) };
     },
 

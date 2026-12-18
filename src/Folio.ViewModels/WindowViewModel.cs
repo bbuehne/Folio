@@ -219,6 +219,45 @@ public sealed class WindowViewModel : ObservableObject
         ActivityPanelFocusRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    private bool _isInboxPanelOpen;
+
+    /// <summary>
+    /// Whether the Inbox panel (ADR 0844) is shown at the right of the window. Per window; closed at the start. Every window's panel
+    /// shows the same app-level Inbox (<see cref="AppViewModel.Inbox"/>).
+    /// </summary>
+    public bool IsInboxPanelOpen
+    {
+        get => _isInboxPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isInboxPanelOpen, value))
+            {
+                RaiseStateChanged();
+            }
+        }
+    }
+
+    /// <summary>Raised when View, Inbox opened the panel: the shell gives it the keyboard once it is laid out.</summary>
+    public event EventHandler? InboxPanelFocusRequested;
+
+    /// <summary>View, Inbox: opens the panel and puts the keyboard in it, or closes it. Does nothing without an Inbox.</summary>
+    public void ToggleInboxPanel()
+    {
+        if (IsInboxPanelOpen)
+        {
+            IsInboxPanelOpen = false;
+            return;
+        }
+
+        if (_app.Inbox is null)
+        {
+            return;
+        }
+
+        IsInboxPanelOpen = true;
+        InboxPanelFocusRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Follow mode reached a tab (ADR 0835): a tab that was open has the outside write marked, so the page goes to its first mark.</summary>
     private void OnFollowSwitched(object? sender, FollowSwitchedEventArgs e)
     {

@@ -117,6 +117,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
         RefreshDiagnostics();
         InitializeHistory();
+        InitializeConnections();
         InitializeNavigation();
         _store.Changed += OnStoreChanged;
         _store.DiagnosticsChanged += OnStoreDiagnosticsChanged;
@@ -585,6 +586,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _disposed = true;
         _store.Changed -= OnStoreChanged;
         _store.DiagnosticsChanged -= OnStoreDiagnosticsChanged;
+        DisposeConnections();
         if (_display is not null)
         {
             _display.Changed -= OnDisplayChanged;

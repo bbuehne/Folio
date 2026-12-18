@@ -456,7 +456,10 @@ public sealed class InstanceServerTests : IAsyncLifetime
         await using InstanceServer server = InstanceServer.Start(
             name,
             _shell.HandleAsync,
-            new InstanceServerOptions { HandshakeTimeout = TimeSpan.FromMilliseconds(200) });
+            // The same timeout applies to the real client below, which must finish its own handshake in time: 200 ms was shorter
+            // than a connect takes under full-suite load (up to ~0.8 s measured in folio-j45), so the test failed for the wrong
+            // reason (folio-dqj). The silent client still has to time out, so this costs the test 2 s.
+            new InstanceServerOptions { HandshakeTimeout = TimeSpan.FromSeconds(2) });
 
         NamedPipeClientStream pipe = CurrentUserPipe.CreateClient(name);
         await using (pipe)

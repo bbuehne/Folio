@@ -9,6 +9,9 @@
   <ItemGroup>
     <!-- Test stack: xUnit v3 on Microsoft.Testing.Platform v2 (global.json test.runner). Apache-2.0. -->
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.4" />
+    <!-- MTP hang detection (folio-04g): a test host idle past the timeout prints the tests still running and is dumped.
+         Matches the Microsoft.Testing.Platform version xunit.v3.mtp-v2 brings (2.5.3). MIT. Turned on by the hangdump option in CI (ci.yml). -->
+    <PackageVersion Include="Microsoft.Testing.Extensions.HangDump" Version="2.5.3" />
     <!-- Logging: ILogger API + LoggerFactory (MIT). ADR 0055. -->
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.14" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.14" />

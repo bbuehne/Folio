@@ -369,4 +369,21 @@ public sealed record FolioSettings
 
     /// <summary>Local history of open documents (ADR 0833).</summary>
     public HistorySettings History { get; init; } = new();
+
+    /// <summary>Out-of-process connectors (ADR 0841, 0844).</summary>
+    public ConnectionSettings Connections { get; init; } = new();
+}
+
+/// <summary>
+/// Connectors: programs outside Folio that talk to it through a versioned protocol (ADR 0841). Each can be switched off;
+/// Settings, Connections shows them (ADR 0844).
+/// </summary>
+public sealed record ConnectionSettings
+{
+    /// <summary>
+    /// Default false (<c>connections.claudeSessions</c>, ADR 0844, Accepted (revisit)): Claude sessions (the <c>folio-link</c> mod
+    /// through <c>folio bridge</c>, ADR 0840) may show items in the Inbox and receive the person's answers. Off: Folio refuses
+    /// their hello with <c>error connectorOff</c>, and switching it off ends the sessions that are connected.
+    /// </summary>
+    public bool ClaudeSessions { get; init; }
 }

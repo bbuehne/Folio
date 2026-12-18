@@ -137,6 +137,10 @@ public static class SessionBridgeProtocol
 
         /// <summary>The message names an item (or an answer) Folio does not have.</summary>
         public const string UnknownItem = "unknownItem";
+
+        /// <summary>The person switched this connector off in Folio (Settings > Connections, ADR 0841, 0844): Folio refuses the
+        /// session's hello, and a live session gets this error before its connection is closed.</summary>
+        public const string ConnectorOff = "connectorOff";
     }
 }
 

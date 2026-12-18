@@ -53,9 +53,14 @@ internal sealed class BrowserFreezer : IDisposable
     public void Dispose()
     {
         _stop.Cancel();
-        _thread.Join();
+        bool stopped = _thread.Join(TestTimeouts.ThreadStartStop); // bounded (folio-04g); the browser is resumed either way
         _ = NtResumeProcess(_process); // balanced already; harmless if not suspended
         CloseHandle(_process);
+        if (!stopped)
+        {
+            throw new TimeoutException($"The browser freezer thread did not stop within {TestTimeouts.ThreadStartStop.TotalSeconds:0} s.");
+        }
+
         _stop.Dispose();
     }
 

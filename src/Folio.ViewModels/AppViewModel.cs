@@ -813,6 +813,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     HistoryFolder = _history?.Store.RootDirectory,
                     GetHistorySpaceUsed = _history is { } spaceOf ? () => spaceOf.Store.GetSpaceUsedAsync() : null,
                     ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,
+                    Connections = _connections,
                 });
             model.Disposed += (_, _) =>
             {
@@ -1043,6 +1044,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         UnhookTabColors(_tabColors);
         _themeService.Changed -= OnThemeChanged;
         _settingsViewModel?.Dispose();
+        DisposeInbox();
         DefaultApp?.Dispose();
         _autosave?.Dispose();
         if (_externalChanges is { } changes)

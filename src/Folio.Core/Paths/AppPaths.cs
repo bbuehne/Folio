@@ -62,6 +62,9 @@ public sealed class AppPaths
     /// <summary>Folder and project tab color rules (folio-7s4, ADR 0823).</summary>
     public string TabColorsFile => Path.Combine(StateDirectory, "tab-colors.json");
 
+    /// <summary>The answers the person gave in the Inbox, kept 30 days (ADR 0844, owner answer q7). Folio's own file.</summary>
+    public string InboxHistoryFile => Path.Combine(StateDirectory, "inbox-history.json");
+
     /// <summary>The version of the Folio that last started, for the one-time "What's new" (ADR 0822).</summary>
     public string LastRunVersionFile => Path.Combine(StateDirectory, "last-run-version.txt");
 

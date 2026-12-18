@@ -592,6 +592,8 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         await PressCtrlEndAsync(before);
         await UntilAsync(() => tab.ViewState.CaretLine >= 300, "the caret position at the end from view.state");
         Folio.Core.Session.TabViewState state = tab.ViewState;
+        // The page state the new editor opens with (folio-a8y: a report sent while the smooth scroll had not run had scrollTop 0).
+        Output?.WriteLine($"view state handed over: {state.Blobs.GetValueOrDefault(EditorViewStates.MonacoBlob)}");
 
         // Type and move at once: the edit is still on its way from the old page when the tab leaves the window, so the
         // old editor must hand it over before it goes (ADR 0140).
@@ -617,6 +619,7 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         // The new page opened where the old one was: scrolled to the end, not at line 1.
         Assert.Equal(state.CaretLine, tab.ViewState.CaretLine);
         string[] lines = await RenderedLinesAsync(after);
+        Output?.WriteLine($"new page: {tab.ViewState.Blobs.GetValueOrDefault(EditorViewStates.MonacoBlob)}; lines {lines.FirstOrDefault()}..{lines.LastOrDefault()}");
         Assert.Contains("Line 300", lines);
         Assert.DoesNotContain("Line 1", lines);
         Assert.Equal(Folio.ViewModels.Documents.ViewMode.Raw, tab.ViewMode);

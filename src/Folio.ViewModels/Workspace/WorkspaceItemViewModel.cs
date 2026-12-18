@@ -34,7 +34,6 @@ public sealed class WorkspaceItemViewModel : ObservableObject
     private bool _isIgnored;
     private bool _isExpanded;
     private bool _isSelected;
-    private string? _warning;
 
     internal WorkspaceItemViewModel(WorkspaceViewModel workspace, WorkspaceItemViewModel? parent, WorkspaceTreeEntry entry)
     {
@@ -72,26 +71,14 @@ public sealed class WorkspaceItemViewModel : ObservableObject
     public string Name
     {
         get => _name;
-        private set
-        {
-            if (SetProperty(ref _name, value))
-            {
-                OnPropertyChanged(nameof(AccessibleName));
-            }
-        }
+        private set => SetProperty(ref _name, value);
     }
 
     /// <summary>Absolute path (for a placeholder row: its folder).</summary>
     public string FullPath
     {
         get => _fullPath;
-        private set
-        {
-            if (SetProperty(ref _fullPath, value))
-            {
-                OnPropertyChanged(nameof(ToolTipText));
-            }
-        }
+        private set => SetProperty(ref _fullPath, value);
     }
 
     /// <summary>True for a folder.</summary>
@@ -120,36 +107,6 @@ public sealed class WorkspaceItemViewModel : ObservableObject
     /// <summary>True once the folder's children were listed (successfully or not).</summary>
     public bool IsLoaded { get; private set; }
 
-    /// <summary>True once a listing of the folder succeeded (a failed first listing leaves an error row and can be retried).</summary>
-    public bool HasListing { get; private set; }
-
-    /// <summary>
-    /// Why the latest re-list of this folder failed while its earlier rows are kept (folio-fk3), or null. The tree shows a
-    /// warning on the row; cleared when a listing succeeds.
-    /// </summary>
-    public string? Warning
-    {
-        get => _warning;
-        internal set
-        {
-            if (SetProperty(ref _warning, value))
-            {
-                OnPropertyChanged(nameof(AccessibleName));
-                OnPropertyChanged(nameof(ToolTipText));
-            }
-        }
-    }
-
-    /// <summary>The name the tree announces: the name, plus the warning when the folder could not be refreshed.</summary>
-    public string AccessibleName => _warning is null ? _name : $"{_name}, {_warning}";
-
-    /// <summary>The row's tooltip: its path, plus the warning when there is one.</summary>
-    public string ToolTipText => _warning is null ? _fullPath : $"{_fullPath}{Environment.NewLine}{_warning}";
-
-    internal int RetryAttempts { get; set; }
-
-    internal bool RetryPending { get; set; }
-
     /// <summary>Listing generation; a listing that finishes after a newer one started is dropped.</summary>
     internal int LoadVersion { get; set; }
 
@@ -167,7 +124,7 @@ public sealed class WorkspaceItemViewModel : ObservableObject
                 return;
             }
 
-            if (value && (!IsLoaded || !HasListing))
+            if (value && !IsLoaded)
             {
                 _workspace?.LoadFolderInBackground(this);
             }
@@ -202,8 +159,6 @@ public sealed class WorkspaceItemViewModel : ObservableObject
     }
 
     internal void MarkLoaded() => IsLoaded = true;
-
-    internal void MarkListed() => HasListing = true;
 
     internal static WorkspaceItemViewModel Placeholder(WorkspaceItemViewModel parent, WorkspaceItemKind kind, string text) =>
         new(parent, kind, text);

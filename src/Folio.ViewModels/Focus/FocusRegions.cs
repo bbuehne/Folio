@@ -49,6 +49,12 @@ public enum FocusRegion
     /// panel included, so it comes last.
     /// </summary>
     Activity,
+
+    /// <summary>
+    /// The window's Inbox panel (ADR 0844), while it is open. It is drawn at the right edge of the window, the Activity panel
+    /// included, so it comes last.
+    /// </summary>
+    Inbox,
 }
 
 /// <summary>Where Focus Next Region / Focus Previous Region was pressed or chosen (folio-1nw, ADR 0821).</summary>
@@ -107,6 +113,9 @@ public sealed record FocusLayout
 
     /// <summary>The window's Activity panel is open (ADR 0835); it is the last region.</summary>
     public bool Activity { get; init; }
+
+    /// <summary>The window's Inbox panel is open (ADR 0844); it is the last region.</summary>
+    public bool Inbox { get; init; }
 }
 
 /// <summary>
@@ -146,6 +155,7 @@ public static class FocusRegions
         if (layout.HtmlView) ordered.Add(FocusRegion.Preview);
         if (layout.History && layout.TabStrip) ordered.Add(FocusRegion.History);
         if (layout.Activity) ordered.Add(FocusRegion.Activity);
+        if (layout.Inbox) ordered.Add(FocusRegion.Inbox);
         return ordered;
     }
 
@@ -246,6 +256,7 @@ public static class FocusRegions
             HtmlView = htmlView,
             History = tab?.IsHistoryPanelOpen ?? false,
             Activity = window.IsActivityPanelOpen,
+            Inbox = window.IsInboxPanelOpen,
         };
     }
 
@@ -294,9 +305,10 @@ public static class FocusRegions
 
     private static int Rank(FocusRegion region, bool htmlView) => region switch
     {
-        FocusRegion.Activity => int.MaxValue, // right of everything, the History panel included
-        FocusRegion.History => int.MaxValue - 1, // right of the editor area, an HTML tab's isolated view included
-        FocusRegion.Preview when htmlView => int.MaxValue - 2,
+        FocusRegion.Inbox => int.MaxValue, // the right edge of the window, the Activity panel included
+        FocusRegion.Activity => int.MaxValue - 1, // right of the document area, the History panel included
+        FocusRegion.History => int.MaxValue - 2, // right of the editor area, an HTML tab's isolated view included
+        FocusRegion.Preview when htmlView => int.MaxValue - 3,
         _ => (int)region,
     };
 

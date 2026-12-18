@@ -27,7 +27,7 @@ public sealed class ExternalChangeService : IDisposable
     private readonly SettingsStore? _settings;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _reader;
-    private bool _autoReload;
+    private WatchMode _defaultWatchMode;
     private bool _disposed;
 
     /// <summary>Starts reading <paramref name="source"/>'s events.</summary>
@@ -35,7 +35,7 @@ public sealed class ExternalChangeService : IDisposable
     /// <param name="dispatcher">The UI thread.</param>
     /// <param name="dialogs">For "Reload" over unsaved edits and errors.</param>
     /// <param name="closeTab">Closes a tab through its window (the notice's Close action); returns false when cancelled.</param>
-    /// <param name="settings">For "Auto-reload when clean"; null means on.</param>
+    /// <param name="settings">For the watch mode new tabs start in (<c>watchMode.default</c>, ADR 0838); null means <see cref="WatchMode.Live"/>.</param>
     /// <param name="log">Diagnostics; null for none.</param>
     /// <param name="time">The clock for rate limits and grace periods; null for the system clock.</param>
     /// <param name="options">Timing; null for the defaults.</param>
@@ -73,7 +73,7 @@ public sealed class ExternalChangeService : IDisposable
         Time = time ?? TimeProvider.System;
         Options = options ?? new DocumentChangeOptions();
         Options.Validate();
-        _autoReload = settings?.Current.AutoReloadWhenClean ?? true;
+        _defaultWatchMode = settings?.Current.WatchModeDefault ?? WatchMode.Live;
         if (settings is not null)
         {
             settings.Changed += OnSettingsChanged;
@@ -94,8 +94,14 @@ public sealed class ExternalChangeService : IDisposable
     /// </summary>
     public event EventHandler<FileChange>? WatchedFileChanged;
 
-    /// <summary>The "Auto-reload when clean" setting as last read.</summary>
-    public bool AutoReload => _autoReload;
+    /// <summary>
+    /// A tracked tab's <see cref="DocumentTabViewModel.WatchMode"/> changed and its watch follows it (ADR 0838); raised on the UI
+    /// thread. The activity feeds show the mode of the tab of a row.
+    /// </summary>
+    public event EventHandler<DocumentTabViewModel>? WatchModeChanged;
+
+    /// <summary>The watch mode new tabs start in (<c>watchMode.default</c>) as last read. Changing it does not change open tabs.</summary>
+    public WatchMode DefaultWatchMode => _defaultWatchMode;
 
     /// <summary>The event reader (completes after <see cref="Dispose"/>).</summary>
     internal Task Reader => _reader;
@@ -163,6 +169,8 @@ public sealed class ExternalChangeService : IDisposable
     }
 
     internal Task<bool> CloseTabAsync(DocumentTabViewModel tab) => _closeTab(tab);
+
+    internal void OnWatchModeChanged(DocumentTabViewModel tab) => WatchModeChanged?.Invoke(this, tab);
 
     internal void Register(string path, ExternalChangeViewModel model) => _byPath[path] = model;
 
@@ -254,12 +262,12 @@ public sealed class ExternalChangeService : IDisposable
 
     private void OnSettingsChanged(object? sender, SettingsChangedEventArgs e)
     {
-        if (e.OldSettings.AutoReloadWhenClean == e.NewSettings.AutoReloadWhenClean)
+        if (e.OldSettings.WatchModeDefault == e.NewSettings.WatchModeDefault)
         {
             return;
         }
 
-        bool value = e.NewSettings.AutoReloadWhenClean;
+        WatchMode value = e.NewSettings.WatchModeDefault;
         Dispatcher.Post(() =>
         {
             if (_disposed)
@@ -267,10 +275,11 @@ public sealed class ExternalChangeService : IDisposable
                 return;
             }
 
-            _autoReload = value;
+            // The default is for new tabs (ADR 0838): open tabs keep their own mode; only their "differs from default" flag moves.
+            _defaultWatchMode = value;
             foreach (DocumentTabViewModel tab in _tracked.ToArray())
             {
-                tab.ExternalChange.SetAutoReload(value);
+                tab.ExternalChange.OnDefaultWatchModeChanged();
             }
         });
     }

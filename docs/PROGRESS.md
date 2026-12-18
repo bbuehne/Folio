@@ -2763,3 +2763,68 @@ Built to the folio-d64.3.2 / folio-d64.3.3 addendum of ADR 0835 (Accepted (revis
   many tabs wrap (the inset is tested on the panel margin, not looked at with a real wrapped strip); Windows 10 (glyphs rendered from MDL2 here, on Windows 11).
   Of the 30 shots I looked at 6 (history-panel light, activity-follow dark, change-marks light, history-diff dark, README hero dark, interface-size-175); the rest were not
   opened individually.
+
+### Per-tab watch mode core: Static, Monitored, Live (folio-q81.1, ADR 0838)
+
+Built to ADR 0838 (Accepted, owner decisions q47 to q50). Core and ViewModels only; the WPF indicator, menus, status-bar item, tab dot and
+icon, UI test and screenshots are folio-q81.2.
+
+- Core: `Changes.WatchMode { Live = 0, Monitored, Static }` (Live is the zero value so an uninitialised mode keeps watching).
+  `DocumentChangeStateMachine` takes a `WatchMode` instead of the `autoReload` flag; `SetWatchMode` replaces `SetAutoReload`; `WatchMode`
+  and `HasNewerVersionOnDisk` (Monitored with an unanswered ChangedOnDisk / Diverged / LineEndingsOnly notice) are new. Static ignores every
+  file event without touching `LastSeenSha256`. Switching: a change seen but not applied (a rate-limited automatic reload) is evaluated
+  under the new mode, so leaving Live turns it into the notice; becoming Live reloads a clean buffer with a ChangedOnDisk notice (as
+  turning the old setting on did); a reload already running finishes and what arrives meanwhile is evaluated under the new mode; an
+  open notice and a running deletion grace period survive the switch to Static.
+- Settings: `watchMode.default` (`live` | `monitored` | `static`, default `live`) replaces `autoReloadWhenClean` (`FolioSettings.WatchModeDefault`).
+  Migration without a schema bump: when the new key is absent, the old boolean is still read (true: live, false: monitored; an invalid value is a
+  warning under its own key); the new key wins when both exist; the old key is never written and stays in the file for an older Folio;
+  `ResetToDefault("watchMode.default")` removes both (`SettingsSchema.LegacyKeys`). Dropping the legacy read is folio-q81.3.
+- Session: optional `"watchMode"` per tab (`TabSnapshot.WatchMode`, `SessionTab.WatchMode`; names `live`/`monitored`/`static`, read
+  case-insensitively); missing or unknown is null and the tab starts with the default. Schema version unchanged.
+- ViewModels: `DocumentTabViewModel.WatchMode` (owned by the tab), `WatchModeDescription` ("Static: not watching for changes", for the
+  accessible description), `SetWatchModeCommand` (parameter `WatchMode`), static `DescribeWatchMode`. A tab without a mode gets
+  `ExternalChangeService.DefaultWatchMode` when the service first tracks it; session restore sets the saved mode before that; a moved tab keeps
+  its mode. Changing the default changes no open tab. `ExternalChangeViewModel`: follows the tab's mode (machine first, then the watch:
+  Static disposes the watch and unregisters the path, keeps the machine, its notice and its timer, and keeps announcing Folio's own saves to
+  the monitor; leaving Static re-watches with `LastSeenSha256`, and the monitor compares with it at once, so a change made meanwhile is reported
+  and handled by the new mode). New: `HasNewerVersionOnDisk` (the tab dot), `WatchModeDiffersFromDefault` (the tab icon).
+  `ExternalChangeService`: `DefaultWatchMode`, `WatchModeChanged`; the global `AutoReload` and its live propagation are gone.
+- Static save check (`DocumentTabViewModel.SaveToPathAsync`): in Static, before writing a dirty file, the file's hash
+  (`DocumentFile.ComputeDiskHashAsync`) is compared with `Document.Disk.Sha256`, the version the buffer was read from or last written as. A
+  difference, a missing file or a read error sets `IsExternallyChanged` (the change view model marks the machine diverged, as for Keep mine): Save
+  then shows the existing "File changed on disk ... Overwrite" prompt; autosave returns Skipped and stays paused (`AutosaveBlock.ExternalChange`,
+  the existing notice) until the user saves through the prompt or reloads. Live and Monitored do not read the file at save time.
+- Interactions: local history records outside writes only for Monitored/Live tabs (a Static path is not registered, so `DeliverAsync` drops its
+  events before `History.External`); the activity feed lists a Static tab's file from the folder watch, skipping Folio's own save of it (the file
+  still has the write time the tab recorded), and `ActivityRowViewModel.TabWatchMode` / the accessible name show the tab's mode, refreshed on
+  `WatchModeChanged`; follow mode never switches to a Static tab and `FollowSwitchedEventArgs.GoToFirstChangeMark` is false for a Monitored tab
+  (it may be selected; it is never reloaded by follow). Session snapshots on a mode change.
+- Settings UI (kept small): the existing "Reload automatically" toggle row became "New tabs watch files" with three radio buttons (the settings
+  window's existing `ChoiceGroupPanel` pattern, like Change marks; the brief suggested a combo), ids `Setting_WatchMode`,
+  `Setting_WatchMode_Live|Monitored|Static`. `SettingsViewModel.WatchModeDefault` and `WatchModeChoices`.
+- Changed existing tests (per-tab equivalents of the old global behaviour, nothing weakened): the state machine harness takes a `WatchMode`
+  (`autoReload: false` became `WatchMode.Monitored`; "turning auto reload on" became "switching Monitored to Live"); `ExternalChangeServiceTests`
+  "auto reload off" became "Monitored default"; `SettingsStoreTests`, `SettingsViewModelTests`, `SnapStepTests` assert `WatchModeDefault`
+  (Snap's `autoReloadWhenClean` key still works through the legacy read); `ChangeMarksChromeTests`, `SettingsWindowLoadTests`,
+  `SettingsWindowTests` use the new row and id.
+- New tests: Core `WatchModeStateMachineTests` (20: every switch, Static ignoring events, waiting and running reloads across a switch, grace
+  period, the flag's lifecycle), `WatchModeSettingsTests` (16: default, migration of both values and absent, new key wins, invalid keys, write
+  and read back, reset removes the old key, refused out-of-range value), `SessionWatchModeTests` (3: round trip, older session and unknown name,
+  case); ViewModels `WatchModeTests` (25: command and words, watch disposed and re-watched with the last hash, Static to Monitored/Live, Live to
+  Monitored, notice kept into Static, moved tab, flag lifecycle, Static save check with unchanged / changed (decline then confirm) / deleted /
+  unreadable file, Live does not read, autosave pause and autosave of an unchanged file, default for new tabs only, old settings file, session
+  round trip through the real store with an older tab entry, service events), `HistoryCaptureTests` (+1), `ActivityFeedWindowTests` (+4: Static
+  file listed with the mode, own save not listed, follow skips Static, follow selects Monitored without reload or marks).
+- Counts (this worktree, Debug): build 0 warnings; Core 3002 (2993 passed, 9 skipped as before); ViewModels 1097; Architecture 18; Snap 172; App.Wpf
+  `ChangeMarksChromeTests` 3 (XAML only). All passed.
+- Not run (owner is using the machine): App.Wpf window tests (incl. `SettingsWindowLoadTests`) and the FlaUI UI tests (`SettingsWindowTests` id list
+  updated; `ExternalChangeBannerTests`, `AgentSimulatorTests`, `AccessibilityAuditTests` still write `autoReloadWhenClean: false`, which now means
+  "new tabs Monitored" through the legacy read, so they should behave as before). Not verified on screen: the settings row.
+- Known limits: the feed's "own save" test is the file's write time; an outside write landing in the same file-time tick as Folio's own read or
+  write of a Static tab's file would not be listed (cosmetic: nothing is read or written because of it). The Static save check reads the whole file
+  once per save (as a load does). Leaving Static relies on the monitor's comparison at watch time (`ChangeMonitorEngine.AddFile`), which is
+  asynchronous: the notice or reload arrives when the monitor reports, not inside the mode switch.
+- For folio-q81.2 to bind: `DocumentTabViewModel.WatchMode`, `WatchModeDescription`, `SetWatchModeCommand` (CommandParameter a `WatchMode`),
+  `ExternalChange.HasNewerVersionOnDisk` (tab dot), `ExternalChange.WatchModeDiffersFromDefault` (tab icon), `ExternalChange.IsWatching`;
+  `ExternalChangeService.DefaultWatchMode`; `SettingsViewModel.WatchModeDefault` / `WatchModeChoices`; `ActivityRowViewModel.TabWatchMode`.

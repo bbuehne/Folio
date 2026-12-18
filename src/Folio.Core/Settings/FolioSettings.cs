@@ -1,4 +1,5 @@
 using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
+using WatchMode = Folio.Core.Changes.WatchMode;
 
 namespace Folio.Core.Settings;
 
@@ -328,8 +329,12 @@ public sealed record FolioSettings
     /// <summary>Default <see cref="ThemeMode.System"/>.</summary>
     public ThemeMode Theme { get; init; } = ThemeMode.System;
 
-    /// <summary>Default true (SPEC 5.4): reload automatically when a file changes on disk and has no unsaved edits.</summary>
-    public bool AutoReloadWhenClean { get; init; } = true;
+    /// <summary>
+    /// The watch mode new tabs start in (<c>watchMode.default</c>, ADR 0838; default <see cref="WatchMode.Live"/>, owner decision
+    /// q47). Replaces the boolean <c>autoReloadWhenClean</c>, which is still read for one release when this key is absent:
+    /// true means <see cref="WatchMode.Live"/>, false <see cref="WatchMode.Monitored"/>.
+    /// </summary>
+    public WatchMode WatchModeDefault { get; init; } = WatchMode.Live;
 
     /// <summary>Default true (SPEC 5.1): unsaved buffers survive quitting and are restored.</summary>
     public bool HotExit { get; init; } = true;

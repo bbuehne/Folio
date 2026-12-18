@@ -246,10 +246,13 @@
                         <TextBlock Text="{Binding Pages[1].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
                         <StackPanel Visibility="{Binding Groups[files.changes].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.changes].Heading}" Style="{StaticResource SettingsGroupHeading}" />
-                            <s:SettingCard Row="{Binding Rows[autoReloadWhenClean]}">
-                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding AutoReloadWhenClean, Mode=TwoWay}"
-                                          AutomationProperties.AutomationId="Setting_AutoReload" AutomationProperties.Name="{Binding Rows[autoReloadWhenClean].Label}"
-                                          AutomationProperties.HelpText="{Binding Rows[autoReloadWhenClean].HelpText}" />
+                            <s:SettingCard Row="{Binding Rows[watchMode.default]}">
+                                <s:ChoiceGroupPanel AutomationProperties.AutomationId="Setting_WatchMode"
+                                                    AutomationProperties.Name="{Binding Rows[watchMode.default].Label}" AutomationProperties.HelpText="{Binding Rows[watchMode.default].HelpText}">
+                                    <RadioButton MinWidth="0" Content="{Binding WatchModeChoices[0].Label}" Margin="0,0,16,0" IsChecked="{Binding WatchModeDefault, Converter={StaticResource EnumEquals}, ConverterParameter=Live}" AutomationProperties.AutomationId="Setting_WatchMode_Live" />
+                                    <RadioButton MinWidth="0" Content="{Binding WatchModeChoices[1].Label}" Margin="0,0,16,0" IsChecked="{Binding WatchModeDefault, Converter={StaticResource EnumEquals}, ConverterParameter=Monitored}" AutomationProperties.AutomationId="Setting_WatchMode_Monitored" />
+                                    <RadioButton MinWidth="0" Content="{Binding WatchModeChoices[2].Label}" IsChecked="{Binding WatchModeDefault, Converter={StaticResource EnumEquals}, ConverterParameter=Static}" AutomationProperties.AutomationId="Setting_WatchMode_Static" />
+                                </s:ChoiceGroupPanel>
                             </s:SettingCard>
                             <s:SettingCard Row="{Binding Rows[editor.changeMarks]}" DescriptionAutomationId="Setting_ChangeMarksHint">
                                 <s:ChoiceGroupPanel AutomationProperties.AutomationId="Setting_ChangeMarks"

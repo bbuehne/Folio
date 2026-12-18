@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Bridge.Protocol;
+using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.History;
 using Folio.Core.Watching;
@@ -182,9 +183,11 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
                 Record(change.Path, ActivityKind.Created, null, change.ObservedAtUtc, change.Length);
                 break;
             case FolderEntryChangeKind.Changed when !change.IsDirectory:
-                if (_host.FindOpenTab(change.Path) is not null)
+                if (_host.FindOpenTab(change.Path) is { } open && (open.WatchMode != WatchMode.Static || IsOwnWrite(open, change.Path)))
                 {
-                    // The tab's own watch reports this write with its content hash (and stays quiet for Folio's own saves).
+                    // The tab's own watch reports this write with its content hash (and stays quiet for Folio's own saves). A
+                    // Static tab has no watch (ADR 0838), so the folder watch lists its file like any other, except Folio's own
+                    // save of it: the file still has the write time the tab recorded when it wrote (or read) it.
                     break;
                 }
 
@@ -520,10 +523,31 @@ public sealed class ActivityFeedViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// True when the file still has the last write time <paramref name="tab"/> recorded for it (its own save, or the version it
+    /// read): the change the folder watch saw is Folio's own. Metadata only; the file is not opened. False when it cannot be read.
+    /// </summary>
+    private static bool IsOwnWrite(DocumentTabViewModel tab, string path)
+    {
+        if (tab.Document.Disk is not { } disk)
+        {
+            return false;
+        }
+
+        try
+        {
+            return File.GetLastWriteTimeUtc(path) == disk.LastWriteTimeUtc;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     private void UpdateOpenState(ActivityRowViewModel row)
     {
         DocumentTabViewModel? tab = _host.FindOpenTab(row.FullPath);
-        row.SetOpenState(tab is not null, tab?.History is not null);
+        row.SetOpenState(tab is not null, tab?.History is not null, tab?.WatchMode);
     }
 
     private bool Matches(ActivityRowViewModel row) =>

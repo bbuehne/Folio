@@ -1,6 +1,7 @@
 using System.Globalization;
 using Folio.Core.Settings;
 using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
+using WatchMode = Folio.Core.Changes.WatchMode;
 
 namespace Folio.ViewModels.Settings;
 
@@ -94,6 +95,14 @@ public static class SettingsCatalog
         new(DefaultViewMode.Rendered, "Rendered"),
         new(DefaultViewMode.Split, "Split"),
         new(DefaultViewMode.Raw, "Raw"),
+    ];
+
+    /// <summary>The choices for the watch mode new tabs start in (ADR 0838), in the order of the ADR's owner decision.</summary>
+    public static IReadOnlyList<SettingsChoice<WatchMode>> WatchModeChoices { get; } =
+    [
+        new(WatchMode.Live, "Live"),
+        new(WatchMode.Monitored, "Monitored"),
+        new(WatchMode.Static, "Static"),
     ];
 
     /// <summary>The choices for how the marks of a change another program made stay on the page (ADR 0834).</summary>
@@ -230,9 +239,9 @@ public static class SettingsCatalog
             "tab color colour repository repo git project automatic stripe", s => s.Display.ColorTabsByRepository) with { Glyph = "" },
 
         // ---- Files ----
-        Switch("autoReloadWhenClean", "files", "files.changes", "Reload automatically",
-            "When a file has no unsaved edits, show the new version at once and highlight what changed.",
-            "auto reload agent watch external change", s => s.AutoReloadWhenClean) with { Glyph = "" },
+        Value("watchMode.default", "files", "files.changes", "New tabs watch files",
+            "Live shows a new version at once and highlights what changed. Monitored tells you a newer version is on disk. Static does not watch. Each tab can be changed on its own.",
+            "auto reload automatically agent watch external change live monitored static mode", s => Choice(WatchModeChoices, s.WatchModeDefault)) with { Glyph = "" },
         Value("editor.changeMarks", "files", "files.changes", "Change marks",
             "How long Folio marks what another program changed. F8 and Shift+F8 step through the marks.",
             "change marks highlight highlights changed agent external outside f8 next previous clear fade keep persist",

@@ -198,10 +198,28 @@ internal static class SessionJson
             ViewMode = Str(json["viewMode"]),
             ViewState = json["viewState"] is JsonObject viewJson ? ReadViewState(viewJson) : TabViewState.Empty,
             Color = Str(json["color"]) is { Length: > 0 and <= 32 } color ? color : null,
+            WatchMode = ParseWatchMode(Str(json["watchMode"])),
             Disk = disk,
             Buffer = buffer,
         };
     }
+
+    /// <summary>The stored name of a watch mode (<c>live</c>, <c>monitored</c>, <c>static</c>; ADR 0838).</summary>
+    internal static string WatchModeName(Changes.WatchMode mode) => mode switch
+    {
+        Changes.WatchMode.Monitored => "monitored",
+        Changes.WatchMode.Static => "static",
+        _ => "live",
+    };
+
+    /// <summary>Parses a stored watch mode name; a missing or unknown name is null (the tab starts with the default).</summary>
+    internal static Changes.WatchMode? ParseWatchMode(string? name) => name?.Trim().ToLowerInvariant() switch
+    {
+        "live" => Changes.WatchMode.Live,
+        "monitored" => Changes.WatchMode.Monitored,
+        "static" => Changes.WatchMode.Static,
+        _ => null,
+    };
 
     private static TabViewState ReadViewState(JsonObject json)
     {
@@ -248,6 +266,7 @@ internal static class SessionJson
                 ["blobs"] = blobs,
             },
             ["color"] = tab.Color,
+            ["watchMode"] = tab.WatchMode is { } watch ? WatchModeName(watch) : null,
             ["disk"] = tab.Disk is { } disk ? HotExitBufferFormat.DiskToJson(disk) : null,
             ["buffer"] = tab.Buffer is { } buffer
                 ? new JsonObject { ["file"] = buffer.FileName, ["sha256"] = buffer.Sha256, ["length"] = buffer.Length }

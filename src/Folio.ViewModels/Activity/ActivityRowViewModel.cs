@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Folio.Core.Changes;
 using Folio.ViewModels.History;
 
 namespace Folio.ViewModels.Activity;
@@ -40,6 +41,7 @@ public sealed class ActivityRowViewModel : ObservableObject
     private long? _size;
     private bool _isOpenInTab;
     private bool _canShowChanges;
+    private WatchMode? _tabWatchMode;
     private string _timeText = string.Empty;
 
     internal ActivityRowViewModel(ActivityFeedViewModel feed, string fullPath, string relativePath)
@@ -106,6 +108,12 @@ public sealed class ActivityRowViewModel : ObservableObject
     /// <summary>True while a tab (in any window) shows the file.</summary>
     public bool IsOpenInTab => _isOpenInTab;
 
+    /// <summary>
+    /// The watch mode of the tab that shows the file (ADR 0838: the row shows it, since the feed lists a Static tab's file from the
+    /// folder watch), or null when no tab shows it.
+    /// </summary>
+    public WatchMode? TabWatchMode => _tabWatchMode;
+
     /// <summary>"Go to tab" for an open file, "Open" otherwise: the panel's label for <see cref="OpenCommand"/>.</summary>
     public string OpenText => _isOpenInTab ? "Go to tab" : "Open";
 
@@ -137,6 +145,7 @@ public sealed class ActivityRowViewModel : ObservableObject
         TimeText,
         SizeText,
         _isOpenInTab ? "open in a tab" : string.Empty,
+        _tabWatchMode is { } mode ? DocumentTabViewModel.DescribeWatchMode(mode) : string.Empty,
     }.Where(s => s.Length > 0));
 
     /// <summary>Open the file in a tab, or go to its tab.</summary>
@@ -188,16 +197,19 @@ public sealed class ActivityRowViewModel : ObservableObject
         OnPropertyChanged(nameof(AccessibleName));
     }
 
-    internal void SetOpenState(bool isOpenInTab, bool canShowChanges)
+    internal void SetOpenState(bool isOpenInTab, bool canShowChanges, WatchMode? tabWatchMode = null)
     {
         canShowChanges &= _kind != ActivityKind.Deleted;
-        if (_isOpenInTab == isOpenInTab && _canShowChanges == canShowChanges)
+        tabWatchMode = isOpenInTab ? tabWatchMode : null;
+        if (_isOpenInTab == isOpenInTab && _canShowChanges == canShowChanges && _tabWatchMode == tabWatchMode)
         {
             return;
         }
 
         _isOpenInTab = isOpenInTab;
         _canShowChanges = canShowChanges;
+        _tabWatchMode = tabWatchMode;
+        OnPropertyChanged(nameof(TabWatchMode));
         OnPropertyChanged(nameof(IsOpenInTab));
         OnPropertyChanged(nameof(OpenText));
         OnPropertyChanged(nameof(CanShowChanges));

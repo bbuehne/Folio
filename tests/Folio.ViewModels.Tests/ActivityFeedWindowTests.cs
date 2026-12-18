@@ -224,6 +224,109 @@ public sealed class ActivityFeedWindowTests : IDisposable
         Assert.Same(b, window.ActiveTab);
     }
 
+    // ---- watch modes (ADR 0838) ----------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_Static_tab_s_file_is_listed_from_the_folder_watch_and_the_row_shows_the_tab_s_mode()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        string watched = Write("live.md");
+        string unwatched = Write("static.md");
+        DocumentTabViewModel live = (await window.OpenDocumentAsync(watched, Ct)).Tab!;
+        DocumentTabViewModel stat = (await window.OpenDocumentAsync(unwatched, Ct)).Tab!;
+        stat.WatchMode = Folio.Core.Changes.WatchMode.Static;
+
+        await AgentAsync(Write("live.md", "changed\n")); // the tab's own watch reports this one
+        Write("static.md", "changed\n");
+        File.SetLastWriteTimeUtc(unwatched, stat.Document.Disk!.LastWriteTimeUtc.AddSeconds(2)); // a later write than the tab's
+        await AgentAsync(unwatched); // nothing else would: the folder watch lists it
+        _time.Advance(TimeSpan.FromSeconds(1));
+
+        ActivityRowViewModel row = Assert.Single(window.ActivityFeed.Rows);
+        Assert.Equal("static.md", row.Name);
+        Assert.Equal(Folio.Core.Changes.WatchMode.Static, row.TabWatchMode);
+        Assert.Contains("Static: not watching for changes", row.AccessibleName, StringComparison.Ordinal);
+        Assert.Equal("x\n", stat.Document.Text); // never reloaded
+
+        stat.WatchMode = Folio.Core.Changes.WatchMode.Monitored; // the row follows the tab's mode
+        Assert.Equal(Folio.Core.Changes.WatchMode.Monitored, row.TabWatchMode);
+        await window.CloseTabAsync(stat, Ct);
+        Assert.Null(row.TabWatchMode);
+        Assert.Equal(Folio.Core.Changes.WatchMode.Live, live.WatchMode);
+    }
+
+    [Fact]
+    public async Task Folio_s_own_save_of_a_Static_tab_is_not_listed_but_an_outside_write_after_it_is()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        string path = Write("static.md");
+        DocumentTabViewModel tab = (await window.OpenDocumentAsync(path, Ct)).Tab!;
+        tab.WatchMode = Folio.Core.Changes.WatchMode.Static;
+
+        tab.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(1, 1, "mine ")]);
+        Assert.True(await tab.SaveAsync(Ct));
+        await AgentAsync(path); // the folder watch sees Folio's own write
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Empty(window.ActivityFeed.Rows);
+
+        File.WriteAllText(path, "agent\n");
+        File.SetLastWriteTimeUtc(path, tab.Document.Disk!.LastWriteTimeUtc.AddSeconds(2)); // a later write, whatever the clock's resolution
+        await AgentAsync(path);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("static.md", Assert.Single(window.ActivityFeed.Rows).Name);
+    }
+
+    [Fact]
+    public async Task Follow_never_switches_to_a_Static_tab()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        b.WatchMode = Folio.Core.Changes.WatchMode.Static;
+        window.ActiveTab = a;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        window.ActivityFeed.Follow.IsOn = true;
+
+        Write("b.md", "agent\n");
+        File.SetLastWriteTimeUtc(b.FilePath!, b.Document.Disk!.LastWriteTimeUtc.AddSeconds(2));
+        await AgentAsync(b.FilePath!);
+        await window.ActivityFeed.Follow.Idle;
+        _time.Advance(TimeSpan.FromSeconds(5));
+
+        Assert.Same(a, window.ActiveTab);
+        Assert.Equal("x\n", b.Document.Text);
+        Assert.Single(window.ActivityFeed.Rows); // still listed
+    }
+
+    [Fact]
+    public async Task Follow_may_select_a_Monitored_tab_but_never_reloads_it_or_asks_for_change_marks()
+    {
+        WindowViewModel window = await OpenFolderAsync();
+        DocumentTabViewModel a = (await window.OpenDocumentAsync(Write("a.md"), Ct)).Tab!;
+        DocumentTabViewModel b = (await window.OpenDocumentAsync(Write("b.md"), Ct)).Tab!;
+        b.WatchMode = Folio.Core.Changes.WatchMode.Monitored;
+        window.ActiveTab = a;
+        _time.Advance(TimeSpan.FromSeconds(5));
+        var asked = new List<string>();
+        b.EditorActionRequested += (_, e) => asked.Add(e.Action);
+        var switched = new List<FollowSwitchedEventArgs>();
+        window.ActivityFeed.Follow.Switched += (_, e) => switched.Add(e);
+        window.ActivityFeed.Follow.IsOn = true;
+
+        byte[] bytes = Encoding.UTF8.GetBytes("agent\n");
+        File.WriteAllBytes(b.FilePath!, bytes);
+        await _service.DeliverAsync(new FileChange(
+            _time.GetUtcNow(), b.FilePath!, FileChangeKind.Changed, b.Document.Disk!.Sha256,
+            new FileContentSnapshot(Folio.Core.Text.ContentHash.Compute(bytes), bytes.Length, File.GetLastWriteTimeUtc(b.FilePath!), bytes)));
+        await window.ActivityFeed.Follow.Idle;
+
+        Assert.Same(b, window.ActiveTab); // selected: its notice is there
+        Assert.Equal("x\n", b.Document.Text); // not reloaded
+        Assert.True(b.ExternalChange.HasNewerVersionOnDisk);
+        Assert.False(Assert.Single(switched).GoToFirstChangeMark);
+        Assert.Empty(asked);
+    }
+
     // ---- the panel's wiring (folio-d64.3.2) ----------------------------------------------------------------------------
 
     [Fact]

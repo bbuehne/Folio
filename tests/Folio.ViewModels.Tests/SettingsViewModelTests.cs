@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Folio.Core.Settings;
 using Folio.ViewModels.Settings;
 using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
+using WatchMode = Folio.Core.Changes.WatchMode;
 using Xunit;
 using static Folio.ViewModels.Tests.SettingsHarness;
 using static Folio.ViewModels.Tests.TestToken;
@@ -28,7 +29,8 @@ public sealed class SettingsViewModelTests
         Assert.Equal([DefaultViewMode.Rendered, DefaultViewMode.Split, DefaultViewMode.Raw], vm.DefaultViewModeChoices.Select(c => c.Value));
         Assert.Equal(ChangeMarksMode.UntilNextWrite, vm.ChangeMarks); // ADR 0834
         Assert.Equal([ChangeMarksMode.UntilNextWrite, ChangeMarksMode.UntilCleared, ChangeMarksMode.Fade], vm.ChangeMarksChoices.Select(c => c.Value));
-        Assert.True(vm.AutoReloadWhenClean);
+        Assert.Equal(WatchMode.Live, vm.WatchModeDefault); // ADR 0838 (replaced AutoReloadWhenClean)
+        Assert.Equal([WatchMode.Live, WatchMode.Monitored, WatchMode.Static], vm.WatchModeChoices.Select(c => c.Value));
         Assert.True(vm.HotExit);
         Assert.False(vm.AutosaveEnabled);
         Assert.False(vm.IsAutosaveDelayEnabled);
@@ -111,7 +113,7 @@ public sealed class SettingsViewModelTests
         vm.Theme = ThemeMode.Dark;
         vm.DefaultViewMode = DefaultViewMode.Split;
         vm.ChangeMarks = ChangeMarksMode.UntilCleared;
-        vm.AutoReloadWhenClean = false;
+        vm.WatchModeDefault = WatchMode.Static;
         vm.HotExit = false;
         vm.AutosaveEnabled = true;
         vm.AutosaveDelayText = "3";
@@ -136,7 +138,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal(ThemeMode.Dark, s.Theme);
         Assert.Equal(DefaultViewMode.Split, s.View.DefaultMode);
         Assert.Equal(ChangeMarksMode.UntilCleared, s.Editor.ChangeMarks);
-        Assert.False(s.AutoReloadWhenClean);
+        Assert.Equal(WatchMode.Static, s.WatchModeDefault);
         Assert.False(s.HotExit);
         Assert.True(s.Autosave.Enabled);
         Assert.Equal(3000, s.Autosave.DelayMs);

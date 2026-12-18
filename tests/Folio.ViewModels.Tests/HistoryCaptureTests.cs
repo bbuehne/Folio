@@ -219,6 +219,32 @@ public sealed class HistoryCaptureTests : IDisposable
         Assert.Equal(0, _recorder.Counts.Accepted);
     }
 
+    [Fact]
+    public async Task Outside_writes_are_recorded_only_while_the_tab_is_Monitored_or_Live()
+    {
+        // ADR 0838: a Static tab reads nothing, so its file's outside writes are not in history; Monitored and Live record them
+        // whether or not the tab reloads.
+        DocumentTabViewModel tab = await OpenAsync("a.md", "v0\n");
+
+        tab.WatchMode = Folio.Core.Changes.WatchMode.Static;
+        await ExternalWriteAsync(tab, "v1\n"); // an event that still arrives after the watch was disposed
+        Assert.Equal([HistoryVersionKind.Opened], (await VersionsAsync(tab.FilePath!)).Select(v => v.Kind));
+
+        tab.WatchMode = Folio.Core.Changes.WatchMode.Monitored;
+        await ExternalWriteAsync(tab, "v2\n");
+        Assert.Equal("v0\n", tab.Document.Text); // Monitored: not reloaded, but recorded
+
+        tab.WatchMode = Folio.Core.Changes.WatchMode.Live;
+        await tab.ExternalChange.ReloadCommand.ExecuteAsync(null);
+        await ExternalWriteAsync(tab, "v3\n");
+        Assert.Equal("v3\n", tab.Document.Text);
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal([Hash("v0\n"), Hash("v2\n"), Hash("v3\n")], versions.Select(v => v.Hash));
+        Assert.Equal(HistoryVersionKind.External, versions[1].Kind);
+        Assert.Equal(HistoryVersionKind.External, versions[2].Kind);
+    }
+
     // ---- saved --------------------------------------------------------------------------------------------------------
 
     [Theory]

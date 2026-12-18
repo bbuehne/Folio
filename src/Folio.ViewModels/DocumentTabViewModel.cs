@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Changes;
 using Folio.Core.Documents;
 using Folio.Core.Session;
 using Folio.ViewModels.Documents;
@@ -724,6 +725,15 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             if (!_isDirty && !_isExternallyChanged)
             {
                 return SaveOutcome.NothingToSave; // Do not touch the file's timestamp for agents watching it.
+            }
+
+            if (_watchMode == WatchMode.Static && !_isExternallyChanged && _filePath is { } staticPath
+                && !await StaticDiskUnchangedAsync(staticPath, cancellationToken).ConfigureAwait(true))
+            {
+                // Nothing watched a Static tab's file (ADR 0838): it changed since Folio read or wrote it, so this save is one that
+                // would overwrite someone else's version. The tab now knows it (the change view model treats it like Keep mine):
+                // a manual save asks below, autosave pauses with its "changed on disk" notice until the user resolves it.
+                IsExternallyChanged = true;
             }
 
             if (autosave)

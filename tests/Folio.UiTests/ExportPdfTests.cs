@@ -86,14 +86,54 @@ public class ExportPdfTests
         ["index.html", "css/site.css", "css/base.css", "fonts/fixture.woff2", "images/sample.png", "images/mark.svg", "js/app.js"];
 
     /// <summary>
-    /// folio-hgo (ADR 0613): an HTML tab prints and exports to PDF too, with no editor page: the host's copy of the page with
-    /// scripts off goes to the hidden print view. Scripts run in the view by default, so the user is told they did not run in
-    /// the PDF, along with the files the page refers to that could not be included.
+    /// folio-hgo (ADR 0613): an HTML tab prints and exports to PDF too, with no editor page. With scripts off in the view (the
+    /// Disable scripts setting) the host's scripts-off copy goes to the hidden print view, and the user is told about the files
+    /// the page refers to that could not be included; no scripts line, since the view does not run them either.
     /// </summary>
     [Fact]
-    public void File_Export_PDF_writes_a_pdf_of_an_html_document_and_reports_that_its_scripts_did_not_run()
+    public void File_Export_PDF_of_an_html_document_with_scripts_off_reports_the_files_it_could_not_include()
     {
         using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "html": { "scriptsEnabledByDefault": false } }""");
+        string text = ExportSiteToPdfAndReadReport(workspace, expectReport: true)!;
+        Assert.Contains("files, frames or objects the page refers to are not included", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("did not run", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// folio-o6j (ADR 0849): scripts run in the view by default, but in the Raw view there is no rendered view to print, so the
+    /// export falls back to the scripts-off copy and the user is told why, and that the page's scripts did not run in the PDF.
+    /// </summary>
+    [Fact]
+    public void File_Export_PDF_of_a_scripted_html_document_in_raw_view_falls_back_and_reports_that_its_scripts_did_not_run()
+    {
+        using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "view": { "defaultMode": "raw" } }""");
+        string text = ExportSiteToPdfAndReadReport(workspace, expectReport: true)!;
+        Assert.Contains("files, frames or objects the page refers to are not included", text, StringComparison.Ordinal);
+        Assert.Contains("The page could not be printed as the rendered view shows it, because the view", text, StringComparison.Ordinal);
+        Assert.Contains("The page's 2 scripts did not run", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// folio-o6j (ADR 0849): scripts run in the view by default and the tab shows its rendered view, so Export to PDF prints the
+    /// isolated view's own page as shown, after the settle: a PDF is written and there is nothing to report (the page shows
+    /// what it loaded, and its scripts ran).
+    /// </summary>
+    [Fact]
+    public void File_Export_PDF_of_a_scripted_html_document_in_the_rendered_view_prints_the_view_and_reports_nothing()
+    {
+        using var workspace = new TestWorkspace();
+        Assert.Null(ExportSiteToPdfAndReadReport(workspace, expectReport: false));
+    }
+
+    /// <summary>
+    /// Opens the export-site fixture, exports it to PDF through File &gt; Export &gt; PDF..., checks the PDF and that the source is
+    /// unchanged, and returns the text of the message after the export (closing it), or null when none appeared and none was
+    /// expected.
+    /// </summary>
+    private static string? ExportSiteToPdfAndReadReport(TestWorkspace workspace, bool expectReport)
+    {
         foreach (string relative in SiteFiles)
         {
             string folder = Path.GetDirectoryName(relative) ?? string.Empty;
@@ -135,17 +175,26 @@ public class ExportPdfTests
         Assert.True(written.Length > 1000, $"the PDF is suspiciously small ({written.Length} bytes)");
         Assert.Equal("%PDF-", Encoding.Latin1.GetString(written, 0, 5));
 
-        Window report = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
-            ?? throw new TimeoutException("The omissions message did not appear.");
-        Assert.Equal("Exported \"index.html\" to PDF with omissions", report.Title);
-        string text = string.Join("\n", report.FindAllDescendants().Select(e => e.Name));
-        Assert.Contains("files, frames or objects the page refers to are not included", text, StringComparison.Ordinal);
-        Assert.Contains("The page's 2 scripts did not run", text, StringComparison.Ordinal);
-        FolioApp.Find(report, "OkButton").AsButton().Invoke();
-        Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout, Poll).Result, "the message must close");
+        string? text = null;
+        if (expectReport)
+        {
+            Window report = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), FolioApp.Timeout, Poll).Result
+                ?? throw new TimeoutException("The omissions message did not appear.");
+            Assert.Equal("Exported \"index.html\" to PDF with omissions", report.Title);
+            text = string.Join("\n", report.FindAllDescendants().Select(e => e.Name));
+            FolioApp.Find(report, "OkButton").AsButton().Invoke();
+            Assert.True(Retry.WhileTrue(() => FolioApp.TryDialog(window, "ShellDialog") is not null, FolioApp.Timeout, Poll).Result, "the message must close");
+        }
+        else
+        {
+            // The message follows the write at once when there is one; give it a few seconds to prove there is none.
+            Window? unexpected = Retry.WhileNull(() => FolioApp.TryDialog(window, "ShellDialog"), TimeSpan.FromSeconds(3), Poll).Result;
+            Assert.True(unexpected is null, $"no message was expected after a live print, but \"{unexpected?.Title}\" appeared");
+        }
 
         Assert.Equal(before, File.ReadAllBytes(file));
         Assert.Equal(["page.pdf"], Directory.GetFiles(workspace.Root, "*.pdf").Select(Path.GetFileName));
+        return text;
     }
 
     /// <summary>

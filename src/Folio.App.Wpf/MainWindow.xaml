@@ -103,7 +103,7 @@
                               IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Static}" />
                 </MenuItem>
                 <!-- Keep the end of a growing file in view (folio-a0n.3, ADR 0846); on by default for .log files. -->
-                <MenuItem Header="_Follow End" Tag="view.followEnd" AutomationProperties.AutomationId="Menu_View_FollowEnd"
+                <MenuItem Header="Follow En_d" Tag="view.followEnd" AutomationProperties.AutomationId="Menu_View_FollowEnd"
                           IsChecked="{Binding Window.ActiveTab.FollowEnd, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
                 <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->

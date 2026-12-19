@@ -63,6 +63,7 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     private readonly HashSet<InboxItemViewModel> _items = [];
     private readonly HashSet<InboxItemViewModel> _toasted = [];
     private readonly Dictionary<InboxItemViewModel, InboxToast> _shown = [];
+    private bool _toastsEnabled = true;
     private bool _disposed;
 
     /// <param name="inbox">The app's Inbox.</param>
@@ -93,6 +94,35 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     /// <summary>What waits for the person: Inbox items (<see cref="InboxViewModel.OpenItemCount"/>) and sessions that ask to
     /// connect (<see cref="SessionPermissionPromptViewModel.PendingCount"/>).</summary>
     public int Count => _inbox.OpenItemCount + ConnectRequestCount;
+
+    /// <summary>
+    /// Whether toasts may be shown (owner answer q54: the <c>connections.inboxToasts</c> setting, off by default; the app keeps this in
+    /// step with it). While false the presenter is never called for a new item; turning it off takes back the toasts shown while it
+    /// was on (and calls nothing when none were). Items that arrived while it was off get no toast when it is turned on. True when
+    /// constructed. UI thread.
+    /// </summary>
+    public bool ToastsEnabled
+    {
+        get => _toastsEnabled;
+        set
+        {
+            if (_toastsEnabled == value)
+            {
+                return;
+            }
+
+            _toastsEnabled = value;
+            if (!value)
+            {
+                foreach (InboxItemViewModel item in _shown.Keys.ToList())
+                {
+                    Withdraw(item);
+                }
+            }
+
+            OnPropertyChanged();
+        }
+    }
 
     /// <summary>Sessions that ask to connect (ADR 0844 amendment).</summary>
     public int ConnectRequestCount => _prompt?.PendingCount ?? 0;
@@ -287,7 +317,7 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
 
     private void Consider(InboxItemViewModel item)
     {
-        if (_toasts is null || !ShouldToast(item, _toasted.Contains(item)))
+        if (_toasts is null || !_toastsEnabled || !ShouldToast(item, _toasted.Contains(item)))
         {
             return;
         }

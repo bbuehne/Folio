@@ -54,6 +54,9 @@ public sealed partial class AppViewModel
         _connections = new ConnectionsViewModel(store, gate, inbox, _dispatcher);
         _sessionPermission = new SessionPermissionPromptViewModel(gate, store, _dispatcher, attention);
         _inboxNotifications = new InboxNotifications(inbox, toasts, _sessionPermission, isFolioForeground);
+        // Toasts follow connections.inboxToasts (owner answer q54, off by default): while it is off the presenter is never called.
+        _inboxNotifications.ToastsEnabled = store.Current.Connections.InboxToasts;
+        store.Changed += OnInboxToastsSettingChanged;
         _ = inbox.History.LoadAsync(); // reports its own failure in the panel
         OnPropertyChanged(nameof(Inbox));
         OnPropertyChanged(nameof(InboxNotifications));
@@ -87,8 +90,28 @@ public sealed partial class AppViewModel
         return window;
     }
 
+    private void OnInboxToastsSettingChanged(object? sender, SettingsChangedEventArgs e)
+    {
+        bool on = e.NewSettings.Connections.InboxToasts;
+        if (on != e.OldSettings.Connections.InboxToasts)
+        {
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed && _inboxNotifications is { } notifications)
+                {
+                    notifications.ToastsEnabled = on;
+                }
+            });
+        }
+    }
+
     private void DisposeInbox()
     {
+        if (_inbox is not null && _settingsStore is { } store)
+        {
+            store.Changed -= OnInboxToastsSettingChanged;
+        }
+
         _inboxNotifications?.Dispose();
         _sessionPermission?.Dispose();
         _connections?.Dispose();

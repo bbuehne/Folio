@@ -270,6 +270,18 @@ remain the always-available signals.
   the panel still opens at the item); a toast is taken back after answering and all are gone after Folio exits; the portable zip
   shows none; turning Folio off in Settings, System, Notifications stops them without a restart.
 
+7. **Off by default behind a switch (owner answer q54, Accepted (owner)).** New setting `connections.inboxToasts`, default **false**,
+   on Settings > Connections under the Claude sessions switch: "Inbox notifications", "Show a Windows notification for urgent Inbox
+   items (installed copies only)." (`InstalledOnly`, so the switch is disabled in development builds). It stays off until the owner
+   has verified toasts on an installed copy. While it is off **no WinRT toast call runs**: `InboxNotifications.ToastsEnabled` (kept in
+   step with the setting by `AppViewModel`, no restart) never calls the presenter, and the shell's `LazyToastPresenter` makes the
+   `WindowsToastPresenter` and its `WinRtToastPlatform` only at the first toast, so no notifier, setting read or history call happens.
+   Turning it off takes back the toasts shown while it was on (`Withdraw` per toast; nothing is called when none were shown), and
+   exit takes toasts back only if the platform was made. Items that arrived while it was off get no toast when it is turned on.
+   Tests: ViewModels +3 (switch off never calls the presenter and turning it on needs no restart, off takes back shown toasts;
+   off with none shown calls nothing; the setting's round trip through settings.json and its catalog row); App.Wpf +2 (switch off:
+   no presenter or platform is made, not even the setting read or the exit clear; the lazy presenter makes one at the first toast
+   and forwards clicks); the FlaUI settings test lists the new control ids (not run here).
 ## Amendment (folio-ltg.14, 2026-12-18): answers to items Claude went ahead on
 
 Accepted (revisit). An item whose status is `assumed` (ADR 0840 amendment folio-ltg.14) shows "Claude went ahead assuming: ..."

@@ -361,7 +361,7 @@ internal sealed class PrimaryShell
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
         automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
         display?.Attach(appViewModel, windowManager, application.Dispatcher, _ready.Task); // commands run once the session is restored
-        Notifications.WindowsToastPresenter? toasts = null;
+        Notifications.LazyToastPresenter? toasts = null;
         Notifications.InboxToastActivation? toastActivation = null;
         if (inbox is not null)
         {
@@ -709,7 +709,7 @@ internal sealed class PrimaryShell
     /// The toast presenter and its click routing (folio-ltg.10), or nulls when this copy shows no toasts (<see
     /// cref="Notifications.ToastAvailability"/>): not installed, portable, or a separate data folder. Logs which.
     /// </summary>
-    private (Notifications.WindowsToastPresenter?, Notifications.InboxToastActivation?) CreateToasts(AppViewModel app)
+    private (Notifications.LazyToastPresenter?, Notifications.InboxToastActivation?) CreateToasts(AppViewModel app)
     {
         ILogger log = _logging.LoggerFactory.CreateLogger("Folio.Toasts");
         (bool installed, bool portable, string? appId) = Updates.VelopackStartup.ToastIdentity();
@@ -721,7 +721,8 @@ internal sealed class PrimaryShell
         }
 
         log.LogInformation("Inbox toasts use the app id {AppId}", appId);
-        var toasts = new Notifications.WindowsToastPresenter(new Notifications.WinRtToastPlatform(appId!), log);
+        // Made at the first toast only: while connections.inboxToasts is off (the default, owner answer q54) no WinRT toast call runs.
+        var toasts = new Notifications.LazyToastPresenter(() => new Notifications.WindowsToastPresenter(new Notifications.WinRtToastPlatform(appId!), log));
         var activation = new Notifications.InboxToastActivation(toasts, _dispatcher!, async e =>
         {
             if (_shuttingDown)

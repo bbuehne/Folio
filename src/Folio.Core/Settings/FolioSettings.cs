@@ -398,4 +398,11 @@ public sealed record ConnectionSettings
     /// their hello with <c>error connectorOff</c>, and switching it off ends the sessions that are connected.
     /// </summary>
     public bool ClaudeSessions { get; init; }
+
+    /// <summary>
+    /// Default false (<c>connections.inboxToasts</c>, owner answer q54, ADR 0844 as built folio-ltg.10): a Windows notification for a
+    /// high-priority Inbox item (installed copies only). Off until the owner has verified toasts on an installed copy; while off,
+    /// Folio makes no toast call at all.
+    /// </summary>
+    public bool InboxToasts { get; init; }
 }

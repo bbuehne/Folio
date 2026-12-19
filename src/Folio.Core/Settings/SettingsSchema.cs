@@ -108,6 +108,7 @@ internal static class SettingsSchema
         list.Add(new SettingDescriptor<StringListSetting>("history.exclude", s => s.History.Exclude, (s, v) => s with { History = s.History with { Exclude = v } }, Parsers.StringList(HistorySettings.MaxExcludePatterns, HistorySettings.MaxExcludePatternLength, Folio.Core.History.HistoryExclusions.ValidatePattern, StringComparer.OrdinalIgnoreCase), Writers.StringList));
 
         list.Add(new SettingDescriptor<bool>("connections.claudeSessions", s => s.Connections.ClaudeSessions, (s, v) => s with { Connections = s.Connections with { ClaudeSessions = v } }, Parsers.Bool, Writers.Bool));
+        list.Add(new SettingDescriptor<bool>("connections.inboxToasts", s => s.Connections.InboxToasts, (s, v) => s with { Connections = s.Connections with { InboxToasts = v } }, Parsers.Bool, Writers.Bool));
 
         return list;
     }

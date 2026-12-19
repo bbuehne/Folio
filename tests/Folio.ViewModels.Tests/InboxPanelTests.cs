@@ -241,6 +241,73 @@ public sealed class InboxPanelTests : IDisposable
     }
 
     [Fact]
+    public async Task With_the_toast_switch_off_the_presenter_is_never_called_and_turning_it_on_needs_no_restart()
+    {
+        // Owner answer q54: connections.inboxToasts ships off; while off the presenter (and the WinRT platform behind it) is untouched.
+        Assert.False(FolioSettings.Defaults.Connections.InboxToasts);
+        using var t = new TestApp();
+        using var settings = new SettingsHarness();
+        t.App.AttachSettings(settings.Store, new FakeSettingsPresenter(), _time);
+        var inbox = new InboxViewModel(t.Dispatcher);
+        var toasts = new Toasts();
+        t.App.AttachInbox(inbox, new InboxGate(), toasts);
+        Assert.False(t.App.InboxNotifications!.ToastsEnabled);
+        (_, IInboxSessionSink sink) = await ConnectAsync(inbox);
+
+        sink.Receive(Add("off", InboxPriority.High));
+        sink.End(InboxSessionEnd.Bye);
+        Assert.Empty(toasts.Shown);
+        Assert.Empty(toasts.Withdrawn);
+        Assert.Equal(0, toasts.Subscribers);
+
+        settings.Store.Update(s => s with { Connections = s.Connections with { InboxToasts = true } });
+        t.Dispatcher.Pump();
+        Assert.True(t.App.InboxNotifications.ToastsEnabled);
+        (_, IInboxSessionSink sink2) = await ConnectAsync(inbox, "s-2");
+        sink2.Receive(Add("on", InboxPriority.High, session: "s-2"));
+        Assert.Equal(["on"], toasts.Shown.Select(x => x.ItemId));
+
+        // Off again: the toast shown while it was on is taken back; nothing new is shown.
+        settings.Store.Update(s => s with { Connections = s.Connections with { InboxToasts = false } });
+        t.Dispatcher.Pump();
+        Assert.Equal(["on"], toasts.Withdrawn.Select(x => x.ItemId));
+        sink2.Receive(Add("later", InboxPriority.High, session: "s-2"));
+        Assert.Single(toasts.Shown);
+    }
+
+    [Fact]
+    public void Turning_toasts_off_with_none_shown_calls_nothing()
+    {
+        var inbox = new InboxViewModel(_dispatcher);
+        var toasts = new Toasts();
+        using var notifications = new InboxNotifications(inbox, toasts);
+        notifications.ToastsEnabled = false;
+        notifications.ToastsEnabled = true;
+        notifications.ToastsEnabled = false;
+        Assert.Empty(toasts.Withdrawn);
+        Assert.Empty(toasts.Shown);
+    }
+
+    [Fact]
+    public void The_toast_switch_round_trips_through_settings_json_and_is_on_the_Connections_page()
+    {
+        using var settings = new SettingsHarness("""{ "connections": { "inboxToasts": true } }""");
+        Assert.True(settings.Store.Current.Connections.InboxToasts);
+        using var vm = new SettingsViewModel(settings.Store, _dispatcher, new FakeDialogs());
+        Assert.True(vm.InboxToasts);
+        SettingInfo row = SettingsCatalog.Row("connections.inboxToasts");
+        Assert.Equal("Show a Windows notification for urgent Inbox items (installed copies only).", row.Description);
+        Assert.Equal(("connections", "connections.connectors", "connections.inboxToasts"), (row.PageId, row.GroupId, row.Key));
+
+        vm.InboxToasts = false;
+        Assert.False(settings.Store.Current.Connections.InboxToasts);
+        string written = settings.ReadFile()!;
+        Assert.Contains("inboxToasts", written, StringComparison.Ordinal);
+        using var reread = new SettingsHarness(written);
+        Assert.False(reread.Store.Current.Connections.InboxToasts);
+    }
+
+    [Fact]
     public async Task No_toast_while_Folio_is_the_foreground_window_and_none_later_for_that_item()
     {
         var inbox = new InboxViewModel(_dispatcher);
@@ -445,12 +512,20 @@ public sealed class InboxPanelTests : IDisposable
 
         public List<InboxToast> Withdrawn { get; } = [];
 
-        public event EventHandler<InboxToastActivatedEventArgs>? Activated;
+        private EventHandler<InboxToastActivatedEventArgs>? _activated;
+
+        public int Subscribers { get; private set; }
+
+        public event EventHandler<InboxToastActivatedEventArgs>? Activated
+        {
+            add { _activated += value; Subscribers++; }
+            remove { _activated -= value; Subscribers--; }
+        }
 
         public void Show(InboxToast toast) => Shown.Add(toast);
 
         public void Withdraw(InboxToast toast) => Withdrawn.Add(toast);
 
-        public void Click(string session, string item) => Activated?.Invoke(this, new InboxToastActivatedEventArgs(session, item));
+        public void Click(string session, string item) => _activated?.Invoke(this, new InboxToastActivatedEventArgs(session, item));
     }
 }

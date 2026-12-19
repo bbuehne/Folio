@@ -380,6 +380,10 @@ public static class SettingsCatalog
             "Claude Code sessions with the folio-link mod, through folio bridge. They may show items in the Inbox and receive your answers; they never see your documents. Off: a session that connects waits while Folio asks you (Allow this session, Always allow, Deny), and switching off ends the connected ones.",
             "claude code session inbox connector connection bridge folio-link mod docket questions answers agent",
             s => s.Connections.ClaudeSessions) with { Glyph = "\uE8BD" },
+        Switch("connections.inboxToasts", "connections", "connections.connectors", "Inbox notifications",
+            "Show a Windows notification for urgent Inbox items (installed copies only).",
+            "toast notification windows urgent high priority inbox alert popup action center", s => s.Connections.InboxToasts)
+            with { Glyph = "\uEA8F", InstalledOnly = true },
 
         // ---- Updates and about ----
         Action("#version", "about", "about.updates", "Version",

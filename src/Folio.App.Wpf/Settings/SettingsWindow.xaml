@@ -678,6 +678,12 @@
                                           AutomationProperties.AutomationId="Setting_ClaudeSessions" AutomationProperties.Name="{Binding Rows[connections.claudeSessions].Label}"
                                           AutomationProperties.HelpText="{Binding Rows[connections.claudeSessions].HelpText}" />
                             </s:SettingCard>
+                            <!-- Toasts for urgent Inbox items (folio-ltg.10, owner answer q54): off by default; while off Folio makes no toast call. -->
+                            <s:SettingCard Row="{Binding Rows[connections.inboxToasts]}" DescriptionAutomationId="Setting_InboxToastsHint">
+                                <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding InboxToasts, Mode=TwoWay}" IsEnabled="{Binding Rows[connections.inboxToasts].IsAvailable}"
+                                          AutomationProperties.AutomationId="Setting_InboxToasts" AutomationProperties.Name="{Binding Rows[connections.inboxToasts].Label}"
+                                          AutomationProperties.HelpText="{Binding Rows[connections.inboxToasts].HelpText}" />
+                            </s:SettingCard>
                         </StackPanel>
                     </StackPanel>
 

@@ -189,6 +189,83 @@ public sealed class InboxToastTests
         Assert.Equal([("s/1", "q 1")], clicks);
     }
 
+    // ---- the switch (owner answer q54): off means no platform object at all ----
+
+    [Fact]
+    public void With_the_switch_off_no_presenter_or_platform_is_made_even_for_an_urgent_item()
+    {
+        int made = 0;
+        var platform = new FakePlatform();
+        using var lazy = new LazyToastPresenter(() =>
+        {
+            made++;
+            return new WindowsToastPresenter(platform, new ListLogger());
+        });
+        var inbox = new Folio.ViewModels.Inbox.InboxViewModel(new InlineDispatcher());
+        using var notifications = new InboxNotifications(inbox, lazy) { ToastsEnabled = false };
+        Folio.Core.SessionBridge.IInboxSessionSink sink = ConnectSession(inbox);
+
+        sink.Receive(new Folio.Core.SessionBridge.SessionItemAdd(
+            "s-1", "q1", Folio.Core.SessionBridge.InboxItemKind.Question, "Urgent", "Body", [], null, null, Folio.Core.SessionBridge.InboxPriority.High, false));
+        notifications.ToastsEnabled = true;
+        notifications.ToastsEnabled = false; // nothing was shown: turning off calls nothing
+        sink.End(Folio.Core.SessionBridge.InboxSessionEnd.Bye);
+
+        Assert.Equal(0, made);
+        Assert.False(lazy.IsCreated);
+        Assert.Equal(0, platform.ReadSettingCalls);
+        Assert.Empty(platform.Shown);
+        Assert.Empty(platform.Removed);
+        lazy.Dispose();
+        Assert.Equal(0, platform.RemoveAllCalls); // exit takes nothing back either
+        Assert.False(platform.Disposed);
+    }
+
+    [Fact]
+    public void The_lazy_presenter_makes_the_real_one_at_the_first_toast_and_forwards_clicks()
+    {
+        int made = 0;
+        var platform = new FakePlatform();
+        var lazy = new LazyToastPresenter(() =>
+        {
+            made++;
+            return new WindowsToastPresenter(platform, new ListLogger());
+        });
+        var clicks = new List<string>();
+        lazy.Activated += (_, e) => clicks.Add(e.ItemId);
+
+        lazy.Withdraw(Sample); // before any toast: nothing made, nothing called
+        Assert.Equal(0, made);
+
+        lazy.Show(Sample);
+        lazy.Show(Sample with { ItemId = "q2" });
+        Assert.Equal(1, made);
+        Assert.Equal(2, platform.Shown.Count);
+        platform.Shown[0].Activated(ToastXml.Launch("s-1", "q1"));
+        Assert.Equal(["q1"], clicks);
+
+        lazy.Withdraw(Sample);
+        Assert.Single(platform.Removed);
+        lazy.Dispose();
+        Assert.Equal(1, platform.RemoveAllCalls);
+        Assert.True(platform.Disposed);
+    }
+
+    private static Folio.Core.SessionBridge.IInboxSessionSink ConnectSession(Folio.ViewModels.Inbox.InboxViewModel inbox)
+    {
+        var hello = new Folio.Core.SessionBridge.SessionHello("s-1", "Work", @"C:\src", "test/1");
+        Folio.Core.SessionBridge.InboxAttachResult result = ((Folio.Core.SessionBridge.IInboxHost)inbox)
+            .AttachAsync(hello, new NullPeer(), CancellationToken.None).GetAwaiter().GetResult();
+        return result.Sink!;
+    }
+
+    private sealed class NullPeer : Folio.Core.SessionBridge.IInboxSessionPeer
+    {
+        public Task SendAnswerAsync(Folio.Core.SessionBridge.SessionAnswer answer, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task ReportAsync(Folio.Core.SessionBridge.SessionError error, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
     // ---- the click's route ----
 
     [Fact]
@@ -300,7 +377,13 @@ public sealed class InboxToastTests
 
         public bool Disposed { get; private set; }
 
-        public ToastSetting ReadSetting() => Setting;
+        public int ReadSettingCalls { get; private set; }
+
+        public ToastSetting ReadSetting()
+        {
+            ReadSettingCalls++;
+            return Setting;
+        }
 
         public void Show(string xml, string tag, string group, Action<string> activated)
         {

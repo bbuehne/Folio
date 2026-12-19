@@ -13,6 +13,13 @@ public sealed partial class SettingsViewModel
         set => Commit(_shown.Connections.ClaudeSessions == value, s => s with { Connections = s.Connections with { ClaudeSessions = value } }, nameof(ClaudeSessionsConnection));
     }
 
+    /// <summary>Windows notifications for urgent Inbox items (<c>connections.inboxToasts</c>, off by default, owner answer q54). Takes effect without a restart.</summary>
+    public bool InboxToasts
+    {
+        get => _shown.Connections.InboxToasts;
+        set => Commit(_shown.Connections.InboxToasts == value, s => s with { Connections = s.Connections with { InboxToasts = value } }, nameof(InboxToasts));
+    }
+
     /// <summary>What the Claude sessions connector may do ("Show items in the Inbox and receive your answers").</summary>
     public string ClaudeSessionsCapabilities => ConnectorCatalog.ClaudeSessions.Capabilities;
 

@@ -3373,3 +3373,16 @@ ame; heading text as mdast-util-to-string gives it), HtmlLinkScanner (AngleSharp
   forward from the in-process `Activated` event (undocumented for unpackaged apps; if not, the panel still opens at the item); toast
   taken back after answering and all gone after exit; portable zip shows none; turning Folio's notifications off in Windows Settings
   stops them without a restart. FlaUI cannot see toasts; no FlaUI test was added.
+
+### M9: Inbox toasts ship off behind a Settings switch (folio-ltg.10, owner answer q54, ADR 0844 as built item 7)
+
+- Built: setting `connections.inboxToasts` (Core `ConnectionSettings.InboxToasts`, `SettingsSchema`, default false), catalog row
+  "Inbox notifications" on Settings > Connections (installed copies only), `SettingsViewModel.InboxToasts`, the card in
+  `SettingsWindow.xaml` (`Setting_InboxToasts`, `Setting_InboxToastsHint`). `InboxNotifications.ToastsEnabled` follows the setting
+  through `AppViewModel` without a restart; off takes back toasts shown while on. App.Wpf `LazyToastPresenter`: the WinRT platform is
+  made only at the first toast, so with the switch off no WinRT toast call runs at all. Branch merged with main 41c86a2 (folio-ltg.14);
+  the only conflict was ADR 0844 (both sections kept). Main's folio-ltg.14 amendment in ADR 0844 had two control characters where
+  backticks were (`assumed`, `asCorrection: true`); fixed in the merge.
+- Counts (Debug, -m:2 -nodeReuse:false, solution build once: 0 warnings 0 errors): ViewModels 1273/1273; Core 3492 total, 0 failed
+  (9 skipped); Architecture 18/18; App.Wpf `InboxToastTests` 29/29. Not run: other App.Wpf tests, FlaUI (`SettingsWindowTests` now
+  lists the two new ids), Snap, Playwright. The Connections page with the new card has no screenshot yet.

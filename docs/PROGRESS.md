@@ -3334,7 +3334,21 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - New tests: Core LinkScannerTests (27 shared slug vectors, slugger JS lowercasing, Markdown links/images/references with positions, code/comments/autolinks/footnotes ignored, raw HTML links and ids, badge image in a link, escapes and entities in destinations, link cap, HTML hrefs/sources/ids/base) and LinkIndexTests (problems incl. ../, %20, <angle> and unicode/duplicate/prefixed/case-insensitive anchors, ignored schemes, case note, backlinks with line and context, skipped and gitignored folders not read but valid as targets, all caps, content change re-reads one document, create/rename/delete, ignore file and folder events re-list, children-only ignored, dispose cancels, unreadable root, anchor rules): 56 cases. ViewModels ProblemsPanelViewModelTests 6 + ProblemsPanelWindowTests 1. App.Wpf ProblemsPanelTests 6 (window-free: the control laid out by Measure/Arrange, never shown). Vitest 	ests/unit/links/sluggerParity.test.ts 28. FlaUI ProblemsPanelUiTests 1, written, not run.
 - Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3446 (3437 passed, 9 skipped as before); ViewModels 1240/1240; Architecture 18/18; App.Wpf only ProblemsPanelTests 6/6 and the four menu/gesture structure tests (ActivityPanelTests window structure, ChangeMarksChromeTests View access keys, MenuAccessKeyTests every item, ShellLogicTests gesture bindings) 4/4; web pnpm run ci passed (82 files, 1990 Vitest tests, typecheck, lint, build).
 - Not run (machine-load rule; CI runs them): the rest of App.Wpf, all FlaUI (including the new ProblemsPanelUiTests), Snap, Playwright. Not verified: the panel by eye in light/dark/high contrast (no Folio.Snap screenshot), Narrator reading the rows and live summaries, Ctrl+Shift+M reaching the shell from inside the editor page in the running app, and real FileSystemWatcher events driving the index (only fake events in tests). After the last build two changes were compiled by project builds only: the rows' LinkRow automation id (App.Wpf) and the FlaUI test (UiTests).
-- Follow-up: folio-d64.10.1 (whether to report links the preview refuses, such as root-absolute paths).
+- Follow-up: folio-d64.10.1 (whether to report links the preview refuses, such as root-absolute paths). Done, next section.
+
+### M9: link checker lists root-absolute, drive and UNC links as notes (folio-d64.10.1, ADR 0845 addendum)
+- Built: root-absolute (`/x`, `\x`), drive (`C:/x`, `C:\x`) and network (`\\server`, `//server`) links, which the preview refuses to open
+  (ADR 0232), are Problems entries of the existing note severity (`LinkProblemKind.RootAbsoluteLink`, `DrivePathLink`, `NetworkLink`;
+  `IsNote`). `LinkTarget` gained `Refusal` (`LinkRefusal`), set by `LinkResolver` where it already refused, so which links the preview
+  opens is unchanged. Notes are not counted as broken links; the panel summary now says "N notes." Scope is the checker's: no code
+  spans or blocks, external links or `#anchors`. No setting.
+- Changed tests (and why): ViewModels `ProblemsPanelViewModelTests` summary now expects "1 note." (was "1 note about letter case.", no
+  longer true with other note kinds); Core `LinkIndexTests` first test no longer has a root-absolute and a drive link in `index.md`
+  (they now yield notes; covered by the new test instead).
+- New tests: Core `LinkIndexTests.Links_the_preview_refuses_are_notes_...`, `LinkResolverTests.Refused_path_forms_say_which_form_they_are`
+  (9 cases), ViewModels `Links_the_preview_refuses_are_notes_and_do_not_count_as_broken_links`.
+- Counts (Debug, -m:2 -nodeReuse:false): build 0 warnings; Core 3783 (3770 passed, 13 skipped); ViewModels 1314/1314; App.Wpf 594/594.
+- Not verified: the note rows in a running WPF window (the panel's existing note styling is reused, not changed); FlaUI.
 ### M9: append-aware reload of a growing file and Follow End (folio-a0n.3, ADR 0846 Accepted (revisit))
 
 - Built: Core `DocumentAppend.TryDecode` (exact SHA-256 of the old prefix against the buffer's `Disk.Sha256`, strict decode of the added

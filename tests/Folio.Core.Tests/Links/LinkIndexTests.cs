@@ -61,7 +61,7 @@ public sealed class LinkIndexTests
             "[spaced](my%20file.md) [angle](<my file.md>) [up](docs/../guide.md) [html part](docs/page.html#part)",
             "[missing](nothere.md) [bad anchor](guide.md#intro-2) [bad html anchor](docs/page.html#gone)",
             "![logo](img/logo.png) ![gone](img/gone.png) [self](#index) [self bad](#nowhere)",
-            "[web](https://example.com/x.md) [mail](mailto:a@b.c) [ftp](ftp://x/y.md) [data](data:text/plain,x) [root](/abs.md) [drive](C:/x.md)",
+            "[web](https://example.com/x.md) [mail](mailto:a@b.c) [ftp](ftp://x/y.md) [data](data:text/plain,x)",
             ""));
 
         using LinkIndex index = await BuiltAsync(root);
@@ -80,6 +80,50 @@ public sealed class LinkIndexTests
         Assert.Equal("File not found: nothere.md", missing.Message);
         Assert.Equal(Path.Combine(root, "index.md"), missing.SourcePath);
         Assert.Equal(4, index.Snapshot.DocumentsRead); // index.md, guide.md, my file.md, page.html
+    }
+
+    [Fact]
+    public async Task Links_the_preview_refuses_are_notes_and_external_anchor_and_code_links_are_not()
+    {
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md", "# A\n");
+        Write(temp.Path, "index.md", string.Join('\n',
+            "[root](/docs/a.md) [back](\\docs\\a.md)",
+            "[drive](C:/x.md) [drive back](C:\\x.md) [lower](d:/y.md)",
+            "[unc](\\\\\\\\server\\\\share\\\\a.md) [slashes](//server/share) ![img](/img/p.png)",
+            "[web](https://example.com/x.md) [mail](mailto:a@b.c) [anchor](#index) [ok](a.md) [no](missing.md)",
+            "`[code](/in/code.md)`",
+            "",
+            "```",
+            "[fenced](C:/fenced.md)",
+            "```",
+            "# Index",
+            ""));
+        Write(temp.Path, "page.html", "<a href=\"/site/a.html\">x</a> <a href=\"C:\\x.html\">y</a> <a href=\"https://example.com/\">z</a>");
+
+        using LinkIndex index = await BuiltAsync(temp.Path);
+
+        Assert.Equal(
+            [
+                ("index.md", 1, LinkProblemKind.RootAbsoluteLink, "/docs/a.md"),
+                ("index.md", 1, LinkProblemKind.RootAbsoluteLink, "\\docs\\a.md"),
+                ("index.md", 2, LinkProblemKind.DrivePathLink, "C:/x.md"),
+                ("index.md", 2, LinkProblemKind.DrivePathLink, "C:\\x.md"),
+                ("index.md", 2, LinkProblemKind.DrivePathLink, "d:/y.md"),
+                ("index.md", 3, LinkProblemKind.NetworkLink, "\\\\server\\share\\a.md"),
+                ("index.md", 3, LinkProblemKind.NetworkLink, "//server/share"),
+                ("index.md", 3, LinkProblemKind.RootAbsoluteLink, "/img/p.png"),
+                ("index.md", 4, LinkProblemKind.MissingFile, "missing.md"),
+                ("page.html", 1, LinkProblemKind.RootAbsoluteLink, "/site/a.html"),
+                ("page.html", 1, LinkProblemKind.DrivePathLink, "C:\\x.html"),
+            ],
+            Rows(index));
+        LinkProblem[] notes = [.. index.Snapshot.Problems.Where(p => p.IsNote)];
+        Assert.Equal(10, notes.Length);
+        Assert.Equal("Folio does not open root-absolute links (/docs/a.md). Use a path relative to this file.", notes[0].Message);
+        Assert.Equal("Folio does not open links to drive paths (C:/x.md). Use a path relative to this file.", notes[2].Message);
+        Assert.Equal("Folio does not open network (UNC) links (//server/share).", notes[6].Message);
+        Assert.False(index.Snapshot.Problems.Single(p => p.Kind == LinkProblemKind.MissingFile).IsNote);
     }
 
     [Fact]

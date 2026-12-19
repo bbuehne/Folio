@@ -91,11 +91,26 @@ public sealed class ProblemsPanelViewModelTests : IDisposable
         Assert.Equal(3, _panel.ErrorCount);
         Assert.Equal(1, _panel.NoteCount);
         Assert.Equal("Problems (4)", _panel.ProblemsHeader);
-        Assert.Equal("3 broken links in 1 file (2 Markdown and HTML files checked). 1 note about letter case.", _panel.ProblemsSummary);
+        Assert.Equal("3 broken links in 1 file (2 Markdown and HTML files checked). 1 note.", _panel.ProblemsSummary);
         ProblemRowViewModel gone = _panel.Problems[1];
         Assert.Equal("index.md, line 3: Broken link: File not found: gone.md", gone.AccessibleName);
         Assert.Equal(("index.md", string.Empty, "Line 3"), (gone.FileName, gone.Folder, gone.LineText));
         Assert.Null(_panel.StatusText);
+    }
+
+    [Fact]
+    public async Task Links_the_preview_refuses_are_notes_and_do_not_count_as_broken_links()
+    {
+        Write("index.md", "# Index\n\n[root](/docs/a.md) [drive](C:/x.md)\n");
+        _panel.Activate();
+        await IdleAsync();
+
+        Assert.Equal(["Note", "Note"], _panel.Problems.Select(r => r.KindText));
+        Assert.All(_panel.Problems, r => Assert.True(r.IsNote));
+        Assert.Equal(0, _panel.ErrorCount);
+        Assert.Equal(2, _panel.NoteCount);
+        Assert.Equal("No broken links in 1 Markdown or HTML file. 2 notes.", _panel.ProblemsSummary);
+        Assert.Contains("Folio does not open root-absolute links", _panel.Problems[0].Message, StringComparison.Ordinal);
     }
 
     [Fact]

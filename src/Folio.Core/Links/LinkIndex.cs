@@ -547,7 +547,22 @@ public sealed class LinkIndex : IDisposable
             LinkTarget resolved = LinkResolver.Resolve(target, source.FullPath);
             if (resolved.Kind != LinkTargetKind.LocalFile || resolved.Path is not { } path)
             {
-                return; // http, https, mailto, other schemes and links the preview refuses: never checked, never fetched
+                // http, https, mailto and other schemes are never checked or fetched. A path form the preview refuses is listed as a
+                // note, since clicking it does nothing (folio-d64.10.1); it is not looked up on disk.
+                switch (resolved.Refusal)
+                {
+                    case LinkRefusal.RootAbsolute:
+                        Report(source, link, LinkProblemKind.RootAbsoluteLink, $"Folio does not open root-absolute links ({Shown(target)}). Use a path relative to this file.");
+                        break;
+                    case LinkRefusal.DrivePath:
+                        Report(source, link, LinkProblemKind.DrivePathLink, $"Folio does not open links to drive paths ({Shown(target)}). Use a path relative to this file.");
+                        break;
+                    case LinkRefusal.Network:
+                        Report(source, link, LinkProblemKind.NetworkLink, $"Folio does not open network (UNC) links ({Shown(target)}).");
+                        break;
+                }
+
+                return;
             }
 
             checkedLinks++;

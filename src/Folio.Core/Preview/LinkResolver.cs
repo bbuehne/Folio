@@ -16,15 +16,32 @@ public enum LinkTargetKind
     LocalFile,
 }
 
+/// <summary>Why a path link was refused when it is one of the path forms the preview never opens (folio-d64.10.1).</summary>
+public enum LinkRefusal
+{
+    /// <summary>Some other reason (unknown scheme, malformed URL, control characters, an untitled document).</summary>
+    Other,
+
+    /// <summary>A root-absolute path: <c>/docs/a.md</c> or <c>\docs\a.md</c>.</summary>
+    RootAbsolute,
+
+    /// <summary>A drive path: <c>C:/x.md</c> or <c>C:\x.md</c>.</summary>
+    DrivePath,
+
+    /// <summary>A network path: <c>\\server\share</c> or <c>//server/share</c>.</summary>
+    Network,
+}
+
 /// <summary>A resolved preview link.</summary>
 /// <param name="Kind">What to do with it.</param>
 /// <param name="Uri">The URL for <see cref="LinkTargetKind.External"/>.</param>
 /// <param name="Path">The full file path for <see cref="LinkTargetKind.LocalFile"/>.</param>
 /// <param name="Fragment">The decoded <c>#fragment</c> of a local link (without <c>#</c>), if any.</param>
 /// <param name="Reason">Why a link was refused, for the log.</param>
-public sealed record LinkTarget(LinkTargetKind Kind, Uri? Uri = null, string? Path = null, string? Fragment = null, string? Reason = null)
+/// <param name="Refusal">For a refused link: which path form it was (<see cref="LinkRefusal.Other"/> when none).</param>
+public sealed record LinkTarget(LinkTargetKind Kind, Uri? Uri = null, string? Path = null, string? Fragment = null, string? Reason = null, LinkRefusal Refusal = LinkRefusal.Other)
 {
-    public static LinkTarget Refuse(string reason) => new(LinkTargetKind.Refused, Reason: reason);
+    public static LinkTarget Refuse(string reason, LinkRefusal refusal = LinkRefusal.Other) => new(LinkTargetKind.Refused, Reason: reason, Refusal: refusal);
 }
 
 /// <summary>
@@ -86,16 +103,18 @@ public static partial class LinkResolver
         if (scheme.Success)
         {
             // A one-letter "scheme" is a drive letter (C:\x, C:x).
-            return scheme.Length == 2 ? LinkTarget.Refuse("absolute drive path") : ResolveExternal(link, scheme.Value[..^1].ToLowerInvariant());
+            return scheme.Length == 2 ? LinkTarget.Refuse("absolute drive path", LinkRefusal.DrivePath) : ResolveExternal(link, scheme.Value[..^1].ToLowerInvariant());
         }
 
         if (link[0] is '/' or '\\')
         {
-            return LinkTarget.Refuse("root-absolute or UNC path");
+            return LinkTarget.Refuse("root-absolute or UNC path", IsSeparator(link, 1) ? LinkRefusal.Network : LinkRefusal.RootAbsolute);
         }
 
         return ResolveRelative(link, documentPath);
     }
+
+    private static bool IsSeparator(string value, int index) => index < value.Length && value[index] is '/' or '\\';
 
     private static readonly char[] TrimmedChars = [.. Enumerable.Range(0, 0x21).Select(i => (char)i)];
 
@@ -168,7 +187,7 @@ public static partial class LinkResolver
         string relative = decoded.Replace('/', Path.DirectorySeparatorChar);
         if (relative[0] == Path.DirectorySeparatorChar || Path.IsPathRooted(relative))
         {
-            return LinkTarget.Refuse("root-absolute or UNC path");
+            return LinkTarget.Refuse("root-absolute or UNC path", IsSeparator(decoded, 1) ? LinkRefusal.Network : LinkRefusal.RootAbsolute);
         }
 
         string last = relative[(relative.LastIndexOf(Path.DirectorySeparatorChar) + 1)..];

@@ -113,13 +113,16 @@ public sealed class RemoteDataFetcher : IDisposable
         }
         catch (Exception e) when (e is HttpRequestException or IOException or SocketException)
         {
-            return DataReadResult.Fail(DocumentFileProblem.Refused, $"the data could not be fetched ({e.Message})");
+            string reason = e is HttpRequestException { InnerException: RemoteProxyTunnelException tunnel } ? tunnel.Message : e.Message;
+            return DataReadResult.Fail(DocumentFileProblem.Refused, WithNote($"the data could not be fetched ({reason})", uri!));
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return DataReadResult.Fail(DocumentFileProblem.Refused, $"the server did not answer within {_client.Timeout.TotalSeconds:0} s");
+            return DataReadResult.Fail(DocumentFileProblem.Refused, WithNote($"the server did not answer within {_client.Timeout.TotalSeconds:0} s", uri!));
         }
     }
+
+    private string WithNote(string problem, Uri uri) => _guard.DirectConnectionNote(uri) is { } note ? problem + ". " + note : problem;
 
     public void Dispose() => _client.Dispose();
 

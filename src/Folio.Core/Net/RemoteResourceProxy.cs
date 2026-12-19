@@ -101,8 +101,10 @@ public sealed record RemoteProxyOptions
 
 /// <summary>
 /// Fetches a web view's remote request in the host (ADR 0407) so the connection goes to an address the host checked
-/// (<see cref="RemoteAddressGuard"/>), never to one Chromium resolved by itself. The answer is buffered whole (WebView2 needs the
-/// content complete when the request's deferral completes) up to a cap, and passed back with the server's status and headers,
+/// (<see cref="RemoteAddressGuard"/>), never to one Chromium resolved by itself. The answer is buffered whole up to a cap: WebView2
+/// documents that <c>CoreWebView2WebResourceResponse.Content</c> "must have all the content data available by the time the
+/// WebResourceRequested event deferral of this response is completed", so a stream still being filled from the network may not
+/// be handed over (ADR 0407 addendum, folio-qs3). It is passed back with the server's status and headers,
 /// less cookies, hop-by-hop and encoding headers. Never throws for a network, HTTP or size problem: every outcome is an answer.
 /// </summary>
 public sealed class RemoteResourceProxy : IDisposable
@@ -204,13 +206,13 @@ public sealed class RemoteResourceProxy : IDisposable
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return Fail(RemoteFetchOutcome.TimedOut, $"no answer within {_options.Timeout.TotalSeconds:0} s");
+            return Fail(RemoteFetchOutcome.TimedOut, WithNote($"no answer within {_options.Timeout.TotalSeconds:0} s", uri));
         }
         catch (Exception e) when (e is HttpRequestException or IOException or SocketException or AuthenticationException or InvalidOperationException)
         {
             return Find<RemoteAddressRefusedException>(e) is { } refused
                 ? Fail(RemoteFetchOutcome.Refused, refused.Message)
-                : Fail(RemoteFetchOutcome.Failed, "the request failed (" + Innermost(e).Message + ")");
+                : Fail(RemoteFetchOutcome.Failed, WithNote("the request failed (" + (Find<RemoteProxyTunnelException>(e) ?? Innermost(e)).Message + ")", uri));
         }
         finally
         {
@@ -298,6 +300,9 @@ public sealed class RemoteResourceProxy : IDisposable
 
         return new RemoteFetchResponse(outcome, code, phrase, headers, null, problem);
     }
+
+    /// <summary><paramref name="problem"/>, plus the automatic-proxy note when it may explain a failed direct connection.</summary>
+    private string WithNote(string problem, Uri uri) => _guard.DirectConnectionNote(uri) is { } note ? problem + ". " + note : problem;
 
     private static async Task<byte[]?> ReadCappedAsync(Stream stream, long cap, CancellationToken cancellationToken)
     {

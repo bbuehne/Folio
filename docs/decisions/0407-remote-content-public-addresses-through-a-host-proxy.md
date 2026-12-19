@@ -99,7 +99,7 @@ Pooled keep-alive connections stay on the address checked when they were opened.
   by `connect-src https:`), WebRTC ICE/STUN packets to any host and port, and `<link rel=preconnect>` (a TCP/TLS connect
   with no request). None can carry an HTTP request to a local web service, but they can reach local ports. DNS prefetch
   still leaks names to the resolver.
-- **Limits (folio-qs3):** answers are buffered: above 20 MiB (Markdown) or 64 MiB (HTML) a single answer fails; `Range`
+- **Limits (folio-qs3; see the addendum below: buffering stays, a manual system proxy is now used):** answers are buffered: above 20 MiB (Markdown) or 64 MiB (HTML) a single answer fails; `Range`
   keeps video working in parts. Networks that require an HTTP proxy cannot load remote content in Folio (no proxy, as for
   chart data). Up to 6 answers at a time per proxy, so memory is bounded by 6 times the cap.
 - Tests: Core `RemoteAddressPolicyTests` (the address table, every literal spelling and local name refused without the
@@ -129,3 +129,85 @@ Pooled keep-alive connections stay on the address checked when they were opened.
   (`3fff::/20`), RFC 6052 (NAT64), RFC 3056 (6to4), RFC 4291 (IPv4-mapped and -compatible).
 - WebView2: `CoreWebView2WebResourceResponse.Content` must be complete when the deferral completes; `WebResourceRequested`
   is raised for http, https and file URLs (not WebSockets).
+
+## Addendum 2026-12-19 (folio-qs3): answers stay buffered; a manual system proxy is used as a CONNECT tunnel to the checked address
+
+- **Status:** Accepted (revisit). Also amends ADR 0310 (chart data: "no proxy") and closes the question of `folio-xqi`.
+
+**1. Streaming is not allowed by WebView2, so answers stay buffered.** The .NET reference for
+`CoreWebView2WebResourceResponse.Content` (and the Win32 `ICoreWebView2WebResourceResponse::get_Content`, checked 2026-12-19,
+SDK 1.0.4370.26 to 1.0.4438-prerelease) says: "Stream must have all the content data available by the time the
+WebResourceRequested event deferral of this response is completed." A stream that is still being filled from the network when
+the deferral completes is outside that contract (it may happen to work in one runtime and stall or truncate in another), and
+there is no other response API for incremental content. So nothing changes: 20 MiB (Markdown images) and 64 MiB (HTML view)
+per answer, 6 at a time per proxy, `Range` forwarded so media still loads in parts; a single answer above the cap fails (502,
+reason "the answer is larger than N MiB"). Not done, and why: spooling large answers to a temporary file would also meet the
+contract and lower memory, but it writes remote bytes to disk and does not let anything above the cap through; it is not needed
+while the caps hold. The real streaming option stays the in-process forward proxy listed under Alternatives (Chromium connects
+to it with `--proxy-server` and it checks each CONNECT); not pursued here.
+
+**2. Proxy.** The handler's own proxy support cannot be used: with `UseProxy` the handler sends the *name* to the proxy
+(`CONNECT name:443`, or an absolute-form request for http), and the proxy resolves it itself, which is exactly the second,
+unchecked resolution ADR 0407 removed. Instead the handler keeps `UseProxy = false` and the guard's `ConnectCallback` does the
+tunnelling:
+
+- `RemoteAddressGuard.ConnectAsync` first resolves and checks the name exactly as before (`ResolveAllowedAsync`: public, not this
+  machine's, 5 s). Only then, if a manual proxy applies to the URL's scheme and host, `RemoteProxyTunnel` connects to the proxy
+  and sends `CONNECT <checked IP literal>:<port> HTTP/1.1` (IPv6 in brackets), for each allowed address in turn until the proxy
+  answers 2xx; the stream after the proxy's answer head is returned. The handler then speaks to that stream as to a direct
+  connection: TLS with the URL's host as SNI and for certificate validation, and `Host: <name>` in an origin-form request.
+- The proxy is never given a name for the target, so it has nothing to resolve and cannot be steered to another (internal)
+  address; a refused name never reaches the proxy at all (the check runs first). Each new connection resolves and checks again,
+  so rebinding between connections is refused as before. The proxy itself is the user's own configured server and may be on a
+  private or loopback address; it is not judged by the public-address rule (it is not the document's target).
+- Settings: `WindowsSystemProxy.Current` reads `WinHttpGetIEProxyConfigForCurrentUser` (the active connection's Internet
+  settings, cached 10 s): the "Use a proxy server" list (`host:port` for all, or `http=...;https=...`; `socks=` and `https://`
+  proxies are not used, user info in the proxy URL is refused) and the bypass list (`<local>`, `*` patterns, optional port;
+  a bypassed host connects directly, still only to the checked address). `RemoteAddressGuard.ForSystem()` is used by the Markdown
+  image and HTML view proxies and by chart data; a guard created without settings connects directly (tests, export helpers).
+- **Not supported, with a clear message:** automatic configuration (WPAD auto-detect or a PAC script). Evaluating a PAC
+  script means running a JavaScript file from the network in the host; WinHTTP can do it, but its answer is only "which proxy",
+  and adding it is a separate decision. With only automatic configuration, Folio connects directly; a failed or timed-out
+  request's reason then ends with "Windows is set to find its proxy automatically (PAC script or auto-detect); Folio does not use
+  an automatic proxy configuration for remote content. Set a proxy server manually ...". When both are set, the manual server is
+  used. Proxy authentication is not supported (no credentials are sent): a `407` fails with "the proxy server ... requires
+  sign-in; Folio does not send proxy credentials". An unreachable proxy fails with "the proxy server ... could not be reached".
+  Some proxies allow CONNECT only to port 443; plain-http remote content through such a proxy fails with the proxy's status in
+  the reason (an absolute-form http request would let the proxy resolve the name, so it is not used as a fallback).
+- Environment variables (`HTTPS_PROXY` and friends) are not read: Folio follows the Windows setting only.
+
+**Tests (Core, loopback only, no internet):** `SystemProxyTests`: through a fake CONNECT proxy the CONNECT target is the
+checked `127.0.0.1:port` and the server sees `Host: pinned.example:port` in origin form; a name resolving to `::1`/`10.0.0.7`,
+a private literal and `localhost` are refused and the proxy gets no connection; a rebound second answer is refused and the proxy
+saw only the first, checked literal; https through the proxy sends SNI `pinned.example` (recorded by a TLS server's certificate
+selection callback); a 407 and an unreachable proxy fail with their reasons; a bypassed host goes direct; with only a PAC URL a
+failed direct connection carries the note; the proxy string, bypass list and CONNECT request formats. The fake proxy opens a
+tunnel only to an IP literal, so a name sent to it would fail the tests.
+
+**Not verified:** a real corporate proxy (Squid, Zscaler, Windows-integrated auth) and the WebView2 path end to end through a
+proxy (the App.Wpf `RemoteContentProxyTests` run without a proxy configured); `WinHttpGetIEProxyConfigForCurrentUser` was
+called on this machine (no proxy set) and returned without error, but its parsing of a real configured value is covered only
+by the string tests.
+
+### Platforms
+
+- **Logic:** Core (`RemoteAddressGuard`, `RemoteProxyTunnel`, `SystemProxySettings`); the shell only passes `ForSystem()`.
+- **Platform services:** the system proxy setting, behind `Func<SystemProxySettings>`; Windows: `WinHttpGetIEProxyConfigForCurrentUser`.
+- **macOS:** WKWebView has no request filter like `WebResourceRequested` for http(s); a `WKURLSchemeHandler` serves only custom
+  schemes, so remote content would be rewritten to a Folio scheme and fetched by the same Core proxy. Its `urlSchemeTask`
+  takes `didReceive(_ response)` then any number of `didReceive(_ data)` calls before `didFinish()`, so macOS can stream answers
+  (the cap becomes a byte budget on the stream, cut off with `didFailWithError`; not checked against current Apple pages, which
+  did not render for the fetcher: verify when the port starts). Proxy settings come from
+  `CFNetworkCopySystemProxySettings` (manual HTTPS proxy and exceptions list; PAC likewise unsupported).
+- **iOS companion (iPhone, iPad):** same as macOS (WKURLSchemeHandler streaming; system proxy from the same CFNetwork call, which
+  also reflects MDM-pushed proxies). The companion shows remote content only if it renders previews itself.
+- **Data and protocol:** nothing stored or sent; settings are read live.
+- **Web layer:** unchanged.
+- **Linux (later):** no single system proxy setting; GNOME/KDE settings or `https_proxy` would be the source, behind the same function.
+
+**References:** https://learn.microsoft.com/dotnet/api/microsoft.web.webview2.core.corewebview2webresourceresponse.content ;
+https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2webresourceresponse ;
+https://learn.microsoft.com/dotnet/api/system.net.http.socketshttphandler.connectcallback ;
+https://learn.microsoft.com/windows/win32/api/winhttp/nf-winhttp-winhttpgetieproxyconfigforcurrentuser ;
+https://learn.microsoft.com/windows/win32/api/winhttp/ns-winhttp-winhttp_current_user_ie_proxy_config ;
+https://developer.apple.com/documentation/webkit/wkurlschemetask ; RFC 9110 section 9.3.6 (CONNECT).

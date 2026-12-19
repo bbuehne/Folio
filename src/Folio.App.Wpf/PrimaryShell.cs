@@ -276,7 +276,7 @@ internal sealed class PrimaryShell
             () => windowManager.MostRecentWindow, _logging.LoggerFactory.CreateLogger("Folio.QuickOpen")));
 
         // Remote chart and map data (ADR 0310): used only for documents whose remote content is allowed, public addresses only.
-        using var remoteData = new Folio.Core.Preview.RemoteDataFetcher();
+        using var remoteData = new Folio.Core.Preview.RemoteDataFetcher(Folio.Core.Net.RemoteAddressGuard.ForSystem());
 
         // LaTeX (SPEC 5.5; folio-7kw.2, folio-7kw.4, ADR 0202, 0203): Tectonic in Folio's cache, downloaded only after the user's
         // yes in a PDF view (LatexEngineViewModel); compiles into Folio-owned build folders. Nothing runs until a .tex tab shows

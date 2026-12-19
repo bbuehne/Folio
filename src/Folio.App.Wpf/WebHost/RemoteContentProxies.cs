@@ -10,8 +10,8 @@ namespace Folio.App.Wpf.WebHost;
 /// </summary>
 internal static class RemoteContentProxies
 {
-    private static readonly Lazy<RemoteResourceProxy> LazyImages = new(() => new RemoteResourceProxy(RemoteProxyOptions.Images));
-    private static readonly Lazy<RemoteResourceProxy> LazyPages = new(() => new RemoteResourceProxy(RemoteProxyOptions.Pages));
+    private static readonly Lazy<RemoteResourceProxy> LazyImages = new(() => new RemoteResourceProxy(RemoteProxyOptions.Images, RemoteAddressGuard.ForSystem()));
+    private static readonly Lazy<RemoteResourceProxy> LazyPages = new(() => new RemoteResourceProxy(RemoteProxyOptions.Pages, RemoteAddressGuard.ForSystem()));
 
     /// <summary>Remote images of the Markdown preview (ADR 0234).</summary>
     public static RemoteResourceProxy Images => LazyImages.Value;

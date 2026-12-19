@@ -62,9 +62,9 @@ public sealed class FolioMcpToolsTests
     // ---- Definitions -------------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Definitions_AreTheFiveDisplayTools_WithStrictSchemas()
+    public void Definitions_AreTheDisplayToolsAndScreenshot_WithStrictSchemas()
     {
-        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal"], FolioMcpTools.Definitions.Select(t => t.Name));
+        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot"], FolioMcpTools.Definitions.Select(t => t.Name));
         foreach (Tool tool in FolioMcpTools.Definitions)
         {
             Assert.Equal("object", tool.InputSchema.GetProperty("type").GetString());
@@ -285,6 +285,98 @@ public sealed class FolioMcpToolsTests
         AssertError(await CallAsync("reveal", """{"path":"C:\\docs\\notes.md"}"""), FolioMcpTools.ErrorCodes.InvalidArgument);
         AssertError(await CallAsync("reveal", """{"path":"C:\\docs\\notes.md","line":0}"""), FolioMcpTools.ErrorCodes.InvalidArgument);
         Assert.Single(_display.Reveals);
+    }
+
+    // ---- screenshot --------------------------------------------------------------------------------------------------
+
+    [Fact]
+    public void Screenshot_Schema_HasNoRequiredArguments_AndTheThreeViews()
+    {
+        Tool tool = FolioMcpTools.Definitions.Single(t => t.Name == "screenshot");
+
+        Assert.False(tool.InputSchema.TryGetProperty("required", out _));
+        JsonElement properties = tool.InputSchema.GetProperty("properties");
+        Assert.Equal(["path", "window", "view"], properties.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["raw", "rendered", "split"], properties.GetProperty("view").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(DisplayProtocol.MaxWindowNumber, properties.GetProperty("window").GetProperty("maximum").GetInt32());
+        Assert.True(tool.Annotations!.ReadOnlyHint);
+        Assert.Contains("asks the user", tool.Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Screenshot_OfAPath_ReturnsTheJsonAndThePngImage()
+    {
+        _display.Shot = new DisplayScreenshot(FakeDisplay.Tab, FakeDisplay.OnePixelPng, 1, 1, 2, 2);
+        var tools = Tools;
+
+        CallToolResult result = await tools.CallAsync(
+            "screenshot", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"path":"C:/docs/sub/../notes.md","view":"rendered"}"""), "claude-code 2.1", Ct);
+
+        Assert.NotEqual(true, result.IsError);
+        DisplayScreenshotCommand command = Assert.Single(_display.Screenshots);
+        Assert.Equal(new DisplayScreenshotCommand(Notes, null, DisplayViewMode.Rendered, tools.SessionId, "claude-code 2.1"), command);
+        Assert.Equal(2, result.Content.Count);
+        TextContentBlock text = Assert.IsType<TextContentBlock>(result.Content[0]);
+        ImageContentBlock image = Assert.IsType<ImageContentBlock>(result.Content[1]);
+        Assert.Equal("image/png", image.MimeType);
+        Assert.Equal(FakeDisplay.OnePixelPng, image.DecodedData.ToArray());
+        JsonElement json = result.StructuredContent!.Value;
+        Assert.Equal(json.GetRawText(), text.Text);
+        Assert.Equal(Notes, json.GetProperty("tab").GetProperty("path").GetString());
+        Assert.True(json.GetProperty("scaled").GetBoolean());
+        Assert.Equal(2, json.GetProperty("captured_width").GetInt32());
+        Assert.Empty(_existsChecks); // the file is not looked up: it must be open, which Folio checks
+    }
+
+    [Fact]
+    public async Task Screenshot_OfAWindowOrTheActiveTab_PassesNoPath_AndKeepsOneSessionPerServer()
+    {
+        var tools = Tools;
+        await tools.CallAsync("screenshot", JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("""{"window":2}"""), null, Ct);
+        await tools.CallAsync("screenshot", new Dictionary<string, JsonElement>(), null, Ct);
+
+        DisplayScreenshotCommand[] calls = [.. _display.Screenshots];
+        Assert.Equal(new DisplayScreenshotCommand(null, 2, null, tools.SessionId, string.Empty), calls[0]);
+        Assert.Equal(new DisplayScreenshotCommand(null, null, null, tools.SessionId, string.Empty), calls[1]);
+        Assert.True(DisplayEndpoint.IsSessionId(tools.SessionId));
+        Assert.NotEqual(tools.SessionId, Tools.SessionId); // another server (connection) is another session
+    }
+
+    [Theory]
+    [InlineData("""{"path":"C:\\docs\\notes.md","window":1}""")]
+    [InlineData("""{"window":0}""")]
+    [InlineData("""{"window":1001}""")]
+    [InlineData("""{"window":"1"}""")]
+    [InlineData("""{"view":"preview"}""")]
+    [InlineData("""{"path":"\\\\server\\share\\a.md"}""")]
+    [InlineData("""{"path":"notes.md"}""")]
+    [InlineData("""{"scale":2}""")]
+    public async Task Screenshot_RefusesBadArguments_BeforeAskingAnyone(string arguments)
+    {
+        AssertError(await CallAsync("screenshot", arguments), FolioMcpTools.ErrorCodes.InvalidArgument);
+        Assert.Equal(0, _display.CallCount);
+    }
+
+    [Theory]
+    [InlineData(DisplayProtocol.ErrorCodes.Refused, FolioMcpTools.ErrorCodes.Refused)]
+    [InlineData(DisplayProtocol.ErrorCodes.NotVisible, FolioMcpTools.ErrorCodes.NotVisible)]
+    [InlineData(DisplayProtocol.ErrorCodes.NotOpen, FolioMcpTools.ErrorCodes.NotOpen)]
+    public async Task Screenshot_FolioErrors_BecomeErrorResults_WithoutAnImage(string remote, string code)
+    {
+        _display.Failure = new IpcRemoteErrorException(remote, "no");
+
+        CallToolResult result = await CallAsync("screenshot");
+
+        AssertError(result, code);
+        Assert.DoesNotContain(result.Content, c => c is ImageContentBlock);
+    }
+
+    [Fact]
+    public async Task Screenshot_ALongClientName_IsCutForThePipe()
+    {
+        await Tools.CallAsync("screenshot", new Dictionary<string, JsonElement>(), new string('x', 2000), Ct);
+
+        Assert.Equal(DisplayProtocol.MaxClientLength, Assert.Single(_display.Screenshots).Client.Length);
     }
 
     // ---- Failures ----------------------------------------------------------------------------------------------------

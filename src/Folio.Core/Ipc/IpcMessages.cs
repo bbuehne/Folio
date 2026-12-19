@@ -276,6 +276,34 @@ internal sealed class DisplayRevealedPayload
     public required DisplayTabPayload Tab { get; init; }
 }
 
+internal sealed class DisplayScreenshotPayload
+{
+    public string? Path { get; init; }
+
+    public int? Window { get; init; }
+
+    public string? ViewMode { get; init; }
+
+    public required string Session { get; init; }
+
+    public required string Client { get; init; }
+}
+
+internal sealed class DisplayScreenshotTakenPayload
+{
+    public required DisplayTabPayload Tab { get; init; }
+
+    public required byte[] Png { get; init; }
+
+    public required int Width { get; init; }
+
+    public required int Height { get; init; }
+
+    public required int CapturedWidth { get; init; }
+
+    public required int CapturedHeight { get; init; }
+}
+
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -308,4 +336,6 @@ internal sealed class DisplayRevealedPayload
 [JsonSerializable(typeof(DisplayTabsPayload))]
 [JsonSerializable(typeof(DisplayReportPayload))]
 [JsonSerializable(typeof(DisplayRevealedPayload))]
+[JsonSerializable(typeof(DisplayScreenshotPayload))]
+[JsonSerializable(typeof(DisplayScreenshotTakenPayload))]
 internal sealed partial class IpcJsonContext : JsonSerializerContext;

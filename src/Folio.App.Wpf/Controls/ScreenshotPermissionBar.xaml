@@ -1,0 +1,53 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.ScreenshotPermissionBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
+             IsTabStop="False"
+             Focusable="False"
+             AutomationProperties.AutomationId="ScreenshotPermissionBar"
+             AutomationProperties.Name="{Binding AnnouncementText}"
+             AutomationProperties.HelpText="{Binding TimeoutText}"
+             AutomationProperties.LiveSetting="Assertive">
+    <!-- "A Claude session asks to see screenshots" (ADR 0715 amendment, folio-2wu). DataContext: AppViewModel.ScreenshotPermission
+         (null: collapsed). The same pattern as the connection prompt (SessionPermissionBar, folio-ltg.13): shown only in the most
+         recently active window (IsTargetWindow, set by MainWindow) while a session waits; a non-modal bar under the menu that never
+         takes focus or activates the window when it appears; its buttons are in the Tab order and the F6 window-banner region. The
+         client name is plain text, never a link. Fluent theme brushes only. -->
+    <controls:Region Padding="12,8" BorderThickness="0,0,0,1"
+                     Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                     BorderBrush="{DynamicResource SystemFillColorAttentionBrush}"
+                     AutomationProperties.AutomationId="ScreenshotPermission_Content"
+                     AutomationProperties.Name="{Binding Heading}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" FontFamily="{DynamicResource IconFont}" FontSize="16" Margin="0,1,12,0" VerticalAlignment="Top"
+                       Text="&#xE722;" Foreground="{DynamicResource SystemFillColorAttentionBrush}" />
+            <StackPanel Grid.Column="1">
+                <TextBlock TextWrapping="Wrap">
+                    <Run Text="{Binding Heading, Mode=OneWay}" FontWeight="SemiBold" />
+                    <Run Text="{Binding QueueText, Mode=OneWay}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </TextBlock>
+                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           AutomationProperties.AutomationId="ScreenshotPermission_Detail" />
+                <TextBlock Text="{Binding TimeoutText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           AutomationProperties.AutomationId="ScreenshotPermission_Timeout" />
+                <WrapPanel Margin="0,8,0,0" Orientation="Horizontal">
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding AllowCommand}"
+                            Content="Allow _screenshots for this session"
+                            AutomationProperties.AutomationId="ScreenshotPermission_Allow"
+                            AutomationProperties.Name="Allow screenshots for this session"
+                            ToolTip="Let this Claude session see screenshots of Folio's pages until it disconnects." />
+                    <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding DenyCommand}"
+                            Content="De_ny"
+                            AutomationProperties.AutomationId="ScreenshotPermission_Deny"
+                            AutomationProperties.Name="Deny"
+                            ToolTip="Refuse screenshots for this session. It does not ask again until it reconnects." />
+                </WrapPanel>
+            </StackPanel>
+        </Grid>
+    </controls:Region>
+</UserControl>

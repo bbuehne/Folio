@@ -140,6 +140,9 @@
              null model (no Inbox) = collapsed. -->
         <controls:SessionPermissionBar x:Name="SessionPermissionNotice" DockPanel.Dock="Top" DataContext="{Binding App.SessionPermission}" />
 
+        <!-- "A Claude session asks to see screenshots" (ADR 0715 amendment, folio-2wu): the same rules as the bar above. -->
+        <controls:ScreenshotPermissionBar x:Name="ScreenshotPermissionNotice" DockPanel.Dock="Top" DataContext="{Binding App.ScreenshotPermission}" />
+
         <!-- "Make Folio the default for Markdown files?" (ADR 0735): offered at most once per run; null model = collapsed. -->
         <controls:DefaultAppBanner x:Name="DefaultAppNotice" DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
 

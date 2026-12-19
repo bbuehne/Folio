@@ -83,6 +83,34 @@ public sealed class DisplayClient(string pipeName, TimeSpan connectTimeout, Time
         return DisplayEndpoint.FromWire(IpcChannel.ParsePayload(reply, IpcJsonContext.Default.DisplayRevealedPayload).Tab);
     }
 
+    /// <summary>Asks for a screenshot (ADR 0715 amendment). May wait up to <see cref="ScreenshotConsent.AnswerTimeout"/> for the person's
+    /// answer on top of the command time.</summary>
+    public async Task<DisplayScreenshot> ScreenshotAsync(DisplayScreenshotCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        IpcMessage reply = await RequestAsync(
+            DisplayProtocol.MessageTypes.Screenshot,
+            new DisplayScreenshotPayload
+            {
+                Path = command.Path,
+                Window = command.WindowNumber,
+                ViewMode = command.ViewMode is { } mode ? DisplayWire.ToWire(mode) : null,
+                Session = command.Session,
+                Client = command.Client,
+            },
+            IpcJsonContext.Default.DisplayScreenshotPayload,
+            DisplayProtocol.MessageTypes.ScreenshotTaken,
+            commandTimeout + ScreenshotConsent.AnswerTimeout,
+            cancellationToken).ConfigureAwait(false);
+        DisplayScreenshotTakenPayload shot = IpcChannel.ParsePayload(reply, IpcJsonContext.Default.DisplayScreenshotTakenPayload);
+        if (shot.Png.Length is 0 or > ScreenshotLimits.MaxPngBytes || shot.Width <= 0 || shot.Height <= 0)
+        {
+            throw new IpcProtocolException(IpcProtocol.ErrorCodes.Malformed, "The screenshot reply is empty or above the size cap.");
+        }
+
+        return new DisplayScreenshot(DisplayEndpoint.FromWire(shot.Tab), shot.Png, shot.Width, shot.Height, shot.CapturedWidth, shot.CapturedHeight);
+    }
+
     private async Task<IpcMessage> RequestAsync<T>(
         string type, T payload, JsonTypeInfo<T> typeInfo, string expectedType, TimeSpan timeout, CancellationToken cancellationToken)
     {

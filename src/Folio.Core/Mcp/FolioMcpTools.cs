@@ -8,7 +8,7 @@ namespace Folio.Core.Mcp;
 
 /// <summary>
 /// The tools of <c>folio mcp</c> (ADR 0710, schemas and error shapes in ADR 0712): <c>open</c>, <c>render_report</c>,
-/// <c>list_tabs</c>, <c>close</c> and <c>reveal</c>. Every argument is untrusted (it comes from a model's tool call): unknown
+/// <c>list_tabs</c>, <c>close</c>, <c>reveal</c> and <c>screenshot</c> (ADR 0715 amendment). Every argument is untrusted (it comes from a model's tool call): unknown
 /// properties, wrong types and out-of-range values are refused before anything reaches Folio, and paths must satisfy
 /// <see cref="DisplayPaths"/>. No tool edits, saves or discards a document, and none runs a shell or a program other than
 /// Folio itself.
@@ -25,12 +25,14 @@ public sealed class FolioMcpTools
     private const string LineProperty = "line";
     private const string ViewProperty = "view";
     private const string WaitProperty = "wait_for_render_ms";
+    private const string WindowProperty = "window";
 
     private static readonly JsonWriterOptions WriterOptions = new() { Indented = false };
 
     private readonly IFolioDisplay _display;
     private readonly Func<string, bool> _fileExists;
     private readonly Func<string, bool> _directoryExists;
+    private readonly string _session = Guid.NewGuid().ToString("N");
 
     /// <param name="fileExists">Test seam (default <see cref="File.Exists"/>); only called with paths <see cref="DisplayPaths"/> accepted.</param>
     /// <param name="directoryExists">Test seam (default <see cref="Directory.Exists"/>), likewise.</param>
@@ -41,6 +43,12 @@ public sealed class FolioMcpTools
         _fileExists = fileExists ?? File.Exists;
         _directoryExists = directoryExists ?? Directory.Exists;
     }
+
+    /// <summary>
+    /// This server's session id for <c>screenshot</c> consent: new for every <c>FolioMcpTools</c>, and the real server makes one per
+    /// <c>folio mcp</c> process, which serves exactly one MCP client connection (stdio). The person's answer holds for it only.
+    /// </summary>
+    public string SessionId => _session;
 
     /// <summary>The <c>error.code</c> values of a failed tool call.</summary>
     public static class ErrorCodes
@@ -74,6 +82,13 @@ public sealed class FolioMcpTools
 
         /// <summary>Folio did not answer in time.</summary>
         public const string Timeout = "timeout";
+
+        /// <summary>The tab is not shown as it would have to be for a screenshot (minimized or hidden window, not the selected
+        /// tab, another view than asked for). Folio does not change that itself.</summary>
+        public const string NotVisible = "not_visible";
+
+        /// <summary>The person denied screenshots for this session or did not answer in time.</summary>
+        public const string Refused = "refused";
 
         /// <summary>Folio refused or failed for another reason (the message says which).</summary>
         public const string Failed = "failed";
@@ -173,11 +188,44 @@ public sealed class FolioMcpTools
             """,
             readOnly: false,
             idempotent: true),
+        Define(
+            "screenshot",
+            "Screenshot a tab",
+            "Returns a PNG image of what a Folio tab shows now: the page of the tab's content view (the rendered preview, the editor, " +
+            "or both in split view; an HTML document's isolated view as shown). Nothing else on the screen is captured. The first " +
+            "screenshot of this session asks the user in Folio (Allow screenshots for this session / Deny) and waits up to " +
+            $"{ScreenshotConsentSeconds} seconds for the answer; without an answer, or after Deny, the call fails with refused, and " +
+            "after Deny every later screenshot of this session fails without asking. Folio never restores, resizes, focuses or brings " +
+            "a window forward for this: a minimized or hidden window, or a tab that is not the selected tab of its window, fails with " +
+            "not_visible (use open to select the tab). The image is scaled down to at most " +
+            $"{ScreenshotLimits.MaxEdge} pixels on its long side and about 1.15 megapixels in all.",
+            $$"""
+            {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string", "description": "Absolute path of an open file whose tab to capture. Omit both path and window for the selected tab of the most recently active window." },
+                "window": { "type": "integer", "minimum": 1, "maximum": {{DisplayProtocol.MaxWindowNumber}}, "description": "Window number from list_tabs: capture its selected tab. Not together with path." },
+                "view": { "type": "string", "enum": ["raw", "rendered", "split"], "description": "The view the tab must be showing (raw: source, rendered: rendered document, split: both). The view is never switched for a screenshot: a tab showing another view fails with not_visible; use open with view first. Omit to capture whatever the tab shows." }
+              },
+              "additionalProperties": false
+            }
+            """,
+            readOnly: true,
+            idempotent: false),
     ];
+
+    private static int ScreenshotConsentSeconds => (int)ScreenshotConsent.AnswerTimeout.TotalSeconds;
 
     /// <summary>Runs one tool call. Never throws for bad input or an unreachable Folio: those are error results.</summary>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled (the client cancelled the call).</exception>
-    public async Task<CallToolResult> CallAsync(string? name, IDictionary<string, JsonElement>? arguments, CancellationToken cancellationToken)
+    public Task<CallToolResult> CallAsync(string? name, IDictionary<string, JsonElement>? arguments, CancellationToken cancellationToken) =>
+        CallAsync(name, arguments, clientName: null, cancellationToken);
+
+    /// <summary>Runs one tool call for the MCP client named <paramref name="clientName"/> (from its <c>initialize</c>; shown to the
+    /// person when <c>screenshot</c> asks). Never throws for bad input or an unreachable Folio: those are error results.</summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled (the client cancelled the call).</exception>
+    public async Task<CallToolResult> CallAsync(
+        string? name, IDictionary<string, JsonElement>? arguments, string? clientName, CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<string, JsonElement> args = arguments is null
             ? new Dictionary<string, JsonElement>()
@@ -191,7 +239,8 @@ public sealed class FolioMcpTools
                 "list_tabs" => await ListTabsAsync(args, cancellationToken).ConfigureAwait(false),
                 "close" => await CloseAsync(args, cancellationToken).ConfigureAwait(false),
                 "reveal" => await RevealAsync(args, cancellationToken).ConfigureAwait(false),
-                _ => Error(ErrorCodes.UnknownTool, $"There is no tool '{name}'. The tools are open, render_report, list_tabs, close and reveal."),
+                "screenshot" => await ScreenshotAsync(args, clientName, cancellationToken).ConfigureAwait(false),
+                _ => Error(ErrorCodes.UnknownTool, $"There is no tool '{name}'. The tools are open, render_report, list_tabs, close, reveal and screenshot."),
             };
         }
         catch (ArgumentError e)
@@ -330,6 +379,47 @@ public sealed class FolioMcpTools
             WriteTab(w, "tab", tab);
             w.WriteNumber("line", line);
         });
+    }
+
+    private async Task<CallToolResult> ScreenshotAsync(IReadOnlyDictionary<string, JsonElement> args, string? clientName, CancellationToken cancellationToken)
+    {
+        Allow(args, PathProperty, WindowProperty, ViewProperty);
+        string? path = args.TryGetValue(PathProperty, out JsonElement p) && p.ValueKind != JsonValueKind.Null ? RequirePath(args) : null;
+        int? window = OptionalInt(args, WindowProperty, 1, DisplayProtocol.MaxWindowNumber);
+        if (path is not null && window is not null)
+        {
+            throw new ArgumentError("Give path or window, not both.");
+        }
+
+        DisplayViewMode? view = OptionalView(args);
+        string client = CleanClient(clientName);
+        DisplayScreenshot shot = await _display.ScreenshotAsync(new DisplayScreenshotCommand(path, window, view, _session, client), cancellationToken)
+            .ConfigureAwait(false);
+        JsonElement json = Build(w =>
+        {
+            w.WriteStartObject();
+            WriteTab(w, "tab", shot.Tab);
+            w.WriteString("mime_type", "image/png");
+            w.WriteNumber("width", shot.Width);
+            w.WriteNumber("height", shot.Height);
+            w.WriteBoolean("scaled", shot.Width != shot.CapturedWidth || shot.Height != shot.CapturedHeight);
+            w.WriteNumber("captured_width", shot.CapturedWidth);
+            w.WriteNumber("captured_height", shot.CapturedHeight);
+            w.WriteEndObject();
+        });
+        return new CallToolResult
+        {
+            Content = [new TextContentBlock { Text = json.GetRawText() }, ImageContentBlock.FromBytes(shot.Png, "image/png")],
+            StructuredContent = json,
+        };
+    }
+
+    /// <summary>The client's name as sent on the pipe: at most <see cref="DisplayProtocol.MaxClientLength"/> characters (Folio cleans
+    /// it again for display).</summary>
+    private static string CleanClient(string? clientName)
+    {
+        string name = string.IsNullOrWhiteSpace(clientName) ? string.Empty : clientName.Trim();
+        return name.Length <= DisplayProtocol.MaxClientLength ? name : name[..DisplayProtocol.MaxClientLength];
     }
 
     // ---- Arguments ---------------------------------------------------------------------------------------------------
@@ -498,6 +588,8 @@ public sealed class FolioMcpTools
         DisplayProtocol.ErrorCodes.UnsavedChanges => ErrorCodes.UnsavedChanges,
         DisplayProtocol.ErrorCodes.Unsupported => ErrorCodes.Unsupported,
         DisplayProtocol.ErrorCodes.NotFound => ErrorCodes.NotFound,
+        DisplayProtocol.ErrorCodes.NotVisible => ErrorCodes.NotVisible,
+        DisplayProtocol.ErrorCodes.Refused => ErrorCodes.Refused,
         IpcProtocol.ErrorCodes.InvalidRequest => ErrorCodes.InvalidArgument,
         IpcProtocol.ErrorCodes.Timeout => ErrorCodes.Timeout,
         IpcProtocol.ErrorCodes.ShuttingDown => ErrorCodes.FolioUnavailable,

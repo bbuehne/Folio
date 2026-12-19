@@ -313,6 +313,12 @@ In a narrow window the page list becomes a drop-down:
 
 **Remote content.** Markdown and HTML pages do not load images or other content from the web unless you allow it. If you do not allow it globally, a bar on the page lets you allow it for that one document. HTML scripts run by default, and a document can turn them off. That choice is not remembered after you close the tab.
 
+## AI agents (MCP)
+
+`folio mcp` lets an agent such as Claude Code show files in Folio, report rendering problems and, with your permission, see a tab. Add it with `claude mcp add folio -- folio mcp`. The agent can never edit or save a file through Folio, and Folio never takes your keyboard focus for it.
+
+**Screenshots ask you first.** The first time an agent session asks for a screenshot, a bar appears in your most recently active Folio window: "Claude session *name* asks to see screenshots of Folio's pages". Choose **Allow screenshots for this session** or **Deny**. The taskbar button flashes and the Inbox badge counts the question; the window does not come to the front. Your answer holds for that session only, until it disconnects; a new session asks again. Without an answer within 60 seconds the screenshot is refused. The picture shows only the page of one tab, as it is on screen (at most 1568 pixels wide or high), and goes to the agent, which usually sends it to its model service. Folio does not restore a minimized window for a screenshot. Details: [docs/MCP.md](MCP.md).
+
 ## File Explorer preview pane
 
 Folio can show rendered Markdown in File Explorer's preview pane. It is off by default. Turn it on in Settings > Windows integration > Preview Markdown in the preview pane. In File Explorer press Alt+P to show the pane, then select an `.md` file. The preview is read-only. It follows Windows' light or dark mode (not Folio's theme), does not load remote content, and shows a message for very large or binary files. The preview runs in its own process. A pane that is already on screen does not change colour when Windows changes mode. Select another file to refresh it.

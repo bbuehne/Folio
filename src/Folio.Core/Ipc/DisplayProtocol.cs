@@ -70,11 +70,20 @@ public static class DisplayProtocol
         /// <summary><c>{tab}</c>.</summary>
         public const string Revealed = "displayRevealed";
 
+        /// <summary><c>{path? | window?, viewMode?, session, client}</c> -> <see cref="ScreenshotTaken"/> (ADR 0715 amendment, folio-2wu).
+        /// Captures the visible page of the file's tab, or of the selected tab of window number <c>window</c>, or of the most recently
+        /// active window's selected tab. The first request of a <c>session</c> asks the person (<see cref="ScreenshotConsent"/>) and
+        /// waits for the answer; nothing is captured until they allow it. Never restores, resizes, focuses or activates a window.</summary>
+        public const string Screenshot = "displayScreenshot";
+
+        /// <summary><c>{tab, png, width, height, capturedWidth, capturedHeight}</c>; <c>png</c> is base64.</summary>
+        public const string ScreenshotTaken = "displayScreenshotTaken";
+
         internal static bool IsRequest(string type) =>
-            type is Open or ListTabs or RenderReport or Close or Reveal;
+            type is Open or ListTabs or RenderReport or Close or Reveal or Screenshot;
 
         internal static bool IsKnown(string type) =>
-            IsRequest(type) || type is Opened or Tabs or Report or Closed or Revealed;
+            IsRequest(type) || type is Opened or Tabs or Report or Closed or Revealed or ScreenshotTaken;
     }
 
     /// <summary>Error codes the display commands add to <see cref="IpcProtocol.ErrorCodes"/> (ADR 0711). A client that does
@@ -92,5 +101,18 @@ public static class DisplayProtocol
 
         /// <summary>The file does not exist or cannot be read.</summary>
         public const string NotFound = "notFound";
+
+        /// <summary>The tab cannot be captured as it is: its window is minimized or hidden, or it is not the selected tab of its
+        /// window, or the view asked for is not the one shown. Folio changes nothing to make it visible.</summary>
+        public const string NotVisible = "notVisible";
+
+        /// <summary>The person denied screenshots for this session, did not answer in time, or too many requests wait.</summary>
+        public const string Refused = "refused";
     }
+
+    /// <summary>Highest window number accepted for <c>window</c> of <c>displayScreenshot</c>.</summary>
+    public const int MaxWindowNumber = 1_000;
+
+    /// <summary>Longest client name accepted in <c>displayScreenshot</c> (it is display text; longer is refused).</summary>
+    public const int MaxClientLength = 512;
 }

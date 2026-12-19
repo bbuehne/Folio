@@ -53,7 +53,7 @@ public sealed partial class AppViewModel
         _inbox = inbox;
         _connections = new ConnectionsViewModel(store, gate, inbox, _dispatcher);
         _sessionPermission = new SessionPermissionPromptViewModel(gate, store, _dispatcher, attention);
-        _inboxNotifications = new InboxNotifications(inbox, toasts, _sessionPermission, isFolioForeground);
+        _inboxNotifications = new InboxNotifications(inbox, toasts, _sessionPermission, isFolioForeground, _screenshotPermission);
         // Toasts follow connections.inboxToasts (owner answer q54, off by default): while it is off the presenter is never called.
         _inboxNotifications.ToastsEnabled = store.Current.Connections.InboxToasts;
         store.Changed += OnInboxToastsSettingChanged;

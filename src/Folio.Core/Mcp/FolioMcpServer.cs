@@ -20,7 +20,8 @@ public static class FolioMcpServer
         "Folio is the user's Windows viewer for Markdown, HTML, CSV and other text files. Use open to show a file the user " +
         "should look at (it starts Folio if needed and returns once the file has rendered), render_report to find Mermaid, math, " +
         "chart and image problems in a rendered Markdown file with their source lines, list_tabs to see what is open, reveal to " +
-        "point at a line, and close to close a tab you opened. These tools only display files: to change a file, edit it on disk; " +
+        "point at a line, close to close a tab you opened, and screenshot to see a tab as the user sees it (the user is asked once per " +
+        "session). These tools only display files: to change a file, edit it on disk; " +
         "Folio shows the change live.";
 
     /// <summary>The server options with the Folio tools; used by <see cref="RunAsync"/> and by tests that host the server themselves.</summary>
@@ -36,10 +37,15 @@ public static class FolioMcpServer
             {
                 ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult { Tools = FolioMcpTools.Definitions }),
                 CallToolHandler = async (request, cancellationToken) =>
-                    await tools.CallAsync(request.Params?.Name, request.Params?.Arguments, cancellationToken).ConfigureAwait(false),
+                    await tools.CallAsync(request.Params?.Name, request.Params?.Arguments, ClientName(request.Server.ClientInfo), cancellationToken)
+                        .ConfigureAwait(false),
             },
         };
     }
+
+    /// <summary>"claude-code 2.1.0": the client's name and version from <c>initialize</c>, or null when it sent none.</summary>
+    internal static string? ClientName(Implementation? client) =>
+        client is null ? null : string.IsNullOrWhiteSpace(client.Version) ? client.Name : client.Name + " " + client.Version;
 
     /// <summary>Serves MCP on <paramref name="input"/>/<paramref name="output"/> until the client closes the input or
     /// <paramref name="cancellationToken"/> is cancelled.</summary>

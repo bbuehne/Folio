@@ -105,7 +105,7 @@ public partial class MainWindow
                     return null;
                 case ExternalChangeBanner:
                     return FocusRegion.ChangeBanner;
-                case DefaultAppBanner or RecoveryBanner or SessionPermissionBar:
+                case DefaultAppBanner or RecoveryBanner or SessionPermissionBar or ScreenshotPermissionBar:
                     return FocusRegion.WindowBanner;
                 case FindInFilesPanel:
                     return FocusRegion.FindInFiles;
@@ -146,7 +146,7 @@ public partial class MainWindow
         switch (region)
         {
             case FocusRegion.WindowBanner:
-                return FocusFirstIn(SessionPermissionNotice) || FocusFirstIn(DefaultAppNotice) || FocusFirstIn(RecoveryNotice) || FocusFirstIn(UpdateDownloadNotice);
+                return FocusFirstIn(SessionPermissionNotice) || FocusFirstIn(ScreenshotPermissionNotice) || FocusFirstIn(DefaultAppNotice) || FocusFirstIn(RecoveryNotice) || FocusFirstIn(UpdateDownloadNotice);
             case FocusRegion.FindInFiles:
                 return FindPanel.FocusQuery();
             case FocusRegion.FolderTree:

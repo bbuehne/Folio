@@ -36,15 +36,21 @@ public partial class MainWindow
 
     private void OnAppPropertyChangedForPrompt(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Folio.ViewModels.AppViewModel.MostRecentWindow) or nameof(Folio.ViewModels.AppViewModel.SessionPermission))
+        if (e.PropertyName is nameof(Folio.ViewModels.AppViewModel.MostRecentWindow) or nameof(Folio.ViewModels.AppViewModel.SessionPermission)
+            or nameof(Folio.ViewModels.AppViewModel.ScreenshotPermission))
         {
             UpdateSessionPermissionTarget();
         }
     }
 
-    /// <summary>The "session asks to connect" bar shows in the most recently active window only (ADR 0844 amendment).</summary>
-    private void UpdateSessionPermissionTarget() =>
-        SessionPermissionNotice.IsTargetWindow = ReferenceEquals(Model.App.MostRecentWindow, Model.Window);
+    /// <summary>The "session asks to connect" bar (ADR 0844 amendment) and the "session asks to see screenshots" bar (ADR 0715
+    /// amendment) show in the most recently active window only.</summary>
+    private void UpdateSessionPermissionTarget()
+    {
+        bool target = ReferenceEquals(Model.App.MostRecentWindow, Model.Window);
+        SessionPermissionNotice.IsTargetWindow = target;
+        ScreenshotPermissionNotice.IsTargetWindow = target;
+    }
 
     private void UnwireInbox()
     {

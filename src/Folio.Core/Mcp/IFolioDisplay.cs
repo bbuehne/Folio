@@ -23,6 +23,9 @@ public interface IFolioDisplay
     Task CloseAsync(string path, CancellationToken cancellationToken);
 
     Task<DisplayTab> RevealAsync(string path, int line, CancellationToken cancellationToken);
+
+    /// <summary>Captures a tab's visible page after the person allowed it for the session (ADR 0715 amendment). Does not start Folio.</summary>
+    Task<DisplayScreenshot> ScreenshotAsync(DisplayScreenshotCommand command, CancellationToken cancellationToken);
 }
 
 /// <summary>No Folio is running for this user and data directory, and the command does not start one.</summary>

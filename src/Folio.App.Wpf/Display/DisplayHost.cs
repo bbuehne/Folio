@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Folio.App.Wpf.Automation;
 using Folio.App.Wpf.Services;
@@ -34,6 +35,10 @@ internal sealed class DisplayHost : IDisplayHandler
 
     /// <summary>Pass as <see cref="InstanceServerOptions.Display"/>.</summary>
     public DisplayEndpoint Endpoint { get; }
+
+    /// <summary>The per-session answers for <c>displayScreenshot</c> (ADR 0715 amendment); the shell asks the person through
+    /// <see cref="AppViewModel.AttachScreenshotConsent"/>. In memory only: a restarted Folio asks every session again.</summary>
+    public ScreenshotConsent Consent { get; } = new();
 
     /// <summary>
     /// Called once by the shell on the UI thread when its objects exist. Commands wait for <paramref name="ready"/> (the
@@ -201,7 +206,152 @@ internal sealed class DisplayHost : IDisplayHandler
             },
             cancellationToken);
 
+    /// <summary>
+    /// The MCP <c>screenshot</c> tool (ADR 0715 amendment, owner answer q55). Checks first that the tab can be captured as it is
+    /// (so the person is not asked for nothing), then asks through <see cref="Consent"/> and waits; captures only after "Allow",
+    /// checking the tab again since the answer may take a minute. Captures the tab's own web surfaces with <c>CapturePreviewAsync</c>,
+    /// never the screen. Never restores, resizes, focuses or activates a window: a minimized or hidden window is an error.
+    /// </summary>
+    public async Task<DisplayScreenshot> ScreenshotAsync(DisplayScreenshotCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        await OnUiThreadAsync(shell => Task.FromResult(ResolveForScreenshot(shell, command)), cancellationToken).ConfigureAwait(false);
+
+        ScreenshotConsentAnswer answer = await Consent.RequestAsync(command.Session, command.Client, cancellationToken).ConfigureAwait(false);
+        if (answer != ScreenshotConsentAnswer.Allowed)
+        {
+            _log.LogInformation("Display: screenshot refused ({Answer})", answer);
+            throw new DisplayException(DisplayProtocol.ErrorCodes.Refused, answer switch
+            {
+                ScreenshotConsentAnswer.Denied => "The user denied screenshots for this session. Folio does not ask again until the session reconnects.",
+                ScreenshotConsentAnswer.NotAnswered =>
+                    $"The user did not answer the screenshot question in Folio within {(int)ScreenshotConsent.AnswerTimeout.TotalSeconds} seconds. A later screenshot asks again.",
+                _ => "Too many sessions are waiting for the user's answer about screenshots. Try again later.",
+            });
+        }
+
+        return await OnUiThreadAsync(
+            async shell =>
+            {
+                ScreenshotTarget target = ResolveForScreenshot(shell, command);
+                var parts = new List<ScreenshotPart>();
+                double scaleX = VisualTreeHelper.GetDpi(target.View).DpiScaleX;
+                double scaleY = VisualTreeHelper.GetDpi(target.View).DpiScaleY;
+                foreach ((FrameworkElement element, Func<Task<byte[]?>> capture) in Surfaces(target.Editor))
+                {
+                    if (!element.IsVisible || element.ActualWidth < 1 || element.ActualHeight < 1)
+                    {
+                        continue;
+                    }
+
+                    if (await capture().ConfigureAwait(true) is not { Length: > 0 } png)
+                    {
+                        continue;
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    Rect bounds = element.TransformToAncestor(target.View).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+                    parts.Add(new ScreenshotPart(TabScreenshot.Decode(png), (int)Math.Round(bounds.X * scaleX), (int)Math.Round(bounds.Y * scaleY)));
+                }
+
+                if (parts.Count == 0)
+                {
+                    throw new DisplayException(DisplayProtocol.ErrorCodes.NotVisible, $"'{target.Tab.Title}' shows no page that can be captured yet. Try again once it has rendered.");
+                }
+
+                EncodedScreenshot encoded;
+                try
+                {
+                    encoded = TabScreenshot.Encode(TabScreenshot.Compose(parts));
+                }
+                catch (InvalidOperationException ex)
+                {
+                    throw new DisplayException(ex.Message);
+                }
+
+                _log.LogInformation(
+                    "Display: screenshot of {Title} ({Width}x{Height}, captured {CapturedWidth}x{CapturedHeight}, {Bytes} bytes)",
+                    target.Tab.Title, encoded.Width, encoded.Height, encoded.CapturedWidth, encoded.CapturedHeight, encoded.Png.Length);
+                return new DisplayScreenshot(
+                    Describe(shell.App, target.Window, target.Tab), encoded.Png, encoded.Width, encoded.Height, encoded.CapturedWidth, encoded.CapturedHeight);
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
     // ---- Helpers ------------------------------------------------------------------------------------------------------
+
+    /// <summary>The tab a screenshot is for, checked to be capturable as it is shown now (UI thread). Changes nothing.</summary>
+    private static ScreenshotTarget ResolveForScreenshot(Shell shell, DisplayScreenshotCommand command)
+    {
+        WindowViewModel window;
+        DocumentTabViewModel tab;
+        if (command.Path is { } path)
+        {
+            (window, tab) = Find(shell.App, path) ?? throw NotOpen(path);
+            if (window.ActiveTab != tab)
+            {
+                throw new DisplayException(
+                    DisplayProtocol.ErrorCodes.NotVisible,
+                    $"'{tab.Title}' is not the selected tab of its window, so it is not shown. Use open to select it first.");
+            }
+        }
+        else
+        {
+            if (command.WindowNumber is { } number)
+            {
+                window = number <= shell.App.Windows.Count
+                    ? shell.App.Windows[number - 1]
+                    : throw new DisplayException(DisplayProtocol.ErrorCodes.NotOpen, $"There is no Folio window {number}. list_tabs shows the windows.");
+            }
+            else
+            {
+                window = shell.App.MostRecentWindow ?? throw new DisplayException(DisplayProtocol.ErrorCodes.NotOpen, "No Folio window is open.");
+            }
+
+            tab = window.ActiveTab ?? throw new DisplayException(DisplayProtocol.ErrorCodes.NotOpen, "The window has no open tab.");
+        }
+
+        MainWindow view = shell.Windows.FindView(window)
+            ?? throw new DisplayException(DisplayProtocol.ErrorCodes.NotVisible, "The tab's window is not shown.");
+        if (view.WindowState == WindowState.Minimized)
+        {
+            throw new DisplayException(
+                DisplayProtocol.ErrorCodes.NotVisible,
+                "The tab's window is minimized. Folio does not restore a window for a screenshot; ask the user to restore it.");
+        }
+
+        if (!view.IsVisible)
+        {
+            throw new DisplayException(DisplayProtocol.ErrorCodes.NotVisible, "The tab's window is hidden, so its page is not shown.");
+        }
+
+        if (command.ViewMode is { } expected && ToDisplay(tab.ViewMode) != expected)
+        {
+            throw new DisplayException(
+                DisplayProtocol.ErrorCodes.NotVisible,
+                $"'{tab.Title}' shows the {DisplayWire.ToWire(ToDisplay(tab.ViewMode))} view, not {DisplayWire.ToWire(expected)}. Folio does not switch views for a screenshot; use open with view first.");
+        }
+
+        WebHost.TabEditor editor = shell.Windows.Editors?.Find(tab)
+            ?? throw new DisplayException(DisplayProtocol.ErrorCodes.NotVisible, $"'{tab.Title}' has no page loaded yet. Try again once it has rendered.");
+        return new ScreenshotTarget(window, tab, view, editor);
+    }
+
+    /// <summary>The tab's own web surfaces, in the order they are laid out: the editor page (source, rendered Markdown, or both) and
+    /// the isolated HTML view or the PDF view. Nothing outside the tab's content.</summary>
+    private static IEnumerable<(FrameworkElement Element, Func<Task<byte[]?>> Capture)> Surfaces(WebHost.TabEditor editor)
+    {
+        yield return (editor.View, editor.View.CapturePngAsync);
+        if (editor.HtmlView is { } html)
+        {
+            yield return (html.PageElement, html.CapturePngAsync);
+        }
+
+        if (editor.PdfView is { } pdf)
+        {
+            yield return (pdf.PageElement, pdf.CapturePngAsync);
+        }
+    }
 
     /// <summary>Read-only checks before anything is shown, off the UI thread: the shell would answer these with a modal dialog.</summary>
     private static async Task<FormatInfo> ProbeAsync(string path, CancellationToken cancellationToken)
@@ -355,4 +505,6 @@ internal sealed class DisplayHost : IDisplayHandler
     }
 
     private sealed record Shell(AppViewModel App, WindowManager Windows, Dispatcher Dispatcher, Task Ready);
+
+    private sealed record ScreenshotTarget(WindowViewModel Window, DocumentTabViewModel Tab, MainWindow View, WebHost.TabEditor Editor);
 }

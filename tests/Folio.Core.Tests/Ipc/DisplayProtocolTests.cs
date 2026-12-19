@@ -156,6 +156,56 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Screenshot_RoundTripsTheCommandAndThePng()
+    {
+        byte[] png = FakeDisplay.OnePixelPng;
+        _display.Shot = new DisplayScreenshot(FakeDisplay.Tab, png, 1, 1, 3000, 3000);
+        var command = new DisplayScreenshotCommand(@"C:\docs\sub\..\notes.md", null, DisplayViewMode.Split, "0123456789abcdef0123456789abcdef", "claude-code 2.1");
+
+        DisplayScreenshot shot = await Client.ScreenshotAsync(command, Ct);
+
+        Assert.Equal(command with { Path = @"C:\docs\notes.md" }, Assert.Single(_display.Screenshots));
+        Assert.Equal(png, shot.Png);
+        Assert.Equal((1, 1, 3000, 3000), (shot.Width, shot.Height, shot.CapturedWidth, shot.CapturedHeight));
+        AssertTab(FakeDisplay.Tab, shot.Tab);
+    }
+
+    [Fact]
+    public async Task Screenshot_ByWindow_RoundTrips()
+    {
+        var command = new DisplayScreenshotCommand(null, 3, null, "0123456789abcdef0123456789abcdef", string.Empty);
+
+        await Client.ScreenshotAsync(command, Ct);
+
+        Assert.Equal(command, Assert.Single(_display.Screenshots));
+    }
+
+    [Fact]
+    public async Task Screenshot_AboveTheCap_IsNeverSent()
+    {
+        _display.Shot = new DisplayScreenshot(FakeDisplay.Tab, new byte[ScreenshotLimits.MaxPngBytes + 1], 10, 10, 10, 10);
+
+        IpcRemoteErrorException ex = await Assert.ThrowsAsync<IpcRemoteErrorException>(
+            () => Client.ScreenshotAsync(new DisplayScreenshotCommand(null, null, null, "0123456789abcdef0123456789abcdef", "c"), Ct));
+
+        Assert.Equal(IpcProtocol.ErrorCodes.Rejected, ex.Code);
+    }
+
+    [Theory]
+    [InlineData(DisplayProtocol.ErrorCodes.Refused)]
+    [InlineData(DisplayProtocol.ErrorCodes.NotVisible)]
+    public async Task Screenshot_Refusals_KeepTheirCode(string code)
+    {
+        _display.Failure = new DisplayException(code, "The user denied screenshots for this session.");
+
+        IpcRemoteErrorException ex = await Assert.ThrowsAsync<IpcRemoteErrorException>(
+            () => Client.ScreenshotAsync(new DisplayScreenshotCommand(null, null, null, "0123456789abcdef0123456789abcdef", "c"), Ct));
+
+        Assert.Equal(code, ex.Code);
+        Assert.Empty(_connectionErrors);
+    }
+
+    [Fact]
     public async Task AHandlerCrash_IsRejected_AndReported()
     {
         _display.Failure = new InvalidOperationException("boom");
@@ -181,6 +231,13 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     [InlineData(DisplayProtocol.MessageTypes.Close, """{"path":""}""")]
     [InlineData(DisplayProtocol.MessageTypes.Reveal, """{"path":"C:\\a.md","line":0}""")]
     [InlineData(DisplayProtocol.MessageTypes.Reveal, """{"path":"//server/a.md","line":3}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789abcdef0123456789abcdef","client":"c","path":"C:\\a.md","window":1}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789abcdef0123456789abcdef","client":"c","window":0}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789abcdef0123456789abcdef","client":"c","window":1001}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789abcdef0123456789abcdef","client":"c","viewMode":"preview"}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789abcdef0123456789abcdef","client":"c","path":"\\\\server\\a.md"}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789ABCDEF0123456789ABCDEF","client":"c"}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123","client":"c"}""")]
     public async Task InvalidArguments_AreRejectedBeforeTheShellSeesThem(string type, string payload)
     {
         Assert.Equal(IpcProtocol.ErrorCodes.InvalidRequest, await RawErrorCodeAsync(Request(type, payload)));
@@ -192,6 +249,8 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     [InlineData(DisplayProtocol.MessageTypes.Open, """{"path":"C:\\a.md"}""")]
     [InlineData(DisplayProtocol.MessageTypes.Reveal, """{"path":"C:\\a.md"}""")]
     [InlineData(DisplayProtocol.MessageTypes.Close, """{}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"client":"c"}""")]
+    [InlineData(DisplayProtocol.MessageTypes.Screenshot, """{"session":"0123456789abcdef0123456789abcdef"}""")]
     public async Task MissingFields_AreMalformed(string type, string payload)
     {
         Assert.Equal(IpcProtocol.ErrorCodes.Malformed, await RawErrorCodeAsync(Request(type, payload)));
@@ -202,6 +261,7 @@ public sealed class DisplayProtocolTests : IAsyncLifetime
     [InlineData(DisplayProtocol.MessageTypes.Opened)]
     [InlineData(DisplayProtocol.MessageTypes.Tabs)]
     [InlineData(DisplayProtocol.MessageTypes.Report)]
+    [InlineData(DisplayProtocol.MessageTypes.ScreenshotTaken)]
     public async Task ReplyTypes_SentAsRequests_AreProtocolViolations(string type)
     {
         Assert.Equal(IpcProtocol.ErrorCodes.ProtocolViolation, await RawErrorCodeAsync(Request(type, "{}")));

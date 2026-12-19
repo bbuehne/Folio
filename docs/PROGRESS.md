@@ -3495,3 +3495,41 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - Tests: `SystemProxyTests` (32 cases, loopback fakes only): CONNECT target is the checked literal, Host keeps the name, SNI
   keeps the name over TLS, refused names never reach the proxy, rebinding refused, 407/unreachable reasons, bypass, PAC note,
   parsing. Not verified: a real corporate proxy, the WebView2 path through a proxy end to end.
+
+### M9: MCP `screenshot` tool with per-session consent (folio-2wu, ADR 0715 amendment, owner answer q55)
+
+- Built: `folio mcp` tool `screenshot` (args `path` | `window` | neither, optional `view` that only asserts the shown view; result
+  `[text JSON, image/png]` with `structuredContent {tab, mime_type, width, height, scaled, captured_width, captured_height}`, errors
+  `refused`, `not_visible`, `not_open`). One random session id per `folio mcp` process (= one MCP connection) and the client's
+  `initialize` name/version go with every request. Pipe `displayScreenshot` / `displayScreenshotTaken`, error codes `notVisible`
+  and `refused`, validation (path xor window, window 1..1000, session = 32 lowercase hex, client <= 512 chars). Core
+  `ScreenshotConsent` (per-session answers in the primary: first request waits, Allow / Deny hold for the session, 60 s without an
+  answer refuses and records nothing, one question per session however many calls, at most 16 sessions waiting, a caller that goes
+  away leaves, 256 answers remembered) and `ScreenshotLimits` (long side <= 1568 px, <= 1.15 MP, PNG <= 700,000 bytes, shrink up to
+  4 times, not below 320 px). ViewModels `ScreenshotPermissionPromptViewModel` (bar text with the client name, Allow screenshots
+  for this session / Deny, queue, announcement, taskbar flash through `ITaskbarAttention`), `AppViewModel.AttachScreenshotConsent`,
+  Inbox badge counts the questions (`InboxNotifications.ScreenshotRequestCount`), F6 window-banner region. WPF
+  `ScreenshotPermissionBar` (pattern and controls of the ltg.13 bar), `DisplayHost.ScreenshotAsync` (checks the tab before asking,
+  asks, re-checks, captures only the tab's own WebView2 surfaces with `CapturePreviewAsync`, composes split HTML/LaTeX views,
+  never restores/resizes/focuses/activates: minimized or hidden window, non-selected tab, wrong view -> `not_visible`),
+  `TabScreenshot` (compose, fit, encode, shrink). Docs: `docs/MCP.md` (tool, consent, what leaves the machine), README, user guide
+  section "AI agents (MCP)".
+- Decisions: ADR 0715 amendment (Accepted (revisit)): consent enforced in the primary, not in `folio mcp`; Deny sticky per session;
+  not-answered records nothing; `view` asserts instead of switching; byte cap chosen to fit the existing 1 MiB pipe frame; the
+  same `ITaskbarAttention` as the connection prompt (answering one prompt stops the flash even if the other still waits; the
+  bar and badge still show it).
+- Changed tests (and why): `FolioMcpToolsTests` and `FolioMcpServerTests` tool lists now include `screenshot` (a sixth tool);
+  FlaUI `McpServerTests` tool list likewise (not run here).
+- New tests: Core `ScreenshotConsentTests` 13, `ScreenshotLimitsTests` 15, `FolioMcpToolsTests` +15 (screenshot schema,
+  arguments, image content, error mapping, session per server), `FolioMcpServerTests` +1 (image block and client name over MCP),
+  `DisplayProtocolTests` +15 (round trip, window form, byte cap, refusals, invalid and missing fields, reply type); ViewModels
+  `ScreenshotPermissionPromptTests` 4; App.Wpf `ScreenshotCaptureTests` 6 (window-free; images made in memory, no screen capture).
+- Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3598 (3589 passed, 9 skipped);
+  ViewModels 1277/1277; Architecture 18/18; App.Wpf only `ScreenshotCaptureTests`, `SessionPermissionBarTests` and
+  `AutomationCaptureTests` 17/17. The first Core run (through `dotnet test`) reported 3 failures whose names were cut from the
+  captured output; the screenshot-related classes then passed (153/153) and a second full Core run passed with 0 failures, so the
+  3 were not identified (possibly existing timing-sensitive tests; not chased further under the machine-load rule).
+- Not run (machine-load rule; CI runs them): the rest of App.Wpf and all FlaUI tests (no FlaUI test for the bar was written).
+  Not verified: a real capture through WebView2 (`DisplayHost.ScreenshotAsync`, DPI placement of split HTML/LaTeX views, a
+  page that is suspended or not yet painted), the bar, flash and badge by eye (no Folio.Snap), the Narrator announcement, and a
+  real Claude Code session receiving the image.

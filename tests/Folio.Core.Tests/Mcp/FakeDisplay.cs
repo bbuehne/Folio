@@ -25,6 +25,15 @@ internal sealed class FakeDisplay : IDisplayHandler, IFolioDisplay
 
     public ConcurrentQueue<(string Path, int Line)> Reveals { get; } = new();
 
+    public ConcurrentQueue<DisplayScreenshotCommand> Screenshots { get; } = new();
+
+    /// <summary>The screenshot answered (a 1x1 PNG unless set).</summary>
+    public DisplayScreenshot Shot { get; set; } = new(Tab, OnePixelPng, 1, 1, 1, 1);
+
+    /// <summary>A valid 1x1 PNG.</summary>
+    public static byte[] OnePixelPng { get; } = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
     /// <summary>Thrown by every call when set.</summary>
     public Exception? Failure { get; set; }
 
@@ -76,6 +85,13 @@ internal sealed class FakeDisplay : IDisplayHandler, IFolioDisplay
         Record(nameof(RevealAsync));
         Reveals.Enqueue((path, line));
         return Task.FromResult(Tab);
+    }
+
+    public Task<DisplayScreenshot> ScreenshotAsync(DisplayScreenshotCommand command, CancellationToken cancellationToken)
+    {
+        Record(nameof(ScreenshotAsync));
+        Screenshots.Enqueue(command);
+        return Task.FromResult(Shot);
     }
 
     private void Record(string call)

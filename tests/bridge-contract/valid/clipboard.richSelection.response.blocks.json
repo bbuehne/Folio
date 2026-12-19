@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "id": "w-62",
+  "kind": "response",
+  "type": "clipboard.richSelection",
+  "correlationId": "h-53",
+  "payload": {
+    "empty": false,
+    "html": "<div><p>Area <img src=\"folio-block-picture-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0\" alt=\"$\\pi r^2$\" width=\"38\" height=\"19\" style=\"vertical-align:middle\"></p></div>",
+    "text": "Area $\\pi r^2$\n",
+    "rtf": "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Calibri;}}\\pard Area {\\*\\folioblock folio-block-picture-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0}\\par}",
+    "images": [],
+    "blocks": [
+      { "token": "folio-block-picture-0f1e2d3c4b5a69788796a5b4c3d2e1f0-0", "kind": "math", "source": "$\\pi r^2$", "display": false, "x": 120.5, "y": 48.25, "width": 57, "height": 28.5, "pasteWidth": 38, "pasteHeight": 19 }
+    ],
+    "viewportWidth": 1280,
+    "viewportHeight": 720
+  }
+}

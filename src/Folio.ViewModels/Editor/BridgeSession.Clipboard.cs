@@ -33,6 +33,10 @@ public sealed partial class BridgeSession
     /// policy the page was last given (<see cref="RichClipboard"/>: never on the page's word) and puts HTML (CF_HTML), RTF and
     /// text on the clipboard through <see cref="IClipboard.SetRichTextAsync"/>. Nothing is thrown for a page that is gone or a
     /// busy clipboard: the answer says why. Call on the UI thread.
+    /// <para>With a picture source (folio-u6y.6) the page is asked for <c>pictures</c>: it lists the drawn, wholly visible
+    /// formulas, diagrams, charts and maps of the selection with their boxes, the source captures the page and cuts them out,
+    /// and they go on the clipboard as pictures; a block that cannot be captured keeps its source, with a line in the log. The
+    /// page is told <c>clipboard.captureDone</c> afterwards so it shows their selection highlight again.</para>
     /// </summary>
     public async Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken = default)
     {
@@ -49,8 +53,8 @@ public sealed partial class BridgeSession
         ClipboardRichSelectionResult selection;
         try
         {
-            selection = await endpoint.RequestAsync(BridgeMessages.ClipboardRichSelection, new ClipboardRichSelectionPayload { DocId = DocId }, cancellationToken)
-                .ConfigureAwait(true);
+            ClipboardRichSelectionPayload payload = new() { DocId = DocId, Pictures = _pictures is null ? null : true };
+            selection = await endpoint.RequestAsync(BridgeMessages.ClipboardRichSelection, payload, cancellationToken).ConfigureAwait(true);
         }
         catch (BridgeException e)
         {
@@ -68,13 +72,26 @@ public sealed partial class BridgeSession
             return new RichCopyAttempt(RichCopyOutcome.NothingSelected);
         }
 
+        IReadOnlyList<byte[]?>? pictures = null;
+        if (selection.Blocks is { Count: > 0 } blocks)
+        {
+            try
+            {
+                pictures = await CapturePicturesAsync(selection, blocks, cancellationToken).ConfigureAwait(true);
+            }
+            finally
+            {
+                Send(BridgeMessages.ClipboardCaptureDone, new ClipboardCaptureDonePayload { DocId = DocId });
+            }
+        }
+
         PreviewContentPolicy policy = _policy ?? _openPolicy ?? PreviewContentPolicy.None;
         var sources = new RichClipboardSources(policy.Folder, policy.HostName, policy.RemoteAllowed);
         Uri? sourceUrl = _tab.FilePath is { } path && Path.IsPathFullyQualified(path) ? new Uri(path) : null;
         RichClipboardContent content;
         try
         {
-            content = await Task.Run(() => RichClipboard.BuildAsync(selection, sources, sourceUrl, cancellationToken), cancellationToken).ConfigureAwait(true);
+            content = await Task.Run(() => RichClipboard.BuildAsync(selection, sources, sourceUrl, pictures, cancellationToken), cancellationToken).ConfigureAwait(true);
         }
         catch (ArgumentException e)
         {
@@ -98,9 +115,40 @@ public sealed partial class BridgeSession
         }
 
         _log.LogInformation(
-            "Copied the selection of {Title} as rich text: {Bytes} bytes of HTML, {Linked} image(s) linked, {Embedded} picture(s) in the RTF, {Missing} missing",
-            _tab.Title, content.CfHtml.Length, content.ImagesLinked, content.ImagesEmbedded, content.ImagesMissing);
+            "Copied the selection of {Title} as rich text: {Bytes} bytes of HTML, {Linked} image(s) linked, {Embedded} picture(s) in the RTF, {Missing} missing, {Pictured} formula/diagram picture(s), {AsSource} as source",
+            _tab.Title, content.CfHtml.Length, content.ImagesLinked, content.ImagesEmbedded, content.ImagesMissing, content.BlocksPictured, content.BlocksAsSource);
         return new RichCopyAttempt(RichCopyOutcome.Copied, null, content);
+    }
+
+    /// <summary>
+    /// The pictures of the page's <paramref name="blocks"/> (at most <see cref="BlockPictureLimits.MaxBlocks"/>), or null when
+    /// there is no picture source or the capture failed: the blocks then keep their source. Throws only for cancellation.
+    /// </summary>
+    private async Task<IReadOnlyList<byte[]?>?> CapturePicturesAsync(
+        ClipboardRichSelectionResult selection, IReadOnlyList<RichClipboardBlock> blocks, CancellationToken cancellationToken)
+    {
+        if (_pictures is not { } source)
+        {
+            return null;
+        }
+
+        if (selection.ViewportWidth is not { } width || selection.ViewportHeight is not { } height)
+        {
+            _log.LogInformation("Copy as rich text of {Title}: the page gave no viewport size; formulas and diagrams are copied as their source", _tab.Title);
+            return null;
+        }
+
+        var request = new BlockPictureRequest(
+            width, height, [.. blocks.Take(BlockPictureLimits.MaxBlocks).Select(b => new BlockPictureBox(b.X, b.Y, b.Width, b.Height))]);
+        try
+        {
+            return await source.CapturePicturesAsync(request, cancellationToken).ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.LogWarning("Copy as rich text of {Title}: the page could not be captured ({Type}: {Message}); formulas and diagrams are copied as their source", _tab.Title, e.GetType().Name, e.Message);
+            return null;
+        }
     }
 
     /// <inheritdoc cref="CopyRichSelectionAsync"/>

@@ -25,7 +25,10 @@ public sealed record RichClipboardSources(string? Folder, string? Host, bool Rem
 /// <param name="ImagesLinked">Images in the HTML as a <c>file:</c> URL of the document folder or an allowed remote URL.</param>
 /// <param name="ImagesEmbedded">Pictures in the RTF.</param>
 /// <param name="ImagesMissing">Images shown as their alt text in the HTML (not found, refused).</param>
-/// <param name="Problems">One line per image that is not fully on the clipboard: URL and reason.</param>
+/// <param name="Problems">One line per image that is not fully on the clipboard, and per formula or diagram copied as its
+/// source though the page offered it as a picture: what and why.</param>
+/// <param name="BlocksPictured">Formulas, diagrams, charts and maps put as pictures in the HTML and the RTF (folio-u6y.6).</param>
+/// <param name="BlocksAsSource">Of those the page offered as pictures, the ones copied as their source instead.</param>
 public sealed record RichClipboardContent(
     byte[] CfHtml,
     string Html,
@@ -34,7 +37,9 @@ public sealed record RichClipboardContent(
     int ImagesLinked,
     int ImagesEmbedded,
     int ImagesMissing,
-    IReadOnlyList<string> Problems);
+    IReadOnlyList<string> Problems,
+    int BlocksPictured = 0,
+    int BlocksAsSource = 0);
 
 /// <summary>
 /// The host's half of Copy as Rich Text (folio-u6y.3, ADR 0622): the page's selection (<c>clipboard.richSelection</c>) has
@@ -49,10 +54,29 @@ public sealed record RichClipboardContent(
 /// <item>anything else, a malformed or repeated token, or a token not exactly once in the HTML: the alt text in brackets.
 /// Every token left over is removed from both forms.</item>
 /// </list>
+/// Formulas, diagrams, charts and maps the page offered as pictures (folio-u6y.6, ADR 0621 amendment; <c>blocks</c>, tokens
+/// <c>folio-block-picture-&lt;nonce&gt;-&lt;n&gt;</c>) get the PNG the shell cut from a capture of the page: in the HTML an
+/// <c>img</c> with a <c>data:</c> URL and the source as its alt text, in the RTF a <c>\pngblip</c> picture, both at the size the
+/// page gave (100 % content zoom), within <see cref="BlockPictureLimits"/>. A block without a usable picture gets its source
+/// as code, as before pictures existed. The plain text always has the source.
 /// Pure but for reading folder images.
 /// </summary>
 public static partial class RichClipboard
 {
+    /// <summary>The code font of the page's clipboard HTML (clean.ts), for a block copied as its source.</summary>
+    private const string MonoStyle = "font-family:Consolas,'Courier New',monospace";
+
+    /// <summary>The page's style of a code block on the clipboard (clean.ts).</summary>
+    private const string PreStyle = MonoStyle + ";font-size:10pt;background:#f6f8fa;padding:8px;white-space:pre-wrap";
+
+    private const string BlockTokenPrefix = "folio-block-picture-";
+
+    [GeneratedRegex("^folio-block-picture-[0-9a-f]{32}-[0-9]{1,6}$", RegexOptions.CultureInvariant)]
+    private static partial Regex BlockTokenShape();
+
+    [GeneratedRegex("\\{\\\\\\*\\\\folioblock [^}]*\\}", RegexOptions.CultureInvariant)]
+    private static partial Regex AnyRtfBlock();
+
     /// <summary>The most picture bytes one copy puts in the RTF (before hex, which doubles them).</summary>
     public const long MaxRtfImageBytes = 32L * 1024 * 1024;
 
@@ -77,10 +101,24 @@ public static partial class RichClipboard
     /// <param name="sourceUrl">The document's own location for CF_HTML's <c>SourceURL</c>, or null.</param>
     /// <param name="cancellationToken">Cancels the image reads.</param>
     /// <exception cref="ArgumentException">The selection is empty, or its HTML contains CF_HTML marker comments.</exception>
-    public static async Task<RichClipboardContent> BuildAsync(
+    public static Task<RichClipboardContent> BuildAsync(
         ClipboardRichSelectionResult selection,
         RichClipboardSources sources,
         Uri? sourceUrl = null,
+        CancellationToken cancellationToken = default) =>
+        BuildAsync(selection, sources, sourceUrl, blockPictures: null, cancellationToken);
+
+    /// <summary>
+    /// As <see cref="BuildAsync(ClipboardRichSelectionResult, RichClipboardSources, Uri?, CancellationToken)"/>, with the
+    /// pictures of the page's <c>blocks</c> (folio-u6y.6): <paramref name="blockPictures"/>[i] is the PNG of block i, or null
+    /// when it was not captured. Null (or a short list) copies the remaining blocks as their source.
+    /// </summary>
+    /// <exception cref="ArgumentException">The selection is empty, or its HTML contains CF_HTML marker comments.</exception>
+    public static async Task<RichClipboardContent> BuildAsync(
+        ClipboardRichSelectionResult selection,
+        RichClipboardSources sources,
+        Uri? sourceUrl,
+        IReadOnlyList<byte[]?>? blockPictures,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(selection);
@@ -160,16 +198,93 @@ public static partial class RichClipboard
             }
         }
 
-        string resolvedHtml = ReplaceHtmlImages(html, htmlReplacements);
+        (Dictionary<string, string> blockHtml, Dictionary<string, string> blockRtf, int pictured, int asSource) =
+            ResolveBlocks(selection.Blocks ?? [], html, blockPictures, problems);
+        string resolvedHtml = ReplaceHtmlImages(html, htmlReplacements, blockHtml);
         string? resolvedRtf = rtf is null ? null : AnyRtfImage().Replace(rtf, m =>
         {
             string token = m.Value["{\\*\\folioimage ".Length..^1];
             return rtfReplacements.TryGetValue(token, out string? value) ? value : string.Empty;
         });
+        resolvedRtf = resolvedRtf is null ? null : AnyRtfBlock().Replace(resolvedRtf, m =>
+        {
+            string token = m.Value["{\\*\\folioblock ".Length..^1];
+            return blockRtf.TryGetValue(token, out string? value) ? value : string.Empty;
+        });
 
         string text = LineBreak().Replace(selection.Text ?? string.Empty, "\r\n");
-        return new RichClipboardContent(Export.CfHtml.Build(resolvedHtml, sourceUrl), resolvedHtml, resolvedRtf, text, linked, embedded, missing, problems);
+        return new RichClipboardContent(
+            Export.CfHtml.Build(resolvedHtml, sourceUrl), resolvedHtml, resolvedRtf, text, linked, embedded, missing, problems, pictured, asSource);
     }
+
+    /// <summary>
+    /// Decides each block of the page: its picture when there is a valid PNG within the caps, else its source as code. Returns
+    /// the replacement of each valid token's whole <c>img</c> tag in the HTML and of its group in the RTF.
+    /// </summary>
+    private static (Dictionary<string, string> Html, Dictionary<string, string> Rtf, int Pictured, int AsSource) ResolveBlocks(
+        IReadOnlyList<RichClipboardBlock> blocks, string html, IReadOnlyList<byte[]?>? pictures, List<string> problems)
+    {
+        var htmlParts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var rtfParts = new Dictionary<string, string>(StringComparer.Ordinal);
+        long budget = BlockPictureLimits.MaxTotalPngBytes;
+        int pictured = 0;
+        int asSource = 0;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            RichClipboardBlock block = blocks[i];
+            string token = block.Token ?? string.Empty;
+            string kind = string.IsNullOrEmpty(block.Kind) ? "block" : block.Kind;
+            if (!BlockTokenShape().IsMatch(token) || htmlParts.ContainsKey(token) || Occurrences(html, $"src=\"{token}\"") != 1)
+            {
+                problems.Add($"{kind}: the page's picture reference was not valid");
+                continue;
+            }
+
+            string source = block.Source ?? string.Empty;
+            byte[]? png = pictures is not null && i < pictures.Count ? pictures[i] : null;
+            string? problem = png switch
+            {
+                null => "not captured (not wholly visible, or the capture failed)",
+                _ when !BlockPictureLimits.IsPng(png) => "the capture was not a PNG image",
+                _ when png.Length > BlockPictureLimits.MaxPngBytes => "the picture is over the size limit",
+                _ when png.LongLength > budget => "the copy's picture size limit was reached",
+                _ => null,
+            };
+            long width = Math.Clamp(block.PasteWidth, 1, 10_000);
+            long height = Math.Clamp(block.PasteHeight, 1, 10_000);
+            if (problem is null && png is not null && Picture(png, width, height) is { } group)
+            {
+                budget -= png.LongLength;
+                string style = block.Display ? string.Empty : " style=\"vertical-align:middle\"";
+                string alt = EscapeText(source).Replace("\"", "&quot;", StringComparison.Ordinal);
+                htmlParts[token] = string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"<img src=\"data:image/png;base64,{Convert.ToBase64String(png)}\" alt=\"{alt}\" width=\"{width}\" height=\"{height}\"{style}>");
+                rtfParts[token] = group;
+                pictured++;
+                continue;
+            }
+
+            problems.Add($"{kind}: copied as its source ({problem ?? "the picture could not be read"})");
+            htmlParts[token] = block.Display
+                ? $"<pre style=\"{PreStyle}\"><code>{EscapeText(source)}</code></pre>"
+                : $"<code style=\"{MonoStyle}\">{EscapeText(source)}</code>";
+            rtfParts[token] = SourceRtf(source);
+            asSource++;
+        }
+
+        return (htmlParts, rtfParts, pictured, asSource);
+    }
+
+    /// <summary>A block's source in the RTF: code font, one <c>\line</c> per line break, tabs as four spaces.</summary>
+    private static string SourceRtf(string source)
+    {
+        IEnumerable<string> lines = LineBreak().Split(source.TrimEnd('\r', '\n')).Select(l => EscapeRtf(l.Replace("\t", "    ", StringComparison.Ordinal)));
+        return $"{{\\f1\\fs20 {string.Join("\\line ", lines)}}}";
+    }
+
+    private static string EscapeText(string value) =>
+        value.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
 
     private enum ImageKind
     {
@@ -366,9 +481,10 @@ public static partial class RichClipboard
 
     /// <summary>
     /// Puts each image's resolved URL in place of its token, or (null) replaces the whole <c>img</c> tag with its alt text in
-    /// brackets. A token image not in <paramref name="replacements"/> (unlisted) is replaced the same way.
+    /// brackets. A token image not in <paramref name="replacements"/> (unlisted) is replaced the same way. A block picture
+    /// token's whole <c>img</c> tag becomes its entry in <paramref name="blocks"/> (picture or source), or its alt text when unlisted.
     /// </summary>
-    private static string ReplaceHtmlImages(string html, Dictionary<string, string?> replacements)
+    private static string ReplaceHtmlImages(string html, Dictionary<string, string?> replacements, Dictionary<string, string> blocks)
     {
         // The fragment is a DOM serialization: text escapes '<', attribute values are double-quoted with '"' escaped, so
         // every '<' outside a quoted value starts a tag or a comment.
@@ -404,14 +520,24 @@ public static partial class RichClipboard
             }
 
             Dictionary<string, (int Start, int End)> attributes = Attributes(tag);
-            if (!attributes.TryGetValue("src", out (int Start, int End) src) || string.CompareOrdinal(tag, src.Start, "folio-export-image-", 0, 19) != 0)
+            if (!attributes.TryGetValue("src", out (int Start, int End) src))
+            {
+                continue;
+            }
+
+            bool isBlock = string.CompareOrdinal(tag, src.Start, BlockTokenPrefix, 0, BlockTokenPrefix.Length) == 0;
+            if (!isBlock && string.CompareOrdinal(tag, src.Start, "folio-export-image-", 0, 19) != 0)
             {
                 continue;
             }
 
             string token = tag[src.Start..src.End];
             builder.Append(html, at, open - at);
-            if (replacements.TryGetValue(token, out string? url) && url is not null)
+            if (isBlock && blocks.TryGetValue(token, out string? part))
+            {
+                builder.Append(part);
+            }
+            else if (!isBlock && replacements.TryGetValue(token, out string? url) && url is not null)
             {
                 builder.Append(tag, 0, src.Start).Append(EscapeAttribute(url)).Append(tag, src.End, tag.Length - src.End);
             }

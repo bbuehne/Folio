@@ -1125,9 +1125,92 @@ public sealed record ExportHtmlResult
 }
 
 /// <summary>
-/// <c>clipboard.richSelection</c> (H-&gt;W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (<c>prepareContent</c>: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>): in <c>html</c> as <c>src="&lt;token&gt;"</c>, in <c>rtf</c> as the group <c>{\*\folioimage &lt;token&gt;}</c>; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is <c>empty: true</c> with empty strings. The Ctrl+C / context-menu path of the page reaches the host as <c>command.invoke</c> with <c>markdown.copyRichText</c>, so this is the only message the feature adds. Errors: <c>not_found</c> (the document is not open in this page).
+/// <c>clipboard.richSelection</c> (H-&gt;W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (<c>prepareContent</c>: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>): in <c>html</c> as <c>src="&lt;token&gt;"</c>, in <c>rtf</c> as the group <c>{\*\folioimage &lt;token&gt;}</c>; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is <c>empty: true</c> with empty strings. The Ctrl+C / context-menu path of the page reaches the host as <c>command.invoke</c> with <c>markdown.copyRichText</c>.
+/// 
+/// Pictures (folio-u6y.6, ADR 0621 amendment): when <c>pictures</c> is true the page also lists, as <c>blocks</c>, each formula, diagram, chart or map of the selection that is rendered and wholly visible, with its rectangle. In <c>html</c> such a block is then <c>&lt;img src="&lt;token&gt;" alt="&lt;source&gt;"&gt;</c> (<c>folio-block-picture-&lt;nonce&gt;-&lt;n&gt;</c>), in <c>rtf</c> the group <c>{\*\folioblock &lt;token&gt;}</c>; the host puts its picture (cut from a capture of the page) or its source there. Until <c>clipboard.captureDone</c> the page hides the selection highlight and block controls on those blocks. <c>text</c> always carries the source. Errors: <c>not_found</c> (the document is not open in this page).
 /// </summary>
 public sealed record ClipboardRichSelectionPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    /// <summary>
+    /// True when the host can capture the page, so the page lists <c>blocks</c> (folio-u6y.6). Absent means false.
+    /// </summary>
+    [JsonPropertyName("pictures")]
+    public bool? Pictures { get; init; }
+}
+
+/// <summary>
+/// A formula, diagram, chart or map of a <c>clipboard.richSelection</c> result that the host may put as a picture (folio-u6y.6). The rectangle is in CSS pixels of the page's viewport (<c>getBoundingClientRect</c>); the host scales it by the capture's size over <c>viewportWidth</c> and <c>viewportHeight</c>.
+/// </summary>
+public sealed record RichClipboardBlock
+{
+    /// <summary>
+    /// The token that stands for the block in <c>html</c> (<c>src="&lt;token&gt;"</c>) and in <c>rtf</c> (<c>{\*\folioblock &lt;token&gt;}</c>).
+    /// </summary>
+    [JsonPropertyName("token")]
+    public required string Token { get; init; }
+
+    /// <summary>
+    /// <c>math</c>, <c>mermaid</c>, <c>vega</c> or <c>map</c>.
+    /// </summary>
+    [JsonPropertyName("kind")]
+    public required string Kind { get; init; }
+
+    /// <summary>
+    /// The block's clipboard source as <c>text</c> has it: <c>$tex$</c>, <c>$$</c> with the TeX on its own lines, or the diagram source.
+    /// </summary>
+    [JsonPropertyName("source")]
+    public required string Source { get; init; }
+
+    /// <summary>
+    /// True for display math and every diagram, chart or map (a paragraph of its own); false for inline math.
+    /// </summary>
+    [JsonPropertyName("display")]
+    public required bool Display { get; init; }
+
+    /// <summary>
+    /// Left edge in the viewport, CSS pixels.
+    /// </summary>
+    [JsonPropertyName("x")]
+    public required double X { get; init; }
+
+    /// <summary>
+    /// Top edge in the viewport, CSS pixels.
+    /// </summary>
+    [JsonPropertyName("y")]
+    public required double Y { get; init; }
+
+    /// <summary>
+    /// Width on screen, CSS pixels (at the view's content zoom).
+    /// </summary>
+    [JsonPropertyName("width")]
+    public required double Width { get; init; }
+
+    /// <summary>
+    /// Height on screen, CSS pixels (at the view's content zoom).
+    /// </summary>
+    [JsonPropertyName("height")]
+    public required double Height { get; init; }
+
+    /// <summary>
+    /// The width to paste the picture at: CSS pixels at 100 % content zoom.
+    /// </summary>
+    [JsonPropertyName("pasteWidth")]
+    public required long PasteWidth { get; init; }
+
+    /// <summary>
+    /// The height to paste the picture at: CSS pixels at 100 % content zoom.
+    /// </summary>
+    [JsonPropertyName("pasteHeight")]
+    public required long PasteHeight { get; init; }
+}
+
+/// <summary>
+/// <c>clipboard.captureDone</c> (H-&gt;W event, M9, folio-u6y.6): the host has captured, or given up capturing, the blocks of the last <c>clipboard.richSelection</c>; the page shows their selection highlight and controls again. Ignored for another document.
+/// </summary>
+public sealed record ClipboardCaptureDonePayload
 {
     [JsonPropertyName("docId")]
     public required string DocId { get; init; }
@@ -1203,6 +1286,24 @@ public sealed record ClipboardRichSelectionResult
     /// </summary>
     [JsonPropertyName("images")]
     public required IReadOnlyList<RichClipboardImage> Images { get; init; }
+
+    /// <summary>
+    /// The blocks the host may put as pictures (only when <c>pictures</c> was asked for), one per token, in document order.
+    /// </summary>
+    [JsonPropertyName("blocks")]
+    public IReadOnlyList<RichClipboardBlock>? Blocks { get; init; }
+
+    /// <summary>
+    /// The page's viewport width in CSS pixels (<c>innerWidth</c>) when <c>blocks</c> were measured.
+    /// </summary>
+    [JsonPropertyName("viewportWidth")]
+    public double? ViewportWidth { get; init; }
+
+    /// <summary>
+    /// The page's viewport height in CSS pixels (<c>innerHeight</c>) when <c>blocks</c> were measured.
+    /// </summary>
+    [JsonPropertyName("viewportHeight")]
+    public double? ViewportHeight { get; init; }
 }
 
 /// <summary>

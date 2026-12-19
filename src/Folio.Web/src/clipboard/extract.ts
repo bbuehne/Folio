@@ -38,6 +38,8 @@ export interface ExtractedSelection {
   readonly imageSizes: readonly ImageSize[];
   /** One entry per source-bearing block (`[data-folio-block]` other than `code`) in `root`, in document order. */
   readonly blocks: readonly BlockSource[];
+  /** The live preview element of each entry of `blocks`, in the same order, for the host to picture it (folio-u6y.6). */
+  readonly blockElements: readonly Element[];
 }
 
 /** Block kinds whose clipboard form is their source. */
@@ -103,6 +105,7 @@ export function extractSelection(selection: Selection | null, article: Element):
   const root = inert.createElement('div');
   const imageSizes: ImageSize[] = [];
   const blocks: BlockSource[] = [];
+  const blockElements: Element[] = [];
   for (let i = 0; i < selection.rangeCount; i++) {
     const range = clamp(selection.getRangeAt(i), article);
     if (range === null) continue;
@@ -118,9 +121,15 @@ export function extractSelection(selection: Selection | null, article: Element):
     }
 
     // A block enclosing the range is an ancestor wrapper in the copy; it comes first in document order.
-    for (const el of enclosingBlocks.reverse()) blocks.push(blockSource(el));
+    for (const el of enclosingBlocks.reverse()) {
+      blocks.push(blockSource(el));
+      blockElements.push(el);
+    }
+
     for (const el of touched(range, article, SOURCE_BLOCK_SELECTOR)) {
-      if (!enclosingBlocks.includes(el)) blocks.push(blockSource(el));
+      if (enclosingBlocks.includes(el)) continue;
+      blocks.push(blockSource(el));
+      blockElements.push(el);
     }
 
     let copy: Node = inert.importNode(range.cloneContents(), true);
@@ -134,5 +143,5 @@ export function extractSelection(selection: Selection | null, article: Element):
   }
 
   if (root.childNodes.length === 0) return null;
-  return { root, imageSizes, blocks };
+  return { root, imageSizes, blocks, blockElements };
 }

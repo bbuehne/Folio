@@ -11,10 +11,15 @@
  * - **The command** from the palette or File menu: the host asks directly.
  *
  * A copy whose selection is in the editor, or anywhere but the preview's article, is left alone.
+ *
+ * When the host can capture the page it asks with `pictures: true` (folio-u6y.6): the formulas, diagrams, charts and maps of
+ * the selection that are drawn and wholly visible are then listed with their rectangles and hidden from the selection
+ * highlight until `clipboard.captureDone` (blockPictures.ts).
  */
 import { BridgeRequestError } from '../bridge/client';
-import type { ClipboardRichSelectionResult, ContentPolicy } from '../bridge/protocol';
+import type { ClipboardRichSelectionResult, ContentPolicy, RichClipboardBlock } from '../bridge/protocol';
 import { newNonce } from '../export/assemble';
+import { CAPTURE_ATTRIBUTE, measureBlock, placePictures } from './blockPictures';
 import { cleanSelection } from './clean';
 import { extractSelection } from './extract';
 import { toPlainText } from './plainText';
@@ -47,11 +52,20 @@ export interface RichCopyOptions {
   readonly invokeHostCopy?: () => void;
   /** The token nonce (tests pass a fixed one). */
   readonly nonce?: () => string;
+  /** The view's content zoom (ADR 0734), for the paste size of pictured blocks; 1 when absent. */
+  readonly contentZoom?: () => number;
+  /** Waits until a style change is on screen (tests pass an immediate one); two animation frames, at most 100 ms. */
+  readonly nextPaint?: () => Promise<void>;
 }
+
+/** How long blocks stay out of the selection highlight when the host never says `clipboard.captureDone`. */
+export const CAPTURE_HOLD_MS = 5000;
 
 export class RichCopy {
   readonly #options: RichCopyOptions;
   readonly #menu: PreviewContextMenu;
+  #capturing: Element[] = [];
+  #captureTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: RichCopyOptions) {
     this.#options = options;
@@ -80,7 +94,72 @@ export class RichCopy {
     return richSelection(this.#options.window.getSelection(), article, this.#options.policy(docId), this.#options.nonce?.() ?? newNonce());
   }
 
+  /**
+   * `clipboard.richSelection` with `pictures: true` (folio-u6y.6): as {@link selection}, and every drawn, wholly visible
+   * formula, diagram, chart or map of it is a picture placeholder listed in `blocks`. Those blocks hide their selection
+   * highlight from just before they are measured until {@link captureDone}.
+   */
+  async selectionWithPictures(docId: string): Promise<ClipboardRichSelectionResult> {
+    if (this.#options.currentDocId() !== docId) throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
+    const win = this.#options.window;
+    const article = this.#article;
+    if (article === null) return EMPTY_SELECTION;
+    const extracted = extractSelection(win.getSelection(), article);
+    if (extracted === null) return EMPTY_SELECTION;
+    const nonce = this.#options.nonce?.() ?? newNonce();
+    const cleaned = cleanSelection(extracted, this.#options.policy(docId), nonce);
+    const text = toPlainText(cleaned.root);
+    if (text.trim() === '' && cleaned.images.length === 0) return EMPTY_SELECTION;
+    const live = cleaned.blocks.flatMap((b) => (b.live === undefined ? [] : [b.live]));
+    let blocks: RichClipboardBlock[] = [];
+    if (live.length > 0) {
+      this.#beginCapture(live);
+      await (this.#options.nextPaint ?? (() => nextPaint(win)))();
+      blocks = placePictures(cleaned.blocks, nonce, this.#options.contentZoom?.() ?? 1, (el) => measureBlock(el, win));
+      if (blocks.length === 0) this.#endCapture();
+    }
+
+    return {
+      empty: false,
+      html: cleaned.root.outerHTML,
+      text,
+      rtf: toRtf(cleaned.root),
+      images: cleaned.images,
+      blocks,
+      viewportWidth: win.innerWidth,
+      viewportHeight: win.innerHeight,
+    };
+  }
+
+  /** `clipboard.captureDone`: the host is done with the pictured blocks; they show their selection highlight again. */
+  captureDone(docId: string): void {
+    if (this.#options.currentDocId() !== docId) return;
+    this.#endCapture();
+  }
+
+  /** The live blocks currently held out of the selection highlight (tests). */
+  get capturing(): readonly Element[] {
+    return this.#capturing;
+  }
+
+  #beginCapture(blocks: readonly Element[]): void {
+    this.#endCapture();
+    for (const el of blocks) el.setAttribute(CAPTURE_ATTRIBUTE, '');
+    this.#capturing = [...blocks];
+    this.#captureTimer = setTimeout(() => {
+      this.#endCapture();
+    }, CAPTURE_HOLD_MS);
+  }
+
+  #endCapture(): void {
+    if (this.#captureTimer !== undefined) clearTimeout(this.#captureTimer);
+    this.#captureTimer = undefined;
+    for (const el of this.#capturing) el.removeAttribute(CAPTURE_ATTRIBUTE);
+    this.#capturing = [];
+  }
+
   dispose(): void {
+    this.#endCapture();
     this.#options.window.document.removeEventListener('copy', this.#onCopy);
     this.#options.previewRoot.removeEventListener('contextmenu', this.#onContextMenu);
     this.#menu.close();
@@ -135,6 +214,19 @@ export class RichCopy {
     selection.removeAllRanges();
     selection.addRange(range);
   }
+}
+
+/** Resolves once a style change has been painted: after two animation frames, or 100 ms when frames do not come (hidden page). */
+export function nextPaint(win: Window): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 100);
+    win.requestAnimationFrame(() => {
+      win.requestAnimationFrame(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  });
 }
 
 interface MenuActions {

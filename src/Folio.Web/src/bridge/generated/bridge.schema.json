@@ -1487,12 +1487,86 @@
       "properties": {
         "docId": {
           "type": "string"
+        },
+        "pictures": {
+          "type": "boolean",
+          "description": "True when the host can capture the page, so the page lists `blocks` (folio-u6y.6). Absent means false."
         }
       },
       "required": [
         "docId"
       ],
-      "description": "`clipboard.richSelection` (H->W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (`prepareContent`: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (`folio-export-image-<nonce>-<n>`): in `html` as `src=\"<token>\"`, in `rtf` as the group `{\\*\\folioimage <token>}`; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is `empty: true` with empty strings. The Ctrl+C / context-menu path of the page reaches the host as `command.invoke` with `markdown.copyRichText`, so this is the only message the feature adds. Errors: `not_found` (the document is not open in this page)."
+      "description": "`clipboard.richSelection` (H->W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (`prepareContent`: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (`folio-export-image-<nonce>-<n>`): in `html` as `src=\"<token>\"`, in `rtf` as the group `{\\*\\folioimage <token>}`; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is `empty: true` with empty strings. The Ctrl+C / context-menu path of the page reaches the host as `command.invoke` with `markdown.copyRichText`.\n\nPictures (folio-u6y.6, ADR 0621 amendment): when `pictures` is true the page also lists, as `blocks`, each formula, diagram, chart or map of the selection that is rendered and wholly visible, with its rectangle. In `html` such a block is then `<img src=\"<token>\" alt=\"<source>\">` (`folio-block-picture-<nonce>-<n>`), in `rtf` the group `{\\*\\folioblock <token>}`; the host puts its picture (cut from a capture of the page) or its source there. Until `clipboard.captureDone` the page hides the selection highlight and block controls on those blocks. `text` always carries the source. Errors: `not_found` (the document is not open in this page)."
+    },
+    "RichClipboardBlock": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "The token that stands for the block in `html` (`src=\"<token>\"`) and in `rtf` (`{\\*\\folioblock <token>}`)."
+        },
+        "kind": {
+          "type": "string",
+          "description": "`math`, `mermaid`, `vega` or `map`."
+        },
+        "source": {
+          "type": "string",
+          "description": "The block's clipboard source as `text` has it: `$tex$`, `$$` with the TeX on its own lines, or the diagram source."
+        },
+        "display": {
+          "type": "boolean",
+          "description": "True for display math and every diagram, chart or map (a paragraph of its own); false for inline math."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left edge in the viewport, CSS pixels."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top edge in the viewport, CSS pixels."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width on screen, CSS pixels (at the view's content zoom)."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height on screen, CSS pixels (at the view's content zoom)."
+        },
+        "pasteWidth": {
+          "$ref": "#/definitions/Int",
+          "description": "The width to paste the picture at: CSS pixels at 100 % content zoom."
+        },
+        "pasteHeight": {
+          "$ref": "#/definitions/Int",
+          "description": "The height to paste the picture at: CSS pixels at 100 % content zoom."
+        }
+      },
+      "required": [
+        "token",
+        "kind",
+        "source",
+        "display",
+        "x",
+        "y",
+        "width",
+        "height",
+        "pasteWidth",
+        "pasteHeight"
+      ],
+      "description": "A formula, diagram, chart or map of a `clipboard.richSelection` result that the host may put as a picture (folio-u6y.6). The rectangle is in CSS pixels of the page's viewport (`getBoundingClientRect`); the host scales it by the capture's size over `viewportWidth` and `viewportHeight`."
+    },
+    "ClipboardCaptureDonePayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "docId"
+      ],
+      "description": "`clipboard.captureDone` (H->W event, M9, folio-u6y.6): the host has captured, or given up capturing, the blocks of the last `clipboard.richSelection`; the page shows their selection highlight and controls again. Ignored for another document."
     },
     "RichClipboardImage": {
       "type": "object",
@@ -1550,6 +1624,21 @@
             "$ref": "#/definitions/RichClipboardImage"
           },
           "description": "The images, one entry per token, in document order."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RichClipboardBlock"
+          },
+          "description": "The blocks the host may put as pictures (only when `pictures` was asked for), one per token, in document order."
+        },
+        "viewportWidth": {
+          "type": "number",
+          "description": "The page's viewport width in CSS pixels (`innerWidth`) when `blocks` were measured."
+        },
+        "viewportHeight": {
+          "type": "number",
+          "description": "The page's viewport height in CSS pixels (`innerHeight`) when `blocks` were measured."
         }
       },
       "required": [
@@ -2929,6 +3018,32 @@
             "result"
           ]
         },
+        "clipboard.captureDone": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "event"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "payload": {
+              "$ref": "#/definitions/ClipboardCaptureDonePayload"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "payload"
+          ]
+        },
         "render.report": {
           "type": "object",
           "properties": {
@@ -3058,6 +3173,7 @@
         "history.state",
         "export.html",
         "clipboard.richSelection",
+        "clipboard.captureDone",
         "render.report",
         "log.write",
         "error.report"

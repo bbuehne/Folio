@@ -518,6 +518,10 @@
         "contentPolicy": {
           "$ref": "#/definitions/ContentPolicy",
           "description": "What the preview may load (M2, ADR 0233, 0234). Absent: no document folder, no remote content."
+        },
+        "followEnd": {
+          "type": "boolean",
+          "description": "Follow end (M9, ADR 0846): the tab keeps the end of a growing file in view. Without `viewState` the page opens scrolled to the end. Absent: false."
         }
       },
       "required": [
@@ -676,6 +680,10 @@
         },
         "keepScroll": {
           "type": "boolean"
+        },
+        "followEnd": {
+          "type": "boolean",
+          "description": "Follow end (M9, ADR 0846): when the last line was in view before the edits, the page scrolls to the new end after them instead of keeping the scroll position. A view the user scrolled up away from the end keeps `keepScroll`. Absent: false."
         }
       },
       "required": [

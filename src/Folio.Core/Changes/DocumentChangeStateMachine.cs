@@ -30,6 +30,8 @@ namespace Folio.Core.Changes;
 /// modification. Otherwise a <see cref="ExternalChangeKind.Deleted"/> notice (with the new name if it was renamed away). A file
 /// that reappears later is evaluated as a modification too and replaces the notice.</item>
 /// <item>Unreadable, binary or too large: <see cref="ExternalChangeKind.Unreadable"/> notice.</item>
+/// <item>A file that only grew (<see cref="DiskContent.Append"/>, ADR 0846) follows exactly these rules (a dirty buffer still gets
+/// Diverged, Monitored still gets the notice); the append only lets the comparison and the host's reload skip the whole text.</item>
 /// <item><see cref="WatchMode.Static"/>: file events are ignored (the host disposes the watch, so none should arrive); a notice
 /// that was open when the tab became Static stays until the user answers it, and a deletion grace period already running
 /// still ends in its notice.</item>
@@ -477,7 +479,8 @@ public sealed class DocumentChangeStateMachine
             return;
         }
 
-        DiskComparisonResult comparison = DiskComparison.Compare(buffer.Document, disk);
+        // An append to this very buffer answers without comparing the whole text (ADR 0846).
+        DiskComparisonResult comparison = DiskComparison.Compare(buffer.Document, content);
         if (comparison == DiskComparisonResult.Same)
         {
             _pending = null;
@@ -520,7 +523,7 @@ public sealed class DocumentChangeStateMachine
     private static ExternalChangeNotice NoticeFor(DiskContent content, BufferState buffer, DateTimeOffset now, bool clean, string? detail)
     {
         TextDocument disk = content.Document!;
-        if (DiskComparison.Compare(buffer.Document, disk) == DiskComparisonResult.LineEndingsOrEncodingOnly)
+        if (DiskComparison.Compare(buffer.Document, content) == DiskComparisonResult.LineEndingsOrEncodingOnly)
         {
             return new ExternalChangeNotice(
                 ExternalChangeKind.LineEndingsOnly,

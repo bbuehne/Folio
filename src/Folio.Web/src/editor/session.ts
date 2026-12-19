@@ -305,6 +305,7 @@ export class EditorSession {
     if (this.#zoom !== zoomBefore) this.#onZoom(this.#zoom);
     this.#editor.setModel(model);
     if (viewState !== undefined) this.#editor.restoreView(viewState.selections, viewState.scrollTop);
+    else if (payload.followEnd === true) this.#editor.scrollToEnd(); // Follow end opens at the end (ADR 0846)
 
     this.#observer?.opened(observed(doc));
     void this.#completeRender(doc.docId, seq);
@@ -358,6 +359,8 @@ export class EditorSession {
     // when the edits add or remove lines above the view, the pixel position would show other text, so scroll to where the
     // first visible line went.
     const view = payload.keepScroll ? this.#editor.getViewSnapshot() : undefined;
+    // Follow end (ADR 0846): a view that showed the last line keeps showing it; one scrolled away from the end keeps its place.
+    const follow = payload.followEnd === true && this.#editor.isScrolledToEnd();
     this.#applyingHostEdits = true;
     this.#hostEventCount = 0;
     let ranges;
@@ -371,7 +374,9 @@ export class EditorSession {
       this.#report(`doc.applyEdits produced ${String(this.#hostEventCount)} content events; expected one.`);
     }
 
-    if (view !== undefined && view.scrollTop > 0) {
+    if (follow) {
+      this.#editor.scrollToEnd();
+    } else if (view !== undefined && view.scrollTop > 0) {
       const mapped = mapLineThroughEdits(view.firstVisibleLine, payload.edits);
       if (mapped.line !== view.firstVisibleLine || !mapped.exact) this.#editor.scrollToLine(mapped.line, mapped.exact ? (view.firstVisibleOffset ?? 0) : 0);
     }

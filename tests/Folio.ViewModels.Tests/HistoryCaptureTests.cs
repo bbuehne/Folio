@@ -126,6 +126,69 @@ public sealed class HistoryCaptureTests : IDisposable
         Assert.Equal(Hash("changed while nobody watched\n"), versions[1].Hash);
     }
 
+    // ---- a growing log (ADR 0846) -------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Appends_within_the_interval_are_coalesced_and_the_newest_is_recorded_before_a_rotation()
+    {
+        DocumentTabViewModel tab = await OpenAsync("app.log", "l0\n");
+        var text = new StringBuilder("l0\n");
+        for (int i = 1; i <= 5; i++)
+        {
+            text.Append($"l{i}\n");
+            await ExternalWriteAsync(tab, text.ToString()); // 10 s apart
+            Assert.Equal(text.ToString(), tab.Document.Text); // every append is shown
+        }
+
+        await ExternalWriteAsync(tab, "rotated\n"); // not an append: the held append goes first
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal(
+            [Hash("l0\n"), Hash("l0\nl1\n"), Hash(text.ToString()), Hash("rotated\n")],
+            versions.Select(v => v.Hash));
+        Assert.Equal([HistoryVersionKind.Opened, HistoryVersionKind.External, HistoryVersionKind.External, HistoryVersionKind.External], versions.Select(v => v.Kind));
+    }
+
+    [Fact]
+    public async Task An_append_after_the_interval_is_recorded_at_once()
+    {
+        DocumentTabViewModel tab = await OpenAsync("app.log", "a\n");
+        await ExternalWriteAsync(tab, "a\nb\n");
+        _time.Advance(HistoryCapture.AppendRecordInterval);
+        await ExternalWriteAsync(tab, "a\nb\nc\n");
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal([Hash("a\n"), Hash("a\nb\n"), Hash("a\nb\nc\n")], versions.Select(v => v.Hash));
+    }
+
+    [Fact]
+    public async Task Closing_the_tab_records_the_append_its_interval_held_back()
+    {
+        DocumentTabViewModel tab = await OpenAsync("app.log", "a\n");
+        string path = tab.FilePath!;
+        await ExternalWriteAsync(tab, "a\nb\n");
+        await ExternalWriteAsync(tab, "a\nb\nc\n"); // held
+
+        Assert.Equal(2, (await VersionsAsync(path)).Count);
+        Assert.True(await _t.App.MostRecentWindow!.CloseTabAsync(tab, Ct));
+
+        Assert.Equal([Hash("a\n"), Hash("a\nb\n"), Hash("a\nb\nc\n")], (await VersionsAsync(path)).Select(v => v.Hash));
+    }
+
+    [Fact]
+    public async Task A_Monitored_tab_records_every_growth_as_before()
+    {
+        DocumentTabViewModel tab = await OpenAsync("app.log", "a\n");
+        tab.SetWatchModeCommand.Execute(Folio.Core.Changes.WatchMode.Monitored);
+        Assert.Null(tab.ExternalChange.AppendBase);
+        await ExternalWriteAsync(tab, "a\nb\n");
+        await ExternalWriteAsync(tab, "a\nb\nc\n");
+
+        Assert.Equal(3, (await VersionsAsync(tab.FilePath!)).Count);
+        Assert.Equal(Folio.Core.Changes.ExternalChangeKind.ChangedOnDisk, tab.ExternalChange.Kind); // the notice, not a reload
+        Assert.Equal("a\n", tab.Document.Text);
+    }
+
     // ---- external -----------------------------------------------------------------------------------------------------
 
     [Fact]

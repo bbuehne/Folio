@@ -209,6 +209,22 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
       editor.setScrollTop(Math.max(0, editor.getTopForLineNumber(n) + (Number.isFinite(offsetPx) ? offsetPx : 0)));
     },
 
+    isScrolledToEnd(): boolean {
+      const model = editor.getModel();
+      if (model === null) return true;
+      const ranges = editor.getVisibleRanges();
+      const last = ranges[ranges.length - 1];
+      // No layout yet (a page not shown): judge by the scroll position instead.
+      if (last === undefined) return editor.getScrollTop() + editor.getLayoutInfo().height >= editor.getScrollHeight() - 1;
+      return last.endLineNumber >= model.getLineCount();
+    },
+
+    scrollToEnd(): void {
+      const model = editor.getModel();
+      if (model === null) return;
+      editor.revealLine(model.getLineCount(), monaco.editor.ScrollType.Immediate);
+    },
+
     reveal(line: number, column: number): void {
       const model = editor.getModel();
       if (model === null) return;

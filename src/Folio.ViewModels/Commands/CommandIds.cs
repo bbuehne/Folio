@@ -123,6 +123,9 @@ public static class CommandIds
     /// <summary>Set the active tab's watch mode to Static: the file is not watched (ADR 0838).</summary>
     public const string ViewWatchStatic = "view.watchStatic";
 
+    /// <summary>Turn Follow end on or off for the active tab: keep the end of a growing file in view (ADR 0846).</summary>
+    public const string ViewFollowEnd = "view.followEnd";
+
     /// <summary>Go to the next change another program made (F8 in the document, folio-d64.2.2, ADR 0834).</summary>
     public const string ViewNextChange = "view.nextChange";
 

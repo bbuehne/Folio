@@ -311,7 +311,15 @@ public static class DocumentCodec
             return true;
         }
 
-        ReadOnlySpan<char> sample = text.AsSpan(0, Math.Min(text.Length, BinarySampleChars));
+        return SampleLooksBinary(text.AsSpan(0, Math.Min(text.Length, BinarySampleChars)));
+    }
+
+    /// <summary>
+    /// The control-character half of <see cref="LooksBinary"/> for the first <see cref="BinarySampleChars"/> characters only
+    /// (the caller passes that sample): more than 2% (and at least 8) C0 controls other than tab, LF, VT, FF, CR and ESC.
+    /// </summary>
+    internal static bool SampleLooksBinary(ReadOnlySpan<char> sample)
+    {
         int controls = 0;
         foreach (char c in sample)
         {
@@ -345,6 +353,24 @@ public static class DocumentCodec
         try
         {
             text = encoding.CreateStrict().GetString(bytes[preamble..]);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            text = string.Empty;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Strictly decodes bytes from the middle of a file (no BOM is looked for or skipped): false when they are not a whole,
+    /// valid sequence of characters in <paramref name="encoding"/> (a split UTF-8 sequence or surrogate pair, a partial code unit).
+    /// </summary>
+    internal static bool TryDecodeStrictWithoutPreamble(ReadOnlySpan<byte> bytes, DocumentEncoding encoding, out string text)
+    {
+        try
+        {
+            text = encoding.CreateStrict().GetString(bytes);
             return true;
         }
         catch (DecoderFallbackException)

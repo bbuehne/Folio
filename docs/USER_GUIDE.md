@@ -102,6 +102,14 @@ To set a tab's mode, right-click the tab and choose **Watch for changes**; or cl
 
 A tab shows a small icon (a pause sign for Static, an eye for Monitored) when its mode is not the default for new tabs. The mode is also in the tab's accessible description and in the status bar item's name. The Activity panel shows the mode of the tab a changed file is open in.
 
+### Growing log files and Follow End
+
+When a file in a Live tab only grows (a log that a program keeps writing to), Folio adds just the new text at the end instead of reloading the whole file, and marks the new lines. Folio first checks that the earlier part of the file is byte for byte what the tab shows; if the file was rewritten, cut short or replaced (for example by log rotation), it is reloaded as usual. A tab with unsaved edits still gets the "changed on disk" notice, and a Monitored tab still waits for Reload.
+
+**View > Follow End** keeps the end of the file in view while new lines arrive. It is on by default for `.log` files and off for other files; the choice is per tab and is not remembered after Folio restarts. Following stops while you scroll up to read earlier lines, and starts again when you scroll back to the end. A `.log` file opens scrolled to its end.
+
+Local history keeps at most one version every 5 minutes of a file that only grows (every earlier version is part of the later one, so no text is lost); the newest version is kept before the file is rewritten, cut or replaced, and when you close the tab.
+
 ### Change marks
 
 After an automatic reload the places that changed stay marked, so you can see what an agent did even if you looked away. The mark is a light tint with a bar in the margin (an outline in Windows high contrast). A place where text was deleted shows a thin dashed line in the rendered view. It works in the raw and rendered views of Markdown and in CSV and TSV tables.

@@ -304,6 +304,49 @@ describe('EditorSession requests', () => {
     expect(editor.marksDrawn).toEqual([]);
   });
 
+  // Follow end (ADR 0846): a growing log stays at its end while the reader is there, and stops following while they read above.
+  it('doc.applyEdits with followEnd scrolls to the new end when the last line was in view', () => {
+    const { editor, session } = setup();
+    session.open(openPayload);
+    editor.atEnd = true;
+    editor.snapshot = { selections: [], firstVisibleLine: 2, scrollTop: 40, firstVisibleOffset: 0 };
+    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(4, 5, 4, 5, '\nfive\nsix')], reason: 'reload', highlight: true, keepScroll: true, followEnd: true });
+    expect(editor.scrolledToEnd).toBe(1);
+    expect(editor.scrolledToLine).toEqual([]);
+    expect(editor.models[0]?.getLfText()).toBe('one\ntwo\nthree\nfour\nfive\nsix');
+    // The appended lines are the marked change (ADR 0834).
+    expect(editor.marksDrawn.at(-1)?.runs).toEqual([{ start: 4, end: 6 }]);
+  });
+
+  it('doc.applyEdits with followEnd keeps the place of a view scrolled away from the end, and follows again at the end', () => {
+    const { editor, session } = setup();
+    session.open(openPayload);
+    editor.atEnd = false;
+    editor.snapshot = { selections: [], firstVisibleLine: 1, scrollTop: 0 };
+    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(4, 5, 4, 5, '\nfive')], reason: 'reload', highlight: false, keepScroll: true, followEnd: true });
+    expect(editor.scrolledToEnd).toBe(0);
+    editor.atEnd = true; // the reader went back to the end
+    session.applyEdits({ docId: 'd1', baseVersion: 8, edits: [edit(5, 5, 5, 5, '\nsix')], reason: 'reload', highlight: false, keepScroll: true, followEnd: true });
+    expect(editor.scrolledToEnd).toBe(1);
+  });
+
+  it('doc.applyEdits without followEnd never scrolls to the end', () => {
+    const { editor, session } = setup();
+    session.open(openPayload);
+    editor.atEnd = true;
+    session.applyEdits({ docId: 'd1', baseVersion: 7, edits: [edit(4, 5, 4, 5, '\nfive')], reason: 'reload', highlight: false, keepScroll: true });
+    expect(editor.scrolledToEnd).toBe(0);
+  });
+
+  it('doc.open with followEnd opens at the end unless a view state is restored', () => {
+    const { editor, session } = setup();
+    session.open({ ...openPayload, followEnd: true });
+    expect(editor.scrolledToEnd).toBe(1);
+    session.open({ ...openPayload, docId: 'd2', followEnd: true, viewState: { cursor: { line: 1, column: 1 }, selections: [], firstVisibleLine: 1, scrollTop: 30, zoom: 1, viewMode: 'raw' } });
+    expect(editor.scrolledToEnd).toBe(1);
+    expect(editor.restored.at(-1)?.scrollTop).toBe(30);
+  });
+
   it('doc.applyEdits with keepScroll leaves the scroll alone when nothing above the view moved, at the top, or without keepScroll', () => {
     const { editor, session } = setup();
     session.open(openPayload);

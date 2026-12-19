@@ -96,7 +96,10 @@ public sealed partial class BridgeSession
 
         TextDocument current = replacement.ExpectedBase;
         TextDocument target = replacement.Target;
-        IReadOnlyList<DocumentEdit> edits = current.Text.Length + target.Text.Length > 256 * 1024
+        // Edits already known (an append, ADR 0846) skip the line diff of the whole text.
+        IReadOnlyList<DocumentEdit> edits = replacement.Edits is { } known
+            ? known
+            : current.Text.Length + target.Text.Length > 256 * 1024
             ? await Task.Run(() => LineDiff.ComputeEdits(current, target), cancellationToken).ConfigureAwait(true)
             : LineDiff.ComputeEdits(current, target);
 
@@ -138,6 +141,7 @@ public sealed partial class BridgeSession
                 Reason = replacement.Reason,
                 Highlight = replacement.Highlight,
                 KeepScroll = true,
+                FollowEnd = replacement.FollowEnd ? true : null,
             }, cancellationToken).ConfigureAwait(true);
         }
         catch (BridgeException e) when (e.Code == ErrorCode.Conflict)

@@ -96,6 +96,10 @@ export interface EditorPort {
   restoreView(selections: readonly Selection[], scrollTop: number | undefined): void;
   /** Scrolls so that `line` starts `offsetPx` above the top edge of the view (ADR 0357: keeps the same text in view after a reload). */
   scrollToLine(line: number, offsetPx: number): void;
+  /** True when the last line of the model is in view (Follow end, ADR 0846). */
+  isScrolledToEnd(): boolean;
+  /** Scrolls the least amount that brings the last line into view, without moving the caret (Follow end, ADR 0846). */
+  scrollToEnd(): void;
   /** Moves the caret to the position and centers it. */
   reveal(line: number, column: number): void;
   /**

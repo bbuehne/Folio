@@ -240,6 +240,15 @@ internal static class WorkspaceCommands
         RegisterWatchMode(registry, CommandIds.ViewWatchMonitored, "Watch for Changes: Monitored", Core.Changes.WatchMode.Monitored, Active);
         RegisterWatchMode(registry, CommandIds.ViewWatchStatic, "Watch for Changes: Static", Core.Changes.WatchMode.Static, Active);
 
+        // Follow end (folio-a0n.3, ADR 0846): a per-tab toggle, on by default for .log files. No gesture, like the watch modes.
+        registry.Register(new FolioCommand(CommandIds.ViewFollowEnd, "Follow End", View, null,
+            (_, _) =>
+            {
+                Active()!.ToggleFollowEndCommand.Execute(null);
+                return Task.CompletedTask;
+            },
+            () => Active() is not null));
+
         // Change marks (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys (a window capture listener that also
         // leaves them to the diff and version views), so they are ScopedGesture, not DefaultGesture: the shell binds no key for
         // them and the page forwards none, so a press is never handled twice. The menu and palette show them; Clear has none

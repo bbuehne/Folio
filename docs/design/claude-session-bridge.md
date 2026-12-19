@@ -292,3 +292,16 @@ call site (no passing `$` to helpers).
 CC-Docket and the owner are also drafting a permanent **CC-Docket server** (`cc_ui_mod/docs/design/docket-server.md` on that
 branch) that Folio, a phone page, a native Folio phone app and Minuit would connect to, with ADR 0840's format as a candidate for
 client connections. Not built; may change how Folio connects (shape b, folio-ltg.8).
+
+### Answers to questions Claude moved on from (2026-12-18, CC-Docket commit bf9f8d2, owner decision)
+
+An answer to an item whose status is `assumed` (Claude went ahead on a guess and may have built on it) must be reviewed before it
+goes. `$.docket.answer({ id, choices?, text?, from, asCorrection? })`: without `asCorrection: true` it is refused with a reason;
+with it, Claude is told the answer corrects a guess it acted on and to reconcile. The item's `assumption` field carries what Claude
+went with. CC-Docket's pane shows the assumption beside the answer with "Send as a correction" / "Not yet"; the planned docket server
+holds such answers for review by default.
+
+**Folio's side (folio-ltg.14):** the inbox protocol (2, unreleased) needs the item's status and assumption (`item.add`/`item.update`)
+and a correction flag on `answer`; the Inbox panel shows "Claude went ahead assuming: ..." for such items and asks before sending
+(the person's confirmation is the only way the flag is set: same trust rule as answers, never set by Folio on its own); folio-link
+maps the flag to `asCorrection: true`.

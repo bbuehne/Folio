@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Workspace;
 
 /// <summary>
@@ -65,7 +67,7 @@ public sealed class IgnoreRules
             }
             else if (path.Length > file.BaseDirectory.Length
                 && path[file.BaseDirectory.Length] == '/'
-                && path.StartsWith(file.BaseDirectory, StringComparison.OrdinalIgnoreCase))
+                && path.StartsWith(file.BaseDirectory, PathIdentity.Comparison))
             {
                 fromBase = path[(file.BaseDirectory.Length + 1)..];
             }

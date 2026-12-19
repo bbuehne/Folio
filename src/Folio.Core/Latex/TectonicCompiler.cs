@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Folio.Core.IO;
 using Folio.Core.Logging;
+using Folio.Core.Paths;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -167,7 +168,7 @@ public sealed class TectonicCompiler : ILatexCompiler
     public string BuildDirectoryFor(string rootPath)
     {
         string full = Path.GetFullPath(rootPath);
-        string normalized = full.Replace('/', '\\').ToUpperInvariant();
+        string normalized = PathIdentity.CaseKey(full.Replace('/', '\\'));
         string hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)))[..16];
         string name = new(Path.GetFileNameWithoutExtension(full).Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').Take(40).ToArray());
         return Path.Combine(_layout.BuildsDirectory, name.Length == 0 ? hash : $"{name}-{hash}");
@@ -520,7 +521,7 @@ public sealed class TectonicCompiler : ILatexCompiler
         {
             foreach (string path in LatexSources.ParseMakefileDependencies(rules, root, staging))
             {
-                if (!all.Contains(path, StringComparer.OrdinalIgnoreCase))
+                if (!all.Contains(path, PathIdentity.Comparer))
                 {
                     all.Add(path);
                 }

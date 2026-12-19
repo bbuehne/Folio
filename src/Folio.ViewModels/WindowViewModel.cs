@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
+using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
@@ -773,8 +774,12 @@ public sealed class WindowViewModel : ObservableObject
         }
     }
 
-    internal static bool PathsEqual(string a, string b) =>
-        IdentityOf(a) is { } na && IdentityOf(b) is { } nb && string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+    /// <summary>True when <paramref name="a"/> and <paramref name="b"/> are one document for tab de-duplication, by the platform's case rule.</summary>
+    internal static bool PathsEqual(string a, string b) => PathsEqual(a, b, PathIdentity.PlatformCase);
+
+    /// <summary><see cref="PathsEqual(string, string)"/> by <paramref name="rule"/> (another platform's case rule, folio-ltg.4).</summary>
+    internal static bool PathsEqual(string a, string b, PathCase rule) =>
+        IdentityOf(a) is { } na && IdentityOf(b) is { } nb && PathIdentity.Equals(na, nb, rule);
 
     internal void AddTab(DocumentTabViewModel tab, int index)
     {

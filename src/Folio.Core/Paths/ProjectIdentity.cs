@@ -92,47 +92,10 @@ public static class ProjectIdentity
     /// The normalized form of a fully qualified path (ADR 0847), without touching the disk: <c>.</c> and <c>..</c> resolved, no
     /// trailing separator except on a root (<c>C:\</c>, <c>/</c>); on Windows backslashes, an upper-case drive letter, UNC paths
     /// kept as UNC (<c>\\server\share\...</c>), and the <c>\\?\</c> prefix of a drive or UNC path dropped. Symbolic links are not
-    /// resolved and letter case is kept as given.
+    /// resolved and letter case is kept as given. One implementation with the recent lists' spelling (<see cref="PathSpelling"/>).
     /// </summary>
     /// <exception cref="ArgumentException">The path is empty or not fully qualified (relative, or drive-relative such as <c>C:x</c>).</exception>
-    public static string Normalize(string path)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        string p = path;
-        if (OperatingSystem.IsWindows())
-        {
-            if (p.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) || p.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase))
-            {
-                p = @"\\" + p[8..];
-            }
-            else if (p.Length >= 6 && (p.StartsWith(@"\\?\", StringComparison.Ordinal) || p.StartsWith(@"\\.\", StringComparison.Ordinal))
-                && char.IsAsciiLetter(p[4]) && p[5] == ':')
-            {
-                p = p[4..];
-            }
-        }
-
-        if (!Path.IsPathFullyQualified(p))
-        {
-            throw new ArgumentException($"'{path}' is not a fully qualified path.", nameof(path));
-        }
-
-        string full = Path.GetFullPath(p);
-        int rootLength = Path.GetPathRoot(full)?.Length ?? 0;
-        int end = full.Length;
-        while (end > rootLength && end > 1 && IsSeparator(full[end - 1]))
-        {
-            end--;
-        }
-
-        full = full[..end];
-        if (OperatingSystem.IsWindows() && full.Length >= 2 && full[1] == ':' && char.IsAsciiLetterLower(full[0]))
-        {
-            full = string.Concat(char.ToUpperInvariant(full[0]).ToString(), full.AsSpan(1));
-        }
-
-        return full;
-    }
+    public static string Normalize(string path) => PathNormalization.Normalize(path, PathSpelling.Project);
 
     /// <summary><see cref="Normalize(string)"/>, false instead of an exception for a path that is not fully qualified.</summary>
     public static bool TryNormalize(string? path, [NotNullWhen(true)] out string? normalized)
@@ -369,6 +332,4 @@ public static class ProjectIdentity
 
         return current;
     }
-
-    private static bool IsSeparator(char c) => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar;
 }

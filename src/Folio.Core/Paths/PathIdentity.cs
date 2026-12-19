@@ -56,4 +56,26 @@ public static class PathIdentity
 
     /// <summary>True when <paramref name="a"/> and <paramref name="b"/> are the same path text by <paramref name="rule"/>.</summary>
     public static bool Equals(string? a, string? b, PathCase rule) => string.Equals(a, b, ComparisonFor(rule));
+
+    /// <summary>
+    /// The text to hash or key on when a path must become an identifier (a history key, a pipe name, a host name) by the
+    /// platform's rule: two paths give the same key exactly when they are the same path text (<see cref="Equals(string?, string?)"/>).
+    /// </summary>
+    public static string CaseKey(string path) => CaseKey(path, PlatformCase);
+
+    /// <summary>
+    /// <see cref="CaseKey(string)"/> by <paramref name="rule"/>: the path in invariant upper case when case does not matter (the
+    /// simple case mapping that <see cref="StringComparison.OrdinalIgnoreCase"/> compares with), the path as given when it does.
+    /// Keys Folio has already stored on Windows were made this way, so they stay the same.
+    /// </summary>
+    public static string CaseKey(string path, PathCase rule)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return rule switch
+        {
+            PathCase.Insensitive => path.ToUpperInvariant(),
+            PathCase.Sensitive => path,
+            _ => throw new ArgumentOutOfRangeException(nameof(rule), rule, null),
+        };
+    }
 }

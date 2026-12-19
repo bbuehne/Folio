@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Folio.Core.IO;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Diagnostics;
 
@@ -121,7 +122,7 @@ public static class CrashReport
         {
             foreach (FileInfo old in new DirectoryInfo(crashDirectory)
                 .EnumerateFiles(FilePattern)
-                .Where(f => !string.Equals(f.FullName, keep, StringComparison.OrdinalIgnoreCase))
+                .Where(f => !string.Equals(f.FullName, keep, PathIdentity.Comparison))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .ThenByDescending(f => f.Name, StringComparer.Ordinal)
                 .Skip(MaxReports - 1))

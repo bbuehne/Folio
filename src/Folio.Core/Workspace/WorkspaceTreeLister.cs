@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Workspace;
 
 /// <summary>What the workspace tree shows (SPEC 5.7, ADR 0520).</summary>
@@ -57,17 +59,22 @@ public sealed class WorkspaceTreeLister
     private readonly IWorkspaceFileSystem _fileSystem;
     private readonly WorkspaceFileEnumerator _enumerator;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, FolderRules> _rulesByFolder = new(StringComparer.OrdinalIgnoreCase);
+    private readonly StringComparison _pathComparison;
+    private readonly Dictionary<string, FolderRules> _rulesByFolder;
     private (IgnoreRules Rules, string Prefix)? _ancestor;
 
     /// <param name="root">The workspace folder.</param>
     /// <param name="fileSystem">Null for the real file system.</param>
-    public WorkspaceTreeLister(string root, IWorkspaceFileSystem? fileSystem = null)
+    /// <param name="pathCase">Whether paths that differ only in case are the same; null for the platform's rule (<see cref="PathIdentity"/>).</param>
+    public WorkspaceTreeLister(string root, IWorkspaceFileSystem? fileSystem = null, PathCase? pathCase = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         _fileSystem = fileSystem ?? PhysicalWorkspaceFileSystem.Instance;
         _enumerator = new WorkspaceFileEnumerator(_fileSystem);
+        PathCase rule = pathCase ?? PathIdentity.PlatformCase;
+        _pathComparison = PathIdentity.ComparisonFor(rule);
+        _rulesByFolder = new(PathIdentity.ComparerFor(rule));
     }
 
     /// <summary>The workspace root: absolute, without a trailing separator.</summary>
@@ -205,13 +212,13 @@ public sealed class WorkspaceTreeLister
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fullPath);
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
-        if (string.Equals(full, Root, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(full, Root, _pathComparison))
         {
             return string.Empty;
         }
 
         string rootWithSeparator = Root.EndsWith(Path.DirectorySeparatorChar) ? Root : Root + Path.DirectorySeparatorChar;
-        return full.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase)
+        return full.StartsWith(rootWithSeparator, _pathComparison)
             ? full[rootWithSeparator.Length..].Replace(Path.DirectorySeparatorChar, '/')
             : null;
     }

@@ -80,8 +80,8 @@ Each new ADR gets a short **Platforms** section answering these:
 4. **Is its protocol or data format transport- and OS-neutral?** JSON, versioned; paths stored with a normalized form and a stated
    case rule; no Windows-only types (no registry, no pipe names) in stored data or messages.
 5. **Paths:** no assumption of `\`, drive letters, or case-insensitivity in logic that a port keeps (identity of a file must use
-   one helper that knows the platform's rule). The 138 existing case-insensitive comparisons get audited once, before the first
-   desktop port.
+   one helper that knows the platform's rule: `Folio.Core.Paths.PathIdentity`). The existing case-insensitive comparisons were
+   audited on 2026-12-19 (folio-ltg.4, ADR 0842 addendum "Path identity audit").
 6. **Web layer:** no WebView2-specific API outside the bridge transport adapter; renderers must work in WKWebView and Android
    WebView (no Chromium-only APIs without a fallback); touch and narrow widths considered for anything the companion would show.
 7. **UI that a companion would also show** (Inbox, document reading, diffs, history list) is designed so it can be drawn from the

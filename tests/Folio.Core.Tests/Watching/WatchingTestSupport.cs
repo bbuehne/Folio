@@ -10,10 +10,12 @@ namespace Folio.Core.Tests.Watching;
 /// An in-memory file system for the monitor. Every operation is explicit, so tests decide exactly which watcher
 /// notifications are sent and in which order. Thread-safe (the host tests touch it from the processing loop).
 /// </summary>
-internal sealed class FakeFileSystem : IFileSystemAccess
+/// <param name="fileNames">How file paths are compared: case-insensitive (Windows) unless a test of another platform's rule names
+/// another (folio-ltg.4). Folders are always compared without case.</param>
+internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSystemAccess
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, FakeFile> _files = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FakeFile> _files = new(fileNames ?? StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _directories = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _pollOnlyPrefixes = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _opened = [];

@@ -27,7 +27,7 @@ public sealed class ReleaseNotesFiles(AppPaths paths, string applicationDirector
         try
         {
             string folder = Path.GetFullPath(_paths.ReleaseNotesDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            return Path.GetFullPath(path).StartsWith(folder, StringComparison.OrdinalIgnoreCase);
+            return Path.GetFullPath(path).StartsWith(folder, PathIdentity.Comparison);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

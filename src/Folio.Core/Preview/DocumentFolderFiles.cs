@@ -1,4 +1,5 @@
 using Folio.Core.IO;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Preview;
 
@@ -209,7 +210,7 @@ public static class DocumentFolderFiles
         }
 
         string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        if (!full.StartsWith(prefix, PathIdentity.Comparison))
         {
             return DocumentFileResult.Refuse("outside the document folder");
         }

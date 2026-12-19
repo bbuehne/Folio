@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.Recent;
 
 namespace Folio.Core.TabColors;
@@ -90,7 +91,7 @@ public static class TabColorRules
         bool bestIsFile = false;
         foreach (TabColorRule rule in rules)
         {
-            bool isFile = string.Equals(rule.Path, file, StringComparison.OrdinalIgnoreCase);
+            bool isFile = string.Equals(rule.Path, file, PathIdentity.Comparison);
             if (isFile)
             {
                 best = rule;
@@ -117,7 +118,7 @@ public static class TabColorRules
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(path);
-        if (path.Length <= folder.Length || !path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+        if (path.Length <= folder.Length || !path.StartsWith(folder, PathIdentity.Comparison))
         {
             return false;
         }
@@ -127,7 +128,7 @@ public static class TabColorRules
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folderOrFile"/> or inside it (both normalized).</summary>
     public static bool IsSameOrInside(string folderOrFile, string path) =>
-        string.Equals(folderOrFile, path, StringComparison.OrdinalIgnoreCase) || Contains(folderOrFile, path);
+        string.Equals(folderOrFile, path, PathIdentity.Comparison) || Contains(folderOrFile, path);
 
     /// <summary>The normalized form of a path used as a rule's identity, or null when it is not a usable absolute path.</summary>
     public static string? NormalizePath(string? path) => RecentPath.TryNormalize(path);

@@ -1,4 +1,5 @@
 using Folio.Core.Documents;
+using Folio.Core.Paths;
 using Folio.Core.Preview;
 using Folio.Core.Search;
 using Folio.Core.Watching;
@@ -668,8 +669,8 @@ public sealed class LinkIndex : IDisposable
         && (ext.Equals(".html", StringComparison.OrdinalIgnoreCase) || ext.Equals(".htm", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsIgnoreFile(string path) =>
-        string.Equals(Path.GetFileName(path), ".gitignore", StringComparison.OrdinalIgnoreCase)
-        || path.EndsWith(Path.Combine(".git", "info", "exclude"), StringComparison.OrdinalIgnoreCase);
+        string.Equals(Path.GetFileName(path), ".gitignore", PathIdentity.Comparison)
+        || path.EndsWith(Path.Combine(".git", "info", "exclude"), PathIdentity.Comparison);
 
     private void SetBusyLocked()
     {

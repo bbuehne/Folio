@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.History;
 using Folio.Core.Net;
+using Folio.Core.Paths;
 using Folio.Core.Recent;
 using Folio.Core.Session;
 using Folio.Core.Settings;
@@ -45,7 +46,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private readonly ObservableCollection<WindowViewModel> _windows = [];
     private readonly List<WindowViewModel> _mostRecentFirst = [];
     private readonly CommandRegistry _commands = new();
-    private readonly Dictionary<string, Task<OpenDocumentResult>> _opening = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Task<OpenDocumentResult>> _opening = new(PathIdentity.Comparer);
     private int _untitledCounter;
     private SessionCoordinator? _session;
     private bool _shutdownRequested;

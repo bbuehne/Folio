@@ -95,5 +95,5 @@ public sealed class InstanceIdentity
     // Invariant upper-casing matches NTFS's case folding for practical paths; exotic case pairs
     // that NTFS folds differently would only produce two separate instances, never a collision.
     private static string NormalizePath(string path) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)).ToUpperInvariant();
+        PathIdentity.CaseKey(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
 }

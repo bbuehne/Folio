@@ -1,4 +1,5 @@
 using System.Text;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Workspace;
 
@@ -222,7 +223,7 @@ public sealed class WorkspaceFileEnumerator
             {
                 foreach (WorkspaceEntry entry in entries)
                 {
-                    if (!entry.IsDirectory && string.Equals(entry.Name, ".gitignore", StringComparison.OrdinalIgnoreCase))
+                    if (!entry.IsDirectory && string.Equals(entry.Name, ".gitignore", PathIdentity.Comparison))
                     {
                         rules = PushIfPresent(rules, Path.Combine(dirPath, entry.Name), Join(prefix, dirRelative));
                         break;

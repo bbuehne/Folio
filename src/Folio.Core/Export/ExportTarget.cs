@@ -1,4 +1,5 @@
 using Folio.Core.Documents;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Export;
 
@@ -39,7 +40,7 @@ internal static class ExportTarget
     /// <summary>The same path, or (when both exist) the same file reached through another name, link or 8.3 alias.</summary>
     private static bool IsSameFile(string a, string b)
     {
-        if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(a, b, PathIdentity.Comparison))
         {
             return true;
         }

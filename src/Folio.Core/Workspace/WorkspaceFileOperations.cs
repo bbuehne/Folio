@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Workspace;
 
 /// <summary>A workspace file operation was refused or failed; <see cref="Exception.Message"/> is written for the user.</summary>
@@ -158,7 +160,7 @@ public static class WorkspaceFileOperations
         }
 
         string target = TargetIn(folder, newName);
-        bool caseOnly = string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase);
+        bool caseOnly = string.Equals(oldName, newName, PathIdentity.Comparison);
         if (!caseOnly && (File.Exists(target) || Directory.Exists(target)))
         {
             throw new WorkspaceOperationException($"\"{newName}\" already exists here. Nothing was renamed.");
@@ -200,13 +202,13 @@ public static class WorkspaceFileOperations
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         string from = Path.TrimEndingDirectorySeparator(Path.GetFullPath(oldPath));
         string to = Path.TrimEndingDirectorySeparator(Path.GetFullPath(newPath));
-        if (string.Equals(full, from, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(full, from, PathIdentity.Comparison))
         {
             return to;
         }
 
         string prefix = from + Path.DirectorySeparatorChar;
-        return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? Path.Combine(to, full[prefix.Length..]) : null;
+        return full.StartsWith(prefix, PathIdentity.Comparison) ? Path.Combine(to, full[prefix.Length..]) : null;
     }
 
     /// <summary>True when <paramref name="path"/> is <paramref name="folderOrFile"/> or inside it. Case-insensitive.</summary>
@@ -216,8 +218,8 @@ public static class WorkspaceFileOperations
         ArgumentException.ThrowIfNullOrWhiteSpace(folderOrFile);
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderOrFile));
-        return string.Equals(full, root, StringComparison.OrdinalIgnoreCase)
-            || full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(full, root, PathIdentity.Comparison)
+            || full.StartsWith(root + Path.DirectorySeparatorChar, PathIdentity.Comparison);
     }
 
     private static string TargetIn(string folder, string name)

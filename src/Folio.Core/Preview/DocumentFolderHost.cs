@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Preview;
 
@@ -31,7 +32,7 @@ public static class DocumentFolderHost
             return null;
         }
 
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized.ToUpperInvariant()));
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(PathIdentity.CaseKey(normalized)));
         return "doc-" + Convert.ToHexStringLower(hash.AsSpan(0, 8)) + Suffix;
     }
 

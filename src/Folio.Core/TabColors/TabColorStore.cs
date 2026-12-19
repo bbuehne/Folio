@@ -63,7 +63,7 @@ public sealed class TabColorStore : IDisposable
     private readonly TabColorStoreOptions _options;
     private readonly object _gate = new();
     private readonly object _ioGate = new();
-    private readonly Dictionary<string, TabColorRule> _rules = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TabColorRule> _rules = new(PathIdentity.Comparer);
     private IReadOnlyList<TabColorDiagnostic> _diagnostics = [];
     private long _version;
     private long _savedVersion;
@@ -180,7 +180,7 @@ public sealed class TabColorStore : IDisposable
     public int MoveRules(string oldPath, string newPath)
     {
         if (TabColorRules.NormalizePath(oldPath) is not { } from || TabColorRules.NormalizePath(newPath) is not { } to
-            || string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+            || string.Equals(from, to, PathIdentity.Comparison))
         {
             return 0;
         }

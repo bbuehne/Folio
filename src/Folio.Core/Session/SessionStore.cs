@@ -551,7 +551,7 @@ public sealed class SessionStore : IDisposable
         // A referenced buffer whose promotion failed lives on as its pending file: keep both names.
         var keep = new HashSet<string>(
             references.Values.SelectMany(r => new[] { r.FileName, HotExitBufferFormat.PendingName(r.FileName) }),
-            StringComparer.OrdinalIgnoreCase);
+            PathIdentity.Comparer);
         if (protectedBuffers is not null)
         {
             keep.UnionWith(protectedBuffers);
@@ -704,8 +704,8 @@ public sealed class SessionStore : IDisposable
     private bool WithinTotal(HotExitReference candidate, string tabId, Dictionary<string, HotExitReference> references, List<SessionDiagnostic> diagnostics)
     {
         long total = references.Values
-            .DistinctBy(r => r.FileName, StringComparer.OrdinalIgnoreCase)
-            .Where(r => !string.Equals(r.FileName, candidate.FileName, StringComparison.OrdinalIgnoreCase))
+            .DistinctBy(r => r.FileName, PathIdentity.Comparer)
+            .Where(r => !string.Equals(r.FileName, candidate.FileName, PathIdentity.Comparison))
             .Sum(r => r.Length);
         if (total + candidate.Length <= _options.MaxTotalBufferBytes)
         {
@@ -876,7 +876,7 @@ public sealed class SessionStore : IDisposable
         SessionModel? model = ReadSessionFile(diagnostics, out DateTime? sessionWrittenAt);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var referenced = new HashSet<string>(PathIdentity.Comparer);
         var lastReferences = new Dictionary<string, HotExitReference>(StringComparer.Ordinal);
         var windows = new List<WindowRestore>();
         if (model is not null)
@@ -1177,7 +1177,7 @@ public sealed class SessionStore : IDisposable
         List<SessionDiagnostic> diagnostics,
         CancellationToken cancellationToken)
     {
-        existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        existing = new HashSet<string>(PathIdentity.Comparer);
         var recovered = new List<RecoveredBuffer>();
         string[] files;
         try

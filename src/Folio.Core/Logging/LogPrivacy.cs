@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Logging;
 
@@ -21,7 +22,7 @@ public static class LogPrivacy
             return "path:none";
         }
 
-        string normalized = path.Replace('/', '\\').ToUpperInvariant();
+        string normalized = PathIdentity.CaseKey(path.Replace('/', '\\'));
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(normalized));
         return "path:" + Convert.ToHexString(hash, 0, 6).ToLowerInvariant();
     }

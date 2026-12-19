@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Paths;
 using Folio.Core.Workspace;
 using Folio.ViewModels.Shell;
 
@@ -347,10 +348,10 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
     private (IReadOnlyList<QuickOpenItem> Items, int Total) RecentThenAll(IReadOnlyList<IndexedFile> files, CancellationToken token)
     {
         var items = new List<QuickOpenItem>(MaxResults);
-        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var listed = new HashSet<string>(PathIdentity.Comparer);
         if (_recent.Count > 0)
         {
-            var byPath = new Dictionary<string, IndexedFile>(files.Count, StringComparer.OrdinalIgnoreCase);
+            var byPath = new Dictionary<string, IndexedFile>(files.Count, PathIdentity.Comparer);
             foreach (IndexedFile file in files)
             {
                 byPath[file.FullPath] = file;
@@ -382,7 +383,7 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
         return (items, files.Count);
     }
 
-    private HashSet<string> RecentSet() => new(_recent, StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> RecentSet() => new(_recent, PathIdentity.Comparer);
 
     private void Apply(int version, IReadOnlyList<QuickOpenItem> items, int total, int fileCount, string query, bool building, string? indexError)
     {
@@ -395,7 +396,7 @@ public sealed class QuickOpenViewModel : ObservableObject, IDisposable
         }
 
         // The highlight stays on its file when only the index changed (a file appeared); a new query starts at the top.
-        QuickOpenItem? keep = string.Equals(query, _appliedQuery, StringComparison.Ordinal) && _selected is { } current ? items.FirstOrDefault(i => string.Equals(i.FullPath, current.FullPath, StringComparison.OrdinalIgnoreCase)) : null;
+        QuickOpenItem? keep = string.Equals(query, _appliedQuery, StringComparison.Ordinal) && _selected is { } current ? items.FirstOrDefault(i => string.Equals(i.FullPath, current.FullPath, PathIdentity.Comparison)) : null;
         _appliedQuery = query;
         Items = items;
         SelectedItem = keep ?? items.FirstOrDefault();

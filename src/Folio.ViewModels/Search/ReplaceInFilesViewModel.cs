@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Documents;
+using Folio.Core.Paths;
 using Folio.Core.Search;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Shell;
@@ -613,7 +614,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
     private string RelativeOf(string fullPath)
     {
         string? root = _host.Root;
-        return root is not null && fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+        return root is not null && fullPath.StartsWith(root, PathIdentity.Comparison)
             ? Path.GetRelativePath(root, fullPath).Replace('\\', '/')
             : fullPath;
     }

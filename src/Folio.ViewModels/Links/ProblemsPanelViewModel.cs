@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Folio.Core.Links;
+using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.ViewModels.Shell;
 
@@ -204,7 +205,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
     /// <summary>The active tab or its file changed: the Backlinks section follows it.</summary>
     internal void OnActiveDocumentChanged()
     {
-        if (_disposed || string.Equals(_lastBacklinksFor, _host.ActiveFilePath, StringComparison.OrdinalIgnoreCase) && _lastBacklinksFor is not null)
+        if (_disposed || string.Equals(_lastBacklinksFor, _host.ActiveFilePath, PathIdentity.Comparison) && _lastBacklinksFor is not null)
         {
             return;
         }
@@ -353,7 +354,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
         else
         {
             string files = Plural(snapshot.DocumentsRead, "Markdown or HTML file", "Markdown and HTML files");
-            int sources = snapshot.Problems.Where(p => !p.IsNote).Select(p => p.SourcePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            int sources = snapshot.Problems.Where(p => !p.IsNote).Select(p => p.SourcePath).Distinct(PathIdentity.Comparer).Count();
             ProblemsSummary = ErrorCount == 0
                 ? $"No broken links in {files}."
                 : $"{Plural(ErrorCount, "broken link", "broken links")} in {Plural(sources, "file", "files")} ({files} checked).";
@@ -376,7 +377,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
 
         string name = Path.GetFileName(active);
         string root = index.Root + Path.DirectorySeparatorChar;
-        if (!active.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+        if (!active.StartsWith(root, PathIdentity.Comparison))
         {
             return $"{name} is not in the open folder; links to it are not tracked.";
         }
@@ -391,7 +392,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
             return $"No file in the folder links to {name}.";
         }
 
-        int sources = _backlinks.Select(b => b.Backlink.SourcePath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        int sources = _backlinks.Select(b => b.Backlink.SourcePath).Distinct(PathIdentity.Comparer).Count();
         return $"{Plural(_backlinks.Count, "link", "links")} from {Plural(sources, "file", "files")} to {name}.";
     }
 

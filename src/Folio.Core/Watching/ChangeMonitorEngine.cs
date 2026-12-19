@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Watching;
 
 /// <summary>
@@ -17,9 +19,11 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private readonly Action<ChangeEvent> _emit;
     private readonly CancellationToken _cancellation;
 
-    private readonly Dictionary<string, FileEntry> _files = new(PathPolicy.Comparer);
-    private readonly Dictionary<(string Directory, bool Recursive), FolderEntry> _folders = new(SlotKeyComparer.Instance);
-    private readonly Dictionary<(string Directory, bool Recursive), WatcherSlot> _slots = new(SlotKeyComparer.Instance);
+    private readonly StringComparer _paths;
+    private readonly StringComparison _pathComparison;
+    private readonly Dictionary<string, FileEntry> _files;
+    private readonly Dictionary<(string Directory, bool Recursive), FolderEntry> _folders;
+    private readonly Dictionary<(string Directory, bool Recursive), WatcherSlot> _slots;
     private readonly Dictionary<long, WatcherSlot> _slotsById = [];
     private long _nextWatcherId;
     private bool _disposed;
@@ -42,6 +46,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
         _selfSaves = selfSaves;
         _emit = emit;
         _cancellation = cancellation;
+
+        // Every path key of the monitor uses one case rule: the platform's unless the options name another (tests, ports).
+        _pathComparison = PathIdentity.ComparisonFor(options.PathCase);
+        _paths = PathIdentity.ComparerFor(options.PathCase);
+        _files = new(_paths);
+        var slotKeys = new SlotKeyComparer(_paths);
+        _folders = new(slotKeys);
+        _slots = new(slotKeys);
     }
 
     private DateTimeOffset Now => _time.GetUtcNow();
@@ -89,7 +101,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         _files[key] = entry;
         entry.DirectorySlot = Acquire(directory, recursive: false, entry.PollOnly);
         string? linkDirectory = _fs.LinkTargetDirectory(key);
-        if (linkDirectory is not null && !PathPolicy.Comparer.Equals(linkDirectory, directory))
+        if (linkDirectory is not null && !_paths.Equals(linkDirectory, directory))
         {
             entry.LinkSlot = Acquire(PathPolicy.Normalize(linkDirectory), recursive: false, _fs.IsPollOnly(linkDirectory));
         }
@@ -140,7 +152,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
             return;
         }
 
-        var folder = new FolderEntry(key, recursive ? exclude ?? (_ => false) : _ => false, recursive)
+        var folder = new FolderEntry(key, recursive ? exclude ?? (_ => false) : _ => false, recursive, _paths)
         {
             Users = 1,
             PollOnly = _fs.IsPollOnly(key),
@@ -449,7 +461,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         foreach (FileEntry other in _files.Values)
         {
-            if (other.DueAt is not { } due || PathPolicy.Comparer.Equals(other.Key, key) || !PathPolicy.Comparer.Equals(other.Directory, directory))
+            if (other.DueAt is not { } due || _paths.Equals(other.Key, key) || !_paths.Equals(other.Directory, directory))
             {
                 continue;
             }
@@ -702,11 +714,13 @@ internal sealed class ChangeMonitorEngine : IDisposable
         return _folders.Values.Where(f => Contains(f, key));
     }
 
+    private bool IsUnder(string path, string root) => PathPolicy.IsUnder(path, root, _pathComparison);
+
     // A recursive watch covers everything below its folder; a children-only watch only the folder's direct children.
-    private static bool Contains(FolderEntry folder, string key) =>
+    private bool Contains(FolderEntry folder, string key) =>
         folder.Recursive
-            ? !PathPolicy.Comparer.Equals(folder.Key, key) && PathPolicy.IsUnder(key, folder.Key)
-            : Path.GetDirectoryName(key) is { } parent && PathPolicy.Comparer.Equals(parent, folder.Key);
+            ? !_paths.Equals(folder.Key, key) && IsUnder(key, folder.Key)
+            : Path.GetDirectoryName(key) is { } parent && _paths.Equals(parent, folder.Key);
 
     private TimeSpan FolderPollInterval(FolderEntry folder) =>
         folder.PollOnly || folder.Slot is not { Handle: not null } ? _options.PollOnlyFolderInterval : _options.LocalFolderPollInterval;
@@ -813,7 +827,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     private void Rescan(FolderEntry folder, DateTimeOffset now, bool emit)
     {
-        var fresh = new Dictionary<string, FileStat>(PathPolicy.Comparer);
+        var fresh = new Dictionary<string, FileStat>(_paths);
         TreeListing listing = _fs.EnumerateTree(folder.Key, PathPolicy.IsFolioScratchFile, folder.Exclude, folder.Recursive, _cancellation);
         foreach (TreeEntry entry in listing.Entries)
         {
@@ -830,7 +844,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         // Folders never listed since the baseline: their first listing is a baseline too, not a burst of Created events for
         // files that were there all along.
         List<string> firstListed = folder.NeverListed.Where(p => !unlisted.Contains(p)).ToList();
-        folder.NeverListed = unlisted.Where(u => !emit || folder.NeverListed.Contains(u)).ToHashSet(PathPolicy.Comparer);
+        folder.NeverListed = unlisted.Where(u => !emit || folder.NeverListed.Contains(u)).ToHashSet(_paths);
 
         folder.Snapshot = fresh;
         if (!emit)
@@ -839,7 +853,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
 
         var changes = new List<FolderEntryChange>();
-        var deleted = old.Keys.Where(k => !fresh.ContainsKey(k)).ToHashSet(PathPolicy.Comparer);
+        var deleted = old.Keys.Where(k => !fresh.ContainsKey(k)).ToHashSet(_paths);
         foreach (string path in deleted.Order(StringComparer.Ordinal))
         {
             if (!deleted.Contains(Path.GetDirectoryName(path) ?? string.Empty))
@@ -848,11 +862,11 @@ internal sealed class ChangeMonitorEngine : IDisposable
             }
         }
 
-        var created = fresh.Keys.Where(k => !old.ContainsKey(k)).ToHashSet(PathPolicy.Comparer);
+        var created = fresh.Keys.Where(k => !old.ContainsKey(k)).ToHashSet(_paths);
         foreach (string path in created.Order(StringComparer.Ordinal))
         {
             if (!created.Contains(Path.GetDirectoryName(path) ?? string.Empty)
-                && !firstListed.Any(p => !PathPolicy.Comparer.Equals(p, path) && PathPolicy.IsUnder(path, p)))
+                && !firstListed.Any(p => !_paths.Equals(p, path) && IsUnder(path, p)))
             {
                 changes.Add(new FolderEntryChange(now, folder.Key, path, FolderEntryChangeKind.Created, fresh[path].IsDirectory, Length: FileLength(fresh[path])));
             }
@@ -895,7 +909,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
 
         HashSet<string> unlisted = NormalizedSet(listing.Unlisted);
-        folder.NeverListed.RemoveWhere(p => PathPolicy.IsUnder(p, path) && !unlisted.Contains(p));
+        folder.NeverListed.RemoveWhere(p => IsUnder(p, path) && !unlisted.Contains(p));
         if (unlisted.Count > 0)
         {
             ScheduleRelist(folder, Now, failed: true);
@@ -904,23 +918,23 @@ internal sealed class ChangeMonitorEngine : IDisposable
         return unlisted;
     }
 
-    private static void RemoveSubtree(FolderEntry folder, string path)
+    private void RemoveSubtree(FolderEntry folder, string path)
     {
-        foreach (string key in folder.Snapshot.Keys.Where(k => PathPolicy.IsUnder(k, path)).ToList())
+        foreach (string key in folder.Snapshot.Keys.Where(k => IsUnder(k, path)).ToList())
         {
             folder.Snapshot.Remove(key);
         }
 
-        folder.NeverListed.RemoveWhere(p => PathPolicy.IsUnder(p, path));
+        folder.NeverListed.RemoveWhere(p => IsUnder(p, path));
     }
 
     private void MoveSubtree(FolderEntry folder, string oldKey, string newKey, FileStat newStat)
     {
         // What was known below the old name, under the new name: kept for any folder the new listing cannot read (folio-pfn).
-        var moved = new Dictionary<string, FileStat>(PathPolicy.Comparer);
+        var moved = new Dictionary<string, FileStat>(_paths);
         foreach ((string key, FileStat value) in folder.Snapshot)
         {
-            if (key.Length > oldKey.Length && PathPolicy.IsUnder(key, oldKey))
+            if (key.Length > oldKey.Length && IsUnder(key, oldKey))
             {
                 moved[newKey + key[oldKey.Length..]] = value;
             }
@@ -973,7 +987,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
     }
 
-    private static HashSet<string> NormalizedSet(IEnumerable<string> paths) => paths.Select(PathPolicy.Normalize).ToHashSet(PathPolicy.Comparer);
+    private HashSet<string> NormalizedSet(IEnumerable<string> paths) => paths.Select(PathPolicy.Normalize).ToHashSet(_paths);
 
     // True for Folio's scratch files and for anything inside a skipped folder (below the root). The skipped folder itself is not:
     // it is an entry like any other, only never looked into (folio-844), so the tree hears of node_modules appearing or going.
@@ -1124,7 +1138,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public HashCursor? Cursor { get; set; }
     }
 
-    private sealed class FolderEntry(string key, Func<string, bool> exclude, bool recursive)
+    private sealed class FolderEntry(string key, Func<string, bool> exclude, bool recursive, StringComparer paths)
     {
         public string Key { get; } = key;
 
@@ -1150,10 +1164,10 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         public bool RescanDue { get; set; }
 
-        public Dictionary<string, FileStat> Snapshot { get; set; } = new(PathPolicy.Comparer);
+        public Dictionary<string, FileStat> Snapshot { get; set; } = new(paths);
 
         /// <summary>Folders that could not be listed in any rescan since the baseline: their contents were never known.</summary>
-        public HashSet<string> NeverListed { get; set; } = new(PathPolicy.Comparer);
+        public HashSet<string> NeverListed { get; set; } = new(paths);
 
         /// <summary>Listings in a row that left a folder unlisted (the backoff step).</summary>
         public int ListAttempts { get; set; }
@@ -1161,7 +1175,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         /// <summary>When to rescan because a folder could not be listed, or null.</summary>
         public DateTimeOffset? RelistAt { get; set; }
 
-        public HashSet<string> Pending { get; } = new(PathPolicy.Comparer);
+        public HashSet<string> Pending { get; } = new(paths);
 
         public List<(string Old, string New)> Renames { get; } = [];
 
@@ -1189,14 +1203,13 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public DateTimeOffset NextRetryAt { get; set; }
     }
 
-    private sealed class SlotKeyComparer : IEqualityComparer<(string Directory, bool Recursive)>
+    private sealed class SlotKeyComparer(StringComparer paths) : IEqualityComparer<(string Directory, bool Recursive)>
     {
-        public static SlotKeyComparer Instance { get; } = new();
 
         public bool Equals((string Directory, bool Recursive) x, (string Directory, bool Recursive) y) =>
-            x.Recursive == y.Recursive && PathPolicy.Comparer.Equals(x.Directory, y.Directory);
+            x.Recursive == y.Recursive && paths.Equals(x.Directory, y.Directory);
 
         public int GetHashCode((string Directory, bool Recursive) obj) =>
-            HashCode.Combine(PathPolicy.Comparer.GetHashCode(obj.Directory), obj.Recursive);
+            HashCode.Combine(paths.GetHashCode(obj.Directory), obj.Recursive);
     }
 }

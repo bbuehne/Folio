@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Preview;
 
@@ -188,7 +189,7 @@ public static partial class LinkResolver
 
         string documentRoot = Path.GetPathRoot(folder) ?? string.Empty;
         string targetRoot = Path.GetPathRoot(full) ?? string.Empty;
-        if (documentRoot.Length == 0 || !string.Equals(documentRoot, targetRoot, StringComparison.OrdinalIgnoreCase))
+        if (documentRoot.Length == 0 || !string.Equals(documentRoot, targetRoot, PathIdentity.Comparison))
         {
             return LinkTarget.Refuse("the link leaves the document's drive or share");
         }

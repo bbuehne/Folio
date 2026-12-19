@@ -1,10 +1,13 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Watching;
 
 /// <summary>Path rules of the change monitor: identity, Folio's own scratch files, and which paths are poll-only (ADR 0342).</summary>
 public static class PathPolicy
 {
-    /// <summary>Windows file names are case-insensitive; the monitor keys every path with this comparer.</summary>
-    public static StringComparer Comparer { get; } = StringComparer.OrdinalIgnoreCase;
+    /// <summary>The platform's path comparer (<see cref="PathIdentity.Comparer"/>): case-insensitive on Windows and macOS. The monitor
+    /// keys every path with the comparer of <see cref="FileChangeMonitorOptions.PathCase"/>, which defaults to this rule.</summary>
+    public static StringComparer Comparer => PathIdentity.Comparer;
 
     /// <summary>Full path without a trailing separator (except for a root such as <c>C:\</c>).</summary>
     public static string Normalize(string path)
@@ -71,9 +74,9 @@ public static class PathPolicy
         return path.Length > 2 && (path[0] is '\\' or '/') && (path[1] is '\\' or '/');
     }
 
-    /// <summary>True when <paramref name="path"/> is <paramref name="root"/> or below it.</summary>
-    internal static bool IsUnder(string path, string root) =>
+    /// <summary>True when <paramref name="path"/> is <paramref name="root"/> or below it, compared with <paramref name="comparison"/>.</summary>
+    internal static bool IsUnder(string path, string root, StringComparison comparison) =>
         path.Length > root.Length
-            ? path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && (path[root.Length] == Path.DirectorySeparatorChar || root.EndsWith(Path.DirectorySeparatorChar))
-            : string.Equals(path, root, StringComparison.OrdinalIgnoreCase);
+            ? path.StartsWith(root, comparison) && (path[root.Length] == Path.DirectorySeparatorChar || root.EndsWith(Path.DirectorySeparatorChar))
+            : string.Equals(path, root, comparison);
 }

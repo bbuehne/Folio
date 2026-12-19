@@ -3630,3 +3630,34 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - Not verified: a real session sending `root` (the `folio-link` mod, folio-ltg.7, does not send it yet; note on folio-ltg.7); the
   older-Folio retry over a real pipe against an actually older Folio build (unit-tested as a pure decision); macOS/Linux behaviour
   (Unix normalization tests exist but only run there).
+
+### M9: path identity audit, one case rule for "same file or folder" (folio-ltg.4, ADR 0842 addendum "Path identity audit", Accepted (revisit))
+
+- Built (Core, ViewModels): the 206 `OrdinalIgnoreCase` uses in Core and ViewModels classified (table in the ADR 0842 addendum):
+  89 path identity, moved to `PathIdentity.Comparison`/`Comparer` (the platform rule; `PathPolicy.Comparer` now returns it, so its
+  44 users follow); 3 the rule itself; 3 Windows prefix tokens; 14 file extensions/types (insensitive on every platform by design);
+  15 name patterns and policy lists (history exclusions, globs, scratch suffixes, skipped folder names, Windows reserved names);
+  8 display sorts; 1 case-mismatch detector (link index); 73 not paths (hashes, hosts, headers, HTML, registry, settings, UI text).
+  New `PathIdentity.CaseKey` replaces `ToUpperInvariant` in the 6 path-derived keys (history file key, instance pipe identity,
+  LaTeX build folder, log path hash, two preview host names): identical output on Windows, so nothing stored changes.
+- Seams (no global switch): `FileChangeMonitorOptions.PathCase` (engine keys, watcher slots, folder snapshots, `IsUnder`),
+  `WorkspaceTreeLister(..., pathCase)`, `WindowViewModel.PathsEqual(a, b, rule)`; all default to `PathIdentity.PlatformCase`.
+- Folded: `RecentPath.Normalize` and `ProjectIdentity.Normalize` share `PathNormalization.Normalize` (internal) with two named
+  spellings, because they differ on Windows in stored text (drive-letter case, `\\.\` prefix, `\\?\C:` without separator, `/`
+  before the prefix check). Both public methods return exactly what they returned before (their existing tests are unchanged and
+  pass). Off Windows, `RecentPath` no longer turns `/` into `\` (it refused every path there before).
+- Windows-API files: 16 found (the "14" in ADR 0842 was a rough count); table with the interface each needs is in the addendum.
+  Nothing refactored.
+- Left (later tasks): per-volume case rule (case-sensitive APFS volumes, Windows per-directory case sensitivity); Windows-only path
+  text outside comparisons (`/`→`\` in `LogPrivacy` and the LaTeX build folder name, `PathPolicy` drive/UNC logic, reserved names);
+  `TabColors.ProjectRoot` (ADR 0823) stays its own rule; the test fake `FakeFileSystem` compares folders without case.
+- New tests: Core `PathCaseCallSiteTests` 10 (CaseKey both rules and the Windows stored form; 5 cases showing both normalizer
+  spellings from one implementation; change monitor with `PathCase.Sensitive` watching `notes.md` and `NOTES.md` as two files, and
+  the Windows default keeping them as one; workspace tree root containment both ways); ViewModels `TabPathIdentityTests` 2 (tab
+  dedup keeps two files that differ in case apart under the sensitive rule, one under the Windows rule). `FakeFileSystem` takes an
+  optional file-name comparer (default unchanged).
+- Counts (this worktree on main ba3419b, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3748 (3736 passed,
+  12 skipped as before); ViewModels 1300/1300; Architecture 18/18. No existing test changed. App.Wpf, FlaUI, Snap, Playwright not
+  run (machine-load rule; no shell code changed). graphify not queried: no `graph.json` in this worktree (grep used instead).
+- Not verified: behaviour on macOS or Linux (the sensitive-rule tests run on Windows with the rule injected; the Unix normalization
+  cases only run there).

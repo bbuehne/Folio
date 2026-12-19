@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Latex;
 
 /// <summary>What the PDF view's host answers for one request (folio-7kw.4, ADR 0203).</summary>
@@ -114,7 +116,7 @@ public static class PdfViewHosting
         string root = Path.GetFullPath(pageFolder);
         string full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
         string prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        if (!full.StartsWith(prefix, PathIdentity.Comparison))
         {
             return PdfViewRequest.Refuse("outside the page's folder");
         }

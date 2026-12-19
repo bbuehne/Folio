@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Latex;
 
@@ -311,8 +312,8 @@ public static partial class TectonicLogParser
         }
 
         bool sameFile = a.FullPath is not null && b.FullPath is not null
-            ? string.Equals(a.FullPath, b.FullPath, StringComparison.OrdinalIgnoreCase)
-            : a.File is null || b.File is null || string.Equals(Path.GetFileNameWithoutExtension(a.File), Path.GetFileNameWithoutExtension(b.File), StringComparison.OrdinalIgnoreCase);
+            ? string.Equals(a.FullPath, b.FullPath, PathIdentity.Comparison)
+            : a.File is null || b.File is null || string.Equals(Path.GetFileNameWithoutExtension(a.File), Path.GetFileNameWithoutExtension(b.File), PathIdentity.Comparison);
         if (!sameFile)
         {
             return false;
@@ -397,7 +398,7 @@ public static partial class TectonicLogParser
 
     private sealed class FileResolver(string rootDirectory)
     {
-        private readonly Dictionary<string, string?> _cache = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string?> _cache = new(PathIdentity.Comparer);
 
         public string? Resolve(string name)
         {

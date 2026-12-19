@@ -32,7 +32,7 @@ public static class InstallLayout
         }
 
         string? exeDir = Path.GetDirectoryName(Path.GetFullPath(exePath));
-        if (exeDir is null || !string.Equals(Path.GetFileName(exeDir), CurrentFolderName, StringComparison.OrdinalIgnoreCase))
+        if (exeDir is null || !string.Equals(Path.GetFileName(exeDir), CurrentFolderName, PathIdentity.Comparison))
         {
             return null;
         }
@@ -113,7 +113,7 @@ public static class InstallLayout
     {
         string p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         string r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        return string.Equals(p, r, StringComparison.OrdinalIgnoreCase)
-            || p.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(p, r, PathIdentity.Comparison)
+            || p.StartsWith(r + Path.DirectorySeparatorChar, PathIdentity.Comparison);
     }
 }

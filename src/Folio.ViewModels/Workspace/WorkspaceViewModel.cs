@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Folio.Core.Paths;
 using Folio.Core.Watching;
 using Folio.Core.Workspace;
 using Folio.ViewModels.Documents;
@@ -53,7 +54,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
 {
     private readonly IWorkspaceHost _host;
     private readonly ObservableCollection<WorkspaceItemViewModel> _items = [];
-    private readonly HashSet<string> _pendingFolders = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _pendingFolders = new(PathIdentity.Comparer);
     private readonly Dictionary<string, IDisposable> _childWatches = new(PathPolicy.Comparer);
     private TaskCompletionSource _idle = CompletedIdle();
     private IDisposable? _watch;
@@ -243,7 +244,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         string[] segments = relative.Split('/');
         for (int i = 0; i < segments.Length; i++)
         {
-            found = level.FirstOrDefault(item => item.IsEntry && string.Equals(item.Name, segments[i], StringComparison.OrdinalIgnoreCase));
+            found = level.FirstOrDefault(item => item.IsEntry && string.Equals(item.Name, segments[i], PathIdentity.Comparison));
             if (found is null)
             {
                 return null;
@@ -543,8 +544,8 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     }
 
     private static bool IsIgnoreFile(string path) =>
-        string.Equals(Path.GetFileName(path), ".gitignore", StringComparison.OrdinalIgnoreCase)
-        || path.EndsWith(Path.Combine(".git", "info", "exclude"), StringComparison.OrdinalIgnoreCase);
+        string.Equals(Path.GetFileName(path), ".gitignore", PathIdentity.Comparison)
+        || path.EndsWith(Path.Combine(".git", "info", "exclude"), PathIdentity.Comparison);
 
     // The workspace watch does not descend into the default skipped folders (node_modules, .git, bin, obj), which can be huge and
     // busy (ADR 0523); an expanded one gets a children-only watch instead (SyncChildWatches, folio-y2u.10). The folder itself is
@@ -738,7 +739,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         WorkspaceItemViewModel? node = null;
         foreach (string segment in relative.Split('/'))
         {
-            node = level.FirstOrDefault(i => i.IsFolder && string.Equals(i.Name, segment, StringComparison.OrdinalIgnoreCase));
+            node = level.FirstOrDefault(i => i.IsFolder && string.Equals(i.Name, segment, PathIdentity.Comparison));
             if (node is not { IsLoaded: true })
             {
                 return; // Not listed yet: it is listed fresh when expanded.

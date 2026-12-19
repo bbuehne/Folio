@@ -119,7 +119,7 @@ public sealed partial class HistoryStore : IHistoryStore
             return null;
         }
 
-        return ContentHash.Compute(Encoding.UTF8.GetBytes(normalized.ToUpperInvariant()));
+        return ContentHash.Compute(Encoding.UTF8.GetBytes(PathIdentity.CaseKey(normalized)));
     }
 
     /// <summary>
@@ -1175,7 +1175,7 @@ public sealed partial class HistoryStore : IHistoryStore
     private bool TryDeleteOwn(FileSystemInfo item, string folder)
     {
         if (item is not FileInfo
-            || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(item.FullName)), folder, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(Path.GetDirectoryName(Path.GetFullPath(item.FullName)), folder, PathIdentity.Comparison))
         {
             return false;
         }

@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Integration;
 
 /// <summary>What a change to the user's PATH did.</summary>
@@ -94,7 +96,7 @@ public static class PathList
     }
 
     private static bool Same(string segment, string entry) =>
-        string.Equals(Normalize(segment), Normalize(entry), StringComparison.OrdinalIgnoreCase);
+        string.Equals(Normalize(segment), Normalize(entry), PathIdentity.Comparison);
 
     private static string Normalize(string value)
     {

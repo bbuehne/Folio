@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.TabColors;
 
 /// <summary>
@@ -10,7 +12,7 @@ namespace Folio.Core.TabColors;
 public sealed class RepositoryColors
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, TabColor> _assigned = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TabColor> _assigned = new(PathIdentity.Comparer);
 
     /// <summary>The repositories that have a color so far, and their colors.</summary>
     public IReadOnlyDictionary<string, TabColor> Assigned
@@ -19,7 +21,7 @@ public sealed class RepositoryColors
         {
             lock (_gate)
             {
-                return new Dictionary<string, TabColor>(_assigned, StringComparer.OrdinalIgnoreCase);
+                return new Dictionary<string, TabColor>(_assigned, PathIdentity.Comparer);
             }
         }
     }

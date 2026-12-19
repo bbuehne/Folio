@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Folio.Core.Logging;
+using Folio.Core.Paths;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -146,7 +147,7 @@ public sealed partial class LatexBuildFolderPruner
             cancellationToken.ThrowIfCancellationRequested();
             string full = Path.GetFullPath(child.FullName);
             if (!IsBuildFolderName(child.Name)
-                || !string.Equals(Path.GetDirectoryName(full), builds, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(Path.GetDirectoryName(full), builds, PathIdentity.Comparison)
                 || child.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
                 ignored++; // not one of ours, or a link someone put here: never followed, never deleted
@@ -217,7 +218,7 @@ public sealed partial class LatexBuildFolderPruner
             (DirectoryInfo dir, bool top) = pending.Pop();
             foreach (FileSystemInfo entry in dir.EnumerateFileSystemInfos("*", Everything))
             {
-                if (top && entry is FileInfo && string.Equals(entry.Name, LockFileName, StringComparison.OrdinalIgnoreCase))
+                if (top && entry is FileInfo && string.Equals(entry.Name, LockFileName, PathIdentity.Comparison))
                 {
                     continue;
                 }
@@ -251,7 +252,7 @@ public sealed partial class LatexBuildFolderPruner
     }
 
     private HashSet<string> OpenDirectories() =>
-        new(_openBuildDirectories().Select(d => Path.TrimEndingDirectorySeparator(Path.GetFullPath(d))), StringComparer.OrdinalIgnoreCase);
+        new(_openBuildDirectories().Select(d => Path.TrimEndingDirectorySeparator(Path.GetFullPath(d))), PathIdentity.Comparer);
 
     private Outcome TryRemove(string buildDirectory, DateTime now)
     {
@@ -317,7 +318,7 @@ public sealed partial class LatexBuildFolderPruner
         int failures = 0;
         foreach (FileSystemInfo entry in entries)
         {
-            if (top && entry is FileInfo && string.Equals(entry.Name, LockFileName, StringComparison.OrdinalIgnoreCase))
+            if (top && entry is FileInfo && string.Equals(entry.Name, LockFileName, PathIdentity.Comparison))
             {
                 continue; // held by us right now; deleted after release
             }

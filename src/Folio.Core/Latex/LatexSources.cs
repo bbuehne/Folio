@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Folio.Core.IO;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Latex;
 
@@ -48,7 +49,7 @@ public static partial class LatexSources
     public static LatexRoot ResolveRoot(string texPath)
     {
         string current = Path.GetFullPath(texPath);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(PathIdentity.Comparer);
         bool followedComment = false;
         for (int hop = 0; hop < MaxRootChain && seen.Add(current); hop++)
         {
@@ -145,7 +146,7 @@ public static partial class LatexSources
         string root = Path.GetFullPath(rootPath);
         string baseDir = Path.GetDirectoryName(root)!;
         var found = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(PathIdentity.Comparer);
         var queue = new Queue<string>();
         seen.Add(root);
         found.Add(root);
@@ -226,12 +227,12 @@ public static partial class LatexSources
                 continue;
             }
 
-            if (full.StartsWith(outDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            if (full.StartsWith(outDir + Path.DirectorySeparatorChar, PathIdentity.Comparison))
             {
                 full = Path.GetFullPath(Path.Combine(baseDir, full[(outDir.Length + 1)..]));
             }
 
-            if (File.Exists(full) && !result.Contains(full, StringComparer.OrdinalIgnoreCase))
+            if (File.Exists(full) && !result.Contains(full, PathIdentity.Comparer))
             {
                 result.Add(full);
             }
@@ -271,7 +272,7 @@ public static partial class LatexSources
 
             foreach (string candidate in candidates.Order(StringComparer.OrdinalIgnoreCase))
             {
-                if (string.Equals(candidate, texPath, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(candidate, texPath, PathIdentity.Comparison))
                 {
                     continue;
                 }
@@ -282,7 +283,7 @@ public static partial class LatexSources
                     continue;
                 }
 
-                if (FindDependencies(candidate).Contains(texPath, StringComparer.OrdinalIgnoreCase))
+                if (FindDependencies(candidate).Contains(texPath, PathIdentity.Comparer))
                 {
                     return candidate;
                 }

@@ -257,7 +257,7 @@ public sealed class UserStyleStore : IDisposable
         }
     }
 
-    private static bool IsStyleFile(string? name) => string.Equals(name, FileName, StringComparison.OrdinalIgnoreCase);
+    private static bool IsStyleFile(string? name) => string.Equals(name, FileName, PathIdentity.Comparison);
 
     private void Schedule(bool resetRetries)
     {

@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Workspace;
 
 /// <summary>A file in the Quick Open index.</summary>
@@ -32,7 +34,7 @@ public sealed class WorkspaceFileIndex : IDisposable
     private readonly TimeSpan _maxRefreshWait;
     private readonly Timer _timer;
     private IReadOnlyList<IndexedFile> _files = [];
-    private HashSet<string> _known = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _known = new(PathIdentity.Comparer);
     private CancellationTokenSource? _buildCts;
     private DateTime _firstInvalidationUtc;
     private bool _refreshPending;
@@ -277,7 +279,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         HashSet<string>? known = null;
         if (final)
         {
-            known = new HashSet<string>(snapshot.Length, StringComparer.OrdinalIgnoreCase);
+            known = new HashSet<string>(snapshot.Length, PathIdentity.Comparer);
             foreach (IndexedFile file in snapshot)
             {
                 known.Add(file.FullPath);

@@ -1,3 +1,5 @@
+using Folio.Core.Paths;
+
 namespace Folio.Core.Integration;
 
 /// <summary>
@@ -86,7 +88,7 @@ public static class DefaultApps
     {
         try
         {
-            return string.Equals(Path.GetFullPath(a.Trim('"')), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Path.GetFullPath(a.Trim('"')), Path.GetFullPath(b), PathIdentity.Comparison);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {

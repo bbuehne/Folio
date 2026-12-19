@@ -1,4 +1,5 @@
 using Folio.Core.Logging;
+using Folio.Core.Paths;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -82,7 +83,7 @@ public sealed class LatexBuildService : ILatexBuildService
     private readonly LatexBuildOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger _log;
-    private readonly Dictionary<string, RootBuild> _roots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, RootBuild> _roots = new(PathIdentity.Comparer);
     private readonly object _gate = new();
     private readonly bool _ownsWatcher;
     private bool _disposed;
@@ -198,7 +199,7 @@ public sealed class LatexBuildService : ILatexBuildService
         private readonly LatexBuildService _owner;
         private readonly object _gate = new();
         private readonly ITimer _timer;
-        private readonly Dictionary<string, IDisposable> _watches = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, IDisposable> _watches = new(PathIdentity.Comparer);
         private DateTimeOffset? _firstPendingRequest;
         private CancellationTokenSource? _current;
         private Task _chain = Task.CompletedTask;
@@ -259,7 +260,7 @@ public sealed class LatexBuildService : ILatexBuildService
 
         public void WatchDependencies(IEnumerable<string> paths)
         {
-            var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase) { RootPath };
+            var wanted = new HashSet<string>(paths, PathIdentity.Comparer) { RootPath };
             lock (_gate)
             {
                 if (_shutdown)
@@ -471,7 +472,7 @@ public sealed class LatexBuildService : ILatexBuildService
                 if (trigger == LatexBuildTrigger.Saved)
                 {
                     LatexRoot root = LatexSources.ResolveRoot(SourcePath);
-                    if (!string.Equals(root.RootPath, Root.RootPath, StringComparison.OrdinalIgnoreCase))
+                    if (!string.Equals(root.RootPath, Root.RootPath, PathIdentity.Comparison))
                     {
                         Attach(root);
                     }

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Bridge.Protocol;
 using Folio.Core.Latex;
+using Folio.Core.Paths;
 using Folio.ViewModels.Editor;
 using Folio.ViewModels.Search;
 using Folio.ViewModels.Shell;
@@ -544,7 +545,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         int line = Math.Max(1, item.Line ?? 1);
-        if (_tab.FilePath is { } own && string.Equals(Path.GetFullPath(own), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+        if (_tab.FilePath is { } own && string.Equals(Path.GetFullPath(own), Path.GetFullPath(path), PathIdentity.Comparison))
         {
             _tab.ShowEditorForReveal();
             _tab.RequestReveal(line);
@@ -621,7 +622,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
     private void EnsureBuild(string path, string why)
     {
-        if (_build is not null && string.Equals(_buildPath, path, StringComparison.OrdinalIgnoreCase))
+        if (_build is not null && string.Equals(_buildPath, path, PathIdentity.Comparison))
         {
             return;
         }

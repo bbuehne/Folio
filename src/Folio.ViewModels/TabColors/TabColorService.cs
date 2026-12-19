@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using Folio.Core.TabColors;
 
 namespace Folio.ViewModels.TabColors;
@@ -14,8 +15,8 @@ public sealed class TabColorService
     internal static readonly TimeSpan ProjectSearchTimeout = TimeSpan.FromMilliseconds(500);
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, string?> _repositoryOfFolder = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Task> _pendingLookups = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string?> _repositoryOfFolder = new(PathIdentity.Comparer);
+    private readonly Dictionary<string, Task> _pendingLookups = new(PathIdentity.Comparer);
     private readonly RepositoryColors _automatic;
     private bool _automaticEnabled;
 

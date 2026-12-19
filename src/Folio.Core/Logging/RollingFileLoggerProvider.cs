@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Threading.Channels;
+using Folio.Core.Paths;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.Core.Logging;
@@ -247,7 +248,7 @@ internal sealed class RollingFileLoggerProvider : ILoggerProvider
         {
             var files = new DirectoryInfo(_directory)
                 .EnumerateFiles($"{_options.FileNamePrefix}-*.log")
-                .Where(f => !string.Equals(f.FullName, keepPath, StringComparison.OrdinalIgnoreCase))
+                .Where(f => !string.Equals(f.FullName, keepPath, PathIdentity.Comparison))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .ThenByDescending(f => f.Name, StringComparer.Ordinal)
                 .ToList();

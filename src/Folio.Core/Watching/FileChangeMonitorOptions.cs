@@ -1,10 +1,17 @@
 using Folio.Core.Documents;
+using Folio.Core.Paths;
 
 namespace Folio.Core.Watching;
 
 /// <summary>Timing and limits of the <see cref="FileChangeMonitor"/> (ADR 0340, 0341, 0342). The defaults are the product values.</summary>
 public sealed record FileChangeMonitorOptions
 {
+    /// <summary>
+    /// Whether two paths that differ only in letter case are the same file or folder for the monitor (its keys, watches and
+    /// rescans). The platform's rule (<see cref="PathIdentity.PlatformCase"/>) unless a test or a port names another (folio-ltg.4).
+    /// </summary>
+    public PathCase PathCase { get; init; } = PathIdentity.PlatformCase;
+
     /// <summary>
     /// Quiet period after the last watcher event for a path before it is probed (trailing debounce). A burst of events
     /// shorter than this, such as one atomic save, costs one probe. Events on other names in the same folder (an agent's

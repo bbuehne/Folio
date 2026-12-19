@@ -3816,3 +3816,24 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - Cause (test, not product): `LatexSyncTexSessionTests.CompileAsync` returns once `PdfChanged` is recorded, but `LatexPreviewSession.LoadPdfAsync` raises the pending Jump to PDF (`RevealRequested`) only after `PdfChanged` returns. xUnit v3 runs the test with no synchronization context, so that `ConfigureAwait(true)` continuation runs on a thread-pool thread while the test thread asserts `Single(_reveals)`; under load (full suite) it lost the race. In the app both happen in one UI-thread turn, and the order (PDF first, then the place in it) is the intended one.
 - Fix: the test waits for the reveal (`WaitForRevealAsync`, a semaphore released by `RevealRequested`); the recorders lock, since events come from the pool thread. New test `A_jump_asked_before_the_view_existed_is_raised_after_its_pdf_and_names_that_revision` holds a slow `PdfChanged` listener open and pins that the reveal comes after the PDF and names its revision.
 - Evidence: the old test with a 300 ms `PdfChanged` listener injected failed with the same `Assert.Single()` empty-collection error every time; the fixed test with the same listener passed. No product code changed.
+
+### M9: real-WebView2 tests for printing a scripted page from the isolated view (folio-eeb, ADR 0849 "Tests" and "Not verified" updated)
+
+- Built (tests): `HtmlPreviewTests.Print.cs` (3, real isolated view + `PrepareLivePrintAsync` + real `WebViewDocumentPrinter` live
+  PDF path): a script-drawn page prints as 3 A5 pages with the script's text, the canvas colour and "SCHEMELIGHT" (profile set dark
+  by the test), then the scheme emulation is gone, the zoom is unchanged and the scroll position is back; the page's own
+  `window.print()` is blocked by the sandbox while the host's print works; a page spinning 8 s in `beforeprint` fails the job at
+  the 2 s test bound, another document prints at once, and the view prints again later. Test helper `Infrastructure/PdfText`
+  (page count, MediaBox, text via ToUnicode CMaps, image samples) with window-free `PdfTextTests` (1).
+- Product bug found and fixed: printing the live view left it scrolled to the top (page log "beforeprint at 1500", "afterprint at
+  0"). `ILivePrintTarget.PrintAsync` (was `InvokeAsync`) now reads the scroll position before the print and restores it after
+  (also after a failure or timeout; not when a load started meanwhile). `WebViewDocumentPrinter.LiveTimeout` (init-only,
+  default `LivePrintTimeout` 120 s) makes the bound injectable for the test; the app's value is unchanged.
+- Counts (worktree on main 79aabd0, Debug, -m:2 -nodeReuse:false): App.Wpf.Tests build 0 warnings 0 errors; App.Wpf.Tests once
+  without the 3 new live-print tests 611/611; `PdfTextTests` 1/1; `HtmlViewPrintTests` 4/4.
+- Local runs of the 3 new tests (machine-load limit reached): sandbox and beforeprint-timeout tests passed in every run; the
+  first test failed on its own assertions while being written (Letter vs A5: the settings' paper wins, as ADR 0613 pins; the
+  scroll loss above; the canvas check missing the ICC-based image), and its final version, with the restore, has not run
+  locally. CI must confirm it.
+- Not verified: paper printing (`PrintAsync`, needs the system dialog); flicker; zoom vs printed size; an endless `beforeprint`
+  loop beyond the 120 s failure (the view stays busy until reloaded). See ADR 0849.

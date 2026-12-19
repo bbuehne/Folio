@@ -28,7 +28,7 @@ namespace Folio.App.Wpf.Tests;
 /// (same-folder assets, scripts on by default and off on request, links, reload on external change) must work. The window is
 /// off-screen and never activated (ADR 0114); page script and clicks go through the DevTools protocol, never OS input.
 /// </summary>
-public sealed class HtmlPreviewTests : IDisposable
+public sealed partial class HtmlPreviewTests : IDisposable
 {
     private static readonly TimeSpan Timeout = EditorHarness.Timeout;
     private readonly WpfUiThread _ui;

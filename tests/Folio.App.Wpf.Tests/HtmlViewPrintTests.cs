@@ -65,7 +65,7 @@ public sealed class HtmlViewPrintTests
 
     private sealed class FakeTarget : ILivePrintTarget
     {
-        public Task<T> InvokeAsync<T>(Func<CoreWebView2, Task<T>> action) => throw new NotSupportedException();
+        public Task<T> PrintAsync<T>(Func<CoreWebView2, Task<T>> print) => throw new NotSupportedException();
     }
 
     private sealed class ForeignPage : IPrintablePage;

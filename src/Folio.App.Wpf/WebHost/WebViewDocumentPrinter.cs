@@ -23,6 +23,12 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
     /// </summary>
     internal static readonly TimeSpan LivePrintTimeout = TimeSpan.FromSeconds(120);
 
+    /// <summary>
+    /// The bound this printer puts on printing a live view: <see cref="LivePrintTimeout"/>; shorter only in tests (folio-eeb), so
+    /// a page that blocks in <c>beforeprint</c> can be shown to fail the job without waiting two minutes.
+    /// </summary>
+    internal TimeSpan LiveTimeout { get; init; } = LivePrintTimeout;
+
     /// <summary>The largest PDF a live view may produce (a scripted page can make itself as long as it likes).</summary>
     internal const long MaxLivePdfBytes = 256L * 1024 * 1024;
 
@@ -68,14 +74,14 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
         try
         {
             byte[]? pdf = LiveTargetOf(request) is { } live
-                ? await live.InvokeAsync(async core =>
+                ? await live.PrintAsync(async core =>
                 {
                     // The view prints itself as it is (ADR 0849): its colour scheme was set and its page settled by the view model.
                     CoreWebView2PrintSettings settings = core.Environment.CreatePrintSettings();
                     ApplyPageLayout(settings, request);
                     using Stream stream = await core.PrintToPdfStreamAsync(settings).ConfigureAwait(true);
                     return await ReadCappedAsync(stream, MaxLivePdfBytes, cancellationToken).ConfigureAwait(true);
-                }).WaitAsync(LivePrintTimeout, cancellationToken).ConfigureAwait(true)
+                }).WaitAsync(LiveTimeout, cancellationToken).ConfigureAwait(true)
                 : await PrintDocumentView.RunAsync(environment, request.Html, ColorSchemeOf(request), LoadTimeout, async view =>
                 {
                     CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();
@@ -126,12 +132,12 @@ internal sealed class WebViewDocumentPrinter(UserContentWebEnvironment environme
 
             PrintJobChoices job = PrintJobChoices.FromDialog(dialog.PrintQueue.FullName, dialog.PrintTicket, dialog.PageRangeSelection, dialog.PageRange);
             CoreWebView2PrintStatus status = LiveTargetOf(request) is { } live
-                ? await live.InvokeAsync(async core =>
+                ? await live.PrintAsync(async core =>
                 {
                     CoreWebView2PrintSettings settings = core.Environment.CreatePrintSettings();
                     job.Apply(settings, request.Layout, request.Title);
                     return await core.PrintAsync(settings).ConfigureAwait(true);
-                }).WaitAsync(LivePrintTimeout, cancellationToken).ConfigureAwait(true)
+                }).WaitAsync(LiveTimeout, cancellationToken).ConfigureAwait(true)
                 : await PrintDocumentView.RunAsync(environment, request.Html, ColorSchemeOf(request), LoadTimeout, async view =>
                 {
                     CoreWebView2PrintSettings settings = view.Environment.CreatePrintSettings();

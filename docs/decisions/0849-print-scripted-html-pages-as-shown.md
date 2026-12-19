@@ -56,6 +56,12 @@ scripts-off export exactly as in ADR 0613 (the two look the same, and that path 
   view (`Emulation.setEmulatedMedia`) **before** the settle, so a page that redraws for the scheme does so before it is printed,
   and removes it afterwards (also on failure or cancel). While a print is prepared, and while the system print dialog is open,
   the view shows its light variant when the system is dark.
+- **The reader's place (folio-eeb).** The engine lays the shown page out for paper in place and leaves it scrolled to the top
+  (seen with a real view: the page's own log reads "beforeprint at 1500", "afterprint at 0"). The view therefore reads its scroll
+  position before the print (the same `UserContentScripts.ReadScroll` a reload uses) and puts it back afterwards with
+  `UserContentScripts.RestoreScroll`, also when the print failed or timed out (then once the engine is done), but not when a load
+  of the document started meanwhile (that load keeps the place itself, ADR 0402). `ILivePrintTarget.PrintAsync` does this
+  around the printer's call.
 - **Fallback.** When the view cannot be printed (Raw view, not shown, paused for a large file, the current text did not load
   within 10 s, the view never gave a readable answer, or the tab has no view), the scripts-off export is printed as in ADR 0613,
   and after a PDF the scripts line is preceded by why: "The page could not be printed as the rendered view shows it, because the
@@ -148,14 +154,36 @@ and canvas, shadow DOM and form state are lost).
 - App.Wpf (window-free) `HtmlViewPrintTests` (4): the DevTools messages (world name `folio-print` without universal access, the
   constant probe by value, the colour scheme set and cleared), the printer's live-target selection (a foreign `IPrintablePage`
   is refused), and the 256 MiB PDF cap and 120 s timeout.
+- App.Wpf real WebView2 (folio-eeb), in `HtmlPreviewTests.Print.cs`: the real isolated view, `PrepareLivePrintAsync` and the real
+  `WebViewDocumentPrinter` live path, as Export to PDF uses them; page files written to the temp folder; the profile's colour
+  scheme set to dark by the test so the light emulation and its removal can be seen whatever the machine prefers. (1) A page
+  whose HTML shows nothing and whose script writes three sections, fills a canvas and, in `beforeprint`, writes which scheme it is
+  laid out for: the view settles (not "still changing"), the PDF has exactly 3 A5 pages (the page's `break-after` print rule; the
+  settings' paper), contains the script's text (decoded through the fonts' ToUnicode maps by the test helper `PdfText`) and the
+  canvas colour (an image in the PDF), and "SCHEMELIGHT", never "SCHEMEDARK"; afterwards the page is dark again (emulation
+  removed), the zoom factor is unchanged, and the view is back at its scroll position. (2) The page's own `window.print()` does
+  nothing (no `beforeprint`: the sandbox without `allow-modals`), and the host's print of the same view gives a PDF and runs
+  `beforeprint`. (3) A page that spins 8 s in its first `beforeprint`, with the printer's bound set to 2 s
+  (`WebViewDocumentPrinter.LiveTimeout`, an init-only property defaulting to `LivePrintTimeout`, 120 s): the job fails after
+  2.0 s with the timeout message; the printer prints another document at once; after the page lets go the light emulation is gone
+  and the same view prints again with its text. Window-free `PdfTextTests` (1) pins the helper on a hand-made PDF.
 
 ## Not verified
 
-- Printing a real isolated view with `PrintToPdfStreamAsync` and `PrintAsync`: no window or WebView2 test was run on this machine
-  (owner rule, machine load). In particular not seen: that the page's CSP sandbox without `allow-modals` does not block a
-  host-started print (only the page's `window.print()` should be blocked), whether the view flickers or loses its scroll
-  position while the engine lays it out for paper, and whether the view's zoom changes the printed size. A real-WebView2 test
-  for CI is filed as a follow-up (folio-eeb).
+- Paper printing of a live view (`PrintAsync`): it needs the system print dialog and a printer, so only the PDF path is tested
+  with a real view. Both share `ILivePrintTarget.PrintAsync` (scroll restore) and the timeout; the sandbox result is the
+  engine's, not the call's, so it is expected to hold for `PrintAsync` too, but that was not seen.
+- Seen locally (2026-12-19, owner's machine, test windows off-screen, never activated): the sandbox, pagination, script text,
+  light scheme, timeout and "later prints work" results above; and the scroll loss (the page at 0 after the print), which led to
+  the restore. Not seen locally because of the machine-load limit on runs: the final versions of test (1) with the restore and
+  with the canvas colour read from the image samples (the run before the last fixes showed the canvas as a 240 x 80 Flate image
+  in an ICC-based RGB space, and the scroll at 0); CI is the first place where they run.
+- Whether the view flickers while the engine lays it out for paper: not observable from a test (the window is off-screen).
+- Whether the view's zoom changes the printed size: the test only checks that printing does not change the zoom.
+- Whether a reload clears the emulated scheme (only matters when the release failed): not tested.
+- With a page that never lets go of `beforeprint` (an endless loop), the job fails at 120 s and the printer is free, but that
+  view's renderer stays busy and its next print waits on it again; the view recovers only when the page is reloaded. Not tested
+  beyond the bounded 8 s case.
 - The settle thresholds (200 ms samples, 500 ms quiet, 10 s cap) are judgement, not measured on real pages.
 
 ## References

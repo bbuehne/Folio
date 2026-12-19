@@ -14,9 +14,13 @@ namespace Folio.App.Wpf.WebHost;
 /// </summary>
 internal interface ILivePrintTarget : IPrintablePage
 {
-    /// <summary>Runs <paramref name="action"/> with the page's <c>CoreWebView2</c> on its WebView2 thread. Any thread.</summary>
+    /// <summary>
+    /// Runs <paramref name="print"/> with the page's <c>CoreWebView2</c> on its WebView2 thread, and afterwards (also when it
+    /// fails) puts the page back at the scroll position it had before: the engine lays the page out for paper in place and
+    /// leaves it scrolled to the top (folio-eeb). Any thread.
+    /// </summary>
     /// <exception cref="InvalidOperationException">There is no page.</exception>
-    Task<T> InvokeAsync<T>(Func<CoreWebView2, Task<T>> action);
+    Task<T> PrintAsync<T>(Func<CoreWebView2, Task<T>> print);
 }
 
 /// <summary>
@@ -91,6 +95,33 @@ public sealed partial class HtmlPreviewView
 
     /// <inheritdoc/>
     public int RequestsInFlight => Math.Max(0, Volatile.Read(ref _requestsInFlight));
+
+    /// <inheritdoc/>
+    Task<T> ILivePrintTarget.PrintAsync<T>(Func<CoreWebView2, Task<T>> print)
+    {
+        ArgumentNullException.ThrowIfNull(print);
+        return _webThread.InvokeAsync(async () =>
+        {
+            CoreWebView2 core = _core ?? throw new InvalidOperationException("The HTML view has no page.");
+            // The place is read as a reload keeps it (the page's own world; its answer is bounded numbers, ADR 0849): a page that
+            // lies about it only scrolls itself.
+            ScrollRead? place = await ReadScrollAsync(core).ConfigureAwait(true);
+            try
+            {
+                return await print(core).ConfigureAwait(true);
+            }
+            finally
+            {
+                // Not after a load started meanwhile (an agent rewrote the file): that load keeps the reader's place itself.
+                if (place is { } at && !_disposed && !_navigating && ReferenceEquals(_core, core))
+                {
+                    string script = UserContentScripts.RestoreScroll(at.X, at.Y);
+                    Try(() => _ = core.ExecuteScriptAsync(script));
+                    Report(new HtmlViewActivity(HtmlViewActivityKind.PrintPrepared, null, $"printed; scroll {Describe((at.X, at.Y))} restored"));
+                }
+            }
+        });
+    }
 
     /// <summary>
     /// Runs the print probe in a fresh isolated world of the main frame (as Copy does, ADR 0623); when the browser refuses that, in

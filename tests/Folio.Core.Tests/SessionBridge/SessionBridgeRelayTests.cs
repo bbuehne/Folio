@@ -290,6 +290,48 @@ public sealed class SessionBridgeRelayTests
         Assert.False(bridge.Connection.TryGetSent(out _));
     }
 
+    // ---- Assumed items and corrections (protocol 2, folio-ltg.14) ------------------------------------------------------------
+
+    private const string AssumedLine =
+        """{"type":"item.add","session":"s-1","id":"q1","kind":"question","title":"Port?","status":"assumed","assumption":"Port 8080"}""";
+
+    [Fact]
+    public async Task AProtocol2Session_SendsAnAssumedItem_AndHearsACorrection()
+    {
+        await using var bridge = new Harness();
+        bridge.Connection.Welcome = new SessionWelcome(2);
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2}", StringComparison.Ordinal));
+        Assert.Equal(new SessionWelcome(2), await bridge.ReadAsync());
+
+        await bridge.WriteAsync(AssumedLine);
+        await bridge.WriteAsync("""{"type":"item.update","session":"s-1","id":"q1","assumption":"Port 8081"}""");
+        SessionItemAdd add = Assert.IsType<SessionItemAdd>(await bridge.Connection.SentAsync());
+        Assert.Equal((InboxItemStatus.Assumed, "Port 8080"), (add.Status, add.Assumption));
+        Assert.Equal("Port 8081", Assert.IsType<SessionItemUpdate>(await bridge.Connection.SentAsync()).Assumption);
+
+        bridge.Connection.Incoming(new SessionAnswer("s-1", "q1", "Use 9090", [], AsCorrection: true));
+        SessionAnswer answer = Assert.IsType<SessionAnswer>(await bridge.ReadAsync());
+        Assert.Equal(("q1", "Use 9090", true), (answer.Id, answer.Text, answer.AsCorrection));
+    }
+
+    [Fact]
+    public async Task AProtocol1Session_CannotSendAnAssumedItem_AndACorrectionForItFails_WithoutReachingIt()
+    {
+        await using var bridge = await Harness.ConnectedAsync(); // version 1
+
+        await bridge.WriteAsync(AssumedLine);
+        Assert.Equal((Codes.Invalid, "q1"), Error(await bridge.ReadAsync()));
+        Assert.False(bridge.Connection.TryGetSent(out _));
+
+        // Folio never sends one to a version 1 session; if it did, the session would not read the flag, so it is not passed on.
+        bridge.Connection.Incoming(new SessionAnswer("s-1", "q1", "Use 9090", [], AsCorrection: true));
+        bridge.Connection.Incoming(new SessionAnswer("s-1", "q2", "plain", []));
+        SessionAnswerFailed failed = Assert.IsType<SessionAnswerFailed>(await bridge.Connection.SentAsync());
+        Assert.Equal(("q1", "s-1"), (failed.Id, failed.Session));
+        SessionAnswer plain = Assert.IsType<SessionAnswer>(await bridge.ReadAsync());
+        Assert.Equal(("q2", false), (plain.Id, plain.AsCorrection));
+    }
+
     private static (string Code, string? Id) Error(SessionMessage message)
     {
         SessionError error = Assert.IsType<SessionError>(message);

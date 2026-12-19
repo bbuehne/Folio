@@ -29,6 +29,9 @@ public sealed record SessionWelcome(int Protocol) : SessionMessage
 }
 
 /// <summary><c>item.add</c>: a question, task or note for the person.</summary>
+/// <param name="Status">Protocol 2: <see cref="InboxItemStatus.Assumed"/> when the session went ahead on a guess.</param>
+/// <param name="Assumption">Protocol 2: what the session went ahead with (single line, display text only); only with
+/// <see cref="InboxItemStatus.Assumed"/>, and optional there.</param>
 public sealed record SessionItemAdd(
     string Session,
     string Id,
@@ -39,12 +42,15 @@ public sealed record SessionItemAdd(
     string? Recommend,
     string? Because,
     InboxPriority Priority,
-    bool MultiSelect) : SessionMessage
+    bool MultiSelect,
+    InboxItemStatus Status = InboxItemStatus.Open,
+    string? Assumption = null) : SessionMessage
 {
     public override string Type => SessionBridgeProtocol.MessageTypes.ItemAdd;
 }
 
-/// <summary><c>item.update</c>: the fields given (non-null) replace the item's; the others stay.</summary>
+/// <summary><c>item.update</c>: the fields given (non-null) replace the item's; the others stay. A <c>Status</c> of
+/// <see cref="InboxItemStatus.Open"/> also drops the item's assumption.</summary>
 public sealed record SessionItemUpdate(
     string Session,
     string Id,
@@ -55,7 +61,9 @@ public sealed record SessionItemUpdate(
     string? Recommend = null,
     string? Because = null,
     InboxPriority? Priority = null,
-    bool? MultiSelect = null) : SessionMessage
+    bool? MultiSelect = null,
+    InboxItemStatus? Status = null,
+    string? Assumption = null) : SessionMessage
 {
     public override string Type => SessionBridgeProtocol.MessageTypes.ItemUpdate;
 }
@@ -68,7 +76,9 @@ public sealed record SessionItemRemove(string Session, string Id, string Reason)
 
 /// <summary><c>answer</c>: what the person typed (<paramref name="Text"/>) and the options they chose
 /// (<paramref name="Choices"/>, labels of the item's own options). At least one is present.</summary>
-public sealed record SessionAnswer(string Session, string Id, string? Text, IReadOnlyList<string> Choices) : SessionMessage
+/// <param name="AsCorrection">Protocol 2: the person confirmed that this answer corrects a guess the session already went ahead
+/// with (<c>asCorrection: true</c> on the wire). In Folio only the Inbox item's "Send as a correction" sets it.</param>
+public sealed record SessionAnswer(string Session, string Id, string? Text, IReadOnlyList<string> Choices, bool AsCorrection = false) : SessionMessage
 {
     public override string Type => SessionBridgeProtocol.MessageTypes.Answer;
 }

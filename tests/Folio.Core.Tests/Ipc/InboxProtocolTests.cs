@@ -380,6 +380,50 @@ public sealed class InboxProtocolTests : IAsyncLifetime
         Assert.False(session.TryGetMessage(out _));
     }
 
+    // ---- Assumed items and corrections (protocol 2, folio-ltg.14) ------------------------------------------------------------
+
+    [Fact]
+    public async Task AnAssumedItem_AndACorrection_TravelOnAProtocol2Connection()
+    {
+        await using InboxClient client = await ConnectAsync(Hello with { Protocol = 2 });
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(Marker("q1") with { Status = InboxItemStatus.Assumed, Assumption = "Port 8080" }, Ct);
+        await client.SendAsync(new SessionItemUpdate("s-1", "q1", Status: InboxItemStatus.Open), Ct);
+        SessionItemAdd add = Assert.IsType<SessionItemAdd>(await session.NextMessageAsync());
+        Assert.Equal((InboxItemStatus.Assumed, "Port 8080"), (add.Status, add.Assumption));
+        Assert.Equal(InboxItemStatus.Open, Assert.IsType<SessionItemUpdate>(await session.NextMessageAsync()).Status);
+
+        // The pipe has no buffer: the write completes once the session reads it.
+        Task sent = session.Peer.SendAnswerAsync(new SessionAnswer("s-1", "q1", "Use 9090", [], AsCorrection: true), Ct);
+        Assert.True(Assert.IsType<SessionAnswer>(await ReceiveAsync(client)).AsCorrection);
+        await sent;
+    }
+
+    [Fact]
+    public async Task AProtocol1Session_CannotSendAnAssumedItem_AndIsNeverSentACorrection()
+    {
+        await using InboxClient client = await ConnectAsync(); // no protocol: version 1
+        FakeSession session = await _host.NextSessionAsync();
+
+        await client.SendAsync(Marker("q1") with { Status = InboxItemStatus.Assumed }, Ct);
+        await client.SendAsync(new SessionItemUpdate("s-1", "q2", Assumption: "a guess"), Ct);
+        await client.SendAsync(Marker("still") with { Status = InboxItemStatus.Open }, Ct); // "open" is the default, so it is allowed
+
+        SessionError first = Assert.IsType<SessionError>(await ReceiveAsync(client));
+        SessionError second = Assert.IsType<SessionError>(await ReceiveAsync(client));
+        Assert.Equal([(Codes.Invalid, "q1"), (Codes.Invalid, "q2")], [(first.Code, first.Id), (second.Code, second.Id)]);
+        Assert.Equal("still", Assert.IsType<SessionItemAdd>(await session.NextMessageAsync()).Id);
+        Assert.False(session.TryGetMessage(out _));
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => session.Peer.SendAnswerAsync(new SessionAnswer("s-1", "still", "x", [], AsCorrection: true), Ct));
+        Task sent = session.Peer.SendAnswerAsync(new SessionAnswer("s-1", "still", "plain", []), Ct);
+        SessionAnswer plain = Assert.IsType<SessionAnswer>(await ReceiveAsync(client));
+        Assert.Equal(("plain", false), (plain.Text, plain.AsCorrection));
+        await sent;
+    }
+
     [Fact]
     public async Task AWaitingStatus_IsDropped_WhenTheSessionEnds_AndTheEndComesLast()
     {

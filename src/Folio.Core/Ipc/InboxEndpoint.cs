@@ -276,13 +276,14 @@ public sealed class InboxEndpoint
                 return InboxSessionEnd.Bye;
             }
 
+            if (RefusedForVersion(received, version) is { } tooNew)
+            {
+                peer.Post(tooNew);
+                continue;
+            }
+
             if (received is SessionStatus status)
             {
-                if (version < SessionBridgeProtocol.StatusVersion)
-                {
-                    peer.Post(StatusNeedsVersion(version));
-                    continue;
-                }
 
                 // Coalesced: at most one status per interval reaches the Inbox, the latest one (ADR 0840 amendment).
                 sink.Offer(status);
@@ -297,6 +298,21 @@ public sealed class InboxEndpoint
         message.Payload is { } payload
             ? SessionBridgeCodec.Parse(Encoding.UTF8.GetBytes(payload.GetRawText()), SessionBridgeDirection.ToFolio)
             : new SessionParseResult(null, SessionBridgeCodec.Error(SessionBridgeProtocol.ErrorCodes.Malformed, "The inbox message has no payload."));
+
+    /// <summary>The refusal of a message (from a session) that the version its hello said does not have, or null when the version
+    /// has it: <c>session.status</c> (<see cref="SessionBridgeProtocol.StatusVersion"/>), and an item carrying <c>status</c> or
+    /// <c>assumption</c> (<see cref="SessionBridgeProtocol.CorrectionVersion"/>). Used by the endpoint and by <c>folio bridge</c>.</summary>
+    internal static SessionError? RefusedForVersion(SessionMessage message, int version) => message switch
+    {
+        SessionStatus when version < SessionBridgeProtocol.StatusVersion => StatusNeedsVersion(version),
+        SessionItemAdd { Status: InboxItemStatus.Assumed } or SessionItemAdd { Assumption: not null }
+            or SessionItemUpdate { Status: not null } or SessionItemUpdate { Assumption: not null }
+            when version < SessionBridgeProtocol.CorrectionVersion => SessionBridgeCodec.Error(
+                SessionBridgeProtocol.ErrorCodes.Invalid,
+                $"An item's 'status' and 'assumption' need session bridge protocol {SessionBridgeProtocol.CorrectionVersion}; this session's hello said {version}.",
+                IdOf(message)),
+        _ => null,
+    };
 
     /// <summary>The refusal of a <c>session.status</c> on a connection whose hello said a version without it.</summary>
     internal static SessionError StatusNeedsVersion(int version) =>
@@ -364,6 +380,13 @@ public sealed class InboxEndpoint
             if (!_welcomed || answer.Session != Session)
             {
                 throw new ArgumentException("An answer can only go to the session of its own connection.", nameof(answer));
+            }
+
+            // A session that said protocol 1 cannot read the flag (and never had an assumed item to correct).
+            if (answer.AsCorrection && Version < SessionBridgeProtocol.CorrectionVersion)
+            {
+                throw new ArgumentException(
+                    $"A correction needs session bridge protocol {SessionBridgeProtocol.CorrectionVersion}; this session said {Version}.", nameof(answer));
             }
 
             await EnqueueAsync(answer, cancellationToken).ConfigureAwait(false);

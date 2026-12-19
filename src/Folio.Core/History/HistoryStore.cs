@@ -240,7 +240,8 @@ public sealed partial class HistoryStore : IHistoryStore
                 return Refuse(HistoryRecordStatus.Failed, why);
             }
 
-            using HistoryStoreLock? store = await HistoryStoreLock.AcquireAsync(StoreLockPath, exclusive: false, options.LockTimeout, cancellationToken).ConfigureAwait(false);            if (store is null)
+            using HistoryStoreLock? store = await HistoryStoreLock.AcquireAsync(StoreLockPath, exclusive: false, options.LockTimeout, cancellationToken).ConfigureAwait(false);
+            if (store is null)
             {
                 _log.LogInformation("History: the store was busy (maintenance) for {Timeout}; a version of {File} was not recorded", options.LockTimeout, LogPrivacy.HashPath(request.Path));
                 return Refuse(HistoryRecordStatus.Busy, "History is being cleaned up; try again.");
@@ -266,6 +267,10 @@ public sealed partial class HistoryStore : IHistoryStore
             }
 
             var entry = new HistoryEntry(time, request.Kind, hash, length, request.Path, previous);
+            if (BlobDecidedForTest is { } paused)
+            {
+                await paused(cancellationToken).ConfigureAwait(false);
+            }
 
             // 2. The index line, under the file's own lock (two records of one file never interleave their bytes).
             using CacheFileLock? fileLock = await AcquireFileLockAsync(key, options.LockTimeout, cancellationToken).ConfigureAwait(false);
@@ -413,6 +418,13 @@ public sealed partial class HistoryStore : IHistoryStore
             _verified.Remove(hash);
         }
     }
+
+    /// <summary>
+    /// Test seam (folio-304): awaited inside a record after its blob is settled (written, found equal, or found by hash) and
+    /// before its index line is appended, with the shared store lock held. Tests pause a record here to prove that no collection
+    /// runs in that window. Null in the product.
+    /// </summary>
+    internal Func<CancellationToken, Task>? BlobDecidedForTest { get; set; }
 
     /// <summary>How many times an existing blob was read to compare it (tests check the cost bound of ADR 0833's addendum).</summary>
     internal long BlobComparisons => Interlocked.Read(ref _blobComparisons);

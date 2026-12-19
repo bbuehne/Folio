@@ -3417,3 +3417,36 @@ ame; heading text as mdast-util-to-string gives it), HtmlLinkScanner (AngleSharp
 - Not run (machine-load rule): App.Wpf, FlaUI, Snap, Playwright; no large-file stress. Not measured: wall-clock time on a real large
   log (only bytes hashed are counted); memory held while a large log grows (at most one copy of its last content per growing file,
   for 30 s after it stops).
+
+### M9: folio-304 investigation, history collection-during-records flake (not reproduced; no product race found; test hardened)
+- Question: `HistoryStoreTests.Collection_during_records_never_removes_a_blob_a_line_refers_to` failed once in a full Core run on the
+  folio-a0n.5 branch (message not captured). A real race here would lose a version (a line whose blob was collected).
+- Read: `HistoryStore` (record, `EnsureBlob`, `Append`, `Collect`, `Trim`, clears), `HistoryStoreLock`, `AtomicFile`, `CacheFileLock`.
+  Finding: a record takes the store lock shared before it settles its blob (write, compare, verified-set trust, or by-hash existence
+  check) and holds it until its line is appended; `Collect` (listing references, index rewrites, blob deletion) runs entirely under
+  the exclusive lock; the lock is one file handle whose share modes exclude shared vs exclusive across threads and processes
+  (`A_record_in_flight_keeps_collection_out_and_collection_keeps_records_out`). The listed interleavings (list, then a record
+  referencing the blob, then delete; dedup against a blob then collected; index rewrite half-visible) cannot occur. The lockless
+  `ReadAsync` of the newest version cannot lose it, because the trim always keeps the newest line. Store unchanged since
+  folio-d64.1.6; the folio-a0n.5 branch did not touch history.
+- Probes: `File.Replace` with the temp or the target held (any sharing) fails with error 32 and leaves both files intact on this
+  machine (the lossy 1176 case was not produced). 400 create/rename/delete cycles in `%TEMP%\folio-tests` saw no antivirus hold at
+  idle (Defender real-time protection is on).
+- Remaining plausible cause (unproven): a transient hold by another program (antivirus) on a blob or index just written, which the
+  store handles as designed (a pass counts a `Failure` and leaves the file for the next pass; a record whose blob rename stays held
+  past the 0.15 s `RetryTransient` budget reports `Failed`). The test's tail asserted the end state after one pass, which the store
+  does not promise when that pass reports failures.
+- Changes: test-only seam `HistoryStore.BlobDecidedForTest` (internal, null in the product; awaited after the blob is settled,
+  before the line is appended, under the shared lock). The stress test now collects every anomaly with its status and reason
+  (record, read, collection pass) instead of a bare `Assert.Equal`, and checks the end state after a pass with no failures (at most
+  10 passes, 100 ms apart, every result printed on failure). New deterministic tests:
+  `A_record_paused_between_settling_its_blob_and_appending_its_line_keeps_collection_out` (theory: by bytes trusting the verified
+  set, and by stored hash; pauses the record in the window, a second store's maintenance must be `Busy` and the blob must survive;
+  then the record's line keeps it). Mutation check: releasing the store lock before the seam makes both cases fail
+  (`Busy` expected, `Done` actual). `A_file_another_program_holds_is_left_for_the_next_pass` documents the failure-and-retry
+  contract the tail relies on. ADR 0833 unchanged (no rule changed).
+- Evidence: 3 full Core runs: 2 passed (3495 passed, 9 skipped), 1 failed with 3 unrelated timing failures while the machine was
+  loaded (1 m 31 s vs 36 s: `HistoryRecorderTests.Shutdown_with_a_stuck_store_returns_within_its_bounds` 16.1 s,
+  `SingleInstanceTests.FirstLaunch_IsPrimary_SecondIsClient_AndForwards` hello timeout,
+  `SessionStoreKillPointTests` TwoTabsEdited/CrashFlush `TimedOut`); the history test passed in all three. Class runs: 3 before
+  and 3 after the change, all passed (43, then 46). folio-304 stays open until it recurs with the new messages or CI stays clean.

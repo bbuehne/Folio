@@ -670,28 +670,38 @@ public sealed class HistoryStoreTests : IDisposable
         HistoryStore collector = Store(new HistoryOptions { MaxVersionsPerFile = 1 });
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         int passes = 0;
+        // Every anomaly is collected with its reason (folio-304: a one-off failure here left no message to go on).
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
         Task collecting = Task.Run(
             async () =>
             {
                 while (!stop.IsCancellationRequested)
                 {
                     HistoryMaintenanceResult pass = await collector.MaintainAsync(CancellationToken.None);
-                    Assert.Equal(HistoryMaintenanceStatus.Done, pass.Status);
+                    if (pass.Status != HistoryMaintenanceStatus.Done)
+                    {
+                        failures.Enqueue($"collection pass {passes}: {pass}");
+                    }
+
                     Interlocked.Increment(ref passes);
                 }
             },
             CancellationToken.None);
 
-        var failures = new List<string>();
         for (int i = 0; i < 150; i++)
         {
             HistoryRecordResult recorded = await Record(recorder, _docA, $"content {i % 4}", time: Start.AddSeconds(i));
-            Assert.Equal(HistoryRecordStatus.Stored, recorded.Status);
+            if (recorded.Status != HistoryRecordStatus.Stored)
+            {
+                failures.Enqueue($"record {i}: {recorded.Status} ({recorded.Reason})");
+                continue;
+            }
+
             // The newest version is the one the trim keeps, so its blob must be there now and stay there.
             HistoryReadResult read = await recorder.ReadAsync(recorded.Entry!.Hash!, Ct);
             if (read.Status != HistoryReadStatus.Ok)
             {
-                failures.Add($"record {i}: {read.Status}");
+                failures.Enqueue($"read of record {i}: {read.Status} ({read.Reason})");
             }
         }
 
@@ -700,11 +710,90 @@ public sealed class HistoryStoreTests : IDisposable
 
         Assert.Empty(failures);
         Assert.True(passes > 0, "the collector never ran");
-        HistoryMaintenanceResult last = await collector.MaintainAsync(Ct);
-        Assert.Equal(HistoryMaintenanceStatus.Done, last.Status);
+
+        // The end state is checked after a pass that reported no failures. A pass may leave a file another program holds for a
+        // moment (an antivirus scanning a blob or index just written: Failures > 0, retried by the next pass, ADR 0833 and
+        // A_file_another_program_holds_is_left_for_the_next_pass), which says nothing about lost versions. A few passes at most.
+        var tail = new List<HistoryMaintenanceResult> { await collector.MaintainAsync(Ct) };
+        while (tail[^1].Status == HistoryMaintenanceStatus.Done && tail[^1].Failures > 0 && tail.Count < 10)
+        {
+            await Task.Delay(100, Ct);
+            tail.Add(await collector.MaintainAsync(Ct));
+        }
+
+        HistoryMaintenanceResult last = tail[^1];
+        Assert.True(last.Status == HistoryMaintenanceStatus.Done && last.Failures == 0, $"final passes: {string.Join("; ", tail)}");
         HistoryEntry survivor = Assert.Single((await recorder.ListAsync(_docA, Ct)).Entries);
         Assert.Equal(HistoryReadStatus.Ok, (await recorder.ReadAsync(survivor.Hash!, Ct)).Status);
         Assert.Equal(1, (await recorder.GetSpaceUsedAsync(Ct)).BlobCount);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_record_paused_between_settling_its_blob_and_appending_its_line_keeps_collection_out(bool byStoredHash)
+    {
+        // folio-304: the interleaving a lost version needs, forced. The record finds the blob of "kept" already stored (by its
+        // bytes, trusted from this store's verified set, or by its hash) while no line refers to it any more, so a collection
+        // in the window before its line is appended would delete it. A second store stands in for a second Folio process.
+        HistoryStore recorder = Store();
+        HistoryStore collector = Store(new HistoryOptions { MaxVersionsPerFile = 1, LockTimeout = TimeSpan.FromMilliseconds(200) });
+        string kept = (await Record(recorder, _docA, "kept", time: Start)).Entry!.Hash!;
+        await Record(recorder, _docA, "newer", time: Start.AddSeconds(1)); // "kept" is now the version the trim removes
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        recorder.BlobDecidedForTest = async ct =>
+        {
+            paused.TrySetResult();
+            await resume.Task.WaitAsync(ct);
+        };
+
+        HistoryRecordRequest request = byStoredHash
+            ? HistoryRecordRequest.WithStoredHash(_docA, HistoryVersionKind.Restored, kept)
+            : HistoryRecordRequest.WithBytes(_docA, HistoryVersionKind.Restored, Bytes("kept"));
+        Task<HistoryRecordResult> recording = recorder.RecordAsync(request with { Time = Start.AddSeconds(2) }, Ct);
+        await paused.Task.WaitAsync(Ct);
+        HistoryMaintenanceResult duringRecord = await collector.MaintainAsync(Ct);
+        bool blobThereDuringRecord = File.Exists(BlobOf(kept));
+        resume.SetResult();
+        HistoryRecordResult recorded = await recording;
+        recorder.BlobDecidedForTest = null;
+        HistoryMaintenanceResult afterRecord = await collector.MaintainAsync(Ct);
+
+        Assert.Equal(HistoryMaintenanceStatus.Busy, duringRecord.Status);
+        Assert.True(blobThereDuringRecord);
+        Assert.Equal(HistoryRecordStatus.Stored, recorded.Status);
+        Assert.False(recorded.BlobWritten); // the record relied on the blob it found: the case collection must not break
+        Assert.Equal(HistoryMaintenanceStatus.Done, afterRecord.Status);
+        Assert.Equal(2, afterRecord.LinesRemoved); // the first "kept" and "newer" went; the restored "kept" is the newest and stays
+        HistoryEntry survivor = Assert.Single((await recorder.ListAsync(_docA, Ct)).Entries);
+        Assert.Equal(kept, survivor.Hash);
+        Assert.Equal("kept", Encoding.UTF8.GetString((await recorder.ReadAsync(kept, Ct)).Bytes!));
+    }
+
+    [Fact]
+    public async Task A_file_another_program_holds_is_left_for_the_next_pass()
+    {
+        // What the tail of Collection_during_records_never_removes_a_blob_a_line_refers_to allows for: a blob held open without
+        // delete sharing (as an antivirus scan may) is not removed by one pass, which reports it as a failure; the next one does.
+        HistoryStore store = Store(new HistoryOptions { MaxVersionsPerFile = 1 });
+        string old = (await Record(store, _docA, "old", time: Start)).Entry!.Hash!;
+        await Record(store, _docA, "new", time: Start.AddSeconds(1));
+
+        HistoryMaintenanceResult held;
+        using (new FileStream(BlobOf(old), FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            held = await store.MaintainAsync(Ct);
+        }
+
+        HistoryMaintenanceResult next = await store.MaintainAsync(Ct);
+
+        Assert.Equal(HistoryMaintenanceStatus.Done, held.Status);
+        Assert.Equal(1, held.Failures);
+        Assert.Equal(0, held.BlobsRemoved);
+        Assert.Equal(0, next.Failures);
+        Assert.Equal(1, next.BlobsRemoved);
+        Assert.False(File.Exists(BlobOf(old)));
     }
 
     [Fact]

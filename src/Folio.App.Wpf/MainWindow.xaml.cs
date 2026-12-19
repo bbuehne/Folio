@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         WireRegionFocus();
         WireActivity();
         WireInbox();
+        WireProblems();
     }
 
     internal MainWindowModel Model { get; }
@@ -114,6 +115,7 @@ public partial class MainWindow : Window
         UnwireRegionFocus();
         UnwireActivity();
         UnwireInbox();
+        UnwireProblems();
         Close();
     }
 

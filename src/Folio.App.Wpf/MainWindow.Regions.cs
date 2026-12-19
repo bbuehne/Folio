@@ -113,6 +113,8 @@ public partial class MainWindow
                     return FocusRegion.History;
                 case ActivityPanel:
                     return FocusRegion.Activity;
+                case ProblemsPanel:
+                    return FocusRegion.Problems;
                 case InboxPanel:
                     return FocusRegion.Inbox;
                 case TabItem:
@@ -155,6 +157,8 @@ public partial class MainWindow
                 return Descendants(TabHost).OfType<HistoryPanel>().FirstOrDefault(p => p.IsVisible) is { } history && history.FocusList();
             case FocusRegion.Activity:
                 return ActivityPane.FocusList();
+            case FocusRegion.Problems:
+                return ProblemsPane.FocusList();
             case FocusRegion.Inbox:
                 return InboxPane.FocusPanel();
             case FocusRegion.ChangeBanner:

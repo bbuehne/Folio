@@ -203,6 +203,26 @@ internal static class WorkspaceCommands
             },
             () => Window() is not null));
 
+        // Problems panel: the link checker and backlinks (folio-d64.10, ADR 0845). Ctrl+Shift+M, the key VS Code gives its Problems panel:
+        // no other command or scoped gesture uses it (the registry test asserts exactly one), Monaco binds Ctrl+M (tab focus mode) but not
+        // Ctrl+Shift+M, the editor page's own keys are Alt+Shift+O, F8 and Ctrl+F, and WebView2's browser keys are off outside developer
+        // builds (AppPageLockdown), so Chromium's Ctrl+Shift+M (profile menu) never applies. Backlinks has no gesture: menu and palette.
+        registry.Register(new FolioCommand(CommandIds.ViewProblems, "Problems", View, "Ctrl+Shift+M",
+            (_, _) =>
+            {
+                WindowOrNew().ToggleProblemsPanel(Links.LinksSection.Problems);
+                return Task.CompletedTask;
+            },
+            () => Window() is not null));
+
+        registry.Register(new FolioCommand(CommandIds.ViewBacklinks, "Backlinks", View, null,
+            (_, _) =>
+            {
+                WindowOrNew().ToggleProblemsPanel(Links.LinksSection.Backlinks);
+                return Task.CompletedTask;
+            },
+            () => Window() is not null));
+
         // The Inbox of Claude sessions (folio-ltg.9, ADR 0844). Ctrl+Shift+I: no other command or scoped gesture uses it (the
         // registry test asserts exactly one); the editor page binds Ctrl+I (italic) but not Ctrl+Shift+I, Monaco binds it only on
         // Linux (format document), and WebView2's DevTools key is off outside developer builds (AppPageLockdown).

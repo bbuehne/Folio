@@ -28,7 +28,7 @@ same change that introduces it.
 | mdast-util-from-markdown, mdast-util-to-markdown, mdast-util-to-string | 2.1.0, 2.2.6, 4.0.0 | MIT | Markdown module: in-repo syntax extensions, headings | https://github.com/syntax-tree |
 | micromark-util-character, -chunked, -classify-character, -resolve-all, -symbol | 2.1.1, 2.0.1, 2.0.1, 2.0.1, 2.0.1 | MIT | Markdown module: in-repo syntax extensions (sub/sup, mark, abbr); `syntaxMark.ts` is modelled on micromark-extension-gfm-strikethrough 2.1.0 (MIT, Titus Wormer) | https://github.com/micromark/micromark |
 | unist-util-visit | 5.2.0 | MIT | Markdown module: tree walks | https://github.com/syntax-tree/unist-util-visit |
-| github-slugger | 2.0.0 | ISC | Markdown module: heading anchors | https://github.com/Flet/github-slugger |
+| github-slugger | 2.0.0 | ISC | Markdown module: heading anchors. Its slug rule (the removed-character class of `regex.js`, copied verbatim, and the duplicate numbering) is also ported into Folio.Core for the link checker (`src/Folio.Core/Links/HeadingSlugger.cs`, folio-d64.10, ADR 0845), which carries the ISC copyright and permission notice | https://github.com/Flet/github-slugger |
 | gemoji | 8.1.0 | MIT | Markdown module: emoji shortcodes | https://github.com/wooorm/gemoji |
 | yaml | 2.9.1 | ISC | Markdown module: front matter data | https://github.com/eemeli/yaml |
 | property-information | 7.2.0 | MIT | Live preview render worker (`src/render/blocks.ts`): hast property to HTML attribute names (folio-7aq.14, ADR 0214). Was already a transitive dependency; now a direct one | https://github.com/wooorm/property-information |

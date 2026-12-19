@@ -9,6 +9,7 @@ using Folio.Core.Workspace;
 using Folio.ViewModels.Activity;
 using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Documents;
+using Folio.ViewModels.Links;
 using Folio.ViewModels.Search;
 using Folio.ViewModels.Shell;
 using Folio.ViewModels.Workspace;
@@ -73,6 +74,7 @@ public sealed class WindowViewModel : ObservableObject
         FindInFiles.PropertyChanged += OnFindInFilesPropertyChanged;
         ActivityFeed = new ActivityFeedViewModel(new FeedHost(this), app.Dispatcher, app.ActivityTime);
         ActivityFeed.Follow.Switched += OnFollowSwitched;
+        Problems = new ProblemsPanelViewModel(new ProblemsHost(this), app.Dispatcher);
         _tabs.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasDirtyTabs));
@@ -130,6 +132,7 @@ public sealed class WindowViewModel : ObservableObject
 
                 OnPropertyChanged(nameof(Title));
                 RaiseStateChanged();
+                Problems.OnActiveDocumentChanged(); // the Backlinks section follows the tab in front (folio-d64.10)
                 if (value is { FilePath: not null })
                 {
                     // The file's read-only attribute may have changed since the tab was last in front (ADR 0180).
@@ -217,6 +220,52 @@ public sealed class WindowViewModel : ObservableObject
 
         IsActivityPanelOpen = true;
         ActivityPanelFocusRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// The Problems panel of this window (folio-d64.10, ADR 0845): broken relative links and anchors across <see cref="WorkspaceRoot"/>,
+    /// and the backlinks of the active tab's file.
+    /// </summary>
+    public ProblemsPanelViewModel Problems { get; }
+
+    private bool _isProblemsPanelOpen;
+
+    /// <summary>Whether the Problems panel (ADR 0845) is shown right of the document area. Per window; closed at the start.</summary>
+    public bool IsProblemsPanelOpen
+    {
+        get => _isProblemsPanelOpen;
+        set
+        {
+            if (SetProperty(ref _isProblemsPanelOpen, value))
+            {
+                if (value)
+                {
+                    Problems.Activate(); // the folder is first read when the panel first opens
+                }
+
+                RaiseStateChanged();
+            }
+        }
+    }
+
+    /// <summary>Raised when View, Problems or View, Backlinks opened the panel: the shell gives it the keyboard once it is laid out.</summary>
+    public event EventHandler? ProblemsPanelFocusRequested;
+
+    /// <summary>
+    /// View, Problems (or View, Backlinks with <paramref name="section"/>): opens the panel on that section and puts the keyboard in it.
+    /// When the panel already shows that section it closes.
+    /// </summary>
+    public void ToggleProblemsPanel(LinksSection section = LinksSection.Problems)
+    {
+        if (IsProblemsPanelOpen && Problems.Section == section)
+        {
+            IsProblemsPanelOpen = false;
+            return;
+        }
+
+        Problems.Section = section;
+        IsProblemsPanelOpen = true;
+        ProblemsPanelFocusRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private bool _isInboxPanelOpen;
@@ -328,6 +377,7 @@ public sealed class WindowViewModel : ObservableObject
         _workspace = workspace;
         _sidebarVisible = true;
         ActivityFeed.OnRootChanged();
+        Problems.OnRootChanged();
         OnPropertyChanged(nameof(Workspace));
         OnPropertyChanged(nameof(WorkspaceRoot));
         OnPropertyChanged(nameof(IsSidebarVisible));
@@ -354,6 +404,7 @@ public sealed class WindowViewModel : ObservableObject
 
         CloseFolderCore();
         ActivityFeed.OnRootChanged();
+        Problems.OnRootChanged();
         OnPropertyChanged(nameof(Workspace));
         OnPropertyChanged(nameof(WorkspaceRoot));
         OnPropertyChanged(nameof(IsSidebarVisible));
@@ -751,7 +802,19 @@ public sealed class WindowViewModel : ObservableObject
         FindInFiles.Dispose();
         CloseFolderCore();
         ActivityFeed.Dispose();
+        Problems.Dispose();
         OnPropertyChanged(nameof(IsClosed));
+    }
+
+    /// <summary>The Problems panel's view of this window (folio-d64.10).</summary>
+    private sealed class ProblemsHost(WindowViewModel window) : IProblemsHost
+    {
+        public string? Root => window.WorkspaceRoot;
+
+        public string? ActiveFilePath => window._activeTab?.FilePath;
+
+        public async Task<DocumentTabViewModel?> OpenFileAsync(string path) =>
+            window._isClosed ? null : (await window.OpenDocumentAsync(path).ConfigureAwait(true)).Tab;
     }
 
     /// <summary>The Find in Files panel's view of this window.</summary>

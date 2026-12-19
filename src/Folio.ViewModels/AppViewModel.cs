@@ -417,6 +417,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
             {
                 workspace.OnFolderChange(change);
                 window.ActivityFeed.OnFolderChange(change); // after the tree: an ignore file's change has re-read the rules
+                window.Problems.OnFolderChange(change); // the link checker re-reads what changed (folio-d64.10)
             }
         }
     }
@@ -442,6 +443,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         foreach (WindowViewModel window in _windows.ToArray())
         {
             window.ActivityFeed.OnTabsChanged();
+            window.Problems.OnActiveDocumentChanged(); // a tab's file changed (Save As, a move): the Backlinks section follows
         }
     }
 

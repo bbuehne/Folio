@@ -105,6 +105,12 @@ public static class CommandIds
     /// <summary>Turn follow mode on or off for the window: show the file an outside write changed (folio-d64.3.2, ADR 0835).</summary>
     public const string ViewFollowChanges = "view.followChanges";
 
+    /// <summary>Show or hide the window's Problems panel: broken relative links and anchors across the open folder (folio-d64.10, ADR 0845).</summary>
+    public const string ViewProblems = "view.problems";
+
+    /// <summary>Show the Problems panel's Backlinks section: which files in the open folder link to the current one (folio-d64.10, ADR 0845).</summary>
+    public const string ViewBacklinks = "view.backlinks";
+
     /// <summary>Show or hide the window's Inbox panel: what Claude sessions ask of the person (folio-ltg.9, ADR 0844).</summary>
     public const string ViewInbox = "view.inbox";
 

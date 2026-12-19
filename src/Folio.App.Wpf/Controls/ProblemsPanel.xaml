@@ -1,0 +1,120 @@
+<UserControl x:Class="Folio.App.Wpf.Controls.ProblemsPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Folio.App.Wpf"
+             xmlns:links="clr-namespace:Folio.ViewModels.Links;assembly=Folio.ViewModels"
+             IsTabStop="False"
+             AutomationProperties.AutomationId="ProblemsPanel"
+             AutomationProperties.Name="Problems">
+    <!-- The link checker and backlinks of the window (folio-d64.10, ADR 0845): broken relative links, missing images and anchors across
+         the open folder, and the files that link to the current one. DataContext: the window's ProblemsPanelViewModel. Every colour is a
+         Fluent theme brush (light, dark, high contrast). Nothing here reads or writes a file or follows a link. -->
+    <UserControl.Resources>
+        <local:VisibleWhenConverter x:Key="VisibleWhen" />
+        <FontFamily x:Key="PanelIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <Style x:Key="SmallText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="RowStyle" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+            <Setter Property="AutomationProperties.AutomationId" Value="LinkRow" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="10,6,4,4">
+                <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{DynamicResource SidebarButtonStyle}" Content="&#xE711;"
+                        AutomationProperties.AutomationId="ProblemsClose" AutomationProperties.Name="Close Problems"
+                        ToolTip="Close (Escape)" />
+                <TextBlock FontFamily="{StaticResource PanelIconFont}" Text="&#xE71B;" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBlock Text="Problems" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </DockPanel>
+
+            <!-- Checking, a read error, or what the limits left out (ADR 0845), announced politely. -->
+            <TextBlock DockPanel.Dock="Top" Margin="10,0,10,4" Style="{StaticResource SmallText}" Text="{Binding StatusText}"
+                       AutomationProperties.AutomationId="ProblemsStatus" AutomationProperties.Name="{Binding StatusText}"
+                       AutomationProperties.LiveSetting="Polite"
+                       Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
+
+            <TabControl x:Name="Sections" Margin="4,0,0,0" BorderThickness="0" Background="Transparent"
+                        AutomationProperties.AutomationId="ProblemsSections" AutomationProperties.Name="Problems and backlinks">
+                <TabItem x:Name="ProblemsTab" Header="{Binding ProblemsHeader}" IsSelected="{Binding ShowsProblems, Mode=TwoWay}"
+                         AutomationProperties.AutomationId="ProblemsTab" AutomationProperties.Name="{Binding ProblemsHeader}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Margin="6,6,10,6" Style="{StaticResource SmallText}" Text="{Binding ProblemsSummary}"
+                                   AutomationProperties.AutomationId="ProblemsSummary" AutomationProperties.Name="{Binding ProblemsSummary}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <ListBox x:Name="ProblemList" ItemsSource="{Binding Problems}" SelectionMode="Single"
+                                 BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RowStyle}"
+                                 AutomationProperties.AutomationId="ProblemsList" AutomationProperties.Name="Problems by file and line"
+                                 AutomationProperties.HelpText="Enter opens the file at the link."
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type links:ProblemRowViewModel}">
+                                    <StackPanel Margin="0,3" ToolTip="{Binding Problem.SourceRelativePath}">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding LineText}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock x:Name="KindIcon" DockPanel.Dock="Left" FontFamily="{StaticResource PanelIconFont}" Text="&#xE7BA;" FontSize="12"
+                                                       VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock FontSize="12" Text="{Binding Message}" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                                   Text="{Binding Folder}" Visibility="{Binding Folder, Converter={StaticResource VisibleWhen}}" />
+                                        <TextBlock FontSize="12" FontFamily="Cascadia Mono, Consolas" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" Text="{Binding Context}" ToolTip="{Binding Context}" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsNote}" Value="True">
+                                            <Setter TargetName="KindIcon" Property="Text" Value="&#xE946;" />
+                                            <Setter TargetName="KindIcon" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+                <TabItem x:Name="BacklinksTab" Header="{Binding BacklinksHeader}" IsSelected="{Binding ShowsBacklinks, Mode=TwoWay}"
+                         AutomationProperties.AutomationId="BacklinksTab" AutomationProperties.Name="{Binding BacklinksHeader}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Margin="6,6,10,6" Style="{StaticResource SmallText}" Text="{Binding BacklinksSummary}"
+                                   AutomationProperties.AutomationId="BacklinksSummary" AutomationProperties.Name="{Binding BacklinksSummary}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <ListBox x:Name="BacklinkList" ItemsSource="{Binding Backlinks}" SelectionMode="Single"
+                                 BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource RowStyle}"
+                                 AutomationProperties.AutomationId="BacklinksList" AutomationProperties.Name="Files that link to the current file"
+                                 AutomationProperties.HelpText="Enter opens the linking file at the link."
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type links:BacklinkRowViewModel}">
+                                    <StackPanel Margin="0,3" ToolTip="{Binding Backlink.SourceRelativePath}">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding LineText}" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                            <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis"
+                                                   Text="{Binding Folder}" Visibility="{Binding Folder, Converter={StaticResource VisibleWhen}}" />
+                                        <TextBlock FontSize="12" FontFamily="Cascadia Mono, Consolas" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" Text="{Binding Context}" ToolTip="{Binding Context}" />
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding FragmentText}"
+                                                   Visibility="{Binding FragmentText, Converter={StaticResource VisibleWhen}}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </DockPanel>
+                </TabItem>
+            </TabControl>
+        </DockPanel>
+    </Border>
+</UserControl>

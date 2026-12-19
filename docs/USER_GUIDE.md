@@ -174,6 +174,31 @@ Turning Follow off stops it at once. When Follow switches, the panel says "Follo
 
 Both commands are in the Command Palette ("Activity", "Follow Changes"). Follow has no shortcut.
 
+## Broken links and backlinks
+
+**View > Problems and Backlinks** (Ctrl+Shift+M, or "Problems" in the Command Palette) checks the links between the Markdown and HTML files of the open folder. The panel opens right of the document area (after the Activity panel) and has two tabs.
+
+**Problems** lists, by file and line:
+
+- **Broken link**: a relative link to a file or folder that does not exist ([guide](docs/guide.md), <a href="../a.html">).
+- **Missing image**: an image that does not exist (![logo](img/logo.png), <img src>, a video poster).
+- **Missing anchor**: a #fragment that names no heading or id in the target, or in the same file ([setup](guide.md#setup), [top](#intro)). Markdown headings get the same ids as in the rendered view (GitHub style: ## Café Über is #café-über; a second ## Intro is #intro-1); #Setup also finds a setup heading, and ids written in HTML (<a id="x">) count. In HTML files the id must match exactly.
+- **Note** (letter case): the link works on Windows, but the file's name differs in upper and lower case (eadme.md for README.md), so it would break on a case-sensitive system such as Linux or most web servers.
+
+Enter or a double click on a row opens the file at the link (a file shown only rendered switches to Split, so you see the line). The list updates by itself as you or an agent save, create, rename or delete files; only the files that changed are read again.
+
+**Backlinks** lists the places in other files of the folder that link to the file in the active tab, with the line and its text; Enter opens one. It follows the tab you switch to. "Backlinks" in the Command Palette opens the panel on this tab.
+
+What is checked and what is not:
+
+- Links Folio would open itself: relative paths, with ../, spaces written as %20 or in <angle brackets>, and reference links ([text][ref]). Web addresses (https:, http:), mailto: and other schemes are never checked and never opened: Folio does not connect to the network for this. Links that start at a drive or root (/docs/a.md, C:\a.md) are not checked, and neither are the relative links of an HTML file that has a <base> element.
+- The folder is read the way the tree shows it: 
+ode_modules, .git, in, obj and anything your .gitignore excludes are not read, but a link to a file in them is fine when the file exists.
+- The check reads files as saved on disk, not unsaved text in a tab. Nothing is read until you first open the panel; it reads each file with a short shared read, never keeping it open.
+- Limits, said in the panel when reached: at most 100,000 files listed, 5,000 Markdown and HTML files checked, files up to 1 MB, 5,000 links per file, 5,000 problems shown.
+
+Escape closes the panel. F6 includes it after the Activity panel.
+
 ## Find and Replace
 
 **Find** (Ctrl+F, or Edit > Find) searches the open document in the view you are in.

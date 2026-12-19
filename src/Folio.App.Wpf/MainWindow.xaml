@@ -79,6 +79,11 @@
                           IsChecked="{Binding Window.IsActivityPanelOpen, Mode=OneWay}" />
                 <MenuItem Header="_Follow Changes" Tag="view.followChanges"
                           IsChecked="{Binding Window.ActivityFeed.Follow.IsOn, Mode=OneWay}" />
+                <!-- The link checker and backlinks of the open folder (folio-d64.10, ADR 0845): the Problems panel right of the Activity panel. -->
+                <!-- One item for the panel (its Problems and Backlinks tabs); the palette also lists Backlinks. K: every letter of "Problems" is
+                     another View item's access key. -->
+                <MenuItem Header="Problems and Backlin_ks" Tag="view.problems"
+                          IsChecked="{Binding Window.IsProblemsPanelOpen, Mode=OneWay}" />
                 <!-- The Inbox of Claude sessions (folio-ltg.9, ADR 0844); its header carries the quiet count of items that wait. -->
                 <MenuItem Header="{Binding Window.App.InboxNotifications.MenuText, FallbackValue=Inbo_x}" Tag="view.inbox"
                           AutomationProperties.HelpText="{Binding Window.App.InboxNotifications.AccessibleText, FallbackValue=''}"
@@ -153,6 +158,7 @@
                     <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
@@ -412,7 +418,12 @@
 
                 <!-- Inbox (folio-ltg.9, ADR 0844): what Claude sessions ask of the person; the same app-level Inbox in every window. At the
                      right edge of the window and last in the element tree, so Tab and F6 reach it last, as it is drawn. -->
-                <controls:InboxPanel Grid.Column="4" x:Name="InboxPane" Width="340" DataContext="{Binding Window.App}"
+                <!-- Problems (folio-d64.10, ADR 0845): broken relative links and anchors across the open folder, and the files that link to the
+                     current one. Right of the Activity panel and before the Inbox in the element tree, so Tab and F6 reach it in drawn order. -->
+                <controls:ProblemsPanel Grid.Column="4" x:Name="ProblemsPane" Width="340" DataContext="{Binding Window.Problems}"
+                                        Visibility="{Binding DataContext.Window.IsProblemsPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
+
+                <controls:InboxPanel Grid.Column="5" x:Name="InboxPane" Width="340" DataContext="{Binding Window.App}"
                                      Visibility="{Binding DataContext.Window.IsInboxPanelOpen, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource VisibleWhen}}" />
             </Grid>
 

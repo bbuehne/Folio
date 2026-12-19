@@ -1,0 +1,207 @@
+{
+  "about": "Heading slugs (the preview heading ids without the user-content- prefix) for Markdown documents, folio-d64.10, ADR 0845. Checked by the web layer (tests/unit/links/sluggerParity.test.ts, its own parse()) and by Folio.Core (MarkdownLinkScanner + HeadingSlugger). Expected values were produced by remark-parse + remark-gfm + remark-frontmatter + mdast-util-to-string + github-slugger 2.0.0.",
+  "cases": [
+    {
+      "name": "duplicates get numeric suffixes",
+      "markdown": "# Intro\n\n## Intro\n\n### Intro\n",
+      "slugs": [
+        "intro",
+        "intro-1",
+        "intro-2"
+      ]
+    },
+    {
+      "name": "a suffix that collides with a heading of that name",
+      "markdown": "# a\n\n# a-1\n\n# a\n",
+      "slugs": [
+        "a",
+        "a-1",
+        "a-2"
+      ]
+    },
+    {
+      "name": "punctuation is dropped and spaces become hyphens",
+      "markdown": "# Hello, World! (v2.0) & more?\n",
+      "slugs": [
+        "hello-world-v20--more"
+      ]
+    },
+    {
+      "name": "consecutive spaces each become a hyphen",
+      "markdown": "# a  b\n",
+      "slugs": [
+        "a--b"
+      ]
+    },
+    {
+      "name": "unicode letters are kept and lowercased",
+      "markdown": "# Café Über Ärger\n\n## 日本語の見出し\n\n## Привет Мир\n",
+      "slugs": [
+        "café-über-ärger",
+        "日本語の見出し",
+        "привет-мир"
+      ]
+    },
+    {
+      "name": "final sigma and dotted capital I",
+      "markdown": "# ΟΔΟΣ ΣΟΦΟΣ\n\n# İstanbul\n",
+      "slugs": [
+        "οδος-σοφος",
+        "i̇stanbul"
+      ]
+    },
+    {
+      "name": "emoji and symbols are removed",
+      "markdown": "# Rocket 🚀 launch ✓ done\n",
+      "slugs": [
+        "rocket--launch--done"
+      ]
+    },
+    {
+      "name": "code span content is kept",
+      "markdown": "# The `parse()` API\n",
+      "slugs": [
+        "the-parse-api"
+      ]
+    },
+    {
+      "name": "link text is kept, the URL is not",
+      "markdown": "# See [the docs](http://example.com/a_b) now\n",
+      "slugs": [
+        "see-the-docs-now"
+      ]
+    },
+    {
+      "name": "image alt text is kept",
+      "markdown": "# Logo ![alt text](a.png)\n",
+      "slugs": [
+        "logo-alt-text"
+      ]
+    },
+    {
+      "name": "emphasis markers go, intraword underscores stay",
+      "markdown": "# *Bold* and _under_ and snake_case_name and __strong__\n",
+      "slugs": [
+        "bold-and-under-and-snake_case_name-and-strong"
+      ]
+    },
+    {
+      "name": "character references are decoded",
+      "markdown": "# Caf&eacute; &amp; bar &#169; x\n",
+      "slugs": [
+        "café--bar--x"
+      ]
+    },
+    {
+      "name": "setext headings",
+      "markdown": "Title Here\n==========\n\nSub title\n---------\n",
+      "slugs": [
+        "title-here",
+        "sub-title"
+      ]
+    },
+    {
+      "name": "closing hashes of an ATX heading",
+      "markdown": "## Closed ##\n\n### Spaced   ###   \n",
+      "slugs": [
+        "closed",
+        "spaced"
+      ]
+    },
+    {
+      "name": "headings in block quotes and list items count",
+      "markdown": "> # Quoted\n\n- # Listed\n\n1. ## Numbered\n",
+      "slugs": [
+        "quoted",
+        "listed",
+        "numbered"
+      ]
+    },
+    {
+      "name": "fenced and indented code are not headings",
+      "markdown": "```\n# not a heading\n```\n\n~~~md\n# nor this\n~~~\n\n    # indented code\n\n# Real\n",
+      "slugs": [
+        "real"
+      ]
+    },
+    {
+      "name": "front matter is skipped",
+      "markdown": "---\ntitle: x\n# comment: y\n---\n# After\n",
+      "slugs": [
+        "after"
+      ]
+    },
+    {
+      "name": "inline HTML stays as text",
+      "markdown": "# Hello <b>World</b>\n",
+      "slugs": [
+        "hello-bworldb"
+      ]
+    },
+    {
+      "name": "empty headings",
+      "markdown": "#\n\n# \n\n# x\n",
+      "slugs": [
+        "",
+        "-1",
+        "x"
+      ]
+    },
+    {
+      "name": "backslash escapes",
+      "markdown": "# 1\\. Not \\_emphasis\\_ \\# here\n",
+      "slugs": [
+        "1-not-_emphasis_--here"
+      ]
+    },
+    {
+      "name": "footnote references are dropped",
+      "markdown": "# Note[^1]\n\n[^1]: The note.\n",
+      "slugs": [
+        "note"
+      ]
+    },
+    {
+      "name": "reference links keep their text",
+      "markdown": "# Ref [docs][d] and [d]\n\n[d]: ./x.md\n",
+      "slugs": [
+        "ref-docs-and-d"
+      ]
+    },
+    {
+      "name": "an HTML comment block is not a heading",
+      "markdown": "<!--\n# hidden\n-->\n\n# Shown\n",
+      "slugs": [
+        "shown"
+      ]
+    },
+    {
+      "name": "seven hashes and no space are not headings",
+      "markdown": "####### seven\n\n#nospace\n\n# ok\n",
+      "slugs": [
+        "ok"
+      ]
+    },
+    {
+      "name": "strikethrough and autolinks",
+      "markdown": "# ~~old~~ new <https://example.com/x>\n",
+      "slugs": [
+        "old-new-httpsexamplecomx"
+      ]
+    },
+    {
+      "name": "leading and trailing spaces are trimmed",
+      "markdown": "#    Padded heading   \n",
+      "slugs": [
+        "padded-heading"
+      ]
+    },
+    {
+      "name": "numbers and hyphens",
+      "markdown": "# 2024-01-02 release -- notes\n",
+      "slugs": [
+        "2024-01-02-release----notes"
+      ]
+    }
+  ]
+}

@@ -33,7 +33,7 @@ public partial class App : Application
     /// </summary>
     internal void ReportMissingThemeResources(ILogger log)
     {
-        string[] missing = [.. ThemeResourceKeys.Concat(Controls.ExternalChangeBanner.ThemeResourceKeys).Concat(Controls.FindInFilesPanel.ThemeResourceKeys).Concat(Controls.HistoryPanel.ThemeResourceKeys).Concat(Controls.ActivityPanel.ThemeResourceKeys).Concat(Controls.InboxPanel.ThemeResourceKeys).Append("AccentTextFillColorPrimaryBrush").Distinct().Where(k => TryFindResource(k) is null)];
+        string[] missing = [.. ThemeResourceKeys.Concat(Controls.ExternalChangeBanner.ThemeResourceKeys).Concat(Controls.FindInFilesPanel.ThemeResourceKeys).Concat(Controls.HistoryPanel.ThemeResourceKeys).Concat(Controls.ActivityPanel.ThemeResourceKeys).Concat(Controls.InboxPanel.ThemeResourceKeys).Concat(Controls.ProblemsPanel.ThemeResourceKeys).Append("AccentTextFillColorPrimaryBrush").Distinct().Where(k => TryFindResource(k) is null)];
         if (missing.Length > 0)
         {
             log.LogWarning("Missing theme resources: {Keys}", string.Join(", ", missing));

@@ -1,6 +1,6 @@
 # 0849. Print and PDF of scripted HTML pages: the isolated view prints its own page, after a bounded settle
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (owner confirmed q60 and q61, 2026-12-19: a brief light view while printing is fine; Print follows the Disable scripts box)
 - **Date:** 2026-12-18
 - **Task:** folio-o6j (discovered from folio-hgo; SPEC 5.8, 5.6)
 - **Amends:** [ADR 0613](0613-print-and-pdf-of-html-documents.md) ("what is printed": a page whose scripts run in the view now

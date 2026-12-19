@@ -366,10 +366,12 @@ internal sealed class PrimaryShell
         // A session that asks to connect while the connector is off (ADR 0844 amendment), or an MCP session that asks to see
         // screenshots (ADR 0715 amendment), flashes the most recently active window's taskbar button, never activating it.
         var attention = new TaskbarAttention(() => appViewModel.MostRecentWindow is { } recent ? windowManager.FindView(recent) : null);
+        // Both prompts share the one flash: it runs while either waits (folio-ddc).
+        var sharedAttention = new Folio.ViewModels.Shell.TaskbarAttentionCoordinator(attention);
         if (display is not null)
         {
             // Before AttachInbox, so the Inbox badge counts screenshot questions too.
-            appViewModel.AttachScreenshotConsent(display.Consent, attention);
+            appViewModel.AttachScreenshotConsent(display.Consent, sharedAttention.CreateOwner());
         }
 
         if (inbox is not null)
@@ -382,7 +384,7 @@ internal sealed class PrimaryShell
             // hellos that arrived meanwhile were waiting for both.
             var inboxModel = new Folio.ViewModels.Inbox.InboxViewModel(_dispatcher, Folio.Core.SessionBridge.InboxHistoryStore.For(_paths));
             // No toast while a Folio window is the foreground window: the person is in Folio, where the badge shows the item.
-            appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts, attention, isFolioForeground: IsFolioForeground);
+            appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts, sharedAttention.CreateOwner(), isFolioForeground: IsFolioForeground);
             inbox.Attach(inboxModel);
         }
 

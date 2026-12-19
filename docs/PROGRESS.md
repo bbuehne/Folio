@@ -3562,3 +3562,5 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   fallback path (logged as `SelectionRead` activity "isolated world" / "page world"), the replaced context-menu item by eye, and
   pasting into Word or Outlook. Known limits: CSS-hidden text is copied; selections inside frames or closed shadow roots are not
   reached; a page's own Ctrl+C handlers no longer run in Folio's view.
+
+- M9 folio-ddc: the connection prompt and the screenshot prompt share one taskbar flash through `TaskbarAttentionCoordinator` (ViewModels, one owner per prompt): it flashes while either waits and stops only when none does; the prompts and the WPF `FlashWindowEx` side are unchanged.

@@ -77,6 +77,38 @@ public class LatexRealCompileTests
     }
 
     [Fact(SkipUnless = nameof(OptedIn), Skip = NeedsOptIn)]
+    public async Task SyncTeX_of_the_project_maps_lines_to_the_pdf_and_back_including_an_included_chapter()
+    {
+        using var temp = new TempDirectory();
+        string project = Path.Combine(LatexTestData.CopyFixtures(temp), "project");
+        string main = Path.Combine(project, "main.tex");
+        string intro = Path.Combine(project, "chapters", "intro.tex");
+        TectonicLayout layout = Layout();
+        var compiler = new TectonicCompiler(Installer(layout), layout);
+
+        LatexCompileResult result = await compiler.CompileAsync(main, null, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Status == LatexCompileStatus.Succeeded, $"{result.Status}: {result.Message}\n{string.Join('\n', result.ConsoleOutput)}");
+        SyncTexReadResult read = SyncTexReader.ReadFile(result.SyncTexPath!, new SyncTexReadOptions { RootDirectory = project, ProjectFiles = result.Dependencies });
+        Assert.True(read.Document is not null, read.Problem);
+        SyncTexDocument sync = read.Document!;
+        Assert.Contains(main, sync.Inputs, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(intro, sync.Inputs, StringComparer.OrdinalIgnoreCase);
+        Assert.False(sync.IsTruncated);
+
+        // Line 4 of the chapter is body text: it is on a page, inside a US Letter or A4 page, and a point in its box maps back to it.
+        SyncTexForwardResult forward = sync.Forward(intro, 4)!;
+        Assert.NotNull(forward);
+        SyncTexRect box = forward.Boxes[0];
+        Assert.InRange(box.Left, 36, 300);
+        Assert.InRange(box.Top, 36, 800);
+        Assert.InRange(box.Width, 1, 600);
+        SyncTexInverseResult back = sync.Inverse(forward.Page, box.Left + 2, box.Top + (box.Height / 2))!;
+        Assert.Equal(intro, back.Path, ignoreCase: true);
+        Assert.InRange(back.Line, 3, 6);
+    }
+
+    [Fact(SkipUnless = nameof(OptedIn), Skip = NeedsOptIn)]
     public async Task Error_fixture_fails_with_its_error_at_line_10()
     {
         using var temp = new TempDirectory();

@@ -141,6 +141,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         AutomationProperties.SetName(this, "LaTeX PDF view");
         IsVisibleChanged += OnIsVisibleChanged;
         _session.PdfChanged += OnPdfChanged;
+        _session.RevealRequested += OnRevealRequested;
         _session.ZoomChanged += OnZoomChanged;
         _session.ThemeChanged += OnThemeChanged;
         _session.PropertyChanged += OnSessionPropertyChanged;
@@ -252,6 +253,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         if (_disposed) return;
         _disposed = true;
         _session.PdfChanged -= OnPdfChanged;
+        _session.RevealRequested -= OnRevealRequested;
         _session.ZoomChanged -= OnZoomChanged;
         _session.ThemeChanged -= OnThemeChanged;
         _session.PropertyChanged -= OnSessionPropertyChanged;
@@ -352,6 +354,12 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
 
     private void OnPdfChanged(object? sender, LatexPdfState state) => SendWhenReady(_session.PdfChannelOpen, "open");
 
+    /// <summary>Show in PDF (SyncTeX, folio-7kw.5): the page scrolls to the boxes and highlights them; the PDF gets the keyboard.</summary>
+    private void OnRevealRequested(object? sender, LatexPdfReveal reveal)
+    {
+        SendWhenReady(() => PdfViewChannel.Reveal(reveal.Revision, reveal.Page, reveal.Boxes), "reveal");
+    }
+
     private void OnZoomChanged(object? sender, double zoom) => SendWhenReady(() => PdfViewChannel.Zoom(zoom), "zoom");
 
     private void OnThemeChanged(object? sender, bool dark) => SendWhenReady(() => PdfViewChannel.Theme(dark), "theme");
@@ -432,6 +440,12 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
             {
                 Try(() => core.PostWebMessageAsJson(_session.PdfChannelOpen()));
                 Report(new PdfViewActivity(PdfViewActivityKind.Sent, null, "open"));
+                // A Show in PDF asked before the page listened (the first compile of a new view, folio-7kw.5).
+                if (_session.LastReveal is { } reveal && reveal.Revision == _session.PdfState.Revision)
+                {
+                    Try(() => core.PostWebMessageAsJson(PdfViewChannel.Reveal(reveal.Revision, reveal.Page, reveal.Boxes)));
+                    Report(new PdfViewActivity(PdfViewActivityKind.Sent, null, "reveal"));
+                }
             }
 
             return;

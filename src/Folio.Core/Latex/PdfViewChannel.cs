@@ -50,7 +50,10 @@ public sealed record PdfPagePosition(long Revision, PdfPosition Position) : PdfP
 /// <summary>Ctrl+wheel in the page: the reader wants this content zoom.</summary>
 public sealed record PdfPageZoomRequest(double Zoom) : PdfPageMessage;
 
-/// <summary>A double-click on a page, in PDF points (for SyncTeX inverse search).</summary>
+/// <summary>
+/// A double-click on a page (SyncTeX inverse search, folio-7kw.5): PDF points from the page's top-left corner, y going down (the
+/// page's view box origin; SyncTeX's own convention, ADR 0848).
+/// </summary>
 public sealed record PdfPagePointer(long Revision, int Page, double X, double Y) : PdfPageMessage;
 
 /// <summary>Find counts: the 1-based current match (0: none) and the total.</summary>
@@ -194,6 +197,52 @@ public static class PdfViewChannel
         string text = query.Length > MaxQueryLength ? query[..MaxQueryLength] : query;
         return "{\"v\":1,\"type\":\"find\",\"op\":\"" + op + "\",\"query\":" + JsonSerializer.Serialize(text)
             + ",\"matchCase\":" + (matchCase ? "true" : "false") + ",\"wholeWord\":" + (wholeWord ? "true" : "false") + "}";
+    }
+
+    /// <summary>Most boxes a <see cref="Reveal"/> carries; more are dropped.</summary>
+    public const int MaxRevealBoxes = 64;
+
+    /// <summary>
+    /// Show in PDF (SyncTeX forward search, folio-7kw.5, ADR 0848): when revision <paramref name="revision"/> is shown (now or once it
+    /// opens), scroll to <paramref name="page"/> so the first box is in view and highlight the boxes briefly. Boxes are PDF points
+    /// from the page's top-left corner; coordinates are clamped to 0..<see cref="MaxCoordinate"/>, empty or non-finite boxes dropped.
+    /// </summary>
+    public static string Reveal(long revision, int page, IReadOnlyList<SyncTexRect> boxes)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(revision, 1);
+        ArgumentNullException.ThrowIfNull(boxes);
+        var b = new StringBuilder(96 + (boxes.Count * 48));
+        b.Append("{\"v\":1,\"type\":\"reveal\",\"revision\":").Append(revision.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"page\":").Append(Math.Clamp(page, 1, MaxPage).ToString(CultureInfo.InvariantCulture))
+            .Append(",\"boxes\":[");
+        int written = 0;
+        foreach (SyncTexRect box in boxes)
+        {
+            if (written == MaxRevealBoxes)
+            {
+                break;
+            }
+
+            if (!double.IsFinite(box.Left) || !double.IsFinite(box.Top) || !double.IsFinite(box.Width) || !double.IsFinite(box.Height))
+            {
+                continue;
+            }
+
+            double x = Math.Clamp(box.Left, 0, MaxCoordinate);
+            double y = Math.Clamp(box.Top, 0, MaxCoordinate);
+            double w = Math.Clamp(box.Width, 0, MaxCoordinate - x);
+            double h = Math.Clamp(box.Height, 0, MaxCoordinate - y);
+            if (written > 0)
+            {
+                b.Append(',');
+            }
+
+            b.Append("{\"x\":").Append(Format(x)).Append(",\"y\":").Append(Format(y))
+                .Append(",\"w\":").Append(Format(w)).Append(",\"h\":").Append(Format(h)).Append('}');
+            written++;
+        }
+
+        return b.Append("]}").ToString();
     }
 
     /// <summary>The path of the PDF of <paramref name="revision"/> on the PDF view's host (what the request filter answers).</summary>

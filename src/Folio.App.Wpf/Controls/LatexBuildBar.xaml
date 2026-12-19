@@ -113,6 +113,12 @@
                         AutomationProperties.AutomationId="LatexStale">
                     <TextBlock Text="Stale PDF" FontSize="12" />
                 </Border>
+                <!-- SyncTeX (folio-7kw.5, ADR 0848): why Show in PDF or a double-click did nothing, or that the PDF is out of date. -->
+                <TextBlock DockPanel.Dock="Bottom" Text="{Binding SyncStatusText}" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Visibility="{Binding HasSyncStatus, Converter={StaticResource VisibleWhen}}"
+                           AutomationProperties.AutomationId="LatexSyncStatus"
+                           AutomationProperties.LiveSetting="Polite" />
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" VerticalAlignment="Center"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AutomationId="LatexStatusText"

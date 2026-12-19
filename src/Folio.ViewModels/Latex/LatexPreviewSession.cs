@@ -56,6 +56,12 @@ public enum LatexViewStatus
 public sealed record LatexPdfState(long Revision, PdfPosition? Restore);
 
 /// <summary>
+/// Show in PDF (SyncTeX forward search, folio-7kw.5, ADR 0848): scroll the PDF view showing revision <paramref name="Revision"/> to
+/// <paramref name="Page"/> and highlight <paramref name="Boxes"/> briefly (PDF points from the page's top-left corner).
+/// </summary>
+public sealed record LatexPdfReveal(long Revision, int Page, IReadOnlyList<SyncTexRect> Boxes);
+
+/// <summary>
 /// The PDF that File &gt; Export to PDF writes and File &gt; Print prints for a <c>.tex</c> tab (SPEC 5.8; folio-06s.2, ADR 0830):
 /// the newest compile's PDF when that compile succeeded, or why there is none to give.
 /// </summary>
@@ -79,6 +85,25 @@ public sealed record LatexPreviewSessionOptions
 
     /// <summary>Reads the PDF a successful compile wrote (tests replace it). Runs on the thread pool.</summary>
     public Func<string, CancellationToken, Task<byte[]>> ReadPdf { get; init; } = ReadSharedAsync;
+
+    /// <summary>Reads the SyncTeX file a successful compile wrote (folio-7kw.5; tests replace it). Runs on the thread pool.</summary>
+    public Func<string, SyncTexReadOptions, SyncTexReadResult> ReadSyncTex { get; init; } = SyncTexReader.ReadFile;
+
+    /// <summary>Reads a source file's last write time and length, to tell whether it changed since the compile (tests replace it).</summary>
+    public Func<string, (DateTime LastWriteUtc, long Length)?> StampFile { get; init; } = StampOf;
+
+    private static (DateTime, long)? StampOf(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? (info.LastWriteTimeUtc, info.Length) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     private static Task<byte[]> ReadSharedAsync(string path, CancellationToken cancellationToken) =>
         Task.Run(() => ReadShared(path), cancellationToken);
@@ -131,6 +156,10 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private bool _dark;
     private string _emptyNote = NoteFor(default); // NoPdfNote for the web thread (written on the UI thread)
     private bool _disposed;
+    private SyncTexDocument? _sync; // the SyncTeX data of _pdfRevision (UI thread)
+    private string? _syncProblem;
+    private Dictionary<string, (DateTime, long)?> _syncStamps = new(PathIdentity.Comparer);
+    private (string Path, int Line)? _pendingForward;
 
     public LatexPreviewSession(
         DocumentTabViewModel tab,
@@ -164,6 +193,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         _tab.AttachLatexSession(this);
+        if (_tab.TakePendingShowInPdf() is { } pending)
+        {
+            _pendingForward = pending; // Show in PDF was asked before this view existed: done once the PDF and its SyncTeX are in
+        }
+
         Evaluate("opened");
     }
 
@@ -260,8 +294,28 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     /// <summary>The reader's position in the shown PDF as the page last reported it; a new PDF opens there.</summary>
     public PdfPosition? LastPosition { get; private set; }
 
-    /// <summary>The last double-click in the PDF (page and PDF point), for SyncTeX inverse search (folio-7kw.5). Null until one.</summary>
+    /// <summary>The last double-click in the PDF (page and point), for SyncTeX inverse search (folio-7kw.5). Null until one.</summary>
     public PdfPagePointer? LastPointer { get; private set; }
+
+    /// <summary>
+    /// The outcome of the last Show in PDF or double-click in the PDF (SyncTeX, folio-7kw.5): empty when it simply worked, else why
+    /// nothing happened, or that the PDF is out of date with the source (the mapping is still made, from the last compile).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSyncStatus))]
+    public partial string SyncStatusText { get; private set; } = string.Empty;
+
+    /// <summary>True when <see cref="SyncStatusText"/> has something to say.</summary>
+    public bool HasSyncStatus => SyncStatusText.Length > 0;
+
+    /// <summary>True when the PDF shown has SyncTeX data (Show in PDF and double-click can map).</summary>
+    public bool HasSyncTex => _sync is not null;
+
+    /// <summary>Show in PDF found its place: the view sends <see cref="PdfViewChannel.Reveal"/> (UI thread).</summary>
+    public event EventHandler<LatexPdfReveal>? RevealRequested;
+
+    /// <summary>The last reveal asked for, so a page that becomes ready later still gets it (UI thread).</summary>
+    public LatexPdfReveal? LastReveal { get; private set; }
 
     /// <summary>What the page must show now. Any thread.</summary>
     public LatexPdfState PdfState
@@ -443,6 +497,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                 break;
             case PdfPagePointer pointer:
                 LastPointer = pointer;
+                _ = ShowSourceAsync(pointer);
                 break;
             case PdfPageFindResult find:
                 Find.ReportMatches(find.Total, find.Current);
@@ -490,6 +545,148 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         bool opened = _context.ExternalLauncher?.TryOpen(target) ?? false;
         _log.LogInformation("PDF view of {Title}: external link opened {Opened}", _tab.Title, opened);
         return opened;
+    }
+
+    // ---- SyncTeX (folio-7kw.5, ADR 0848) ----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Show in PDF: scrolls the PDF to where line <paramref name="line"/> of <paramref name="path"/> was typeset and highlights it
+    /// (<see cref="RevealRequested"/>). With no PDF yet, it is done once one is in. When the source changed since the compile the
+    /// place is still shown, from the last compile, and <see cref="SyncStatusText"/> says the PDF is out of date. Returns true when
+    /// a place was found. UI thread.
+    /// </summary>
+    public bool ShowInPdf(string path, int line)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (_disposed)
+        {
+            return false;
+        }
+
+        line = Math.Max(1, line);
+        long revision;
+        lock (_pdfGate)
+        {
+            revision = _pdfRevision;
+        }
+
+        if (revision == 0)
+        {
+            _pendingForward = (path, line);
+            SyncStatusText = "Jump to PDF: waiting for the PDF.";
+            return false;
+        }
+
+        if (_sync is not { } sync)
+        {
+            SyncStatusText = "Jump to PDF: " + (_syncProblem ?? "this PDF has no SyncTeX data.");
+            return false;
+        }
+
+        SyncTexForwardResult? found;
+        try
+        {
+            found = sync.Forward(path, line);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IndexOutOfRangeException)
+        {
+            _log.LogWarning(ex, "PDF view of {Title}: forward search failed", _tab.Title);
+            found = null;
+        }
+
+        if (found is null)
+        {
+            SyncStatusText = sync.HasInput(path)
+                ? $"Jump to PDF: nothing from line {line} of {Path.GetFileName(path)} is in the PDF."
+                : $"Jump to PDF: {Path.GetFileName(path)} is not part of the compiled PDF.";
+            return false;
+        }
+
+        var reveal = new LatexPdfReveal(revision, found.Page, found.Boxes);
+        LastReveal = reveal;
+        SyncStatusText = OutOfDate(path) ? OutOfDateText : string.Empty;
+        _log.LogDebug("PDF view of {Title}: line {Line} shown on page {Page}", _tab.Title, line, found.Page);
+        RevealRequested?.Invoke(this, reveal);
+        return true;
+    }
+
+    private const string OutOfDateText = "SyncTeX is out of date: the source changed since the last compile, so the place may be off.";
+
+    /// <summary>A double-click in the PDF: the editor moves to the source line (inverse search).</summary>
+    private async Task ShowSourceAsync(PdfPagePointer pointer)
+    {
+        long revision;
+        lock (_pdfGate)
+        {
+            revision = _pdfRevision;
+        }
+
+        if (pointer.Revision != revision || _sync is not { } sync)
+        {
+            SyncStatusText = _sync is null
+                ? "Go to source: " + (_syncProblem ?? "this PDF has no SyncTeX data.")
+                : "Go to source: the PDF is being updated. Try again in a moment.";
+            return;
+        }
+
+        SyncTexInverseResult? source = sync.Inverse(pointer.Page, pointer.X, pointer.Y);
+        if (source is null)
+        {
+            SyncStatusText = "Go to source: no line of the document's own files is there.";
+            return;
+        }
+
+        SyncStatusText = OutOfDate(source.Path) ? OutOfDateText : string.Empty;
+        bool shown = await RevealSourceAsync(source.Path, source.Line).ConfigureAwait(true);
+        if (!shown && !_disposed)
+        {
+            SyncStatusText = $"Go to source: {Path.GetFileName(source.Path)} could not be opened.";
+        }
+    }
+
+    /// <summary>True when <paramref name="path"/> may differ from what the PDF was made from: unsaved edits, a change on disk, a failed newer compile.</summary>
+    private bool OutOfDate(string path)
+    {
+        if (IsStale || _saveBuildPending || Status is LatexViewStatus.Compiling or LatexViewStatus.Waiting)
+        {
+            return true;
+        }
+
+        if (_tab.FilePath is { } own && PathIdentity.Equals(Path.GetFullPath(own), Path.GetFullPath(path)) && _tab.IsDirty)
+        {
+            return true;
+        }
+
+        return _syncStamps.TryGetValue(Path.GetFullPath(path), out (DateTime, long)? stamp) && stamp != _options.StampFile(path);
+    }
+
+    /// <summary>Reads the SyncTeX file of a compile and stamps its source files. Thread pool; never throws.</summary>
+    private (SyncTexDocument? Document, string? Problem, Dictionary<string, (DateTime, long)?> Stamps) LoadSync(LatexCompileResult result)
+    {
+        var stamps = new Dictionary<string, (DateTime, long)?>(PathIdentity.Comparer);
+        if (result.SyncTexPath is not { } syncPath)
+        {
+            return (null, "the compile wrote no SyncTeX data.", stamps);
+        }
+
+        string? root = Path.GetDirectoryName(result.RootPath);
+        if (root is null)
+        {
+            return (null, "the document's folder is unknown.", stamps);
+        }
+
+        SyncTexReadResult read = _options.ReadSyncTex(syncPath, new SyncTexReadOptions { RootDirectory = root, ProjectFiles = result.Dependencies });
+        if (read.Document is not { } document)
+        {
+            return (null, read.Problem ?? "the SyncTeX data could not be read.", stamps);
+        }
+
+        foreach (string input in document.Inputs)
+        {
+            stamps[input] = _options.StampFile(input);
+        }
+
+        return (document, null, stamps);
     }
 
     // ---- Commands --------------------------------------------------------------------------------------------------------------
@@ -544,7 +741,21 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             return false;
         }
 
-        int line = Math.Max(1, item.Line ?? 1);
+        return await RevealSourceAsync(path, item.Line ?? 1).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Shows <paramref name="path"/> at <paramref name="line"/> in the Raw view: this tab's editor when it is this file (the editor
+    /// gets the keyboard), else the file in a tab of this window, opened if needed. Used by the error panel and by inverse search.
+    /// </summary>
+    private async Task<bool> RevealSourceAsync(string path, int line)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        line = Math.Max(1, line);
         if (_tab.FilePath is { } own && string.Equals(Path.GetFullPath(own), Path.GetFullPath(path), PathIdentity.Comparison))
         {
             _tab.ShowEditorForReveal();
@@ -561,7 +772,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         DocumentTabViewModel? target = await opener.OpenDocumentTabAsync(_tab, path).ConfigureAwait(true);
         if (target is null)
         {
-            _log.LogInformation("PDF view of {Title}: could not open {Path} for a diagnostic", _tab.Title, path);
+            _log.LogInformation("PDF view of {Title}: could not open {Path} to show a source line", _tab.Title, path);
             return false;
         }
 
@@ -715,6 +926,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         using var cts = new CancellationTokenSource();
         _read = cts;
         byte[] bytes;
+        (SyncTexDocument? Document, string? Problem, Dictionary<string, (DateTime, long)?> Stamps) sync;
         try
         {
             long length = new FileInfo(path).Length;
@@ -726,6 +938,8 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             }
 
             bytes = await Task.Run(() => _options.ReadPdf(path, cts.Token), cts.Token).ConfigureAwait(true);
+            // The SyncTeX file of the same compile, read now: the next compile replaces it in the build folder (folio-7kw.5).
+            sync = await Task.Run(() => LoadSync(result), cts.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -759,12 +973,26 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             state = new LatexPdfState(_pdfRevision, LastPosition);
         }
 
+        _sync = sync.Document;
+        _syncProblem = sync.Problem;
+        _syncStamps = sync.Stamps;
+        OnPropertyChanged(nameof(HasSyncTex));
+        if (sync.Problem is not null)
+        {
+            _log.LogInformation("PDF view of {Title}: no SyncTeX for revision {Revision}: {Problem}", _tab.Title, state.Revision, sync.Problem);
+        }
+
         HasPdf = true;
         IsStale = false;
         string compiled = WarningCount > 0 ? $"Compiled with {Count(WarningCount, "warning")}" : "Compiled";
         SetStatus(LatexViewStatus.Succeeded, compiled + $" in {result.Timings.Total.TotalSeconds:0.0} s.");
         _log.LogInformation("PDF view of {Title}: revision {Revision} ({Bytes} bytes), {Warnings} warnings", _tab.Title, state.Revision, bytes.Length, WarningCount);
         PdfChanged?.Invoke(this, state);
+        if (_pendingForward is { } pending)
+        {
+            _pendingForward = null;
+            ShowInPdf(pending.Path, pending.Line);
+        }
     }
 
     private void SetDiagnostics(IReadOnlyList<LatexDiagnostic> diagnostics)
@@ -906,6 +1134,8 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         }
 
         Find.Close();
+        _sync = null;
+        _pendingForward = null;
         lock (_pdfGate)
         {
             _pdfBytes = null;

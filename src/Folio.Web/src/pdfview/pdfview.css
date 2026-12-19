@@ -76,3 +76,32 @@ body {
 #folio-pdf-note[hidden] {
   display: none;
 }
+
+/* Show in PDF (SyncTeX forward search, folio-7kw.5, ADR 0848): the typeset line, marked for a moment over the page. Placed in
+   percent of the page, so zoom keeps it in place; never takes the mouse (a double-click goes to the page underneath). */
+.folio-sync-highlight {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  border-radius: 2px;
+  background: rgba(255, 200, 0, 0.35);
+  outline: 1px solid rgba(230, 160, 0, 0.8);
+  animation: folio-sync-fade 1.5s ease-in forwards;
+}
+
+@keyframes folio-sync-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-sync-highlight {
+    animation: none;
+  }
+}

@@ -182,6 +182,17 @@ internal static class WorkspaceCommands
             },
             () => Active() is not null));
 
+        // Show in PDF: SyncTeX forward search (folio-7kw.5, ADR 0848). Ctrl+Shift+J: no other command or scoped gesture uses it (the
+        // test asserts exactly one), Monaco binds nothing to it, and WebView2's console key is off outside developer builds
+        // (AppPageLockdown). Not Ctrl+Alt+J (other LaTeX editors' key): that is AltGr+J, a letter on Hungarian layouts (í).
+        registry.Register(new FolioCommand(CommandIds.ViewShowInPdf, "Jump to PDF", View, "Ctrl+Shift+J",
+            (_, _) =>
+            {
+                Active()?.ShowInPdf();
+                return Task.CompletedTask;
+            },
+            () => Active() is { CanShowInPdf: true }));
+
         // Activity panel and follow mode (folio-d64.3.2, ADR 0835). Ctrl+Shift+A: no other command or scoped gesture uses it (the test
         // asserts exactly one), Monaco binds nothing to it (its block comment is Shift+Alt+A) and the page's own keys are Alt+Shift+O,
         // F8 and Ctrl+F; no AltGr character is involved, unlike Ctrl+Alt+A (a letter on Polish layouts). Follow has no gesture: it is a

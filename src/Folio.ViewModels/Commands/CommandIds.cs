@@ -99,6 +99,9 @@ public static class CommandIds
     /// <summary>Show or hide the active tab's History panel (local history, ADR 0833).</summary>
     public const string ViewHistory = "view.history";
 
+    /// <summary>Show the editor's caret line in the compiled PDF of a LaTeX tab (SyncTeX forward search, folio-7kw.5, ADR 0848).</summary>
+    public const string ViewShowInPdf = "view.showInPdf";
+
     /// <summary>Show or hide the window's Activity panel: the files under the open folder that changed, newest first (folio-d64.3.2, ADR 0835).</summary>
     public const string ViewActivity = "view.activity";
 

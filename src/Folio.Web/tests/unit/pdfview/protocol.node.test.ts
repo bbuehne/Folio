@@ -9,8 +9,10 @@ import {
   MAX_NOTE_LENGTH,
   MAX_PAGE,
   MAX_QUERY_LENGTH,
+  MAX_REVEAL_BOXES,
   MAX_ZOOM,
   MIN_ZOOM,
+  parseBox,
   parseHostMessage,
   parsePosition,
   toWire,
@@ -111,5 +113,39 @@ describe('failureReason', () => {
     expect(failureReason({ name: 'PasswordException' })).toBe('password');
     expect(failureReason(new Error('anything'))).toBe('unexpected');
     expect(failureReason('text')).toBe('unexpected');
+  });
+});
+
+describe('reveal (Jump to PDF, folio-7kw.5)', () => {
+  const reveal = { v: 1, type: 'reveal', revision: 2, page: 3, boxes: [{ x: 72, y: 100.5, w: 300, h: 12 }] };
+
+  it('reads a reveal with its boxes', () => {
+    expect(parseHostMessage(reveal)).toEqual({ type: 'reveal', revision: 2, page: 3, boxes: [{ x: 72, y: 100.5, w: 300, h: 12 }] });
+    const many = Array.from({ length: MAX_REVEAL_BOXES }, (_, i) => ({ x: i, y: i, w: 1, h: 1 }));
+    expect(parseHostMessage({ ...reveal, boxes: many })).toMatchObject({ type: 'reveal', boxes: many });
+  });
+
+  it('refuses a reveal that is not exactly one', () => {
+    const bad: unknown[] = [
+      { ...reveal, extra: 1 },
+      { ...reveal, revision: 0 },
+      { ...reveal, page: MAX_PAGE + 1 },
+      { ...reveal, boxes: [] },
+      { ...reveal, boxes: 'x' },
+      { ...reveal, boxes: Array.from({ length: MAX_REVEAL_BOXES + 1 }, () => ({ x: 0, y: 0, w: 1, h: 1 })) },
+      { ...reveal, boxes: [{ x: -1, y: 0, w: 1, h: 1 }] },
+      { ...reveal, boxes: [{ x: 0, y: MAX_COORDINATE + 1, w: 1, h: 1 }] },
+      { ...reveal, boxes: [{ x: 0, y: 0, w: Number.NaN, h: 1 }] },
+      { ...reveal, boxes: [{ x: 0, y: 0, w: 1 }] },
+      { ...reveal, boxes: [{ x: 0, y: 0, w: 1, h: 1, z: 1 }] },
+      { ...reveal, boxes: [null] },
+      { ...reveal, v: 2 },
+    ];
+    for (const message of bad) expect(parseHostMessage(message)).toBeNull();
+  });
+
+  it('a box is parsed on its own with the same rules', () => {
+    expect(parseBox({ x: 1, y: 2, w: 3, h: 4 })).toEqual({ x: 1, y: 2, w: 3, h: 4 });
+    expect(parseBox([1, 2, 3, 4])).toBeUndefined();
   });
 });

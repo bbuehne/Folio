@@ -6,7 +6,7 @@
  * only way to the host. This module is that channel's whole vocabulary, in both directions, and the validation of what the
  * host sends. The host validates what the page sends with the same rules (Folio.ViewModels `PdfViewMessages`), so a page
  * subverted by a malicious PDF can say nothing beyond these few facts: where it is scrolled to, a zoom wish, where it was
- * double-clicked, and find counts.
+ * double-clicked (for SyncTeX), and find counts.
  *
  * DOM-free (tested in the node project). Every message is a flat JSON object with `v` (the version, 1) and `type`; numbers are
  * finite and range-checked; strings are bounded; unknown types and unknown fields are refused.
@@ -30,6 +30,17 @@ export const MAX_QUERY_LENGTH = 1_000;
 
 /** The largest PDF coordinate a pointer message carries (points; a PDF page is at most 14 400 pt by the spec). */
 export const MAX_COORDINATE = 14_400;
+
+/** The most boxes a `reveal` message carries (the host sends at most this many). */
+export const MAX_REVEAL_BOXES = 64;
+
+/** A box on a page in PDF points from the page's top-left corner, y going down (SyncTeX's convention, ADR 0848). */
+export interface PdfBox {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
 
 /** The light or dark chrome around the pages. The pages themselves are drawn as authored. */
 export type PdfTheme = 'light' | 'dark';
@@ -62,6 +73,8 @@ export type HostMessage =
   | { readonly type: 'clear'; readonly theme: PdfTheme; readonly note: string }
   | { readonly type: 'zoom'; readonly zoom: number }
   | { readonly type: 'theme'; readonly theme: PdfTheme }
+  /** Show in PDF (SyncTeX forward search, folio-7kw.5): scroll `page` of `revision` to the boxes and highlight them briefly. */
+  | { readonly type: 'reveal'; readonly revision: number; readonly page: number; readonly boxes: readonly PdfBox[] }
   | {
       readonly type: 'find';
       readonly op: PdfFindOp;
@@ -80,6 +93,7 @@ export type PageMessage =
   | { readonly type: 'failed'; readonly revision: number; readonly reason: PdfFailure }
   | ({ readonly type: 'position'; readonly revision: number } & PdfPosition)
   | { readonly type: 'zoomRequest'; readonly zoom: number }
+  /** A double-click (SyncTeX inverse search): PDF points from the page's top-left corner, y going down. */
   | { readonly type: 'pointer'; readonly revision: number; readonly page: number; readonly x: number; readonly y: number }
   | { readonly type: 'findResult'; readonly current: number; readonly total: number };
 
@@ -118,6 +132,17 @@ export function parsePosition(value: unknown): PdfPosition | undefined {
   return { page, top, left };
 }
 
+/** A box object (exactly x, y, w, h, each within 0..MAX_COORDINATE), or undefined when it is not one. */
+export function parseBox(value: unknown): PdfBox | undefined {
+  if (!isRecord(value)) return undefined;
+  const keys = Object.keys(value);
+  if (keys.length !== 4 || !keys.every((k) => k === 'x' || k === 'y' || k === 'w' || k === 'h')) return undefined;
+  const { x, y, w, h } = value;
+  if (!isNumberIn(x, 0, MAX_COORDINATE) || !isNumberIn(y, 0, MAX_COORDINATE)) return undefined;
+  if (!isNumberIn(w, 0, MAX_COORDINATE) || !isNumberIn(h, 0, MAX_COORDINATE)) return undefined;
+  return { x, y, w, h };
+}
+
 /**
  * The host's message, or null when it is not one this page understands. Anything else (another version, an unknown type, a
  * missing or extra field, a number out of range) is refused whole; the page then ignores it.
@@ -153,6 +178,19 @@ export function parseHostMessage(data: unknown): HostMessage | null {
       if (!exactKeys(data, ['theme'])) return null;
       const { theme } = data;
       return isTheme(theme) ? { type: 'theme', theme } : null;
+    }
+    case 'reveal': {
+      if (!exactKeys(data, ['revision', 'page', 'boxes'])) return null;
+      const { revision, page, boxes } = data;
+      if (!isInt(revision, 1, Number.MAX_SAFE_INTEGER) || !isInt(page, 1, MAX_PAGE)) return null;
+      if (!Array.isArray(boxes) || boxes.length === 0 || boxes.length > MAX_REVEAL_BOXES) return null;
+      const parsed: PdfBox[] = [];
+      for (const box of boxes as unknown[]) {
+        const b = parseBox(box);
+        if (b === undefined) return null;
+        parsed.push(b);
+      }
+      return { type: 'reveal', revision, page, boxes: parsed };
     }
     case 'find': {
       if (!exactKeys(data, ['op', 'query', 'matchCase', 'wholeWord'])) return null;

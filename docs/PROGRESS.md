@@ -3661,3 +3661,37 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   run (machine-load rule; no shell code changed). graphify not queried: no `graph.json` in this worktree (grep used instead).
 - Not verified: behaviour on macOS or Linux (the sensitive-rule tests run on Windows with the rule injected; the Unix normalization
   cases only run there).
+
+### M9: SyncTeX forward and inverse search (folio-7kw.5, ADR 0848 Accepted (revisit); SPEC 5.5 stretch item)
+
+- Built (Core): `SyncTexReader` / `SyncTexDocument` (`src/Folio.Core/Latex/SyncTex.cs`), a clean-room reader of the documented
+  SyncTeX format (`synctex(5)`, MIT; unit/offset rule checked against the MIT reference parser, no code taken). Gzip or plain;
+  bounded (256 MB decompressed, 5 M records, 20 000 inputs, 32 KiB lines); malformed lines skipped, oversized or damaged files a
+  `Problem`, never an exception. Inputs resolve against the root's folder (`.tex` added when missing) and count only when under it
+  or among the compile's dependencies (bundle classes never). Forward: line records to their line boxes, nearest line within 60;
+  inverse: smallest line box, refined to the record left of the point, else nearest project line box. `PdfViewChannel.Reveal`.
+  SyncTeX itself was already on (`tectonic --synctex`, `<stem>.synctex.gz` moved into the build folder's `out\`, ADR 0202).
+- Built (ViewModels): `LatexPreviewSession` reads the SyncTeX file with each PDF (off the UI thread), `ShowInPdf(path, line)` raises
+  `RevealRequested`; a double-click (`PdfPagePointer`) opens the source line (this tab, or the `\input` file in a tab, through the
+  error panel's jump code). `SyncStatusText` says why nothing happened or that the data is out of date (unsaved edits, a changed
+  write stamp, a failed newer compile, a compile running), while still mapping. Command `view.showInPdf` "Jump to PDF",
+  Ctrl+Shift+J (unique; not Ctrl+Alt+J, an AltGr letter on Hungarian layouts); `DocumentTabViewModel.ShowInPdf` switches Raw to
+  Split and, when the PDF view does not exist yet, hands the line to the new view.
+- Built (web, WPF): `reveal` host message (validated, at most 64 boxes) and `sync.ts` geometry; the page scrolls the box a third
+  of the way down and highlights it 1.5 s (no animation with reduced motion); a reveal for a revision still opening waits. The
+  `pointer` message now carries top-down points. WPF: `PdfPreviewView` forwards reveals (and the last one when the page becomes
+  ready); the build bar shows `SyncStatusText`; View > Jump to PDF menu item.
+- Tests: Core `SyncTexReaderTests` 24 (hand-made files: gzip/plain, inputs and project rule, units/magnification/offsets, post
+  scriptum, forward incl. nearest line and second page, inverse incl. refinement and nearest box, malformed, truncated, byte and
+  record limits, damaged gzip, missing file, reveal message); opt-in real test
+  `LatexRealCompileTests.SyncTeX_of_the_project_maps_lines_to_the_pdf_and_back_including_an_included_chapter` (CI only:
+  `FOLIO_LATEX_REAL_TESTS=1`). ViewModels `LatexSyncTexSessionTests` 13. Vitest `sync.node.test.ts`, protocol `reveal` cases,
+  `reveal.test.ts` (happy-dom, fake pdf.js). Playwright `pdfView.spec.ts`: new reveal test on a real compiled PDF, pointer test
+  now checks the top-down point.
+- Counts (this worktree on main a3f830d, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3773 (3760
+  passed, 13 skipped: the 12 before plus the new opt-in real test); ViewModels 1313/1313; Architecture 18/18; web `ci` (typecheck,
+  lint, Vitest 2022 in 85 files, build) passed; Playwright `pdfView.spec.ts` 13/13 (--workers=2). Not run: App.Wpf tests, FlaUI,
+  Snap (machine-load rule for this task).
+- Not verified: a real Tectonic SyncTeX file on this machine (no Tectonic in a test data dir here, so the real test did not run
+  locally); the WPF wiring (menu, build bar text, reveal forwarding) in a running window. Known limits: the caret line is the
+  editor's last throttled report (ADR 0504); a chapter tab uses its own PDF view, not another tab's view of the same root.

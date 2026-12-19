@@ -33,6 +33,50 @@ public sealed partial class DocumentTabViewModel
         }
     }
 
+    private (string Path, int Line)? _pendingShowInPdf;
+
+    /// <summary>True for a saved LaTeX document: Show in PDF applies (folio-7kw.5).</summary>
+    public bool CanShowInPdf => _format.Kind == Documents.FormatKind.LaTeX && _filePath is not null;
+
+    /// <summary>
+    /// Show in PDF (SyncTeX forward search, folio-7kw.5, ADR 0848): the PDF view scrolls to where the editor's caret line was typeset
+    /// and highlights it. A tab in Raw switches to Split so the PDF is seen; when its PDF view does not exist yet, the search runs
+    /// once that view has compiled the document. The caret line is the one the editor page last reported (throttled, ADR 0504).
+    /// Returns false when the tab is not a saved LaTeX document.
+    /// </summary>
+    public bool ShowInPdf()
+    {
+        if (!CanShowInPdf || _filePath is not { } path)
+        {
+            return false;
+        }
+
+        int line = Math.Max(1, _viewState.CaretLine ?? 1);
+        if (ViewMode == Documents.ViewMode.Raw)
+        {
+            ViewMode = Documents.ViewMode.Split;
+        }
+
+        if (LatexSession is { } session)
+        {
+            session.ShowInPdf(path, line);
+        }
+        else
+        {
+            _pendingShowInPdf = (path, line);
+        }
+
+        return true;
+    }
+
+    /// <summary>A Show in PDF asked before the PDF view existed, for the new view to do (once).</summary>
+    internal (string Path, int Line)? TakePendingShowInPdf()
+    {
+        (string Path, int Line)? pending = _pendingShowInPdf;
+        _pendingShowInPdf = null;
+        return pending;
+    }
+
     /// <summary>The compiled PDF for Export to PDF and Print, or why there is none (folio-06s.2, ADR 0830).</summary>
     internal Latex.LatexCompiledPdf GetCompiledPdf()
     {

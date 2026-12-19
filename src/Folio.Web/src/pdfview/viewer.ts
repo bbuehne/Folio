@@ -13,6 +13,21 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
 import type { EventBus, PDFFindController, PDFLinkService, PDFViewer } from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { clampPosition, readPosition, samePosition, scrollTarget, TOP, type PageBox } from './position';
 import { documentPath, MAX_ZOOM, MIN_ZOOM, type HostMessage, type PageMessage, type PdfFailure, type PdfPosition, type PdfTheme } from './protocol';
+import { boxToUserSpace, revealScrollTop, toFractions, userSpaceToTopDown } from './sync';
+
+/** How long a Show in PDF highlight stays (it fades out at the end, CSS). */
+export const REVEAL_HIGHLIGHT_MS = 1_500;
+
+/** The parts of pdf.js's page viewport the SyncTeX code uses. */
+interface Viewport {
+  readonly viewBox: number[];
+  readonly width: number;
+  readonly height: number;
+  convertToPdfPoint(x: number, y: number): number[];
+  convertToViewportPoint(x: number, y: number): number[];
+}
+
+type RevealMessage = Extract<HostMessage, { type: 'reveal' }>;
 
 type PdfjsLib = typeof import('pdfjs-dist');
 type PdfjsViewer = typeof import('pdfjs-dist/web/pdf_viewer.mjs');
@@ -61,6 +76,9 @@ export class PdfView {
   private positionTimer: ReturnType<typeof setTimeout> | undefined;
   private lastReported: PdfPosition | null = null;
   private lastFind: Extract<HostMessage, { type: 'find' }> | null = null;
+  /** A reveal for a revision still opening: applied once it is shown. */
+  private pendingReveal: RevealMessage | null = null;
+  private highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: PdfViewDeps) {
     this.deps = deps;
@@ -89,7 +107,75 @@ export class PdfView {
       case 'find':
         this.find(message);
         break;
+      case 'reveal':
+        this.reveal(message);
+        break;
     }
+  }
+
+  /**
+   * Show in PDF (SyncTeX forward search, folio-7kw.5): scrolls the shown revision to the first box and highlights the boxes for
+   * REVEAL_HIGHLIGHT_MS. A reveal for a revision still opening waits for it; one for any other revision is dropped (its boxes
+   * belong to another PDF).
+   */
+  private reveal(message: RevealMessage): void {
+    const slot = this.active;
+    if (slot !== null && slot.revision === message.revision && slot.document !== null) {
+      this.pendingReveal = null;
+      this.applyReveal(slot, message);
+    } else if (this.pending?.revision === message.revision) {
+      this.pendingReveal = message;
+    }
+  }
+
+  private applyReveal(slot: Slot, message: RevealMessage): void {
+    if (message.page > slot.viewer.pagesCount) return;
+    const view = slot.viewer.getPageView(message.page - 1) as { div?: HTMLElement; viewport?: Viewport } | undefined;
+    const div = view?.div;
+    const viewport = view?.viewport;
+    if (div === undefined || viewport === undefined) return;
+
+    this.clearHighlight();
+    let firstTop: number | null = null;
+    let firstLeft = 0;
+    for (const box of message.boxes) {
+      const [a, b] = boxToUserSpace(box, viewport.viewBox);
+      const [ax, ay] = viewport.convertToViewportPoint(a.x, a.y);
+      const [bx, by] = viewport.convertToViewportPoint(b.x, b.y);
+      if (ax === undefined || ay === undefined || bx === undefined || by === undefined) continue;
+      const rect = toFractions({ x: ax, y: ay }, { x: bx, y: by }, viewport.width, viewport.height);
+      const mark = document.createElement('div');
+      mark.className = 'folio-sync-highlight';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.style.left = `${String(rect.left * 100)}%`;
+      mark.style.top = `${String(rect.top * 100)}%`;
+      mark.style.width = `${String(Math.max(rect.width * 100, 0.5))}%`;
+      mark.style.height = `${String(Math.max(rect.height * 100, 0.5))}%`;
+      div.append(mark);
+      if (firstTop === null) {
+        firstTop = rect.top;
+        firstLeft = rect.left;
+      }
+    }
+
+    if (firstTop === null) return;
+    const container = slot.container;
+    container.scrollTop = revealScrollTop(div.offsetTop, div.offsetHeight, firstTop, container.clientHeight);
+    const boxLeft = div.offsetLeft + firstLeft * div.offsetWidth;
+    if (boxLeft < container.scrollLeft || boxLeft > container.scrollLeft + container.clientWidth) {
+      container.scrollLeft = Math.max(0, boxLeft - container.clientWidth / 3);
+    }
+
+    this.schedulePosition();
+    this.highlightTimer = setTimeout(() => {
+      this.clearHighlight();
+    }, REVEAL_HIGHLIGHT_MS);
+  }
+
+  private clearHighlight(): void {
+    clearTimeout(this.highlightTimer);
+    this.highlightTimer = undefined;
+    for (const mark of Array.from(this.deps.root.querySelectorAll('.folio-sync-highlight'))) mark.remove();
   }
 
   /** The position of the shown document now, or null when none is shown. */
@@ -130,6 +216,8 @@ export class PdfView {
     this.release(this.active);
     this.active = null;
     this.lastReported = null;
+    this.pendingReveal = null;
+    this.clearHighlight();
     this.setRenderState('complete');
   }
 
@@ -275,6 +363,12 @@ export class PdfView {
     this.deps.post({ type: 'opened', revision, pageCount: pdf.numPages });
     this.reportPosition();
     this.setRenderState('complete');
+    const reveal = this.pendingReveal;
+    this.pendingReveal = null;
+    if (reveal !== null && reveal.revision === revision) {
+      this.applyReveal(slot, reveal);
+    }
+
     if (this.lastFind !== null && this.lastFind.op !== 'stop' && this.lastFind.query.length > 0) {
       // Keep an open search on the new document (the host also asks again after a reload, ADR 0824).
       this.find({ ...this.lastFind, op: 'start' });
@@ -314,16 +408,17 @@ export class PdfView {
   }
 
   private onDoubleClick(slot: Slot, e: MouseEvent): void {
-    // Where the reader double-clicked, in PDF coordinates: SyncTeX inverse search uses it (folio-7kw.5).
+    // Where the reader double-clicked: SyncTeX inverse search (folio-7kw.5) takes PDF points from the page's top-left corner, y down.
     const pageDiv = e.target instanceof Element ? e.target.closest<HTMLElement>('.page[data-page-number]') : null;
     if (pageDiv === null) return;
     const pageNumber = Number(pageDiv.dataset['pageNumber']);
-    const view = slot.viewer.getPageView(pageNumber - 1) as { viewport?: { convertToPdfPoint(x: number, y: number): number[] } } | undefined;
+    const view = slot.viewer.getPageView(pageNumber - 1) as { viewport?: Viewport } | undefined;
     if (!Number.isInteger(pageNumber) || view?.viewport === undefined) return;
     const box = pageDiv.getBoundingClientRect();
     const [x, y] = view.viewport.convertToPdfPoint(e.clientX - box.left, e.clientY - box.top);
     if (x === undefined || y === undefined) return;
-    this.deps.post({ type: 'pointer', revision: slot.revision, page: pageNumber, x, y });
+    const point = userSpaceToTopDown({ x, y }, view.viewport.viewBox);
+    this.deps.post({ type: 'pointer', revision: slot.revision, page: pageNumber, x: point.x, y: point.y });
   }
 
   private schedulePosition(): void {

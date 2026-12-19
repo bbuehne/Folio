@@ -71,6 +71,9 @@
                 <Separator />
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
                 <MenuItem Header="Toggle _Outline" Tag="view.toggleOutline" />
+                <!-- SyncTeX forward search of a LaTeX tab (folio-7kw.5, ADR 0848). Named "Jump to PDF" for the free access key J (every
+                     letter of "Show in PDF" is another View item's); Ctrl+Shift+J is its key. -->
+                <MenuItem Header="_Jump to PDF" Tag="view.showInPdf" />
                 <!-- Local history of the active tab (ADR 0833): the History panel to the right of its editor. -->
                 <MenuItem Header="_Local History" Tag="view.history"
                           IsChecked="{Binding Window.ActiveTab.IsHistoryPanelOpen, Mode=OneWay, FallbackValue=False}" />

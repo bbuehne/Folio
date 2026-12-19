@@ -301,8 +301,34 @@ test.describe('PDF view', () => {
     await page.mouse.dblclick(box.x + 100, box.y + 100);
     const pointer = (await posted(page, 'pointer')).at(-1);
     expect(pointer).toMatchObject({ revision: 1, page: 1 });
-    expect(Number(pointer?.x)).toBeGreaterThan(0);
-    expect(Number(pointer?.y)).toBeGreaterThan(0);
+    // SyncTeX's convention (folio-7kw.5, ADR 0848): points from the page's top-left corner, y down. At zoom 1 a point is 4/3 CSS px.
+    expect(Number(pointer?.x)).toBeCloseTo(75, 0);
+    expect(Number(pointer?.y)).toBeCloseTo(75, 0);
+  });
+
+  test('Jump to PDF scrolls to the box on its page and highlights it for a moment (SyncTeX)', async ({ page }) => {
+    const served = await openViewer(page);
+    await openRevision(page, served, 1, 'pages.pdf');
+
+    await send(page, { type: 'reveal', revision: 1, page: 3, boxes: [{ x: 72, y: 300, w: 200, h: 15 }] });
+
+    const mark = page.locator('.page[data-page-number="3"] .folio-sync-highlight');
+    await expect(mark).toHaveCount(1);
+    const geometry = await page.locator('.folio-pdf-slot').evaluate((slot) => {
+      const p3 = slot.querySelector<HTMLElement>('.page[data-page-number="3"]');
+      const m = slot.querySelector<HTMLElement>('.folio-sync-highlight');
+      if (p3 === null || m === null) throw new Error('missing');
+      const pageBox = p3.getBoundingClientRect();
+      const markBox = m.getBoundingClientRect();
+      const view = slot.getBoundingClientRect();
+      return { left: markBox.left - pageBox.left, top: markBox.top - pageBox.top, width: markBox.width, markTopInView: markBox.top - view.top, viewHeight: view.height };
+    });
+    expect(geometry.left).toBeCloseTo(96, -1); // 72 pt × 4/3
+    expect(geometry.top).toBeCloseTo(400, -1); // 300 pt × 4/3
+    expect(geometry.width).toBeCloseTo(266.7, -1);
+    expect(geometry.markTopInView).toBeGreaterThan(0); // in view, a third of the way down
+    expect(geometry.markTopInView).toBeLessThan(geometry.viewHeight / 2);
+    await expect(mark).toHaveCount(0, { timeout: 5_000 }); // gone after the moment
   });
 
   test('a PDF that cannot be read keeps the old one and says why with a fixed reason', async ({ page }) => {

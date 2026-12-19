@@ -66,6 +66,12 @@ Nothing is ever written next to your files: the PDF is kept in Folio's cache.
   document has not compiled yet, is compiling, or its last compile failed (the PDF shown is stale), Folio says so and does
   nothing. Show the document in Rendered or Split at least once so it compiles. If you have unsaved changes, Folio asks first:
   the PDF is made from the saved file, so save and let it compile to include them.
+- **Jump between the source and the PDF** (SyncTeX). In the editor, **View > Jump to PDF** (Ctrl+Shift+J, also in the command
+  palette) scrolls the PDF to the line the caret is on and marks it for a moment; a tab in Raw switches to Split first. In the
+  PDF, **double-click** a word to move the editor to its line; a line in an \input or \include file opens that file in a tab.
+  Only the project's own files are opened, never LaTeX's packages. If the source changed since the last compile (unsaved edits,
+  a file changed on disk, or the last compile failed), the place is still shown, and the bar above the PDF says SyncTeX is out
+  of date: the place may be a little off until the next compile.
 - Links in the PDF to web pages open in your browser after you click them. Documents that need shell escape (for example the
   `minted` package) do not compile in Folio.
 

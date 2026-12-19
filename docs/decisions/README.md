@@ -313,6 +313,7 @@ Status meanings:
 | [0841](0841-extensions-are-out-of-process-connectors.md) | Extensions are out-of-process connectors, not in-process plugins | Accepted | 2026-12-18 |
 | [0842](0842-platform-targets.md) | Platform targets: macOS desktop and an iOS companion; every feature states its platforms | Accepted | 2026-12-18 |
 | [0843](0843-bounded-waits-and-hang-dumps-in-tests.md) | Every wait in the shell tests is bounded; CI dumps a test host that hangs | Accepted (revisit) | 2026-12-18 |
+| [0844](0844-inbox-panel-notifications-history-and-connector-switch.md) | Inbox panel, notifications, answer history and the connector switch (amended: off by default, a connecting session asks) | Accepted (revisit) | 2026-12-18 |
 | [0845](0845-link-checker-and-backlinks.md) | Link checker and backlinks across the workspace folder: C# scanners in Core with the preview's slug rules, checked against shared vectors | Accepted (revisit) | 2026-12-18 |
 
 ## ARCHITECTURE.md section 11 -> ADR

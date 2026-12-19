@@ -186,3 +186,10 @@ the panel, notifications, the answer history, and the switch, and turns the capa
   the app wiring without activation and the F6 region in the asking window only); App.Wpf `SessionPermissionBarTests` (4,
   window-free); FlaUI `InboxPanelUiTests` second test rewritten (off: a fake session asks, the bar appears without the foreground,
   Allow this session, the item shows), written for CI and not run on the development machine.
+
+## Owner decision q53 (2026-12-18): how toasts are registered
+
+The Windows toast for high-priority items (decision deferred above, task folio-ltg.10) uses an AUMID carried by the installer's
+Start-menu shortcut (Velopack), plus a small notifications library (MIT-licensed, pinned, in THIRD_PARTY_NOTICES). Folio does not
+write `HKCU\Software\Classes\AppUserModelId`. Portable (non-installed) copies show no toast; the badge, overlay and taskbar flash
+remain the always-available signals.

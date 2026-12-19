@@ -30,6 +30,8 @@ public sealed class LatexSyncTexSessionTests : IDisposable
     private readonly TabOpener _opener = new();
     private readonly List<LatexPdfState> _pdfChanges = [];
     private readonly List<LatexPdfReveal> _reveals = [];
+    private readonly Lock _recorded = new(); // PdfChanged and RevealRequested come from the thread pool thread that read the PDF (no sync context here)
+    private readonly SemaphoreSlim _revealed = new(0);
     private readonly List<LatexPreviewSession> _sessions = [];
     private readonly Dictionary<string, (DateTime, long)?> _stamps = new(StringComparer.OrdinalIgnoreCase);
     private LatexEngineViewModel? _engine;
@@ -40,6 +42,7 @@ public sealed class LatexSyncTexSessionTests : IDisposable
     {
         foreach (LatexPreviewSession session in _sessions) session.Dispose();
         _engine?.Dispose();
+        _revealed.Dispose();
         _dir.Dispose();
     }
 
@@ -74,11 +77,25 @@ public sealed class LatexSyncTexSessionTests : IDisposable
             ReadPdf = (_, _) => Task.FromResult(new byte[] { 0x25, 0x50, 0x44, 0x46 }),
             StampFile = path => _stamps.TryGetValue(path, out (DateTime, long)? stamp) ? stamp : (new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc), 10),
         });
-        session.PdfChanged += (_, state) => _pdfChanges.Add(state);
-        session.RevealRequested += (_, reveal) => _reveals.Add(reveal);
+        session.PdfChanged += (_, state) =>
+        {
+            lock (_recorded) _pdfChanges.Add(state);
+        };
+        session.RevealRequested += (_, reveal) =>
+        {
+            lock (_recorded) _reveals.Add(reveal);
+            _revealed.Release();
+        };
         _sessions.Add(session);
         return session;
     }
+
+    /// <summary>
+    /// Waits for the next <see cref="LatexPreviewSession.RevealRequested"/>. A Jump to PDF asked before the PDF was in is raised by
+    /// the PDF load after <see cref="LatexPreviewSession.PdfChanged"/>, which is all <see cref="CompileAsync"/> waits for (folio-5bo).
+    /// </summary>
+    private async Task WaitForRevealAsync() =>
+        Assert.True(await _revealed.WaitAsync(TimeSpan.FromSeconds(30), Ct), "Jump to PDF was not raised");
 
     /// <summary>
     /// SyncTeX data for main.tex (a line box from line 3 on page 1, with glue from line 3) and chapter.tex (line 2, a box below it on
@@ -108,12 +125,17 @@ public sealed class LatexSyncTexSessionTests : IDisposable
         }
 
         _builds.Opened[^1].Complete(Result(LatexCompileStatus.Succeeded, pdf, sync));
-        for (int i = 0; i < 400 && _pdfChanges.Count < n; i++)
+        for (int i = 0; i < 400 && PdfChangeCount() < n; i++)
         {
             await Task.Delay(5, Ct);
         }
 
-        Assert.Equal(n, _pdfChanges.Count);
+        Assert.Equal(n, PdfChangeCount());
+
+        int PdfChangeCount()
+        {
+            lock (_recorded) return _pdfChanges.Count;
+        }
     }
 
     private LatexCompileResult Result(LatexCompileStatus status, string? pdf, string? sync) =>
@@ -157,8 +179,29 @@ public sealed class LatexSyncTexSessionTests : IDisposable
 
         Start(tab);
         await CompileAsync();
+        await WaitForRevealAsync(); // raised after PdfChanged, on the thread that read the PDF: CompileAsync returning does not mean it ran
 
         Assert.Equal(1, Assert.Single(_reveals).Page);
+    }
+
+    [Fact]
+    public async Task A_jump_asked_before_the_view_existed_is_raised_after_its_pdf_and_names_that_revision()
+    {
+        DocumentTabViewModel tab = await OpenTabAsync(MainPath, ViewMode.Raw);
+        SetCaret(tab, 3);
+        Assert.True(tab.ShowInPdf());
+        LatexPreviewSession session = Start(tab);
+        using var listenerDone = new ManualResetEventSlim();
+        session.PdfChanged += (_, _) => listenerDone.Wait(TimeSpan.FromSeconds(30)); // a slow PdfChanged listener, held open by the test
+
+        await CompileAsync(); // PdfChanged is in; the listener still holds the thread that raised it
+
+        Assert.Empty(_reveals); // the page must have the new PDF before it is asked to show a place in it
+        listenerDone.Set();
+        await WaitForRevealAsync();
+        LatexPdfReveal reveal = Assert.Single(_reveals);
+        Assert.Equal((Assert.Single(_pdfChanges).Revision, 1), (reveal.Revision, reveal.Page));
+        Assert.Equal(reveal, session.LastReveal);
     }
 
     [Fact]

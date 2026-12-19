@@ -100,8 +100,12 @@ public class InboxPanelUiTests
             Ct);
 
         AutomationElement bar = FolioApp.WaitForRegion(window, "SessionPermissionBar");
-        Assert.Contains("Asking session", bar.Name, StringComparison.Ordinal);
-        Assert.Contains(@"C:\src\asking", FolioApp.Find(bar, "SessionPermission_Detail").Name, StringComparison.Ordinal);
+        // The bar can enter the UI Automation tree a moment before its bound name and detail text update (CI runs 50411572115,
+        // 50411582120 read an empty name once): wait for them like every other UI read, same expectations.
+        WaitUntil(() => bar.Name.Contains("Asking session", StringComparison.Ordinal), () => $"the bar must name the session, not '{bar.Name}'");
+        WaitUntil(
+            () => FolioApp.Find(bar, "SessionPermission_Detail").Name.Contains(@"C:\src\asking", StringComparison.Ordinal),
+            () => "the bar must show the session's folder");
         FolioApp.WaitForStatus(window, "StatusInbox", e => e.Name == "1 Claude session asks to connect");
         Assert.False(ForegroundWatcher.FolioIsForeground(), "the prompt must not take the foreground");
         Assert.False(connecting.IsCompleted);

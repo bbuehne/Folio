@@ -99,7 +99,10 @@ public class InboxPanelUiTests
             },
             Ct);
 
-        AutomationElement bar = FolioApp.WaitForRegion(window, "SessionPermissionBar");
+        // The bar is always in the window (collapsed when nothing waits) and WPF keeps a collapsed element in the UI Automation
+        // tree as off-screen, so "shown" and "gone" mean on-screen and off-screen, as for the other banners (HasVisibleChild).
+        WaitUntil(() => FolioApp.HasVisibleChild(window, "SessionPermissionBar"), () => "the prompt bar must appear");
+        AutomationElement bar = window.FindAllChildren(cf => cf.ByAutomationId("SessionPermissionBar")).First(e => !e.IsOffscreen);
         // The bar can enter the UI Automation tree a moment before its bound name and detail text update (CI runs 50411572115,
         // 50411582120 read an empty name once): wait for them like every other UI read, same expectations.
         WaitUntil(() => bar.Name.Contains("Asking session", StringComparison.Ordinal), () => $"the bar must name the session, not '{bar.Name}'");
@@ -116,7 +119,7 @@ public class InboxPanelUiTests
 
         await using InboxClient session = await connecting.WaitAsync(FolioApp.Timeout, Ct);
         Assert.Equal(new SessionWelcome(SessionBridgeProtocol.Version), session.Welcome);
-        WaitUntil(() => FolioApp.TryRegion(window, "SessionPermissionBar") is null, () => "the prompt must go once answered");
+        WaitUntil(() => !FolioApp.HasVisibleChild(window, "SessionPermissionBar"), () => "the prompt must go once answered");
 
         await session.SendAsync(
             new SessionItemAdd("ui-2", "q1", InboxItemKind.Note, "Allowed once", null, [], null, null, InboxPriority.Medium, false), Ct);

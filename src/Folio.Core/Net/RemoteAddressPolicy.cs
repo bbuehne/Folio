@@ -226,20 +226,31 @@ public sealed class RemoteAddressGuard
     private readonly Func<IPAddress, bool> _isAllowedAddress;
     private readonly Func<string, CancellationToken, Task<IPAddress[]>> _resolve;
     private readonly TimeSpan _resolveTimeout;
+    private readonly Func<SystemProxySettings> _proxySettings;
 
     /// <param name="isAllowedAddress">Default: <see cref="RemoteAddressPolicy.IsPublicAddress"/> and not one of this machine's
     /// own addresses (<see cref="MachineAddresses"/>). Tests pass a rule that lets a loopback test server through.</param>
     /// <param name="resolve">Default <see cref="Dns.GetHostAddressesAsync(string, CancellationToken)"/>. Tests pass a fake.</param>
     /// <param name="resolveTimeout">Default <see cref="DefaultResolveTimeout"/>.</param>
+    /// <param name="proxySettings">The proxy configuration to honour; default none (every connection direct). The app passes
+    /// <see cref="WindowsSystemProxy.Current"/> (<see cref="ForSystem"/>); tests pass fixed settings.</param>
     public RemoteAddressGuard(
         Func<IPAddress, bool>? isAllowedAddress = null,
         Func<string, CancellationToken, Task<IPAddress[]>>? resolve = null,
-        TimeSpan? resolveTimeout = null)
+        TimeSpan? resolveTimeout = null,
+        Func<SystemProxySettings>? proxySettings = null)
     {
         _isAllowedAddress = isAllowedAddress ?? PublicAndNotOwn(MachineAddresses.Current);
         _resolve = resolve ?? Dns.GetHostAddressesAsync;
         _resolveTimeout = resolveTimeout ?? DefaultResolveTimeout;
+        _proxySettings = proxySettings ?? (() => SystemProxySettings.None);
     }
+
+    /// <summary>The app's guard: the default address rule and the current user's manual Windows proxy (ADR 0407 addendum).</summary>
+    public static RemoteAddressGuard ForSystem() => new(proxySettings: WindowsSystemProxy.Current);
+
+    /// <summary>See <see cref="SystemProxySettings.DirectConnectionNote"/>: why a failed direct connection may have failed.</summary>
+    public string? DirectConnectionNote(Uri uri) => _proxySettings().DirectConnectionNote(uri);
 
     /// <summary>The default rule: public (<see cref="RemoteAddressPolicy.IsPublicAddress"/>) and not one of <paramref name="ownAddresses"/>.</summary>
     public static Func<IPAddress, bool> PublicAndNotOwn(Func<IReadOnlyCollection<IPAddress>> ownAddresses)
@@ -323,13 +334,20 @@ public sealed class RemoteAddressGuard
 
     /// <summary>
     /// A <see cref="SocketsHttpHandler.ConnectCallback"/>: resolves with <see cref="ResolveAllowedAsync"/> and connects a TCP
-    /// socket to one of exactly those addresses.
+    /// socket to one of exactly those addresses, directly or, when a manual proxy applies to the URL, through a CONNECT tunnel
+    /// whose target is that address as an IP literal (<see cref="RemoteProxyTunnel"/>), so the proxy resolves nothing.
     /// </summary>
     public async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         DnsEndPoint endPoint = context.DnsEndPoint;
         IPAddress[] allowed = await ResolveAllowedAsync(endPoint.Host, cancellationToken).ConfigureAwait(false);
+        string scheme = context.InitialRequestMessage.RequestUri?.Scheme ?? Uri.UriSchemeHttps;
+        if (_proxySettings().ServerFor(scheme, RemoteAddressPolicy.NormalizeHost(endPoint.Host), endPoint.Port) is { } proxy)
+        {
+            return await RemoteProxyTunnel.ConnectAsync(proxy, allowed, endPoint.Port, cancellationToken).ConfigureAwait(false);
+        }
+
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
@@ -344,8 +362,9 @@ public sealed class RemoteAddressGuard
     }
 
     /// <summary>
-    /// A handler that connects only through <see cref="ConnectAsync"/>: no proxy (a proxy would connect for us and bypass the
-    /// check), no cookies, no credentials, automatic decompression, and redirects followed only when
+    /// A handler that connects only through <see cref="ConnectAsync"/>: no proxy of the handler's own (it would send the name
+    /// to the proxy, which would resolve it and bypass the check; a configured proxy is used by <see cref="ConnectAsync"/> as a
+    /// tunnel to the checked address instead), no cookies, no credentials, automatic decompression, and redirects followed only when
     /// <paramref name="maxRedirects"/> is above 0 (each hop is a new connection through the same check).
     /// </summary>
     public SocketsHttpHandler CreateHandler(int maxRedirects)

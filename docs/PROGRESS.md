@@ -3810,3 +3810,9 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   missing file, non-boolean, invalid JSON, locked file, called twice). Temp data dirs only.
 - Not verified: a real start of the app (not run; machine-load rule); the one-line log text.
 
+
+### M9: SyncTeX pending Jump to PDF test race (folio-5bo, test-only fix)
+
+- Cause (test, not product): `LatexSyncTexSessionTests.CompileAsync` returns once `PdfChanged` is recorded, but `LatexPreviewSession.LoadPdfAsync` raises the pending Jump to PDF (`RevealRequested`) only after `PdfChanged` returns. xUnit v3 runs the test with no synchronization context, so that `ConfigureAwait(true)` continuation runs on a thread-pool thread while the test thread asserts `Single(_reveals)`; under load (full suite) it lost the race. In the app both happen in one UI-thread turn, and the order (PDF first, then the place in it) is the intended one.
+- Fix: the test waits for the reveal (`WaitForRevealAsync`, a semaphore released by `RevealRequested`); the recorders lock, since events come from the pool thread. New test `A_jump_asked_before_the_view_existed_is_raised_after_its_pdf_and_names_that_revision` holds a slow `PdfChanged` listener open and pins that the reveal comes after the PDF and names its revision.
+- Evidence: the old test with a 300 ms `PdfChanged` listener injected failed with the same `Assert.Single()` empty-collection error every time; the fixed test with the same listener passed. No product code changed.

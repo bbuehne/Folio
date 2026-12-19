@@ -94,7 +94,7 @@ public static class SessionBridgeRelay
             }
 
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task<int> fromFolio = PumpFromFolioAsync(connection, writer, hello.Session, logger, stop.Token);
+            Task<int> fromFolio = PumpFromFolioAsync(connection, writer, hello.Session, welcome.Protocol, logger, stop.Token);
             Task<int> fromSession = PumpFromSessionAsync(reader, firstLine, writer, connection, hello.Session, welcome.Protocol, logger, stop.Token);
             Task<int> first = await Task.WhenAny(fromFolio, fromSession).ConfigureAwait(false);
             await stop.CancelAsync().ConfigureAwait(false);
@@ -259,9 +259,9 @@ public static class SessionBridgeRelay
 
             // The bridge always speaks the newest protocol on the pipe, so Folio cannot see what the session said: the version the
             // session was welcomed at (its own, or an older Folio's) decides here.
-            if (message is SessionStatus && version < SessionBridgeProtocol.StatusVersion)
+            if (InboxEndpoint.RefusedForVersion(message, version) is { } tooNew)
             {
-                await writer.TryWriteAsync(InboxEndpoint.StatusNeedsVersion(version)).ConfigureAwait(false);
+                await writer.TryWriteAsync(tooNew).ConfigureAwait(false);
                 continue;
             }
 
@@ -285,7 +285,7 @@ public static class SessionBridgeRelay
     }
 
     private static async Task<int> PumpFromFolioAsync(
-        IInboxConnection connection, LineWriter writer, string session, ILogger logger, CancellationToken cancellationToken)
+        IInboxConnection connection, LineWriter writer, string session, int version, ILogger logger, CancellationToken cancellationToken)
     {
         string reason;
         try
@@ -304,6 +304,18 @@ public static class SessionBridgeRelay
                     case SessionAnswer answer when answer.Session != session:
                         // Never pass on an answer meant for another session (concept section 6).
                         logger.LogWarning("folio bridge: dropped an answer for another session");
+                        break;
+                    case SessionAnswer { AsCorrection: true } correction when version < SessionBridgeProtocol.CorrectionVersion:
+                        // The session was welcomed at a version that cannot read the flag. Passing the answer on without it would
+                        // hide that it corrects a guess, so it is not passed on, and Folio hears that it failed.
+                        logger.LogWarning("folio bridge: a correction cannot go to session {Session} (protocol {Version})", session, version);
+                        await TryReportFailedAsync(
+                            connection,
+                            new SessionAnswerFailed(
+                                correction.Id,
+                                $"the session speaks protocol {version}, which cannot take an answer sent as a correction",
+                                session),
+                            logger).ConfigureAwait(false);
                         break;
                     case SessionAnswer or SessionError:
                         if (!await writer.TryWriteAsync(message).ConfigureAwait(false))
@@ -338,6 +350,20 @@ public static class SessionBridgeRelay
         catch (Exception ex) when (ex is IpcException or OperationCanceledException)
         {
             logger.LogInformation("folio bridge: could not say bye ({Message})", ex.Message);
+        }
+    }
+
+    private static async Task TryReportFailedAsync(IInboxConnection connection, SessionAnswerFailed failed, ILogger logger)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(ByeTimeout);
+            await connection.SendAsync(failed, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IpcException or OperationCanceledException)
+        {
+            // Folio is gone; this pump reports the loss when its next read fails.
+            logger.LogInformation("folio bridge: could not report the refused correction ({Message})", ex.Message);
         }
     }
 

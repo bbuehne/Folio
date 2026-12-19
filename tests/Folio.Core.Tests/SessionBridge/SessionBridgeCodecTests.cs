@@ -123,6 +123,98 @@ public sealed class SessionBridgeCodecTests
         Assert.Null(choiceOnly.Text);
     }
 
+    // ---- Assumed items and corrections (protocol 2, folio-ltg.14) ------------------------------------------------------------
+
+    [Fact]
+    public void AnAssumedItem_RoundTrips_AndAnOpenOneLooksAsInProtocol1()
+    {
+        var assumed = new SessionItemAdd(
+            "s-1", "q1", InboxItemKind.Question, "Port?", null, [], null, null, InboxPriority.Medium, false, InboxItemStatus.Assumed, "Port 8080");
+        var parsed = (SessionItemAdd)RoundTrip(assumed);
+        Assert.Equal(assumed with { Options = parsed.Options }, parsed);
+        Assert.Contains("\"status\":\"assumed\",\"assumption\":\"Port 8080\"", SessionBridgeCodec.Serialize(assumed), StringComparison.Ordinal);
+
+        // Assumed without saying what: allowed.
+        Assert.Null(((SessionItemAdd)RoundTrip(assumed with { Assumption = null })).Assumption);
+
+        // Open is the default and is not written.
+        string open = SessionBridgeCodec.Serialize(assumed with { Status = InboxItemStatus.Open, Assumption = null });
+        Assert.DoesNotContain("status", open, StringComparison.Ordinal);
+        var explicitOpen = (SessionItemAdd)SessionBridgeCodec.Parse(
+            """{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"open"}""", SessionBridgeDirection.ToFolio).Message!;
+        Assert.Equal((InboxItemStatus.Open, (string?)null), (explicitOpen.Status, explicitOpen.Assumption));
+    }
+
+    [Fact]
+    public void AnItemUpdate_CarriesStatusAndAssumption()
+    {
+        var toAssumed = (SessionItemUpdate)RoundTrip(new SessionItemUpdate("s-1", "q1", Status: InboxItemStatus.Assumed, Assumption: "Port 8080"));
+        Assert.Equal((InboxItemStatus.Assumed, "Port 8080"), (toAssumed.Status, toAssumed.Assumption));
+
+        var onlyAssumption = (SessionItemUpdate)RoundTrip(new SessionItemUpdate("s-1", "q1", Assumption: "Port 8081"));
+        Assert.Equal(((InboxItemStatus?)null, "Port 8081"), (onlyAssumption.Status, onlyAssumption.Assumption));
+
+        var toOpen = (SessionItemUpdate)RoundTrip(new SessionItemUpdate("s-1", "q1", Status: InboxItemStatus.Open));
+        Assert.Equal(InboxItemStatus.Open, toOpen.Status);
+        Assert.Contains("\"status\":\"open\"", SessionBridgeCodec.Serialize(toOpen), StringComparison.Ordinal);
+
+        var untouched = (SessionItemUpdate)RoundTrip(new SessionItemUpdate("s-1", "q1", Title: "t"));
+        Assert.Equal(((InboxItemStatus?)null, (string?)null), (untouched.Status, untouched.Assumption));
+    }
+
+    [Fact]
+    public void AnAnswer_CarriesAsCorrection_OnlyAsTrue()
+    {
+        var correction = (SessionAnswer)RoundTrip(new SessionAnswer("s-1", "q1", "Use 9090", [], AsCorrection: true));
+        Assert.True(correction.AsCorrection);
+        Assert.Equal(
+            """{"type":"answer","session":"s-1","id":"q1","text":"Use 9090","asCorrection":true}""",
+            SessionBridgeCodec.Serialize(correction));
+
+        string plain = SessionBridgeCodec.Serialize(new SessionAnswer("s-1", "q1", "Use 9090", []));
+        Assert.DoesNotContain("asCorrection", plain, StringComparison.Ordinal);
+        Assert.False(((SessionAnswer)SessionBridgeCodec.Parse(plain, SessionBridgeDirection.ToSession).Message!).AsCorrection);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"guessed"}""")] // not a status
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"Assumed"}""")] // case-sensitive
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","assumption":"a"}""")] // open by default
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"open","assumption":"a"}""")]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"assumed","assumption":"two\nlines"}""")]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"assumed","assumption":"  "}""")]
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"assumed","assumption":"bidi \u202E"}""")]
+    [InlineData("""{"type":"item.update","session":"s","id":"x","status":"open","assumption":"a"}""")]
+    [InlineData("""{"type":"item.remove","session":"s","id":"x","reason":"r","status":"assumed"}""")] // field of another type
+    public void BadStatusOrAssumption_IsRefused(string line)
+    {
+        Assert.Equal(Codes.Invalid, Code(line));
+    }
+
+    [Fact]
+    public void AnAssumptionLongerThanTheCap_IsRefused_AndOneAtTheCapIsAccepted()
+    {
+        string at = new('a', SessionBridgeProtocol.MaxAssumptionLength);
+        Assert.Equal(500, SessionBridgeProtocol.MaxAssumptionLength);
+        Assert.Equal(at, ((SessionItemAdd)RoundTrip(new SessionItemAdd(
+            "s", "x", InboxItemKind.Note, "t", null, [], null, null, InboxPriority.Low, false, InboxItemStatus.Assumed, at))).Assumption);
+        Assert.Equal(Codes.Invalid, Code($$"""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","status":"assumed","assumption":"{{at}}a"}"""));
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionItemAdd(
+            "s", "x", InboxItemKind.Note, "t", null, [], null, null, InboxPriority.Low, false, InboxItemStatus.Open, "an open item has no assumption")));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"answer","session":"s","id":"x","text":"t","asCorrection":false}""", Codes.Invalid)] // true or absent
+    [InlineData("""{"type":"answer","session":"s","id":"x","text":"t","asCorrection":"true"}""", Codes.Malformed)] // a boolean
+    [InlineData("""{"type":"answer","session":"s","id":"x","asCorrection":true}""", Codes.Invalid)] // still needs text or a choice
+    [InlineData("""{"type":"item.add","session":"s","id":"x","kind":"note","title":"t","asCorrection":true}""", Codes.Invalid)]
+    public void BadAsCorrection_IsRefused(string line, string code)
+    {
+        SessionParseResult parsed = SessionBridgeCodec.Parse(line, SessionBridgeCodec.DirectionOf(line.Contains("answer", StringComparison.Ordinal)
+            ? SessionBridgeProtocol.MessageTypes.Answer : SessionBridgeProtocol.MessageTypes.ItemAdd)!.Value);
+        Assert.Equal(code, parsed.Error!.Code);
+    }
+
     [Fact]
     public void Serialize_EscapesNonAsciiAndMarkup_AndStaysOneLine()
     {

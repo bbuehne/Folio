@@ -88,6 +88,38 @@ build speaks 1 and 2, and a `hello` without `protocol` means 1. Nothing else cha
    This replaces ADR 0844 decision 3's labelled gap.
 6. The `folio-link` mod (folio-ltg.7) sends it; until it does, every session shows "Not reported yet".
 
+**Amended 2026-12-18 (folio-ltg.14, CC-Docket bf9f8d2 and owner decision; Accepted (revisit)): answers to questions Claude moved on
+from are sent as confirmed corrections.**
+
+1. **Fields.** `item.add` and `item.update` gain `status` (`open` | `assumed`, case-sensitive; `open` when absent on `item.add`) and
+   `assumption` (what the session went ahead with: single-line display text with the character rules of a title, not blank, at most
+   **500** characters, `SessionBridgeProtocol.MaxAssumptionLength`). `assumption` is allowed only with `status: assumed` (on
+   `item.add`) or with `status` absent or `assumed` (on `item.update`, where it replaces the shown assumption); `status: open` with an
+   `assumption` is `invalid`, and an update to `open` drops the assumption. `answer` (Folio -> session) gains `asCorrection`, which
+   is `true` or absent (`false` is `invalid`): the person confirmed that the answer corrects a guess the session already acted on.
+   Writers leave out `status: open` on `item.add` and never write `asCorrection: false`, so open items and plain answers read exactly
+   as in protocol 1.
+2. **Version: part of protocol 2, no protocol 3** (same reasoning as the `session.status` amendment: on 2026-12-18 `origin/main`
+   was still f9d646b, without protocol 2). `SessionBridgeProtocol.CorrectionVersion` is 2. On a connection whose hello said 1, an
+   item carrying `status: assumed`, `assumption`, or (update) any `status` is refused with `invalid` naming the item (endpoint, and
+   `folio bridge` locally when the session was welcomed at 1). Folio's endpoint refuses (throws) an answer with `asCorrection` to a
+   version 1 connection; `folio bridge` does not pass such an answer to a session welcomed at 1 (it cannot read the flag, and
+   dropping the flag would hide that it is a correction) and reports `answer.failed` for it to Folio instead. Neither can happen in
+   practice: a version 1 session never has an assumed item.
+3. **Trust.** The assumption is display text only (shown as plain read-only text, never interpreted, opened, followed or sent
+   anywhere). The flag is set only inside `InboxItemViewModel`, only by `SendAsCorrectionCommand` (the person's "Send as a
+   correction" in the confirm step); Send on an assumed item sends nothing and shows that step; "Not yet" keeps the draft and
+   choices. No public member of the Inbox model takes a `bool`, takes or returns a `SessionAnswer`, or lets the confirm state be
+   written (structure tests in `InboxViewModelTests`). An item that turns assumed while the person types keeps the text and Send
+   asks; an item that turns open again drops the confirm step, and a plain answer goes.
+4. **Panel.** An assumed item shows "Claude went ahead assuming: <assumption>" (or that it went ahead on a guess without saying what)
+   right above the answer box. The confirm step is a named `Region` (`InboxCorrectionConfirm`, name = its question,
+   `LiveSetting=Assertive`, announced through a live-region event when it appears: `Region.AnnounceWhen`) holding "Send as a
+   correction" and "Not yet", each named for the item. The status line says "Sent as a correction ..." / "Delivered as a correction".
+   The answer history does not record that an answer was a correction (its file format is unchanged).
+5. The `folio-link` mod (folio-ltg.7) sends `status`/`assumption` from the docket item and maps `asCorrection: true` to
+   `$.docket.answer({..., asCorrection: true})`; until it does, no item is assumed.
+
 ## Choices that depend on the owner's open questions (concept section 7)
 
 - q1 scope: v1 has no Folio -> session message other than `answer`; "tell session X ..." would be a new type and a new trust
@@ -111,7 +143,9 @@ Added 2026-12-18 (ADR 0842).
 - **macOS:** Unix domain socket in place of the named pipe, same messages; the mod spawns `folio bridge` the same way.
 - **iOS companion:** no local bridge (no child processes); it receives the same messages from the desktop hub or the server
   (ADR 0842 decision 3), so the inbox model and message types are shared unchanged. It shows the same session status (state
-  word and icon, "as of" time) and the last report, collapsed, as plain text, with the same rate limit applied by the hub.
+  word and icon, "as of" time) and the last report, collapsed, as plain text, with the same rate limit applied by the hub. For an
+  assumed item it shows what Claude assumed and the same confirm step before sending ("Send as a correction" / "Not yet"); only
+  that confirmation sets `asCorrection`.
 - **Data and protocol:** JSON lines, versioned (`protocol`), no Windows types (`session.status` `at` is ISO 8601 text); `cwd` is a string as the session reports it (the
   project-root normalization is for P1 in `docs/design/cc-docket-needs.md`).
 - **Web layer:** item text is rendered by the existing sanitizer; must render the same in WKWebView.

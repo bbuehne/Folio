@@ -3178,6 +3178,40 @@ icon, UI test and screenshots are folio-q81.2.
   the panel by eye (no Folio.Snap screenshot), Narrator reading the status Region, and anything with a real session: the
   `folio-link` mod does not send `session.status` yet (folio-ltg.7 note), so every session shows "Not reported yet".
 
+### M9: answers to questions Claude moved on from are sent as confirmed corrections (folio-ltg.14, ADR 0840 and 0844 amendments, Accepted (revisit))
+
+- Built (protocol): `item.add`/`item.update` gain `status` (`open`|`assumed`, default open, not written when open) and `assumption`
+  (single line, title character rules, not blank, at most 500; only with assumed; `status: open` + `assumption` is invalid; an update
+  to open drops it); `answer` gains `asCorrection` (`true` or absent; `false` is invalid). **Part of protocol 2, no bump**: checked
+  `git log origin/main` on 2026-12-18, still f9d646b without protocol 2. `SessionBridgeProtocol.CorrectionVersion` = 2. A version 1
+  connection gets `invalid` for an item carrying them (endpoint, and `folio bridge` locally: shared `InboxEndpoint.RefusedForVersion`,
+  which also covers `session.status`). The endpoint refuses (throws) a correction to a version 1 connection; `folio bridge` does not
+  pass a correction to a session welcomed at 1 and reports `answer.failed` to Folio instead.
+- Built (Inbox): `InboxItemViewModel.Status/IsAssumed/Assumption/AssumptionText/IsConfirmingCorrection/CorrectionPrompt/
+  CanSendAsCorrection`, `SendAsCorrectionCommand`, `NotYetCommand`. Send on an assumed item sends nothing and shows the confirm step
+  (again: no-op); "Send as a correction" is the only path that sets the flag; "Not yet" keeps the draft and choices. Turning assumed
+  while typing keeps the text and Send asks; turning open again drops the step; a session end cancels it. Status line: "Sent as a
+  correction, waiting for the session" / "Delivered as a correction". WPF: "Claude went ahead assuming: ..." as plain read-only text
+  above the answer box (`InboxItemAssumption`); the confirm step is a named `Region` (`InboxCorrectionConfirm`, name = the question,
+  `LiveSetting=Assertive`) announced through a live-region event when it appears (new `Region.AnnounceWhen` property); buttons
+  `InboxSendCorrection` ("Send as a correction to <title>") and `InboxNotYet`. Ctrl+Enter runs Send only (which asks).
+- Not done (not asked): the answer history does not record that an answer was a correction (history file format unchanged).
+- New tests: Core codec 6 (4 facts + 2 theories: 9 bad status/assumption shapes, 4 bad asCorrection shapes, cap 500), endpoint 2
+  (real pipe: protocol 2 carries both ways; protocol 1 refused, correction thrown, plain answer still goes), relay 2; ViewModels 8 (7
+  behaviour: shown text, confirm then send flagged, Not yet keeps the draft, assumed while typing, open again, update and session end,
+  open item never flagged; 1 structure: no public method takes a bool, the only public writable bool is `InboxOptionViewModel.IsChosen`,
+  no public member takes or returns a `SessionAnswer`) and the command-list structure test extended with the two new commands; App.Wpf
+  `InboxPanelCorrectionTests` 3 (window-free, XAML); FlaUI `InboxPanelUiTests` third test (assumed item, Send asks, Not yet keeps the
+  draft and nothing arrives within 1 s, Send as a correction delivers `asCorrection: true`), written for CI, not run here.
+- Counts (this worktree on main 9812814, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3492 (3483 passed, 9
+  skipped as before; the first run had 2 failures in my new endpoint tests, which awaited an answer write before reading it on a
+  pipe with no buffer: fixed in the tests); ViewModels 1267/1267; Architecture 18/18; App.Wpf 548 (546 passed, **2 failed, not from
+  this change**: `MenuAccessKeyTests.Every_menu_item_in_the_shell_has_an_access_key_of_its_own` ("_Follow End" clashes with another
+  "_Follo..." item in View) and `ChangeMarksChromeTests.The_View_menu_has_the_three_commands_each_with_an_access_key` (expects 24 View
+  items, finds 23); both read `MainWindow.xaml`, which this change does not touch; they come with the Follow End merge, folio-a0n.3).
+- Not verified: FlaUI, the panel by eye (no Folio.Snap), Narrator reading the announcement, and a real session: the `folio-link`
+  mod does not send `status`/`assumption` or map `asCorrection` yet (mapping in a folio-ltg.7 note).
+
 ### folio-fk3 hang in CI found and fixed (test cause; the product is UI-thread-only)
 - Cause: `A_folder_that_is_really_gone_...` expanded two folders at once. `WorkspaceViewModel` is UI-thread-only (its busy count and
   idle task are not thread safe); ViewModels tests have no UI thread, so two listings raced on the busy count and

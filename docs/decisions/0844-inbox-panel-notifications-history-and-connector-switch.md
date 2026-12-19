@@ -93,7 +93,10 @@ the panel, notifications, the answer history, and the switch, and turns the capa
   `UNUserNotificationCenter` notifications with no sound and no activation; the gate guards the Unix socket the same way.
 - **iOS companion:** shows the same Inbox model (sessions, items, answering) from the desktop hub or the server (ADR 0842 decision
   3) and reads and writes the same history format; the app badge and push notifications for high priority (server needed).
-  It has no local connectors, so no Connections switch for local sessions; the hub's switch decides.
+  It has no local connectors, so no Connections switch for local sessions; the hub's switch decides. For an item Claude went ahead
+  on (`status: assumed`, ADR 0840 amendment folio-ltg.14) it shows "Claude went ahead assuming: ..." beside the answer and the same
+  confirm step before sending ("Send as a correction" / "Not yet", announced to VoiceOver); only the person's confirmation marks the
+  answer as a correction.
 - **Data and protocol:** the history file is UTF-8 JSON with UTC ISO 8601 times, versioned (`format`, `version`), no Windows
   types; `cwd` stays the session's text, never resolved. `connectorOff` is a new error code of protocol 1 (errors are open-ended
   codes; a v1 client treats an unknown code as a refusal).
@@ -193,3 +196,11 @@ The Windows toast for high-priority items (decision deferred above, task folio-l
 Start-menu shortcut (Velopack), plus a small notifications library (MIT-licensed, pinned, in THIRD_PARTY_NOTICES). Folio does not
 write `HKCU\Software\Classes\AppUserModelId`. Portable (non-installed) copies show no toast; the badge, overlay and taskbar flash
 remain the always-available signals.
+
+## Amendment (folio-ltg.14, 2026-12-18): answers to items Claude went ahead on
+
+Accepted (revisit). An item whose status is ssumed (ADR 0840 amendment folio-ltg.14) shows "Claude went ahead assuming: ..."
+as plain read-only text above its answer box. Send (button or Ctrl+Enter) on such an item sends nothing and shows a confirm step in
+the item, a named Region announced as it appears (assertive live region): "Send as a correction" sends the answer marked
+sCorrection: true; "Not yet" closes the step and keeps the draft and choices. Nothing else sets the flag (decision 6's trust rule,
+extended; structure tests). The badge and toasts count an assumed item like any other waiting item. Platforms: see the iOS line above.

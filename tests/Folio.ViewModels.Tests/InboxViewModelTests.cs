@@ -390,7 +390,189 @@ public sealed class InboxViewModelTests
         Assert.True(Session().IsEnded);
     }
 
+    // ---- Answers to items Claude went ahead on (folio-ltg.14) ----------------------------------------------------------------
+
+    private static SessionItemAdd Assumed(string id, string? assumption = "Port 8080", string[]? options = null) =>
+        Add(id, options: options) with { Status = InboxItemStatus.Assumed, Assumption = assumption };
+
+    [Fact]
+    public async Task AnAssumedItem_ShowsWhatClaudeAssumed_AndAnOpenOneShowsNothing()
+    {
+        (_, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Assumed("q1"));
+        sink.Receive(Assumed("q2", assumption: null));
+        sink.Receive(Add("q3"));
+
+        Assert.Equal((true, "Port 8080", "Claude went ahead assuming: Port 8080"), (Item("q1").IsAssumed, Item("q1").Assumption, Item("q1").AssumptionText));
+        Assert.Equal((true, "Claude went ahead on a guess without saying what it assumed."), (Item("q2").IsAssumed, Item("q2").AssumptionText));
+        Assert.Equal((false, string.Empty), (Item("q3").IsAssumed, Item("q3").AssumptionText));
+        Assert.False(Item("q1").IsConfirmingCorrection);
+    }
+
+    [Fact]
+    public async Task Send_OnAnAssumedItem_SendsNothing_AndAsks_ThenSendAsACorrection_SendsTheFlaggedAnswer()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Assumed("q1", options: ["8080", "9090"]));
+        InboxItemViewModel item = Item("q1");
+        item.Options[1].IsChosen = true;
+        item.DraftText = "Use 9090 instead";
+        Assert.False(item.SendAsCorrectionCommand.CanExecute(null));
+        Assert.False(item.NotYetCommand.CanExecute(null));
+
+        var changed = new List<string?>();
+        item.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        await item.SendAnswerCommand.ExecuteAsync(null);
+
+        Assert.Empty(peer.Answers);
+        Assert.True(item.IsConfirmingCorrection);
+        Assert.Contains(nameof(InboxItemViewModel.IsConfirmingCorrection), changed); // the panel announces the step on this change
+        Assert.Contains("correction", item.CorrectionPrompt, StringComparison.Ordinal);
+        Assert.Equal(InboxAnswerState.None, item.State);
+        Assert.True(item.SendAsCorrectionCommand.CanExecute(null));
+
+        // Send again while asked: still nothing goes.
+        await item.SendAnswerCommand.ExecuteAsync(null);
+        Assert.Empty(peer.Answers);
+
+        await item.SendAsCorrectionCommand.ExecuteAsync(null);
+
+        SessionAnswer answer = Assert.Single(peer.Answers);
+        Assert.Equal(("s-1", "q1", "Use 9090 instead", true), (answer.Session, answer.Id, answer.Text, answer.AsCorrection));
+        Assert.Equal(["9090"], answer.Choices);
+        Assert.False(item.IsConfirmingCorrection);
+        Assert.Equal("Sent as a correction, waiting for the session", item.StatusText);
+        sink.Receive(new SessionAnswerDelivered("q1"));
+        Assert.Equal("Delivered as a correction", item.StatusText);
+    }
+
+    [Fact]
+    public async Task NotYet_SendsNothing_AndKeepsTheDraftAndChoices()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Assumed("q1", options: ["a", "b"]));
+        InboxItemViewModel item = Item("q1");
+        item.Options[0].IsChosen = true;
+        item.DraftText = "half a thought";
+        await item.SendAnswerCommand.ExecuteAsync(null);
+
+        item.NotYetCommand.Execute(null);
+
+        Assert.Empty(peer.Answers);
+        Assert.False(item.IsConfirmingCorrection);
+        Assert.False(item.SendAsCorrectionCommand.CanExecute(null));
+        Assert.Equal(("half a thought", true), (item.DraftText, item.Options[0].IsChosen));
+        Assert.Equal(InboxAnswerState.None, item.State);
+        Assert.True(item.CanAnswer);
+    }
+
+    [Fact]
+    public async Task AnItemThatTurnsAssumedWhileThePersonTypes_KeepsTheText_AndSendAsksFirst()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Add("q1"));
+        Item("q1").DraftText = "Use 9090";
+
+        sink.Receive(new SessionItemUpdate("s-1", "q1", Status: InboxItemStatus.Assumed, Assumption: "Port 8080"));
+
+        InboxItemViewModel item = Item("q1");
+        Assert.Equal(("Use 9090", "Claude went ahead assuming: Port 8080"), (item.DraftText, item.AssumptionText));
+        await item.SendAnswerCommand.ExecuteAsync(null);
+        Assert.Empty(peer.Answers);
+        Assert.True(item.IsConfirmingCorrection);
+
+        await item.SendAsCorrectionCommand.ExecuteAsync(null);
+        Assert.True(Assert.Single(peer.Answers).AsCorrection);
+    }
+
+    [Fact]
+    public async Task AnItemThatTurnsOpenAgain_DropsTheConfirmStep_AndSendsAPlainAnswer()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Assumed("q1"));
+        Item("q1").DraftText = "Use 9090";
+        await Item("q1").SendAnswerCommand.ExecuteAsync(null);
+        Assert.True(Item("q1").IsConfirmingCorrection);
+
+        sink.Receive(new SessionItemUpdate("s-1", "q1", Status: InboxItemStatus.Open));
+
+        InboxItemViewModel item = Item("q1");
+        Assert.Equal((false, false, (string?)null), (item.IsConfirmingCorrection, item.IsAssumed, item.Assumption));
+        Assert.False(item.SendAsCorrectionCommand.CanExecute(null));
+        await item.SendAsCorrectionCommand.ExecuteAsync(null); // a stale press does nothing
+        Assert.Empty(peer.Answers);
+
+        await item.SendAnswerCommand.ExecuteAsync(null);
+        Assert.False(Assert.Single(peer.Answers).AsCorrection);
+    }
+
+    [Fact]
+    public async Task AnUpdatedAssumption_IsShown_AndASessionEndCancelsTheConfirmStep()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Assumed("q1"));
+        sink.Receive(new SessionItemUpdate("s-1", "q1", Assumption: "Port 8081"));
+        Assert.Equal("Claude went ahead assuming: Port 8081", Item("q1").AssumptionText);
+
+        Item("q1").DraftText = "no";
+        await Item("q1").SendAnswerCommand.ExecuteAsync(null);
+        sink.End(InboxSessionEnd.Bye);
+
+        Assert.False(Item("q1").IsConfirmingCorrection);
+        Assert.False(Item("q1").SendAsCorrectionCommand.CanExecute(null));
+        await Item("q1").SendAsCorrectionCommand.ExecuteAsync(null);
+        Assert.Empty(peer.Answers);
+    }
+
+    [Fact]
+    public async Task AnOpenItem_IsNeverSentAsACorrection_AndSendGoesAtOnce()
+    {
+        (FakePeer peer, IInboxSessionSink sink) = await ConnectAsync();
+        sink.Receive(Add("q1"));
+        Item("q1").DraftText = "yes";
+
+        Assert.False(Item("q1").SendAsCorrectionCommand.CanExecute(null));
+        await Item("q1").SendAsCorrectionCommand.ExecuteAsync(null);
+        Assert.Empty(peer.Answers);
+
+        await Item("q1").SendAnswerCommand.ExecuteAsync(null);
+        Assert.False(Assert.Single(peer.Answers).AsCorrection);
+        Assert.False(Item("q1").IsConfirmingCorrection);
+    }
+
     // ---- Trust rules (concept section 6), structurally -------------------------------------------------------------------
+
+    [Fact]
+    public void TheCorrectionFlag_CannotBeSetThroughThePublicModel()
+    {
+        // folio-ltg.14: the flag is set only by the person's "Send as a correction". No public method takes a bool, and the only
+        // public writable bool is an option's IsChosen (the person's toggle); the confirm step's state is read-only.
+        var boolParameters = InboxTypes
+            .SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(m => !m.IsSpecialName && m.GetParameters().Any(p => p.ParameterType == typeof(bool) || p.ParameterType == typeof(bool?)))
+            .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
+        Assert.Empty(boolParameters);
+
+        var writableBools = InboxTypes
+            .SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            .Where(p => (p.PropertyType == typeof(bool) || p.PropertyType == typeof(bool?)) && p.SetMethod is { IsPublic: true })
+            .Select(p => $"{p.DeclaringType!.Name}.{p.Name}")
+            .Order(StringComparer.Ordinal);
+        Assert.Equal(["InboxOptionViewModel.IsChosen"], writableBools);
+
+        // Nothing public hands out or takes an answer message (where the flag lives).
+        var answerMembers = InboxTypes
+            .SelectMany(t => t.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
+            .Where(m => m switch
+            {
+                PropertyInfo p => p.PropertyType == typeof(SessionAnswer),
+                MethodInfo method => method.ReturnType == typeof(SessionAnswer) || method.GetParameters().Any(p => p.ParameterType == typeof(SessionAnswer)),
+                FieldInfo f => f.FieldType == typeof(SessionAnswer),
+                _ => false,
+            })
+            .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
+        Assert.Empty(answerMembers);
+    }
 
     private static readonly Type[] InboxTypes =
         [.. typeof(InboxViewModel).Assembly.GetTypes().Where(t => t.Namespace == typeof(InboxViewModel).Namespace && t.IsPublic)];
@@ -438,10 +620,12 @@ public sealed class InboxViewModelTests
             .Select(p => $"{p.DeclaringType!.Name}.{p.Name}")
             .Order(StringComparer.Ordinal);
 
-        // The answer history's three commands (ADR 0844) only remove Folio's own record; none sends anything to a session.
+        // The answer history's three commands (ADR 0844) only remove Folio's own record; none sends anything to a session. The
+        // confirm step's two (folio-ltg.14) send the same answer as a correction, or nothing.
         Assert.Equal(
             ["InboxHistoryViewModel.CancelClearCommand", "InboxHistoryViewModel.ClearCommand", "InboxHistoryViewModel.ConfirmClearCommand",
-             "InboxItemViewModel.SendAnswerCommand", "InboxSessionViewModel.DismissCommand"],
+             "InboxItemViewModel.NotYetCommand", "InboxItemViewModel.SendAnswerCommand", "InboxItemViewModel.SendAsCorrectionCommand",
+             "InboxSessionViewModel.DismissCommand"],
             commands);
     }
 

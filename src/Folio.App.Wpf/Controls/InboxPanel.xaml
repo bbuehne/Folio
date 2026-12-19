@@ -215,6 +215,13 @@
                                                         </ItemsControl.ItemTemplate>
                                                     </ItemsControl>
 
+                                                    <!-- folio-ltg.14: the session went ahead on a guess (status assumed). What it
+                                                         assumed sits beside the answer box, as plain read-only text. -->
+                                                    <TextBox Style="{StaticResource SessionText}" Text="{Binding AssumptionText, Mode=OneWay}"
+                                                             FontSize="12" FontWeight="SemiBold" Margin="0,6,0,0"
+                                                             AutomationProperties.AutomationId="InboxItemAssumption"
+                                                             AutomationProperties.Name="What Claude assumed"
+                                                             Visibility="{Binding IsAssumed, Converter={StaticResource VisibleWhen}}" />
                                                     <TextBox x:Name="AnswerBox" Margin="0,6,0,0" MinHeight="28" MaxHeight="160" AcceptsReturn="True" TextWrapping="Wrap"
                                                              VerticalScrollBarVisibility="Auto"
                                                              Text="{Binding DraftText, UpdateSourceTrigger=PropertyChanged}"
@@ -231,6 +238,30 @@
                                                                    AutomationProperties.AutomationId="InboxItemStatus" AutomationProperties.LiveSetting="Polite"
                                                                    Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
                                                     </DockPanel>
+                                                    <!-- folio-ltg.14: Send on an assumed item asks first. Only "Send as a correction" sends it,
+                                                         marked as a correction; "Not yet" keeps the draft. A named Region (UIA can see it),
+                                                         announced as it appears. -->
+                                                    <controls:Region Margin="0,6,0,0" Padding="8,6" CornerRadius="4" BorderThickness="1"
+                                                                     BorderBrush="{DynamicResource AccentFillColorDefaultBrush}"
+                                                                     AutomationProperties.AutomationId="InboxCorrectionConfirm"
+                                                                     AutomationProperties.Name="{Binding CorrectionPrompt}"
+                                                                     AutomationProperties.LiveSetting="Assertive"
+                                                                     AnnounceWhen="{Binding IsConfirmingCorrection}"
+                                                                     Visibility="{Binding IsConfirmingCorrection, Converter={StaticResource VisibleWhen}}">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding CorrectionPrompt}" TextWrapping="Wrap" FontSize="12" />
+                                                            <WrapPanel Margin="0,4,0,0">
+                                                                <Button Style="{StaticResource RowButton}" Content="Send as a correction"
+                                                                        Command="{Binding SendAsCorrectionCommand}"
+                                                                        AutomationProperties.AutomationId="InboxSendCorrection"
+                                                                        AutomationProperties.Name="{Binding Title, StringFormat='Send as a correction to {0}'}" />
+                                                                <Button Style="{StaticResource RowButton}" Content="Not yet"
+                                                                        Command="{Binding NotYetCommand}"
+                                                                        AutomationProperties.AutomationId="InboxNotYet"
+                                                                        AutomationProperties.Name="{Binding Title, StringFormat='Not yet: keep editing the answer to {0}'}" />
+                                                            </WrapPanel>
+                                                        </StackPanel>
+                                                    </controls:Region>
                                                 </StackPanel>
                                             </controls:Region>
                                             <DataTemplate.Triggers>

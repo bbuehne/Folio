@@ -15,8 +15,9 @@ public static class SessionBridgeProtocol
 {
     /// <summary>The newest protocol version this build speaks. Version 2 is version 1 plus the Folio -> session message
     /// <see cref="MessageTypes.Waiting"/> (ADR 0844 amendment, folio-ltg.13) and the session -> Folio message
-    /// <see cref="MessageTypes.SessionStatus"/> (ADR 0840 amendment, folio-ltg.11); both were added before version 2 was
-    /// released, so version 2 has always had both.</summary>
+    /// <see cref="MessageTypes.SessionStatus"/> (ADR 0840 amendment, folio-ltg.11), and the item fields <c>status</c> and
+    /// <c>assumption</c> with the answer field <c>asCorrection</c> (ADR 0840 amendment, folio-ltg.14); all were added before
+    /// version 2 was released, so version 2 has always had them.</summary>
     public const int Version = 2;
 
     /// <summary>The oldest protocol version this build still speaks. A <c>hello</c> without <c>protocol</c> means this version.
@@ -29,6 +30,15 @@ public static class SessionBridgeProtocol
     /// <summary>The first version that has <see cref="MessageTypes.SessionStatus"/>. A session whose hello said an older version
     /// gets <see cref="ErrorCodes.UnknownType"/> for it (from the bridge, or from Folio's endpoint).</summary>
     public const int StatusVersion = 2;
+
+    /// <summary>The first version that has the item fields <c>status</c> and <c>assumption</c> (<see cref="MessageTypes.ItemAdd"/>,
+    /// <see cref="MessageTypes.ItemUpdate"/>) and the answer field <c>asCorrection</c> (<see cref="MessageTypes.Answer"/>), ADR 0840
+    /// amendment (folio-ltg.14). A session whose hello said an older version gets <see cref="ErrorCodes.Invalid"/> for an item that
+    /// carries them, and is never sent an answer that carries <c>asCorrection</c>.</summary>
+    public const int CorrectionVersion = 2;
+
+    /// <summary>Longest item <c>assumption</c> (single line: what the session went ahead with when it did not wait for the answer).</summary>
+    public const int MaxAssumptionLength = 500;
 
     /// <summary>Longest <c>session.status</c> <c>report</c> (multi-line, the character rules of an item body).</summary>
     public const int MaxReportLength = 2_000;
@@ -111,7 +121,10 @@ public static class SessionBridgeProtocol
         /// <summary>Folio -> session, the answer to <see cref="Hello"/>: <c>{protocol}</c>.</summary>
         public const string Welcome = "welcome";
 
-        /// <summary>Session -> Folio: <c>{session, id, kind, title, body?, options?, recommend?, because?, priority?, multiSelect?}</c>.</summary>
+        /// <summary>Session -> Folio: <c>{session, id, kind, title, body?, options?, recommend?, because?, priority?, multiSelect?,
+        /// status?, assumption?}</c>. <c>status</c> (protocol 2) is <c>open</c> (the default) or <c>assumed</c>: the session went
+        /// ahead on a guess, given in <c>assumption</c> (single line, at most <see cref="MaxAssumptionLength"/>; only with
+        /// <c>assumed</c>).</summary>
         public const string ItemAdd = "item.add";
 
         /// <summary>Session -> Folio: <c>{session, id}</c> plus any of the fields of <see cref="ItemAdd"/> that changed.</summary>
@@ -120,7 +133,10 @@ public static class SessionBridgeProtocol
         /// <summary>Session -> Folio: <c>{session, id, reason}</c>.</summary>
         public const string ItemRemove = "item.remove";
 
-        /// <summary>Folio -> session: <c>{session, id, text?, choices?}</c>, only what the person typed or chose.</summary>
+        /// <summary>Folio -> session: <c>{session, id, text?, choices?, asCorrection?}</c>, only what the person typed or chose.
+        /// <c>asCorrection: true</c> (protocol 2; absent otherwise, never <c>false</c>) says the person confirmed that this answer
+        /// corrects a guess the session already went ahead with (an item whose <c>status</c> was <c>assumed</c>); only the person's
+        /// "Send as a correction" sets it.</summary>
         public const string Answer = "answer";
 
         /// <summary>Session -> Folio: <c>{id, session?}</c>, the answer reached the session.</summary>
@@ -226,6 +242,17 @@ public enum InboxPriority
 
     /// <summary><c>high</c>.</summary>
     High,
+}
+
+/// <summary>Whether an item still waits for its answer (<c>status</c>, protocol 2): <c>open</c> (the default) or <c>assumed</c>.</summary>
+public enum InboxItemStatus
+{
+    /// <summary><c>open</c>: the session has not gone ahead without the answer.</summary>
+    Open,
+
+    /// <summary><c>assumed</c>: the session did not wait and went ahead on a guess (the item's <c>assumption</c>); an answer to it is
+    /// a correction the session must reconcile, so the person confirms before it is sent.</summary>
+    Assumed,
 }
 
 /// <summary>What a session is doing (<c>session.status</c> <c>state</c>).</summary>

@@ -29,10 +29,12 @@ public static partial class SessionBridgeCodec
     {
         [SessionBridgeProtocol.MessageTypes.Hello] = ["session", "name", "cwd", "client", "protocol"],
         [SessionBridgeProtocol.MessageTypes.Welcome] = ["protocol"],
-        [SessionBridgeProtocol.MessageTypes.ItemAdd] = ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect"],
-        [SessionBridgeProtocol.MessageTypes.ItemUpdate] = ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect"],
+        [SessionBridgeProtocol.MessageTypes.ItemAdd] =
+            ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect", "status", "assumption"],
+        [SessionBridgeProtocol.MessageTypes.ItemUpdate] =
+            ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect", "status", "assumption"],
         [SessionBridgeProtocol.MessageTypes.ItemRemove] = ["session", "id", "reason"],
-        [SessionBridgeProtocol.MessageTypes.Answer] = ["session", "id", "text", "choices"],
+        [SessionBridgeProtocol.MessageTypes.Answer] = ["session", "id", "text", "choices", "asCorrection"],
         [SessionBridgeProtocol.MessageTypes.AnswerDelivered] = ["id", "session"],
         [SessionBridgeProtocol.MessageTypes.AnswerFailed] = ["id", "reason", "session"],
         [SessionBridgeProtocol.MessageTypes.Bye] = ["session"],
@@ -172,17 +174,7 @@ public static partial class SessionBridgeCodec
                     w.Protocol is { } p ? (p >= 1 ? p : throw new FieldException("'protocol' must be 1 or greater.")) : null),
                 SessionBridgeProtocol.MessageTypes.Welcome => new SessionWelcome(
                     w.Protocol is { } wp and >= 1 ? wp : throw new FieldException("'protocol' is required and must be 1 or greater.")),
-                SessionBridgeProtocol.MessageTypes.ItemAdd => new SessionItemAdd(
-                    RequiredId(w.Session, "session"),
-                    RequiredId(w.Id, "id"),
-                    w.Kind is null ? throw new FieldException("'kind' is required.") : ParseKind(w.Kind),
-                    RequiredText(w.Title, "title", SessionBridgeProtocol.MaxTitleLength),
-                    OptionalBlock(w.Body, "body", SessionBridgeProtocol.MaxBodyLength),
-                    Options(w.Options, "options", SessionBridgeProtocol.MaxOptionLength) ?? [],
-                    OptionalBlock(w.Recommend, "recommend", SessionBridgeProtocol.MaxNoteLength),
-                    OptionalBlock(w.Because, "because", SessionBridgeProtocol.MaxNoteLength),
-                    w.Priority is null ? InboxPriority.Medium : ParsePriority(w.Priority),
-                    w.MultiSelect ?? false),
+                SessionBridgeProtocol.MessageTypes.ItemAdd => ItemAdd(w),
                 SessionBridgeProtocol.MessageTypes.ItemUpdate => ItemUpdate(w),
                 SessionBridgeProtocol.MessageTypes.ItemRemove => new SessionItemRemove(
                     RequiredId(w.Session, "session"),
@@ -219,8 +211,28 @@ public static partial class SessionBridgeCodec
         }
     }
 
-    private static SessionItemUpdate ItemUpdate(SessionWire w) =>
-        new(
+    private static SessionItemAdd ItemAdd(SessionWire w)
+    {
+        InboxItemStatus status = w.Status is null ? InboxItemStatus.Open : ParseStatus(w.Status);
+        return new SessionItemAdd(
+            RequiredId(w.Session, "session"),
+            RequiredId(w.Id, "id"),
+            w.Kind is null ? throw new FieldException("'kind' is required.") : ParseKind(w.Kind),
+            RequiredText(w.Title, "title", SessionBridgeProtocol.MaxTitleLength),
+            OptionalBlock(w.Body, "body", SessionBridgeProtocol.MaxBodyLength),
+            Options(w.Options, "options", SessionBridgeProtocol.MaxOptionLength) ?? [],
+            OptionalBlock(w.Recommend, "recommend", SessionBridgeProtocol.MaxNoteLength),
+            OptionalBlock(w.Because, "because", SessionBridgeProtocol.MaxNoteLength),
+            w.Priority is null ? InboxPriority.Medium : ParsePriority(w.Priority),
+            w.MultiSelect ?? false,
+            status,
+            Assumption(w.Assumption, status));
+    }
+
+    private static SessionItemUpdate ItemUpdate(SessionWire w)
+    {
+        InboxItemStatus? status = w.Status is null ? null : ParseStatus(w.Status);
+        return new SessionItemUpdate(
             RequiredId(w.Session, "session"),
             RequiredId(w.Id, "id"),
             w.Kind is null ? null : ParseKind(w.Kind),
@@ -230,7 +242,27 @@ public static partial class SessionBridgeCodec
             OptionalBlock(w.Recommend, "recommend", SessionBridgeProtocol.MaxNoteLength),
             OptionalBlock(w.Because, "because", SessionBridgeProtocol.MaxNoteLength),
             w.Priority is null ? null : ParsePriority(w.Priority),
-            w.MultiSelect);
+            w.MultiSelect,
+            status,
+            Assumption(w.Assumption, status));
+    }
+
+    // What the session went ahead with: single-line display text, and only on an item that is (add) or stays or becomes (update)
+    // assumed. An open item has no assumption, so "status: open" with one is a contradiction and refused.
+    private static string? Assumption(string? value, InboxItemStatus? status)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (status is InboxItemStatus.Open)
+        {
+            throw new FieldException("'assumption' is allowed only with 'status' assumed.");
+        }
+
+        return RequiredText(value, "assumption", SessionBridgeProtocol.MaxAssumptionLength);
+    }
 
     private static SessionAnswer Answer(SessionWire w)
     {
@@ -241,7 +273,14 @@ public static partial class SessionBridgeCodec
             throw new FieldException("an answer needs 'text' or at least one of 'choices'.");
         }
 
-        return new SessionAnswer(RequiredId(w.Session, "session"), RequiredId(w.Id, "id"), string.IsNullOrEmpty(text) ? null : text, choices);
+        // The flag is either there and true or absent: "false" would be a second way to say "not a correction".
+        if (w.AsCorrection is false)
+        {
+            throw new FieldException("'asCorrection' is either true or absent.");
+        }
+
+        return new SessionAnswer(
+            RequiredId(w.Session, "session"), RequiredId(w.Id, "id"), string.IsNullOrEmpty(text) ? null : text, choices, w.AsCorrection is true);
     }
 
     private static IEnumerable<(string Name, bool Present)> Present(SessionWire w) =>
@@ -268,6 +307,9 @@ public static partial class SessionBridgeCodec
         ("state", w.State is not null),
         ("report", w.Report is not null),
         ("at", w.At is not null),
+        ("status", w.Status is not null),
+        ("assumption", w.Assumption is not null),
+        ("asCorrection", w.AsCorrection is not null),
     ];
 
     private static string RequiredId(string? value, string field) =>
@@ -391,6 +433,20 @@ public static partial class SessionBridgeCodec
         _ => throw new FieldException($"'priority' must be low, medium or high, not '{OneLine(value, 40)}'."),
     };
 
+    private static InboxItemStatus ParseStatus(string value) => value switch
+    {
+        "open" => InboxItemStatus.Open,
+        "assumed" => InboxItemStatus.Assumed,
+        _ => throw new FieldException($"'status' must be open or assumed, not '{OneLine(value, 40)}'."),
+    };
+
+    private static string ToWire(InboxItemStatus status) => status switch
+    {
+        InboxItemStatus.Open => "open",
+        InboxItemStatus.Assumed => "assumed",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
+
     private static SessionState ParseState(string value) => value switch
     {
         "working" => SessionState.Working,
@@ -451,17 +507,21 @@ public static partial class SessionBridgeCodec
             Type = m.Type, Session = m.Session, Id = m.Id, Kind = ToWire(m.Kind), Title = m.Title, Body = m.Body,
             Options = m.Options is { Count: > 0 } o ? [.. o] : null, Recommend = m.Recommend, Because = m.Because,
             Priority = ToWire(m.Priority), MultiSelect = m.MultiSelect ? true : null,
+            // "open" is the default and is left out, so an open item reads the same as in protocol 1.
+            Status = m.Status is InboxItemStatus.Open ? null : ToWire(m.Status), Assumption = m.Assumption,
         },
         SessionItemUpdate m => new SessionWire
         {
             Type = m.Type, Session = m.Session, Id = m.Id, Kind = m.Kind is { } k ? ToWire(k) : null, Title = m.Title, Body = m.Body,
             Options = m.Options is { } o ? [.. o] : null, Recommend = m.Recommend, Because = m.Because,
             Priority = m.Priority is { } p ? ToWire(p) : null, MultiSelect = m.MultiSelect,
+            Status = m.Status is { } s ? ToWire(s) : null, Assumption = m.Assumption,
         },
         SessionItemRemove m => new SessionWire { Type = m.Type, Session = m.Session, Id = m.Id, Reason = m.Reason },
         SessionAnswer m => new SessionWire
         {
             Type = m.Type, Session = m.Session, Id = m.Id, Text = m.Text, Choices = m.Choices is { Count: > 0 } c ? [.. c] : null,
+            AsCorrection = m.AsCorrection ? true : null,
         },
         SessionAnswerDelivered m => new SessionWire { Type = m.Type, Id = m.Id, Session = m.Session },
         SessionAnswerFailed m => new SessionWire { Type = m.Type, Id = m.Id, Reason = m.Reason, Session = m.Session },
@@ -548,6 +608,12 @@ internal sealed class SessionWire
     public string? Report { get; init; }
 
     public string? At { get; init; }
+
+    public string? Status { get; init; }
+
+    public string? Assumption { get; init; }
+
+    public bool? AsCorrection { get; init; }
 }
 
 [JsonSourceGenerationOptions(

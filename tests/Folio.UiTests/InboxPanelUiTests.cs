@@ -132,6 +132,59 @@ public class InboxPanelUiTests
         Assert.False(ForegroundWatcher.FolioIsForeground(), "a Folio window is the foreground window");
     }
 
+    [Fact]
+    public async Task An_answer_to_an_item_Claude_went_ahead_on_is_sent_only_as_a_confirmed_correction()
+    {
+        // folio-ltg.14: the item says what Claude assumed; Send asks first ("Send as a correction" / "Not yet"); Not yet keeps the
+        // draft and sends nothing; only Send as a correction sends it, flagged.
+        using var workspace = new TestWorkspace();
+        workspace.WriteSettings("""{ "connections": { "claudeSessions": true } }""");
+        using FolioApp app = FolioApp.Launch(workspace.Args());
+        Window window = app.WaitForWindow();
+
+        var hello = new SessionHello("ui-3", "Guessing session", @"C:\src\guessing", "folio-ui-tests/1", SessionBridgeProtocol.Version);
+        await using InboxClient session = await InboxClient.ConnectAsync(PipeName(workspace), hello, FolioApp.Timeout, FolioApp.Timeout, Ct);
+        await session.SendAsync(
+            new SessionItemAdd("ui-3", "q1", InboxItemKind.Question, "Which port?", null, [], null, null, InboxPriority.High, false,
+                InboxItemStatus.Assumed, "Port 8080"),
+            Ct);
+
+        FolioApp.InvokeMenu(window, "Menu_View", "view.inbox");
+        AutomationElement panel = FolioApp.WaitForRegion(window, "InboxPanel");
+        AutomationElement item = FolioApp.WaitForElement(panel, "InboxItem", e => e.Name == "Which port?");
+        WaitUntil(
+            () => FolioApp.Find(item, "InboxItemAssumption").Patterns.Value.Pattern.Value.Value == "Claude went ahead assuming: Port 8080",
+            () => "the item must say what Claude assumed");
+
+        // The confirm step is always in the item (collapsed until asked), and WPF keeps a collapsed element in the UI Automation
+        // tree as off-screen: shown and gone mean on-screen and off-screen (HasVisibleChild).
+        Assert.False(FolioApp.HasVisibleChild(item, "InboxCorrectionConfirm"));
+        FolioApp.Find(item, "InboxAnswer").Patterns.Value.Pattern.SetValue("Use 9090");
+        FolioApp.Find(item, "InboxSend").AsButton().Invoke();
+        WaitUntil(() => FolioApp.HasVisibleChild(item, "InboxCorrectionConfirm"), () => "Send must ask before sending a correction");
+        AutomationElement confirm = item.FindAllChildren(cf => cf.ByAutomationId("InboxCorrectionConfirm")).First(e => !e.IsOffscreen);
+        Assert.Contains("correction", confirm.Name, StringComparison.Ordinal);
+        Assert.Equal("Send as a correction to Which port?", FolioApp.Find(confirm, "InboxSendCorrection").Name);
+
+        // Not yet: nothing is sent, the draft stays.
+        FolioApp.Find(confirm, "InboxNotYet").AsButton().Invoke();
+        WaitUntil(() => !FolioApp.HasVisibleChild(item, "InboxCorrectionConfirm"), () => "Not yet must close the confirm step");
+        Assert.Equal("Use 9090", FolioApp.Find(item, "InboxAnswer").Patterns.Value.Pattern.Value.Value);
+        Task<SessionMessage?> next = session.ReceiveAsync(Ct);
+        Assert.False(await Task.WhenAny(next, Task.Delay(TimeSpan.FromSeconds(1), Ct)) == next, "nothing may be sent before the person confirms");
+
+        // Send, then Send as a correction: the answer goes, flagged.
+        FolioApp.Find(item, "InboxSend").AsButton().Invoke();
+        WaitUntil(() => FolioApp.HasVisibleChild(item, "InboxCorrectionConfirm"), () => "Send must ask again");
+        confirm = item.FindAllChildren(cf => cf.ByAutomationId("InboxCorrectionConfirm")).First(e => !e.IsOffscreen);
+        FolioApp.Find(confirm, "InboxSendCorrection").AsButton().Invoke();
+
+        SessionAnswer answer = Assert.IsType<SessionAnswer>(await next.WaitAsync(FolioApp.Timeout, Ct));
+        Assert.Equal(("ui-3", "q1", "Use 9090", true), (answer.Session, answer.Id, answer.Text, answer.AsCorrection));
+        FolioApp.WaitForElement(item, "InboxItemStatus", e => e.Name == "Sent as a correction, waiting for the session");
+        Assert.False(ForegroundWatcher.FolioIsForeground(), "a Folio window is the foreground window");
+    }
+
     private static void WaitUntil(Func<bool> condition, Func<string> failure)
     {
         if (!Retry.WhileFalse(condition, FolioApp.Timeout, Poll).Success)

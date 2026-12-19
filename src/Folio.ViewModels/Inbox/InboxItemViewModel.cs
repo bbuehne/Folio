@@ -30,10 +30,18 @@ public enum InboxAnswerState
 /// One question, task or note from a session (ADR 0840). Its texts are the session's, shown as given and never interpreted.
 /// The person answers by typing into <see cref="DraftText"/> and/or marking <see cref="Options"/>, then
 /// <see cref="SendAnswerCommand"/>; that command is the only way an answer is made, and it goes to this item's session only.
+/// <para>An item the session went ahead on (<see cref="IsAssumed"/>, protocol 2, folio-ltg.14) is not sent by Send: Send asks
+/// first (<see cref="IsConfirmingCorrection"/>), and only <see cref="SendAsCorrectionCommand"/>, the person's "Send as a
+/// correction", sends it, marked as a correction (<see cref="SessionAnswer.AsCorrection"/>); <see cref="NotYetCommand"/> goes
+/// back to the draft. Nothing else sets the flag: no public member takes or sets it.</para>
 /// UI thread only.
 /// </summary>
 public sealed class InboxItemViewModel : ObservableObject
 {
+    /// <summary>The question the confirm step asks (shown and announced when it appears).</summary>
+    private const string CorrectionPromptText =
+        "Claude already went ahead on its own guess. Send your answer as a correction? Claude will be told to reconcile what it did.";
+
     private readonly InboxSessionViewModel _session;
     private readonly ObservableCollection<InboxOptionViewModel> _options = [];
     private InboxItemKind _kind;
@@ -43,6 +51,10 @@ public sealed class InboxItemViewModel : ObservableObject
     private string? _because;
     private InboxPriority _priority;
     private bool _multiSelect;
+    private InboxItemStatus _status;
+    private string? _assumption;
+    private bool _isConfirmingCorrection;
+    private bool _sentAsCorrection;
     private string _draftText = string.Empty;
     private InboxAnswerState _state;
     private string? _failureReason;
@@ -60,9 +72,13 @@ public sealed class InboxItemViewModel : ObservableObject
         _because = add.Because;
         _priority = add.Priority;
         _multiSelect = add.MultiSelect;
+        _status = add.Status;
+        _assumption = add.Status is InboxItemStatus.Assumed ? add.Assumption : null;
         SetOptions(add.Options);
         Options = new ReadOnlyObservableCollection<InboxOptionViewModel>(_options);
-        SendAnswerCommand = new AsyncRelayCommand(SendAnswerAsync, () => CanAnswer);
+        SendAnswerCommand = new AsyncRelayCommand(SendOrAskAsync, () => CanAnswer);
+        SendAsCorrectionCommand = new AsyncRelayCommand(SendAsCorrectionAsync, () => CanSendAsCorrection);
+        NotYetCommand = new RelayCommand(NotYet, () => IsConfirmingCorrection);
     }
 
     /// <summary>The item's id within its session.</summary>
@@ -119,6 +135,65 @@ public sealed class InboxItemViewModel : ObservableObject
 
     /// <summary>The suggested answers, as the session wrote them.</summary>
     public ReadOnlyObservableCollection<InboxOptionViewModel> Options { get; }
+
+    /// <summary>Open, or assumed: the session went ahead on a guess without waiting for the answer.</summary>
+    public InboxItemStatus Status
+    {
+        get => _status;
+        private set
+        {
+            if (SetProperty(ref _status, value))
+            {
+                OnPropertyChanged(nameof(IsAssumed));
+                OnPropertyChanged(nameof(AssumptionText));
+            }
+        }
+    }
+
+    /// <summary>True when the session went ahead on a guess: an answer to this item is sent only as a confirmed correction.</summary>
+    public bool IsAssumed => Status is InboxItemStatus.Assumed;
+
+    /// <summary>What the session went ahead with, as it wrote it (display text only), or null.</summary>
+    public string? Assumption
+    {
+        get => _assumption;
+        private set
+        {
+            if (SetProperty(ref _assumption, value))
+            {
+                OnPropertyChanged(nameof(AssumptionText));
+            }
+        }
+    }
+
+    /// <summary>"Claude went ahead assuming: ..." for an assumed item (or that it went ahead on a guess, when it did not say
+    /// which); empty for an open one.</summary>
+    public string AssumptionText =>
+        !IsAssumed ? string.Empty
+        : Assumption is { } assumption ? "Claude went ahead assuming: " + assumption
+        : "Claude went ahead on a guess without saying what it assumed.";
+
+    /// <summary>True while Send waits for the person's "Send as a correction" or "Not yet" (the item is assumed).</summary>
+    public bool IsConfirmingCorrection
+    {
+        get => _isConfirmingCorrection;
+        private set
+        {
+            if (SetProperty(ref _isConfirmingCorrection, value))
+            {
+                OnPropertyChanged(nameof(CanSendAsCorrection));
+                SendAsCorrectionCommand?.NotifyCanExecuteChanged();
+                NotYetCommand?.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    /// <summary>The confirm step's question (also its accessible name and what is announced when it appears).</summary>
+    public string CorrectionPrompt => CorrectionPromptText;
+
+    /// <summary>True when <see cref="SendAsCorrectionCommand"/> can run: the confirm step is shown, the item is still assumed, and
+    /// the answer could be sent.</summary>
+    public bool CanSendAsCorrection => IsConfirmingCorrection && IsAssumed && CanAnswer;
 
     /// <summary>What the person types as the answer (bound to the item's text box, and nothing else may write it).</summary>
     public string DraftText
@@ -191,19 +266,44 @@ public sealed class InboxItemViewModel : ObservableObject
     public string StatusText => State switch
     {
         InboxAnswerState.Sending => "Sending…",
-        InboxAnswerState.Sent => IsSessionEnded ? "Sent; the session ended before confirming" : "Sent, waiting for the session",
-        InboxAnswerState.Delivered => "Delivered",
+        InboxAnswerState.Sent when IsSessionEnded => "Sent; the session ended before confirming",
+        InboxAnswerState.Sent => _sentAsCorrection ? "Sent as a correction, waiting for the session" : "Sent, waiting for the session",
+        InboxAnswerState.Delivered => _sentAsCorrection ? "Delivered as a correction" : "Delivered",
         InboxAnswerState.Failed => "Not delivered: " + FailureReason,
         _ => IsSessionEnded ? "Session ended; this can no longer be answered here" : string.Empty,
     };
 
-    /// <summary>Sends the person's answer (<see cref="DraftText"/> and the chosen <see cref="Options"/>) to this item's session.</summary>
+    /// <summary>Sends the person's answer (<see cref="DraftText"/> and the chosen <see cref="Options"/>) to this item's session. For
+    /// an assumed item it sends nothing: it shows the confirm step (<see cref="IsConfirmingCorrection"/>).</summary>
     public IAsyncRelayCommand SendAnswerCommand { get; }
+
+    /// <summary>The person's "Send as a correction" in the confirm step: sends the answer marked as a correction. The only way the
+    /// flag is set.</summary>
+    public IAsyncRelayCommand SendAsCorrectionCommand { get; }
+
+    /// <summary>The person's "Not yet" in the confirm step: nothing is sent; the draft and choices stay.</summary>
+    public IRelayCommand NotYetCommand { get; }
 
     internal long Sequence { get; }
 
     internal void Update(SessionItemUpdate update)
     {
+        if (update.Status is { } status)
+        {
+            Status = status;
+            if (status is InboxItemStatus.Open)
+            {
+                // No longer a guess the session acts on: a plain answer is right again, so the confirm step goes away.
+                Assumption = null;
+                IsConfirmingCorrection = false;
+            }
+        }
+
+        if (update.Assumption is { } assumption && IsAssumed)
+        {
+            Assumption = assumption;
+        }
+
         Kind = update.Kind ?? Kind;
         Title = update.Title ?? Title;
         Body = update.Body ?? Body;
@@ -257,6 +357,7 @@ public sealed class InboxItemViewModel : ObservableObject
             State = InboxAnswerState.Failed;
         }
 
+        IsConfirmingCorrection = false;
         IsSessionEnded = true;
     }
 
@@ -276,8 +377,43 @@ public sealed class InboxItemViewModel : ObservableObject
         AnswerInputChanged();
     }
 
-    // The answer is built here and only here: the typed text and the labels of this item's own options the person marked.
-    private async Task SendAnswerAsync()
+    // Send: an open item's answer goes at once; an assumed item's waits for the person's confirmation (the item may have turned
+    // assumed while the person typed: the draft stays and the confirm step appears instead). Pressing Send again while the confirm
+    // step is shown changes nothing.
+    private Task SendOrAskAsync()
+    {
+        if (!CanAnswer)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (IsAssumed)
+        {
+            IsConfirmingCorrection = true;
+            return Task.CompletedTask;
+        }
+
+        return SendAnswerAsync(asCorrection: false);
+    }
+
+    // "Send as a correction": the person's confirmation, the only caller that marks the answer as a correction.
+    private async Task SendAsCorrectionAsync()
+    {
+        if (!CanSendAsCorrection)
+        {
+            return;
+        }
+
+        IsConfirmingCorrection = false;
+        await SendAnswerAsync(asCorrection: true);
+    }
+
+    // "Not yet": back to the draft, which (with the choices) stays as it was.
+    private void NotYet() => IsConfirmingCorrection = false;
+
+    // The answer is built here and only here: the typed text and the labels of this item's own options the person marked, and the
+    // correction flag only when the person confirmed it (SendAsCorrectionAsync).
+    private async Task SendAnswerAsync(bool asCorrection)
     {
         if (!CanAnswer || _session.Peer is not { } peer)
         {
@@ -286,7 +422,8 @@ public sealed class InboxItemViewModel : ObservableObject
 
         string? text = string.IsNullOrWhiteSpace(DraftText) ? null : DraftText;
         string[] choices = [.. _options.Where(o => o.IsChosen).Select(o => o.Label)];
-        var answer = new SessionAnswer(_session.SessionId, Id, text, choices);
+        var answer = new SessionAnswer(_session.SessionId, Id, text, choices, asCorrection);
+        _sentAsCorrection = asCorrection;
         FailureReason = null;
         State = InboxAnswerState.Sending;
         try
@@ -302,8 +439,11 @@ public sealed class InboxItemViewModel : ObservableObject
         }
         catch (ArgumentException)
         {
-            // The codec refused the text (a control character pasted in, for example); nothing was sent.
-            FailureReason = "the answer holds characters that cannot be sent";
+            // The codec refused the text (a control character pasted in, for example), or the connection's protocol cannot carry a
+            // correction; nothing was sent.
+            FailureReason = asCorrection && IsTextSendable(answer)
+                ? "this session cannot take an answer sent as a correction"
+                : "the answer holds characters that cannot be sent";
             State = InboxAnswerState.Failed;
         }
         catch (IpcException)
@@ -315,6 +455,20 @@ public sealed class InboxItemViewModel : ObservableObject
         {
             FailureReason = "the session did not take the answer in time";
             State = InboxAnswerState.Failed;
+        }
+    }
+
+    // True when the codec would carry the answer's text and choices (so a refusal was about the correction flag, not the text).
+    private static bool IsTextSendable(SessionAnswer answer)
+    {
+        try
+        {
+            SessionBridgeCodec.Serialize(answer with { AsCorrection = false });
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
         }
     }
 
@@ -338,7 +492,9 @@ public sealed class InboxItemViewModel : ObservableObject
     private void AnswerInputChanged()
     {
         OnPropertyChanged(nameof(CanAnswer));
+        OnPropertyChanged(nameof(CanSendAsCorrection));
         SendAnswerCommand?.NotifyCanExecuteChanged();
+        SendAsCorrectionCommand?.NotifyCanExecuteChanged();
         _session.ItemChanged();
     }
 }

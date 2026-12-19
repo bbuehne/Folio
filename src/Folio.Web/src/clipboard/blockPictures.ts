@@ -5,6 +5,9 @@
  * so the host does: it captures the page as it is on screen (WebView2 `CapturePreviewAsync`) and cuts each block out. The page's
  * part is to say where each block is and to keep the capture clean:
  *
+ * - **Light only (folio-5ct).** Pictures are always of the light theme: the page offers rectangles only when it shows it. With
+ *   `offscreen` it also lists every other block with its render source, and the host draws those again in the light theme on
+ *   its hidden capture surface (`src/capture/`, ADR 0621 second amendment).
  * - **Which blocks.** Only a block that is drawn (`data-folio-block-state="done"`, so not pending and not an error box) and
  *   wholly visible: inside the window, inside every scrolling or clipping ancestor (the preview pane, a wide chart's own
  *   scroller), and with nothing on top of it (the find bar, a menu). Any other block keeps its source on the clipboard, as
@@ -133,32 +136,50 @@ export function measureBlock(el: Element, win: Window): ViewportRect | null {
   return box !== null && wholeVisible(el, box, win) ? box : null;
 }
 
+/** The most blocks one copy offers as pictures (`BlockPictureLimits.MaxBlocks` on the host); later ones keep their source. */
+export const MAX_PICTURE_BLOCKS = 64;
+
+/** How {@link placePictures} chooses and places the blocks. */
+export interface PlacePicturesOptions {
+  /** The token nonce: 32 lowercase hex digits. */
+  readonly nonce: string;
+  /** The view's content zoom (ADR 0734): the paste size is the block at 100 %. */
+  readonly zoom: number;
+  /** Where a live block is to be cut from the page, or null when it cannot be (not drawn, not visible, not the light theme). */
+  readonly measure: (live: Element) => ViewportRect | null;
+  /**
+   * True when the host can draw blocks again on its off-screen capture surface (folio-5ct): every block becomes a placeholder,
+   * with what the surface renders it from, and a rectangle only when `measure` gives one. False: only measured blocks
+   * (folio-u6y.6).
+   */
+  readonly offscreen?: boolean;
+}
+
 /**
- * Puts a picture placeholder in the cleaned copy for each block `measure` places, and lists them for the host. `zoom` is the
- * view's content zoom (ADR 0734): the paste size is the block at 100 %.
+ * Puts a picture placeholder in the cleaned copy for each block to picture, and lists them for the host (at most
+ * {@link MAX_PICTURE_BLOCKS}). A block with a rectangle is pasted at its size on screen at 100 % zoom; one without (off-screen
+ * only) at the size the capture surface draws it, which the host supplies.
  */
-export function placePictures(
-  blocks: readonly CleanedBlock[],
-  nonce: string,
-  zoom: number,
-  measure: (live: Element) => ViewportRect | null,
-): RichClipboardBlock[] {
+export function placePictures(blocks: readonly CleanedBlock[], options: PlacePicturesOptions): RichClipboardBlock[] {
   const result: RichClipboardBlock[] = [];
-  const scale = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const scale = Number.isFinite(options.zoom) && options.zoom > 0 ? options.zoom : 1;
+  const offscreen = options.offscreen === true;
   for (const block of blocks) {
-    if (block.live === undefined) continue;
-    const box = measure(block.live);
-    if (box === null) continue;
+    if (result.length >= MAX_PICTURE_BLOCKS) break;
+    const box = block.live === undefined ? null : options.measure(block.live);
+    if (box === null && !offscreen) continue;
     const doc = block.element.ownerDocument;
-    const token = `folio-block-picture-${nonce}-${String(result.length)}`;
+    const token = `folio-block-picture-${options.nonce}-${String(result.length)}`;
     const source = block.element.textContent;
-    const pasteWidth = Math.max(1, Math.round(box.width / scale));
-    const pasteHeight = Math.max(1, Math.round(box.height / scale));
     const img = doc.createElement('img');
     img.setAttribute('src', token);
     img.setAttribute('alt', source);
-    img.setAttribute('width', String(pasteWidth));
-    img.setAttribute('height', String(pasteHeight));
+    const size = box === null ? null : { pasteWidth: Math.max(1, Math.round(box.width / scale)), pasteHeight: Math.max(1, Math.round(box.height / scale)) };
+    if (size !== null) {
+      img.setAttribute('width', String(size.pasteWidth));
+      img.setAttribute('height', String(size.pasteHeight));
+    }
+
     const display = block.source.display;
     if (display) {
       const wrapper = doc.createElement('div');
@@ -169,7 +190,14 @@ export function placePictures(
       block.element.replaceWith(img);
     }
 
-    result.push({ token, kind: block.source.kind, source, display, x: box.x, y: box.y, width: box.width, height: box.height, pasteWidth, pasteHeight });
+    const entry: RichClipboardBlock = { token, kind: block.source.kind, source, display };
+    if (offscreen) {
+      entry.renderSource = block.source.source;
+      if (block.source.language !== undefined) entry.language = block.source.language;
+    }
+
+    if (box !== null && size !== null) Object.assign(entry, { x: box.x, y: box.y, width: box.width, height: box.height }, size);
+    result.push(entry);
   }
 
   return result;

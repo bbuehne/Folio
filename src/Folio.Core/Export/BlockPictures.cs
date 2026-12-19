@@ -160,3 +160,13 @@ public static class BlockPictureLimits
     private static (int Width, int Height) Scaled(int width, int height, double scale) =>
         (Math.Max(1, (int)Math.Floor(width * scale)), Math.Max(1, (int)Math.Floor(height * scale)));
 }
+
+/// <summary>
+/// The picture of one Copy as Rich Text block: a PNG within <see cref="BlockPictureLimits"/>, and the size to paste it at in CSS
+/// pixels at 100 % zoom when the picture has its own (folio-5ct: a block drawn on the capture surface; the page gave no size).
+/// Null sizes take the page's.
+/// </summary>
+/// <param name="Png">The PNG bytes.</param>
+/// <param name="PasteWidth">The width to paste at, or null.</param>
+/// <param name="PasteHeight">The height to paste at, or null.</param>
+public sealed record BlockPicture(byte[] Png, long? PasteWidth = null, long? PasteHeight = null);

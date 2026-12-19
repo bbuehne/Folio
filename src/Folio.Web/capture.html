@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en" data-folio-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The Copy as Rich Text capture surface (folio-5ct, ADR 0621 second amendment): a hidden, off-screen page that draws
+         formulas, diagrams, charts and maps again in the light theme so the host can picture them. No bridge, no remote
+         content of any kind (stricter than editor.html: images only from the app, data: and blob:), no frames. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; media-src 'none'; manifest-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Folio capture</title>
+  </head>
+  <body>
+    <main id="app"></main>
+    <script type="module" src="./src/capture/main.ts"></script>
+  </body>
+</html>

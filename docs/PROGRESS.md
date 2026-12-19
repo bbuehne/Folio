@@ -3695,3 +3695,46 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - Not verified: a real Tectonic SyncTeX file on this machine (no Tectonic in a test data dir here, so the real test did not run
   locally); the WPF wiring (menu, build bar text, reveal forwarding) in a running window. Known limits: the caret line is the
   editor's last throttled report (ADR 0504); a chapter tab uses its own PDF view, not another tab's view of the same root.
+
+### M9: Copy as Rich Text pictures every block in the light theme, off-screen ones on a hidden capture surface (folio-5ct, ADR 0621 second amendment, Accepted (revisit); owner q58 option A)
+
+- Built (web): `richSelection` with `offscreen` (new optional payload field) lists every formula, diagram, chart and map of the
+  selection (at most 64) with `renderSource`/`language` and `contentWidth`; rectangles (and the highlight hold) only for drawn,
+  wholly visible blocks of a **light** page, so pictures are always light (a dark or high-contrast page gives none, with or
+  without the surface). New page `capture.html` + `src/capture/` (protocol, Markdown writer through the Markdown module's
+  serializer, stage, marker): the preview's own pipeline in the light theme, no bridge, stricter CSP (no remote, no document
+  folder), shows one block at a time at the top left with an 8 px marker square in a per-step colour.
+- Built (Core): `BlockPicture` (PNG + own paste size) and a `RichClipboard.BuildAsync` overload taking it (an image without any
+  size is pasted at its pixels); `CaptureSurfaceMessages` (render/show JSON, strict parse of the page's answers),
+  `CaptureMarker` (palette shared with `marker.ts`, tolerance 40), `ICaptureSurfaceView`, `CaptureSurfaceDriver` (render, size,
+  show/capture each drawn block, partial results when the time runs out). ViewModels: `IBlockRenderSurface`;
+  `BridgeSession.Attach(..., surface)`; a copy cuts rectangle blocks from the page (fast path) and sends every other block with a
+  render source to the surface.
+- Built (WPF): `WebViewCaptureView` (app environment and WebView2 thread; own `WS_POPUP` window with
+  `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`, placed 2000 px left of the virtual screen, `MonitorFromRect` check
+  after every move and before every capture, shown with `SW_SHOWNOACTIVATE`, app-page lockdown with dev features off, web
+  messages from the app origin only, `ProcessFailed` ends it); `BlockCaptureSurface` (on demand, one copy at a time, 10 s per
+  copy, closed after 60 s idle or on failure, disposed with `EditorHostService`); `CaptureWindowGeometry` (styles, placement,
+  size caps 64..4096 px); `PreviewBlockPictures.CutShot` (cuts only when the capture shows the step's marker);
+  `AppPagePolicy.CapturePageUri`.
+- Bridge: optional `offscreen` (payload), `renderSource`, `language`, `contentWidth`; block rectangle and paste size now optional;
+  schema and C# regenerated; golden files `clipboard.richSelection.request.offscreen.json`,
+  `clipboard.richSelection.response.offscreen.json`.
+- Decisions (ADR 0621 second amendment): WebView2 documents no rendering for a hidden window or `IsVisible = false`, so the
+  surface is a shown window that no monitor displays; no browser flags; `CapturePreviewAsync` + marker check rather than
+  experimental DevTools fields; always light (replaces "captured as rendered"); `preview.css` is not applied on the surface.
+- New tests: Vitest `capture/protocol.test.ts` 4, `capture/markdown.test.ts` 3, `capture/stage.test.ts` 5,
+  `clipboard/blockPictures.test.ts` +3 (dark page, offscreen listing, 64 cap); Playwright `copyRichText.spec.ts` +3 (offscreen
+  listing in Edge, dark page, the real capture page drawing KaTeX and Mermaid and showing blocks with the marker); Core
+  `CaptureSurfaceTests` 9, `BlockPicturesTests` +1 (surface paste size, no size); ViewModels `CopyRichTextTests` +2 (fast path +
+  surface, surface failure); App.Wpf `CaptureSurfaceLifecycleTests` 9 (styles, placement, size, on demand, idle close, failure,
+  not ready in time, cancel, dispose) and `PreviewBlockPicturesTests` +1 (marker-checked cut). No FlaUI/paste test written.
+- Counts (this worktree on main 7840135, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3783 (3770
+  passed, 13 skipped as before), then `BridgeContractTests` 116/116 after adding the golden files; ViewModels 1315/1315;
+  Architecture 18/18; App.Wpf only `CaptureSurfaceLifecycleTests` + `PreviewBlockPicturesTests` 14/14; web `ci` (typecheck, lint,
+  Vitest 2037 in 88 files, build) passed, then the two bridge contract Vitest files 122/122 after the golden files; Playwright
+  `copyRichText.spec.ts` 7/7 (--workers=2).
+- Not run (machine-load rule): the rest of App.Wpf, FlaUI, Snap; Folio was not started. Not verified: that a shown WebView2 in a
+  window off every monitor draws (if it does not, the marker check gives no surface pictures and those blocks keep their source;
+  nothing becomes visible); that creating the controller in the no-activate window never moves focus; surface pictures of
+  Vega and maps in Edge (Playwright covers KaTeX and Mermaid); pasting into Word/Outlook (folio-u6y.7).

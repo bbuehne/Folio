@@ -142,6 +142,24 @@ public sealed class BlockPicturesTests
     }
 
     [Fact]
+    public async Task A_picture_drawn_on_the_capture_surface_is_pasted_at_its_own_size_and_one_without_any_size_at_its_pixels()
+    {
+        // folio-5ct: off-screen blocks come from the page without a size; the surface's picture brings one (or none).
+        ClipboardRichSelectionResult selection = Selection();
+        selection = selection with { Blocks = [.. selection.Blocks!.Select(b => b with { X = null, Y = null, Width = null, Height = null, PasteWidth = null, PasteHeight = null })] };
+        byte[] formula = FakePng(57, 29);
+        byte[] diagram = FakePng(300, 120);
+        RichClipboardContent content = await RichClipboard.BuildAsync(
+            selection, NoFolder, null, [new BlockPicture(formula, 40, 20), new BlockPicture(diagram)], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, content.BlocksPictured);
+        Assert.Contains($"alt=\"$\\pi r^2$\" width=\"40\" height=\"20\" style=\"vertical-align:middle\">", content.Html, StringComparison.Ordinal);
+        Assert.Contains($"<div><img src=\"data:image/png;base64,{Convert.ToBase64String(diagram)}\" alt=\"flowchart LR\n  A --&gt; B\"></div>", content.Html, StringComparison.Ordinal);
+        Assert.Contains("{\\pict\\pngblip\\picw57\\pich29\\picwgoal600\\pichgoal300\n", content.Rtf, StringComparison.Ordinal);
+        Assert.Contains("{\\pict\\pngblip\\picw300\\pich120", content.Rtf, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_block_without_a_picture_keeps_its_source_as_code_in_both_forms()
     {
         RichClipboardContent content = await RichClipboard.BuildAsync(Selection(), NoFolder, null, [FakePng(), null], TestContext.Current.CancellationToken);
@@ -248,7 +266,7 @@ public sealed class BlockPicturesTests
                 new RichClipboardBlock { Token = Token(0), Kind = "mermaid", Source = "<b>&\"</b>\n{\\par}\tü", Display = true, X = 0, Y = 0, Width = 1, Height = 1, PasteWidth = 1, PasteHeight = 1 },
             ],
         };
-        RichClipboardContent content = await RichClipboard.BuildAsync(selection, NoFolder, null, [null], TestContext.Current.CancellationToken);
+        RichClipboardContent content = await RichClipboard.BuildAsync(selection, NoFolder, null, (byte[]?[])[null], TestContext.Current.CancellationToken);
 
         Assert.Contains("<code>&lt;b&gt;&amp;\"&lt;/b&gt;\n{\\par}\tü</code>", content.Html, StringComparison.Ordinal);
         Assert.Equal("{\\rtf1 {\\f1\\fs20 <b>&\"</b>\\line \\{\\\\par\\}    \\u252?}}", content.Rtf);

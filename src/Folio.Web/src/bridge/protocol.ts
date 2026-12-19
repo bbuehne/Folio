@@ -788,11 +788,19 @@ export interface ExportHtmlResult {
  * the host puts its picture (cut from a capture of the page) or its source there. Until `clipboard.captureDone` the page
  * hides the selection highlight and block controls on those blocks. `text` always carries the source. Errors: `not_found`
  * (the document is not open in this page).
+ *
+ * Light, off-screen pictures (folio-5ct, ADR 0621 second amendment): pictures are always of the light theme. A block carries a
+ * rectangle only when it is drawn, wholly visible and the page shows the light theme (a capture of the page then gives the
+ * light picture). When `offscreen` is also true the host can draw blocks again on its hidden capture surface (light theme), so
+ * the page lists every formula, diagram, chart or map of the selection (up to 64) with what that surface renders it from
+ * (`renderSource`, `language`), rectangle or not.
  */
 export interface ClipboardRichSelectionPayload {
   docId: string;
   /** True when the host can capture the page, so the page lists `blocks` (folio-u6y.6). Absent means false. */
   pictures?: boolean;
+  /** True when the host also has the off-screen capture surface (folio-5ct): list every block, not only visible ones. */
+  offscreen?: boolean;
 }
 
 /**
@@ -809,18 +817,25 @@ export interface RichClipboardBlock {
   source: string;
   /** True for display math and every diagram, chart or map (a paragraph of its own); false for inline math. */
   display: boolean;
-  /** Left edge in the viewport, CSS pixels. */
-  x: number;
+  /**
+   * What the off-screen capture surface renders the block from (folio-5ct): the TeX of a formula (no dollars), the fence text
+   * of a diagram, chart or map. Absent unless the page was asked for `offscreen`.
+   */
+  renderSource?: string;
+  /** The fence language of a chart or map (`vega`, `vega-lite`, `geojson`, `topojson`), when known (folio-5ct). */
+  language?: string;
+  /** Left edge in the viewport, CSS pixels. Absent, with `y`, `width` and `height`, when the block is not to be cut from the page. */
+  x?: number;
   /** Top edge in the viewport, CSS pixels. */
-  y: number;
+  y?: number;
   /** Width on screen, CSS pixels (at the view's content zoom). */
-  width: number;
+  width?: number;
   /** Height on screen, CSS pixels (at the view's content zoom). */
-  height: number;
-  /** The width to paste the picture at: CSS pixels at 100 % content zoom. */
-  pasteWidth: Int;
-  /** The height to paste the picture at: CSS pixels at 100 % content zoom. */
-  pasteHeight: Int;
+  height?: number;
+  /** The width to paste the picture at: CSS pixels at 100 % content zoom. Absent: the size the capture surface draws it at. */
+  pasteWidth?: Int;
+  /** The height to paste the picture at: CSS pixels at 100 % content zoom. Absent with `pasteWidth`. */
+  pasteHeight?: Int;
 }
 
 /**
@@ -863,6 +878,11 @@ export interface ClipboardRichSelectionResult {
   viewportWidth?: number;
   /** The page's viewport height in CSS pixels (`innerHeight`) when `blocks` were measured. */
   viewportHeight?: number;
+  /**
+   * The width of the preview's text column in CSS pixels at 100 % content zoom (folio-5ct): the capture surface lays blocks out
+   * at this width, so wide diagrams and charts wrap and scale as in the preview.
+   */
+  contentWidth?: number;
 }
 
 // ---- M7: MCP render report (folio-8mi) --------------------------------------------------------

@@ -87,6 +87,7 @@ internal sealed class EditorHostService : IAsyncDisposable
     private bool _spareScheduled;
     private System.Windows.Threading.DispatcherTimer? _spareMemoryTimer;
     private HtmlViewKeys? _htmlKeys;
+    private readonly BlockCaptureSurface _captureSurface;
 
     public EditorHostService(
         AppWebEnvironment environment,
@@ -109,6 +110,10 @@ internal sealed class EditorHostService : IAsyncDisposable
         _pageLog = loggers.CreateLogger("Folio.Editor.Page");
         _htmlLog = loggers.CreateLogger("Folio.HtmlView");
         _pdfLog = loggers.CreateLogger("Folio.PdfView");
+        // Copy as Rich Text pictures of every block, light theme, off screen (folio-5ct): no WebView until a copy needs it.
+        ILogger captureLog = loggers.CreateLogger("Folio.CaptureSurface");
+        _captureSurface = new BlockCaptureSurface(
+            ct => WebViewCaptureView.CreateAsync(environment, captureLog, Options.BuildId, ct), TimeProvider.System, captureLog);
         Context.ThemeChanged += OnAppStateChanged;
         Context.SettingsChanged += OnAppStateChanged;
     }
@@ -261,6 +266,8 @@ internal sealed class EditorHostService : IAsyncDisposable
         {
             await ReleaseAsync(editor, drain: false).ConfigureAwait(true);
         }
+
+        await _captureSurface.DisposeAsync().ConfigureAwait(true);
     }
 
     /// <summary>The theme the page should show, from the shell's effective theme and Windows' settings.</summary>
@@ -296,7 +303,7 @@ internal sealed class EditorHostService : IAsyncDisposable
             spare.Label.Value = session.DocId;
         }
 
-        session.Attach(view.Endpoint, view, view);
+        session.Attach(view.Endpoint, view, view, _captureSurface);
         view.DocumentOpened += (_, info) =>
         {
             session.NotifyDocumentOpened(info.Version);

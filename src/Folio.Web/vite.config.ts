@@ -390,6 +390,8 @@ export default defineConfig({
         editor: resolve(import.meta.dirname, 'editor.html'),
         // The Explorer preview pane page of Folio.PreviewHandler.exe (folio-4x5.4, ADR 0736).
         'explorer-preview': resolve(import.meta.dirname, 'explorer-preview.html'),
+        // The Copy as Rich Text capture surface (folio-5ct, ADR 0621 second amendment).
+        capture: resolve(import.meta.dirname, 'capture.html'),
       },
     },
   },

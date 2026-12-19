@@ -57,7 +57,7 @@ public sealed class CopyRichTextTests : IAsyncDisposable
         _dir.Dispose();
     }
 
-    private async Task StartAsync(string name = "notes.md", string text = "# Notes\n\n![chart](images/chart.png)\n", bool connect = true, IPreviewPictureSource? pictures = null)
+    private async Task StartAsync(string name = "notes.md", string text = "# Notes\n\n![chart](images/chart.png)\n", bool connect = true, IPreviewPictureSource? pictures = null, IBlockRenderSurface? surface = null)
     {
         _docPath = Path.Combine(_dir.Path, name);
         Directory.CreateDirectory(Path.Combine(_dir.Path, "images"));
@@ -70,7 +70,7 @@ public sealed class CopyRichTextTests : IAsyncDisposable
             var context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US", _clipboard);
             _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
-            _session.Attach(_page.Endpoint, pictures: pictures);
+            _session.Attach(_page.Endpoint, pictures: pictures, surface: surface);
             _page.Endpoint.SetHelloHandler(_session.HelloAsync);
             _page.Endpoint.HandshakeCompleted += (_, _) => _ = OpenInPageAsync();
             return Task.CompletedTask;
@@ -227,6 +227,96 @@ public sealed class CopyRichTextTests : IAsyncDisposable
         int count = 0;
         for (int i = text.IndexOf(value, StringComparison.Ordinal); i >= 0; i = text.IndexOf(value, i + 1, StringComparison.Ordinal)) count++;
         return count;
+    }
+
+    /// <summary>
+    /// The page's answer with offscreen (folio-5ct): the formula is visible on a light page (a rectangle, the fast path), the
+    /// diagram is off screen (no rectangle, no size; the surface draws it from its source).
+    /// </summary>
+    private void PageSelectsBlocksOffScreen()
+    {
+        string formula = $"folio-block-picture-{Nonce}-0";
+        string diagram = $"folio-block-picture-{Nonce}-1";
+        _page.RichSelection = new ClipboardRichSelectionResult
+        {
+            Empty = false,
+            Html = $"<div><p>Area <img src=\"{formula}\" alt=\"$r^2$\" width=\"20\" height=\"10\" style=\"vertical-align:middle\"></p><div><img src=\"{diagram}\" alt=\"graph TD\"></div></div>",
+            Text = "Area $r^2$\n\ngraph TD\n",
+            Rtf = $"{{\\rtf1\\ansi {{\\pard Area {{\\*\\folioblock {formula}}}\\par}}{{\\pard {{\\*\\folioblock {diagram}}}\\par}}}}",
+            Images = [],
+            Blocks =
+            [
+                new RichClipboardBlock { Token = formula, Kind = "math", Source = "$r^2$", Display = false, RenderSource = "r^2", X = 10.5, Y = 20, Width = 30, Height = 15, PasteWidth = 20, PasteHeight = 10 },
+                new RichClipboardBlock { Token = diagram, Kind = "mermaid", Source = "graph TD", Display = true, RenderSource = "graph TD\n" },
+            ],
+            ViewportWidth = 800,
+            ViewportHeight = 600,
+            ContentWidth = 712,
+        };
+    }
+
+    [Fact]
+    public async Task With_the_capture_surface_the_page_lists_every_block_and_the_ones_not_cut_from_it_are_drawn_off_screen()
+    {
+        var pictures = new FakePictures();
+        var surface = new FakeSurface();
+        await StartAsync(pictures: pictures, surface: surface);
+        PageSelectsBlocksOffScreen();
+
+        Assert.True(await OnUi(() => Tab.CopyRichTextAsync(Ct)));
+
+        ClipboardRichSelectionPayload asked = Assert.Single(_page.RichSelectionRequests);
+        Assert.True(asked.Pictures);
+        Assert.True(asked.Offscreen);
+        // The visible formula is cut from the page; only the diagram goes to the surface, with what the page drew it from.
+        Assert.Equal([new BlockPictureBox(10.5, 20, 30, 15)], Assert.Single(pictures.Requests).Blocks);
+        (IReadOnlyList<CaptureBlockInput> inputs, double? width) = Assert.Single(surface.Requests);
+        Assert.Equal([new CaptureBlockInput("mermaid", "graph TD\n", true, null)], inputs);
+        Assert.Equal(712, width);
+        await _page.WaitForAsync("clipboard.captureDone");
+
+        string fragment = CfHtml.Parse(_clipboard.RichText!.CfHtml).Fragment;
+        string data = $"data:image/png;base64,{Convert.ToBase64String(Png)}";
+        // The surface's picture is pasted at the size the surface drew it.
+        Assert.Contains($"<div><img src=\"{data}\" alt=\"graph TD\" width=\"77\" height=\"33\"></div>", fragment, StringComparison.Ordinal);
+        Assert.Contains($"<img src=\"{data}\" alt=\"$r^2$\" width=\"20\" height=\"10\" style=\"vertical-align:middle\">", fragment, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(_clipboard.RichText.Rtf!, "{\\pict\\pngblip"));
+    }
+
+    [Fact]
+    public async Task Without_a_page_capture_every_block_goes_to_the_surface_and_a_failing_surface_leaves_the_sources()
+    {
+        var surface = new FakeSurface { Failure = new InvalidOperationException("The capture surface is not off screen.") };
+        await StartAsync(surface: surface);
+        PageSelectsBlocksOffScreen();
+
+        Assert.True(await OnUi(() => Tab.CopyRichTextAsync(Ct)));
+
+        ClipboardRichSelectionPayload asked = Assert.Single(_page.RichSelectionRequests);
+        Assert.True(asked.Pictures);
+        Assert.True(asked.Offscreen);
+        (IReadOnlyList<CaptureBlockInput> inputs, _) = Assert.Single(surface.Requests);
+        Assert.Equal(["r^2", "graph TD\n"], inputs.Select(i => i.Source));
+        string fragment = CfHtml.Parse(_clipboard.RichText!.CfHtml).Fragment;
+        Assert.Contains("<p>Area <code style=\"font-family:Consolas,'Courier New',monospace\">$r^2$</code></p>", fragment, StringComparison.Ordinal);
+        Assert.Contains("<code>graph TD</code></pre>", fragment, StringComparison.Ordinal);
+        Assert.Empty(_dialogs.Errors);
+    }
+
+    /// <summary>A capture surface that draws every block as <see cref="Png"/> at 77 x 33, or fails with <see cref="Failure"/>.</summary>
+    private sealed class FakeSurface : IBlockRenderSurface
+    {
+        public List<(IReadOnlyList<CaptureBlockInput> Blocks, double? ContentWidth)> Requests { get; } = [];
+
+        public Exception? Failure { get; init; }
+
+        public Task<IReadOnlyList<BlockPicture?>> RenderPicturesAsync(IReadOnlyList<CaptureBlockInput> blocks, double? contentWidth, CancellationToken cancellationToken)
+        {
+            Requests.Add((blocks, contentWidth));
+            return Failure is { } failure
+                ? Task.FromException<IReadOnlyList<BlockPicture?>>(failure)
+                : Task.FromResult<IReadOnlyList<BlockPicture?>>([.. blocks.Select(_ => (BlockPicture?)new BlockPicture(Png, 77, 33))]);
+        }
     }
 
     /// <summary>A picture source that answers every box with <see cref="Png"/>, or fails with <see cref="Failure"/>.</summary>

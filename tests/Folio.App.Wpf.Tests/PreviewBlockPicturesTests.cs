@@ -63,6 +63,52 @@ public sealed class PreviewBlockPicturesTests
         return colours;
     }
 
+    /// <summary>A capture of the capture surface: <see cref="Capture"/> with the marker square of <paramref name="step"/> at the top left.</summary>
+    private static byte[] SurfaceCapture(int width, int height, (int X, int Y, int Width, int Height) block, long step, int markerPixels)
+    {
+        BitmapSource page = Decode(Capture(width, height, block));
+        var converted = new FormatConvertedBitmap(page, PixelFormats.Bgra32, null, 0);
+        int stride = width * 4;
+        byte[] pixels = new byte[stride * height];
+        converted.CopyPixels(pixels, stride, 0);
+        (byte r, byte g, byte b) = CaptureMarker.ColorOf(step);
+        for (int y = 0; y < markerPixels; y++)
+        {
+            for (int x = 0; x < markerPixels; x++)
+            {
+                int at = (y * stride) + (x * 4);
+                (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = (b, g, r, 0xFF);
+            }
+        }
+
+        return Png(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride));
+    }
+
+    [Fact]
+    public void A_surface_capture_showing_the_step_marker_is_cut_and_any_other_frame_gives_nothing()
+    {
+        Sta.Run(() =>
+        {
+            // folio-5ct: a 100 x 50 CSS-pixel surface captured at 150 %; the marker is 8 CSS pixels, so 12 device pixels.
+            byte[] capture = SurfaceCapture(150, 75, (30, 21, 45, 24), step: 6, markerPixels: 12);
+            var shot = new CaptureShot(new BlockPictureBox(20, 14, 30, 16), 100, 50, Step: 6);
+
+            byte[]? picture = PreviewBlockPictures.CutShot(capture, shot);
+
+            Assert.NotNull(picture);
+            BitmapSource cut = Decode(picture);
+            Assert.Equal((45, 24), (cut.PixelWidth, cut.PixelHeight));
+            Assert.Equal([Block], Colours(cut).Select(c => Color.FromRgb(c.R, c.G, c.B)).Distinct());
+
+            // An earlier frame (the marker of the step before), a blank surface, and a capture of another size: no picture.
+            Assert.Null(PreviewBlockPictures.CutShot(capture, shot with { Step = 7 }));
+            Assert.Null(PreviewBlockPictures.CutShot(Capture(150, 75, (30, 21, 45, 24)), shot));
+            Assert.Null(PreviewBlockPictures.CutShot(capture, shot with { ViewportWidth = 140 }));
+            // A box not wholly in the capture.
+            Assert.Null(PreviewBlockPictures.CutShot(capture, shot with { Box = new BlockPictureBox(90, 14, 30, 16) }));
+        });
+    }
+
     [Fact]
     public void Each_box_is_cut_at_the_capture_scale_as_an_opaque_png_of_just_the_block()
     {

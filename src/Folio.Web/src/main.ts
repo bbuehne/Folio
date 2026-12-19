@@ -601,7 +601,7 @@ async function connectHost(): Promise<void> {
         const snapshot = session.exportSnapshot(docId);
         return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId), theme });
       },
-      richSelection: ({ docId, pictures }) => (pictures === true ? richCopy.selectionWithPictures(docId) : richCopy.selection(docId)),
+      richSelection: ({ docId, pictures, offscreen }) => (pictures === true ? richCopy.selectionWithPictures(docId, offscreen === true) : richCopy.selection(docId)),
       captureDone: ({ docId }) => {
         richCopy.captureDone(docId);
       },

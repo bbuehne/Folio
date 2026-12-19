@@ -5,6 +5,9 @@
 - **Task:** folio-u6y.3
 - **Amended by:** the amendment below (folio-u6y.6, 2026-12-18, Accepted (revisit)): drawn, visible blocks are copied as
   pictures, with the source as alt text and in the plain text; every other block is still copied as its source.
+- **Amended again by** the second amendment below (folio-5ct, 2026-12-19, Accepted (revisit), owner q58): every block of the
+  selection is pictured, always in the light theme, the ones not visible on a light page drawn again on a hidden, off-screen
+  capture surface.
 
 ## Context
 
@@ -121,3 +124,126 @@ layout for the capture.
 - A real `CapturePreviewAsync` cut against a live page (window tests were not run here). The cut is tested on a fake capture;
   the page's boxes are tested in Edge with real KaTeX layout (Playwright) and with stubbed layout (Vitest).
 - Mermaid, Vega and map boxes in real layout (the Playwright test covers formulas only).
+
+## Second amendment: light pictures of every block, drawn on a hidden capture surface (folio-5ct, 2026-12-19, Accepted (revisit))
+
+### Context
+
+The first amendment pictured only blocks that were drawn and wholly visible, as rendered: a Select All over a long document
+pictured the blocks on screen only, and a dark theme gave light-on-dark pictures. The owner chose (q58, option A) to render the
+selected blocks on a hidden, off-screen capture surface with no visible change on screen, and to make every picture light,
+whatever the app theme.
+
+What WebView2 documents about drawing without being seen (Microsoft Learn, WebView2 reference 1.0.4370.26, checked through
+Context7, and the browser-flags page):
+
+- `CoreWebView2Controller.IsVisible = false`: "the WebView is transparent and is not rendered". A hidden controller (or a hidden
+  parent window) therefore cannot be captured; there is no documented offscreen or windowless rendering mode for the HWND
+  controller.
+- `CoreWebView2.CapturePreviewAsync` "captures an image of what WebView is displaying"; nothing is said about occluded or
+  off-screen windows.
+- Chromium's native window occlusion is not a documented WebView2 switch (the flags page does not list it, and flags are "not
+  for production"), so no browser argument is used.
+
+No documented API renders a WebView2 that is not shown. What is documented is that a shown, visible controller renders. A window
+can be shown (`WS_VISIBLE`) where no monitor displays it: that is the approach, with a check in every capture that the frame is
+the one asked for, so a surface that does not draw (if Windows or Chromium treated the off-screen window as occluded) gives no
+picture rather than a wrong one.
+
+### Decision
+
+- **Which blocks.** The host asks `clipboard.richSelection` with `pictures` and, when it has the surface, `offscreen`. The page
+  lists every formula, diagram, chart or map of the selection (at most 64; later ones keep their source) with what the preview drew
+  it from (`renderSource`: the TeX, or the fence text; `language`: the fence language) and the preview's text column at 100 %
+  zoom (`contentWidth`). A block also gets its viewport rectangle only when it is drawn, wholly visible **and the page shows the
+  light theme**; a dark or high-contrast page gives none (and holds no highlight).
+- **Fast path, light only.** Blocks with a rectangle are cut from one `CapturePreviewAsync` of the editor page as before
+  (folio-u6y.6). On a light page this is the same light picture the surface would draw (same renderers, same stylesheets);
+  `clipboard.captureDone` follows. Every block still without a picture goes to the surface.
+- **The surface (shell, `WebViewCaptureView`).** A WebView2 controller of the app environment (same browser process, same
+  WebView2 thread) parented to a window of its own:
+  - `WS_POPUP`, created without `WS_VISIBLE`, extended styles `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`: never in
+    the taskbar or Alt+Tab, never activated, not even by a click, mouse input passes through;
+  - placed 2000 device pixels left of the virtual screen (the union of all monitors), and checked with
+    `MonitorFromRect(MONITOR_DEFAULTTONULL)` after creation, after every resize and before every capture; when a monitor could
+    show it (a display added on that side), it is moved again, and if it still touches one the capture is refused and the block
+    keeps its source;
+  - only then shown with `SW_SHOWNOACTIVATE`; moved and sized only with `SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER`;
+    the controller is never given focus (a `GotFocus` is logged as a fault).
+  - The page is `capture.html`: the app pages' lockdown (no navigation off the app origin, every other request answered 403, no
+    dev tools, context menus or browser keys in any build), a stricter CSP than the editor (images only from the app, `data:` and
+    `blob:`; no remote content, no document folder), no bridge (web messages from the app origin only, checked like the bridge's),
+    and it never loads user HTML. Charts that read data files cannot read them here and keep their source.
+- **Rendering (web, `src/capture/`).** The page always shows the light theme. Each block is written back as the Markdown it came
+  from by the Markdown module's own serializer (fences long enough, dollars as the math syntax needs) and rendered by the
+  preview's own pipeline: render worker and sanitizer, KaTeX with its fonts, Mermaid, Vega and maps with their scoped
+  sanitizers, at the editor's text column width. Blocks pair with what was drawn by order and kind (and inline or display for
+  math); if the counts differ, no block of that copy is offered, so a picture can never stand for the wrong block.
+- **Capture.** Per block the page scrolls it to the top left, paints an 8 x 8 CSS-pixel marker square in the top-left corner in
+  a colour for this step (a palette of 8 saturated colours, consecutive steps differ, steps run on across copies), waits two
+  frames and reports the box and viewport. The host captures (`CapturePreviewAsync`), reads the marker pixel and cuts the box
+  (`PreviewBlockPictures.CutShot`) only when the marker shows this step's colour (each channel within 40); otherwise the frame
+  is stale or blank and the block keeps its source. The page draws at 100 %: the CSS box is the paste size.
+- **Lifecycle (`BlockCaptureSurface`).** Created on the first copy that needs it (no WebView before), one copy at a time, closed
+  after 60 s without a copy, closed at once when it fails (made again by the next copy), closed with the editor service.
+- **Caps and time.** The first amendment's caps stay (per picture and per copy, 64 blocks). The window is at most 4096 device
+  pixels on a side; a block larger than that is not wholly in the capture and keeps its source. Each copy has 10 s on the surface,
+  the surface's creation included; blocks the time does not reach keep their source, logged. The capture page bounds its own
+  render at 15 s so a stuck render never holds its queue.
+- **Theme: always light.** This replaces the first amendment's "captured as rendered".
+
+### Consequences
+
+- A Select All over a long document pastes every formula, diagram, chart and map as a light picture, without anything moving,
+  flashing or taking focus on screen, when the surface draws.
+- If the off-screen window does not draw on some machine (not documented either way; see Not verified), the marker check turns
+  every surface picture into the source: off-screen and dark-theme blocks then paste as their source, as before this amendment,
+  and visible blocks of a light page are still pictured by the fast path.
+- A user stylesheet (`preview.css`) is not applied on the surface; the fast path does apply it. Charts with data files and
+  remote images inside diagrams keep their source.
+- The first copy that needs the surface takes longer (a controller and the page load, typically well under the 10 s).
+
+### Alternatives rejected
+
+- `IsVisible = false`, a hidden or minimized window, `TrySuspend`: documented not to render.
+- Scroll each block into view in the editor page and back, or re-theme it there: visible (the owner's rule).
+- DevTools `Page.captureScreenshot` with `captureBeyondViewport` on the editor page: resizes the visible page for the capture.
+  On the hidden surface it would avoid scrolling, but `captureBeyondViewport` and `fromSurface` are experimental protocol fields;
+  the documented `CapturePreviewAsync` with the marker check is used instead.
+- A layered window with zero alpha, DWM cloaking: invisibility by composition tricks whose effect on Chromium's drawing is no
+  better documented than an off-screen position, and a wrong alpha would flash on screen. Off-screen placement cannot show
+  anything on a monitor whatever the drawing does.
+- Composition hosting (`CoreWebView2CompositionController`) into an offscreen visual: still needs a window, more code, no
+  documented gain for capture.
+- Command-line flags against occlusion (`--disable-features=...`): undocumented for WebView2 and would apply to every editor of
+  the shared browser process.
+
+### Platforms
+
+- **Logic:** which blocks and their render input (web `blockPictures.ts`, `richCopy.ts`); the capture page's rendering, pairing
+  and marker (`src/capture/`, standard DOM); the protocol, marker test and the driver (`CaptureSurfaceMessages`, `CaptureMarker`,
+  `CaptureSurfaceDriver` in Core); the clipboard forms (`RichClipboard`, `BlockPicture` with its own paste size). The shell only
+  hosts the view, keeps its window off screen and cuts pixels (`WebViewCaptureView`, `BlockCaptureSurface`,
+  `CaptureWindowGeometry`, `PreviewBlockPictures.CutShot`).
+- **Platform services:** `IBlockRenderSurface` (ViewModels) and `ICaptureSurfaceView` (Core). Windows: WebView2 in an off-screen,
+  never-activated popup, `CapturePreviewAsync`, WPF imaging.
+- **macOS:** an offscreen `WKWebView` (not in any window, or in a borderless `NSWindow` outside every `NSScreen` frame) loading the
+  same capture page, and `WKWebView.takeSnapshot(with:completionHandler:)` with a `WKSnapshotConfiguration` whose `rect` is the
+  block's box (`afterScreenUpdates` true); the marker check stays as the guard against a snapshot of an undrawn view. Same
+  messages through `WKScriptMessageHandler` / `evaluateJavaScript`.
+- **iOS companion (iPhone, iPad):** the same offscreen `WKWebView` + `takeSnapshot`, if the companion offers Copy as Rich Text.
+- **Linux (later):** WebKitGTK `webkit_web_view_get_snapshot` on an offscreen `WebKitWebView` (not checked).
+- **Data and protocol:** OS-neutral. Bridge additions are optional (`offscreen`; `renderSource`, `language`, optional rectangle and
+  paste size; `contentWidth`), so an older host gets the first amendment's behaviour (light pages only) and an older page lists
+  visible blocks only. The capture page's messages are JSON with no platform data.
+
+### Not verified
+
+- **That an off-screen, shown WebView2 window draws.** Not run on this machine (the task's machine-load rule forbids window tests
+  and starting Folio). The design does not depend on it for safety: a surface that does not draw gives no pictures (the marker
+  check), never a visible window or a wrong picture. It needs a CI or owner run (`RichClipboardPasteTests` style window test, or
+  Select All + Copy as Rich Text in a dark theme and pasting into WordPad).
+- That nothing takes focus or activation when the controller is created in a `WS_EX_NOACTIVATE` window on the shared WebView2
+  thread (documented styles; a `GotFocus` is logged if it happens).
+- Mermaid, Vega and map pictures from the surface against the preview's own drawing by eye; pasting into Word and Outlook
+  (folio-u6y.7).

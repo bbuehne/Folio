@@ -34,9 +34,13 @@ public sealed partial class BridgeSession
     /// text on the clipboard through <see cref="IClipboard.SetRichTextAsync"/>. Nothing is thrown for a page that is gone or a
     /// busy clipboard: the answer says why. Call on the UI thread.
     /// <para>With a picture source (folio-u6y.6) the page is asked for <c>pictures</c>: it lists the drawn, wholly visible
-    /// formulas, diagrams, charts and maps of the selection with their boxes, the source captures the page and cuts them out,
-    /// and they go on the clipboard as pictures; a block that cannot be captured keeps its source, with a line in the log. The
-    /// page is told <c>clipboard.captureDone</c> afterwards so it shows their selection highlight again.</para>
+    /// formulas, diagrams, charts and maps of the selection with their boxes when it shows the light theme, the source captures
+    /// the page and cuts them out, and they go on the clipboard as pictures. The page is told <c>clipboard.captureDone</c>
+    /// afterwards so it shows their selection highlight again.</para>
+    /// <para>With the capture surface (folio-5ct, ADR 0621 second amendment) the page is also asked for <c>offscreen</c>: it lists
+    /// every block of the selection, and every block the page capture did not picture is drawn again on the hidden surface in
+    /// the light theme and pictured there, within 10 s per copy. A block that gets no picture keeps its source, with a line in
+    /// the log.</para>
     /// </summary>
     public async Task<RichCopyAttempt> CopyRichSelectionAsync(CancellationToken cancellationToken = default)
     {
@@ -53,7 +57,12 @@ public sealed partial class BridgeSession
         ClipboardRichSelectionResult selection;
         try
         {
-            ClipboardRichSelectionPayload payload = new() { DocId = DocId, Pictures = _pictures is null ? null : true };
+            ClipboardRichSelectionPayload payload = new()
+            {
+                DocId = DocId,
+                Pictures = _pictures is null && _surface is null ? null : true,
+                Offscreen = _surface is null ? null : true,
+            };
             selection = await endpoint.RequestAsync(BridgeMessages.ClipboardRichSelection, payload, cancellationToken).ConfigureAwait(true);
         }
         catch (BridgeException e)
@@ -72,17 +81,21 @@ public sealed partial class BridgeSession
             return new RichCopyAttempt(RichCopyOutcome.NothingSelected);
         }
 
-        IReadOnlyList<byte[]?>? pictures = null;
+        IReadOnlyList<BlockPicture?>? pictures = null;
         if (selection.Blocks is { Count: > 0 } blocks)
         {
+            var found = new BlockPicture?[Math.Min(blocks.Count, BlockPictureLimits.MaxBlocks)];
             try
             {
-                pictures = await CapturePicturesAsync(selection, blocks, cancellationToken).ConfigureAwait(true);
+                await CapturePicturesAsync(selection, blocks, found, cancellationToken).ConfigureAwait(true);
             }
             finally
             {
                 Send(BridgeMessages.ClipboardCaptureDone, new ClipboardCaptureDonePayload { DocId = DocId });
             }
+
+            await RenderPicturesAsync(selection, blocks, found, cancellationToken).ConfigureAwait(true);
+            pictures = found;
         }
 
         PreviewContentPolicy policy = _policy ?? _openPolicy ?? PreviewContentPolicy.None;
@@ -121,33 +134,67 @@ public sealed partial class BridgeSession
     }
 
     /// <summary>
-    /// The pictures of the page's <paramref name="blocks"/> (at most <see cref="BlockPictureLimits.MaxBlocks"/>), or null when
-    /// there is no picture source or the capture failed: the blocks then keep their source. Throws only for cancellation.
+    /// The fast path (folio-u6y.6): the blocks the page gave a rectangle (drawn, wholly visible, light theme) are cut from one
+    /// capture of the page into <paramref name="found"/>. Nothing when there is no picture source or no such block; a failed
+    /// capture leaves them to the capture surface. Throws only for cancellation.
     /// </summary>
-    private async Task<IReadOnlyList<byte[]?>?> CapturePicturesAsync(
-        ClipboardRichSelectionResult selection, IReadOnlyList<RichClipboardBlock> blocks, CancellationToken cancellationToken)
+    private async Task CapturePicturesAsync(
+        ClipboardRichSelectionResult selection, IReadOnlyList<RichClipboardBlock> blocks, BlockPicture?[] found, CancellationToken cancellationToken)
     {
-        if (_pictures is not { } source)
+        List<int> boxed = [.. Enumerable.Range(0, found.Length).Where(i => blocks[i] is { X: not null, Y: not null, Width: not null, Height: not null })];
+        if (_pictures is not { } source || boxed.Count == 0)
         {
-            return null;
+            return;
         }
 
         if (selection.ViewportWidth is not { } width || selection.ViewportHeight is not { } height)
         {
-            _log.LogInformation("Copy as rich text of {Title}: the page gave no viewport size; formulas and diagrams are copied as their source", _tab.Title);
-            return null;
+            _log.LogInformation("Copy as rich text of {Title}: the page gave no viewport size; visible formulas and diagrams are not cut from it", _tab.Title);
+            return;
         }
 
         var request = new BlockPictureRequest(
-            width, height, [.. blocks.Take(BlockPictureLimits.MaxBlocks).Select(b => new BlockPictureBox(b.X, b.Y, b.Width, b.Height))]);
+            width, height, [.. boxed.Select(i => new BlockPictureBox(blocks[i].X!.Value, blocks[i].Y!.Value, blocks[i].Width!.Value, blocks[i].Height!.Value))]);
         try
         {
-            return await source.CapturePicturesAsync(request, cancellationToken).ConfigureAwait(true);
+            IReadOnlyList<byte[]?> cut = await source.CapturePicturesAsync(request, cancellationToken).ConfigureAwait(true);
+            for (int k = 0; k < boxed.Count && k < cut.Count; k++)
+            {
+                if (cut[k] is { } png) found[boxed[k]] = new BlockPicture(png);
+            }
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            _log.LogWarning("Copy as rich text of {Title}: the page could not be captured ({Type}: {Message}); formulas and diagrams are copied as their source", _tab.Title, e.GetType().Name, e.Message);
-            return null;
+            _log.LogWarning("Copy as rich text of {Title}: the page could not be captured ({Type}: {Message})", _tab.Title, e.GetType().Name, e.Message);
+        }
+    }
+
+    /// <summary>
+    /// The capture surface (folio-5ct): every block still without a picture that says what it is drawn from is drawn again in the
+    /// light theme off screen and pictured into <paramref name="found"/>. Nothing when there is no surface. Throws only for
+    /// cancellation.
+    /// </summary>
+    private async Task RenderPicturesAsync(
+        ClipboardRichSelectionResult selection, IReadOnlyList<RichClipboardBlock> blocks, BlockPicture?[] found, CancellationToken cancellationToken)
+    {
+        List<int> wanted = [.. Enumerable.Range(0, found.Length).Where(i => found[i] is null && blocks[i].RenderSource is not null)];
+        if (_surface is not { } surface || wanted.Count == 0)
+        {
+            return;
+        }
+
+        CaptureBlockInput[] inputs = [.. wanted.Select(i => new CaptureBlockInput(blocks[i].Kind ?? string.Empty, blocks[i].RenderSource!, blocks[i].Display, blocks[i].Language))];
+        try
+        {
+            IReadOnlyList<BlockPicture?> drawn = await surface.RenderPicturesAsync(inputs, selection.ContentWidth, cancellationToken).ConfigureAwait(true);
+            for (int k = 0; k < wanted.Count && k < drawn.Count; k++)
+            {
+                found[wanted[k]] = drawn[k];
+            }
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _log.LogWarning("Copy as rich text of {Title}: the capture surface failed ({Type}: {Message}); those formulas and diagrams are copied as their source", _tab.Title, e.GetType().Name, e.Message);
         }
     }
 

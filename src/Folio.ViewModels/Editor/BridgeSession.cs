@@ -70,6 +70,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     private BridgeEndpoint? _endpoint;
     private IContentPolicyTarget? _policyTarget;
     private IPreviewPictureSource? _pictures;
+    private IBlockRenderSurface? _surface;
     private PreviewContentPolicy? _policy;
     private PreviewContentPolicy? _openPolicy;
     private Task _policyUpdate = Task.CompletedTask;
@@ -156,7 +157,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// (unit tests), then policies go to the page only.</param>
     /// <param name="pictures">Captures the page for Copy as Rich Text pictures (folio-u6y.6); null when the page cannot be
     /// captured, then formulas and diagrams are copied as their source.</param>
-    public void Attach(BridgeEndpoint endpoint, IContentPolicyTarget? policyTarget = null, IPreviewPictureSource? pictures = null)
+    /// <param name="surface">The hidden capture surface (folio-5ct) that draws blocks again in the light theme, off screen
+    /// included; null when there is none, then only visible blocks of a light page are pictured.</param>
+    public void Attach(BridgeEndpoint endpoint, IContentPolicyTarget? policyTarget = null, IPreviewPictureSource? pictures = null, IBlockRenderSurface? surface = null)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -168,6 +171,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _endpoint = endpoint;
         _policyTarget = policyTarget;
         _pictures = pictures;
+        _surface = surface;
         endpoint.HandleRequest(BridgeMessages.LinkOpen, (p, _) => new ValueTask<LinkOpenResult>(OnUiAsync(() => OpenLinkAsync(p))));
         endpoint.HandleRequest(BridgeMessages.ContentRequestRemote, (p, _) => new ValueTask<ContentRequestRemoteResult>(OnUiAsync(() => AllowRemoteAsync(p))));
         endpoint.HandleRequest(BridgeMessages.ContentReadData, ReadDataAsync);

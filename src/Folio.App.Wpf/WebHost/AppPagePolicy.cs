@@ -40,6 +40,16 @@ public static class AppPagePolicy
         return new Uri($"{AppOrigin}/{EditorPage}?build={Uri.EscapeDataString(buildId)}");
     }
 
+    /// <summary>The Copy as Rich Text capture surface page (folio-5ct), relative to the <c>web\</c> folder.</summary>
+    public const string CapturePage = "capture.html";
+
+    /// <summary>The capture surface page URL, with the build id like <see cref="EditorPageUri"/>.</summary>
+    public static Uri CapturePageUri(string buildId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(buildId);
+        return new Uri($"{AppOrigin}/{CapturePage}?build={Uri.EscapeDataString(buildId)}");
+    }
+
     /// <summary>
     /// True if <paramref name="uri"/> is a page or resource of the app origin. Uses the same rules
     /// as the bridge origin check (ADR 0047): exact <c>https://app.folio.invalid</c>, ASCII only,

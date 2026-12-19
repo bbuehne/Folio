@@ -42,6 +42,40 @@ internal static class PreviewBlockPictures
     }
 
     /// <summary>
+    /// The picture of <paramref name="shot"/> in a capture of the capture surface (folio-5ct): null when the capture does not
+    /// match the viewport, does not show the marker of the shot's step at the page's top left (an earlier frame, a surface that
+    /// does not draw), or the box is not wholly in it.
+    /// </summary>
+    /// <exception cref="NotSupportedException">The capture is not an image WPF can decode.</exception>
+    public static byte[]? CutShot(byte[] capturePng, CaptureShot shot)
+    {
+        ArgumentNullException.ThrowIfNull(capturePng);
+        ArgumentNullException.ThrowIfNull(shot);
+        BitmapSource capture = Decode(capturePng);
+        if (BlockPictureLimits.DeviceScale(capture.PixelWidth, capture.PixelHeight, shot.ViewportWidth, shot.ViewportHeight) is not { } scale)
+        {
+            return null;
+        }
+
+        // The middle of the marker square, in device pixels.
+        int at = (int)Math.Floor(CaptureMarker.Size / 2 * scale);
+        if (at >= capture.PixelWidth || at >= capture.PixelHeight || !MarkerMatches(capture, at, shot.Step))
+        {
+            return null;
+        }
+
+        return BlockPictureLimits.Crop(shot.Box, scale, capture.PixelWidth, capture.PixelHeight) is { } rect ? Encode(capture, rect) : null;
+    }
+
+    private static bool MarkerMatches(BitmapSource capture, int at, long step)
+    {
+        var pixel = new FormatConvertedBitmap(new CroppedBitmap(capture, new Int32Rect(at, at, 1, 1)), PixelFormats.Bgra32, null, 0);
+        byte[] bgra = new byte[4];
+        pixel.CopyPixels(bgra, 4, 0);
+        return CaptureMarker.Matches(bgra[2], bgra[1], bgra[0], step);
+    }
+
+    /// <summary>
     /// <paramref name="rect"/> of <paramref name="capture"/> as a PNG within the caps, or null when it stays over
     /// <see cref="BlockPictureLimits.MaxPngBytes"/> at the smallest size tried.
     /// </summary>

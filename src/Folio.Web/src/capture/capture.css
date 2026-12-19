@@ -1,0 +1,42 @@
+/*
+ * The capture surface (folio-5ct, ADR 0621 second amendment). Always the light theme. One block is shown at a time below and
+ * to the right of the marker square, which the host reads in each capture to know the capture shows this step and not an
+ * earlier frame.
+ */
+html,
+body {
+  margin: 0;
+  background: #ffffff;
+}
+
+#folio-capture-marker {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  z-index: 10;
+}
+
+/* Not a scroll container here: the pane is as large as what it shows, at a fixed offset from the marker. */
+.folio-capture-pane.folio-pane-preview {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  overflow: visible;
+}
+
+/* The preview's text column width (the editor page's article border box at 100 % zoom). */
+.folio-capture-pane .folio-markdown {
+  width: var(--folio-capture-width, 980px);
+  max-width: none;
+  margin: 0;
+}
+
+.folio-capture-pane .folio-markdown [hidden] {
+  display: none !important;
+}
+
+.folio-capture-pane > .folio-remote-bar {
+  display: none !important;
+}

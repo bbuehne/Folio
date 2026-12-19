@@ -4,7 +4,7 @@
 // the placeholders that stand for them in the HTML and RTF, and the selection highlight held off them until the host is done.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContentPolicy } from '../../../src/bridge/protocol';
-import { BLOCK_PICTURE_TOKEN, CAPTURE_ATTRIBUTE, measureBlock, pictureBox } from '../../../src/clipboard/blockPictures';
+import { BLOCK_PICTURE_TOKEN, CAPTURE_ATTRIBUTE, MAX_PICTURE_BLOCKS, measureBlock, pictureBox } from '../../../src/clipboard/blockPictures';
 import { CAPTURE_HOLD_MS, RichCopy } from '../../../src/clipboard/richCopy';
 
 const POLICY: ContentPolicy = { resourceBase: 'https://doc-0123456789abcdef.folio.invalid/', remoteAllowed: false };
@@ -237,6 +237,65 @@ describe('RichCopy.selectionWithPictures', () => {
     expect(result.blocks).toEqual([]);
     expect(copy.capturing).toHaveLength(0);
     expect({ ...result, blocks: undefined, viewportWidth: undefined, viewportHeight: undefined }).toEqual(copy.selection('d1'));
+  });
+
+  it('pictures nothing of a dark page: its pictures would be dark (folio-5ct)', async () => {
+    const { root, article } = pane(INLINE_MATH + MERMAID);
+    const { glyphs, svg } = parts(article);
+    box(glyphs, 42, 12, 30, 16);
+    box(svg, 150, 70, 300, 180);
+    document.documentElement.setAttribute('data-folio-theme', 'dark');
+    try {
+      selectAll(article);
+      const result = await copyOf(root).selectionWithPictures('d1');
+      expect(result.blocks).toEqual([]);
+      expect(result.html).toContain('<pre style="');
+      expect(article.querySelectorAll(`[${CAPTURE_ATTRIBUTE}]`)).toHaveLength(0);
+    } finally {
+      document.documentElement.removeAttribute('data-folio-theme');
+    }
+  });
+
+  it('with offscreen, lists every block with what the capture surface draws it from, a rectangle only where it is visible (folio-5ct)', async () => {
+    const { root, article } = pane(INLINE_MATH + MERMAID);
+    const { glyphs, svg } = parts(article);
+    box(glyphs, 42, 12, 30, 16);
+    box(svg, 150, 300, 300, 180); // scrolled partly out of the pane
+    box(article, 0, 0, 1200, 2000);
+    selectAll(article);
+
+    const result = await copyOf(root, 2).selectionWithPictures('d1', true);
+
+    expect(result.blocks).toEqual([
+      {
+        token: `folio-block-picture-${NONCE}-0`, kind: 'math', source: '$\\pi r^2$', display: false, renderSource: '\\pi r^2',
+        x: 41, y: 11, width: 32, height: 18, pasteWidth: 16, pasteHeight: 9,
+      },
+      { token: `folio-block-picture-${NONCE}-1`, kind: 'mermaid', source: 'graph TD\n  A --> B', display: true, renderSource: 'graph TD\n  A --> B\n' },
+    ]);
+    expect(result.contentWidth).toBe(600);
+    // The off-screen block is a placeholder without a size; the host gives it the surface's.
+    const copied = document.createElement('template');
+    copied.innerHTML = result.html;
+    const diagramImg = copied.content.querySelectorAll('img')[1];
+    expect(diagramImg?.getAttribute('src')).toBe(`folio-block-picture-${NONCE}-1`);
+    expect(diagramImg?.hasAttribute('width')).toBe(false);
+    expect(copied.content.querySelector('pre')).toBeNull();
+    // Only the block cut from the page is held out of the highlight.
+    expect([...article.querySelectorAll(`[${CAPTURE_ATTRIBUTE}]`)].map((el) => el.getAttribute('data-folio-block'))).toEqual(['math']);
+  });
+
+  it('with offscreen, offers at most 64 blocks; later ones keep their source', async () => {
+    const many = Array.from({ length: 70 }, () => INLINE_MATH).join('');
+    const { root, article } = pane(many);
+    selectAll(article);
+    const result = await copyOf(root).selectionWithPictures('d1', true);
+    expect(result.blocks).toHaveLength(MAX_PICTURE_BLOCKS);
+    expect(result.text.match(/\$\\pi r\^2\$/g)).toHaveLength(70);
+    const copied = document.createElement('template');
+    copied.innerHTML = result.html;
+    expect(copied.content.querySelectorAll('img')).toHaveLength(64);
+    expect(copied.content.querySelectorAll('code')).toHaveLength(6);
   });
 
   it('refuses another document', async () => {

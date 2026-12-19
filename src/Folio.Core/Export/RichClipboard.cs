@@ -106,7 +106,7 @@ public static partial class RichClipboard
         RichClipboardSources sources,
         Uri? sourceUrl = null,
         CancellationToken cancellationToken = default) =>
-        BuildAsync(selection, sources, sourceUrl, blockPictures: null, cancellationToken);
+        BuildAsync(selection, sources, sourceUrl, (IReadOnlyList<BlockPicture?>?)null, cancellationToken);
 
     /// <summary>
     /// As <see cref="BuildAsync(ClipboardRichSelectionResult, RichClipboardSources, Uri?, CancellationToken)"/>, with the
@@ -114,11 +114,25 @@ public static partial class RichClipboard
     /// when it was not captured. Null (or a short list) copies the remaining blocks as their source.
     /// </summary>
     /// <exception cref="ArgumentException">The selection is empty, or its HTML contains CF_HTML marker comments.</exception>
-    public static async Task<RichClipboardContent> BuildAsync(
+    public static Task<RichClipboardContent> BuildAsync(
         ClipboardRichSelectionResult selection,
         RichClipboardSources sources,
         Uri? sourceUrl,
         IReadOnlyList<byte[]?>? blockPictures,
+        CancellationToken cancellationToken = default) =>
+        BuildAsync(selection, sources, sourceUrl, blockPictures?.Select(static png => png is null ? null : new BlockPicture(png)).ToList(), cancellationToken);
+
+    /// <summary>
+    /// As <see cref="BuildAsync(ClipboardRichSelectionResult, RichClipboardSources, Uri?, IReadOnlyList{byte[]?}?, CancellationToken)"/>,
+    /// with each picture's paste size when it has its own (folio-5ct: a block drawn on the capture surface is pasted at the size
+    /// the surface drew it, the page gave none).
+    /// </summary>
+    /// <exception cref="ArgumentException">The selection is empty, or its HTML contains CF_HTML marker comments.</exception>
+    public static async Task<RichClipboardContent> BuildAsync(
+        ClipboardRichSelectionResult selection,
+        RichClipboardSources sources,
+        Uri? sourceUrl,
+        IReadOnlyList<BlockPicture?>? blockPictures,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(selection);
@@ -222,7 +236,7 @@ public static partial class RichClipboard
     /// the replacement of each valid token's whole <c>img</c> tag in the HTML and of its group in the RTF.
     /// </summary>
     private static (Dictionary<string, string> Html, Dictionary<string, string> Rtf, int Pictured, int AsSource) ResolveBlocks(
-        IReadOnlyList<RichClipboardBlock> blocks, string html, IReadOnlyList<byte[]?>? pictures, List<string> problems)
+        IReadOnlyList<RichClipboardBlock> blocks, string html, IReadOnlyList<BlockPicture?>? pictures, List<string> problems)
     {
         var htmlParts = new Dictionary<string, string>(StringComparer.Ordinal);
         var rtfParts = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -241,25 +255,29 @@ public static partial class RichClipboard
             }
 
             string source = block.Source ?? string.Empty;
-            byte[]? png = pictures is not null && i < pictures.Count ? pictures[i] : null;
+            BlockPicture? picture = pictures is not null && i < pictures.Count ? pictures[i] : null;
+            byte[]? png = picture?.Png;
             string? problem = png switch
             {
-                null => "not captured (not wholly visible, or the capture failed)",
+                null => "not captured (the capture surface could not draw it, or the capture failed)",
                 _ when !BlockPictureLimits.IsPng(png) => "the capture was not a PNG image",
                 _ when png.Length > BlockPictureLimits.MaxPngBytes => "the picture is over the size limit",
                 _ when png.LongLength > budget => "the copy's picture size limit was reached",
                 _ => null,
             };
-            long width = Math.Clamp(block.PasteWidth, 1, 10_000);
-            long height = Math.Clamp(block.PasteHeight, 1, 10_000);
+            // The picture's own size (drawn on the capture surface) or the page's (cut from it); else the PNG's pixels.
+            (long? width, long? height) = (picture?.PasteWidth ?? block.PasteWidth, picture?.PasteHeight ?? block.PasteHeight) is ({ } w, { } h)
+                ? (Math.Clamp(w, 1, 10_000), Math.Clamp(h, 1, 10_000))
+                : ((long?)null, (long?)null);
             if (problem is null && png is not null && Picture(png, width, height) is { } group)
             {
                 budget -= png.LongLength;
                 string style = block.Display ? string.Empty : " style=\"vertical-align:middle\"";
                 string alt = EscapeText(source).Replace("\"", "&quot;", StringComparison.Ordinal);
+                string size = width is { } sw && height is { } sh ? string.Create(CultureInfo.InvariantCulture, $" width=\"{sw}\" height=\"{sh}\"") : string.Empty;
                 htmlParts[token] = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"<img src=\"data:image/png;base64,{Convert.ToBase64String(png)}\" alt=\"{alt}\" width=\"{width}\" height=\"{height}\"{style}>");
+                    $"<img src=\"data:image/png;base64,{Convert.ToBase64String(png)}\" alt=\"{alt}\"{size}{style}>");
                 rtfParts[token] = group;
                 pictured++;
                 continue;

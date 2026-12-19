@@ -347,7 +347,15 @@ function installFakeWebView(): void {
 }
 
 /** Loads explorer-preview.html under the app origin with a fake `chrome.webview` (the preview handler's side). */
-export async function openExplorerPreviewPage(page: Page, serve?: (url: URL) => ServedResource | undefined): Promise<EditorPage> {
+export function openExplorerPreviewPage(page: Page, serve?: (url: URL) => ServedResource | undefined): Promise<EditorPage> {
+  return openBridgelessPage(page, 'explorer-preview.html', serve);
+}
+
+/**
+ * Loads a page without a bridge (`explorer-preview.html`, `capture.html`) under the app origin with a fake `chrome.webview`
+ * that records what the page posts (`window.__folioExplorer.posted`) and delivers `window.__folioExplorer.send`.
+ */
+export async function openBridgelessPage(page: Page, path: string, serve?: (url: URL) => ServedResource | undefined): Promise<EditorPage> {
   const result: EditorPage = { blocked: [], served: [], errors: [] };
   await routeApp(page.context(), result, serve);
   page.on('console', (m) => {
@@ -355,6 +363,6 @@ export async function openExplorerPreviewPage(page: Page, serve?: (url: URL) => 
   });
   page.on('pageerror', (e) => result.errors.push(e.message));
   await page.addInitScript(installFakeWebView);
-  await page.goto(`${APP_ORIGIN}/explorer-preview.html`);
+  await page.goto(`${APP_ORIGIN}/${path}`);
   return result;
 }

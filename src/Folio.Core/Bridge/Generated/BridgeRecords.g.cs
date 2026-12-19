@@ -1128,6 +1128,8 @@ public sealed record ExportHtmlResult
 /// <c>clipboard.richSelection</c> (H-&gt;W request, M6, folio-u6y.3, ADR 0620 to 0622): the page returns what is selected in the rendered Markdown preview of the document, cleaned like the export (<c>prepareContent</c>: no script, no app UI, no handlers) and in three forms the host puts on the clipboard: an HTML fragment (the host wraps it as CF_HTML), RTF and plain text. Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens (<c>folio-export-image-&lt;nonce&gt;-&lt;n&gt;</c>): in <c>html</c> as <c>src="&lt;token&gt;"</c>, in <c>rtf</c> as the group <c>{\*\folioimage &lt;token&gt;}</c>; the host resolves them (ADR 0622). An empty selection (or one outside the preview) is <c>empty: true</c> with empty strings. The Ctrl+C / context-menu path of the page reaches the host as <c>command.invoke</c> with <c>markdown.copyRichText</c>.
 /// 
 /// Pictures (folio-u6y.6, ADR 0621 amendment): when <c>pictures</c> is true the page also lists, as <c>blocks</c>, each formula, diagram, chart or map of the selection that is rendered and wholly visible, with its rectangle. In <c>html</c> such a block is then <c>&lt;img src="&lt;token&gt;" alt="&lt;source&gt;"&gt;</c> (<c>folio-block-picture-&lt;nonce&gt;-&lt;n&gt;</c>), in <c>rtf</c> the group <c>{\*\folioblock &lt;token&gt;}</c>; the host puts its picture (cut from a capture of the page) or its source there. Until <c>clipboard.captureDone</c> the page hides the selection highlight and block controls on those blocks. <c>text</c> always carries the source. Errors: <c>not_found</c> (the document is not open in this page).
+/// 
+/// Light, off-screen pictures (folio-5ct, ADR 0621 second amendment): pictures are always of the light theme. A block carries a rectangle only when it is drawn, wholly visible and the page shows the light theme (a capture of the page then gives the light picture). When <c>offscreen</c> is also true the host can draw blocks again on its hidden capture surface (light theme), so the page lists every formula, diagram, chart or map of the selection (up to 64) with what that surface renders it from (<c>renderSource</c>, <c>language</c>), rectangle or not.
 /// </summary>
 public sealed record ClipboardRichSelectionPayload
 {
@@ -1139,6 +1141,12 @@ public sealed record ClipboardRichSelectionPayload
     /// </summary>
     [JsonPropertyName("pictures")]
     public bool? Pictures { get; init; }
+
+    /// <summary>
+    /// True when the host also has the off-screen capture surface (folio-5ct): list every block, not only visible ones.
+    /// </summary>
+    [JsonPropertyName("offscreen")]
+    public bool? Offscreen { get; init; }
 }
 
 /// <summary>
@@ -1171,40 +1179,52 @@ public sealed record RichClipboardBlock
     public required bool Display { get; init; }
 
     /// <summary>
-    /// Left edge in the viewport, CSS pixels.
+    /// What the off-screen capture surface renders the block from (folio-5ct): the TeX of a formula (no dollars), the fence text of a diagram, chart or map. Absent unless the page was asked for <c>offscreen</c>.
+    /// </summary>
+    [JsonPropertyName("renderSource")]
+    public string? RenderSource { get; init; }
+
+    /// <summary>
+    /// The fence language of a chart or map (<c>vega</c>, <c>vega-lite</c>, <c>geojson</c>, <c>topojson</c>), when known (folio-5ct).
+    /// </summary>
+    [JsonPropertyName("language")]
+    public string? Language { get; init; }
+
+    /// <summary>
+    /// Left edge in the viewport, CSS pixels. Absent, with <c>y</c>, <c>width</c> and <c>height</c>, when the block is not to be cut from the page.
     /// </summary>
     [JsonPropertyName("x")]
-    public required double X { get; init; }
+    public double? X { get; init; }
 
     /// <summary>
     /// Top edge in the viewport, CSS pixels.
     /// </summary>
     [JsonPropertyName("y")]
-    public required double Y { get; init; }
+    public double? Y { get; init; }
 
     /// <summary>
     /// Width on screen, CSS pixels (at the view's content zoom).
     /// </summary>
     [JsonPropertyName("width")]
-    public required double Width { get; init; }
+    public double? Width { get; init; }
 
     /// <summary>
     /// Height on screen, CSS pixels (at the view's content zoom).
     /// </summary>
     [JsonPropertyName("height")]
-    public required double Height { get; init; }
+    public double? Height { get; init; }
 
     /// <summary>
-    /// The width to paste the picture at: CSS pixels at 100 % content zoom.
+    /// The width to paste the picture at: CSS pixels at 100 % content zoom. Absent: the size the capture surface draws it at.
     /// </summary>
     [JsonPropertyName("pasteWidth")]
-    public required long PasteWidth { get; init; }
+    public long? PasteWidth { get; init; }
 
     /// <summary>
-    /// The height to paste the picture at: CSS pixels at 100 % content zoom.
+    /// The height to paste the picture at: CSS pixels at 100 % content zoom. Absent with <c>pasteWidth</c>.
     /// </summary>
     [JsonPropertyName("pasteHeight")]
-    public required long PasteHeight { get; init; }
+    public long? PasteHeight { get; init; }
 }
 
 /// <summary>
@@ -1304,6 +1324,12 @@ public sealed record ClipboardRichSelectionResult
     /// </summary>
     [JsonPropertyName("viewportHeight")]
     public double? ViewportHeight { get; init; }
+
+    /// <summary>
+    /// The width of the preview's text column in CSS pixels at 100 % content zoom (folio-5ct): the capture surface lays blocks out at this width, so wide diagrams and charts wrap and scale as in the preview.
+    /// </summary>
+    [JsonPropertyName("contentWidth")]
+    public double? ContentWidth { get; init; }
 }
 
 /// <summary>

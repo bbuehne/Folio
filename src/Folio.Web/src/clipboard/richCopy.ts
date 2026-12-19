@@ -19,6 +19,7 @@
 import { BridgeRequestError } from '../bridge/client';
 import type { ClipboardRichSelectionResult, ContentPolicy, RichClipboardBlock } from '../bridge/protocol';
 import { newNonce } from '../export/assemble';
+import { themeAt } from '../render/themeAt';
 import { CAPTURE_ATTRIBUTE, measureBlock, placePictures } from './blockPictures';
 import { cleanSelection } from './clean';
 import { extractSelection } from './extract';
@@ -96,10 +97,12 @@ export class RichCopy {
 
   /**
    * `clipboard.richSelection` with `pictures: true` (folio-u6y.6): as {@link selection}, and every drawn, wholly visible
-   * formula, diagram, chart or map of it is a picture placeholder listed in `blocks`. Those blocks hide their selection
-   * highlight from just before they are measured until {@link captureDone}.
+   * formula, diagram, chart or map of it is a picture placeholder listed in `blocks` with its rectangle, when the page shows
+   * the light theme (pictures are always light, folio-5ct). Those blocks hide their selection highlight from just before they
+   * are measured until {@link captureDone}. With `offscreen` (the host has its hidden capture surface, folio-5ct) every block
+   * of the selection is listed, with what the surface renders it from; only the visible ones of a light page have a rectangle.
    */
-  async selectionWithPictures(docId: string): Promise<ClipboardRichSelectionResult> {
+  async selectionWithPictures(docId: string, offscreen = false): Promise<ClipboardRichSelectionResult> {
     if (this.#options.currentDocId() !== docId) throw new BridgeRequestError({ code: 'not_found', message: `Document '${docId}' is not open in this page.` });
     const win = this.#options.window;
     const article = this.#article;
@@ -110,14 +113,28 @@ export class RichCopy {
     const cleaned = cleanSelection(extracted, this.#options.policy(docId), nonce);
     const text = toPlainText(cleaned.root);
     if (text.trim() === '' && cleaned.images.length === 0) return EMPTY_SELECTION;
-    const live = cleaned.blocks.flatMap((b) => (b.live === undefined ? [] : [b.live]));
-    let blocks: RichClipboardBlock[] = [];
+    // Only a light page is cut from (folio-5ct): a dark or high-contrast one would give pictures in its own colours.
+    const light = themeAt(article) === 'light';
+    const live = light ? cleaned.blocks.flatMap((b) => (b.live === undefined ? [] : [b.live])) : [];
+    const zoom = this.#options.contentZoom?.() ?? 1;
     if (live.length > 0) {
       this.#beginCapture(live);
       await (this.#options.nextPaint ?? (() => nextPaint(win)))();
-      blocks = placePictures(cleaned.blocks, nonce, this.#options.contentZoom?.() ?? 1, (el) => measureBlock(el, win));
-      if (blocks.length === 0) this.#endCapture();
     }
+
+    const measured = new Set<Element>();
+    const blocks: RichClipboardBlock[] = placePictures(cleaned.blocks, {
+      nonce,
+      zoom,
+      offscreen,
+      measure: (el) => {
+        const box = light ? measureBlock(el, win) : null;
+        if (box !== null) measured.add(el);
+        return box;
+      },
+    });
+    // Only the blocks the host cuts from the page keep their highlight off until it is done.
+    this.#holdOnly(measured);
 
     return {
       empty: false,
@@ -128,6 +145,7 @@ export class RichCopy {
       blocks,
       viewportWidth: win.innerWidth,
       viewportHeight: win.innerHeight,
+      ...(offscreen ? optionalWidth(contentWidth(article, zoom)) : {}),
     };
   }
 
@@ -149,6 +167,13 @@ export class RichCopy {
     this.#captureTimer = setTimeout(() => {
       this.#endCapture();
     }, CAPTURE_HOLD_MS);
+  }
+
+  /** Ends the hold on every held block not in `keep` (and the whole hold when none is left). */
+  #holdOnly(keep: ReadonlySet<Element>): void {
+    for (const el of this.#capturing) if (!keep.has(el)) el.removeAttribute(CAPTURE_ATTRIBUTE);
+    this.#capturing = this.#capturing.filter((el) => keep.has(el));
+    if (this.#capturing.length === 0) this.#endCapture();
   }
 
   #endCapture(): void {
@@ -214,6 +239,19 @@ export class RichCopy {
     selection.removeAllRanges();
     selection.addRange(range);
   }
+}
+
+/**
+ * The width of the preview's text column at 100 % content zoom, CSS pixels (folio-5ct): the article's border box, which the
+ * capture surface gives its own article so blocks lay out at the same width. Undefined when it is not laid out (jsdom).
+ */
+export function contentWidth(article: Element, zoom: number): number | undefined {
+  const width = article.getBoundingClientRect().width / (Number.isFinite(zoom) && zoom > 0 ? zoom : 1);
+  return width >= 1 ? Math.round(width * 100) / 100 : undefined;
+}
+
+function optionalWidth(width: number | undefined): { contentWidth?: number } {
+  return width === undefined ? {} : { contentWidth: width };
 }
 
 /** Resolves once a style change has been painted: after two animation frames, or 100 ms when frames do not come (hidden page). */

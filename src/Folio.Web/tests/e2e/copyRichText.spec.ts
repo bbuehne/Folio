@@ -7,7 +7,9 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import type { ClipboardRichSelectionResult, DocOpenPayload } from '../../src/bridge/protocol';
-import { openEditorPage, waitRendered, type HostMessage } from './harness';
+import { MARKER_PALETTE } from '../../src/capture/marker';
+import type { CaptureRendered, CaptureShown } from '../../src/capture/protocol';
+import { openBridgelessPage, openEditorPage, waitRendered, type HostMessage } from './harness';
 
 const FOLDER = 'https://doc-0123456789abcdef.folio.invalid/';
 // A 1x1 transparent PNG served for the document's image, so the preview shows it.
@@ -171,7 +173,7 @@ test.describe('copy the rendered selection as rich text', () => {
       expect(block.y).toBeGreaterThanOrEqual(0);
       expect(block.width).toBeGreaterThan(5);
       expect(block.width).toBeLessThan(article.width / 2);
-      expect(block.pasteWidth).toBe(Math.round(block.width));
+      expect(block.pasteWidth).toBe(Math.round(block.width ?? 0));
     }
 
     // The placeholders stand where the formulas were, and the text keeps the TeX.
@@ -186,5 +188,108 @@ test.describe('copy the rendered selection as rich text', () => {
     expect(new Set(await highlight())).toEqual(new Set(['rgba(0, 0, 0, 0)']));
     await page.evaluate(() => window.__folioHost.emit('clipboard.captureDone', { docId: 'd1' }));
     await expect(page.locator('#folio-preview [data-folio-capturing]')).toHaveCount(0);
+  });
+});
+
+test.describe('Copy as Rich Text, light pictures of every block (folio-5ct, ADR 0621 second amendment)', () => {
+  const LONG = [
+    'Area $\\pi r^2$ of a circle.',
+    '',
+    ...Array.from({ length: 120 }, (_, i) => `Filler paragraph ${String(i + 1)} that pushes the next formula far below the window.`),
+    '',
+    '$$',
+    'E = mc^2',
+    '$$',
+    '',
+  ].join('\n');
+
+  async function openLong(page: Page): Promise<void> {
+    await openEditorPage(page);
+    const payload: DocOpenPayload = {
+      docId: 'd1', displayName: 'long.md', languageId: 'markdown', newLineEol: 'lf', version: 1, readOnly: false, content: LONG,
+      contentPolicy: { resourceBase: FOLDER, remoteAllowed: false },
+    };
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
+    await waitRendered(page, 1);
+    await page.locator('#folio-preview .folio-markdown p').first().click({ button: 'right' });
+    await page.locator('.folio-context-menu').getByRole('menuitem', { name: /Select All/ }).click();
+  }
+
+  test('with offscreen asked for, every formula is listed with its TeX; only the visible one of a light page has a rectangle', async ({ page }) => {
+    await openLong(page);
+    const reply: HostMessage = await page.evaluate(() => window.__folioHost.request('clipboard.richSelection', { docId: 'd1', pictures: true, offscreen: true }));
+    expect(reply.error).toBeUndefined();
+    const result = reply.payload as ClipboardRichSelectionResult;
+    const blocks = result.blocks ?? [];
+    expect(blocks.map((b) => [b.kind, b.display, b.renderSource])).toEqual([
+      ['math', false, '\\pi r^2'],
+      ['math', true, 'E = mc^2'],
+    ]);
+    expect(blocks[0]?.width).toBeGreaterThan(5);
+    expect(blocks[1]?.x).toBeUndefined();
+    expect(blocks[1]?.pasteWidth).toBeUndefined();
+    expect(result.contentWidth).toBeGreaterThan(100);
+    // Both stand as placeholders; the one held out of the highlight is the one cut from the page.
+    expect(result.html).toContain(`src="${blocks[1]?.token ?? ''}"`);
+    expect(await page.locator('#folio-preview [data-folio-capturing]').count()).toBe(1);
+    await page.evaluate(() => window.__folioHost.emit('clipboard.captureDone', { docId: 'd1' }));
+    await expect(page.locator('#folio-preview [data-folio-capturing]')).toHaveCount(0);
+  });
+
+  test('a dark page gives no rectangles: its blocks are drawn again in the light theme off screen', async ({ page }) => {
+    await openLong(page);
+    await page.evaluate(() => window.__folioHost.emit('theme.changed', { mode: 'dark', accent: '#0078d4', reducedMotion: true }));
+    await expect(page.locator('html')).toHaveAttribute('data-folio-theme', 'dark');
+    const reply: HostMessage = await page.evaluate(() => window.__folioHost.request('clipboard.richSelection', { docId: 'd1', pictures: true, offscreen: true }));
+    const blocks = (reply.payload as ClipboardRichSelectionResult).blocks ?? [];
+    expect(blocks).toHaveLength(2);
+    expect(blocks.every((b) => b.x === undefined)).toBe(true);
+    expect(await page.locator('#folio-preview [data-folio-capturing]').count()).toBe(0);
+  });
+
+  test('the capture page draws formulas and a diagram in the light theme and shows each alone with the step marker', async ({ page }) => {
+    const result = await openBridgelessPage(page, 'capture.html');
+    await expect.poll(() => page.evaluate(() => window.__folioExplorer.posted)).toEqual([{ type: 'ready' }]);
+    await page.evaluate(() => {
+      window.__folioExplorer.send({
+        type: 'render',
+        seq: 1,
+        contentWidth: 700,
+        blocks: [
+          { kind: 'math', source: '\\pi r^2', display: false },
+          { kind: 'math', source: '\\int_0^1 x^2 \\, dx = \\frac{1}{3}', display: true },
+          { kind: 'mermaid', source: 'graph TD\n  A --> B\n', display: true },
+          { kind: 'vega', source: '{ not json', display: true, language: 'vega-lite' },
+        ],
+      });
+    });
+    await expect.poll(() => page.evaluate(() => window.__folioExplorer.posted.length), { timeout: 20_000 }).toBe(2);
+    const rendered = (await page.evaluate(() => window.__folioExplorer.posted[1])) as CaptureRendered;
+    expect(rendered.type).toBe('rendered');
+    expect(rendered.blocks).toEqual([true, true, true, false]);
+    expect(rendered.neededWidth).toBeGreaterThan(700);
+    expect(await page.locator('html').getAttribute('data-folio-theme')).toBe('light');
+
+    for (const [index, step] of [[2, 5], [1, 6]] as const) {
+      await page.evaluate(([i, s]) => {
+        window.__folioExplorer.send({ type: 'show', seq: 1, index: i, step: s });
+      }, [index, step]);
+      await expect.poll(() => page.evaluate(() => window.__folioExplorer.posted.length)).toBe(index === 2 ? 3 : 4);
+      const shown = (await page.evaluate(() => window.__folioExplorer.posted.at(-1))) as CaptureShown;
+      expect(shown).toMatchObject({ type: 'shown', seq: 1, index, step });
+      if (shown.box === null) throw new Error('the block was not shown');
+      // At the top left, inside the viewport, clear of the marker.
+      expect(shown.box.x).toBeGreaterThanOrEqual(8);
+      expect(shown.box.y).toBeGreaterThanOrEqual(8);
+      expect(shown.box.y).toBeLessThan(40);
+      expect(shown.box.x + shown.box.width).toBeLessThanOrEqual(shown.viewportWidth);
+      const [r, g, b] = MARKER_PALETTE[step % MARKER_PALETTE.length] ?? [0, 0, 0];
+      expect(await page.locator('#folio-capture-marker').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(`rgb(${String(r)}, ${String(g)}, ${String(b)})`);
+    }
+
+    // The diagram was drawn (as an SVG) on the light page.
+    expect(await page.locator('.folio-mermaid svg').count()).toBe(1);
+    expect(result.errors).toEqual([]);
   });
 });

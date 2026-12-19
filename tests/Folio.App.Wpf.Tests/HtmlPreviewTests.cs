@@ -728,7 +728,7 @@ public sealed class HtmlPreviewTests : IDisposable
         Assert.Equal(new HtmlKeyDecision(HtmlKeyAction.Command, Folio.ViewModels.Commands.CommandIds.ViewZoomReset), keys.Route(Down(0x60, ctrl: true)));
         Assert.Equal(HtmlKeyAction.Swallow, keys.Route(Up(0x60)).Action);
         Assert.False(keys.Route(Down(0x41)).Handled);           // A: typing in a page form
-        Assert.False(keys.Route(Down(0x43, ctrl: true)).Handled); // Ctrl+C: copy in the page
+        Assert.Equal(HtmlKeyAction.Copy, keys.Route(Down(0x43, ctrl: true)).Action); // Ctrl+C: Folio's cleaned copy (ADR 0623)
         Assert.False(keys.Route(Up(0x41)).Handled);
     }
 

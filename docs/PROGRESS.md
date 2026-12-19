@@ -3533,3 +3533,32 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   Not verified: a real capture through WebView2 (`DisplayHost.ScreenshotAsync`, DPI placement of split HTML/LaTeX views, a
   page that is suspended or not yet painted), the bar, flash and badge by eye (no Folio.Snap), the Narrator announcement, and a
   real Claude Code session receiving the image.
+
+### M9: Copy as Rich Text for HTML documents (folio-u6y.8, ADR 0623 amending 0620, Accepted (revisit), owner answer q56)
+
+- Built: the command `markdown.copyRichText` (same id and name) is enabled for HTML tabs. The host reads the isolated view's
+  selection with one constant script (`UserContentScripts.ReadSelection`) in a fresh DevTools isolated world
+  (`Page.createIsolatedWorld` + `Runtime.evaluate`), falling back to `ExecuteScriptAsync` in the page's world if the browser
+  refuses; the answer is untrusted JSON (`HtmlSelectionRead`). Core `HtmlSelectionCleaner` cleans it (AngleSharp; drops script,
+  style, frames, objects, forms and controls, media, SVG, `base`, `meta`, `link`, `hidden` elements, comments; attribute allowlist;
+  links only absolute http/https/mailto; images tokenized against the document's own URL) and `HtmlClipboardRtf` /
+  `HtmlClipboardText` (ports of the page's writers) write RTF and text; `RichClipboard.BuildAsync` resolves images with the HTML
+  view's rules (`RichClipboardSources.UserContent`: `UserContentFiles.Resolve`, image types only, remote only when allowed, never
+  fetched) and builds CF_HTML. A text field's selection is copied as plain text (never a password field).
+- Native copy: Ctrl+C and Ctrl+Insert in the HTML view are routed to Folio's copy (`HtmlKeyAction.Copy`, once per press), and the
+  context menu's Copy is replaced by Folio's "Copy"; nothing selected is quiet there (the command still says "Nothing to copy").
+  The page gets no bridge, host object, message or callable function: the host pulls, only on a user gesture or the command.
+- Changed test (and why): `HtmlPreviewTests.Html_view_keys_take_shell_gestures...` asserted Ctrl+C went to the page; it now asserts
+  `HtmlKeyAction.Copy`, because this task routes it to the cleaned copy (ADR 0623).
+- New tests: Core `HtmlSelectionCleanerTests` 54 (hostile markup, links, images and their resolution, noscript, RTF escaping and
+  balance, text, CF_HTML offsets, answer shapes and limit, the script constant); ViewModels `HtmlCopyRichTextTests` 10; App.Wpf
+  `HtmlViewCopyTests` 5 (window-free); App.Wpf `RichClipboardPasteTests.A_rich_text_box_pastes_a_cleaned_html_document_selection`
+  (real clipboard and RichTextBox) written for CI and owner runs, not run here.
+- Counts (this worktree on main 6bc5f44, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3652 (3643
+  passed, 9 skipped as before); ViewModels 1287/1287; Architecture 18/18; App.Wpf only `HtmlViewCopyTests` 5/5. No web change, so
+  `pnpm run ci` was not run.
+- Not run (machine-load rule; CI runs them): the rest of App.Wpf (including the changed `HtmlPreviewTests` key test and the new
+  paste test) and all FlaUI tests. Not verified: the isolated-world read through a real WebView2 with scripts on and off and the
+  fallback path (logged as `SelectionRead` activity "isolated world" / "page world"), the replaced context-menu item by eye, and
+  pasting into Word or Outlook. Known limits: CSS-hidden text is copied; selections inside frames or closed shadow roots are not
+  reached; a page's own Ctrl+C handlers no longer run in Folio's view.

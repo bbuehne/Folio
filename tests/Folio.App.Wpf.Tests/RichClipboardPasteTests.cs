@@ -150,6 +150,77 @@ public sealed class RichClipboardPasteTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// Copy as Rich Text of an HTML document (folio-u6y.8, ADR 0623): a hostile selection of the isolated view, cleaned by Core,
+    /// resolved with the HTML view's folder rules and placed on the real clipboard, pastes into a RichTextBox with its heading,
+    /// list, table, link and picture, and nothing of the script, handler, iframe or remote style reaches any format. Replaces the
+    /// user's clipboard while it runs (CI and owner runs only).
+    /// </summary>
+    [Fact]
+    public async Task A_rich_text_box_pastes_a_cleaned_html_document_selection()
+    {
+        string host = Folio.Core.Preview.UserContentHost.HostFor(_folder)!;
+        Uri document = Folio.Core.Preview.UserContentHost.DocumentUri(Path.Combine(_folder, "page.html"))!;
+        const string selection =
+            "<h1 onclick=\"steal()\" style=\"background:url(https://evil.example/t.png)\">Report ü</h1><script>steal()</script>"
+            + "<ul><li>one</li><li>two</li></ul><table><tr><th>Name</th><th>Value</th></tr><tr><td>a</td><td>1</td></tr></table>"
+            + "<p><a href=\"https://example.com/a?b=1&amp;c=2\" onmouseover=\"x()\">link</a> <a href=\"javascript:x()\">bad</a></p>"
+            + "<iframe src=\"https://evil.example/\"></iframe><p><img src=\"images/chart.png\" alt=\"chart\" srcset=\"https://evil.example/2x.png 2x\"></p>";
+        ClipboardRichSelectionResult cleaned = HtmlSelectionCleaner.Clean(selection, document, "0123456789abcdef0123456789abcdef");
+        RichClipboardContent content = await RichClipboard.BuildAsync(
+            cleaned, new RichClipboardSources(_folder, host, RemoteAllowed: false, UserContent: true), new Uri(Path.Combine(_folder, "page.html")),
+            TestContext.Current.CancellationToken);
+        Assert.Equal((1, 1, 0), (content.ImagesLinked, content.ImagesEmbedded, content.ImagesMissing));
+
+        Sta.Run(() =>
+        {
+            string? previous = Clipboard.ContainsText() ? Clipboard.GetText() : null;
+            try
+            {
+                new WpfClipboard().SetRichTextAsync(new ClipboardRichText(content.CfHtml, content.Rtf, content.Text)).GetAwaiter().GetResult();
+                string html = CfHtml.Parse(NativeClipboard.ReadFormat("HTML Format")).Fragment;
+                string rtf = Encoding.ASCII.GetString(NativeClipboard.ReadFormat("Rich Text Format"));
+                string text = NativeClipboard.ReadUnicodeText();
+                foreach (string form in (string[])[html, rtf, text])
+                {
+                    Assert.DoesNotContain("steal", form, StringComparison.Ordinal);
+                    Assert.DoesNotContain("evil.example", form, StringComparison.Ordinal);
+                    Assert.DoesNotContain("javascript", form, StringComparison.OrdinalIgnoreCase);
+                }
+
+                var box = new RichTextBox();
+                box.Document.Blocks.Clear();
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    box.Paste();
+                    if (new System.Windows.Documents.TextRange(box.Document.ContentStart, box.Document.ContentEnd).Text.Trim().Length > 0)
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(50);
+                }
+
+                List<TextElement> elements = Descendants(box.Document).ToList();
+                Assert.Contains(elements.OfType<Paragraph>(), p => Text(p).Contains("Report ü", StringComparison.Ordinal));
+                Assert.Contains(elements.OfType<List>(), l => l.ListItems.Count == 2);
+                Table table = Assert.Single(elements.OfType<Table>());
+                Assert.Equal(2, table.RowGroups.SelectMany(g => g.Rows).Count());
+                Hyperlink link = Assert.Single(elements.OfType<Hyperlink>());
+                Assert.Equal(new Uri("https://example.com/a?b=1&c=2"), link.NavigateUri);
+                InlineUIContainer picture = Assert.Single(elements.OfType<InlineUIContainer>());
+                Assert.NotNull(Assert.IsType<Image>(picture.Child).Source);
+            }
+            finally
+            {
+                if (previous is not null)
+                {
+                    Clipboard.SetDataObject(previous, copy: true);
+                }
+            }
+        });
+    }
+
     private static IEnumerable<TextElement> Descendants(DependencyObject root)
     {
         foreach (object child in LogicalTreeHelper.GetChildren(root))

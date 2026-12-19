@@ -7,11 +7,15 @@ using Folio.Core.Preview;
 
 namespace Folio.Core.Export;
 
-/// <summary>Where the images of a copied selection may come from: the preview's own rules (ADR 0233, 0234).</summary>
+/// <summary>Where the images of a copied selection may come from: the view's own rules (ADR 0233, 0234; 0401 for HTML).</summary>
 /// <param name="Folder">The document's folder, or null (untitled, or a folder that cannot be served).</param>
-/// <param name="Host">The folder's <c>doc-&lt;hash&gt;.folio.invalid</c> host, or null.</param>
-/// <param name="RemoteAllowed">True when the preview may load remote images for this document.</param>
-public sealed record RichClipboardSources(string? Folder, string? Host, bool RemoteAllowed);
+/// <param name="Host">The folder's host: <c>doc-&lt;hash&gt;.folio.invalid</c> for the Markdown preview, or the isolated HTML view's
+/// <c>&lt;hash&gt;.folio-user.invalid</c> when <paramref name="UserContent"/>; null when there is none.</param>
+/// <param name="RemoteAllowed">True when the view may load remote images for this document.</param>
+/// <param name="UserContent">True for a selection of the isolated HTML view (folio-u6y.8, ADR 0623): a folder image is then
+/// resolved with that view's rules (<see cref="UserContentFiles.Resolve"/>, which also refuses names starting with a dot) and
+/// must still be an image type.</param>
+public sealed record RichClipboardSources(string? Folder, string? Host, bool RemoteAllowed, bool UserContent = false);
 
 /// <summary>What goes on the clipboard for one copy (folio-u6y.3, ADR 0620 to 0622).</summary>
 /// <param name="CfHtml">The "HTML Format" block (<see cref="Export.CfHtml"/>), UTF-8 bytes with exact offsets.</param>
@@ -185,10 +189,15 @@ public static partial class RichClipboard
 
         if (sources is { Folder: { } folder, Host: { } host } && uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase))
         {
-            DocumentFileResult file = DocumentFolderFiles.Resolve(folder, host, url);
+            DocumentFileResult file = sources.UserContent ? UserContentFiles.Resolve(folder, host, url) : DocumentFolderFiles.Resolve(folder, host, url);
             if (!file.IsServed)
             {
                 return new ImageSource(ImageKind.Refused, Problem: file.Problem == DocumentFileProblem.NotFound ? "file not found" : file.Reason ?? "refused");
+            }
+
+            if (sources.UserContent && !(file.ContentType ?? string.Empty).StartsWith("image/", StringComparison.Ordinal))
+            {
+                return new ImageSource(ImageKind.Refused, Problem: "not an image file");
             }
 
             return new ImageSource(ImageKind.Folder, file.Path, new Uri(file.Path!).AbsoluteUri);

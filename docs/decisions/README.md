@@ -244,6 +244,7 @@ Status meanings:
 | [0620](0620-copy-as-rich-text-flow-and-clipboard-formats.md) | Copy as Rich Text: the page extracts and cleans, the host resolves images and writes CF_HTML, RTF and text | Accepted (revisit) | 2026-12-10 |
 | [0621](0621-copy-as-rich-text-math-diagrams-charts-as-source.md) | Copy as Rich Text: formulas, diagrams, charts and maps are copied as their source | Accepted (revisit) | 2026-12-10 |
 | [0622](0622-copy-as-rich-text-images.md) | Copy as Rich Text: images as file URLs in the HTML and embedded pictures in the RTF, decided by the host | Accepted (revisit) | 2026-12-10 |
+| [0623](0623-copy-as-rich-text-of-html-documents.md) | Copy as Rich Text of HTML documents: the host reads the isolated view's selection with a fixed script and cleans it itself | Accepted (revisit) | 2026-12-18 |
 | [0630](0630-export-an-html-document-assembled-by-the-host.md) | Export an HTML document: assembled by the host from the buffer and its folder; scripts follow the view, kept only in a sandboxed frame | Accepted (revisit) | 2026-12-11 |
 | [0700](0700-velopack-in-the-shell-startup-and-hooks.md) | Velopack lives in the shell; Run() first in Main, only for installs and hooks | Accepted (revisit) | 2026-12-11 |
 | [0701](0701-self-contained-win-x64-and-webview2-bootstrapper.md) | Package self-contained win-x64; WebView2 through Velopack's bootstrapper | Accepted (revisit) | 2026-12-11 |

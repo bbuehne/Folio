@@ -85,6 +85,12 @@ public enum HtmlViewActivityKind
     /// <summary>The outline asked to scroll to a heading (<see cref="HtmlViewActivity.Detail"/>: which one and the outcome:
     /// shown, not found, timed out or failed; folio-y2u.7, ADR 0533).</summary>
     HeadingRevealed,
+
+    /// <summary>Ctrl+C, Ctrl+Insert or the menu's Copy asked for Folio's copy (<see cref="HtmlViewActivity.Detail"/>: which; ADR 0623).</summary>
+    CopyRequested,
+
+    /// <summary>The selection was read for a copy (<see cref="HtmlViewActivity.Detail"/>: in which world, or why not; ADR 0623).</summary>
+    SelectionRead,
 }
 
 /// <summary>One report of <see cref="HtmlPreviewView.Activity"/>.</summary>
@@ -102,7 +108,7 @@ public sealed record HtmlViewActivity(HtmlViewActivityKind Kind, string? Uri, st
 /// ADR 0375) and from the buffer (<see cref="HtmlPreviewSession.GetDocumentContent"/>).</para>
 /// <para>Every rule is in <see cref="UserContentPolicy"/> (Core, unit tested); this class only applies it.</para>
 /// </remarks>
-public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
+public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtmlViewSelection
 {
     private const string ForbiddenHeaders = "Content-Type: text/plain\r\nCache-Control: no-store";
     private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
@@ -185,6 +191,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         _session.HeadingRevealRequested += OnHeadingRevealRequested;
         _session.ZoomChanged += OnSessionZoomChanged;
         _session.Find.CommandRequested += OnFindCommand;
+        _session.AttachSelectionReader(this); // Copy as Rich Text (folio-u6y.8, ADR 0623)
     }
 
     /// <summary>The element the page is drawn in (below the toolbar): for automation captures.</summary>
@@ -307,6 +314,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         _session.HeadingRevealRequested -= OnHeadingRevealRequested;
         _session.ZoomChanged -= OnSessionZoomChanged;
         _session.Find.CommandRequested -= OnFindCommand;
+        _session.AttachSelectionReader(null);
         IsVisibleChanged -= OnIsVisibleChanged;
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
@@ -563,6 +571,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         }
 
         UnhookFind();
+        UnhookCopy();
 
         _core = null;
         _coreEnvironment = null;
@@ -1092,8 +1101,11 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
         Report(new HtmlViewActivity(HtmlViewActivityKind.ScreenCaptureBlocked, _core?.Source));
     }
 
-    private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e) =>
+    private void OnContextMenuRequested(object? sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
         UserContentLockdown.ReduceContextMenu(e.MenuItems);
+        ReplaceCopyItem(e.MenuItems); // the browser's Copy becomes Folio's cleaned copy (ADR 0623)
+    }
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
@@ -1180,6 +1192,9 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable
             {
                 case HtmlKeyAction.Reload:
                     _ui.Post(() => _session.Reload());
+                    break;
+                case HtmlKeyAction.Copy:
+                    RequestCopy("keyboard");
                     break;
                 case HtmlKeyAction.Command when decision.CommandId is { } id:
                     _ui.Post(() =>

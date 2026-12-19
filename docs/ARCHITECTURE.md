@@ -742,6 +742,11 @@ Guards:
    form, gestures, and the paste sample `tests/bridge-contract/clipboard/rich-selection.json`); Playwright
    `tests/e2e/copyRichText.spec.ts`; Core `CfHtmlTests`, `RichClipboardTests`; ViewModels `CopyRichTextTests`; WPF
    `RichClipboardPasteTests` (RichTextBox paste); FlaUI `CopyRichTextTests`.
+5. **HTML documents (folio-u6y.8, ADR 0623).** No page cleans for the isolated view, so the host does: `HtmlPreviewView` runs the
+   constant `UserContentScripts.ReadSelection` in a fresh DevTools isolated world (page world if refused) for Ctrl+C,
+   Ctrl+Insert, its own context-menu Copy or the command; `HtmlPreviewSession.CopyRichSelectionAsync` passes the untrusted
+   answer to Core `HtmlSelectionCleaner` (allowlist cleaning, image tokens, `HtmlClipboardRtf`, `HtmlClipboardText`), then
+   `RichClipboard.BuildAsync` with `RichClipboardSources.UserContent` (images by `UserContentFiles.Resolve`, image types only).
 
 ---
 

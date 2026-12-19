@@ -97,6 +97,9 @@ internal enum HtmlKeyAction
     /// <summary>F5 or Ctrl+R: load the document again.</summary>
     Reload,
 
+    /// <summary>Ctrl+C or Ctrl+Insert: Folio's cleaned copy of the selection (folio-u6y.8, ADR 0623), not the browser's.</summary>
+    Copy,
+
     /// <summary>A shell command's gesture (<see cref="HtmlKeyDecision.CommandId"/>): run it in the shell.</summary>
     Command,
 
@@ -113,7 +116,7 @@ internal readonly record struct HtmlKeyDecision(HtmlKeyAction Action, string? Co
 }
 
 /// <summary>
-/// Keys of the isolated HTML view (ADR 0406). The page has no bridge to forward shell chords as the editor page does (ADR 0123),
+/// Keys of the isolated HTML view (ADR 0406; Ctrl+C and Ctrl+Insert copy through Folio, ADR 0623). The page has no bridge to forward shell chords as the editor page does (ADR 0123),
 /// so the view's <c>AcceleratorKeyPressed</c> handler takes them: the gestures of the command registry (Ctrl+Shift+V cycles the
 /// view mode, Ctrl+S saves, Ctrl+W closes, Ctrl+= / Ctrl+- / Ctrl+0 zoom the tab...), F5/Ctrl+R (reload the view) and the other
 /// zoom keys (numpad plus, minus and 0, Ctrl+Shift+=), which run the same zoom commands (ADR 0734). Everything else
@@ -124,6 +127,8 @@ internal sealed class HtmlViewKeys
 {
     private const int VkF5 = 0x74;
     private const int VkR = 0x52;
+    private const int VkC = 0x43;
+    private const int VkInsert = 0x2D;
     private const int VkNumpad0 = 0x60;
     private const int VkAdd = 0x6B;
     private const int VkSubtract = 0x6D;
@@ -178,7 +183,7 @@ internal sealed class HtmlViewKeys
         if (decision.Handled)
         {
             _taken.Add(key.VirtualKey);
-            if (key.IsRepeat && decision.Action == HtmlKeyAction.Command) return new HtmlKeyDecision(HtmlKeyAction.Swallow);
+            if (key.IsRepeat && decision.Action is HtmlKeyAction.Command or HtmlKeyAction.Copy) return new HtmlKeyDecision(HtmlKeyAction.Swallow);
         }
 
         return decision;
@@ -186,6 +191,12 @@ internal sealed class HtmlViewKeys
 
     private HtmlKeyDecision Decide(int virtualKey, ModifierKeys modifiers)
     {
+        // Copy is Folio's before any command gesture (ADR 0623): the page's own copy would put its raw markup on the clipboard.
+        if (virtualKey is VkC or VkInsert && modifiers == ModifierKeys.Control)
+        {
+            return new HtmlKeyDecision(HtmlKeyAction.Copy);
+        }
+
         Key wpfKey = KeyInterop.KeyFromVirtualKey(virtualKey);
         if (_commands.TryGetValue((wpfKey, modifiers), out string? id))
         {

@@ -3,6 +3,8 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-u6y.3
+- **Amended by:** [ADR 0623](0623-copy-as-rich-text-of-html-documents.md) (folio-u6y.8): the command also runs for HTML tabs; the
+  host reads the isolated view's selection with a fixed script and cleans it in Core; Ctrl+C there is Folio's copy.
 
 ## Context
 

@@ -124,6 +124,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.DocumentChanged += OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested += OnPreviewHeadingRevealRequested;
         _tab.HtmlFindRequested += OnHtmlFindRequested;
+        _tab.HtmlView = this; // Copy as Rich Text of the rendered view (folio-u6y.8)
         _context.HtmlSettingsChanged += OnHtmlSettingsChanged;
         _context.SettingsChanged += OnHtmlSettingsChanged; // largeFile.previewThresholdBytes (folio-8gx.9)
         Recompute(reload: true, why: "opened");
@@ -349,6 +350,12 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;
         _tab.HtmlFindRequested -= OnHtmlFindRequested;
+        if (ReferenceEquals(_tab.HtmlView, this))
+        {
+            _tab.HtmlView = null;
+        }
+
+        _selection = null;
         Find.Close();
         _context.HtmlSettingsChanged -= OnHtmlSettingsChanged;
         _context.SettingsChanged -= OnHtmlSettingsChanged;

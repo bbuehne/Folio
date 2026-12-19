@@ -191,7 +191,8 @@ Both commands are in the Command Palette ("Activity", "Follow Changes"). Follow 
 - **Broken link**: a relative link to a file or folder that does not exist ([guide](docs/guide.md), <a href="../a.html">).
 - **Missing image**: an image that does not exist (![logo](img/logo.png), <img src>, a video poster).
 - **Missing anchor**: a #fragment that names no heading or id in the target, or in the same file ([setup](guide.md#setup), [top](#intro)). Markdown headings get the same ids as in the rendered view (GitHub style: ## Café Über is #café-über; a second ## Intro is #intro-1); #Setup also finds a setup heading, and ids written in HTML (<a id="x">) count. In HTML files the id must match exactly.
-- **Note** (letter case): the link works on Windows, but the file's name differs in upper and lower case (eadme.md for README.md), so it would break on a case-sensitive system such as Linux or most web servers.
+- **Note** (letter case): the link works on Windows, but the file's name differs in upper and lower case (
+eadme.md for README.md), so it would break on a case-sensitive system such as Linux or most web servers.
 
 Enter or a double click on a row opens the file at the link (a file shown only rendered switches to Split, so you see the line). The list updates by itself as you or an agent save, create, rename or delete files; only the files that changed are read again.
 
@@ -275,6 +276,7 @@ The color shows as a stripe under the tab, in every window. The tab's tooltip na
 - **File > Export to HTML**: one self-contained file. Styles, fonts, images, math, diagrams and charts are inside it, so it opens anywhere without a network.
 - **File > Print** (Ctrl+Alt+P) opens the Windows print dialog.
 - **Copy as Rich Text** copies the selected part of a rendered Markdown page so it pastes with its formatting into email or Word. Formulas, diagrams, charts and maps do not copy as pictures yet.
+- In a rendered **HTML** document, Ctrl+C, Copy in the right-click menu and Copy as Rich Text all make the same clean copy: headings, lists, tables, links and pictures from the document's folder are kept; scripts, styles, frames, forms and anything from the internet are left out (a picture from the internet stays a link only when you allowed remote content for the document). Text you select in a box of the page is copied as plain text. Password boxes are never copied.
 
 Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. Printed HTML pages do not include what their scripts draw. A LaTeX document exports and prints its compiled PDF as it is (see LaTeX above); the Print and PDF settings do not apply to it.
 

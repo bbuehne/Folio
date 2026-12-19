@@ -165,7 +165,8 @@ public sealed class HtmlPreviewTests : IDisposable
     private static Task<string> SourceAsync(HtmlPreviewView html) => html.InvokeAsync(core => core.Source);
 
     /// <summary>Polls <paramref name="condition"/> (a page expression) until it is true; no fixed sleeps.</summary>
-    private static async Task UntilPageAsync(HtmlPreviewView html, string condition, string what)
+    /// <param name="state">A page expression whose value goes into the timeout message, so a failure names what the page was at.</param>
+    private static async Task UntilPageAsync(HtmlPreviewView html, string condition, string what, string? state = null, Func<string>? hostState = null)
     {
         long t0 = Stopwatch.GetTimestamp();
         while (Stopwatch.GetElapsedTime(t0) < Timeout)
@@ -175,8 +176,19 @@ public sealed class HtmlPreviewTests : IDisposable
             await Task.Delay(50);
         }
 
-        throw new TimeoutException("Timed out waiting for " + what);
+        string detail = state is null ? "" : "; page: " + await EvalStringAsync(html, state);
+        if (hostState is not null) detail += "; host: " + hostState();
+        throw new TimeoutException("Timed out waiting for " + what + detail);
     }
+
+    /// <summary>The page's scroll position and size, and the HTML view's loads with the place each carried (for failure messages).</summary>
+    private const string ScrollState =
+        "JSON.stringify({ scrollY: window.scrollY, scrollHeight: document.documentElement.scrollHeight, innerHeight: window.innerHeight, "
+        + "heading: document.getElementById('h') && document.getElementById('h').textContent, readyState: document.readyState })";
+
+    private string LoadHistory() => string.Join(" | ", _activity.Items
+        .Where(a => a.Kind is HtmlViewActivityKind.Loading or HtmlViewActivityKind.Loaded)
+        .Select(a => $"{a.Kind} {a.Detail}"));
 
     /// <summary>A real (trusted, user-gesture) click on the element through DevTools input, inside the page only.</summary>
     private static async Task ClickAsync(HtmlPreviewView html, string id)
@@ -634,9 +646,61 @@ public sealed class HtmlPreviewTests : IDisposable
         await UntilPageAsync(html, "window.scrollY >= 1000", "the page to scroll");
 
         File.WriteAllText(path, Body("second, written by an agent"), new UTF8Encoding(false));
-        await UntilPageAsync(html, "document.getElementById('h') && document.getElementById('h').textContent.startsWith('second')", "the external change to reload the view");
+        await UntilPageAsync(html, "document.getElementById('h') && document.getElementById('h').textContent.startsWith('second')", "the external change to reload the view",
+            ScrollState, LoadHistory);
         await WaitLoadedAsync(html);
-        await UntilPageAsync(html, "window.scrollY >= 1000", "the scroll position to come back");
+        // The failure message names the place each load carried (Loading "keeps scroll x,y") against where the page is now.
+        await UntilPageAsync(html, "window.scrollY >= 1000", "the scroll position to come back", ScrollState, LoadHistory);
+    });
+
+    [Fact]
+    public Task The_scroll_position_comes_back_when_the_reloaded_page_grows_tall_enough_only_after_it_loaded() => _ui.RunAsync(async () =>
+    {
+        // folio-e6o: at NavigationCompleted the new page can still be short (images, fonts, its own scripts add height later). The
+        // restore is clamped then, and must be tried again as the page grows, not left at the clamped place.
+        _monitor = new FileChangeMonitor();
+        _app.App.AttachChangeMonitor(_monitor);
+        string path = Path.Combine(_docs, "grows.html");
+        string Body(string heading, string pad) =>
+            $"<!DOCTYPE html><html><body><h1 id=\"h\">{heading}</h1><div id=\"pad\" style=\"height:{pad}\"></div>"
+            + "<script>setTimeout(() => { document.getElementById('pad').style.height = '5000px'; }, 600);</script></body></html>";
+        File.WriteAllText(path, Body("first", "5000px"), new UTF8Encoding(false));
+        await using Shell shell = await StartAsync();
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, path);
+        await EvalAsync(html, "window.scrollTo(0, 1500)");
+        await UntilPageAsync(html, "window.scrollY >= 1000", "the page to scroll", ScrollState);
+
+        File.WriteAllText(path, Body("second", "0px"), new UTF8Encoding(false));
+        await UntilPageAsync(html, "document.getElementById('h') && document.getElementById('h').textContent === 'second'", "the external change to reload the view",
+            ScrollState, LoadHistory);
+        await WaitLoadedAsync(html);
+        await UntilPageAsync(html, "window.scrollY >= 1400 && window.scrollY <= 1600", "the scroll position to come back once the page grew", ScrollState, LoadHistory);
+    });
+
+    [Fact]
+    public Task A_second_external_change_while_the_first_reload_is_still_short_keeps_the_place() => _ui.RunAsync(async () =>
+    {
+        // folio-e6o: an agent writes a file in two steps (a short or empty first write, then the whole text). The first reload's
+        // page is too short to hold the place; the second reload must still carry the reader's place, not the clamped 0.
+        _monitor = new FileChangeMonitor();
+        _app.App.AttachChangeMonitor(_monitor);
+        string path = Path.Combine(_docs, "two-step.html");
+        string Body(string heading, int height) => $"<!DOCTYPE html><html><body><h1 id=\"h\">{heading}</h1><div style=\"height:{height}px\"></div></body></html>";
+        File.WriteAllText(path, Body("first", 5000), new UTF8Encoding(false));
+        await using Shell shell = await StartAsync();
+        (_, _, HtmlPreviewView html) = await OpenRenderedAsync(shell, path);
+        await EvalAsync(html, "window.scrollTo(0, 1500)");
+        await UntilPageAsync(html, "window.scrollY >= 1000", "the page to scroll", ScrollState);
+
+        File.WriteAllText(path, Body("short", 0), new UTF8Encoding(false));
+        await UntilPageAsync(html, "document.getElementById('h') && document.getElementById('h').textContent === 'short'", "the first write to reload the view",
+            ScrollState, LoadHistory);
+        await WaitLoadedAsync(html);
+        File.WriteAllText(path, Body("whole", 5000), new UTF8Encoding(false));
+        await UntilPageAsync(html, "document.getElementById('h') && document.getElementById('h').textContent === 'whole'", "the second write to reload the view",
+            ScrollState, LoadHistory);
+        await WaitLoadedAsync(html);
+        await UntilPageAsync(html, "window.scrollY >= 1400 && window.scrollY <= 1600", "the scroll position to come back after both writes", ScrollState, LoadHistory);
     });
 
     [Fact]

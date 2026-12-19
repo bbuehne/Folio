@@ -66,4 +66,70 @@ public class UserContentScriptsTests
     {
         Assert.Equal(revealed, UserContentScripts.IsRevealed(result));
     }
+
+    // ---- Keeping the reader's place across a reload (ADR 0402, folio-e6o) ----------------------------------------------------
+
+    [Fact]
+    public void The_restore_script_has_only_the_two_numbers_put_in_whatever_the_culture()
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+            string script = UserContentScripts.RestoreScroll(12.5, 1500.25);
+            Assert.Contains("const x = 12.5, y = 1500.25,", script, StringComparison.Ordinal);
+            Assert.Equal(UserContentScripts.RestoreScroll(0, 0).Replace("const x = 0, y = 0,", "const x = 12.5, y = 1500.25,", StringComparison.Ordinal), script);
+            Assert.Contains("setTimeout(stop, 5000)", script, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData(double.NaN, "0")]
+    [InlineData(double.PositiveInfinity, "0")]
+    [InlineData(-3, "0")]
+    [InlineData(1e12, "10000000")]
+    [InlineData(1234567.891234, "1234567.891")]
+    public void A_restore_target_out_of_range_is_clamped_to_a_plain_number(double y, string expected)
+    {
+        Assert.Contains($"const x = 0, y = {expected},", UserContentScripts.RestoreScroll(0, y), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[0,1500]", 0, 1500, false)]
+    [InlineData("[3.5,1500.25,0]", 3.5, 1500.25, false)]
+    [InlineData("[0,1500,1]", 0, 1500, true)]
+    [InlineData("[0,-20,1]", 0, 0, true)]
+    [InlineData("[0,1e30,0]", 0, UserContentScripts.MaxScroll, false)]
+    [InlineData("[\"a\",null,1]", 0, 0, true)]
+    [InlineData("[0,10,\"1\"]", 0, 10, false)]
+    public void A_scroll_read_is_parsed_and_clamped(string json, double x, double y, bool pending)
+    {
+        Assert.Equal(new ScrollRead(x, y, pending), UserContentScripts.ParseScroll(json));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{\"x\":1}")]
+    [InlineData("[1]")]
+    [InlineData("[1,2,3,4]")]
+    [InlineData("not json")]
+    public void Anything_else_is_no_scroll_read(string? json)
+    {
+        Assert.Null(UserContentScripts.ParseScroll(json));
+    }
+
+    [Fact]
+    public void The_read_script_answers_with_a_pending_restore_target_only_while_the_page_is_where_the_restore_left_it()
+    {
+        // A constant: no number or text is put in; it reads the restore's state and the page's position and nothing else.
+        Assert.Contains("window." + UserContentScripts.RestoreKey, UserContentScripts.ReadScroll, StringComparison.Ordinal);
+        Assert.Contains("Math.abs(window.scrollY - r.left[1]) <= 1) return [r.x, r.y, 1];", UserContentScripts.ReadScroll, StringComparison.Ordinal);
+        Assert.EndsWith("return [window.scrollX, window.scrollY, 0];})()", UserContentScripts.ReadScroll, StringComparison.Ordinal);
+    }
 }

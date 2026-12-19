@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -132,8 +131,9 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private nint _parent;
     private HtmlViewState? _navigated;           // the state of the newest navigation Folio started
     private ulong _pendingNavigationId;
-    private long _pendingRevision;
-    private (double X, double Y)? _restoreScroll;
+    private long _pendingRevision;              // the revision of the newest load Folio started, until it completes
+    private long _navigationRevision;           // the revision the navigation with _pendingNavigationId carries
+    private (double X, double Y)? _restoreScroll; // the reader's place, carried to the load in flight (ADR 0402)
     private DispatcherTimer? _scrollTimer;          // follow mode's poll, only while it is on (SetScrollWatch)
     private (double X, double Y)? _watchedScroll;   // the position the poll saw last; null after anything Folio did to the page
     private bool _pollingScroll;
@@ -606,19 +606,34 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         _navigated = state;
 
         // Keep the reader's place across a reload of the same document (ADR 0402): read it before leaving the page. A hostile or
-        // hung page cannot hold this up: the read gives up after a short time.
+        // hung page cannot hold this up: the read gives up after a short time. While an earlier load is still on its way, the page
+        // in the view may already be the new, unscrolled one: the place that load carries is still the reader's, so it is kept
+        // rather than read again (two reloads close together, e.g. an agent writing a file in two steps; folio-e6o). A restore
+        // still waiting for the page to grow answers with its target (UserContentScripts.ReadScroll) for the same reason.
+        (double X, double Y)? carried = _pendingRevision != 0 ? _restoreScroll : null;
         _restoreScroll = null;
         _watchedScroll = null; // a load is Folio's own doing: the next read is the new baseline
+        string kept = "";
         if (previous?.DocumentUri is { } before && before == state.DocumentUri)
         {
-            _restoreScroll = await ReadScrollAsync(core).ConfigureAwait(true);
-            if (_disposed || !ReferenceEquals(_core, core) || !ReferenceEquals(_navigated, state)) return;
+            if (carried is { } place)
+            {
+                _restoreScroll = place;
+                kept = $", keeps scroll {Describe(place)} of the load in flight";
+            }
+            else
+            {
+                ScrollRead? read = await ReadScrollAsync(core).ConfigureAwait(true);
+                if (_disposed || !ReferenceEquals(_core, core) || !ReferenceEquals(_navigated, state)) return;
+                _restoreScroll = read is { } r ? (r.X, r.Y) : null;
+                kept = read is { } got ? $", keeps scroll {Describe((got.X, got.Y))}{(got.RestorePending ? " (a restore still waiting)" : "")}" : ", scroll read gave up";
+            }
         }
 
         Try(() => core.Settings.IsScriptEnabled = state.ScriptsEnabled);
         string target = state.DocumentUri?.AbsoluteUri ?? "about:blank";
         _pendingRevision = state.Revision;
-        Report(new HtmlViewActivity(HtmlViewActivityKind.Loading, target, $"revision {state.Revision}"));
+        Report(new HtmlViewActivity(HtmlViewActivityKind.Loading, target, $"revision {state.Revision}{kept}"));
         Try(() => core.Navigate(target));
     }
 
@@ -656,8 +671,16 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         _pollingScroll = true;
         try
         {
-            (double X, double Y)? now = await ReadScrollAsync(core).ConfigureAwait(true);
-            if (_disposed || now is not { } position) return;
+            ScrollRead? now = await ReadScrollAsync(core).ConfigureAwait(true);
+            if (_disposed || now is not { } read) return;
+            if (read.RestorePending)
+            {
+                // Folio's restore is still moving the page as it grows: not the reader; the next read after it is the baseline.
+                _watchedScroll = null;
+                return;
+            }
+
+            (double X, double Y) position = (read.X, read.Y);
             if (_watchedScroll is { } last && (Math.Abs(last.X - position.X) > 0.5 || Math.Abs(last.Y - position.Y) > 0.5))
             {
                 _ui.Post(() =>
@@ -731,23 +754,23 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         Report(new HtmlViewActivity(HtmlViewActivityKind.HeadingRevealed, null, $"heading {headingIndex}: {outcome}"));
     }
 
-    private static async Task<(double X, double Y)?> ReadScrollAsync(CoreWebView2 core)
+    /// <summary>WebView2 thread. <see cref="UserContentScripts.ReadScroll"/>, given up after <see cref="ScrollReadTimeout"/>.</summary>
+    private static async Task<ScrollRead?> ReadScrollAsync(CoreWebView2 core)
     {
         try
         {
-            Task<string> read = core.ExecuteScriptAsync("[window.scrollX, window.scrollY]");
+            Task<string> read = core.ExecuteScriptAsync(UserContentScripts.ReadScroll);
             if (await Task.WhenAny(read, Task.Delay(ScrollReadTimeout)).ConfigureAwait(true) != read) return null;
-            using JsonDocument json = JsonDocument.Parse(await read.ConfigureAwait(true));
-            if (json.RootElement.ValueKind != JsonValueKind.Array || json.RootElement.GetArrayLength() != 2) return null;
-            double x = json.RootElement[0].ValueKind == JsonValueKind.Number ? json.RootElement[0].GetDouble() : 0;
-            double y = json.RootElement[1].ValueKind == JsonValueKind.Number ? json.RootElement[1].GetDouble() : 0;
-            return (Math.Clamp(x, 0, 1e7), Math.Clamp(y, 0, 1e7));
+            return UserContentScripts.ParseScroll(await read.ConfigureAwait(true));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or JsonException)
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
             return null;
         }
     }
+
+    private static string Describe((double X, double Y) place) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{place.X:0.#},{place.Y:0.#}");
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
@@ -759,6 +782,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
             _pendingNavigationId = e.NavigationId;
             _navigating = true;
             if (_pendingRevision == 0 && state is not null) _pendingRevision = state.Revision;
+            _navigationRevision = _pendingRevision;
             return;
         }
 
@@ -789,31 +813,39 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (e.NavigationId != _pendingNavigationId) return;
-        _navigating = false;
-        long revision = _pendingRevision;
-        _pendingRevision = 0;
+        long revision = _navigationRevision;
+        // Folio started a newer load after this one and its NavigationStarting has not come yet: this page is about to be replaced,
+        // so the reader's place, an outline pick and the "loading" state stay with that load (folio-e6o).
+        bool superseded = _pendingRevision > revision;
+        if (!superseded)
+        {
+            _navigating = false;
+            _pendingRevision = 0;
+        }
+
         bool ok = e.IsSuccess;
         _watchedScroll = null;
-        Report(new HtmlViewActivity(HtmlViewActivityKind.Loaded, _core?.Source, ok ? $"revision {revision}" : $"revision {revision}: {e.WebErrorStatus}"));
-        int? heading = _pendingHeading;
-        _pendingHeading = null;
+        Report(new HtmlViewActivity(HtmlViewActivityKind.Loaded, _core?.Source,
+            (ok ? $"revision {revision}" : $"revision {revision}: {e.WebErrorStatus}") + (superseded ? $", superseded by revision {_pendingRevision}" : "")));
+        int? heading = superseded ? null : _pendingHeading;
+        if (!superseded) _pendingHeading = null;
         if (ok && heading is { } index && _core is { } target)
         {
             // An outline pick made while this load was on its way wins over keeping the old place (ADR 0533).
             _restoreScroll = null;
             RunHeadingReveal(target, index);
         }
-        else if (ok && _restoreScroll is { } scroll && _core is { } core)
+        else if (ok && !superseded && _restoreScroll is { } scroll && _core is { } core)
         {
             _restoreScroll = null;
-            string x = scroll.X.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            string y = scroll.Y.ToString(System.Globalization.CultureInfo.InvariantCulture);
             // Instant, whatever the page's scroll-behavior: a smooth restore could still be animating when an outline pick
-            // scrolls the view, and would then carry it back to the old place (folio-y2u.7).
-            Try(() => _ = core.ExecuteScriptAsync($"window.scrollTo({{ left: {x}, top: {y}, behavior: 'instant' }})"));
+            // scrolls the view, and would then carry it back to the old place (folio-y2u.7). Tried again while the page grows
+            // (images, fonts, its own scripts) until it is tall enough, unless the reader or the page scrolls first (folio-e6o).
+            string script = UserContentScripts.RestoreScroll(scroll.X, scroll.Y);
+            Try(() => _ = core.ExecuteScriptAsync(script));
         }
 
-        if (ok)
+        if (ok && !superseded)
         {
             // An open find bar searches the new page with the same query (an agent rewrote the file, Reload; ADR 0824).
             _ui.Post(() =>

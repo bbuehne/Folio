@@ -35,3 +35,30 @@ user also types into the same document. Every load runs the page's scripts again
 ## References
 
 - SPEC 1, 5.4, 5.6; ADR 0375.
+
+## Amendment (folio-e6o, 2026-12-19): the place survives a short page and a second reload
+
+Status: Accepted (revisit).
+
+- **Restore while the page grows.** At `NavigationCompleted` the new page may still be too short (images, fonts, its own
+  scripts), so `scrollTo` was clamped and the place lost. The restore is now `UserContentScripts.RestoreScroll(x, y)`: it scrolls
+  at once; if the page is not there, it tries again on every size change of the document (`ResizeObserver`) and on `load`, for at
+  most 5 s, and stops for good on the reader's wheel, key, pointer or touch, or when anything else (the page, the outline) moves
+  the view away from where the restore left it. Instant, whatever the page's `scroll-behavior` (folio-y2u.7).
+- **The read answers with a waiting restore's target.** `UserContentScripts.ReadScroll` returns the target (flagged) while a
+  restore is still waiting and the view is where it left it, so a reload of a short page (an agent's first, partial write) does
+  not turn the place into 0. Follow mode's poll treats a waiting restore as Folio's doing, not the reader's.
+- **Two reloads close together.** While a load is in flight the page in the view may already be the new, unscrolled one: the
+  next reload keeps the place that load carries instead of reading it again. A completion that a newer Folio load has already
+  superseded (its `NavigationStarting` not yet raised) keeps the place, an outline pick and the loading state for that load, and
+  reports its own revision (it used to take the newer one's).
+- **Diagnostics.** The `Loading` activity says which place it carries (`keeps scroll x,y`, `of the load in flight`, `a restore
+  still waiting`, or `scroll read gave up` after the 250 ms limit); a superseded `Loaded` says so.
+- Scripts stay constant templates with only numbers put in (invariant culture, clamped 0..10,000,000, non-finite as 0); the page
+  can read or forge the waiting restore's window property, which only changes its own scroll position.
+- Tested: `UserContentScriptsTests` (templates, culture, clamping, parsing); `HtmlPreviewTests`
+  `The_scroll_position_comes_back_when_the_reloaded_page_grows_tall_enough_only_after_it_loaded` and
+  `A_second_external_change_while_the_first_reload_is_still_short_keeps_the_place`, both failing on the previous view (scrollY 0)
+  and passing now.
+- Platforms: the scripts are plain DOM and live in Core; a macOS/iOS WebKit view runs the same ones (`ResizeObserver` and
+  `behavior: 'instant'` exist in WebKit). Nothing stored.

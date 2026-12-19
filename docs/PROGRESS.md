@@ -3738,3 +3738,27 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   window off every monitor draws (if it does not, the marker check gives no surface pictures and those blocks keep their source;
   nothing becomes visible); that creating the controller in the no-activate window never moves focus; surface pictures of
   Vega and maps in Edge (Playwright covers KaTeX and Mermaid); pasting into Word/Outlook (folio-u6y.7).
+
+### M9: the isolated HTML view keeps the reader's place when the reloaded page is short at first or a second reload follows (folio-e6o, ADR 0402 amendment, Accepted (revisit))
+- Trigger: main CI run 50444651523 (b7e6188) failed `HtmlPreviewTests.External_change_reloads_the_view_and_keeps_the_scroll_position`
+  ("Timed out waiting for the scroll position to come back", 62 s); 4 other CI runs of the same code passed. The CI message had no
+  values, so the exact path on that runner is not known.
+- Cause (product, shown by two new tests that fail on the previous view with scrollY 0): the restore was one `scrollTo` at
+  `NavigationCompleted`, clamped if the page was not tall enough yet and never tried again; a reload read the position of whatever
+  page was in the view, so after a short intermediate page (an agent writing in two steps) or during a load in flight it carried
+  0; and a completion superseded by a newer load consumed that load's place and reported its revision. folio-u6y.8 (copy routing,
+  ADR 0623) does not touch loads or scrolling. A read slower than the 250 ms limit also drops the place (unchanged; now reported).
+- Fix: `UserContentScripts.ReadScroll` / `RestoreScroll` / `ParseScroll` (Core): bounded restore retry (size changes and `load`,
+  5 s, stops on reader input or another scroll), the read answers a waiting restore's target; `HtmlPreviewView` carries the place
+  of a load in flight, tracks the revision per navigation, leaves a superseded completion's place and outline pick to the newer
+  load, and puts the carried place in the `Loading` activity. The test's timeout message now prints the page's scrollY,
+  scrollHeight, heading and readyState and every Loading/Loaded activity (with the place carried).
+- New tests: Core `UserContentScriptsTests` +21 cases; App.Wpf `HtmlPreviewTests` +2 (page grows after load; second write while
+  the first reload is short).
+- Counts (worktree on main cae708a, Debug, -m:2 -nodeReuse:false): build 0 warnings 0 errors; Core 3806 (3793 passed, 13
+  skipped); ViewModels 1315/1315; Architecture 18/18; App.Wpf `HtmlPreviewTests` 20/20 (one run, FOLIO_NO_ACTIVATE=1,
+  FOLIO_TEST_MONITOR=3, WebView2 159.0.4402.55 GPU pin present). Second run: the three scroll tests against the previous
+  `HtmlPreviewView.cs`: original passed, both new ones failed (scrollY 0, scrollHeight 5087), confirming they catch the bug.
+- Not run (machine-load rule): rest of App.Wpf, FlaUI, Snap, Playwright. Not verified: the CI runner's exact failure path; that
+  the retry's listeners and `ResizeObserver` run when the document's scripts are off (`IsScriptEnabled = false`; the first
+  `scrollTo` does run); behaviour on a page that keeps resizing for more than 5 s. folio-e6o: CI should be watched for a recurrence.

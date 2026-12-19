@@ -50,6 +50,32 @@ public partial class InboxPanel : UserControl
         return answer?.Focus() ?? CloseButton.Focus();
     }
 
+    /// <summary>
+    /// Puts the keyboard in <paramref name="item"/>'s answer box and scrolls it into view (a toast click, folio-ltg.10); when the item
+    /// is not shown or cannot be answered any more, its first focusable part, else the panel's first answer box.
+    /// </summary>
+    internal bool FocusItem(Folio.ViewModels.Inbox.InboxItemViewModel item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (!IsVisible)
+        {
+            return false;
+        }
+
+        UpdateLayout();
+        FrameworkElement? part = Descendants(SessionList).OfType<TextBox>()
+            .FirstOrDefault(t => t.Name == "AnswerBox" && ReferenceEquals(t.DataContext, item) && t.IsEnabled && t.IsVisible);
+        part ??= Descendants(SessionList).OfType<FrameworkElement>()
+            .FirstOrDefault(e => ReferenceEquals(e.DataContext, item) && e.Focusable && e.IsEnabled && e.IsVisible);
+        if (part is null)
+        {
+            return FocusPanel();
+        }
+
+        part.BringIntoView();
+        return part.Focus() || FocusPanel();
+    }
+
     /// <summary>The panel is a named Pane in UI Automation (screen readers, UI tests), like the window's other regions.</summary>
     protected override AutomationPeer OnCreateAutomationPeer() => new PanePeer(this);
 

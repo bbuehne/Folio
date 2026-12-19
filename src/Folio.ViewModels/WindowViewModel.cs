@@ -307,6 +307,31 @@ public sealed class WindowViewModel : ObservableObject
         InboxPanelFocusRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Raised when a toast click asked for one item (folio-ltg.10): the shell gives that item's answer box the keyboard.</summary>
+    public event EventHandler<InboxItemFocusRequestedEventArgs>? InboxItemFocusRequested;
+
+    /// <summary>
+    /// Opens the Inbox panel (it stays open if it is) and asks the shell to put the keyboard on <paramref name="item"/>, or on the
+    /// panel when <paramref name="item"/> is null. Does nothing without an Inbox. Called after the person clicked a toast.
+    /// </summary>
+    public void ShowInboxItem(Inbox.InboxItemViewModel? item)
+    {
+        if (_app.Inbox is null)
+        {
+            return;
+        }
+
+        IsInboxPanelOpen = true;
+        if (item is null)
+        {
+            InboxPanelFocusRequested?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            InboxItemFocusRequested?.Invoke(this, new InboxItemFocusRequestedEventArgs(item));
+        }
+    }
+
     /// <summary>Follow mode reached a tab (ADR 0835): a tab that was open has the outside write marked, so the page goes to its first mark.</summary>
     private void OnFollowSwitched(object? sender, FollowSwitchedEventArgs e)
     {

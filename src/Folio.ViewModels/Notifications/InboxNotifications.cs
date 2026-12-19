@@ -9,24 +9,46 @@ using Folio.ViewModels.Inbox;
 namespace Folio.ViewModels.Notifications;
 
 /// <summary>A Windows notification for one high-priority Inbox item (ADR 0844). The text is the session's, shown as given.</summary>
+/// <param name="SessionId">The session's id (protocol text), so a click can find the item again.</param>
+/// <param name="ItemId">The item's id within its session.</param>
 /// <param name="SessionName">The session that asked.</param>
 /// <param name="Title">The item's title.</param>
-public sealed record InboxToast(string SessionName, string Title);
+public sealed record InboxToast(string SessionId, string ItemId, string SessionName, string Title);
+
+/// <summary>The person clicked the toast of an Inbox item (ADR 0844, folio-ltg.10).</summary>
+public sealed class InboxToastActivatedEventArgs(string sessionId, string itemId) : EventArgs
+{
+    /// <summary>The item's session id, as it was in the <see cref="InboxToast"/>.</summary>
+    public string SessionId { get; } = sessionId ?? throw new ArgumentNullException(nameof(sessionId));
+
+    /// <summary>The item's id.</summary>
+    public string ItemId { get; } = itemId ?? throw new ArgumentNullException(nameof(itemId));
+}
 
 /// <summary>
 /// Shows <see cref="InboxToast"/>s (the shell's seam, ADR 0844). Contract (owner answer q4, the no-activate rules): <b>no sound,
-/// never activates, restores or focuses a Folio window</b>, and does nothing when notifications cannot be shown.
+/// never activates, restores or focuses a Folio window by itself</b>, and does nothing when notifications cannot be shown (a
+/// portable or development copy, notifications turned off). Only the person's click on a toast may bring Folio forward: that
+/// arrives as <see cref="Activated"/>, which the shell routes like a launch of Folio.
 /// </summary>
 public interface IInboxToastPresenter
 {
     /// <summary>Shows <paramref name="toast"/> without sound and without taking focus.</summary>
     void Show(InboxToast toast);
+
+    /// <summary>Takes back the toast shown for the same item (answered, or its session ended), if it is still there.</summary>
+    void Withdraw(InboxToast toast);
+
+    /// <summary>The person clicked a toast. Raised on any thread; the receiver marshals to the UI thread.</summary>
+    event EventHandler<InboxToastActivatedEventArgs>? Activated;
 }
 
 /// <summary>
 /// How Folio tells the person that sessions wait for them (ADR 0844, owner answer q4): a quiet count (the badge on the View menu's
 /// Inbox entry, the status bar and the taskbar button) of the items that wait, and a toast only for a <b>high-priority</b> item,
-/// once per item, while its session is connected. Nothing here plays a sound, activates a window or moves focus. UI thread only.
+/// once per item, while its session is connected, and not while a Folio window is the foreground window (folio-ltg.10: the person
+/// is looking at Folio, where the badge and the status bar already show it). A toast is taken back when its item stops waiting.
+/// Nothing here plays a sound, activates a window or moves focus. UI thread only.
 /// </summary>
 public sealed class InboxNotifications : ObservableObject, IDisposable
 {
@@ -36,19 +58,25 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     private readonly InboxViewModel _inbox;
     private readonly IInboxToastPresenter? _toasts;
     private readonly SessionPermissionPromptViewModel? _prompt;
+    private readonly Func<bool> _isFolioForeground;
     private readonly HashSet<InboxSessionViewModel> _sessions = [];
     private readonly HashSet<InboxItemViewModel> _items = [];
     private readonly HashSet<InboxItemViewModel> _toasted = [];
+    private readonly Dictionary<InboxItemViewModel, InboxToast> _shown = [];
     private bool _disposed;
 
     /// <param name="inbox">The app's Inbox.</param>
     /// <param name="toasts">Shows toasts; null shows none (the badge still counts).</param>
     /// <param name="prompt">Sessions that ask to connect while the connector is off (ADR 0844 amendment); the badge counts them too.</param>
-    public InboxNotifications(InboxViewModel inbox, IInboxToastPresenter? toasts = null, SessionPermissionPromptViewModel? prompt = null)
+    /// <param name="isFolioForeground">True while a Folio window is the foreground window: a high-priority item that arrives then is
+    /// counted as notified without a toast (the badge shows it). Null means never.</param>
+    public InboxNotifications(
+        InboxViewModel inbox, IInboxToastPresenter? toasts = null, SessionPermissionPromptViewModel? prompt = null, Func<bool>? isFolioForeground = null)
     {
         _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
         _toasts = toasts;
         _prompt = prompt;
+        _isFolioForeground = isFolioForeground ?? (static () => false);
         if (_prompt is not null)
         {
             _prompt.PropertyChanged += OnPromptPropertyChanged;
@@ -205,9 +233,18 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
 
     private void OnItemPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (sender is InboxItemViewModel item && e.PropertyName == nameof(InboxItemViewModel.Priority))
+        if (sender is not InboxItemViewModel item)
+        {
+            return;
+        }
+
+        if (e.PropertyName == nameof(InboxItemViewModel.Priority))
         {
             Consider(item);
+        }
+        else if (e.PropertyName == nameof(InboxItemViewModel.IsWaitingForPerson) && !item.IsWaitingForPerson)
+        {
+            Withdraw(item); // answered (or being answered), or its session ended: the toast has nothing left to ask
         }
     }
 
@@ -232,6 +269,7 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
             {
                 item.PropertyChanged -= OnItemPropertyChanged;
                 _items.Remove(item);
+                Withdraw(item);
             }
 
             _toasted.RemoveWhere(i => !_items.Contains(i));
@@ -255,8 +293,23 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
         }
 
         _toasted.Add(item);
-        string sessionName = _inbox.Sessions.FirstOrDefault(s => s.Items.Contains(item))?.Name ?? string.Empty;
-        _toasts.Show(new InboxToast(sessionName, item.Title));
+        if (_isFolioForeground())
+        {
+            return; // the person is in Folio: the badge and the status bar show it; no toast later either (once per item)
+        }
+
+        InboxSessionViewModel? session = _inbox.Sessions.FirstOrDefault(s => s.Items.Contains(item));
+        var toast = new InboxToast(session?.SessionId ?? string.Empty, item.Id, session?.Name ?? string.Empty, item.Title);
+        _shown[item] = toast;
+        _toasts.Show(toast);
+    }
+
+    private void Withdraw(InboxItemViewModel item)
+    {
+        if (_toasts is not null && _shown.Remove(item, out InboxToast? toast))
+        {
+            _toasts.Withdraw(toast);
+        }
     }
 
     private void Resync()

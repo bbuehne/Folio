@@ -361,8 +361,13 @@ internal sealed class PrimaryShell
         appViewModel.ShutdownRequested += (_, _) => BeginShutdown();
         automation?.Attach(appViewModel, windowManager, theme, application.Dispatcher);
         display?.Attach(appViewModel, windowManager, application.Dispatcher, _ready.Task); // commands run once the session is restored
+        Notifications.WindowsToastPresenter? toasts = null;
+        Notifications.InboxToastActivation? toastActivation = null;
         if (inbox is not null)
         {
+            // Toasts for high-priority items (folio-ltg.10, ADR 0844 q53): installed copies only, with the app id Velopack's installer
+            // put on the Start menu shortcut and set for this process. A click comes in like a launch of Folio.
+            (toasts, toastActivation) = CreateToasts(appViewModel);
             // The Inbox of Claude sessions (ADR 0840 decision 7, ADR 0844): one model for every window's panel, answers kept 30 days
             // in the data folder. AttachInbox decides the pipe's gate from connections.claudeSessions (off by default) and follows it;
             // hellos that arrived meanwhile were waiting for both.
@@ -370,7 +375,8 @@ internal sealed class PrimaryShell
             // A session that asks to connect while the connector is off flashes the most recently active window's taskbar button,
             // never activating it (ADR 0844 amendment).
             var attention = new TaskbarAttention(() => appViewModel.MostRecentWindow is { } recent ? windowManager.FindView(recent) : null);
-            appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts: null, attention);
+            // No toast while a Folio window is the foreground window: the person is in Folio, where the badge shows the item.
+            appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts, attention, isFolioForeground: IsFolioForeground);
             inbox.Attach(inboxModel);
         }
 
@@ -442,6 +448,8 @@ internal sealed class PrimaryShell
         };
         int exitCode = application.Run();
         jumpList?.Dispose();
+        toastActivation?.Dispose();
+        toasts?.Dispose(); // takes Folio's toasts back: a click after exit could not reach Folio
         pruneCancel.Cancel();
         prune.Wait(TimeSpan.FromSeconds(5)); // never faults; bounded so a stuck check cannot hold up exit
         latexPrune.Wait(TimeSpan.FromSeconds(5)); // never faults; stops between folders once cancelled
@@ -662,15 +670,7 @@ internal sealed class PrimaryShell
             if (request.Targets.Count == 0)
             {
                 // A bare "folio" launch: come to the front (or open a new window with --new-window).
-                AppViewModel app = _appViewModel!;
-                if (request.NewWindow || app.MostRecentWindow is null)
-                {
-                    app.NewWindow();
-                }
-                else
-                {
-                    await app.OpenPathsAsync([], newWindow: false).ConfigureAwait(true); // activates the most recent window
-                }
+                await ComeForwardAsync(request.NewWindow).ConfigureAwait(true);
             }
             else
             {
@@ -689,6 +689,57 @@ internal sealed class PrimaryShell
             _waits!.Track(request, tabs);
         }
     }
+
+    /// <summary>A bare launch of Folio, and a toast click: the most recently active window comes forward, or a new one opens
+    /// (always with <paramref name="newWindow"/>). UI thread.</summary>
+    private async Task ComeForwardAsync(bool newWindow)
+    {
+        AppViewModel app = _appViewModel!;
+        if (newWindow || app.MostRecentWindow is null)
+        {
+            app.NewWindow();
+        }
+        else
+        {
+            await app.OpenPathsAsync([], newWindow: false).ConfigureAwait(true); // activates the most recent window
+        }
+    }
+
+    /// <summary>
+    /// The toast presenter and its click routing (folio-ltg.10), or nulls when this copy shows no toasts (<see
+    /// cref="Notifications.ToastAvailability"/>): not installed, portable, or a separate data folder. Logs which.
+    /// </summary>
+    private (Notifications.WindowsToastPresenter?, Notifications.InboxToastActivation?) CreateToasts(AppViewModel app)
+    {
+        ILogger log = _logging.LoggerFactory.CreateLogger("Folio.Toasts");
+        (bool installed, bool portable, string? appId) = Updates.VelopackStartup.ToastIdentity();
+        var availability = Notifications.ToastAvailability.Decide(installed, portable, appId, _paths.IsOverridden);
+        if (!availability.IsAvailable)
+        {
+            log.LogInformation("Inbox toasts are off: {Reason}; the Inbox badge and the taskbar overlay remain", availability.Reason);
+            return (null, null);
+        }
+
+        log.LogInformation("Inbox toasts use the app id {AppId}", appId);
+        var toasts = new Notifications.WindowsToastPresenter(new Notifications.WinRtToastPlatform(appId!), log);
+        var activation = new Notifications.InboxToastActivation(toasts, _dispatcher!, async e =>
+        {
+            if (_shuttingDown)
+            {
+                return;
+            }
+
+            // The click is the person's own action, like launching Folio: the same way forward as a bare launch on the pipe.
+            Services.ShellActivation.EndQuietStart("A Folio notification was clicked");
+            await ComeForwardAsync(newWindow: false).ConfigureAwait(true);
+            app.ShowInboxItem(e.SessionId, e.ItemId);
+        }, log);
+        return (toasts, activation);
+    }
+
+    /// <summary>True while one of Folio's windows (or dialogs) is the active window. UI thread.</summary>
+    private static bool IsFolioForeground() =>
+        System.Windows.Application.Current?.Windows.OfType<System.Windows.Window>().Any(w => w.IsActive) == true;
 
     /// <summary>
     /// Opens the targets, stores <c>--line</c> on the tabs for the editor, and returns the tabs that now show them.

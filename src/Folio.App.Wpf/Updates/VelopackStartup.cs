@@ -29,6 +29,25 @@ internal static class VelopackStartup
     /// </summary>
     public static bool IsFirstRun { get; private set; }
 
+    /// <summary>
+    /// What toasts need from the install (folio-ltg.10, ADR 0844): whether Velopack's startup ran for an install layout, whether it
+    /// is the portable zip (no Start menu shortcut), and the AppUserModelID. Velopack 1.2.161 puts the manifest's
+    /// <c>shortcutAumid</c> (vpk writes <c>velopack.&lt;packId&gt;</c>, here <c>velopack.FolioApp</c>, unless <c>--aumid</c> is
+    /// given) on the shortcuts it makes, and <c>VelopackApp.Run()</c> sets the same id for the process
+    /// (<c>SetCurrentProcessExplicitAppUserModelID</c>); this reads it back from Velopack's locator, so the toast's id is always
+    /// the shortcut's. Dev and test builds (Velopack never ran) report not installed.
+    /// </summary>
+    public static (bool Installed, bool Portable, string? AppUserModelId) ToastIdentity()
+    {
+        if (InstallRoot is null || !Velopack.Locators.VelopackLocator.IsCurrentSet)
+        {
+            return (false, false, null);
+        }
+
+        Velopack.Locators.IVelopackLocator locator = Velopack.Locators.VelopackLocator.Current;
+        return (true, locator.IsPortable, locator.AppUserModelId);
+    }
+
     /// <summary>Detects the install layout (sets <see cref="InstallRoot"/>) and says whether Velopack must run.</summary>
     public static bool ShouldRun(string[] args)
     {

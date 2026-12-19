@@ -3308,3 +3308,34 @@ ame; heading text as mdast-util-to-string gives it), HtmlLinkScanner (AngleSharp
 - Known limits: the monitor still reads and hashes the whole file per write, and the append check hashes the old part again
   (follow-up folio-a0n.5); the 512 MiB limit is unchanged; a held-back history version is lost if Folio is killed (the file still
   holds it while it only grows).
+
+### M9: Windows toast for high-priority Inbox items (folio-ltg.10, owner decision q53, ADR 0844 "As built (folio-ltg.10)" Accepted (revisit))
+
+- Built: ViewModels: `IInboxToastPresenter` gains `Withdraw` and `Activated` (a click, any thread); `InboxToast` carries the session
+  and item ids; `InboxNotifications` takes a toast back when its item stops waiting (answered, session ended; a move does not) and
+  shows none while a Folio window is active (counted as notified, no late toast); `AppViewModel.ShowInboxItem` and
+  `WindowViewModel.ShowInboxItem`/`InboxItemFocusRequested` open the panel at the item. App.Wpf `Notifications/`: `ToastXml`
+  (silent, no scenario, no buttons, escaped plain text, launch `folio-inbox:<session>/<item>`, hashed tag), `ToastAvailability`
+  (installed, not portable, normal data folder), `WindowsToastPresenter` (reads Windows' setting before each toast, logs and drops
+  failures, takes all of Folio's toasts back at exit), `WinRtToastPlatform` (WinRT toast API through `RoGetActivationFactory` and
+  vtables from the Windows SDK 10.0.26100.0 headers, click handler as a `[GeneratedComClass]`), `InboxToastActivation` (click to the
+  UI thread, then the bare-launch path `PrimaryShell.ComeForwardAsync`, now shared with the pipe, then the panel at the item);
+  `InboxPanel.FocusItem`; `VelopackStartup.ToastIdentity` reads the id from Velopack's locator.
+- AUMID: Velopack 1.2.161 already does it (sources at tag 1.2.161: vpk writes manifest `shortcutAumid` = `velopack.<packId>`, the
+  installer sets `System.AppUserModel.ID` on its shortcuts and re-checks it on update, `VelopackApp.Run()` sets the same id for the
+  process): Folio's id is `velopack.FolioApp`. No packaging change, no registry write, no COM server.
+- Decided (ADR 0844 as built): no notifications library and no target framework change (the CommunityToolkit package writes the
+  forbidden `HKCU\Software\Classes\AppUserModelId` key and needs `net*-windows10.0.17763.0`; any projection would move `Folio.exe`'s
+  bin folder that UI tests, Snap, CI and docs name); so no new dependency and `THIRD_PARTY_NOTICES.md` is unchanged. Clicks work while
+  Folio runs only (no COM activator on Velopack's shortcut), so Folio's toasts are taken back at exit. No toast while Folio is in front.
+- Tests: ViewModels `InboxPanelTests` +3 (and the toast-rule test checks the ids); App.Wpf `InboxToastTests` 27 (window-free; the
+  WinRT test builds, tags and drops a real toast object and calls its click handler through the vtable, but never makes a notifier
+  or shows anything; a source rule forbids writing an `AppUserModelId` key or setting the process id).
+- Counts (this worktree, Debug, -m:2 -nodeReuse:false, web dist reused from the main checkout with FolioSkipWebBuild, no web change):
+  solution build 0 warnings 0 errors; ViewModels 1262/1262; Core 3471 total, 0 failed; Architecture 18/18; App.Wpf `InboxToastTests`
+  27/27 (only that class: the rest of App.Wpf not run, machine-load rule).
+- Not run / not verified (needs an installed copy; owner or orchestrator): a real toast appears as "Folio" with its icon and silent;
+  the notifier's `Show`/`get_Setting` and the history calls (slots from the SDK header, untested); whether a click may bring Folio
+  forward from the in-process `Activated` event (undocumented for unpackaged apps; if not, the panel still opens at the item); toast
+  taken back after answering and all gone after exit; portable zip shows none; turning Folio's notifications off in Windows Settings
+  stops them without a restart. FlaUI cannot see toasts; no FlaUI test was added.

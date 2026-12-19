@@ -22,6 +22,7 @@ public partial class MainWindow
     {
         InboxPane.CloseRequested += OnInboxCloseRequested;
         Model.Window.InboxPanelFocusRequested += OnInboxPanelFocusRequested;
+        Model.Window.InboxItemFocusRequested += OnInboxItemFocusRequested;
         _inboxNotifications = Model.App.InboxNotifications;
         if (_inboxNotifications is not null)
         {
@@ -49,6 +50,7 @@ public partial class MainWindow
     {
         InboxPane.CloseRequested -= OnInboxCloseRequested;
         Model.Window.InboxPanelFocusRequested -= OnInboxPanelFocusRequested;
+        Model.Window.InboxItemFocusRequested -= OnInboxItemFocusRequested;
         Model.App.PropertyChanged -= OnAppPropertyChangedForPrompt;
         if (_inboxNotifications is not null)
         {
@@ -77,6 +79,11 @@ public partial class MainWindow
     /// <summary>View, Inbox opened the panel: its first answer box gets the keyboard once the panel is laid out.</summary>
     private void OnInboxPanelFocusRequested(object? sender, EventArgs e) =>
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => InboxPane.FocusPanel());
+
+    /// <summary>A toast click asked for one item (folio-ltg.10): its answer box gets the keyboard once the panel is laid out, or the
+    /// panel's first one when the item is no longer shown.</summary>
+    private void OnInboxItemFocusRequested(object? sender, Folio.ViewModels.InboxItemFocusRequestedEventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => InboxPane.FocusItem(e.Item));
 
     private void OnInboxNotificationsChanged(object? sender, PropertyChangedEventArgs e)
     {

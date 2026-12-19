@@ -180,7 +180,7 @@ public sealed class InboxPanelTests : IDisposable
         Assert.Empty(toasts.Shown);
 
         sink.Receive(Add("urgent", InboxPriority.High));
-        Assert.Equal([new InboxToast("Work", "Title urgent")], toasts.Shown);
+        Assert.Equal([new InboxToast("s-1", "urgent", "Work", "Title urgent")], toasts.Shown);
 
         // The update moves the item (a remove and an insert): no second toast for the same item.
         sink.Receive(new SessionItemUpdate("s-1", "urgent", Title: "Title urgent"));
@@ -213,6 +213,84 @@ public sealed class InboxPanelTests : IDisposable
         sink.Receive(Add("q2", InboxPriority.High));
         sink.End(InboxSessionEnd.Bye);
         Assert.False(InboxNotifications.ShouldToast(Item(inbox, "q2"), alreadyToasted: false));
+    }
+
+    [Fact]
+    public async Task A_toast_is_taken_back_when_its_item_is_answered_or_its_session_ends_but_not_when_the_item_moves()
+    {
+        var inbox = new InboxViewModel(_dispatcher);
+        var toasts = new Toasts();
+        using var notifications = new InboxNotifications(inbox, toasts);
+        (_, IInboxSessionSink sink) = await ConnectAsync(inbox);
+        sink.Receive(Add("a", InboxPriority.High));
+        sink.Receive(Add("b", InboxPriority.High));
+        Assert.Equal(["a", "b"], toasts.Shown.Select(t => t.ItemId));
+
+        // A priority change moves the item (a remove and an insert): its toast stays.
+        sink.Receive(new SessionItemUpdate("s-1", "a", Priority: InboxPriority.Medium));
+        Assert.Empty(toasts.Withdrawn);
+
+        InboxItemViewModel a = Item(inbox, "a");
+        a.DraftText = "done";
+        await a.SendAnswerCommand.ExecuteAsync(null);
+        Assert.Equal([new InboxToast("s-1", "a", "Work", "Title a")], toasts.Withdrawn);
+
+        sink.End(InboxSessionEnd.Bye);
+        Assert.Equal(["a", "b"], toasts.Withdrawn.Select(t => t.ItemId));
+        Assert.Equal(2, toasts.Shown.Count); // nothing shown again
+    }
+
+    [Fact]
+    public async Task No_toast_while_Folio_is_the_foreground_window_and_none_later_for_that_item()
+    {
+        var inbox = new InboxViewModel(_dispatcher);
+        var toasts = new Toasts();
+        bool foreground = true;
+        using var notifications = new InboxNotifications(inbox, toasts, isFolioForeground: () => foreground);
+        (_, IInboxSessionSink sink) = await ConnectAsync(inbox);
+
+        sink.Receive(Add("seen", InboxPriority.High));
+        Assert.Empty(toasts.Shown);
+        Assert.Equal(1, notifications.Count); // the badge still counts it
+
+        // The person switches to another app: the item counted as notified, so no late toast pops up for it.
+        foreground = false;
+        sink.Receive(new SessionItemUpdate("s-1", "seen", Priority: InboxPriority.Medium));
+        sink.Receive(new SessionItemUpdate("s-1", "seen", Priority: InboxPriority.High));
+        Assert.Empty(toasts.Shown);
+
+        sink.Receive(Add("next", InboxPriority.High));
+        Assert.Equal(["next"], toasts.Shown.Select(t => t.ItemId));
+    }
+
+    [Fact]
+    public async Task A_toast_click_opens_the_Inbox_at_its_item_in_the_most_recent_window()
+    {
+        using var t = new TestApp();
+        Assert.Null(t.App.ShowInboxItem("s-1", "q1")); // no Inbox: nothing to show
+
+        using var settings = new SettingsHarness();
+        t.App.AttachSettings(settings.Store, new FakeSettingsPresenter(), _time);
+        var inbox = new InboxViewModel(t.Dispatcher);
+        t.App.AttachInbox(inbox, new InboxGate());
+        (_, IInboxSessionSink sink) = await ConnectAsync(inbox);
+        sink.Receive(Add("q1", InboxPriority.High));
+        WindowViewModel first = t.App.NewWindow();
+        WindowViewModel recent = t.App.NewWindow();
+        var items = new List<InboxItemViewModel>();
+        int panelRequests = 0;
+        recent.InboxItemFocusRequested += (_, e) => items.Add(e.Item);
+        recent.InboxPanelFocusRequested += (_, _) => panelRequests++;
+
+        Assert.Same(recent, t.App.ShowInboxItem("s-1", "q1"));
+        Assert.True(recent.IsInboxPanelOpen);
+        Assert.False(first.IsInboxPanelOpen);
+        Assert.Equal([Item(inbox, "q1")], items);
+
+        // An item that is gone (answered elsewhere, taken back by its session): the panel opens with its first answer box.
+        Assert.Same(recent, t.App.ShowInboxItem("s-1", "gone"));
+        Assert.Equal(1, panelRequests);
+        Assert.Single(items);
     }
 
     // ---- the connector switch (ADR 0841 decision 3) ----
@@ -365,6 +443,14 @@ public sealed class InboxPanelTests : IDisposable
     {
         public List<InboxToast> Shown { get; } = [];
 
+        public List<InboxToast> Withdrawn { get; } = [];
+
+        public event EventHandler<InboxToastActivatedEventArgs>? Activated;
+
         public void Show(InboxToast toast) => Shown.Add(toast);
+
+        public void Withdraw(InboxToast toast) => Withdrawn.Add(toast);
+
+        public void Click(string session, string item) => Activated?.Invoke(this, new InboxToastActivatedEventArgs(session, item));
     }
 }

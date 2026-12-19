@@ -36,7 +36,7 @@ the panel, notifications, the answer history, and the switch, and turns the capa
    unanswered or failed). The count shows as a badge in the panel header, in the View menu's header ("Inbox (3)"), as a status-bar
    button (visible only while something waits; a click opens the panel), and as a **taskbar overlay** (`TaskbarItemInfo.Overlay`,
    a drawn 16 px badge, 9+ above nine) on each window, with the count as its description. None of these activates, restores,
-   flashes or focuses a window, and nothing plays a sound. **Toast:** the rule (high priority, item still waiting, session live,
+   flashes or focuses a window, and nothing plays a sound. **Toast** (built since: folio-ltg.10, "As built" at the end): the rule (high priority, item still waiting, session live,
    once per item, also when an item is raised to high) and its seam `IInboxToastPresenter` are built and tested; **no Windows
    implementation is registered yet**, so no toast is shown. An unpackaged WPF toast needs a new dependency (Windows App SDK or
    the CommunityToolkit notifications package), a per-user AppUserModelID/shortcut registration and a click behaviour that
@@ -88,12 +88,21 @@ the panel, notifications, the answer history, and the switch, and turns the capa
   history, `InboxNotifications` (badge, toast rule), `ConnectionsViewModel` (gate follows the setting, state text), the settings
   row. The shell draws the panel, the menu and status-bar entries and the taskbar overlay.
 - **Platform services:** IPC (named pipe today; the gate is transport-neutral); badge on the app icon (Windows taskbar overlay
-  today, drawn in the shell); notifications behind `IInboxToastPresenter` (no implementation yet, folio-ltg.10).
-- **macOS:** same model and history file; the badge is the Dock tile badge (`NSDockTile.badgeLabel`), toasts are
-  `UNUserNotificationCenter` notifications with no sound and no activation; the gate guards the Unix socket the same way.
+  today, drawn in the shell); notifications behind `IInboxToastPresenter` (`Show`, `Withdraw`, `Activated`): on Windows the
+  shell's `WindowsToastPresenter` over WinRT `Windows.UI.Notifications` (folio-ltg.10, "As built" below). The toast rule (high
+  priority, once, not while Folio is foreground, taken back when the item stops waiting) and the click's target
+  (`AppViewModel.ShowInboxItem`) are in ViewModels and shared by every platform.
+- **macOS:** same model and history file; the badge is the Dock tile badge (`NSDockTile.badgeLabel`); toasts are
+  **UserNotifications** (`UNUserNotificationCenter`, a `UNNotificationRequest` per item with the item as its identifier, no
+  `sound`, `removeDeliveredNotifications(withIdentifiers:)` for `Withdraw`); the app asks for authorization the first time a
+  high-priority item arrives, and a click arrives through the delegate's `didReceive` as the person's action (the app comes
+  forward, the Inbox opens at the item). No registration step like the AUMID: the bundle id is the identity. The gate guards the
+  Unix socket the same way.
 - **iOS companion:** shows the same Inbox model (sessions, items, answering) from the desktop hub or the server (ADR 0842 decision
-  3) and reads and writes the same history format; the app badge and push notifications for high priority (server needed).
-  It has no local connectors, so no Connections switch for local sessions; the hub's switch decides.
+  3) and reads and writes the same history format; the app badge, and **push notifications through the server** (APNs) for
+  high-priority items, since an iOS app cannot keep a connection to the desktop open in the background; the server sends the push,
+  silent (no `sound` in the payload), with the session and item ids so a tap opens the Inbox at that item. It has no local
+  connectors, so no Connections switch for local sessions; the hub's switch decides.
 - **Data and protocol:** the history file is UTF-8 JSON with UTC ISO 8601 times, versioned (`format`, `version`), no Windows
   types; `cwd` stays the session's text, never resolved. `connectorOff` is a new error code of protocol 1 (errors are open-ended
   codes; a v1 client treats an unknown code as a refusal).
@@ -193,3 +202,67 @@ The Windows toast for high-priority items (decision deferred above, task folio-l
 Start-menu shortcut (Velopack), plus a small notifications library (MIT-licensed, pinned, in THIRD_PARTY_NOTICES). Folio does not
 write `HKCU\Software\Classes\AppUserModelId`. Portable (non-installed) copies show no toast; the badge, overlay and taskbar flash
 remain the always-available signals.
+
+### As built (folio-ltg.10, 2026-12-18), with what had to be decided (Accepted (revisit))
+
+1. **The app id is Velopack's, and Velopack already registers it.** Checked against the Velopack 1.2.161 sources (the version
+   pinned in `Directory.Packages.props` and `dotnet-tools.json`; tag `1.2.161` of github.com/velopack/velopack) and the
+   docs (docs.velopack.io, `VelopackApp.SetAppUserModelId`, `vpk pack --aumid`): `vpk pack` writes `shortcutAumid` into the
+   package manifest, `velopack.<packId>` unless the hidden `--aumid` option is given
+   (`src/vpk/Velopack.Packaging.Windows/Commands/WindowsPackCommandRunner.cs`); the installer puts it on every shortcut it makes
+   as `System.AppUserModel.ID` and re-checks it on every update (`src/bins/src/windows/shortcuts.rs`, `Lnk::set_aumid`,
+   `PKEY_AppUserModel_ID`); and `VelopackApp.Run()` calls `SetCurrentProcessExplicitAppUserModelID` with the same id
+   (`src/lib-csharp/VelopackApp.cs`; manifest `shortcutAumid`, else `velopack.{AppId}`). `Pack-Folio.ps1` passes no `--aumid`
+   and makes the Start menu shortcut only (`--shortcuts StartMenuRoot`), so an installed Folio's id is **`velopack.FolioApp`**
+   on the shortcut and on the process. Folio changes nothing in packaging, sets no id itself, and writes nothing to the
+   registry (no `HKCU\Software\Classes\AppUserModelId`, no COM server); it reads the id back from Velopack's locator
+   (`VelopackStartup.ToastIdentity`, `VelopackLocator.Current.AppUserModelId`), so the toast's id is always the shortcut's. A
+   source test fails if shell code writes an `AppUserModelId` key or sets the process id itself.
+2. **Which copies show toasts** (`ToastAvailability`): only a Velopack install that is not the portable zip (Velopack's
+   `IsPortable`, the `.portable` marker: no shortcut there) and runs with its normal data folder. Development and test builds
+   (Velopack never runs, ADR 0700), the portable zip and any `--data-dir`/`FOLIO_DATA_DIR` run show none and log why; the badge,
+   the overlay and the taskbar flash remain. Windows' own setting for the app id (`IToastNotifier.Setting`) is read before every
+   toast, so turning Folio's notifications off or on in Windows Settings takes effect at once.
+3. **No notifications library, and no target framework change.** The owner's decision named a small library. Checked: the
+   CommunityToolkit notifications package (`Microsoft.Toolkit.Uwp.Notifications` 7.1.x, MIT, archived) sends toasts only from its
+   `net5.0-windows10.0.17763.0` build, and its `ToastNotificationManagerCompat` registers an unpackaged app by writing
+   `HKCU\Software\Classes\AppUserModelId\<aumid>` (and a COM server under `CLSID`), exactly what q53 forbids; the Windows App SDK's
+   `AppNotificationManager` also registers unpackaged apps in the registry and needs its runtime. Any WinRT projection needs a
+   Windows-versioned target framework (`net10.0-windows10.0.x`) on `Folio.App.Wpf` and on every project that references it
+   (`Folio.App.Wpf.Tests`, `Folio.UiTests`), which moves `Folio.exe` from `bin\<config>\net10.0-windows\` to another folder that
+   the UI tests, Folio.Snap manifests, CI and docs name, and ships the Windows SDK projection (`Microsoft.Windows.SDK.NET.dll`, a large assembly; its size was not measured here) with
+   every install.
+   So the shell calls the WinRT toast API directly (`WinRtToastPlatform`): `RoGetActivationFactory`/`RoActivateInstance` and the
+   interfaces' vtables, as `WindowsTextScale` already does (ADR 0734), with interface ids and method order taken from the Windows
+   SDK 10.0.26100.0 headers (`windows.ui.notifications.h`, `windows.data.xml.dom.h`), and the click handler as a source-generated
+   COM object (`[GeneratedComClass]`, also `IAgileObject`, as in the preview handler). **No dependency was added**, so
+   `THIRD_PARTY_NOTICES.md` is unchanged. Revisit if a toast feature needs more of the API than this (buttons, progress).
+4. **The toast.** Title: the item's title; second line: "<session name> asks you, high priority (Folio Inbox)". Session text is
+   plain text (XML-escaped, controls and characters XML cannot carry removed, cut at 200/80 characters). `<audio silent="true"/>`,
+   no `scenario` (Do not disturb applies, the toast times out normally), no buttons. Tag: 32 hex digits of SHA-256 of session and
+   item id; group `folio-inbox`. Launch argument `folio-inbox:<session>/<item>` (percent-encoded); anything else is ignored.
+5. **Click.** The shortcut has no `ToastActivatorCLSID` and Folio registers no COM activator, so a click reaches Folio through the
+   toast's `Activated` event **while Folio runs**. Folio therefore takes all its toasts back when it closes
+   (`ToastNotificationHistory.Clear` for its id) and takes an item's toast back when the item stops waiting (answered or being
+   answered, or its session ended; a priority change that moves the item does not). A click is posted to the UI thread
+   (`InboxToastActivation`) and goes the way a bare launch of Folio on the instance pipe goes (`PrimaryShell.ComeForwardAsync`, now
+   shared by both: the quiet start ends, the most recently active window comes forward, or a new one opens), then
+   `AppViewModel.ShowInboxItem` opens the Inbox panel there and puts the keyboard in that item's answer box (the panel's first one
+   if the item is gone). Nothing else in this path activates a window; the toast itself never does.
+6. **Not while Folio is in front** (decided here): a high-priority item that arrives while one of Folio's windows is active shows
+   no toast and counts as notified, so no late toast appears when the person switches away (the badge, overlay and status bar show
+   it). Revisit if high-priority items get missed that way.
+- Tests: ViewModels `InboxPanelTests` (3 new: taken back on answer and on session end but not on a move; none while foreground
+  and none later; a click opens the panel at the item in the most recent window, the first answer box when the item is gone; the
+  existing toast-rule test now checks the ids). App.Wpf `InboxToastTests` (27, window-free, never a real toast or app id): the
+  document (silent, no scenario, no actions, escaping of hostile text, cutting, launch round trip, 9 refused launches, tags), which
+  copies show toasts (6), the presenter against a fake platform (setting read each time, failures logged not thrown, withdraw,
+  exit takes all back, clicks), the click's route through the UI thread, the WinRT calls up to the point a toast would show (a real
+  `ToastNotification` built from the document, tagged, given the COM click handler, which is called through its vtable, then
+  dropped; no notifier is made) and invalid XML refused at `LoadXml`, and the source rule of decision 1.
+- **Only an installed copy can verify** (not run here: no install, no real toast on the development machine): the toast appears
+  under the name "Folio" with Folio's icon; it is silent; the `IToastNotifier.Show`, `get_Setting` and history calls (their vtable
+  slots are from the SDK header, not exercised by a test); a click brings Folio forward (whether Windows grants the foreground to
+  an in-process `Activated` handler is not documented for unpackaged apps; if it does not, the taskbar button flashes instead and
+  the panel still opens at the item); a toast is taken back after answering and all are gone after Folio exits; the portable zip
+  shows none; turning Folio off in Settings, System, Notifications stops them without a restart.

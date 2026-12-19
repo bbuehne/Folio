@@ -37,7 +37,9 @@ public sealed partial class AppViewModel
     /// <param name="gate">The pipe's gate.</param>
     /// <param name="toasts">Shows high-priority toasts; null shows none.</param>
     /// <param name="attention">Flashes the taskbar button, without activation, when a session asks to connect; null flashes nothing.</param>
-    public void AttachInbox(InboxViewModel inbox, InboxGate gate, IInboxToastPresenter? toasts = null, ITaskbarAttention? attention = null)
+    /// <param name="isFolioForeground">True while a Folio window is the foreground window (no toast then); null means never.</param>
+    public void AttachInbox(
+        InboxViewModel inbox, InboxGate gate, IInboxToastPresenter? toasts = null, ITaskbarAttention? attention = null, Func<bool>? isFolioForeground = null)
     {
         ArgumentNullException.ThrowIfNull(inbox);
         ArgumentNullException.ThrowIfNull(gate);
@@ -51,12 +53,38 @@ public sealed partial class AppViewModel
         _inbox = inbox;
         _connections = new ConnectionsViewModel(store, gate, inbox, _dispatcher);
         _sessionPermission = new SessionPermissionPromptViewModel(gate, store, _dispatcher, attention);
-        _inboxNotifications = new InboxNotifications(inbox, toasts, _sessionPermission);
+        _inboxNotifications = new InboxNotifications(inbox, toasts, _sessionPermission, isFolioForeground);
         _ = inbox.History.LoadAsync(); // reports its own failure in the panel
         OnPropertyChanged(nameof(Inbox));
         OnPropertyChanged(nameof(InboxNotifications));
         OnPropertyChanged(nameof(Connections));
         OnPropertyChanged(nameof(SessionPermission));
+    }
+
+    /// <summary>
+    /// The person clicked the toast of an item (folio-ltg.10): opens the Inbox panel in the most recently active window (a new one
+    /// when none is open) and asks for the keyboard on that item, or on the panel when the item is gone (answered elsewhere, taken
+    /// back by its session). Does not bring the window forward itself: the shell does that first, as for a launch of Folio, since
+    /// only the click gives the right to. Does nothing without an Inbox; returns the window used, or null.
+    /// </summary>
+    public WindowViewModel? ShowInboxItem(string sessionId, string itemId)
+    {
+        ArgumentNullException.ThrowIfNull(sessionId);
+        ArgumentNullException.ThrowIfNull(itemId);
+        if (_inbox is null || _disposed)
+        {
+            return null;
+        }
+
+        // A session id may appear twice (an ended session stays while the same session reconnects): prefer the live one.
+        InboxItemViewModel? item = _inbox.Sessions
+            .Where(s => string.Equals(s.SessionId, sessionId, StringComparison.Ordinal))
+            .OrderBy(s => s.IsEnded ? 1 : 0)
+            .SelectMany(s => s.Items)
+            .FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.Ordinal));
+        WindowViewModel window = MostRecentWindow ?? NewWindow();
+        window.ShowInboxItem(item);
+        return window;
     }
 
     private void DisposeInbox()

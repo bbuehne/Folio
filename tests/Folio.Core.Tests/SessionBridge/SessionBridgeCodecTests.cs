@@ -37,6 +37,46 @@ public sealed class SessionBridgeCodecTests
     }
 
     [Fact]
+    public void HelloRoot_RoundTrips_AtProtocol3_AndIsLeftOutWhenAbsent()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses Windows paths.");
+        var hello = new SessionHello("s-1", "Folio work", @"C:\Users\me\Development\Folio\.claude\worktrees\a1", "folio-link/0.2", 3, @"C:\Users\me\Development\Folio");
+        Assert.Equal(hello, RoundTrip(hello));
+        Assert.Equal(
+            """{"type":"hello","session":"s-1","name":"n","cwd":"C:\\src","client":"c","protocol":3,"root":"C:\\src"}""",
+            SessionBridgeCodec.Serialize(new SessionHello("s-1", "n", @"C:\src", "c", 3, @"C:\src")));
+        Assert.DoesNotContain("root", SessionBridgeCodec.Serialize(hello with { Root = null }), StringComparison.Ordinal);
+        Assert.Equal(@"\\server\share\repo", ((SessionHello)RoundTrip(hello with { Root = @"\\server\share\repo" })).Root);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","root":"C:\\src"}""")] // no protocol means 1
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":2,"root":"C:\\src"}""")] // 2 has no root
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":"src\\repo"}""")] // relative
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":"C:src"}""")] // drive-relative
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":"\\src"}""")] // rooted, no drive
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":""}""")] // empty
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":"C:\\a\nb"}""")] // two lines
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":"C:\\\u202Ecrs"}""")] // bidi override
+    [InlineData("""{"type":"hello","session":"s","name":"n","cwd":"c","client":"x","protocol":3,"root":7}""", Codes.Malformed)] // not text
+    [InlineData("""{"type":"item.add","session":"s","id":"q","kind":"note","title":"t","root":"C:\\src"}""")] // only in hello
+    public void BadRoot_IsRefused(string line, string code = Codes.Invalid)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The cases use Windows paths (fully qualified means a drive or UNC path there).");
+        Assert.Equal(code, Code(line));
+    }
+
+    [Fact]
+    public void ARootLongerThanTheCap_IsRefused_AndOneAtTheCapIsKept()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Uses a Windows path.");
+        string atCap = @"C:\" + new string('a', SessionBridgeProtocol.MaxRootLength - 3);
+        Assert.Equal(atCap, ((SessionHello)RoundTrip(new SessionHello("s", "n", "c", "x", 3, atCap))).Root);
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionHello("s", "n", "c", "x", 3, atCap + "a")));
+        Assert.Throws<ArgumentException>(() => SessionBridgeCodec.Serialize(new SessionHello("s", "n", "c", "x", 2, @"C:\src")));
+    }
+
+    [Fact]
     public void Waiting_RoundTrips_AndTravelsOnlyToTheSession()
     {
         var waiting = new SessionWaiting(SessionBridgeProtocol.WaitReasons.Permission, "Folio is asking the person.");
@@ -63,12 +103,14 @@ public sealed class SessionBridgeCodecTests
     }
 
     [Fact]
-    public void ProtocolVersions_OneAndTwo_AreSpoken_AndNoProtocolMeansOne()
+    public void ProtocolVersions_OneToThree_AreSpoken_AndNoProtocolMeansOne()
     {
-        Assert.Equal(2, SessionBridgeProtocol.Version);
+        Assert.Equal(3, SessionBridgeProtocol.Version);
+        Assert.Equal(3, SessionBridgeProtocol.RootVersion);
         Assert.True(SessionBridgeProtocol.IsSupported(1));
         Assert.True(SessionBridgeProtocol.IsSupported(2));
-        Assert.False(SessionBridgeProtocol.IsSupported(3));
+        Assert.True(SessionBridgeProtocol.IsSupported(3));
+        Assert.False(SessionBridgeProtocol.IsSupported(4));
         Assert.False(SessionBridgeProtocol.IsSupported(0));
         Assert.Equal(1, SessionBridgeProtocol.VersionOf(new SessionHello("s", "n", "c", "x")));
         Assert.Equal(2, SessionBridgeProtocol.VersionOf(new SessionHello("s", "n", "c", "x", 2)));

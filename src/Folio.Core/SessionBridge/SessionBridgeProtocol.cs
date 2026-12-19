@@ -17,8 +17,10 @@ public static class SessionBridgeProtocol
     /// <see cref="MessageTypes.Waiting"/> (ADR 0844 amendment, folio-ltg.13) and the session -> Folio message
     /// <see cref="MessageTypes.SessionStatus"/> (ADR 0840 amendment, folio-ltg.11), and the item fields <c>status</c> and
     /// <c>assumption</c> with the answer field <c>asCorrection</c> (ADR 0840 amendment, folio-ltg.14); all were added before
-    /// version 2 was released, so version 2 has always had them.</summary>
-    public const int Version = 2;
+    /// version 2 was released, so version 2 has always had them. Version 3 is version 2 plus the optional <c>hello</c> field
+    /// <c>root</c>, the session's project root (ADR 0847, folio-ltg.15); it is a new version because version 2 was already on
+    /// <c>origin/main</c> when <c>root</c> was added.</summary>
+    public const int Version = 3;
 
     /// <summary>The oldest protocol version this build still speaks. A <c>hello</c> without <c>protocol</c> means this version.
     /// A session is welcomed with the version it said (<c>welcome {protocol}</c>) and is sent only that version's messages.</summary>
@@ -36,6 +38,13 @@ public static class SessionBridgeProtocol
     /// amendment (folio-ltg.14). A session whose hello said an older version gets <see cref="ErrorCodes.Invalid"/> for an item that
     /// carries them, and is never sent an answer that carries <c>asCorrection</c>.</summary>
     public const int CorrectionVersion = 2;
+
+    /// <summary>The first version whose <c>hello</c> may carry <c>root</c> (ADR 0847). A hello that says an older version (or
+    /// none) and carries <c>root</c> is <see cref="ErrorCodes.Invalid"/>.</summary>
+    public const int RootVersion = 3;
+
+    /// <summary>Longest <c>hello</c> <c>root</c> (single line, a fully qualified path; display and grouping only, never opened).</summary>
+    public const int MaxRootLength = 1024;
 
     /// <summary>Longest item <c>assumption</c> (single line: what the session went ahead with when it did not wait for the answer).</summary>
     public const int MaxAssumptionLength = 500;
@@ -115,7 +124,9 @@ public static class SessionBridgeProtocol
     /// <summary>Wire names of the message types.</summary>
     public static class MessageTypes
     {
-        /// <summary>Session -> Folio, first: <c>{session, name, cwd, client, protocol?}</c>.</summary>
+        /// <summary>Session -> Folio, first: <c>{session, name, cwd, client, protocol?, root?}</c>. <c>root</c> (protocol 3) is the
+        /// session's project root (ADR 0847: the main working tree of its git repository, else its Beads project folder), a fully
+        /// qualified path; Folio shows it and groups by it, and never opens, resolves or follows it.</summary>
         public const string Hello = "hello";
 
         /// <summary>Folio -> session, the answer to <see cref="Hello"/>: <c>{protocol}</c>.</summary>

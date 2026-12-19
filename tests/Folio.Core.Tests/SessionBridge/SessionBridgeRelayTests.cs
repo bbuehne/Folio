@@ -218,6 +218,20 @@ public sealed class SessionBridgeRelayTests
     }
 
     [Fact]
+    public async Task AProtocol3HellosRoot_IsPassedToFolio_AndARootAtAnOlderVersionIsRefusedLocally()
+    {
+        await using var bridge = new Harness();
+        bridge.Connection.Welcome = new SessionWelcome(3);
+
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":2,\"root\":\"C:\\\\src\"}", StringComparison.Ordinal));
+        await bridge.WriteAsync(HelloLine.Replace("}", ",\"protocol\":3,\"root\":\"C:\\\\src\"}", StringComparison.Ordinal));
+
+        Assert.Equal(Codes.Invalid, Error(await bridge.ReadAsync()).Code);
+        Assert.Equal(new SessionWelcome(3), await bridge.ReadAsync());
+        Assert.Equal(new SessionHello("s-1", "Work", @"C:\src", "test/1", 3, @"C:\src"), Assert.Single(bridge.Connector.Hellos));
+    }
+
+    [Fact]
     public async Task TheSessionEndingWhileFolioAsks_StopsTheAttempt_AndExitsZero()
     {
         await using var bridge = new Harness(new FakeConnector { Waiting = Asking });

@@ -146,6 +146,14 @@ internal sealed class PrimaryShell
             _log.LogWarning("Settings: {Diagnostic}", diagnostic);
         }
 
+        // ADR 0838 addendum (folio-q81.4): once per start, in the primary only, turn the old autoReloadWhenClean into watchMode.default.
+        // A file that cannot be read or written stays as it is; one line is logged and nothing retries.
+        SettingsUpdateResult watchModeMigration = settings.MigrateLegacyWatchMode();
+        if (!watchModeMigration.Success)
+        {
+            _log.LogWarning("Settings: watchMode.default was not written from autoReloadWhenClean: {Reason}", watchModeMigration.Error);
+        }
+
         // The association toggles and the PATH choice reach the registry only in an installed copy run normally (ADR 0724, 0731).
         using Folio.Core.Integration.ShellIntegrationFollower? associations = Integration.ShellIntegrationStartup.StartFollower(
             settings, _paths, options.Automation, _logging.LoggerFactory.CreateLogger("Folio.Integration"));

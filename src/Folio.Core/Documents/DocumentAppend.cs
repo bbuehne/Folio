@@ -1,5 +1,6 @@
 using System.Text;
 using Folio.Core.Text;
+using Folio.Core.Watching;
 
 namespace Folio.Core.Documents;
 
@@ -42,6 +43,26 @@ public static class DocumentAppend
         ReadOnlySpan<byte> bytes,
         DiskState disk,
         DocumentLoadOptions? options,
+        out TextDocument? document) =>
+        TryDecode(baseDocument, bytes, disk, options, knownPrefix: null, out document);
+
+    /// <summary>
+    /// As above, with the SHA-256 of the first bytes of <paramref name="bytes"/> when the caller already has it (the change
+    /// monitor computes it in the same pass as the whole file's hash, <see cref="FileContentSnapshot.Prefix"/>,
+    /// folio-a0n.5). It is used only when its length is the base's length; otherwise the old part is hashed here.
+    /// </summary>
+    /// <param name="baseDocument">The document decoded from the file's earlier bytes (see the overload above).</param>
+    /// <param name="bytes">The whole file now.</param>
+    /// <param name="disk">The new disk state.</param>
+    /// <param name="options">The load options the whole-file decode would use.</param>
+    /// <param name="knownPrefix">The SHA-256 of exactly the first <see cref="ContentPrefix.Length"/> bytes of <paramref name="bytes"/>, or null.</param>
+    /// <param name="document">The decoded document, or null.</param>
+    public static TextAppend? TryDecode(
+        TextDocument baseDocument,
+        ReadOnlySpan<byte> bytes,
+        DiskState disk,
+        DocumentLoadOptions? options,
+        ContentPrefix? knownPrefix,
         out TextDocument? document)
     {
         ArgumentNullException.ThrowIfNull(baseDocument);
@@ -78,8 +99,11 @@ public static class DocumentAppend
         }
 
         // The old bytes must be exactly the ones the base was decoded from: a same-length rewrite, an edit in the middle plus
-        // growth, or a replaced file all fail here.
-        if (!string.Equals(ContentHash.Compute(bytes[..prefixLength]), previous.Sha256, StringComparison.OrdinalIgnoreCase))
+        // growth, or a replaced file all fail here. The monitor's prefix hash is of exactly these bytes when its length matches.
+        string prefixSha256 = knownPrefix is { } known && known.Length == prefixLength
+            ? known.Sha256
+            : ContentHash.Compute(bytes[..prefixLength]);
+        if (!string.Equals(prefixSha256, previous.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }

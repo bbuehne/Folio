@@ -292,6 +292,44 @@ public sealed class DocumentAppendTests
         Assert.True(appends > 500, $"Only {appends} of the random growths were decoded as appends.");
     }
 
+    [Fact]
+    public void A_prefix_hash_of_the_base_length_from_the_monitor_is_used_instead_of_hashing_the_old_part_again()
+    {
+        // folio-a0n.5: the monitor computes the hash of the old part in the same pass as the whole file's. The check is still
+        // exact: a supplied hash that does not match the base is not an append, which also shows the supplied one is the one used
+        // (the bytes here do match the base, so hashing them would have found an append).
+        byte[] before = Utf8.GetBytes("one\ntwo\n");
+        byte[] after = Utf8.GetBytes("one\ntwo\nthree\n");
+        TextDocument baseline = Load(before);
+
+        var right = new ContentPrefix(before.Length, ContentHash.Compute(before));
+        Assert.NotNull(DocumentAppend.TryDecode(baseline, after, DiskOf(after), null, right, out TextDocument? appended));
+        AssertSameDocument(Load(after), appended!);
+
+        var wrong = new ContentPrefix(before.Length, ContentHash.Compute(Utf8.GetBytes("one\ntwX\n")));
+        Assert.Null(DocumentAppend.TryDecode(baseline, after, DiskOf(after), null, wrong, out _));
+
+        // A prefix of another length says nothing about the base: the old part is hashed here, as without one.
+        var otherLength = new ContentPrefix(4, "not-a-hash");
+        Assert.NotNull(DocumentAppend.TryDecode(baseline, after, DiskOf(after), null, otherLength, out _));
+    }
+
+    [Fact]
+    public void DiskContent_passes_the_snapshot_prefix_to_the_append_check()
+    {
+        byte[] before = Utf8.GetBytes("a\n");
+        byte[] after = Utf8.GetBytes("a\nb\n");
+        TextDocument baseline = Load(before);
+
+        DiskContent good = DiskContent.Decode(Path, Snapshot(after) with { Prefix = new ContentPrefix(before.Length, ContentHash.Compute(before)) }, baseline);
+        Assert.NotNull(good.Append);
+
+        // A snapshot whose prefix hash differs from the base (the old part changed) decodes the whole file, never as an append.
+        DiskContent changed = DiskContent.Decode(Path, Snapshot(after) with { Prefix = new ContentPrefix(before.Length, ContentHash.Compute(Utf8.GetBytes("X\n"))) }, baseline);
+        Assert.Null(changed.Append);
+        AssertSameDocument(Load(after), changed.Document!);
+    }
+
     private static TextAppend AssertAppend(TextDocument baseline, byte[] after, out TextDocument result)
     {
         TextAppend? append = Try(baseline, after, out TextDocument? appended);

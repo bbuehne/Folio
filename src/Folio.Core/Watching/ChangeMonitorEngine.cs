@@ -13,6 +13,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private readonly IDirectoryWatcherFactory _watcherFactory;
     private readonly IDirectoryWatcherSink _sink;
     private readonly SelfSaveSuppressor _selfSaves;
+    private readonly ProbeHasher _hasher = new();
     private readonly Action<ChangeEvent> _emit;
     private readonly CancellationToken _cancellation;
 
@@ -47,6 +48,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     /// <summary>Number of live directory watchers (for tests: nothing leaks after unwatch or dispose).</summary>
     internal int ActiveWatcherCount => _slots.Values.Count(s => s.Handle is not null);
+
+    /// <summary>Bytes fed to SHA-256 by probes so far (test seam, folio-a0n.5).</summary>
+    internal long HashedBytes => _hasher.HashedBytes;
+
+    /// <summary>Bytes held for growth hashing across all watched files (test seam, folio-a0n.5).</summary>
+    internal long RetainedHashBytes => _files.Values.Sum(f => (long)(f.Cursor?.Bytes.Length ?? 0));
 
     // ---------------------------------------------------------------- commands
 
@@ -100,6 +107,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
 
         _files.Remove(key);
+        DropCursor(entry);
         Release(entry.DirectorySlot);
         Release(entry.LinkSlot);
     }
@@ -363,6 +371,11 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         _slots.Clear();
         _slotsById.Clear();
+        foreach (FileEntry entry in _files.Values)
+        {
+            DropCursor(entry);
+        }
+
         _files.Clear();
         _folders.Clear();
     }
@@ -465,6 +478,11 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private void Poll(FileEntry entry, DateTimeOffset now)
     {
         entry.NextPollAt = now + PollInterval(entry);
+        if (entry.Cursor is { } cursor && now - cursor.GrewAt >= _options.GrowthHashRetention)
+        {
+            DropCursor(entry); // It stopped growing: do not hold its bytes (the next change hashes everything again).
+        }
+
         FileStat stat = _fs.Stat(entry.Key);
         bool exists = stat.Exists && !stat.IsDirectory;
 
@@ -522,14 +540,19 @@ internal sealed class ChangeMonitorEngine : IDisposable
         }
 
         entry.MissingSince = null;
-        FileContentSnapshot content = read.Content;
         if (read.Changing && entry.UnstableReads < 5)
         {
-            // Still being written while it was read: look again once it is quiet, rather than report a torn state.
+            // Still being written while it was read: look again once it is quiet, rather than report a torn state. Not hashed.
             entry.UnstableReads++;
             ScheduleAt(entry, now + _options.QuietPeriod);
             return;
         }
+
+        // The hash is of exactly these bytes; while the file only grows, only the added bytes are hashed (folio-a0n.5).
+        HashCursor? cursor = entry.Cursor;
+        entry.Cursor = null;
+        FileContentSnapshot content = _hasher.Hash(ref cursor, read.Content, entry.KnownLength, now);
+        entry.Cursor = cursor;
 
         entry.NextHashAt = now + _options.HashSweepInterval; // The sweep is only for files nothing made us read (ADR 0342 amendment).
         entry.UnstableReads = 0;
@@ -580,6 +603,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
         entry.RenamedTo = null;
     }
 
+    private static void DropCursor(FileEntry entry)
+    {
+        entry.Cursor?.Dispose();
+        entry.Cursor = null;
+    }
+
     private void HandleMissing(FileEntry entry, DateTimeOffset now)
     {
         entry.ReadAttempts = 0;
@@ -622,6 +651,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         entry.KnownMissing = true;
         entry.MissingSince = null;
         entry.RenamedTo = null;
+        DropCursor(entry);
         _emit(new FileChange(now, entry.Key, FileChangeKind.Deleted, entry.KnownHash, null, renamedTo));
     }
 
@@ -1089,6 +1119,9 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public DateTimeOffset NextPollAt { get; set; }
 
         public DateTimeOffset NextHashAt { get; set; }
+
+        /// <summary>The SHA-256 state of the bytes last hashed, while the file grows (<see cref="ProbeHasher"/>), or null.</summary>
+        public HashCursor? Cursor { get; set; }
     }
 
     private sealed class FolderEntry(string key, Func<string, bool> exclude, bool recursive)

@@ -60,6 +60,13 @@ public sealed record FileChangeMonitorOptions
     /// <summary>Files larger than this are left out of the hash sweep; size and time polling still covers them.</summary>
     public long HashSweepMaxBytes { get; init; } = 16L * 1024 * 1024;
 
+    /// <summary>
+    /// How long after a file last grew the monitor keeps its bytes and SHA-256 state, so the next growth hashes only the added
+    /// bytes (folio-a0n.5, ADR 0846 addendum). The bytes are the ones the last event carried (no copy); after this long without
+    /// growth they are released and the next change hashes the whole file again.
+    /// </summary>
+    public TimeSpan GrowthHashRetention { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Snapshot rescan of each watched folder that has a working watcher.</summary>
     public TimeSpan LocalFolderPollInterval { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -106,6 +113,7 @@ public sealed record FileChangeMonitorOptions
         Positive(LocalPollInterval, nameof(LocalPollInterval));
         Positive(PollOnlyInterval, nameof(PollOnlyInterval));
         Positive(HashSweepInterval, nameof(HashSweepInterval));
+        Positive(GrowthHashRetention, nameof(GrowthHashRetention));
         Positive(LocalFolderPollInterval, nameof(LocalFolderPollInterval));
         Positive(PollOnlyFolderInterval, nameof(PollOnlyFolderInterval));
         Positive(WatcherRetryInterval, nameof(WatcherRetryInterval));

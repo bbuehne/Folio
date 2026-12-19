@@ -167,3 +167,9 @@ changed" note above.
 - **Data and protocol:** none.
 - **Web layer:** not affected.
 - **Linux (later):** same as macOS.
+
+## Amendment 2026-12-19 (folio-a0n.5): the engine hashes what the probe read
+
+`IFileSystemAccess.Read` returns the bytes of files up to `MaxContentBytes` unhashed; the engine hashes them (`ProbeHasher`), and
+while a file grows it hashes only the bytes after the part it verified byte for byte against the bytes it hashed last. One read per
+probe as before; every hash is still of exactly the bytes read. Details and the correctness argument: ADR 0846, addendum folio-a0n.5.

@@ -56,15 +56,27 @@ internal enum ReadStatus
     Failed,
 }
 
+/// <summary>What a probe read found, before the engine hashes it (folio-a0n.5, ADR 0846 addendum).</summary>
+/// <param name="Length">Size in bytes that was read.</param>
+/// <param name="LastWriteTimeUtc">Last write time seen through the read's handle.</param>
+/// <param name="Bytes">
+/// The whole content, for files up to the content limit. The engine hashes exactly these bytes (<see cref="ProbeHasher"/>) and
+/// hands the same memory to the event; nobody writes to it afterwards.
+/// </param>
+/// <param name="StreamedSha256">
+/// For files above the content limit (no <paramref name="Bytes"/>): the SHA-256 computed while streaming them. Null otherwise.
+/// </param>
+internal sealed record ReadContent(long Length, DateTime LastWriteTimeUtc, ReadOnlyMemory<byte>? Bytes, string? StreamedSha256);
+
 /// <summary>Result of reading a whole file for a probe.</summary>
 /// <param name="Status">Whether the read worked.</param>
-/// <param name="Content">The content when <see cref="ReadStatus.Ok"/>.</param>
+/// <param name="Content">The content when <see cref="ReadStatus.Ok"/> (not yet hashed unless it was streamed).</param>
 /// <param name="Error">The error message otherwise.</param>
 /// <param name="Changing">
 /// The file's size or last write time moved while it was read (seen through the read's own handle, so no extra open is
 /// needed): the content may be a torn mix of two versions and the probe looks again once the file is quiet.
 /// </param>
-internal sealed record FileReadResult(ReadStatus Status, FileContentSnapshot? Content, string? Error, bool Changing = false)
+internal sealed record FileReadResult(ReadStatus Status, ReadContent? Content, string? Error, bool Changing = false)
 {
     public static FileReadResult NotFound { get; } = new(ReadStatus.NotFound, null, null);
 }
@@ -84,8 +96,10 @@ internal interface IFileSystemAccess
     FileStat Stat(string path);
 
     /// <summary>
-    /// Reads and hashes the whole file, holding it open only for the read itself and reporting whether it changed meanwhile
-    /// (<see cref="FileReadResult.Changing"/>). Never throws for I/O conditions; reports them in the status.
+    /// Reads the whole file, holding it open only for the read itself and reporting whether it changed meanwhile
+    /// (<see cref="FileReadResult.Changing"/>). Files up to <paramref name="maxContentBytes"/> come back as bytes, not hashed:
+    /// the engine hashes them (<see cref="ProbeHasher"/>, folio-a0n.5); larger ones are hashed while streaming and come back
+    /// without bytes. Never throws for I/O conditions; reports them in the status.
     /// </summary>
     FileReadResult Read(string path, long maxContentBytes, long sizeHint, CancellationToken cancellationToken);
 
@@ -207,7 +221,8 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
         try
         {
             // The handle is open only for the read itself: one open, length and time, the read (one call for the content and
-            // one that confirms the end on a local file), length and time again, close. Hashing happens after the close,
+            // one that confirms the end on a local file), length and time again, close. Hashing happens after the close (in the
+            // engine, which hashes only what it cannot prove it hashed before, folio-a0n.5),
             // because any open handle makes another program's replace-rename of this file fail (folio-53e, ADR 0375).
             // The buffer is allocated and faulted in before the open when the size is likely the last known one (for 10 MB that
             // is milliseconds that would otherwise be spent with the file open).
@@ -239,11 +254,14 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
             }
 
             ReadOnlyMemory<byte> bytes = buffer.AsMemory(0, count);
-            string sha256 = ContentHash.Compute(bytes.Span);
+            if (count > maxContentBytes)
+            {
+                // It grew past the limit while it was read: reported without bytes, hashed here; it is "changing", so the probe
+                // looks again.
+                return new FileReadResult(ReadStatus.Ok, new ReadContent(count, lastWrite, null, ContentHash.Compute(bytes.Span)), null, changing);
+            }
 
-            // A file that grew past the limit while it was read is reported without bytes; it is "changing", so the probe looks again.
-            ReadOnlyMemory<byte>? kept = count <= maxContentBytes ? bytes : null;
-            return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(sha256, count, lastWrite, kept), null, changing);
+            return new FileReadResult(ReadStatus.Ok, new ReadContent(count, lastWrite, bytes, null), null, changing);
         }
         catch (FileNotFoundException)
         {
@@ -283,7 +301,7 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
 
         DateTime time = File.GetLastWriteTimeUtc(handle);
         bool changing = total != length || time != before;
-        return new FileReadResult(ReadStatus.Ok, new FileContentSnapshot(Convert.ToHexStringLower(sha.GetHashAndReset()), total, time, null), null, changing);
+        return new FileReadResult(ReadStatus.Ok, new ReadContent(total, time, null, Convert.ToHexStringLower(sha.GetHashAndReset())), null, changing);
     }
 
     public TreeListing EnumerateTree(string root, Func<string, bool> exclude, Func<string, bool> doNotDescend, bool recursive, CancellationToken cancellationToken)

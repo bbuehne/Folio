@@ -228,9 +228,11 @@ internal sealed class FakeFileSystem : IFileSystemAccess
                 return new FileReadResult(ReadStatus.SharingViolation, null, "sharing violation (fake)");
             }
 
+            // Like the real read: bytes up to the limit (the engine hashes them), a streamed hash above it.
+            bool kept = file.Bytes.Length <= maxContentBytes;
             result = new FileReadResult(
                 ReadStatus.Ok,
-                new FileContentSnapshot(ContentHash.Compute(file.Bytes), file.Bytes.Length, file.LastWrite, file.Bytes.Length <= maxContentBytes ? (ReadOnlyMemory<byte>?)file.Bytes : null),
+                new ReadContent(file.Bytes.Length, file.LastWrite, kept ? (ReadOnlyMemory<byte>?)file.Bytes : null, kept ? null : ContentHash.Compute(file.Bytes)),
                 null);
             taken = file;
         }
@@ -495,12 +497,14 @@ internal sealed class EngineHarness : IDirectoryWatcherSink, IDisposable
 
     private readonly Queue<Action> _queued = new();
 
-    public EngineHarness(FileChangeMonitorOptions? options = null)
+    /// <param name="options">Monitor options (defaults when null).</param>
+    /// <param name="fileSystem">The file system the engine uses; the fake <see cref="Fs"/> when null (real temp files otherwise).</param>
+    public EngineHarness(FileChangeMonitorOptions? options = null, IFileSystemAccess? fileSystem = null)
     {
         Options = options ?? new FileChangeMonitorOptions();
         Fs.AddDirectory(Dir);
         SelfSaves = new SelfSaveSuppressor(Time, c => _queued.Enqueue(() => Engine!.OnSelfSaveCompleted(c)));
-        Engine = new ChangeMonitorEngine(Options, Time, Fs, Watchers, this, SelfSaves, Events.Add);
+        Engine = new ChangeMonitorEngine(Options, Time, fileSystem ?? Fs, Watchers, this, SelfSaves, Events.Add);
     }
 
     public FileChangeMonitorOptions Options { get; }

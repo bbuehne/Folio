@@ -91,3 +91,59 @@ reloads above 1 000 000 characters were already sent without change marks (`MaxH
 - SPEC 5.3, 5.4; ARCHITECTURE 4.2 to 4.4; folio-a0n.3, folio-a0n.5.
 - Monaco `ICodeEditor.getVisibleRanges`, `revealLine(lineNumber, ScrollType)`: `monaco-editor` 0.58 `editor.api.d.ts` in the pinned
   package (`src/Folio.Web/node_modules/monaco-editor/esm/vs/editor/editor.api.d.ts`).
+
+## Addendum 2026-12-19 (folio-a0n.5): a growing file is hashed once, in its added bytes
+
+The Consequences above left two whole-file SHA-256 passes per write: the monitor's (ADR 0340) and the append check's prefix hash.
+Options weighed:
+
+- **(a) Resume a SHA-256 state of the known prefix and hash only the tail.** On its own this trusts that the old bytes did not
+  change, which a hash state cannot show: it is the length-growth trust this ADR rejects. Exact only if the old bytes are
+  verified, and verifying them by hashing is the pass we want to remove.
+- **(b) Full verification every N writes or seconds, length plus a window of the last K old bytes in between.** An edit in the
+  old part outside the window would be shown as wrong text until the next full check. Rejected, as above.
+- **(c) One streamed hash shared by the monitor and the append check.** Exact, removes one pass for sure.
+
+**Chosen: (c), plus (a) made exact by comparing instead of hashing.** The monitor already reads the whole file on every probe
+(one read, ADR 0375; the read is not optional: it is what sees an edit anywhere). It now hashes what it read itself
+(`ProbeHasher`; `IFileSystemAccess.Read` returns the bytes unhashed, except above `MaxContentBytes` where it still hashes while
+streaming):
+
+1. **While a file grows**, the engine keeps for it the bytes the last probe hashed and the SHA-256 state that consumed exactly
+   those bytes (`HashCursor`; the bytes are the same memory the last event carried, not a copy). A new read whose first bytes are
+   **byte for byte** those bytes (`SequenceEqual` over the whole old part, not a window, not the length) is hashed by continuing
+   that state over the added bytes only. SHA-256 is a function of the byte sequence, so the result is the SHA-256 of exactly the
+   bytes read: the "hash is always of exactly these bytes" contract (`FileContentSnapshot`, `LastSeenSha256`, self-save
+   classification, local history) is unchanged. A read that differs anywhere in the old part, is shorter, or has no kept state is
+   hashed whole, as before.
+2. **The append check's prefix hash comes from the same pass.** The snapshot carries `Prefix`: the SHA-256 of exactly its first
+   N bytes, N being the length the monitor knew before the read (in case 1 that is the kept state's hash; in a whole pass it is
+   read from the state midway with `IncrementalHash.GetCurrentHash`, .NET 10 `System.Security.Cryptography` reference docs).
+   `DocumentAppend.TryDecode` uses it only when N is the base buffer's length, and still compares it with the base's
+   `Disk.Sha256`; otherwise it hashes the old part itself as before.
+3. **What is kept, and for how long.** The state is kept only after a read that was a growth (longer than the length known
+   before); it is dropped on a rewrite, a truncation, a confirmed deletion, when the file is unwatched, when the monitor is
+   disposed, and `GrowthHashRetention` (30 s) after the last growth (checked on the stat poll). So a file that is not growing holds
+   nothing, and a growing one holds at most one copy of its last content in the monitor for 30 s after it stops. Torn reads
+   (`Changing`) are not hashed at all now (they were hashed and discarded before).
+
+**Cost** for a file growing by small writes: before, every write hashed the whole file twice; now the read and a memory
+comparison stay whole-file, but SHA-256 runs over each byte at most twice in the file's growth episode (once in the first read,
+once in the whole pass of the first growth that starts the kept state; then only added bytes). `GrowthHashingTests` counts it:
+96 000 bytes grown by 50 writes to 144 000 hash 240 000 bytes in all; before, about 12.1 MB.
+
+**Not changed:** the debounce, delete grace, unreadable backoff, self-save suppression and the event contract; one read per probe;
+files above `MaxContentBytes` (512 MiB) are still hashed whole while streaming and reported "too large" (they cannot be shown, so
+an append path for them would only save CPU on a file the user cannot view; keeping their bytes for comparison is not an option at
+that size). The memory comparison is still linear in the file size; it is not a hash, and it is what makes the result exact.
+
+### Platforms
+
+- **Logic:** Core only (`ProbeHasher`, `ChangeMonitorEngine`, `FileSystemAccess`, `FileContentSnapshot.Prefix`,
+  `DocumentAppend`). ViewModels unchanged: they pass the snapshot to `DiskContent.Decode` as before.
+- **Platform services:** none new; the read stays behind `IFileSystemAccess`.
+- **macOS:** same (OS-neutral .NET code; `IncrementalHash` SHA-256 is available on every platform .NET supports).
+- **iOS companion (iPhone, iPad):** not applicable (no file watching).
+- **Data and protocol:** nothing stored or sent; `FileContentSnapshot.Prefix` is an in-process optional property.
+- **Web layer:** not affected.
+- **Linux (later):** same as macOS.

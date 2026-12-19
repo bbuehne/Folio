@@ -58,7 +58,7 @@ public sealed record DiskContent(DiskState Disk, DocumentLoadStatus Status, Text
         }
 
         if (appendBase is not null
-            && DocumentAppend.TryDecode(appendBase, bytes.Span, disk, options, out TextDocument? appended) is { } append
+            && DocumentAppend.TryDecode(appendBase, bytes.Span, disk, options, snapshot.Prefix, out TextDocument? appended) is { } append
             && appended is not null)
         {
             return new DiskContent(disk, DocumentLoadStatus.Loaded, appended) { Append = append };

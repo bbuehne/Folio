@@ -50,7 +50,20 @@ public enum FileChangeKind
 /// The content, so a reload decodes exactly what was hashed without a second read. Null when the file was larger than
 /// <see cref="FileChangeMonitorOptions.MaxContentBytes"/> (the hash is then computed while streaming).
 /// </param>
-public sealed record FileContentSnapshot(string Sha256, long Length, DateTime LastWriteTimeUtc, ReadOnlyMemory<byte>? Bytes);
+public sealed record FileContentSnapshot(string Sha256, long Length, DateTime LastWriteTimeUtc, ReadOnlyMemory<byte>? Bytes)
+{
+    /// <summary>
+    /// The SHA-256 of exactly the first <see cref="ContentPrefix.Length"/> bytes of <see cref="Bytes"/>, when the monitor got it
+    /// without extra hashing (folio-a0n.5, ADR 0846 addendum): the length is the one the monitor knew before this read, so the
+    /// append check (<see cref="Documents.DocumentAppend"/>) does not hash the old part a second time. Null when not known.
+    /// </summary>
+    public ContentPrefix? Prefix { get; init; }
+}
+
+/// <summary>The SHA-256 of the first <paramref name="Length"/> bytes of a snapshot (<see cref="FileContentSnapshot.Prefix"/>).</summary>
+/// <param name="Length">How many bytes from the start.</param>
+/// <param name="Sha256">Their SHA-256, 64 lowercase hex characters.</param>
+public sealed record ContentPrefix(long Length, string Sha256);
 
 /// <summary>A change to a watched file (<see cref="FileChangeMonitor.WatchFile"/>).</summary>
 /// <param name="Path">The watched path, exactly as it was passed to <see cref="FileChangeMonitor.WatchFile"/> (full path).</param>

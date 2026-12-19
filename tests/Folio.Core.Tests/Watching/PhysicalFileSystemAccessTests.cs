@@ -18,7 +18,7 @@ public sealed class PhysicalFileSystemAccessTests
     [InlineData(4096, 4096)]
     [InlineData(300_000, 1000)] // The last known size is stale: the read still gets everything.
     [InlineData(300_000, 5_000_000)] // Much larger than the file: the event does not keep the big buffer.
-    public void Read_ReturnsTheWholeContentAndItsHash_NotChanging(int size, long sizeHint)
+    public void Read_ReturnsTheWholeContent_NotHashed_NotChanging(int size, long sizeHint)
     {
         using var temp = new TempDirectory();
         string path = temp.File("a.md");
@@ -30,7 +30,7 @@ public sealed class PhysicalFileSystemAccessTests
 
         Assert.Equal(ReadStatus.Ok, read.Status);
         Assert.False(read.Changing);
-        Assert.Equal(ContentHash.Compute(content), read.Content!.Sha256);
+        Assert.Null(read.Content!.StreamedSha256); // The engine hashes bytes it got (folio-a0n.5).
         Assert.Equal(size, read.Content.Length);
         Assert.Equal(content, read.Content.Bytes!.Value.ToArray());
         Assert.Equal(File.GetLastWriteTimeUtc(path), read.Content.LastWriteTimeUtc);
@@ -53,7 +53,7 @@ public sealed class PhysicalFileSystemAccessTests
         Assert.Equal(ReadStatus.Ok, read.Status);
         Assert.False(read.Changing);
         Assert.Null(read.Content!.Bytes);
-        Assert.Equal(ContentHash.Compute(content), read.Content.Sha256);
+        Assert.Equal(ContentHash.Compute(content), read.Content.StreamedSha256);
         Assert.Equal(5000, read.Content.Length);
     }
 

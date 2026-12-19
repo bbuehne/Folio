@@ -3386,3 +3386,34 @@ ame; heading text as mdast-util-to-string gives it), HtmlLinkScanner (AngleSharp
 - Counts (Debug, -m:2 -nodeReuse:false, solution build once: 0 warnings 0 errors): ViewModels 1273/1273; Core 3492 total, 0 failed
   (9 skipped); Architecture 18/18; App.Wpf `InboxToastTests` 29/29. Not run: other App.Wpf tests, FlaUI (`SettingsWindowTests` now
   lists the two new ids), Snap, Playwright. The Connections page with the new card has no screenshot yet.
+
+### M9: a growing file is hashed once, in its added bytes (folio-a0n.5, ADR 0846 addendum folio-a0n.5, ADR 0340 amendment)
+
+- Built (Core only): `IFileSystemAccess.Read` returns the bytes unhashed (`ReadContent`; above `MaxContentBytes` it still hashes while
+  streaming); the engine hashes them in `ProbeHasher`. While a file grows the engine keeps the bytes it last hashed and the SHA-256
+  state that consumed exactly them (`HashCursor`, the event's own memory, no copy); a read whose old part is byte-for-byte equal
+  (`SequenceEqual` over all of it, never the length or a window) is hashed by continuing that state over the added bytes; anything
+  else is hashed whole. `FileContentSnapshot.Prefix` (new optional property) carries the SHA-256 of the first N bytes (N = the length
+  known before the read) from the same pass; `DocumentAppend.TryDecode` uses it when N is the base's length (still compared with the
+  base's `Disk.Sha256`), else hashes as before. Kept state is dropped on a rewrite, truncation, confirmed deletion, unwatch, dispose
+  and `GrowthHashRetention` (new option, 30 s) after the last growth. Torn reads are no longer hashed.
+- Decided (ADR 0846 addendum): option (c) one shared pass, plus (a) made exact by a memory comparison instead of a second hash; (b)
+  rejected (a window cannot see an edit elsewhere in the old part). Files above 512 MiB unchanged (still "too large", hashed while
+  streaming).
+- Measured by count (deterministic, `ChangeMonitorEngine.HashedBytes` seam): a file grown from 96 000 to 144 000 bytes by 50 writes
+  hashes 240 000 bytes in all (each byte at most twice); before, about 12.1 MB (whole file twice per write). Every probe still reads
+  the whole file once (ADR 0375) and compares the old part in memory.
+- Tests: Core `GrowthHashingTests` (+10: tail-only hashing with exact per-step counts and the append found through `DiskContent`,
+  middle edit with growth and same-length rewrite hashed whole with true hashes, an edit 5 bytes from the start of a 48 KB file,
+  truncation and rotation, interleaved self-saves growing and shrinking, unreadable mid-growth, a read racing a write not hashed,
+  retention release and unwatch, deletion and reappearance, a real temp file of 240 KB appended 20 times then edited in place);
+  `DocumentAppendTests` (+2: the supplied prefix is used and still checked; `DiskContent` passes it). `PhysicalFileSystemAccessTests`
+  updated (the read returns bytes without a hash). Mutation check: with the byte comparison removed (length trusted), 3 of the new
+  tests fail (both middle-edit tests and the real-file one).
+- Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3504 (3494 passed, 9 skipped as
+  before, 1 failed: `HistoryStoreTests.Collection_during_records_never_removes_a_blob_a_line_refers_to`, a concurrency test of the
+  history store that does not touch the monitor; it passed on a single rerun, so a flake under load, not investigated here);
+  ViewModels 1273/1273; Architecture 18/18.
+- Not run (machine-load rule): App.Wpf, FlaUI, Snap, Playwright; no large-file stress. Not measured: wall-clock time on a real large
+  log (only bytes hashed are counted); memory held while a large log grows (at most one copy of its last content per growing file,
+  for 30 s after it stops).

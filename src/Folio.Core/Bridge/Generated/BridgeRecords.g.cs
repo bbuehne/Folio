@@ -366,6 +366,12 @@ public sealed record DocOpenPayload
     /// </summary>
     [JsonPropertyName("contentPolicy")]
     public ContentPolicy? ContentPolicy { get; init; }
+
+    /// <summary>
+    /// Follow end (M9, ADR 0846): the tab keeps the end of a growing file in view. Without <c>viewState</c> the page opens scrolled to the end. Absent: false.
+    /// </summary>
+    [JsonPropertyName("followEnd")]
+    public bool? FollowEnd { get; init; }
 }
 
 /// <summary>
@@ -486,6 +492,12 @@ public sealed record DocApplyEditsPayload
 
     [JsonPropertyName("keepScroll")]
     public required bool KeepScroll { get; init; }
+
+    /// <summary>
+    /// Follow end (M9, ADR 0846): when the last line was in view before the edits, the page scrolls to the new end after them instead of keeping the scroll position. A view the user scrolled up away from the end keeps <c>keepScroll</c>. Absent: false.
+    /// </summary>
+    [JsonPropertyName("followEnd")]
+    public bool? FollowEnd { get; init; }
 }
 
 /// <summary>

@@ -19,6 +19,14 @@ internal interface IEditorPageLink
     Task<ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Like <see cref="ApplyReloadAsync"/> for a file that only grew (ADR 0846): when Core still holds
+    /// <see cref="TextAppend.Base"/>, the page is sent the append's insertion at the end instead of a line diff of the whole text.
+    /// Same outcomes and the same rule that a racing keystroke wins.
+    /// </summary>
+    Task<ReloadOutcome> ApplyAppendAsync(TextDocument reloaded, TextAppend append, CancellationToken cancellationToken) =>
+        ApplyReloadAsync(reloaded, cancellationToken);
+
+    /// <summary>
     /// Replaces the whole text the user agreed to replace (Revert, Reopen with Encoding, an explicit Reload) through the page
     /// first (ADR 0511): <see cref="PageReplacement.Commit"/> runs only from the page's echo, and only if Core still holds
     /// <see cref="PageReplacement.ExpectedBase"/>; any edit after that snapshot cancels the replacement and is kept. Call on the
@@ -70,13 +78,18 @@ internal interface IEditorPageLink
 /// thread from the echo, or at once when no page holds the document; the page is not sent the change again.</param>
 /// <param name="WaitWhileBusy">True for an action the user chose: wait (up to <see cref="BridgeSessionOptions.HostEditIdleTimeout"/>)
 /// while a page load or another host edit is in flight. False: answer <see cref="PageEditOutcome.Busy"/> at once.</param>
+/// <param name="Edits">Page edits from <paramref name="ExpectedBase"/> to <paramref name="Target"/> already known (an append,
+/// ADR 0846); null: the line diff is computed.</param>
+/// <param name="FollowEnd">Ask the page to keep the end in view if it was (the tab's Follow end, ADR 0846).</param>
 internal sealed record PageReplacement(
     TextDocument ExpectedBase,
     TextDocument Target,
     ApplyEditsReason Reason,
     bool Highlight,
     Action Commit,
-    bool WaitWhileBusy);
+    bool WaitWhileBusy,
+    IReadOnlyList<Folio.Core.Documents.TextEdit>? Edits = null,
+    bool FollowEnd = false);
 
 /// <summary>How a <see cref="PageReplacement"/> ended.</summary>
 internal enum PageEditOutcome
@@ -120,7 +133,17 @@ public sealed partial class BridgeSession
     /// <see cref="ReloadOutcome.Failed"/> on a bridge error. Without an open page Core takes the reload directly; the next
     /// <c>doc.open</c> carries it.</para>
     /// </remarks>
-    public async Task<ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken = default)
+    public Task<ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, CancellationToken cancellationToken = default) =>
+        ApplyReloadAsync(reloaded, append: null, cancellationToken);
+
+    /// <inheritdoc cref="IEditorPageLink.ApplyAppendAsync"/>
+    public Task<ReloadOutcome> ApplyAppendAsync(TextDocument reloaded, TextAppend append, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(append);
+        return ApplyReloadAsync(reloaded, append, cancellationToken);
+    }
+
+    private async Task<ReloadOutcome> ApplyReloadAsync(TextDocument reloaded, TextAppend? append, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(reloaded);
         if (_disposed)
@@ -145,8 +168,11 @@ public sealed partial class BridgeSession
             return ReloadOutcome.Applied;
         }
 
+        // An append to the text Core holds is sent as its insertion at the end; anything else as the line diff (ADR 0846).
+        TextDocument current = _tab.Document;
+        IReadOnlyList<Folio.Core.Documents.TextEdit>? edits = append is not null && ReferenceEquals(append.Base, current) ? append.PageEdits : null;
         PageEditOutcome outcome = await ReplaceThroughPageAsync(
-            new PageReplacement(_tab.Document, reloaded, ApplyEditsReason.Reload, HighlightsReloadOf(reloaded), () => _tab.ApplyReload(reloaded), WaitWhileBusy: false),
+            new PageReplacement(current, reloaded, ApplyEditsReason.Reload, HighlightsReloadOf(reloaded), () => _tab.ApplyReload(reloaded), WaitWhileBusy: false, edits, _tab.FollowEnd),
             cancellationToken).ConfigureAwait(true);
         return outcome switch
         {

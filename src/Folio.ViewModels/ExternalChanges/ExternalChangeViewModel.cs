@@ -124,6 +124,19 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
     private BufferState Buffer => new(_tab.Document, _tab.IsDirty);
 
+    /// <summary>
+    /// The document a change of the file may be an append to (ADR 0846), for decoding only the added bytes: the tab's text while it
+    /// is <see cref="WatchMode.Live"/>, unedited, not diverged or detached, editable and read from a file. Null otherwise, and the
+    /// whole file is decoded as before. Read on the UI thread; the snapshot itself is immutable.
+    /// </summary>
+    internal TextDocument? AppendBase =>
+        _machine is { IsDiverged: false, IsDetached: false }
+        && _tab.WatchMode == WatchMode.Live
+        && !_tab.IsDirty
+        && _tab.Document is { IsReadOnly: false, Disk: not null } document
+            ? document
+            : null;
+
     /// <summary>Starts following the tab: watches its file (if it has one) and listens to its changes.</summary>
     internal void Attach(ExternalChangeService service)
     {
@@ -486,7 +499,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             if (_tab.PageLink is { } link)
             {
                 PageEditOutcome outcome = await link.ReplaceThroughPageAsync(
-                    new PageReplacement(confirmed, reloaded, ApplyEditsReason.Reload, BridgeSession.HighlightsReloadOf(reloaded), () => _tab.ApplyReload(reloaded), WaitWhileBusy: true),
+                    new PageReplacement(confirmed, reloaded, ApplyEditsReason.Reload, BridgeSession.HighlightsReloadOf(reloaded), () => _tab.ApplyReload(reloaded), WaitWhileBusy: true, FollowEnd: _tab.FollowEnd),
                     CancellationToken.None).ConfigureAwait(true);
                 return outcome switch
                 {
@@ -508,7 +521,10 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
         if (_tab.PageLink is { } page)
         {
-            return await page.ApplyReloadAsync(reloaded, CancellationToken.None).ConfigureAwait(true);
+            // A file that only grew past the text the tab holds goes as an insertion at the end (ADR 0846).
+            return request.Content.Append is { } append && ReferenceEquals(append.Base, _tab.Document)
+                ? await page.ApplyAppendAsync(reloaded, append, CancellationToken.None).ConfigureAwait(true)
+                : await page.ApplyReloadAsync(reloaded, CancellationToken.None).ConfigureAwait(true);
         }
 
         if (_tab.IsDirty)

@@ -241,6 +241,20 @@ export class FakeEditor implements EditorPort {
     this.scrolledToLine.push({ line, offsetPx });
   }
 
+  /** What `isScrolledToEnd` answers (Follow end). */
+  atEnd = true;
+
+  /** How many times `scrollToEnd` ran. */
+  scrolledToEnd = 0;
+
+  isScrolledToEnd(): boolean {
+    return this.atEnd;
+  }
+
+  scrollToEnd(): void {
+    this.scrolledToEnd++;
+  }
+
   restoreView(selections: readonly Selection[], scrollTop: number | undefined): void {
     this.restored.push({ selections, scrollTop });
   }

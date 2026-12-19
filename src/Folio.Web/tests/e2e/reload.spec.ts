@@ -36,6 +36,7 @@ interface ReloadOptions {
   reason?: 'reload' | 'revert';
   highlight?: boolean;
   keepScroll?: boolean;
+  followEnd?: boolean;
 }
 
 /** One reload edit against the model's current version (the test tracks it, starting at 1 after `doc.open`). */
@@ -48,6 +49,7 @@ async function reload(page: Page, edits: TextEdit[], options: ReloadOptions = {}
     reason: options.reason ?? 'reload',
     highlight: options.highlight ?? true,
     keepScroll: options.keepScroll ?? true,
+    ...(options.followEnd === undefined ? {} : { followEnd: options.followEnd }),
   });
   expect(reply.error).toBeUndefined();
 }
@@ -202,6 +204,44 @@ test.describe('scroll and cursor stay put across a reload', () => {
     expect(after.firstVisibleLine).toBe(before.firstLine);
     expect(Math.abs(after.scrollTop - before.scrollTop)).toBeLessThanOrEqual(2);
     expect(after.cursor).toEqual({ line: lineOf(22), column: 1 });
+  });
+});
+
+// Follow end (folio-a0n.3, ADR 0846): a growing log keeps its end in view while the reader is at the end, and keeps the reader's
+// place while they read above. Real Monaco decides what is in view (it renders only the visible lines).
+test.describe('follow end', () => {
+  const LOG = Array.from({ length: 200 }, (_, i) => `line ${String(i + 1)}`).join('\n');
+  // Monaco draws spaces as no-break spaces.
+  const shown = async (page: Page): Promise<string> =>
+    (await page.locator('.monaco-editor .view-lines').innerText()).replaceAll(String.fromCharCode(160), ' ');
+  /** Appends lines `added from` .. `added from+count-1` after the current last line (`line 200`, then `added from-1`). */
+  const append = (from: number, count: number): TextEdit => {
+    const lastLine = 200 + from - 1;
+    const column = (from === 1 ? 'line 200' : `added ${String(from - 1)}`).length + 1;
+    return {
+      range: { startLine: lastLine, startColumn: column, endLine: lastLine, endColumn: column },
+      text: Array.from({ length: count }, (_, i) => `\nadded ${String(from + i)}`).join(''),
+    };
+  };
+
+  test('a log opened with followEnd shows its end, and appended lines stay in view', async ({ page }) => {
+    await openEditorPage(page, { hello: FADE });
+    await open(page, docOpen({ displayName: 'app.log', languageId: 'plaintext', content: LOG, followEnd: true }));
+    await expect.poll(() => shown(page)).toContain('line 200');
+    await reload(page, [append(1, 5)], { followEnd: true });
+    await expect.poll(() => shown(page)).toContain('added 5');
+    await reload(page, [append(6, 5)], { followEnd: true });
+    await expect.poll(() => shown(page)).toContain('added 10');
+  });
+
+  test('a reader scrolled away from the end keeps their place', async ({ page }) => {
+    await openEditorPage(page, { hello: FADE });
+    await open(page, docOpen({ displayName: 'app.log', languageId: 'plaintext', content: LOG }));
+    await expect.poll(() => shown(page)).toMatch(/^line 1$/m);
+    await reload(page, [append(1, 5)], { followEnd: true });
+    await page.waitForTimeout(300);
+    expect(await shown(page)).toMatch(/^line 1$/m);
+    expect(await shown(page)).not.toContain('added 5');
   });
 });
 

@@ -43,9 +43,9 @@ public sealed class BridgeSessionReloadTests : IAsyncDisposable
         _dir.Dispose();
     }
 
-    private async Task StartAsync(string text)
+    private async Task StartAsync(string text, string name = "doc.md")
     {
-        _path = Path.Combine(_dir.Path, "doc.md");
+        _path = Path.Combine(_dir.Path, name);
         await File.WriteAllBytesAsync(_path, Encoding.UTF8.GetBytes(text), TestContext.Current.CancellationToken);
         DocumentLoadResult load = await DocumentFile.LoadAsync(_path, cancellationToken: TestContext.Current.CancellationToken);
         await _ui.RunAsync(() =>
@@ -91,6 +91,80 @@ public sealed class BridgeSessionReloadTests : IAsyncDisposable
     }
 
     private Task<T> OnUi<T>(Func<T> work) => OnUi(() => Task.FromResult(work()));
+
+    /// <summary>The file grew by <paramref name="added"/>: its content decoded against the tab's text (ADR 0846).</summary>
+    private DiskContent Grown(TextDocument baseline, string added)
+    {
+        byte[] bytes = [.. File.ReadAllBytes(_path), .. Encoding.UTF8.GetBytes(added)];
+        var snapshot = new Folio.Core.Watching.FileContentSnapshot(Folio.Core.Text.ContentHash.Compute(bytes), bytes.Length, default, bytes);
+        return DiskContent.Decode(_path, snapshot, baseline);
+    }
+
+    [Fact]
+    public async Task AnAppend_SendsOnlyTheInsertionAtTheEnd_AndCoreTakesTheExactDiskDocument()
+    {
+        await StartAsync("one\r\ntwo\r\n");
+        DiskContent grown = Grown(await OnUi(() => Tab.Document), "three\r\nfour");
+        TextAppend append = Assert.IsType<TextAppend>(grown.Append);
+
+        ReloadOutcome outcome = await OnUi(() => Session.ApplyAppendAsync(grown.Document!, append));
+
+        Assert.Equal(ReloadOutcome.Applied, outcome);
+        DocApplyEditsPayload sent = Assert.Single(_page.ApplyEdits);
+        Folio.Core.Bridge.Protocol.TextEdit edit = Assert.Single(sent.Edits);
+        Assert.Equal((3, 1, 3, 1), (edit.Range.StartLine, edit.Range.StartColumn, edit.Range.EndLine, edit.Range.EndColumn));
+        Assert.Equal("three\nfour", edit.Text);
+        Assert.Equal(ApplyEditsReason.Reload, sent.Reason);
+        Assert.True(sent.Highlight); // the appended lines are the change marks (ADR 0834)
+        Assert.Null(sent.FollowEnd); // not a .log file: Follow end is off
+        Assert.Equal("one\ntwo\nthree\nfour", _page.Text);
+        (string text, bool dirty, string? hash) = await OnUi(() => (Tab.Document.Text, Tab.IsDirty, Tab.Document.Disk?.Sha256));
+        Assert.Equal("one\r\ntwo\r\nthree\r\nfour", text);
+        Assert.False(dirty);
+        Assert.Equal(grown.Disk.Sha256, hash);
+    }
+
+    [Fact]
+    public async Task ALogTab_FollowsTheEnd_OnOpenAndOnEveryAppend()
+    {
+        await StartAsync("start\n", "app.log");
+        Assert.True(await OnUi(() => Tab.FollowEnd));
+        Assert.True(Assert.Single(_page.OpenPayloads).FollowEnd);
+        DiskContent grown = Grown(await OnUi(() => Tab.Document), "next\n");
+
+        Assert.Equal(ReloadOutcome.Applied, await OnUi(() => Session.ApplyAppendAsync(grown.Document!, grown.Append!)));
+
+        Assert.True(Assert.Single(_page.ApplyEdits).FollowEnd);
+    }
+
+    [Fact]
+    public async Task AnAppendFoundAgainstOtherText_FallsBackToTheLineDiff()
+    {
+        await StartAsync("one\n");
+        DiskContent grown = Grown(await OnUi(() => Tab.Document), "two\n");
+        TextDocument sameTextOtherSnapshot = Disk("one\n");
+        TextAppend notOurs = grown.Append! with { Base = sameTextOtherSnapshot };
+
+        ReloadOutcome outcome = await OnUi(() => Session.ApplyAppendAsync(grown.Document!, notOurs));
+
+        Assert.Equal(ReloadOutcome.Applied, outcome);
+        Assert.Equal("one\ntwo\n", _page.Text);
+        Assert.Equal("one\ntwo\n", await OnUi(() => Tab.Document.Text));
+    }
+
+    [Fact]
+    public async Task AKeystrokeRacingAnAppend_IsKept_AndTheAppendIsAbandoned()
+    {
+        await StartAsync("one\n");
+        DiskContent grown = Grown(await OnUi(() => Tab.Document), "from the log\n");
+        _page.BeforeApplyEdits = _ => _page.TypeAsync(ChangeOrigin.User, BridgeTestPage.Edit(1, 1, 1, 1, "typed "));
+
+        ReloadOutcome outcome = await OnUi(() => Session.ApplyAppendAsync(grown.Document!, grown.Append!));
+
+        Assert.Equal(ReloadOutcome.BufferDirty, outcome);
+        Assert.Equal("typed one\n", await OnUi(() => Tab.Document.Text));
+        Assert.Equal("typed one\n", _page.Text);
+    }
 
     [Fact]
     public async Task CleanReload_GoesToThePageFirst_HighlightedAsAReload_ThenCoreTakesTheExactDiskDocument()

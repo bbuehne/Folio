@@ -24,11 +24,21 @@ public sealed class HistoryCapture : IDisposable
     private readonly ILogger _log;
     private readonly Lock _notKeptLock = new();
     private readonly Dictionary<string, HistoryChangedEventArgs> _lastNotKept = new(StringComparer.Ordinal);
+    private readonly Lock _appendLock = new();
+    private readonly Dictionary<string, AppendState> _appends = new(StringComparer.Ordinal);
     private long _withoutBytes;
     private bool _disposed;
 
     /// <summary>Files whose last change too large to keep is remembered for the History panel, at most.</summary>
     internal const int MaxNotKeptRemembered = 256;
+
+    /// <summary>
+    /// A file that only grows (an open log, ADR 0846) is recorded at most once per this interval: every append in between is a
+    /// prefix of the next version, so skipping it loses no text. The newest skipped version is kept in memory and recorded when the
+    /// interval has passed at the next append, before any other version of the file (a rewrite, truncation, deletion or save),
+    /// and when the tab stops watching the file (<see cref="FlushAppends"/>).
+    /// </summary>
+    public static readonly TimeSpan AppendRecordInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>Starts following <paramref name="settings"/> (null: the recorder keeps its options).</summary>
     /// <param name="recorder">The queue the captures go to.</param>
@@ -141,6 +151,8 @@ public sealed class HistoryCapture : IDisposable
                 return false;
             }
 
+            FlushAppends(result.Disk.Path); // an append held back by its interval comes before the save (ADR 0846)
+
             if (kind is not (HistoryVersionKind.Saved or HistoryVersionKind.Restored))
             {
                 throw new ArgumentOutOfRangeException(nameof(kind), kind, "A save is recorded as saved or restored.");
@@ -161,7 +173,96 @@ public sealed class HistoryCapture : IDisposable
     /// read). Deleted is kept without content. A rename away is recorded as deleted at the tab's path (the index has no "renamed
     /// from" field and the new path is not an open tab). Unreadable records nothing.
     /// </summary>
-    public bool External(FileChange change)
+    public bool External(FileChange change) => External(change, appendOnly: false);
+
+    /// <summary>
+    /// Like <see cref="External(FileChange)"/>; <paramref name="appendOnly"/> says the new content is the previous content plus
+    /// bytes at the end, as the append check proved (ADR 0846). Such versions are coalesced: at most one per
+    /// <see cref="AppendRecordInterval"/>, measured on the changes' own times.
+    /// </summary>
+    public bool External(FileChange change, bool appendOnly)
+    {
+        if (change is null || (!appendOnly && !HasAppendState()))
+        {
+            return RecordExternal(change!); // the usual case; RecordExternal never throws, also not for null
+        }
+
+        if (HistoryStore.FileKey(change.Path) is not { } key) // never throws: an unusable path has no key
+        {
+            return RecordExternal(change);
+        }
+
+        FileChange? flush = null;
+        bool record = true;
+        lock (_appendLock)
+        {
+            _appends.TryGetValue(key, out AppendState? state);
+            if (appendOnly && change.Kind == FileChangeKind.Changed && change.Content?.Bytes is not null)
+            {
+                state ??= _appends[key] = new AppendState();
+                if (state.LastRecordedAt is { } last && change.ObservedAtUtc - last < AppendRecordInterval)
+                {
+                    state.Pending = change; // the newest one wins; the older pending is a prefix of it
+                    record = false;
+                }
+                else
+                {
+                    state.Pending = null;
+                    state.LastRecordedAt = change.ObservedAtUtc;
+                }
+            }
+            else if (state is not null)
+            {
+                flush = state.Pending; // what the file held before this change, which may not be a prefix of it
+                _appends.Remove(key);
+            }
+        }
+
+        if (flush is not null)
+        {
+            RecordExternal(flush);
+        }
+
+        return !record || RecordExternal(change);
+    }
+
+    /// <summary>
+    /// Records the newest append of <paramref name="path"/> that its interval held back (ADR 0846), if any; the tab stopped watching
+    /// the file. Never throws.
+    /// </summary>
+    public void FlushAppends(string path)
+    {
+        if (HistoryStore.FileKey(path) is not { } key)
+        {
+            return;
+        }
+
+        FileChange? flush;
+        lock (_appendLock)
+        {
+            if (!_appends.Remove(key, out AppendState? state))
+            {
+                return;
+            }
+
+            flush = state.Pending;
+        }
+
+        if (flush is not null)
+        {
+            RecordExternal(flush);
+        }
+    }
+
+    private bool HasAppendState()
+    {
+        lock (_appendLock)
+        {
+            return _appends.Count > 0;
+        }
+    }
+
+    private bool RecordExternal(FileChange change)
     {
         try
         {
@@ -237,6 +338,17 @@ public sealed class HistoryCapture : IDisposable
         if (_disposed)
         {
             return;
+        }
+
+        string[] pending;
+        lock (_appendLock)
+        {
+            pending = [.. _appends.Values.Where(a => a.Pending is not null).Select(a => a.Pending!.Path)];
+        }
+
+        foreach (string path in pending)
+        {
+            FlushAppends(path); // record what intervals held back while the recorder still takes requests
         }
 
         _disposed = true;
@@ -333,6 +445,14 @@ public sealed class HistoryCapture : IDisposable
                 Changed?.Invoke(this, args);
             }
         });
+    }
+
+    /// <summary>One growing file's coalescing state (ADR 0846).</summary>
+    private sealed class AppendState
+    {
+        public DateTimeOffset? LastRecordedAt { get; set; }
+
+        public FileChange? Pending { get; set; }
     }
 
     private void Apply(HistorySettings settings)

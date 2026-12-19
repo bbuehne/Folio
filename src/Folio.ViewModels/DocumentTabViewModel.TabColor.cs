@@ -98,6 +98,10 @@ public sealed partial class DocumentTabViewModel
         {
             AdoptOwnColorAsFileRule();
             RefreshColor(); // Save As, a rename the tab follows: the rules that apply depend on the path
+            if (_followEndChoice is null)
+            {
+                base.OnPropertyChanged(new PropertyChangedEventArgs(nameof(FollowEnd))); // the default follows the type (ADR 0846)
+            }
         }
         else if (e.PropertyName == nameof(TabToolTip))
         {

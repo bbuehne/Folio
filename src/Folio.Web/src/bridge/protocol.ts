@@ -263,6 +263,11 @@ export interface DocOpenPayload {
   viewState?: EditorViewState;
   /** What the preview may load (M2, ADR 0233, 0234). Absent: no document folder, no remote content. */
   contentPolicy?: ContentPolicy;
+  /**
+   * Follow end (M9, ADR 0846): the tab keeps the end of a growing file in view. Without `viewState` the page opens scrolled to
+   * the end. Absent: false.
+   */
+  followEnd?: boolean;
 }
 
 /** `doc.open` result. */
@@ -322,6 +327,11 @@ export interface DocApplyEditsPayload {
   reason: ApplyEditsReason;
   highlight: boolean;
   keepScroll: boolean;
+  /**
+   * Follow end (M9, ADR 0846): when the last line was in view before the edits, the page scrolls to the new end after them
+   * instead of keeping the scroll position. A view the user scrolled up away from the end keeps `keepScroll`. Absent: false.
+   */
+  followEnd?: boolean;
 }
 
 /** `doc.applyEdits` result: the model version after applying (the page also sends `doc.changed`). */

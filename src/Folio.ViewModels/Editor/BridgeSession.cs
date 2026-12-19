@@ -439,6 +439,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             ReadOnly = _tab.IsReadOnly,
             ViewState = OpenViewState(),
             ContentPolicy = (_openPolicy = _policy ?? CurrentContentPolicy()).ToWire(),
+            FollowEnd = _tab.FollowEnd ? true : null, // ADR 0846: without a view state the page opens at the end
         };
     }
 

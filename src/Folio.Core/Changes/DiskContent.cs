@@ -21,12 +21,32 @@ public sealed record DiskContent(DiskState Disk, DocumentLoadStatus Status, Text
     public bool IsText => Document is not null;
 
     /// <summary>
+    /// Set when the file only grew past the document the decode was given as its append base (ADR 0846):
+    /// <see cref="Document"/> is still the whole file, decoded exactly as <see cref="DocumentCodec.Decode"/> would, and this says
+    /// how to bring <see cref="TextAppend.Base"/> to it with an insertion at the end instead of a full comparison.
+    /// </summary>
+    public TextAppend? Append { get; init; }
+
+    /// <summary>
     /// Decodes a monitor snapshot. Pure and CPU-bound (it can take a while for tens of megabytes): call it off the UI thread.
     /// </summary>
     /// <param name="path">The document's path (becomes <see cref="DiskState.Path"/>).</param>
     /// <param name="snapshot">What the monitor read.</param>
     /// <param name="options">Load options (the size cap and the default line ending for files without one).</param>
-    public static DiskContent Decode(string path, FileContentSnapshot snapshot, DocumentLoadOptions? options = null)
+    public static DiskContent Decode(string path, FileContentSnapshot snapshot, DocumentLoadOptions? options = null) =>
+        Decode(path, snapshot, appendBase: null, options);
+
+    /// <summary>
+    /// Decodes a monitor snapshot, trying first whether it is <paramref name="appendBase"/> plus bytes added at the end (ADR
+    /// 0846): then only the added bytes are decoded and <see cref="Append"/> is set. Otherwise (no base, a rewrite, a truncation,
+    /// a replaced file, anything the append check cannot prove) it decodes the whole file as <see cref="Decode(string, FileContentSnapshot, DocumentLoadOptions?)"/>
+    /// does. Either way <see cref="Document"/> is the same. Call it off the UI thread.
+    /// </summary>
+    /// <param name="path">The document's path (becomes <see cref="DiskState.Path"/>).</param>
+    /// <param name="snapshot">What the monitor read.</param>
+    /// <param name="appendBase">The unedited buffer the file was last read into, or null.</param>
+    /// <param name="options">Load options (the size cap and the default line ending for files without one).</param>
+    public static DiskContent Decode(string path, FileContentSnapshot snapshot, TextDocument? appendBase, DocumentLoadOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(snapshot);
@@ -35,6 +55,13 @@ public sealed record DiskContent(DiskState Disk, DocumentLoadStatus Status, Text
         if (snapshot.Bytes is not { } bytes || snapshot.Length > options.MaxBytes)
         {
             return new DiskContent(disk, DocumentLoadStatus.TooLarge, null);
+        }
+
+        if (appendBase is not null
+            && DocumentAppend.TryDecode(appendBase, bytes.Span, disk, options, out TextDocument? appended) is { } append
+            && appended is not null)
+        {
+            return new DiskContent(disk, DocumentLoadStatus.Loaded, appended) { Append = append };
         }
 
         DocumentLoadResult result = DocumentCodec.Decode(bytes.Span, disk, options);
@@ -81,6 +108,24 @@ public static class DiskComparison
         }
 
         return LineDiff.SameLines(buffer, disk) ? DiskComparisonResult.LineEndingsOrEncodingOnly : DiskComparisonResult.Different;
+    }
+
+    /// <summary>
+    /// Compares <paramref name="buffer"/> with decoded content. When the content is an append to this very buffer (ADR 0846) the
+    /// answer comes from the append without comparing the whole text: the text grew, so it is never the same; the lines are the
+    /// same only when the added bytes completed a line break (no page edits).
+    /// </summary>
+    public static DiskComparisonResult Compare(TextDocument buffer, DiskContent content)
+    {
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentNullException.ThrowIfNull(content);
+        TextDocument disk = content.Document ?? throw new ArgumentException("Only text content is compared.", nameof(content));
+        if (content.Append is { } append && ReferenceEquals(append.Base, buffer))
+        {
+            return append.PageEdits.Count == 0 ? DiskComparisonResult.LineEndingsOrEncodingOnly : DiskComparisonResult.Different;
+        }
+
+        return Compare(buffer, disk);
     }
 
     /// <summary>

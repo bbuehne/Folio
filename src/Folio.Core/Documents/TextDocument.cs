@@ -110,6 +110,60 @@ public sealed class TextDocument
     }
 
     /// <summary>
+    /// The document decoding <c>prefix bytes + tail bytes</c> gives, built from <paramref name="prefix"/> (decoded from the
+    /// prefix bytes) and <paramref name="tail"/> (the tail bytes decoded on their own) without decoding the prefix again
+    /// (ADR 0846). Only the prefix's last line (two when it ends with a CR, whose LF may be the tail's first character) is parsed
+    /// again, so the line structure is the one <see cref="ParseLineStarts"/> gives for the whole text. The caller guarantees
+    /// that <paramref name="prefix"/>'s structure is the parsed one (<see cref="GetSplitCrLfOffsets"/> is empty) and that the
+    /// encodings agree.
+    /// </summary>
+    /// <param name="reparseFromLine">The 1-based line of the result from which the lines may differ from <paramref name="prefix"/>'s.</param>
+    internal static TextDocument AppendDecoded(TextDocument prefix, string tail, DiskState disk, LineEnding fallbackNewLine, out int reparseFromLine)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+        ArgumentNullException.ThrowIfNull(tail);
+        string text = string.Concat(prefix.Text, tail);
+        int[] old = prefix._lineStarts;
+        int keep = old.Length - 1;
+        if (keep > 0 && prefix.Text.Length > 0 && prefix.Text[^1] == '\r')
+        {
+            keep--; // "...\r" + "\n...": the CR and the LF become one CRLF terminator
+        }
+
+        var starts = new List<int>(old.Length + 16);
+        for (int i = 0; i <= keep; i++)
+        {
+            starts.Add(old[i]);
+        }
+
+        int position = old[keep];
+        while (true)
+        {
+            int found = text.AsSpan(position).IndexOfAny('\r', '\n');
+            if (found < 0)
+            {
+                break;
+            }
+
+            int index = position + found;
+            if (text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+            {
+                index++;
+            }
+
+            position = index + 1;
+            starts.Add(position);
+        }
+
+        reparseFromLine = keep + 1;
+        var probe = new TextDocument(text, [.. starts], prefix.Encoding, fallbackNewLine, disk, ReadOnlyReason.None);
+        LineEnding dominant = probe.LineEndingCounts.Dominant(fallbackNewLine);
+        return dominant == fallbackNewLine
+            ? probe
+            : new TextDocument(text, probe._lineStarts, prefix.Encoding, dominant, disk, ReadOnlyReason.None);
+    }
+
+    /// <summary>
     /// Rebuilds a snapshot exactly as it was in memory (hot exit, ADR 0080): <paramref name="text"/> with its
     /// terminators, plus the offsets where a lone CR line ending is directly followed by a line that ends in LF.
     /// Those are the only places where the in-memory line structure differs from what parsing the text would give

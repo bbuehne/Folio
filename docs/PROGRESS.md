@@ -3273,3 +3273,38 @@ ame; heading text as mdast-util-to-string gives it), HtmlLinkScanner (AngleSharp
 - Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3446 (3437 passed, 9 skipped as before); ViewModels 1240/1240; Architecture 18/18; App.Wpf only ProblemsPanelTests 6/6 and the four menu/gesture structure tests (ActivityPanelTests window structure, ChangeMarksChromeTests View access keys, MenuAccessKeyTests every item, ShellLogicTests gesture bindings) 4/4; web pnpm run ci passed (82 files, 1990 Vitest tests, typecheck, lint, build).
 - Not run (machine-load rule; CI runs them): the rest of App.Wpf, all FlaUI (including the new ProblemsPanelUiTests), Snap, Playwright. Not verified: the panel by eye in light/dark/high contrast (no Folio.Snap screenshot), Narrator reading the rows and live summaries, Ctrl+Shift+M reaching the shell from inside the editor page in the running app, and real FileSystemWatcher events driving the index (only fake events in tests). After the last build two changes were compiled by project builds only: the rows' LinkRow automation id (App.Wpf) and the FlaUI test (UiTests).
 - Follow-up: folio-d64.10.1 (whether to report links the preview refuses, such as root-absolute paths).
+### M9: append-aware reload of a growing file and Follow End (folio-a0n.3, ADR 0846 Accepted (revisit))
+
+- Built: Core `DocumentAppend.TryDecode` (exact SHA-256 of the old prefix against the buffer's `Disk.Sha256`, strict decode of the added
+  bytes only, re-parse of the last line so a CRLF split across the boundary is one terminator, result equal to the whole-file decode;
+  falls back for rewrites, truncation, rotation, edits in the old part, Windows-1252 and BOM-less UTF-16, split characters, NUL or
+  binary-looking text, read-only or split-CRLF buffers, forced encodings, size limit), `TextDocument.AppendDecoded`,
+  `DiskContent.Append` and the `Decode(path, snapshot, appendBase)` overload, `DiskComparison.Compare(buffer, content)` (no whole-text
+  compare for an append; the state machine's rules are unchanged). ViewModels: `ExternalChangeViewModel.AppendBase` (Live, unedited,
+  not diverged/detached, editable tab), `ExternalChangeService` decodes with it off the UI thread, `IEditorPageLink.ApplyAppendAsync` /
+  `BridgeSession.ApplyAppendAsync` send the append's one insertion page-first (no line diff), `PageReplacement.Edits`/`FollowEnd`;
+  `DocumentTabViewModel.FollowEnd` (default on for `.log`, follows Save As, user choice per tab, not persisted), command `view.followEnd`,
+  View > Follow End (`Menu_View_FollowEnd`); `HistoryCapture` coalesces proven appends to one version per 5 minutes and records the
+  held-back version before any other version of the file, on tab close (Untrack) and on dispose. Bridge: optional `followEnd` on
+  `doc.open` and `doc.applyEdits` (protocol.ts, schema, generated C#, golden `doc.applyEdits.request.follow-end.json`). Web:
+  `EditorPort.isScrolledToEnd`/`scrollToEnd`, `EditorSession` follows the end only when the last line was in view; `doc.open` with
+  followEnd and no view state opens at the end.
+- Decided (ADR 0846): change marks stay on for appends (the appended lines; existing 1 000 000-character limit); Follow End is raw view
+  only and turning it on does not scroll until the next write.
+- Tests: Core `DocumentAppendTests` (+25: append, partial last line, same-length rewrite, truncation, rotation smaller/larger, old-part
+  edit plus growth incl. same tail window, split UTF-8 at the end and across the old end, CRLF split, LF completing a CRLF (no page
+  edit), per-line EOLs, BOM files UTF-8/16LE/16BE/32LE, partial UTF-16 unit and lone surrogate, empty file, NUL/invalid/binary tails,
+  Windows-1252 and BOM-less UTF-16 fallback, read-only and unsaved bases, split-CRLF base, size limit and bytes-less snapshot, a
+  3000-case randomized equality check against the whole-file decode); ViewModels (+19) `BridgeSessionReloadTests` (append sends only
+  the insertion and Core takes the exact disk document, .log follows on open and append, fallback to the line diff, racing keystroke
+  wins), `FollowEndTests` (defaults, toggle and command, Save As, append base only for clean Live, clean/dirty/Monitored appends),
+  `HistoryCaptureTests` (coalescing then rotation, interval, close flushes, Monitored records all); Vitest `session.test.ts` (+4);
+  Playwright `reload.spec.ts` "follow end" (+2, real Monaco).
+- Counts (this worktree, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3471 (3462 passed, 9 skipped as before);
+  ViewModels 1259/1259 (then HistoryCaptureTests 33/33 again after a last change making `External(change, appendOnly)` never throw); Architecture 18/18; web `pnpm run ci` passed (typecheck, lint, Vitest, build); Playwright `reload.spec.ts` 25/25
+  with --workers=2 (the 2 new ones after a fix for Monaco's no-break spaces in the test helper).
+- Not run (machine-load rule): App.Wpf tests (the View menu has a new item; XAML structure tests not run), FlaUI, Snap, the rest of
+  Playwright. Not verified by eye: the menu item; following a real growing log in the running app.
+- Known limits: the monitor still reads and hashes the whole file per write, and the append check hashes the old part again
+  (follow-up folio-a0n.5); the 512 MiB limit is unchanged; a held-back history version is lost if Folio is killed (the file still
+  holds it while it only grows).

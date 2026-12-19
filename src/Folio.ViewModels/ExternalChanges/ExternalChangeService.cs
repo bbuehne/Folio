@@ -1,5 +1,6 @@
 using System.Text;
 using Folio.Core.Changes;
+using Folio.Core.Documents;
 using Folio.Core.Settings;
 using Folio.Core.Watching;
 using Folio.ViewModels.Shell;
@@ -140,6 +141,10 @@ public sealed class ExternalChangeService : IDisposable
         if (_tracked.Remove(tab))
         {
             tab.ExternalChange.Detach();
+            if (tab.FilePath is { } path)
+            {
+                History?.FlushAppends(path); // a growing log's newest version waits for its interval (ADR 0846)
+            }
         }
     }
 
@@ -186,32 +191,47 @@ public sealed class ExternalChangeService : IDisposable
     /// Decodes <paramref name="change"/> on the calling thread and hands it to the tab watching its path on the UI thread;
     /// completes when the tab has handled it. Used by the reader, and directly by tests.
     /// </summary>
-    internal Task DeliverAsync(ChangeEvent change)
+    internal async Task DeliverAsync(ChangeEvent change)
     {
         if (change is FolderEntryChange folder)
         {
             // Folder events belong to the workspace tree (folio-y2u.1, ADR 0523): handed over on the UI thread.
-            return Dispatcher.InvokeAsync(() =>
+            await Dispatcher.InvokeAsync(() =>
             {
                 if (!_disposed)
                 {
                     FolderChanged?.Invoke(this, folder);
                 }
-            });
+            }).ConfigureAwait(false);
+            return;
         }
 
         if (change is not FileChange file)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         FileChange observed = file; // as the monitor reported it: history keeps the bytes even when they do not decode
         DiskContent? content = null;
         if (file.Content is { } snapshot && file.Kind is FileChangeKind.Changed or FileChangeKind.Reappeared)
         {
+            // A tab that shows the file unedited in Live mode lends its text as the append base (ADR 0846): a file that only grew
+            // is then decoded from the added bytes. The text is read on the UI thread; the snapshot is immutable.
+            TextDocument? appendBase = null;
+            if (snapshot.Bytes is not null)
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!_disposed && _byPath.TryGetValue(PathPolicy.Normalize(file.Path), out ExternalChangeViewModel? watcher))
+                    {
+                        appendBase = watcher.AppendBase;
+                    }
+                }).ConfigureAwait(false);
+            }
+
             try
             {
-                content = DiskContent.Decode(file.Path, snapshot);
+                content = DiskContent.Decode(file.Path, snapshot, appendBase);
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or DecoderFallbackException)
             {
@@ -220,17 +240,18 @@ public sealed class ExternalChangeService : IDisposable
             }
         }
 
-        return Dispatcher.InvokeAsync(() =>
+        bool appendOnly = content?.Append is not null;
+        await Dispatcher.InvokeAsync(() =>
         {
             if (!_disposed && _byPath.TryGetValue(PathPolicy.Normalize(file.Path), out ExternalChangeViewModel? model))
             {
                 // Local history (ADR 0833): only for a path an open tab watches, from the event's own bytes (no read); queues,
                 // never throws, so the reload below is never affected.
-                History?.External(observed);
+                History?.External(observed, appendOnly);
                 model.OnFileChange(file, content);
                 WatchedFileChanged?.Invoke(this, observed);
             }
-        });
+        }).ConfigureAwait(false);
     }
 
     private async Task ReadAsync()

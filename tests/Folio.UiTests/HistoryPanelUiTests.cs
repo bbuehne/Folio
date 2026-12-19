@@ -129,7 +129,9 @@ public class HistoryPanelUiTests
         AutomationElement[]? rows = Retry.WhileNull(
             () =>
             {
-                AutomationElement[] found = FolioApp.Find(panel, "HistoryList").FindAllChildren(cf => cf.ByAutomationId("HistoryItem"));
+                // The list can be absent for a moment while the panel builds it; Find would throw and end the retry at once.
+                AutomationElement? list = panel.FindFirstDescendant(cf => cf.ByAutomationId("HistoryList"));
+                AutomationElement[] found = list?.FindAllChildren(cf => cf.ByAutomationId("HistoryItem")) ?? [];
                 return found.Length >= count ? found : null;
             },
             FolioApp.Timeout,

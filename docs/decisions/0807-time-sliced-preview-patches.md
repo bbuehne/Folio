@@ -254,3 +254,70 @@ unchanged. WKWebView has no `requestIdleCallback`; `warmPreviewFontsWhenIdle` fa
 warm-up soon after start instead of in idle time. The warmed fonts are whatever the preview's CSS families and the
 system's fallback resolve to there (`-apple-system` and Apple's fallback fonts); the cost profile was not measured on
 WebKit. `content-visibility` (supported by recent WebKit; not verified here) is not used.
+
+## Addendum (folio-3h5 third pass, 2026-12-19): which animation-frame callback forced the layout; the last slice reads no layout
+
+**Symptom.** CI run 50427767038 (4363ed5), attempt 1, with the fourth addendum's frame log: longest task 702 ms, longest
+wait for a queued task 714 ms, key input delay 38 ms, first shown 23 of 11,535 nodes. Two frames of 150 ms or more, in this
+order: a 1397 ms frame running a `setTimeout` callback (48 ms) and a `FrameRequestCallback` (requestAnimationFrame) of
+1347 ms, 1333 ms of it forced style and layout; then a 711 ms frame running one `Worker.onmessage` (10 ms) followed by 701 ms
+of the frame's own style and layout. The 702 ms long task matches the second frame (its rendering), not the first; why the
+Long Tasks API reported no 1347 ms task for the first frame is not known.
+
+**Which requestAnimationFrame callbacks run during a first render.** Every place that can run in an animation frame on the
+preview path was checked:
+- The preview's own: `#scheduleSaveTopLine` (on scroll) returns before building the scroll map while a first render runs (no
+  `#mountedDocId`, no mounted blocks yet); `ScrollSync` runs only in Split mode and is disabled until the preview has
+  content; neither runs in the e2e scenario (Rendered mode, no scrolling). Change marks, the outline, fragment reveal and
+  the view-state restore (folio-a8y) read layout in their own calls, not in animation frames; `monacoAdapter.whenRendered`
+  (two frames, no reads) is not used here. The font warm-up runs in an idle callback.
+- Measured: every `requestAnimationFrame` callback of the page was wrapped (an ad hoc spec, not committed) during the e2e
+  scenario, unthrottled and at 4x. The only callbacks of 2 ms or more were Monaco's coordinated view rendering
+  (`scheduleCoordinatedRendering` -> `_scheduleRender`), the hidden editor's view drawing what its background tokenization
+  of the 1.5 MiB model changed. The longest, 113 to 132 ms at 4x, ran in the frame right after the mode switch, after the
+  `setTimeout` that sends the render request to the worker: the same composition as the CI frame. Locally its forced layout
+  was 9 to 10 ms; in a CPU profile of the 1.5 s after the mode switch at 4x, Monaco's `_onRenderScheduled` (that callback)
+was 86 ms and background tokenization 449 ms.
+
+So the CI frame's callback was, most likely, Monaco's view rendering, and its 1333 ms of forced style and layout was
+whatever the page had left dirty at that moment (the mode switch: editor pane hidden, preview pane shown, still empty). Why
+that cost 1333 ms on the runner and under 10 ms here is not explained; first use of fonts on a runner whose font files are
+cold is the leading hypothesis for both CI frames (the second is the first slice's layout, as in the fourth addendum). Not
+proven: the frame log now names each script exactly (below), and places it in time.
+
+**Tried and dropped:** replacing Monaco's `automaticLayout` with a resize observer that ignores the hidden pane's 0 x 0
+size (so the hidden editor is not laid out and wrapped again at width 0). The long Monaco callback after the mode switch
+was unchanged (114 ms at 4x), so the resize was not its cause; the change was reverted.
+
+**Changes.**
+1. **The last slice reads no layout when nothing is restored** (`preview.ts`). The check "did the user scroll while the
+   sliced render ran" read `scrollTop` in the last slice's task, which forced a layout of everything that slice inserted
+   for every sliced render (88 ms of a 137 ms task at 4x this pass; 94 ms in the fourth addendum's trace). It is now a
+   function that `#restoreScroll` calls only when a saved position would be restored; that path builds the scroll map,
+   which needs the same layout, so it costs one layout instead of two. Behaviour is unchanged: without a saved position
+   nothing was set before either; with one, the same comparison decides.
+2. **Sharper diagnostics.** `slicedRender.spec.ts` prints, for each long frame, its start from the mode switch, and for
+   each script its function name, file and character position (an anonymous bundle callback has no name, the position
+   names it); the start of the longest task; and when the font warm-up ran and how long it took. `fontWarmup.ts` records a
+   User Timing measure (`folio-font-warmup`) for that. `slicedRenderThrottled.spec.ts` prints the file and position too.
+   No assertion changed; the 400 ms limit is unchanged.
+
+**Result** (single runs; small samples):
+| | Before (this pass) | After |
+|---|---|---|
+| 4x, longest task | 152, 189 ms (one frame: last slice task 137 ms, 88 ms forced) | 206 ms (a batch frame: 185 ms style and layout, no forced layout in any long frame) |
+| 8x bursts of 600 ms, longest task | 286, 354 ms (fourth addendum) | 291, 317 ms |
+| Unthrottled e2e spec | no task of 50 ms or more (fourth addendum) | 0 ms and 60 ms (two runs); warm-up 86 ms, 220 ms before the mode switch |
+
+The forced layout left the last slice; the longest task did not clearly fall, because the longest tasks are now batch
+frames whose style and layout the browser does in the frame anyway. **Limits:** this does not address the two CI frames
+themselves (a forced layout of 1333 ms inside Monaco's callback, a first-slice layout of 701 ms). If the next failure's
+log shows the warm-up ran before them, the font hypothesis is wrong; if it shows the warm-up had not run, or ran long, the
+fix is to make sure it runs (and finishes) before the first render's first slice. Stopping the hidden editor's background
+tokenization and view rendering in Rendered mode (detaching its model) would remove Monaco's callbacks from the render
+entirely, but changes model and view-state handling; not done.
+
+**Platforms.** Page TypeScript only; no host, bridge or Core change. Windows (WebView2): as measured. macOS and the iOS
+companion (WKWebView, ADR 0842): the lazy scroll check is plain DOM and behaves the same. `performance.measure` with a
+start and end option is supported by current WebKit; the warm-up records it only when `performance.measure` exists. The
+Long Animation Frame entries the spec reads are Chromium-only; the spec runs in Edge only.

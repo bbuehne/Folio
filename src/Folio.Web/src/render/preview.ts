@@ -854,7 +854,7 @@ export class LivePreview {
     }
 
     if (task.result !== undefined) {
-      this.#patched(request, response, task.result, anchor, focusedTask, false);
+      this.#patched(request, response, task.result, anchor, focusedTask, () => false);
       return;
     }
 
@@ -877,7 +877,9 @@ export class LivePreview {
     task.done.then(
       (result) => {
         if (!settled() || result === undefined) return;
-        this.#patched(request, response, result, anchor, focusedTask, this.#root.scrollTop !== scrollTop);
+        // Asked only when a saved position would be restored (folio-3h5): read here unconditionally, `scrollTop` forced a
+        // layout of everything the last slice inserted, inside that slice's task, for every sliced render.
+        this.#patched(request, response, result, anchor, focusedTask, () => this.#root.scrollTop !== scrollTop);
       },
       (e: unknown) => {
         if (!settled()) return;
@@ -896,10 +898,11 @@ export class LivePreview {
   }
 
   /**
-   * The patch of `response` is in the DOM. `userScrolled`: the pane was scrolled while a sliced patch ran, so the
+   * The patch of `response` is in the DOM. `userScrolled` (called only when needed, since it reads layout): the pane was
+   * scrolled while a sliced patch ran, so the
    * position saved for a reopened document is not restored over the user's scrolling.
    */
-  #patched(request: InFlight, response: RenderResponse, result: PatchResult, anchor: ScrollAnchor | undefined, focusedTask: string | undefined, userScrolled: boolean): void {
+  #patched(request: InFlight, response: RenderResponse, result: PatchResult, anchor: ScrollAnchor | undefined, focusedTask: string | undefined, userScrolled: () => boolean): void {
     this.#mounted = result.mounted;
     this.#setNotice(undefined);
     this.#setRemoteBlocked(response.remoteBlocked, request.policy);
@@ -1300,7 +1303,7 @@ export class LivePreview {
     return { node: undefined, offsetWithin: 0, line: lineForY(this.#scrollMap(), top), atTop: false };
   }
 
-  #restoreScroll(anchor: ScrollAnchor | undefined, docId: string, userScrolled = false): void {
+  #restoreScroll(anchor: ScrollAnchor | undefined, docId: string, userScrolled: () => boolean = () => false): void {
     const set = (top: number): void => {
       if (this.#sync !== undefined) this.#sync.setProgrammatic('preview', top);
       else this.#root.scrollTop = top;
@@ -1314,9 +1317,10 @@ export class LivePreview {
         return;
       }
 
-      if (userScrolled) return; // scrolled (or an outline pick) while a sliced first render ran: keep that place
       const line = this.#topLines.get(docId) ?? Number(this.#storage?.getItem(STORAGE_PREFIX + docId) ?? 'NaN');
-      if (Number.isFinite(line) && line > 1) set(yForLine(this.#scrollMap(), line));
+      if (!Number.isFinite(line) || line <= 1) return; // nothing saved: no layout read at all (folio-3h5)
+      if (userScrolled()) return; // scrolled (or an outline pick) while a sliced first render ran: keep that place
+      set(yForLine(this.#scrollMap(), line)); // one layout, shared by the check above and the scroll map
       return;
     }
 

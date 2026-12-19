@@ -41,27 +41,46 @@ test('a large first render keeps the page responsive, shows the top first and en
   const content = generateMarkdown(SIZE);
   await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload(content, 'big'));
   await page.evaluate(() => {
-    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number; __frames: string[] };
+    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number; __frames: string[]; __t0: number; __longestAt: number };
     w.__longest = 0;
+    w.__longestAt = 0;
+    w.__t0 = performance.now();
     w.__frames = [];
     w.__inputDelay = 0;
     w.__inputs = 0;
     new PerformanceObserver((list) => {
-      for (const e of list.getEntries()) w.__longest = Math.max(w.__longest, e.duration);
+      for (const e of list.getEntries()) {
+        if (e.duration <= w.__longest) continue;
+        w.__longest = e.duration;
+        w.__longestAt = e.startTime - w.__t0;
+      }
     }).observe({ type: 'longtask', buffered: false });
     // Diagnostics only (folio-3h5): what a long frame ran, so a CI failure names its cause (a script, the deserialization
-    // before a script's code, or the browser's own style and layout). Not asserted.
+    // before a script's code, or the browser's own style and layout). Not asserted. Each frame is placed in time from the
+    // mode switch that starts the render (`@`); each script is named by its function and its file and character position
+    // (an anonymous callback in the bundle has no name).
     new PerformanceObserver((list) => {
       for (const raw of list.getEntries()) {
         const e = raw as PerformanceEntry & {
           styleAndLayoutStart: number;
-          scripts: (PerformanceEntry & { invoker: string; executionStart: number; forcedStyleAndLayoutDuration: number })[];
+          scripts: (PerformanceEntry & {
+            invoker: string;
+            executionStart: number;
+            forcedStyleAndLayoutDuration: number;
+            sourceFunctionName: string;
+            sourceURL: string;
+            sourceCharPosition: number;
+          })[];
         };
         if (e.duration < 150) continue;
         const r = (n: number): string => String(Math.round(n));
-        const scripts = e.scripts.map((x) => `${x.invoker} pre ${r(x.executionStart - x.startTime)} run ${r(x.duration)} forced ${r(x.forcedStyleAndLayoutDuration)}`);
+        const scripts = e.scripts.map(
+          (x) =>
+            `${x.invoker} [${x.sourceFunctionName === '' ? '?' : x.sourceFunctionName} ${x.sourceURL.split('/').pop() ?? ''}:${String(x.sourceCharPosition)}] ` +
+            `pre ${r(x.executionStart - x.startTime)} run ${r(x.duration)} forced ${r(x.forcedStyleAndLayoutDuration)}`,
+        );
         const styleLayout = e.styleAndLayoutStart > 0 ? e.startTime + e.duration - e.styleAndLayoutStart : 0;
-        w.__frames.push(`${r(e.duration)} ms (style+layout ${r(styleLayout)}): ${scripts.length === 0 ? 'no script' : scripts.join('; ')}`);
+        w.__frames.push(`@${r(e.startTime - w.__t0)} ${r(e.duration)} ms (style+layout ${r(styleLayout)}): ${scripts.length === 0 ? 'no script' : scripts.join('; ')}`);
       }
     }).observe({ type: 'long-animation-frame', buffered: false });
     // Event Timing: only events of 16 ms or more are reported; none means every key was handled within a frame.
@@ -70,7 +89,10 @@ test('a large first render keeps the page responsive, shows the top first and en
     }).observe({ type: 'event', durationThreshold: 16, buffered: false } as PerformanceObserverInit);
     document.addEventListener('keydown', () => w.__inputs++, true);
   });
-  await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'big', mode: 'rendered' }));
+  await page.evaluate(() => {
+    (window as unknown as { __t0: number }).__t0 = performance.now();
+    return window.__folioHost.emit('view.setMode', { docId: 'big', mode: 'rendered' });
+  });
 
   // While it renders: how long does a task queued from outside (a Playwright evaluate) wait for the main thread, and is
   // the top of the document shown before the page reports complete?
@@ -91,13 +113,16 @@ test('a large first render keeps the page responsive, shows the top first and en
 
   await waitRendered(page, 1);
   const timing = await page.evaluate(() => {
-    const w = window as unknown as { __longest: number; __inputDelay: number; __inputs: number; __frames: string[] };
-    return { longestTask: w.__longest, inputDelay: w.__inputDelay, inputs: w.__inputs, frames: w.__frames };
+    const w = window as unknown as { __longest: number; __longestAt: number; __inputDelay: number; __inputs: number; __frames: string[] };
+    const w0 = (window as unknown as { __t0: number }).__t0;
+    // When the preview's font warm-up ran (fontWarmup.ts), from the mode switch, and how long it took: diagnostics only.
+    const warmup = performance.getEntriesByName('folio-font-warmup').map((m) => `@${String(Math.round(m.startTime - w0))} ${String(Math.round(m.duration))} ms`);
+    return { longestTask: w.__longest, longestAt: w.__longestAt, inputDelay: w.__inputDelay, inputs: w.__inputs, frames: w.__frames, warmup };
   });
   const sliced = await article(page);
   console.log(
-    `[sliced] ${String(SIZE / 1024)} KiB: longest task ${String(Math.round(timing.longestTask))} ms, longest wait for a queued task ${String(longestWait)} ms, ` +
-      `${String(timing.inputs)} keys, longest input delay ${String(Math.round(timing.inputDelay))} ms, first shown ${String(partial?.blocks)} of ${String(sliced.blocks)} nodes` +
+    `[sliced] ${String(SIZE / 1024)} KiB: longest task ${String(Math.round(timing.longestTask))} ms @${String(Math.round(timing.longestAt))}, longest wait for a queued task ${String(longestWait)} ms, ` +
+      `${String(timing.inputs)} keys, longest input delay ${String(Math.round(timing.inputDelay))} ms, first shown ${String(partial?.blocks)} of ${String(sliced.blocks)} nodes, font warm-up ${timing.warmup.length === 0 ? 'not run' : timing.warmup.join(', ')}` +
       (timing.frames.length === 0 ? '' : `; frames of 150 ms or more: ${timing.frames.join(' | ')}`),
   );
 

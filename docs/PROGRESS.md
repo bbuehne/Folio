@@ -2972,6 +2972,32 @@ icon, UI test and screenshots are folio-q81.2.
   400 ms. The font warm-up moves the cost to an idle task after start, it does not remove it. Whether the CI failure was the
   font step is unproven until the new frame log shows a failing run.
 
+### slicedRender over 400 ms a third time: which frame callback forced the layout (folio-3h5 third pass, ADR 0807 fifth addendum)
+
+- Evidence: CI run 50427767038 (4363ed5), attempt 1: longest task 702 ms; frames: 1397 ms (`setTimeout` 48 ms, then a
+  `FrameRequestCallback` of 1347 ms with 1333 ms forced style and layout), then 711 ms (`Worker.onmessage` 10 ms, 701 ms
+  style and layout). The 702 ms task matches the second frame.
+- Attributed locally (every requestAnimationFrame callback wrapped, 1x and 4x; CPU profile at 4x): the only callbacks of
+  2 ms or more are Monaco's view rendering of the hidden editor (background tokenization of the model). The longest (113 to
+  132 ms at 4x, 9 to 10 ms forced) runs right after the mode switch, after the `setTimeout` that sends the render request:
+  the CI frame's composition. The preview's own frame callbacks (top-line save, Split scroll sync) do not run during a first
+  render. Why the runner's forced layout took 1333 ms is unexplained (hypothesis: first use of cold fonts); not proven.
+- Built: the last slice no longer reads `scrollTop` unless a saved position is to be restored (`preview.ts`; it forced a
+  layout of the slice on every sliced render: 88 ms of a 137 ms task at 4x). Diagnostics: the e2e log names each long
+  frame's scripts by function, file and character position, places frames and the longest task in time from the mode
+  switch, and reports when the font warm-up ran (`fontWarmup.ts` records a `folio-font-warmup` User Timing measure); the
+  throttled perf spec prints file and position too. No assertion changed; the 400 ms limit is unchanged.
+- Tried and reverted: Monaco without `automaticLayout`, ignoring the hidden pane's 0 x 0 size: the long callback after the
+  mode switch was unchanged (114 ms at 4x).
+- Numbers (docs/PERFORMANCE.md; single runs): 4x longest 206 ms (before 152, 189 ms), no forced layout left in long frames;
+  8x bursts 291, 317 ms (fourth addendum 286, 354 ms); unthrottled e2e 0 and 60 ms. No clear change in the longest task.
+- Tests: `pnpm run ci` passed (Vitest 1995). Playwright slicedRender, preview, changeMarks, outline, fragmentReveal,
+  reload, viewModes, monaco, tasks: 124 passed (`--workers=2`). Full `test:e2e` not run locally.
+- Known limits: the two CI frames themselves are not fixed (a 1333 ms forced layout inside Monaco's callback, a 701 ms first
+  slice layout); the next failing log will say whether the font warm-up had run. Batch frames (up to about 200 ms at 4x)
+  remain single tasks. Detaching the hidden editor's model in Rendered mode would stop Monaco's callbacks during the render
+  but changes model and view-state handling; not done.
+
 ### Folder rescan no longer reports a subtree deleted when one folder cannot be listed (folio-pfn, ADR 0340 amendment folio-pfn)
 - Built: `IFileSystemAccess.EnumerateTree` returns `TreeListing` (entries plus `Unlisted` folders). The physical listing no longer
   uses `IgnoreInaccessible = true` (which listed an access-denied folder as empty); a folder that fails to list is gone only if

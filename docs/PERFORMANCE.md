@@ -245,6 +245,26 @@ The longest task under bursts is now a batch frame; at 4x the last slice (forced
 still single tasks. `content-visibility: auto` on the blocks was tried and rejected (10 snapshot differences and one outline
 navigation failure; ADR 0807 fourth addendum).
 
+#### The last slice reads no layout; long frames named (folio-3h5 third pass, ADR 0807 fifth addendum)
+
+Same machine, 2026-12-19, Edge, fake host, lightly loaded (CPU 10 to 15 % before each run). CI run 50427767038 logged a
+1397 ms frame whose requestAnimationFrame callback spent 1333 ms in forced style and layout, then a 711 ms frame (701 ms
+style and layout after one worker message; the 702 ms long task). Wrapping every animation-frame callback in the e2e
+scenario (1x and 4x) found only Monaco's view rendering of the hidden editor (113 to 132 ms at 4x right after the mode
+switch, 9 to 10 ms of it forced); the preview's own frame callbacks do not run during a first render. The last slice's
+check for user scrolling read `scrollTop` (a forced layout of the whole slice) on every sliced render; it now runs only when
+a saved position is restored.
+
+| Measurement (single runs) | Before | After |
+|---|---|---|
+| 4x, slicedRender scenario, longest task | 152, 189 ms; last slice task 137 ms with 88 ms forced layout | 206 ms (batch frame, 185 ms style and layout); no forced layout in any long frame |
+| 8x bursts of 600 ms, longest task | 286, 354 ms (fourth addendum) | 291, 317 ms |
+| Unthrottled e2e spec, longest task | none of 50 ms or more | 0, 60 ms (two runs) |
+
+No clear change in the longest task: the long tasks are batch frames whose layout the browser does anyway. The e2e log now
+names each long frame's scripts (function, file and position), when they ran from the mode switch, and when the font
+warm-up ran.
+
 Monaco large-file mode (folio-3ep): Folio creates models with Monaco's defaults, so above 20 MB or 300,000 lines Monaco
 stops tokenizing and above 50 MiB stops syncing the model to workers; nothing had to be tuned.
 

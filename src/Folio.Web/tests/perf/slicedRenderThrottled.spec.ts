@@ -36,6 +36,8 @@ interface ScriptInfo {
   invoker: string;
   type: string;
   fn: string;
+  /** The script's file (last path segment) and character position: names the callback when its function is anonymous. */
+  source: string;
   start: number;
   /** From the script entry's start to when its code ran: compilation or, for a message, deserialization. */
   before: number;
@@ -93,6 +95,8 @@ async function run(page: Page, content: string): Promise<RunResult> {
             invoker: string;
             invokerType: string;
             sourceFunctionName: string;
+            sourceURL: string;
+            sourceCharPosition: number;
             executionStart: number;
             forcedStyleAndLayoutDuration: number;
           })[];
@@ -109,6 +113,7 @@ async function run(page: Page, content: string): Promise<RunResult> {
             invoker: s.invoker,
             type: s.invokerType,
             fn: s.sourceFunctionName,
+            source: `${s.sourceURL.split('/').pop() ?? ''}:${String(s.sourceCharPosition)}`,
             start: s.startTime - e.startTime,
             before: s.executionStart - s.startTime,
             duration: s.duration,
@@ -204,7 +209,7 @@ test(`sliced first render under ${LABEL} CPU throttling: long tasks attributed`,
     );
     for (const f of [...result.frames].sort((a, b) => b.duration - a.duration).slice(0, 4)) {
       const scripts = f.scripts
-        .map((s) => `${s.type}:${s.invoker}${s.fn === '' ? '' : `/${s.fn}`} @${r(s.start)} pre ${r(s.before)} run ${r(s.duration)} forced ${r(s.forcedLayout)}`)
+        .map((s) => `${s.type}:${s.invoker}${s.fn === '' ? '' : `/${s.fn}`} (${s.source}) @${r(s.start)} pre ${r(s.before)} run ${r(s.duration)} forced ${r(s.forcedLayout)}`)
         .join('; ');
       const inFrame = result.tasks
         .filter((t) => t.start >= f.start - 1 && t.start < f.start + f.duration)

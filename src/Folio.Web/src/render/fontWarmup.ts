@@ -68,15 +68,24 @@ function sample(doc: Document, paneClass: string): HTMLElement {
   return host;
 }
 
+/**
+ * The User Timing measure each warm-up records (folio-3h5): when it ran and how long it took, so a slow first frame on a
+ * CI runner can be told apart from a warm-up that had not run yet (the e2e spec prints it).
+ */
+export const FONT_WARMUP_MEASURE = 'folio-font-warmup';
+
 /** Lays the sample out once (forced), then removes it. Returns the time it took, for tests and diagnostics. */
 export function warmPreviewFonts(pane: HTMLElement, now: () => number = () => performance.now()): number {
   const doc = pane.ownerDocument;
+  const markStart = performance.now();
   const start = now();
   const host = sample(doc, pane.className);
   doc.body.appendChild(host);
   host.getBoundingClientRect(); // forces style and layout, so the text is shaped (and its fonts looked up) now
   host.remove();
-  return now() - start;
+  const elapsed = now() - start;
+  if (typeof performance.measure === 'function') performance.measure(FONT_WARMUP_MEASURE, { start: markStart, end: performance.now() });
+  return elapsed;
 }
 
 /** Runs {@link warmPreviewFonts} when the page is next idle (at the latest after `timeoutMs`). */

@@ -9,11 +9,23 @@ namespace Folio.ViewModels.Tests;
 /// <summary>A clock tests move by hand. Timers fire (inline, on the calling thread) when <see cref="Advance"/> passes their due time.</summary>
 internal sealed class FakeTimeProvider : TimeProvider
 {
+    // Timers are created and disposed from background continuations too (InboxGate disposes a request's timer after it is answered),
+    // so the list is guarded; callbacks run outside the lock (CI run 50438026866: concurrent Dispose corrupted the list).
     private readonly List<FakeTimer> _timers = [];
+    private readonly object _lock = new();
     private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>Timers that are armed and have not fired.</summary>
-    public int ActiveTimers => _timers.Count(t => t.Armed);
+    public int ActiveTimers
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _timers.Count(t => t.Armed);
+            }
+        }
+    }
 
     public override DateTimeOffset GetUtcNow() => _now;
 
@@ -25,7 +37,11 @@ internal sealed class FakeTimeProvider : TimeProvider
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state);
-        _timers.Add(timer);
+        lock (_lock)
+        {
+            _timers.Add(timer);
+        }
+
         timer.Change(dueTime, period);
         return timer;
     }
@@ -35,7 +51,12 @@ internal sealed class FakeTimeProvider : TimeProvider
         DateTimeOffset target = _now + by;
         while (true)
         {
-            FakeTimer? next = _timers.Where(t => t.Armed && t.Due <= target).OrderBy(t => t.Due).FirstOrDefault();
+            FakeTimer? next;
+            lock (_lock)
+            {
+                next = _timers.Where(t => t.Armed && t.Due <= target).OrderBy(t => t.Due).FirstOrDefault();
+            }
+
             if (next is null)
             {
                 break;
@@ -70,7 +91,10 @@ internal sealed class FakeTimeProvider : TimeProvider
         public void Dispose()
         {
             Armed = false;
-            owner._timers.Remove(this);
+            lock (owner._lock)
+            {
+                owner._timers.Remove(this);
+            }
         }
 
         public ValueTask DisposeAsync()

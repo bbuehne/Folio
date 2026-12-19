@@ -188,6 +188,10 @@ public static class BridgeMessages
         "clipboard.richSelection", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M6, global::System.TimeSpan.FromMilliseconds(30000),
         global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardRichSelectionPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardRichSelectionResult);
 
+    /// <summary><c>clipboard.captureDone</c>: event, hostToPage, M9.</summary>
+    public static BridgeEventType<global::Folio.Core.Bridge.Protocol.ClipboardCaptureDonePayload> ClipboardCaptureDone { get; } = new(
+        "clipboard.captureDone", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.ClipboardCaptureDonePayload);
+
     /// <summary><c>render.report</c>: request, hostToPage, M7.</summary>
     public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.RenderReportPayload, global::Folio.Core.Bridge.Protocol.RenderReportResult> RenderReport { get; } = new(
         "render.report", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M7, global::System.TimeSpan.FromMilliseconds(10000),
@@ -244,6 +248,7 @@ public static class BridgeMessages
         HistoryState,
         ExportHtml,
         ClipboardRichSelection,
+        ClipboardCaptureDone,
         RenderReport,
         LogWrite,
         ErrorReport,

@@ -57,7 +57,7 @@ public sealed class CopyRichTextTests : IAsyncDisposable
         _dir.Dispose();
     }
 
-    private async Task StartAsync(string name = "notes.md", string text = "# Notes\n\n![chart](images/chart.png)\n", bool connect = true)
+    private async Task StartAsync(string name = "notes.md", string text = "# Notes\n\n![chart](images/chart.png)\n", bool connect = true, IPreviewPictureSource? pictures = null)
     {
         _docPath = Path.Combine(_dir.Path, name);
         Directory.CreateDirectory(Path.Combine(_dir.Path, "images"));
@@ -70,7 +70,7 @@ public sealed class CopyRichTextTests : IAsyncDisposable
             var context = new EditorHostContext(
                 new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _commands, "en-US", _clipboard);
             _session = new BridgeSession(_tab, context, _commands, _dialogs, _ui, NullLogger.Instance, new BridgeSessionOptions());
-            _session.Attach(_page.Endpoint);
+            _session.Attach(_page.Endpoint, pictures: pictures);
             _page.Endpoint.SetHelloHandler(_session.HelloAsync);
             _page.Endpoint.HandshakeCompleted += (_, _) => _ = OpenInPageAsync();
             return Task.CompletedTask;
@@ -140,6 +140,109 @@ public sealed class CopyRichTextTests : IAsyncDisposable
         Assert.Equal("Notes ü\r\n\r\n[chart]\r\n", placed.Text);
         Assert.Empty(_dialogs.Errors);
         Assert.Equal(source, await File.ReadAllBytesAsync(_docPath, Ct)); // the document is never written
+    }
+
+    /// <summary>The page's answer with an inline formula and a diagram offered as pictures (folio-u6y.6).</summary>
+    private void PageSelectsBlocks()
+    {
+        string formula = $"folio-block-picture-{Nonce}-0";
+        string diagram = $"folio-block-picture-{Nonce}-1";
+        _page.RichSelection = new ClipboardRichSelectionResult
+        {
+            Empty = false,
+            Html = $"<div><p>Area <img src=\"{formula}\" alt=\"$r^2$\" width=\"20\" height=\"10\" style=\"vertical-align:middle\"></p><div><img src=\"{diagram}\" alt=\"graph TD\" width=\"40\" height=\"20\"></div></div>",
+            Text = "Area $r^2$\n\ngraph TD\n",
+            Rtf = $"{{\\rtf1\\ansi {{\\pard Area {{\\*\\folioblock {formula}}}\\par}}{{\\pard {{\\*\\folioblock {diagram}}}\\par}}}}",
+            Images = [],
+            Blocks =
+            [
+                new RichClipboardBlock { Token = formula, Kind = "math", Source = "$r^2$", Display = false, X = 10.5, Y = 20, Width = 30, Height = 15, PasteWidth = 20, PasteHeight = 10 },
+                new RichClipboardBlock { Token = diagram, Kind = "mermaid", Source = "graph TD", Display = true, X = 0, Y = 50, Width = 60, Height = 30, PasteWidth = 40, PasteHeight = 20 },
+            ],
+            ViewportWidth = 800,
+            ViewportHeight = 600,
+        };
+    }
+
+    [Fact]
+    public async Task With_a_picture_source_the_blocks_are_captured_and_put_as_pictures_and_the_page_is_released()
+    {
+        var pictures = new FakePictures();
+        await StartAsync(pictures: pictures);
+        PageSelectsBlocks();
+
+        Assert.True(await OnUi(() => Tab.CopyRichTextAsync(Ct)));
+
+        Assert.True(Assert.Single(_page.RichSelectionRequests).Pictures);
+        BlockPictureRequest request = Assert.Single(pictures.Requests);
+        Assert.Equal(800, request.ViewportWidth);
+        Assert.Equal(600, request.ViewportHeight);
+        Assert.Equal([new BlockPictureBox(10.5, 20, 30, 15), new BlockPictureBox(0, 50, 60, 30)], request.Blocks);
+        await _page.WaitForAsync("clipboard.captureDone");
+        Assert.Equal(Session.DocId, _page.LastEvent(BridgeMessages.ClipboardCaptureDone)!.DocId);
+
+        Shell.ClipboardRichText placed = _clipboard.RichText!;
+        string fragment = CfHtml.Parse(placed.CfHtml).Fragment;
+        string data = $"data:image/png;base64,{Convert.ToBase64String(Png)}";
+        Assert.Equal(
+            $"<div><p>Area <img src=\"{data}\" alt=\"$r^2$\" width=\"20\" height=\"10\" style=\"vertical-align:middle\"></p><div><img src=\"{data}\" alt=\"graph TD\" width=\"40\" height=\"20\"></div></div>",
+            fragment);
+        Assert.Equal(2, CountOf(placed.Rtf!, "{\\pict\\pngblip\\picw4\\pich2"));
+        Assert.Equal("Area $r^2$\r\n\r\ngraph TD\r\n", placed.Text);
+    }
+
+    [Fact]
+    public async Task A_failed_capture_copies_the_blocks_as_their_source_and_still_releases_the_page()
+    {
+        var pictures = new FakePictures { Failure = new InvalidOperationException("The WebView has no page to capture.") };
+        await StartAsync(pictures: pictures);
+        PageSelectsBlocks();
+
+        Assert.True(await OnUi(() => Tab.CopyRichTextAsync(Ct)));
+
+        await _page.WaitForAsync("clipboard.captureDone");
+        Shell.ClipboardRichText placed = _clipboard.RichText!;
+        string fragment = CfHtml.Parse(placed.CfHtml).Fragment;
+        Assert.Contains("<p>Area <code style=\"font-family:Consolas,'Courier New',monospace\">$r^2$</code></p>", fragment, StringComparison.Ordinal);
+        Assert.Contains("<code>graph TD</code></pre>", fragment, StringComparison.Ordinal);
+        Assert.DoesNotContain("pict", placed.Rtf, StringComparison.Ordinal);
+        Assert.Contains("{\\f1\\fs20 graph TD}", placed.Rtf, StringComparison.Ordinal);
+        Assert.Empty(_dialogs.Errors); // a block without its picture is logged, not a dialog
+    }
+
+    [Fact]
+    public async Task Without_a_picture_source_the_page_is_not_asked_for_pictures()
+    {
+        await StartAsync();
+        PageSelects();
+
+        Assert.True(await OnUi(() => Tab.CopyRichTextAsync(Ct)));
+
+        Assert.Null(Assert.Single(_page.RichSelectionRequests).Pictures);
+        Assert.Equal(0, _page.Count("clipboard.captureDone"));
+    }
+
+    private static int CountOf(string text, string value)
+    {
+        int count = 0;
+        for (int i = text.IndexOf(value, StringComparison.Ordinal); i >= 0; i = text.IndexOf(value, i + 1, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
+    /// <summary>A picture source that answers every box with <see cref="Png"/>, or fails with <see cref="Failure"/>.</summary>
+    private sealed class FakePictures : IPreviewPictureSource
+    {
+        public List<BlockPictureRequest> Requests { get; } = [];
+
+        public Exception? Failure { get; init; }
+
+        public Task<IReadOnlyList<byte[]?>> CapturePicturesAsync(BlockPictureRequest request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return Failure is { } failure
+                ? Task.FromException<IReadOnlyList<byte[]?>>(failure)
+                : Task.FromResult<IReadOnlyList<byte[]?>>([.. request.Blocks.Select(_ => (byte[]?)Png)]);
+        }
     }
 
     [Fact]

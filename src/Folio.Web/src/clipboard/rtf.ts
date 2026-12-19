@@ -14,6 +14,7 @@
  * alt text (ADR 0622); other images are their alt text.
  */
 import { IMAGE_TOKEN } from '../export/assemble';
+import { BLOCK_PICTURE_TOKEN } from './blockPictures';
 
 const HEADING_HALF_POINTS: Readonly<Record<string, number>> = { h1: 40, h2: 32, h3: 28, h4: 24, h5: 22, h6: 20 };
 const BODY = 22;
@@ -258,6 +259,8 @@ class RtfWriter {
         const src = node.getAttribute('src') ?? '';
         const alt = node.getAttribute('alt') ?? '';
         if (IMAGE_TOKEN.test(src)) return `{\\*\\folioimage ${src}}`;
+        // A formula or diagram the host pictures (folio-u6y.6): its picture, or its source in code font.
+        if (BLOCK_PICTURE_TOKEN.test(src)) return `{\\*\\folioblock ${src}}`;
         return alt === '' ? '' : escapeRtf(`[${alt}]`);
       }
       case 'strong':

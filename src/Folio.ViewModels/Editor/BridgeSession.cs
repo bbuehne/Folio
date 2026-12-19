@@ -69,6 +69,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
     private BridgeEndpoint? _endpoint;
     private IContentPolicyTarget? _policyTarget;
+    private IPreviewPictureSource? _pictures;
     private PreviewContentPolicy? _policy;
     private PreviewContentPolicy? _openPolicy;
     private Task _policyUpdate = Task.CompletedTask;
@@ -153,7 +154,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// <param name="endpoint">The page's bridge.</param>
     /// <param name="policyTarget">The web host's content-policy switches (ADR 0233, 0234); null when nothing enforces them
     /// (unit tests), then policies go to the page only.</param>
-    public void Attach(BridgeEndpoint endpoint, IContentPolicyTarget? policyTarget = null)
+    /// <param name="pictures">Captures the page for Copy as Rich Text pictures (folio-u6y.6); null when the page cannot be
+    /// captured, then formulas and diagrams are copied as their source.</param>
+    public void Attach(BridgeEndpoint endpoint, IContentPolicyTarget? policyTarget = null, IPreviewPictureSource? pictures = null)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -164,6 +167,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
         _endpoint = endpoint;
         _policyTarget = policyTarget;
+        _pictures = pictures;
         endpoint.HandleRequest(BridgeMessages.LinkOpen, (p, _) => new ValueTask<LinkOpenResult>(OnUiAsync(() => OpenLinkAsync(p))));
         endpoint.HandleRequest(BridgeMessages.ContentRequestRemote, (p, _) => new ValueTask<ContentRequestRemoteResult>(OnUiAsync(() => AllowRemoteAsync(p))));
         endpoint.HandleRequest(BridgeMessages.ContentReadData, ReadDataAsync);

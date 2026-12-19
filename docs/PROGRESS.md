@@ -3564,3 +3564,36 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   reached; a page's own Ctrl+C handlers no longer run in Folio's view.
 
 - M9 folio-ddc: the connection prompt and the screenshot prompt share one taskbar flash through `TaskbarAttentionCoordinator` (ViewModels, one owner per prompt): it flashes while either waits and stops only when none does; the prompts and the WPF `FlashWindowEx` side are unchanged.
+
+### M9: Copy as Rich Text puts drawn, visible formulas, diagrams, charts and maps as pictures (folio-u6y.6, ADR 0621 amendment, Accepted (revisit))
+
+- Built: with a picture source (`IPreviewPictureSource`, implemented by `EditorWebView`) the host asks `clipboard.richSelection`
+  with `pictures: true`. The page (`src/Folio.Web/src/clipboard/blockPictures.ts`) lists each drawn, wholly visible block of the
+  selection (inside the window and every clipping ancestor, nothing on top, inline math on one line) with its viewport box (a
+  formula's glyphs, a diagram's `svg`/`canvas`) and its 100 % paste size, puts `<img src="folio-block-picture-...">` and
+  `{\*\folioblock ...}` placeholders in the HTML and RTF, and hides those blocks' selection highlight until
+  `clipboard.captureDone` (new H->W event) or 5 s. The shell captures the page once with `CapturePreviewAsync` and
+  `PreviewBlockPictures` cuts each box at the capture's own scale; Core `BlockPictureLimits` holds the arithmetic and caps
+  (4096 px edge, 8 MP, 2,000,000 B per PNG with up to 3 shrink steps, 6,000,000 B per copy, 64 blocks) and `RichClipboard`
+  writes a `data:` URL image with the source as alt text (HTML) and a `\pngblip` picture (RTF); the plain text keeps the source.
+  A block that cannot be pictured keeps its source as code, logged. Nothing is scrolled, resized, activated or re-themed.
+- Decisions (ADR 0621 amendment): `CapturePreviewAsync` of the visible page, not DevTools `captureBeyondViewport` (the preview
+  scrolls in its own pane, which that cannot reach); blocks off screen keep their source; pictures are captured as rendered
+  (dark theme gives dark pictures). ADR 0622 cross-referenced for `data:` URLs (pictures only). Follow-up `folio-5ct`: off-screen
+  blocks and a light-theme option.
+- Bridge: optional `pictures` (payload), `blocks`, `viewportWidth`, `viewportHeight` (result), event `clipboard.captureDone`;
+  schema and C# regenerated; golden files `clipboard.richSelection.request.pictures.json`,
+  `clipboard.richSelection.response.blocks.json`, `clipboard.captureDone.event.json`.
+- New tests: Vitest `blockPictures.test.ts` 10 (boxes, visibility, cover, placeholders, the highlight hold); Playwright
+  `copyRichText.spec.ts` 1 new (real KaTeX boxes in Edge, `::selection` transparent while held); Core `BlockPicturesTests` 20
+  cases (scale, crop, caps, HTML/RTF output with fake PNGs, fallbacks, escaping, token checks); ViewModels `CopyRichTextTests`
+  3 new (capture request, captureDone, failed capture); App.Wpf `PreviewBlockPicturesTests` 4 (window-free cut, scale,
+  mismatch, edge and byte caps); App.Wpf `RichClipboardPasteTests.A_rich_text_box_pastes_a_formula_and_a_diagram_as_pictures`
+  (real clipboard) written for CI and owner runs, not run here.
+- Counts (this worktree, main 9a53db7 merged, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3675
+  (3666 passed, 9 skipped as before); ViewModels 1295/1295; Architecture 18/18; App.Wpf only `PreviewBlockPicturesTests` 4/4;
+  `pnpm run ci` 83 files, 2008 tests passed, build OK (an earlier ci run stopped at one lint error in the new test, fixed);
+  Playwright `copyRichText.spec.ts` with --workers=2: 3 existing passed, the new test failed once on a wrong selector in the
+  test (`.base`), fixed, then passed.
+- Not run (machine-load rule; CI runs them): the rest of App.Wpf, FlaUI, Snap. Not verified: a real `CapturePreviewAsync` cut on
+  a live window; Mermaid/Vega/map boxes in real layout; pasting into Word, Outlook, WordPad (manual, folio-u6y.7).

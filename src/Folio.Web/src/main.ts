@@ -193,6 +193,9 @@ const findObserver = {
   closed: () => undefined,
 };
 
+// The view's content zoom (ADR 0734) as last applied: Copy as Rich Text pastes pictures at 100 % (folio-u6y.6).
+let contentZoom = 1;
+
 const session = new EditorSession(editorPort, {
   emit,
   onChangeMarksWritten: (places) => {
@@ -230,6 +233,7 @@ const session = new EditorSession(editorPort, {
   // Content zoom (ADR 0734): the preview and the CSV table are drawn at the view's zoom through a CSS variable (views.css),
   // the diff view gets the zoomed font size like the editor. The editor applies it itself.
   onZoom: (zoom) => {
+    contentZoom = zoom;
     applyContentZoom(container, zoom);
     zoomed.diff?.setFontSize(editorPort.editor.getRawOptions().fontSize);
     zoomed.history?.setFontSize(editorPort.editor.getRawOptions().fontSize);
@@ -361,6 +365,7 @@ const richCopy = new RichCopy({
   previewRoot: layout.previewPane,
   currentDocId: () => session.current?.docId,
   policy: (docId) => preview.contentPolicy(docId),
+  contentZoom: () => contentZoom,
   ...(client === undefined
     ? {}
     : {
@@ -596,7 +601,10 @@ async function connectHost(): Promise<void> {
         const snapshot = session.exportSnapshot(docId);
         return exporter.export({ docId, ...snapshot, policy: preview.contentPolicy(docId), theme });
       },
-      richSelection: ({ docId }) => richCopy.selection(docId),
+      richSelection: ({ docId, pictures }) => (pictures === true ? richCopy.selectionWithPictures(docId) : richCopy.selection(docId)),
+      captureDone: ({ docId }) => {
+        richCopy.captureDone(docId);
+      },
       renderReport: ({ docId }) => {
         if (session.current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `The document ${docId} is not open in this page.` });
         return preview.report(docId);

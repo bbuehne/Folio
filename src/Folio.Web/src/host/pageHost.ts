@@ -20,6 +20,7 @@ import type {
   EditorSettings,
   ExportHtmlPayload,
   ExportHtmlResult,
+  ClipboardCaptureDonePayload,
   ClipboardRichSelectionPayload,
   ClipboardRichSelectionResult,
   RenderReportPayload,
@@ -108,6 +109,9 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
   const richSelection = options.richSelection;
   if (richSelection !== undefined) {
     client.handle('clipboard.richSelection', (payload) => richSelection(payload));
+    client.on('clipboard.captureDone', (payload) => {
+      options.captureDone?.(payload);
+    });
   }
   const renderReport = options.renderReport;
   if (renderReport !== undefined) {
@@ -154,7 +158,9 @@ export interface PageHostOptions {
   /** Handles `export.html` (folio-u6y.2, ADR 0600); without it the page does not register it (the host gets `unknown_type`). */
   exportHtml?: (payload: ExportHtmlPayload) => Promise<ExportHtmlResult>;
   /** Handles `clipboard.richSelection` (folio-u6y.3, ADR 0620); without it the page does not register it. */
-  richSelection?: (payload: ClipboardRichSelectionPayload) => ClipboardRichSelectionResult;
+  richSelection?: (payload: ClipboardRichSelectionPayload) => ClipboardRichSelectionResult | Promise<ClipboardRichSelectionResult>;
+  /** `clipboard.captureDone` (folio-u6y.6): the host captured the blocks of the last `clipboard.richSelection`. */
+  captureDone?: (payload: ClipboardCaptureDonePayload) => void;
   /** Handles `render.report` (folio-8mi, ADR 0713); without it the page does not register it. Throws `not_found` for another document. */
   renderReport?: (payload: RenderReportPayload) => RenderReportResult;
   /** Receives the forwarded-shortcut table from `bridge.hello`. */

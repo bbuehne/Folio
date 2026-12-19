@@ -134,4 +134,57 @@ test.describe('copy the rendered selection as rich text', () => {
     // The selection survived the menu, so the host's request that follows gets it.
     expect((await richSelection(page)).html).toContain('Copy check ü');
   });
+  test('with pictures asked for, drawn formulas are reported by their glyph box and kept out of the selection highlight until the host is done', async ({ page }) => {
+    // folio-u6y.6, ADR 0621 amendment: the real layout of KaTeX in Edge, which jsdom cannot give.
+    await openEditorPage(page);
+    const payload: DocOpenPayload = {
+      docId: 'd1', displayName: 'math.md', languageId: 'markdown', newLineEol: 'lf', version: 1, readOnly: false,
+      content: ['Area $\\pi r^2$ of a circle.', '', '$$', '\\int_0^1 x^2 \\, dx = \\frac{1}{3}', '$$', ''].join('\n'),
+      contentPolicy: { resourceBase: FOLDER, remoteAllowed: false },
+    };
+    await page.evaluate((p) => window.__folioHost.request('doc.open', p), payload);
+    await page.evaluate(() => window.__folioHost.emit('view.setMode', { docId: 'd1', mode: 'rendered' }));
+    await waitRendered(page, 1);
+    await page.locator('#folio-preview .folio-markdown p').first().click({ button: 'right' });
+    await page.locator('.folio-context-menu').getByRole('menuitem', { name: /Select All/ }).click();
+
+    const reply: HostMessage = await page.evaluate(() => window.__folioHost.request('clipboard.richSelection', { docId: 'd1', pictures: true }));
+    expect(reply.error).toBeUndefined();
+    const result = reply.payload as ClipboardRichSelectionResult;
+    const blocks = result.blocks ?? [];
+    expect(blocks.map((b) => [b.kind, b.display, b.source])).toEqual([
+      ['math', false, '$\\pi r^2$'],
+      ['math', true, '$$\n\\int_0^1 x^2 \\, dx = \\frac{1}{3}\n$$'],
+    ]);
+    expect(result.viewportWidth).toBe(await page.evaluate(() => window.innerWidth));
+    const article = await page.locator('#folio-preview .folio-markdown').boundingBox();
+    const glyphs = await page.locator('#folio-preview .folio-math .katex-html').evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.x, y: r.y, width: r.width, height: r.height };
+      }),
+    );
+    if (article === null || glyphs.length !== 2) throw new Error('the formulas are not laid out');
+    for (const block of blocks) {
+      // Inside the window, and well narrower than the article: the glyphs, not a display formula's full-width line.
+      expect(block.x).toBeGreaterThanOrEqual(0);
+      expect(block.y).toBeGreaterThanOrEqual(0);
+      expect(block.width).toBeGreaterThan(5);
+      expect(block.width).toBeLessThan(article.width / 2);
+      expect(block.pasteWidth).toBe(Math.round(block.width));
+    }
+
+    // The placeholders stand where the formulas were, and the text keeps the TeX.
+    expect(result.html).toContain(`src="${blocks[0]?.token ?? ''}"`);
+    expect(result.rtf).toContain(`{\\*\\folioblock ${blocks[1]?.token ?? ''}}`);
+    expect(result.text).toContain('$\\pi r^2$');
+
+    // No selection highlight on the formulas until clipboard.captureDone.
+    const highlight = (): Promise<string[]> =>
+      page.locator('#folio-preview .folio-math .katex-html > span').evaluateAll((els) => els.map((el) => getComputedStyle(el, '::selection').backgroundColor));
+    expect(await page.locator('#folio-preview [data-folio-capturing]').count()).toBe(2);
+    expect(new Set(await highlight())).toEqual(new Set(['rgba(0, 0, 0, 0)']));
+    await page.evaluate(() => window.__folioHost.emit('clipboard.captureDone', { docId: 'd1' }));
+    await expect(page.locator('#folio-preview [data-folio-capturing]')).toHaveCount(0);
+  });
 });

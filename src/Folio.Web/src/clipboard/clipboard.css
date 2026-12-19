@@ -71,3 +71,17 @@ html[data-folio-theme='highContrast'] .folio-context-menu {
 .folio-context-menu-shortcut {
   color: var(--folio-menu-muted);
 }
+
+/*
+ * Copy as rich text, pictures (folio-u6y.6, ADR 0621 amendment): while the host captures a formula, diagram, chart or map
+ * (blockPictures.ts), its selection highlight and focus ring are not drawn, so the picture shows the block as it reads.
+ */
+[data-folio-capturing]::selection,
+[data-folio-capturing] *::selection {
+  background-color: transparent;
+}
+
+[data-folio-capturing],
+[data-folio-capturing] * {
+  outline: none !important;
+}

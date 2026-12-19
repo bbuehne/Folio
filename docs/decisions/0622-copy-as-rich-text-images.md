@@ -3,6 +3,8 @@
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-10
 - **Task:** folio-u6y.3
+- **Amended by:** [ADR 0621 amendment](0621-copy-as-rich-text-math-diagrams-charts-as-source.md) (folio-u6y.6): pictures of
+  formulas and diagrams, which have no file to link, go in the HTML as size-capped `data:` URLs. Document images are unchanged.
 
 ## Context
 

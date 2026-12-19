@@ -67,7 +67,7 @@ public sealed record DocumentOpenedInfo(int Generation, long Version, int Conten
 /// unresponsive renderer is reported, not killed: a large load can trip it.</para>
 /// <para>Public members must be called on the UI thread unless stated otherwise.</para>
 /// </remarks>
-public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyTarget
+public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyTarget, IPreviewPictureSource
 {
     /// <summary>How long disposal waits for the browser's window to leave the host window before destroying it.</summary>
     private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
@@ -259,6 +259,20 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
         return (byte[]?)stream.ToArray();
     });
+
+    /// <summary>
+    /// Copy as Rich Text pictures (folio-u6y.6): one <c>CapturePreviewAsync</c> of the page as shown, cut into the boxes of
+    /// <paramref name="request"/> off the UI thread (<see cref="PreviewBlockPictures"/>). Nothing is scrolled, resized or
+    /// activated. Any thread.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no page to capture.</exception>
+    public async Task<IReadOnlyList<byte[]?>> CapturePicturesAsync(Folio.Core.Export.BlockPictureRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        byte[] png = await CapturePngAsync().WaitAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("The WebView has no page to capture.");
+        return await Task.Run(() => PreviewBlockPictures.Cut(png, request), cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// Suspends the page if it is hidden (ADR 0018). Returns false if WebView2 declined, the page is

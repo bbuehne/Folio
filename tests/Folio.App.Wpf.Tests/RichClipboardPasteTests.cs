@@ -221,6 +221,79 @@ public sealed class RichClipboardPasteTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// Copy as Rich Text pictures (folio-u6y.6, ADR 0621 amendment): an inline formula and a diagram the page offered as pictures,
+    /// with PNGs standing in for the shell's capture, go onto the real clipboard; a RichTextBox pastes both as pictures at the
+    /// page's size, the CF_HTML carries them as <c>data:</c> URLs with the source as alt text, and the plain text keeps the
+    /// source. Replaces the user's clipboard while it runs (CI and owner runs only).
+    /// </summary>
+    [Fact]
+    public async Task A_rich_text_box_pastes_a_formula_and_a_diagram_as_pictures()
+    {
+        const string Nonce = "0123456789abcdef0123456789abcdef";
+        string formula = $"folio-block-picture-{Nonce}-0";
+        string diagram = $"folio-block-picture-{Nonce}-1";
+        var selection = new ClipboardRichSelectionResult
+        {
+            Empty = false,
+            Html = $"<div><p>Area <img src=\"{formula}\" alt=\"$\\pi r^2$\" width=\"30\" height=\"15\" style=\"vertical-align:middle\"> here</p>"
+                + $"<div><img src=\"{diagram}\" alt=\"graph TD\" width=\"120\" height=\"60\"></div></div>",
+            Text = "Area $\\pi r^2$ here\n\ngraph TD\n",
+            Rtf = "{\\rtf1\\ansi\\ansicpg1252\\deff0\\uc1{\\fonttbl{\\f0\\fswiss\\fcharset0 Calibri;}{\\f1\\fmodern\\fcharset0 Consolas;}}\\f0\\fs22\n"
+                + $"{{\\pard\\plain\\sa120\\fs22 Area {{\\*\\folioblock {formula}}} here\\par}}\n{{\\pard\\plain\\sa120\\fs22 {{\\*\\folioblock {diagram}}}\\par}}\n}}",
+            Images = [],
+            Blocks =
+            [
+                new RichClipboardBlock { Token = formula, Kind = "math", Source = "$\\pi r^2$", Display = false, X = 10, Y = 10, Width = 30, Height = 15, PasteWidth = 30, PasteHeight = 15 },
+                new RichClipboardBlock { Token = diagram, Kind = "mermaid", Source = "graph TD", Display = true, X = 10, Y = 40, Width = 120, Height = 60, PasteWidth = 120, PasteHeight = 60 },
+            ],
+            ViewportWidth = 800,
+            ViewportHeight = 600,
+        };
+        RichClipboardContent content = await RichClipboard.BuildAsync(
+            selection, new RichClipboardSources(null, null, RemoteAllowed: false), null, [SolidPng(30, 15), SolidPng(120, 60)], TestContext.Current.CancellationToken);
+        Assert.Equal((2, 0), (content.BlocksPictured, content.BlocksAsSource));
+
+        Sta.Run(() =>
+        {
+            string? previous = Clipboard.ContainsText() ? Clipboard.GetText() : null;
+            try
+            {
+                new WpfClipboard().SetRichTextAsync(new ClipboardRichText(content.CfHtml, content.Rtf, content.Text)).GetAwaiter().GetResult();
+
+                Assert.Equal("Area $\\pi r^2$ here\r\n\r\ngraph TD\r\n", NativeClipboard.ReadUnicodeText());
+                CfHtmlDocument parsed = CfHtml.Parse(NativeClipboard.ReadFormat("HTML Format"));
+                Assert.Equal(2, parsed.Fragment.Split("src=\"data:image/png;base64,").Length - 1);
+                Assert.Contains("alt=\"$\\pi r^2$\"", parsed.Fragment, StringComparison.Ordinal);
+
+                var box = new RichTextBox();
+                box.Document.Blocks.Clear();
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    box.Paste();
+                    if (Descendants(box.Document).OfType<InlineUIContainer>().Any())
+                    {
+                        break;
+                    }
+
+                    Thread.Sleep(50);
+                }
+
+                List<TextElement> elements = Descendants(box.Document).ToList();
+                Image[] pictures = [.. elements.OfType<InlineUIContainer>().Select(c => Assert.IsType<Image>(c.Child))];
+                Assert.Equal([30, 120], pictures.Select(p => ((BitmapSource)p.Source).PixelWidth));
+                Assert.Contains(elements.OfType<Paragraph>(), p => Text(p).Contains("Area", StringComparison.Ordinal) && Text(p).Contains("here", StringComparison.Ordinal));
+            }
+            finally
+            {
+                if (previous is not null)
+                {
+                    Clipboard.SetDataObject(previous, copy: true);
+                }
+            }
+        });
+    }
+
     private static IEnumerable<TextElement> Descendants(DependencyObject root)
     {
         foreach (object child in LogicalTreeHelper.GetChildren(root))

@@ -24,6 +24,17 @@ export interface CleanedSelection {
   readonly root: HTMLElement;
   /** The images the host resolves, one per token, in document order. */
   readonly images: RichClipboardImage[];
+  /** Each formula, diagram, chart or map of the copy as its source element in `root`, in document order (folio-u6y.6). */
+  readonly blocks: readonly CleanedBlock[];
+}
+
+/** A source block of the copy: what stands in `root` for it, what it is, and the live preview element it came from. */
+export interface CleanedBlock {
+  /** The `code` (inline math) or `pre` (everything else) in `root` holding the source. */
+  readonly element: Element;
+  readonly source: BlockSource;
+  /** The live element in the preview; undefined when the copy could not be paired with one. */
+  readonly live?: Element;
 }
 
 /** Attributes kept per element after cleaning (everything else, `class` and `style` included, goes). */
@@ -83,17 +94,20 @@ function sourceElement(doc: Document, block: BlockSource): Element {
 }
 
 /** Replaces every source block of `root` with its source (the live blocks' sources, paired by document order). */
-function replaceBlocks(root: Element, blocks: readonly BlockSource[]): void {
+function replaceBlocks(root: Element, blocks: readonly BlockSource[], live: readonly Element[]): CleanedBlock[] {
   const doc = root.ownerDocument;
   const copies = [...root.querySelectorAll('[data-folio-block]')].filter(isSourceBlock);
-  copies.forEach((copy, i) => {
+  return copies.map((copy, i) => {
     // The pairing holds by construction (extract.ts); should it not, the copy's own label or text is the fallback.
     const known = blocks[i];
-    const block: BlockSource =
-      known?.kind === copy.getAttribute('data-folio-block')
-        ? known
-        : { kind: copy.getAttribute('data-folio-block') ?? '', source: copy.getAttribute('aria-label') ?? copy.textContent, display: copy.localName !== 'span' };
-    copy.replaceWith(sourceElement(doc, block));
+    const paired = known?.kind === copy.getAttribute('data-folio-block');
+    const block: BlockSource = paired
+      ? known
+      : { kind: copy.getAttribute('data-folio-block') ?? '', source: copy.getAttribute('aria-label') ?? copy.textContent, display: copy.localName !== 'span' };
+    const element = sourceElement(doc, block);
+    copy.replaceWith(element);
+    const liveElement = paired ? live[i] : undefined;
+    return liveElement === undefined ? { element, source: block } : { element, source: block, live: liveElement };
   });
 }
 
@@ -177,7 +191,7 @@ function finish(root: Element): void {
 export function cleanSelection(extracted: ExtractedSelection, policy: ContentPolicy, nonce: string): CleanedSelection {
   const { root } = extracted;
   removeComments(root);
-  replaceBlocks(root, extracted.blocks);
+  const blocks = replaceBlocks(root, extracted.blocks, extracted.blockElements);
   replaceTaskBoxes(root);
 
   // Image sizes pair with the copies by order; take them before prepareContent drops blocked images' attributes.
@@ -200,5 +214,5 @@ export function cleanSelection(extracted: ExtractedSelection, policy: ContentPol
   }
 
   finish(root);
-  return { root, images: prepared.images.map((i) => byToken.get(i.token) ?? { token: i.token, url: i.url, alt: '' }) };
+  return { root, images: prepared.images.map((i) => byToken.get(i.token) ?? { token: i.token, url: i.url, alt: '' }), blocks };
 }

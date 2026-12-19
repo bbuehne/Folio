@@ -780,10 +780,54 @@ export interface ExportHtmlResult {
  * Math, diagrams, charts and maps are their source text (ADR 0621). The images the preview loads are tokens
  * (`folio-export-image-<nonce>-<n>`): in `html` as `src="<token>"`, in `rtf` as the group `{\*\folioimage <token>}`; the
  * host resolves them (ADR 0622). An empty selection (or one outside the preview) is `empty: true` with empty strings.
- * The Ctrl+C / context-menu path of the page reaches the host as `command.invoke` with `markdown.copyRichText`, so
- * this is the only message the feature adds. Errors: `not_found` (the document is not open in this page).
+ * The Ctrl+C / context-menu path of the page reaches the host as `command.invoke` with `markdown.copyRichText`.
+ *
+ * Pictures (folio-u6y.6, ADR 0621 amendment): when `pictures` is true the page also lists, as `blocks`, each formula, diagram,
+ * chart or map of the selection that is rendered and wholly visible, with its rectangle. In `html` such a block is then
+ * `<img src="<token>" alt="<source>">` (`folio-block-picture-<nonce>-<n>`), in `rtf` the group `{\*\folioblock <token>}`;
+ * the host puts its picture (cut from a capture of the page) or its source there. Until `clipboard.captureDone` the page
+ * hides the selection highlight and block controls on those blocks. `text` always carries the source. Errors: `not_found`
+ * (the document is not open in this page).
  */
 export interface ClipboardRichSelectionPayload {
+  docId: string;
+  /** True when the host can capture the page, so the page lists `blocks` (folio-u6y.6). Absent means false. */
+  pictures?: boolean;
+}
+
+/**
+ * A formula, diagram, chart or map of a `clipboard.richSelection` result that the host may put as a picture (folio-u6y.6).
+ * The rectangle is in CSS pixels of the page's viewport (`getBoundingClientRect`); the host scales it by the capture's size
+ * over `viewportWidth` and `viewportHeight`.
+ */
+export interface RichClipboardBlock {
+  /** The token that stands for the block in `html` (`src="<token>"`) and in `rtf` (`{\*\folioblock <token>}`). */
+  token: string;
+  /** `math`, `mermaid`, `vega` or `map`. */
+  kind: string;
+  /** The block's clipboard source as `text` has it: `$tex$`, `$$` with the TeX on its own lines, or the diagram source. */
+  source: string;
+  /** True for display math and every diagram, chart or map (a paragraph of its own); false for inline math. */
+  display: boolean;
+  /** Left edge in the viewport, CSS pixels. */
+  x: number;
+  /** Top edge in the viewport, CSS pixels. */
+  y: number;
+  /** Width on screen, CSS pixels (at the view's content zoom). */
+  width: number;
+  /** Height on screen, CSS pixels (at the view's content zoom). */
+  height: number;
+  /** The width to paste the picture at: CSS pixels at 100 % content zoom. */
+  pasteWidth: Int;
+  /** The height to paste the picture at: CSS pixels at 100 % content zoom. */
+  pasteHeight: Int;
+}
+
+/**
+ * `clipboard.captureDone` (H->W event, M9, folio-u6y.6): the host has captured, or given up capturing, the blocks of the last
+ * `clipboard.richSelection`; the page shows their selection highlight and controls again. Ignored for another document.
+ */
+export interface ClipboardCaptureDonePayload {
   docId: string;
 }
 
@@ -813,6 +857,12 @@ export interface ClipboardRichSelectionResult {
   rtf: string;
   /** The images, one entry per token, in document order. */
   images: RichClipboardImage[];
+  /** The blocks the host may put as pictures (only when `pictures` was asked for), one per token, in document order. */
+  blocks?: RichClipboardBlock[];
+  /** The page's viewport width in CSS pixels (`innerWidth`) when `blocks` were measured. */
+  viewportWidth?: number;
+  /** The page's viewport height in CSS pixels (`innerHeight`) when `blocks` were measured. */
+  viewportHeight?: number;
 }
 
 // ---- M7: MCP render report (folio-8mi) --------------------------------------------------------
@@ -1171,6 +1221,12 @@ export interface ProtocolMap {
     timeoutMs: 30000;
     payload: ClipboardRichSelectionPayload;
     result: ClipboardRichSelectionResult;
+  };
+  'clipboard.captureDone': {
+    kind: 'event';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    payload: ClipboardCaptureDonePayload;
   };
   'render.report': {
     kind: 'request';

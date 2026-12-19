@@ -77,6 +77,8 @@ namespace Folio.Core.Bridge.Protocol;
 [JsonSerializable(typeof(ExportImage))]
 [JsonSerializable(typeof(ExportHtmlResult))]
 [JsonSerializable(typeof(ClipboardRichSelectionPayload))]
+[JsonSerializable(typeof(RichClipboardBlock))]
+[JsonSerializable(typeof(ClipboardCaptureDonePayload))]
 [JsonSerializable(typeof(RichClipboardImage))]
 [JsonSerializable(typeof(ClipboardRichSelectionResult))]
 [JsonSerializable(typeof(RenderReportPayload))]

@@ -363,6 +363,15 @@ internal sealed class PrimaryShell
         display?.Attach(appViewModel, windowManager, application.Dispatcher, _ready.Task); // commands run once the session is restored
         Notifications.LazyToastPresenter? toasts = null;
         Notifications.InboxToastActivation? toastActivation = null;
+        // A session that asks to connect while the connector is off (ADR 0844 amendment), or an MCP session that asks to see
+        // screenshots (ADR 0715 amendment), flashes the most recently active window's taskbar button, never activating it.
+        var attention = new TaskbarAttention(() => appViewModel.MostRecentWindow is { } recent ? windowManager.FindView(recent) : null);
+        if (display is not null)
+        {
+            // Before AttachInbox, so the Inbox badge counts screenshot questions too.
+            appViewModel.AttachScreenshotConsent(display.Consent, attention);
+        }
+
         if (inbox is not null)
         {
             // Toasts for high-priority items (folio-ltg.10, ADR 0844 q53): installed copies only, with the app id Velopack's installer
@@ -372,9 +381,6 @@ internal sealed class PrimaryShell
             // in the data folder. AttachInbox decides the pipe's gate from connections.claudeSessions (off by default) and follows it;
             // hellos that arrived meanwhile were waiting for both.
             var inboxModel = new Folio.ViewModels.Inbox.InboxViewModel(_dispatcher, Folio.Core.SessionBridge.InboxHistoryStore.For(_paths));
-            // A session that asks to connect while the connector is off flashes the most recently active window's taskbar button,
-            // never activating it (ADR 0844 amendment).
-            var attention = new TaskbarAttention(() => appViewModel.MostRecentWindow is { } recent ? windowManager.FindView(recent) : null);
             // No toast while a Folio window is the foreground window: the person is in Folio, where the badge shows the item.
             appViewModel.AttachInbox(inboxModel, inbox.Gate, toasts, attention, isFolioForeground: IsFolioForeground);
             inbox.Attach(inboxModel);

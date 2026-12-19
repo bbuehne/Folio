@@ -58,6 +58,7 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     private readonly InboxViewModel _inbox;
     private readonly IInboxToastPresenter? _toasts;
     private readonly SessionPermissionPromptViewModel? _prompt;
+    private readonly ScreenshotPermissionPromptViewModel? _screenshotPrompt;
     private readonly Func<bool> _isFolioForeground;
     private readonly HashSet<InboxSessionViewModel> _sessions = [];
     private readonly HashSet<InboxItemViewModel> _items = [];
@@ -71,8 +72,13 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     /// <param name="prompt">Sessions that ask to connect while the connector is off (ADR 0844 amendment); the badge counts them too.</param>
     /// <param name="isFolioForeground">True while a Folio window is the foreground window: a high-priority item that arrives then is
     /// counted as notified without a toast (the badge shows it). Null means never.</param>
+    /// <param name="screenshotPrompt">MCP sessions that ask to see screenshots (ADR 0715 amendment); the badge counts them too.</param>
     public InboxNotifications(
-        InboxViewModel inbox, IInboxToastPresenter? toasts = null, SessionPermissionPromptViewModel? prompt = null, Func<bool>? isFolioForeground = null)
+        InboxViewModel inbox,
+        IInboxToastPresenter? toasts = null,
+        SessionPermissionPromptViewModel? prompt = null,
+        Func<bool>? isFolioForeground = null,
+        ScreenshotPermissionPromptViewModel? screenshotPrompt = null)
     {
         _inbox = inbox ?? throw new ArgumentNullException(nameof(inbox));
         _toasts = toasts;
@@ -81,6 +87,12 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
         if (_prompt is not null)
         {
             _prompt.PropertyChanged += OnPromptPropertyChanged;
+        }
+
+        _screenshotPrompt = screenshotPrompt;
+        if (_screenshotPrompt is not null)
+        {
+            _screenshotPrompt.PropertyChanged += OnScreenshotPromptPropertyChanged;
         }
 
         _inbox.PropertyChanged += OnInboxPropertyChanged;
@@ -92,8 +104,9 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     }
 
     /// <summary>What waits for the person: Inbox items (<see cref="InboxViewModel.OpenItemCount"/>) and sessions that ask to
-    /// connect (<see cref="SessionPermissionPromptViewModel.PendingCount"/>).</summary>
-    public int Count => _inbox.OpenItemCount + ConnectRequestCount;
+    /// connect (<see cref="SessionPermissionPromptViewModel.PendingCount"/>) or to see screenshots
+    /// (<see cref="ScreenshotPermissionPromptViewModel.PendingCount"/>).</summary>
+    public int Count => _inbox.OpenItemCount + ConnectRequestCount + ScreenshotRequestCount;
 
     /// <summary>
     /// Whether toasts may be shown (owner answer q54: the <c>connections.inboxToasts</c> setting, off by default; the app keeps this in
@@ -127,6 +140,9 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     /// <summary>Sessions that ask to connect (ADR 0844 amendment).</summary>
     public int ConnectRequestCount => _prompt?.PendingCount ?? 0;
 
+    /// <summary>MCP sessions that ask to see screenshots (ADR 0715 amendment).</summary>
+    public int ScreenshotRequestCount => _screenshotPrompt?.PendingCount ?? 0;
+
     /// <summary>True when the badge is shown (something waits).</summary>
     public bool HasBadge => Count > 0;
 
@@ -137,7 +153,14 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
     public string MenuText => HasBadge ? $"Inbo_x ({BadgeText})" : "Inbo_x";
 
     /// <summary>"3 items wait for you in the Inbox", "Nothing waits in the Inbox": for screen readers and the taskbar tooltip.</summary>
-    public string AccessibleText => (_inbox.OpenItemCount, ConnectRequestCount) switch
+    public string AccessibleText => ScreenshotRequestCount switch
+    {
+        0 => ItemsAndAsksText,
+        var shots when _inbox.OpenItemCount == 0 && ConnectRequestCount == 0 => ShotsText(shots),
+        var shots => ItemsAndAsksText + ", and " + char.ToLowerInvariant(ShotsText(shots)[0]) + ShotsText(shots)[1..],
+    };
+
+    private string ItemsAndAsksText => (_inbox.OpenItemCount, ConnectRequestCount) switch
     {
         (0, 0) => "Nothing waits for you in the Inbox",
         (1, 0) => "1 item waits for you in the Inbox",
@@ -146,6 +169,10 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
         (var items, var asks) => (items == 1 ? "1 item waits" : items.ToString(CultureInfo.CurrentCulture) + " items wait")
             + " for you in the Inbox, and " + char.ToLowerInvariant(AsksText(asks)[0]) + AsksText(asks)[1..],
     };
+
+    private static string ShotsText(int shots) => shots == 1
+        ? "1 Claude session asks to see screenshots"
+        : shots.ToString(CultureInfo.CurrentCulture) + " Claude sessions ask to see screenshots";
 
     private static string AsksText(int asks) => asks == 1
         ? "1 Claude session asks to connect"
@@ -177,6 +204,11 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
             _prompt.PropertyChanged -= OnPromptPropertyChanged;
         }
 
+        if (_screenshotPrompt is not null)
+        {
+            _screenshotPrompt.PropertyChanged -= OnScreenshotPromptPropertyChanged;
+        }
+
         ((INotifyCollectionChanged)_inbox.Sessions).CollectionChanged -= OnSessionsChanged;
         foreach (InboxSessionViewModel session in _sessions)
         {
@@ -205,6 +237,15 @@ public sealed class InboxNotifications : ObservableObject, IDisposable
         if (e.PropertyName == nameof(SessionPermissionPromptViewModel.PendingCount))
         {
             OnPropertyChanged(nameof(ConnectRequestCount));
+            RaiseCountChanged();
+        }
+    }
+
+    private void OnScreenshotPromptPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ScreenshotPermissionPromptViewModel.PendingCount))
+        {
+            OnPropertyChanged(nameof(ScreenshotRequestCount));
             RaiseCountChanged();
         }
     }

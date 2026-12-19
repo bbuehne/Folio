@@ -63,7 +63,7 @@ public class McpServerTests
             {
                 Assert.Equal("folio", client.ServerInfo?.Name);
                 IList<McpClientTool> tools = await client.ListToolsAsync(cancellationToken: Ct);
-                Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal"], tools.Select(t => t.Name));
+                Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot"], tools.Select(t => t.Name));
 
                 // Nothing runs for this data directory yet: list_tabs says so and does not start Folio.
                 JsonElement before = await CallAsync(client, "list_tabs", []);

@@ -99,6 +99,34 @@ public sealed class DisplayEndpoint
                     break;
                 }
 
+                case DisplayProtocol.MessageTypes.Screenshot:
+                {
+                    DisplayScreenshotCommand command = ValidateScreenshot(IpcChannel.ParsePayload(message, IpcJsonContext.Default.DisplayScreenshotPayload));
+                    DisplayScreenshot shot = await RunAsync(
+                        ct => Handler.ScreenshotAsync(command, ct), DisplayProtocol.CommandTimeout + ScreenshotConsent.AnswerTimeout + WaitGrace, shutdown)
+                        .ConfigureAwait(false);
+                    if (shot.Png.Length > ScreenshotLimits.MaxPngBytes)
+                    {
+                        // The shell must keep to the cap; a larger image would not fit the frame and is never sent.
+                        throw new DisplayException($"The screenshot is {shot.Png.Length} bytes, above the {ScreenshotLimits.MaxPngBytes}-byte cap.");
+                    }
+
+                    await ReplyAsync(
+                        channel,
+                        DisplayProtocol.MessageTypes.ScreenshotTaken,
+                        new DisplayScreenshotTakenPayload
+                        {
+                            Tab = ToWire(shot.Tab),
+                            Png = shot.Png,
+                            Width = shot.Width,
+                            Height = shot.Height,
+                            CapturedWidth = shot.CapturedWidth,
+                            CapturedHeight = shot.CapturedHeight,
+                        },
+                        IpcJsonContext.Default.DisplayScreenshotTakenPayload).ConfigureAwait(false);
+                    break;
+                }
+
                 default:
                     throw new IpcProtocolException(
                         DisplayProtocol.MessageTypes.IsKnown(message.Type) ? IpcProtocol.ErrorCodes.ProtocolViolation : IpcProtocol.ErrorCodes.UnknownType,
@@ -132,6 +160,37 @@ public sealed class DisplayEndpoint
             : DisplayWire.ViewModeFromWire(payload.ViewMode) ?? throw Invalid($"viewMode '{payload.ViewMode}' is not one of raw, rendered, split.");
         return new DisplayOpenCommand(path, line, mode, ValidateTimeout(payload.TimeoutMs));
     }
+
+    internal static DisplayScreenshotCommand ValidateScreenshot(DisplayScreenshotPayload payload)
+    {
+        if (payload.Path is not null && payload.Window is not null)
+        {
+            throw Invalid("Give path or window, not both.");
+        }
+
+        string? path = payload.Path is null ? null : ValidatePath(payload.Path);
+        int? window = payload.Window is { } w
+            ? w is >= 1 and <= DisplayProtocol.MaxWindowNumber ? w : throw Invalid($"window {w} is outside 1..{DisplayProtocol.MaxWindowNumber}.")
+            : null;
+        DisplayViewMode? mode = payload.ViewMode is null
+            ? null
+            : DisplayWire.ViewModeFromWire(payload.ViewMode) ?? throw Invalid($"viewMode '{payload.ViewMode}' is not one of raw, rendered, split.");
+        if (!IsSessionId(payload.Session))
+        {
+            throw Invalid("session must be 32 lowercase hexadecimal characters.");
+        }
+
+        if (payload.Client.Length > DisplayProtocol.MaxClientLength)
+        {
+            throw Invalid($"client is longer than {DisplayProtocol.MaxClientLength} characters.");
+        }
+
+        return new DisplayScreenshotCommand(path, window, mode, payload.Session, payload.Client);
+    }
+
+    /// <summary>True for a session id as <c>folio mcp</c> makes it: 32 lowercase hexadecimal characters.</summary>
+    internal static bool IsSessionId(string? session) =>
+        session is { Length: 32 } && session.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
     internal static string ValidatePath(string path) =>
         DisplayPaths.TryNormalize(path, out string? full, out string? error) ? full! : throw Invalid(error!);

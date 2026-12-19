@@ -139,7 +139,7 @@ git config --global core.editor "folio --wait"
 claude mcp add folio -- folio mcp
 ```
 
-Then Claude Code (or another MCP client) can open a file in Folio, ask which parts of a rendered page failed (diagrams, math, charts, blocked images), list your open tabs, jump to a line and close a tab. It cannot edit or save files, and it never takes your keyboard focus. The agent edits the file on disk and Folio shows the change live.
+Then Claude Code (or another MCP client) can open a file in Folio, ask which parts of a rendered page failed (diagrams, math, charts, blocked images), list your open tabs, jump to a line, close a tab and, if you allow it for that session, take a screenshot of a tab's page. It cannot edit or save files, and it never takes your keyboard focus. The agent edits the file on disk and Folio shows the change live.
 
 Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 
@@ -148,7 +148,7 @@ Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 - No analytics, no accounts, no usage data. This is the project's own statement, not an outside audit.
 - **Update check.** By default Folio asks GitHub once at start-up whether a newer release exists. GitHub can see your IP address and that a request was made. Nothing is downloaded until you choose. Turn it off in Settings or in the Welcome window. Copies that are not installed (a portable or development build) do not check.
 - **Remote content.** Markdown pages do not load remote images until you allow it. HTML pages have their own switch. When allowed, Folio fetches the content itself, from public addresses only.
-- **The MCP server** talks to the agent over standard input and output. It opens no network port.
+- **The MCP server** talks to the agent over standard input and output. It opens no network port. A screenshot of a tab goes to the agent (and from there usually to its model service) only after you allow screenshots for that session in Folio.
 - Crash reports and logs stay on your computer. Links you click open in your web browser.
 - **Local history.** Folio keeps copies of the files you have open (when they open, when another program changes them and when you save) in `%LOCALAPPDATA%\Folio\History`, on this computer only. By default it keeps 30 days, at most 200 versions per file and 1 GiB in all. Turn it off, change the limits or clear it in Settings > Files > Local history. Uninstalling Folio does not remove it; Clear history does, or delete the folder.
 - Folio shows documents with the Microsoft Edge WebView2 Runtime, which is part of Windows. Microsoft's privacy statement covers it.

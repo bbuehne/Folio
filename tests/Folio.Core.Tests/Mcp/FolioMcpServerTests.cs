@@ -18,7 +18,7 @@ public sealed class FolioMcpServerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<T> WithServerAsync<T>(IFolioDisplay display, Func<McpClient, Task<T>> test)
+    private static async Task<T> WithServerAsync<T>(IFolioDisplay display, Func<McpClient, Task<T>> test, McpClientOptions? clientOptions = null)
     {
         var toServer = new Pipe();
         var toClient = new Pipe();
@@ -28,7 +28,7 @@ public sealed class FolioMcpServerTests
         try
         {
             McpClient client = await McpClient.CreateAsync(
-                new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()), cancellationToken: Ct);
+                new StreamClientTransport(toServer.Writer.AsStream(), toClient.Reader.AsStream()), clientOptions, cancellationToken: Ct);
             await using (client)
             {
                 return await test(client);
@@ -70,7 +70,7 @@ public sealed class FolioMcpServerTests
     {
         IList<McpClientTool> tools = await WithServerAsync(new FakeDisplay(), async client => await client.ListToolsAsync(cancellationToken: Ct));
 
-        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal"], tools.Select(t => t.Name));
+        Assert.Equal(["open", "render_report", "list_tabs", "close", "reveal", "screenshot"], tools.Select(t => t.Name));
         JsonElement openSchema = tools[0].ProtocolTool.InputSchema;
         Assert.Equal(["path"], openSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
         Assert.Equal(["raw", "rendered", "split"], openSchema.GetProperty("properties").GetProperty("view").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
@@ -97,6 +97,34 @@ public sealed class FolioMcpServerTests
         Assert.True(unknown.IsError);
         Assert.Equal(FolioMcpTools.ErrorCodes.UnknownTool, unknown.StructuredContent!.Value.GetProperty("error").GetProperty("code").GetString());
         Assert.Single(display.Opens); // the refused call never reached Folio
+    }
+
+    [Fact]
+    public async Task Screenshot_ReturnsAnImageBlock_AndPassesTheClientsNameAndOneSessionId()
+    {
+        var display = new FakeDisplay();
+        (CallToolResult first, CallToolResult second) = await WithServerAsync(
+            display,
+            async client =>
+            {
+                CallToolResult a = await client.CallToolAsync("screenshot", new Dictionary<string, object?> { ["path"] = @"C:\docs\notes.md" }, cancellationToken: Ct);
+                CallToolResult b = await client.CallToolAsync("screenshot", new Dictionary<string, object?>(), cancellationToken: Ct);
+                return (a, b);
+            },
+            new McpClientOptions { ClientInfo = new Implementation { Name = "test-client", Version = "9.9" } });
+
+        Assert.NotEqual(true, first.IsError);
+        ImageContentBlock image = Assert.IsType<ImageContentBlock>(first.Content[1]);
+        Assert.Equal("image/png", image.MimeType);
+        Assert.Equal(FakeDisplay.OnePixelPng, image.DecodedData.ToArray());
+        Assert.Equal(1, first.StructuredContent!.Value.GetProperty("width").GetInt32());
+        Assert.NotEqual(true, second.IsError);
+
+        DisplayScreenshotCommand[] calls = [.. display.Screenshots];
+        Assert.Equal(2, calls.Length);
+        Assert.All(calls, c => Assert.Equal("test-client 9.9", c.Client));
+        Assert.Equal(calls[0].Session, calls[1].Session); // one connection, one session
+        Assert.True(DisplayEndpoint.IsSessionId(calls[0].Session));
     }
 
     [Fact]

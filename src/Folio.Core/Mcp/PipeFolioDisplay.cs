@@ -48,6 +48,9 @@ public sealed class PipeFolioDisplay(InstanceIdentity identity, Func<IStartedPri
     public Task<DisplayTab> RevealAsync(string path, int line, CancellationToken cancellationToken) =>
         WhenRunningAsync(ct => _client.RevealAsync(path, line, ct), cancellationToken);
 
+    public Task<DisplayScreenshot> ScreenshotAsync(DisplayScreenshotCommand command, CancellationToken cancellationToken) =>
+        WhenRunningAsync(ct => _client.ScreenshotAsync(command, ct), cancellationToken);
+
     private async Task<T> WhenRunningAsync<T>(Func<CancellationToken, Task<T>> command, CancellationToken cancellationToken)
     {
         // The mutex exists exactly while a primary runs (Windows removes it with the last handle, also after a crash).

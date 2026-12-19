@@ -87,6 +87,25 @@ public sealed record RenderReport(
 /// <summary>Result of <see cref="IDisplayHandler.RenderReportAsync"/>.</summary>
 public sealed record DisplayRenderReport(DisplayTab Tab, RenderWaitOutcome RenderWait, RenderReport Report);
 
+/// <summary>Validated <c>displayScreenshot</c> (ADR 0715 amendment).</summary>
+/// <param name="Path">The file whose tab to capture (fully qualified, local), or null.</param>
+/// <param name="WindowNumber">1-based window number (as <c>displayListTabs</c> reports it) whose selected tab to capture, or null.
+/// At most one of <paramref name="Path"/> and this is set; with neither, the most recently active window's selected tab.</param>
+/// <param name="ViewMode">The view mode the caller expects the tab to show, or null for whatever it shows. A tab showing another
+/// mode is refused with <see cref="DisplayProtocol.ErrorCodes.NotVisible"/>; the view is never switched for a screenshot.</param>
+/// <param name="Session">The MCP session's id (32 lowercase hex characters), the scope of the person's answer.</param>
+/// <param name="Client">The MCP client's name as it reported it (display text, at most <see cref="DisplayProtocol.MaxClientLength"/>).</param>
+public sealed record DisplayScreenshotCommand(string? Path, int? WindowNumber, DisplayViewMode? ViewMode, string Session, string Client);
+
+/// <summary>Result of <see cref="IDisplayHandler.ScreenshotAsync"/>.</summary>
+/// <param name="Tab">The tab captured.</param>
+/// <param name="Png">The PNG, within <see cref="ScreenshotLimits"/>.</param>
+/// <param name="Width">The PNG's width in pixels.</param>
+/// <param name="Height">The PNG's height in pixels.</param>
+/// <param name="CapturedWidth">The capture's width before it was scaled down (equal to <paramref name="Width"/> when not scaled).</param>
+/// <param name="CapturedHeight">Likewise for the height.</param>
+public sealed record DisplayScreenshot(DisplayTab Tab, byte[] Png, int Width, int Height, int CapturedWidth, int CapturedHeight);
+
 /// <summary>
 /// The shell's side of the display commands (ADR 0711). Called by <see cref="InstanceServer"/> on a threadpool thread with
 /// already validated arguments; the shell marshals to its UI thread itself. Throw <see cref="DisplayException"/> to answer
@@ -108,6 +127,15 @@ public interface IDisplayHandler
     Task CloseAsync(string path, CancellationToken cancellationToken);
 
     Task<DisplayTab> RevealAsync(string path, int line, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Captures the visible page of a tab (ADR 0715 amendment). Must ask the person through the session's
+    /// <see cref="ScreenshotConsent"/> first and capture nothing unless the answer is <see cref="ScreenshotConsentAnswer.Allowed"/>
+    /// (else throw <see cref="DisplayProtocol.ErrorCodes.Refused"/>). Throw <see cref="DisplayProtocol.ErrorCodes.NotOpen"/> for a
+    /// file that is not open and <see cref="DisplayProtocol.ErrorCodes.NotVisible"/> for a tab that is not shown (minimized or
+    /// hidden window, not the selected tab, another view than asked for). Never restores, resizes, focuses or activates a window.
+    /// </summary>
+    Task<DisplayScreenshot> ScreenshotAsync(DisplayScreenshotCommand command, CancellationToken cancellationToken);
 }
 
 /// <summary>A failure the display client should see with a specific <see cref="Code"/>.</summary>

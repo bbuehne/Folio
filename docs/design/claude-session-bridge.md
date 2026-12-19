@@ -272,7 +272,7 @@ current user only. This needs its own ADR before it is built.
 
 ### CC-Docket offers `$.docket` (2026-12-18, CC-Docket local branch `folio-interface`, commit 7b7fdc4, 0.6.0-dev; not released)
 
-Reference: `C:\Users\Barry\Development\cc_ui_mod\docs\for-mods.md`; types `cc_ui_mod\types\index.d.ts` (the `Docket*` types).
+Reference: `C:\Users\Barry\Development\cc-docket\docs\for-mods.md`; types `cc-docket\types\index.d.ts` (the `Docket*` types).
 Shut until the person runs `/docket mods on` (off by default, owner's minimal-core principle).
 
 | Call | Returns | Covers (cc-docket-needs.md) |
@@ -289,7 +289,7 @@ the session when it can take a prompt (about 300 ms in tests). Rules for `folio-
 entry; copy the Docket types into folio-link's own contract; one object argument per method; spell every `$.docket.*` call at its
 call site (no passing `$` to helpers).
 
-CC-Docket and the owner are also drafting a permanent **CC-Docket server** (`cc_ui_mod/docs/design/docket-server.md` on that
+CC-Docket and the owner are also drafting a permanent **CC-Docket server** (`cc-docket/docs/design/docket-server.md` on that
 branch) that Folio, a phone page, a native Folio phone app and Minuit would connect to, with ADR 0840's format as a candidate for
 client connections. Not built; may change how Folio connects (shape b, folio-ltg.8).
 

@@ -58,7 +58,7 @@ Links resolve as the preview opens them: `Folio.Core.Preview.LinkResolver` (ADR 
   only approximately; links inside indented code in a list item may be read. New syntax in the web layer that changes heading text
   needs a vector here.
 - Unsaved edits are not seen: the index reads files on disk (the watch reports saves).
-- Follow-ups: folio-d64.10.1 (Problems for root-absolute links the preview refuses); the FlaUI smoke test is left to CI.
+- Follow-ups: folio-d64.10.1 (done, see the addendum); the FlaUI smoke test is left to CI.
 
 ## Platforms
 
@@ -91,3 +91,24 @@ Links resolve as the preview opens them: `Folio.Core.Preview.LinkResolver` (ADR 
 - github-slugger 2.0.0: https://github.com/Flet/github-slugger (index.js, regex.js).
 - AngleSharp source references: https://github.com/anglesharp/anglesharp/blob/devel/docs/tutorials/06-Questions.md
 - CommonMark 0.31.2 (block structure, link reference definitions, HTML blocks): https://spec.commonmark.org/0.31.2/
+
+## Addendum (folio-d64.10.1): links the preview refuses are listed as notes
+
+- **What changed.** The checker used to skip root-absolute, drive and UNC links silently, so a click that does nothing (ADR 0232) had no
+  trace in the Problems panel. They are now listed as notes: `LinkProblemKind.RootAbsoluteLink`, `DrivePathLink` and `NetworkLink`.
+  Messages: "Folio does not open root-absolute links (/docs/a.md). Use a path relative to this file.", "Folio does not open links to
+  drive paths (C:/x.md). Use a path relative to this file." and "Folio does not open network (UNC) links (//server/share)."
+- **Severity.** No new severity: the model already had notes (`LinkProblem.IsNote`, first used for the letter-case note). `IsNote` is
+  now true for all four note kinds. Notes show with the "Note" label and style, are not counted as broken links (`ErrorCount`), are
+  counted in `NoteCount`, and the summary reads "N notes." (it said "about letter case", which is no longer the only kind). No setting.
+- **How they are found.** `LinkResolver.Resolve` is unchanged in what it opens or refuses. A refused `LinkTarget` now also carries a
+  `LinkRefusal` (RootAbsolute, DrivePath, Network, Other) set where the resolver already decided, so the index does not parse reason
+  strings: a leading `/` or `\` is root-absolute, two leading separators in either direction (`\\server`, `//server`) are network, a
+  one-letter scheme (`C:`) is a drive path, and the same rules apply to a root-absolute path hidden behind percent-encoding. Forward and
+  back slashes both count.
+- **Scope is the checker's own.** The same links as before are considered: inline and reference links, images and raw HTML in Markdown,
+  and HTML files; not those in code spans or fenced/indented code (the scanners skip them); not http, https, mailto or other schemes;
+  not `#anchors`; not the links of an HTML file with a `<base href>`. Refused links are never looked up on disk, are not counted in
+  `LinksChecked` and give no backlink.
+- **Not covered.** Other refused forms (unknown schemes, a malformed percent escape, an alternate data stream, a relative link of
+  an untitled document) are still not reported: they are rare or not a path form a user would write.

@@ -360,7 +360,7 @@ public sealed class ProblemsPanelViewModel : ObservableObject, IDisposable
                 : $"{Plural(ErrorCount, "broken link", "broken links")} in {Plural(sources, "file", "files")} ({files} checked).";
             if (NoteCount > 0)
             {
-                ProblemsSummary += " " + Plural(NoteCount, "note about letter case.", "notes about letter case.");
+                ProblemsSummary += " " + Plural(NoteCount, "note.", "notes.");
             }
         }
 

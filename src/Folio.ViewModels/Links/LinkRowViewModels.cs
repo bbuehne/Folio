@@ -32,7 +32,7 @@ public sealed class ProblemRowViewModel
     /// <summary>The source line of the link, shortened.</summary>
     public string Context => Problem.Context;
 
-    /// <summary>True for a note (letter case), false for a broken link.</summary>
+    /// <summary>True for a note (letter case, or a link the preview does not open), false for a broken link.</summary>
     public bool IsNote => Problem.IsNote;
 
     /// <summary>The kind, as a short label: "Broken link", "Missing image", "Missing anchor", "Note".</summary>
@@ -40,7 +40,7 @@ public sealed class ProblemRowViewModel
     {
         LinkProblemKind.MissingImage => "Missing image",
         LinkProblemKind.MissingAnchor => "Missing anchor",
-        LinkProblemKind.CaseMismatch => "Note",
+        LinkProblemKind.CaseMismatch or LinkProblemKind.RootAbsoluteLink or LinkProblemKind.DrivePathLink or LinkProblemKind.NetworkLink => "Note",
         _ => "Broken link",
     };
 

@@ -106,6 +106,23 @@ public sealed class LinkResolverTests
         Assert.Equal(@"\\server\share\x.md", LinkResolver.Resolve("../../../x.md", unc).Path);
     }
 
+    [Theory]
+    [InlineData("/docs/a.md", LinkRefusal.RootAbsolute)]
+    [InlineData(@"\docs\a.md", LinkRefusal.RootAbsolute)]
+    [InlineData("%2Fdocs%2Fa.md", LinkRefusal.RootAbsolute)]
+    [InlineData("C:/x.md", LinkRefusal.DrivePath)]
+    [InlineData(@"c:\x.md", LinkRefusal.DrivePath)]
+    [InlineData(@"\\server\share\a.md", LinkRefusal.Network)]
+    [InlineData("//server/share", LinkRefusal.Network)]
+    [InlineData("ftp://x/y.md", LinkRefusal.Other)]
+    [InlineData("a.md:stream", LinkRefusal.Other)]
+    public void Refused_path_forms_say_which_form_they_are(string href, LinkRefusal expected)
+    {
+        LinkTarget target = LinkResolver.Resolve(href, Doc);
+        Assert.Equal(LinkTargetKind.Refused, target.Kind);
+        Assert.Equal(expected, target.Refusal);
+    }
+
     [Fact]
     public void Relative_links_of_an_untitled_document_are_refused()
     {

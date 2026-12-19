@@ -17,6 +17,18 @@ public enum LinkProblemKind
     /// Windows and in Folio; it would not on a case-sensitive file system (Linux, a case-sensitive macOS volume, most web servers).
     /// </summary>
     CaseMismatch,
+
+    /// <summary>
+    /// A note (folio-d64.10.1): a root-absolute link (<c>/docs/a.md</c>). The preview never opens it, so a click does nothing; it is not
+    /// checked against the file system.
+    /// </summary>
+    RootAbsoluteLink,
+
+    /// <summary>A note (folio-d64.10.1): a link to a drive path (<c>C:/x.md</c>, <c>C:\x.md</c>); the preview never opens it.</summary>
+    DrivePathLink,
+
+    /// <summary>A note (folio-d64.10.1): a network (UNC) link (<c>\\server\share\a.md</c>, <c>//server/share</c>); the preview never opens it.</summary>
+    NetworkLink,
 }
 
 /// <summary>A broken or questionable relative link found in the workspace (the Problems panel, folio-d64.10).</summary>
@@ -38,8 +50,11 @@ public sealed record LinkProblem(
     string Message,
     string Context)
 {
-    /// <summary>True for a note (<see cref="LinkProblemKind.CaseMismatch"/>) rather than a broken link.</summary>
-    public bool IsNote => Kind == LinkProblemKind.CaseMismatch;
+    /// <summary>
+    /// True for a note (letter case, or a link the preview refuses to open) rather than a broken link. Notes are listed but never
+    /// counted as errors.
+    /// </summary>
+    public bool IsNote => Kind is LinkProblemKind.CaseMismatch or LinkProblemKind.RootAbsoluteLink or LinkProblemKind.DrivePathLink or LinkProblemKind.NetworkLink;
 }
 
 /// <summary>A link from a workspace document to another one (the Backlinks section, folio-d64.10).</summary>

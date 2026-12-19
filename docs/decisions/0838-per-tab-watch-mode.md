@@ -68,3 +68,16 @@ Today this is one global switch, `autoReloadWhenClean` (Settings > Files > Reloa
 - Tests: state machine transitions between modes (Core), Static save check with a changed file (Core/ViewModels), autosave
   pause in Static, history/feed/follow interactions (ViewModels), the setting migration, UI test switching a tab's mode and
   an outside write in each mode, screenshots.
+
+## Addendum 2026-12-19: write the new key once (owner decision q59, folio-q81.4)
+
+On start the primary instance calls `SettingsStore.MigrateLegacyWatchMode()` right after the first load. If settings.json has
+`autoReloadWhenClean` (a boolean) and no `watchMode.default`, it writes `watchMode.default` (true: `live`, false: `monitored`)
+through the store's atomic write with the optimistic check, so other keys, unknown keys and their order are kept. The old key
+stays in the file; folio-q81.3 (0.9.13) stops reading it. No old key, an already present new key, a missing file or a non-boolean
+old value: nothing is written and the file's timestamp is untouched. A file that cannot be read, written or used is left as it is,
+one warning is logged, and nothing retries (the read fallback still gives the right value). Only the primary migrates; secondary
+instances forward to it. Calling it again is a no-op.
+
+**Platforms:** same everywhere. It is a JSON edit through the settings store (OS-neutral data, no platform service); a macOS or
+iOS port keeps the same key, values and rule.

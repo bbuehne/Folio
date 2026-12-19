@@ -242,6 +242,10 @@ internal static class SettingsSchema
         return settings with { WatchModeDefault = autoReload ? WatchMode.Live : WatchMode.Monitored };
     }
 
+    /// <summary>True when <paramref name="legacy"/> (the old <see cref="LegacyAutoReloadKey"/> value) is a usable boolean.</summary>
+    internal static bool TryReadLegacyAutoReload(JsonNode legacy, out bool autoReload) =>
+        Parsers.Bool(NodeToElement(legacy), out autoReload, out _);
+
     /// <summary>Writes <paramref name="value"/> at the descriptor's path, replacing a non-object parent if the user left junk there.</summary>
     public static void SetValue(JsonObject root, string[] segments, JsonNode value)
     {

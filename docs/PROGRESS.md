@@ -3785,3 +3785,14 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - Not verified: printing a real isolated view (that its CSP sandbox without `allow-modals` does not block a host-started print,
   flicker or scroll loss while the engine lays it out, the view's zoom and the printed size, whether a reload clears the emulated
   scheme); the settle thresholds on real pages. Follow-up: folio-eeb (real-WebView2 CI test).
+
+### Write watchMode.default from autoReloadWhenClean once (folio-q81.4, ADR 0838 addendum, owner decision q59)
+
+- Built: `SettingsStore.MigrateLegacyWatchMode()` (Core). Runs in `PrimaryShell.Run` right after the settings store is created, so
+  the primary instance only. Writes `watchMode.default` (true: live, false: monitored) via the store's atomic optimistic `Commit`;
+  the old key stays in the file for folio-q81.3 (0.9.13) to drop. No write (no timestamp change) when already migrated, no old key,
+  no file or a non-boolean old value. Unreadable, locked or invalid file: untouched, `Fail` result, one warning logged, no retry.
+- Tests: Core `WatchModeMigrationTests` (both values with unknown keys and other settings preserved, already migrated, no old key,
+  missing file, non-boolean, invalid JSON, locked file, called twice). Temp data dirs only.
+- Not verified: a real start of the app (not run; machine-load rule); the one-line log text.
+

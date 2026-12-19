@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Folio.Core.Changes;
 using Folio.Core.IO;
 using Folio.Core.Paths;
 using Folio.Core.Text;
@@ -175,6 +176,73 @@ public sealed class SettingsStore : IDisposable
 
         RaiseAll(pending, onWatcherThread: false);
         return result;
+    }
+
+    /// <summary>
+    /// ADR 0838 addendum (owner decision q59): when the file has the old boolean <c>autoReloadWhenClean</c> and no
+    /// <c>watchMode.default</c>, writes <c>watchMode.default</c> once (true: live, false: monitored) through the same atomic,
+    /// optimistic write as <see cref="Update"/>, so every other key, unknown keys and their order are kept. The old key stays in
+    /// the file. Nothing is written (the file and its timestamp are not touched) when the file is missing, already has the
+    /// new key, has no old key, or holds an old value that is not a boolean. A file that cannot be read, written or used is
+    /// left as it is and the result says why; there is no retry. Calling it again is a no-op because the new key is then present.
+    /// </summary>
+    public SettingsUpdateResult MigrateLegacyWatchMode()
+    {
+        List<Action> pending = [];
+        SettingsUpdateResult result;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            result = MigrateLegacyWatchModeLocked(pending);
+        }
+
+        RaiseAll(pending, onWatcherThread: false);
+        return result;
+    }
+
+    private SettingsUpdateResult MigrateLegacyWatchModeLocked(List<Action> pending)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            FileRead read;
+            try
+            {
+                read = ReadFile();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return SettingsUpdateResult.Fail($"The settings file could not be read: {ex.Message}");
+            }
+
+            if (!read.Exists)
+            {
+                return SettingsUpdateResult.Ok(written: false);
+            }
+
+            SettingsSchema.TreeResult tree = SettingsSchema.LoadTree(read.Bytes, _migrations);
+            if (tree.Root is null)
+            {
+                return SettingsUpdateResult.Fail(
+                    $"The settings file was left untouched because it cannot be used: {tree.Fatal!.Message}");
+            }
+
+            JsonObject root = tree.Root;
+            if ((root["watchMode"] as JsonObject)?["default"] is not null || root[SettingsSchema.LegacyAutoReloadKey] is not { } legacy
+                || !SettingsSchema.TryReadLegacyAutoReload(legacy, out bool autoReload))
+            {
+                return SettingsUpdateResult.Ok(written: false);
+            }
+
+            SettingDescriptor descriptor = Descriptor(SettingsSchema.WatchModeDefaultKey);
+            FolioSettings value = FolioSettings.Defaults with { WatchModeDefault = autoReload ? WatchMode.Live : WatchMode.Monitored };
+            SettingsSchema.SetValue(root, descriptor.Segments, descriptor.ToJson(value));
+            if (Commit(root, read, pending) is { } done)
+            {
+                return done;
+            }
+        }
+
+        return SettingsUpdateResult.Fail("The settings file kept changing while it was being updated; try again.");
     }
 
     private static SettingDescriptor Descriptor(string key) =>

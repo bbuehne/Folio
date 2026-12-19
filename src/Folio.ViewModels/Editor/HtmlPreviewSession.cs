@@ -68,6 +68,15 @@ public sealed record HtmlPreviewSessionOptions
 
     /// <summary>Clock for the edit delay and the link gate; tests use a fake one.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>
+    /// How a print waits between two looks at the page (folio-o6j, ADR 0849). Null: <c>Task.Delay</c> on <see cref="TimeProvider"/>.
+    /// Tests advance a fake clock here.
+    /// </summary>
+    public Func<TimeSpan, CancellationToken, Task>? PrintDelayOverride { get; init; }
+
+    /// <summary>The wait between two looks at the page while a print settles.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> PrintDelay => PrintDelayOverride ?? ((delay, token) => Task.Delay(delay, TimeProvider, token));
 }
 
 /// <summary>
@@ -356,6 +365,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         }
 
         _selection = null;
+        _printing = null;
         Find.Close();
         _context.HtmlSettingsChanged -= OnHtmlSettingsChanged;
         _context.SettingsChanged -= OnHtmlSettingsChanged;

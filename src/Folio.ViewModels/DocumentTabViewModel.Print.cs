@@ -1,4 +1,5 @@
 using Folio.Core.Export;
+using Folio.Core.Preview;
 using Folio.Core.Settings;
 using Folio.ViewModels.Documents;
 using Folio.ViewModels.Editor;
@@ -16,7 +17,8 @@ internal sealed record PrintServices(IDocumentPrinter Printer, PrintSettings Set
 /// <param name="Services">The printer and the settings it was prepared with.</param>
 /// <param name="Request">What the printer is given.</param>
 /// <param name="Omissions">For a written PDF at the given path: the message about what is not in it, or null when nothing is missing.</param>
-internal sealed record PreparedPrint(PrintServices Services, PrintDocumentRequest Request, Func<string, string?> Omissions);
+/// <param name="Release">Undoes what preparing set on a live view (ADR 0849); called once after the printer is done. Null: nothing.</param>
+internal sealed record PreparedPrint(PrintServices Services, PrintDocumentRequest Request, Func<string, string?> Omissions, Func<Task>? Release = null);
 
 /// <summary>
 /// File &gt; Export &gt; PDF and File &gt; Print (folio-u6y.1, SPEC 5.8, ADR 0610 to 0612): Markdown documents print the editor
@@ -88,7 +90,16 @@ public sealed partial class DocumentTabViewModel
             return false;
         }
 
-        PdfRenderResult rendered = await prepared.Services.Printer.RenderPdfAsync(prepared.Request, cancellationToken).ConfigureAwait(true);
+        PdfRenderResult rendered;
+        try
+        {
+            rendered = await prepared.Services.Printer.RenderPdfAsync(prepared.Request, cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            await ReleaseAsync(prepared).ConfigureAwait(true);
+        }
+
         if (rendered.Pdf is not { } pdf)
         {
             await _dialogs.ShowErrorAsync(failedTitle, $"{rendered.Error} Nothing was written.").ConfigureAwait(true);
@@ -136,7 +147,16 @@ public sealed partial class DocumentTabViewModel
             return false;
         }
 
-        PrintResult result = await prepared.Services.Printer.PrintAsync(prepared.Request, cancellationToken).ConfigureAwait(true);
+        PrintResult result;
+        try
+        {
+            result = await prepared.Services.Printer.PrintAsync(prepared.Request, cancellationToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            await ReleaseAsync(prepared).ConfigureAwait(true);
+        }
+
         if (result.Status == PrintStatus.Failed)
         {
             await _dialogs.ShowErrorAsync(failedTitle, $"{result.Error} Nothing was printed.").ConfigureAwait(true);
@@ -186,9 +206,11 @@ public sealed partial class DocumentTabViewModel
     }
 
     /// <summary>
-    /// An HTML document (folio-hgo, ADR 0613): the host's export of the page (ADR 0630) with scripts off, whatever the view does,
-    /// because the hidden print view runs no script and a page inside the scripts frame would print as one clipped page.
-    /// Backgrounds follow the setting: Folio does not restyle the page, so there is no Folio theme to keep readable.
+    /// An HTML document. A page whose scripts run in the view, with script elements, prints as the isolated view shows it, once it
+    /// has settled (folio-o6j, ADR 0849). Otherwise, and whenever the view cannot be used, the host's export of the page (ADR 0630)
+    /// with scripts off (folio-hgo, ADR 0613), because the hidden print view runs no script and a page inside the scripts frame
+    /// would print as one clipped page. Backgrounds follow the setting: Folio does not restyle the page, so there is no Folio theme
+    /// to keep readable.
     /// </summary>
     private async Task<PreparedPrint?> PrepareHtmlDocumentAsync(PrintServices services, string failedTitle, string outcome, CancellationToken cancellationToken)
     {
@@ -198,13 +220,55 @@ public sealed partial class DocumentTabViewModel
         }
 
         HtmlDocumentExportResult export = assembled.Export;
-        bool scriptsNotRun = assembled.ScriptsInView && export.ScriptsRemoved > 0;
+        bool scripted = assembled.ScriptsInView && export.ScriptsRemoved > 0;
         // print.theme light (ADR 0614): Folio does not restyle the page; it only asks for the page's own light variant
         // (prefers-color-scheme: light). A page with fixed dark colours prints them.
         bool light = services.Settings.Theme == PrintTheme.Light;
+        PdfPageLayout layout = PdfPageLayout.From(services.Settings);
+        string? notUsed = null;
+        if (scripted)
+        {
+            LivePrint live = HtmlView is { } view
+                ? await view.PrepareLivePrintAsync(light, cancellationToken).ConfigureAwait(true)
+                : new LivePrint(null, false, "is not open", static () => Task.CompletedTask);
+            if (live.Page is { } page)
+            {
+                return new PreparedPrint(
+                    services,
+                    new PrintDocumentRequest(string.Empty, _title, layout, PreferLightColorScheme: light) { LivePage = page },
+                    target => live.StillChanging ? LivePrintOmissions(target) : null,
+                    live.Release);
+            }
+
+            notUsed = live.Reason;
+        }
+
         return new PreparedPrint(
             services,
-            new PrintDocumentRequest(export.Html, _title, PdfPageLayout.From(services.Settings), PreferLightColorScheme: light),
-            target => export.Missing > 0 || scriptsNotRun ? DocumentExportOmissions(target, export, scriptsNotRun) : null);
+            new PrintDocumentRequest(export.Html, _title, layout, PreferLightColorScheme: light),
+            target => export.Missing > 0 || scripted ? DocumentExportOmissions(target, export, scripted, notUsed) : null);
+    }
+
+    /// <summary>The message after a PDF of a live view that had not settled (ADR 0849).</summary>
+    private static string LivePrintOmissions(string target) =>
+        $"The file was written to {target}, but:{Environment.NewLine}"
+        + $"The page was still changing after {PrintSettle.Limit.TotalSeconds:0} seconds: the PDF shows it as it was then.";
+
+    /// <summary>Undoes what preparing set on a live view; a failure there never turns a finished print into an error.</summary>
+    private async Task ReleaseAsync(PreparedPrint prepared)
+    {
+        if (prepared.Release is not { } release)
+        {
+            return;
+        }
+
+        try
+        {
+            await release().ConfigureAwait(true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or OperationCanceledException or TimeoutException)
+        {
+            // The view may keep the emulated light scheme (not verified whether a reload clears it); the print itself is done.
+        }
     }
 }

@@ -3762,3 +3762,26 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
 - Not run (machine-load rule): rest of App.Wpf, FlaUI, Snap, Playwright. Not verified: the CI runner's exact failure path; that
   the retry's listeners and `ResizeObserver` run when the document's scripts are off (`IsScriptEnabled = false`; the first
   `scrollTo` does run); behaviour on a page that keeps resizing for more than 5 s. folio-e6o: CI should be watched for a recurrence.
+
+### M9: Print and PDF of scripted HTML pages as the view shows them (folio-o6j, ADR 0849 Accepted (revisit); amends ADR 0613)
+- Built: when the isolated view runs the page's scripts and the page has script elements, File > Print and Export > PDF print
+  the isolated view's own top-level page (so the engine paginates it with its print CSS) instead of the scripts-off export.
+  `HtmlPreviewSession.PrepareLivePrintAsync` loads typing still inside the edit delay, sets `prefers-color-scheme: light` on the
+  view for `print.theme` light, and waits for Core's `PrintSettle`: a constant probe (`UserContentScripts.ReadPrintReadiness`,
+  isolated world `folio-print`) every 200 ms plus the view's requests in flight; settled when complete, nothing pending and the
+  page's shape quiet for 500 ms; capped at 10 s (then printed with a note after a PDF). The scheme is removed after the print,
+  also on failure or cancel. `PrintDocumentRequest.LivePage` (`IPrintablePage`) tells `WebViewDocumentPrinter` to print the view's
+  `CoreWebView2` (`PrintToPdfStreamAsync`/`PrintAsync`, 120 s timeout, 256 MiB PDF cap). Raw view, a view not on screen, paused
+  above the preview limit, not loading the current text in 10 s or never answering falls back to the scripts-off export, and a
+  PDF's report says why. No new option: "Print without scripts" is the existing Disable scripts box.
+- Security: the print path is the isolated view itself (same origin, CSP sandbox, request filter, remote rules, lockdown); the
+  host only reads a constant probe in an isolated world (answer parsed as bounded numbers) and starts the print; nothing is added
+  to the page (no bridge, host object, message, permission or window). See ADR 0849.
+- Tests: Core `PrintSettleTests` 29; ViewModels `HtmlLivePrintTests` 13; App.Wpf window-free `HtmlViewPrintTests` 4.
+- Counts (worktree on main 1b6e9ec, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors (a first build failed on a
+  missing `using`; fixed and built again incrementally); Core 3835 (3822 passed, 13 skipped as before); ViewModels 1328/1328;
+  Architecture 18/18; App.Wpf only `HtmlViewPrintTests` + `HtmlViewCopyTests` 9/9 and `PdfPrintRulesTests` 30/30.
+- Not run (machine-load rule): the rest of App.Wpf (real WebView2), FlaUI, Snap, Playwright; Folio was not started.
+- Not verified: printing a real isolated view (that its CSP sandbox without `allow-modals` does not block a host-started print,
+  flicker or scroll loss while the engine lays it out, the view's zoom and the printed size, whether a reload clears the emulated
+  scheme); the settle thresholds on real pages. Follow-up: folio-eeb (real-WebView2 CI test).

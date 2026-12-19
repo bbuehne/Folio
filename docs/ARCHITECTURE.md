@@ -700,13 +700,20 @@ Guards:
    `tests/e2e/htmlDocumentExport.spec.ts` (loads the files in `tests/e2e/html-export/`, which the Core test pins to the
    assembler's output for `fixtures/html/export-site`, with every request aborted); FlaUI `ExportHtmlDocumentTests`.
 
-### 6.10 Export to PDF and Print (SPEC 5.8, M6, folio-u6y.1, ADR 0610 to 0612; HTML documents folio-hgo, ADR 0613)
+### 6.10 Export to PDF and Print (SPEC 5.8, M6, folio-u6y.1, ADR 0610 to 0612; HTML documents folio-hgo, ADR 0613, 0849)
 
 1. **Commands.** `file.exportPdf` (File > Export > PDF...) and `file.print` (File > Print..., Ctrl+Alt+P) run
    `DocumentTabViewModel.ExportPdfAsync` / `PrintAsync` for Markdown and HTML tabs. A Markdown tab asks the page for the
    export document exactly as 6.9 does; an HTML tab uses Core's `HtmlDocumentExport` (6.9 item 5) with **scripts off**
    whatever the view does (ADR 0613: the print view runs no script and the scripts frame would print as one clipped page;
-   the user is told after a PDF when the view runs the page's scripts). Both then hand the file to the shell seam `IDocumentPrinter`
+   the user is told after a PDF when the view runs the page's scripts). **Scripted pages (folio-o6j, ADR 0849):** when the view
+   runs the page's scripts and the export removed script elements, `HtmlPreviewSession.PrepareLivePrintAsync` makes the isolated
+   view current (typing inside the edit delay is loaded), sets `prefers-color-scheme: light` on it for `print.theme` light, and
+   waits for Core's `PrintSettle` (a constant probe in the `folio-print` isolated world every 200 ms plus the view's requests in
+   flight; quiet 500 ms, cap 10 s); the request then carries `LivePage` (the view, `IPrintablePage`) and the printer prints the
+   view's own `CoreWebView2` (top-level, so paginated) instead of the export; the scheme is removed afterwards. Raw view, a view
+   not on screen, paused for size or not loading in time falls back to the scripts-off export with the reason after a PDF.
+   Both then hand the file to the shell seam `IDocumentPrinter`
    (`RenderPdfAsync`, `PrintAsync`) with a `PdfPageLayout` built by Core from the `print.*` settings
    (`print.pageSize`, `print.orientation`, `print.marginMm`, `print.backgrounds`, `print.headerAndFooter`, `print.theme`). Backgrounds
    are forced only for a dark Folio export (ADR 0610), never for an HTML page.

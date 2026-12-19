@@ -214,8 +214,10 @@ public sealed partial class DocumentTabViewModel
     /// <summary>
     /// The message after an HTML document was exported with omissions. <paramref name="scriptsNotRun"/>: the view runs the page's
     /// scripts but the output (a PDF, ADR 0613) has none of them, so what they draw or change is missing.
+    /// <paramref name="viewNotUsed"/>: why the view was not printed as shown instead (ADR 0849), completing "the rendered view was
+    /// not used because it ...".
     /// </summary>
-    private static string DocumentExportOmissions(string target, HtmlDocumentExportResult export, bool scriptsNotRun = false)
+    private static string DocumentExportOmissions(string target, HtmlDocumentExportResult export, bool scriptsNotRun = false, string? viewNotUsed = null)
     {
         var lines = new List<string> { $"The file was written to {target}, but:" };
         if (export.Missing > 0)
@@ -228,6 +230,11 @@ public sealed partial class DocumentTabViewModel
 
         if (scriptsNotRun)
         {
+            if (viewNotUsed is not null)
+            {
+                lines.Add($"The page could not be printed as the rendered view shows it, because the view {viewNotUsed}.");
+            }
+
             lines.Add(export.ScriptsRemoved == 1
                 ? "The page's script did not run: a PDF shows the page as it is with scripts off, so anything the script draws or changes is not in it."
                 : $"The page's {export.ScriptsRemoved} scripts did not run: a PDF shows the page as it is with scripts off, so anything they draw or change is not in it.");

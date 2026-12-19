@@ -90,6 +90,9 @@ public enum HtmlViewActivityKind
 
     /// <summary>The selection was read for a copy (<see cref="HtmlViewActivity.Detail"/>: in which world, or why not; ADR 0623).</summary>
     SelectionRead,
+
+    /// <summary>The page was read or set up for printing as shown (<see cref="HtmlViewActivity.Detail"/>: what and how; ADR 0849).</summary>
+    PrintPrepared,
 }
 
 /// <summary>One report of <see cref="HtmlPreviewView.Activity"/>.</summary>
@@ -107,7 +110,7 @@ public sealed record HtmlViewActivity(HtmlViewActivityKind Kind, string? Uri, st
 /// ADR 0375) and from the buffer (<see cref="HtmlPreviewSession.GetDocumentContent"/>).</para>
 /// <para>Every rule is in <see cref="UserContentPolicy"/> (Core, unit tested); this class only applies it.</para>
 /// </remarks>
-public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtmlViewSelection
+public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtmlViewSelection, IHtmlViewPrinting, ILivePrintTarget
 {
     private const string ForbiddenHeaders = "Content-Type: text/plain\r\nCache-Control: no-store";
     private static readonly TimeSpan ChildWindowGoneTimeout = TimeSpan.FromSeconds(2);
@@ -192,6 +195,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         _session.ZoomChanged += OnSessionZoomChanged;
         _session.Find.CommandRequested += OnFindCommand;
         _session.AttachSelectionReader(this); // Copy as Rich Text (folio-u6y.8, ADR 0623)
+        _session.AttachPrintView(this); // printing a scripted page as shown (folio-o6j, ADR 0849)
     }
 
     /// <summary>The element the page is drawn in (below the toolbar): for automation captures.</summary>
@@ -315,6 +319,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         _session.ZoomChanged -= OnSessionZoomChanged;
         _session.Find.CommandRequested -= OnFindCommand;
         _session.AttachSelectionReader(null);
+        _session.AttachPrintView(null);
         IsVisibleChanged -= OnIsVisibleChanged;
         _host.PixelSizeChanged -= OnHostPixelSizeChanged;
         _host.RootMoved -= OnRootMoved;
@@ -906,6 +911,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private async void FetchRemote(CoreWebView2WebResourceRequestedEventArgs e, CoreWebView2Environment environment, string uri)
     {
         CoreWebView2Deferral deferral = e.GetDeferral();
+        Interlocked.Increment(ref _requestsInFlight);
         try
         {
             RemoteResourceProxy remote = RemoteContentProxies.Pages;
@@ -935,6 +941,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         }
         finally
         {
+            Interlocked.Decrement(ref _requestsInFlight);
             Try(deferral.Complete);
         }
     }
@@ -985,6 +992,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
             + "Content-Security-Policy: " + UserContentPolicy.ContentSecurityPolicy(state.ScriptsEnabled) + "\r\n"
             + "Permissions-Policy: " + UserContentPolicy.PermissionsPolicy;
         CoreWebView2Deferral deferral = e.GetDeferral();
+        Interlocked.Increment(ref _requestsInFlight);
         _ = Task.Run(() =>
         {
             // Off the WebView2 thread: the document's bytes from the buffer, any other file read whole and closed (ADR 0375).
@@ -1039,6 +1047,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
                 }
                 finally
                 {
+                    Interlocked.Decrement(ref _requestsInFlight);
                     Try(deferral.Complete);
                 }
             }),

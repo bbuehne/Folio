@@ -1,6 +1,8 @@
 # 0613. Print and PDF of HTML documents: the host's export with scripts off, in the existing print view
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); amended 2026-12-18 by [ADR 0849](0849-print-scripted-html-pages-as-shown.md): a page whose
+  scripts run in the view, with script elements, now prints as the isolated view shows it (after a bounded settle); the
+  scripts-off export below stays for every other case and as the fallback (folio-o6j)
 - **Date:** 2026-12-11
 - **Task:** folio-hgo (SPEC 5.8, 5.6)
 - **Amends:** [ADR 0612](0612-print-and-pdf-scope-markdown-only.md) (HTML documents are now printed)

@@ -10,7 +10,20 @@ namespace Folio.ViewModels.Shell;
 /// Lay the document out with <c>prefers-color-scheme: light</c> whatever the system prefers (<c>print.theme</c> light, folio-pq3,
 /// ADR 0614): an HTML page that has a dark variant prints its light one. False: the system's preference, as the views use.
 /// </param>
-public sealed record PrintDocumentRequest(string Html, string Title, PdfPageLayout Layout, bool PreferLightColorScheme = false);
+public sealed record PrintDocumentRequest(string Html, string Title, PdfPageLayout Layout, bool PreferLightColorScheme = false)
+{
+    /// <summary>
+    /// A page the shell shows that is printed as it is now instead of <see cref="Html"/> (folio-o6j, ADR 0849): the isolated HTML
+    /// view of a scripted page, settled and with its colour scheme already set. Null: print <see cref="Html"/> in the print view.
+    /// </summary>
+    public IPrintablePage? LivePage { get; init; }
+}
+
+/// <summary>
+/// A page on screen that the shell's printer can print as it is (folio-o6j, ADR 0849). Opaque to view models: only the shell's own
+/// views implement it, and only the shell's printer uses it.
+/// </summary>
+public interface IPrintablePage;
 
 /// <summary>A finished PDF to print as it is: the compiled PDF of a LaTeX document (SPEC 5.8; folio-06s.2, ADR 0830).</summary>
 /// <param name="Pdf">The whole file. Untrusted content: it was compiled from a <c>.tex</c> file Folio did not write.</param>

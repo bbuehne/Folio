@@ -198,6 +198,34 @@ public static class UserContentScripts
         + " }"
         + " return { kind: 'selection', html: parts.join('') };"
         + "})()";
+
+    // ---- Printing a scripted page as shown (ADR 0849, folio-o6j) ------------------------------------------------------------
+
+    /// <summary>The name of the isolated world the print probe runs in.</summary>
+    public const string PrintWorldName = "folio-print";
+
+    /// <summary>
+    /// The print probe (ADR 0849): how far the page is from finished, as a few numbers. Evaluates to
+    /// <c>{ ready, images, fonts, elements, width, height, text }</c>: <c>document.readyState</c>, the images not yet complete,
+    /// <c>document.fonts.status</c>, the number of elements, the root's scroll width and height, and the length of the body's text.
+    /// A constant, run in a fresh isolated world (<see cref="PrintWorldName"/>) so the page's scripts cannot replace what it calls.
+    /// Its answer is still untrusted and is read only by <see cref="PrintReadiness.Parse"/>.
+    /// </summary>
+    public const string ReadPrintReadiness =
+        "(() => {"
+        + " const d = document, root = d.documentElement, body = d.body;"
+        + " let images = 0;"
+        + " for (const image of d.images) if (!image.complete) images++;"
+        + " return {"
+        + "  ready: String(d.readyState),"
+        + "  images: images,"
+        + "  fonts: d.fonts ? String(d.fonts.status) : 'loaded',"
+        + "  elements: d.getElementsByTagName('*').length,"
+        + "  width: root ? root.scrollWidth : 0,"
+        + "  height: root ? root.scrollHeight : 0,"
+        + "  text: body ? body.textContent.length : 0"
+        + " };"
+        + "})()";
 }
 
 /// <summary>A scroll position read from the isolated HTML view (CSS pixels, clamped).</summary>

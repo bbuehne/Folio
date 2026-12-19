@@ -76,7 +76,8 @@ when available, and **B** only if A proves brittle.
 JSON lines over the mod ↔ bridge stdio, and the same messages framed on Folio's pipe (a new pipe capability, e.g. `inbox`,
 announced like `display`).
 
-- `hello {session, name, cwd, client}` → `welcome {protocol}`; one per session connection.
+- `hello {session, name, cwd, client}` → `welcome {protocol}`; one per session connection. (Protocol 3 adds an optional `root`, the
+  session's project root per ADR 0847; see ADR 0840's folio-ltg.15 amendment.)
 - `item.add {session, id, kind: question|task|note, title, body?, options?[], recommend?, because?, priority?, multiSelect?}`
 - `item.update {session, id, …}` / `item.remove {session, id, reason}` (resolved elsewhere, withdrawn, assumed).
 - `answer {session, id, text?, choices?[]}` ← from Folio; the mod acknowledges with `answer.delivered {id}` after

@@ -27,7 +27,7 @@ public static partial class SessionBridgeCodec
     // Fields each type allows (besides "type"); required ones are checked per type below.
     private static readonly Dictionary<string, string[]> AllowedFields = new(StringComparer.Ordinal)
     {
-        [SessionBridgeProtocol.MessageTypes.Hello] = ["session", "name", "cwd", "client", "protocol"],
+        [SessionBridgeProtocol.MessageTypes.Hello] = ["session", "name", "cwd", "client", "protocol", "root"],
         [SessionBridgeProtocol.MessageTypes.Welcome] = ["protocol"],
         [SessionBridgeProtocol.MessageTypes.ItemAdd] =
             ["session", "id", "kind", "title", "body", "options", "recommend", "because", "priority", "multiSelect", "status", "assumption"],
@@ -166,12 +166,7 @@ public static partial class SessionBridgeCodec
         {
             SessionMessage message = w.Type switch
             {
-                SessionBridgeProtocol.MessageTypes.Hello => new SessionHello(
-                    RequiredId(w.Session, "session"),
-                    RequiredText(w.Name, "name", SessionBridgeProtocol.MaxNameLength),
-                    RequiredText(w.Cwd, "cwd", SessionBridgeProtocol.MaxCwdLength),
-                    RequiredText(w.Client, "client", SessionBridgeProtocol.MaxClientLength),
-                    w.Protocol is { } p ? (p >= 1 ? p : throw new FieldException("'protocol' must be 1 or greater.")) : null),
+                SessionBridgeProtocol.MessageTypes.Hello => Hello(w),
                 SessionBridgeProtocol.MessageTypes.Welcome => new SessionWelcome(
                     w.Protocol is { } wp and >= 1 ? wp : throw new FieldException("'protocol' is required and must be 1 or greater.")),
                 SessionBridgeProtocol.MessageTypes.ItemAdd => ItemAdd(w),
@@ -209,6 +204,36 @@ public static partial class SessionBridgeCodec
         {
             return Fail(SessionBridgeProtocol.ErrorCodes.Invalid, $"'{w.Type}': {ex.Message}", w.Id);
         }
+    }
+
+    private static SessionHello Hello(SessionWire w)
+    {
+        int? protocol = w.Protocol is { } p ? (p >= 1 ? p : throw new FieldException("'protocol' must be 1 or greater.")) : null;
+        return new SessionHello(
+            RequiredId(w.Session, "session"),
+            RequiredText(w.Name, "name", SessionBridgeProtocol.MaxNameLength),
+            RequiredText(w.Cwd, "cwd", SessionBridgeProtocol.MaxCwdLength),
+            RequiredText(w.Client, "client", SessionBridgeProtocol.MaxClientLength),
+            protocol,
+            Root(w.Root, protocol ?? SessionBridgeProtocol.MinVersion));
+    }
+
+    // The session's project root (ADR 0847): single-line text that is a fully qualified path, and only in a hello of the version
+    // that has it (an older reader would refuse the field, so a session that said an older version must not send it).
+    private static string? Root(string? value, int version)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        if (version < SessionBridgeProtocol.RootVersion)
+        {
+            throw new FieldException($"'root' needs protocol {SessionBridgeProtocol.RootVersion} or later; the hello said {version}.");
+        }
+
+        string root = RequiredText(value, "root", SessionBridgeProtocol.MaxRootLength);
+        return Path.IsPathFullyQualified(root) ? root : throw new FieldException("'root' must be a fully qualified path.");
     }
 
     private static SessionItemAdd ItemAdd(SessionWire w)
@@ -290,6 +315,7 @@ public static partial class SessionBridgeCodec
         ("cwd", w.Cwd is not null),
         ("client", w.Client is not null),
         ("protocol", w.Protocol is not null),
+        ("root", w.Root is not null),
         ("id", w.Id is not null),
         ("kind", w.Kind is not null),
         ("title", w.Title is not null),
@@ -500,7 +526,7 @@ public static partial class SessionBridgeCodec
 
     private static SessionWire ToWire(SessionMessage message) => message switch
     {
-        SessionHello m => new SessionWire { Type = m.Type, Session = m.Session, Name = m.Name, Cwd = m.Cwd, Client = m.Client, Protocol = m.Protocol },
+        SessionHello m => new SessionWire { Type = m.Type, Session = m.Session, Name = m.Name, Cwd = m.Cwd, Client = m.Client, Protocol = m.Protocol, Root = m.Root },
         SessionWelcome m => new SessionWire { Type = m.Type, Protocol = m.Protocol },
         SessionItemAdd m => new SessionWire
         {
@@ -574,6 +600,8 @@ internal sealed class SessionWire
     public string? Client { get; init; }
 
     public int? Protocol { get; init; }
+
+    public string? Root { get; init; }
 
     public string? Id { get; init; }
 

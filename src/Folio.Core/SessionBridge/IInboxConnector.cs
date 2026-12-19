@@ -57,15 +57,42 @@ public sealed class PipeInboxConnector(InstanceIdentity identity, Func<IStartedP
 
         // On the pipe the bridge speaks the newest protocol whatever the session speaks (it understands 'waiting' and passes on
         // to the session only what the session's version has; SessionBridgeRelay). An older Folio refuses that version: then
-        // the session's own hello is sent as it was.
+        // the hello is sent once more as an older Folio can read it (RetryHello).
         SessionHello onPipe = hello with { Protocol = SessionBridgeProtocol.Version };
         try
         {
             return await InboxClient.ConnectAsync(_identity.PipeName, onPipe, ConnectTimeout, WelcomeTimeout, onWaiting, cancellationToken).ConfigureAwait(false);
         }
-        catch (SessionRefusedException ex) when (ex.Error.Code == SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol && onPipe != hello)
+        catch (SessionRefusedException ex) when (RetryHello(hello, onPipe, ex.Error) is { } older)
         {
-            return await InboxClient.ConnectAsync(_identity.PipeName, hello, ConnectTimeout, WelcomeTimeout, onWaiting, cancellationToken).ConfigureAwait(false);
+            return await InboxClient.ConnectAsync(_identity.PipeName, older, ConnectTimeout, WelcomeTimeout, onWaiting, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// The hello to send again after Folio refused <paramref name="sent"/> (the session's <paramref name="session"/> hello at the
+    /// newest version), or null when there is nothing older to try. A Folio older than this bridge refuses the version
+    /// (<c>unsupportedProtocol</c>), or, when the hello carries <c>root</c>, the field itself (<c>invalid</c>: an older reader
+    /// checks the fields before the version; this bridge already validated the hello with the same rules as a current Folio, so a
+    /// current Folio does not refuse it as invalid). The retry is the session's own hello; a session that said a version with
+    /// <c>root</c> is sent at the version before it, without <c>root</c> (the root is display data, and the session is welcomed at
+    /// the older version, so it can tell).
+    /// </summary>
+    internal static SessionHello? RetryHello(SessionHello session, SessionHello sent, SessionError refusal)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(sent);
+        ArgumentNullException.ThrowIfNull(refusal);
+        bool olderFolio = refusal.Code == SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol
+            || (refusal.Code == SessionBridgeProtocol.ErrorCodes.Invalid && sent.Root is not null);
+        if (!olderFolio)
+        {
+            return null;
+        }
+
+        SessionHello older = SessionBridgeProtocol.VersionOf(session) >= SessionBridgeProtocol.RootVersion
+            ? session with { Protocol = SessionBridgeProtocol.RootVersion - 1, Root = null }
+            : session;
+        return older == sent ? null : older;
     }
 }

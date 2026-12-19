@@ -17,7 +17,9 @@ public abstract record SessionMessage
 /// <param name="Cwd">The session's working folder, as text.</param>
 /// <param name="Client">What sent it, e.g. <c>folio-link/0.1</c>.</param>
 /// <param name="Protocol">The protocol version the session speaks; null means <see cref="SessionBridgeProtocol.MinVersion"/> (1).</param>
-public sealed record SessionHello(string Session, string Name, string Cwd, string Client, int? Protocol = null) : SessionMessage
+/// <param name="Root">Protocol 3: the session's project root (ADR 0847), a fully qualified path as the session computed it, or null.
+/// Display and grouping data only: never opened, resolved or followed.</param>
+public sealed record SessionHello(string Session, string Name, string Cwd, string Client, int? Protocol = null, string? Root = null) : SessionMessage
 {
     public override string Type => SessionBridgeProtocol.MessageTypes.Hello;
 }

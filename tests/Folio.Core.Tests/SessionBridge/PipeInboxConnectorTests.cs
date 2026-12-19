@@ -72,6 +72,30 @@ public sealed class PipeInboxConnectorTests
     }
 
     [Fact]
+    public void AnOlderFolio_IsSentTheHelloAgain_AsItCanReadIt()
+    {
+        var unsupported = new SessionError(SessionBridgeProtocol.ErrorCodes.UnsupportedProtocol, "speaks 1 to 2");
+        var invalid = new SessionError(SessionBridgeProtocol.ErrorCodes.Invalid, "The field 'root' is not allowed in 'hello'.");
+        SessionHello v2 = Hello with { Protocol = 2 };
+        SessionHello v3 = Hello with { Protocol = 3, Root = @"C:\src" };
+        static SessionHello Newest(SessionHello h) => h with { Protocol = SessionBridgeProtocol.Version };
+
+        // A session without a root: its own hello, as before root existed.
+        Assert.Equal(v2, PipeInboxConnector.RetryHello(v2, Newest(v2), unsupported));
+        Assert.Equal(Hello, PipeInboxConnector.RetryHello(Hello, Newest(Hello), unsupported));
+
+        // A session with a root: an older Folio refuses the field (invalid) or the version; it is sent at 2 without the root.
+        Assert.Equal(Hello with { Protocol = 2 }, PipeInboxConnector.RetryHello(v3, Newest(v3), invalid));
+        Assert.Equal(Hello with { Protocol = 2 }, PipeInboxConnector.RetryHello(v3, Newest(v3), unsupported));
+
+        // Nothing older to try, or a refusal that is not about the version.
+        Assert.Null(PipeInboxConnector.RetryHello(Hello with { Protocol = 2 }, Hello with { Protocol = 2 }, unsupported));
+        Assert.Null(PipeInboxConnector.RetryHello(v2, Newest(v2), invalid)); // no root: a real refusal
+        Assert.Null(PipeInboxConnector.RetryHello(v3, Newest(v3), new SessionError(SessionBridgeProtocol.ErrorCodes.SessionInUse, "in use")));
+        Assert.Null(PipeInboxConnector.RetryHello(v3, Newest(v3), new SessionError(SessionBridgeProtocol.ErrorCodes.ConnectorOff, "off")));
+    }
+
+    [Fact]
     public void AQuietStart_IsAskedFor_WhenFolioIsStartedForABridge()
     {
         // What the shell's start function passes to the background primary (BackgroundPrimaryProcess.Start(options)).

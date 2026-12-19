@@ -21,6 +21,7 @@ public sealed class InboxSessionViewModel : ObservableObject
     private long _sequence;
     private string _name = string.Empty;
     private string _cwd = string.Empty;
+    private string? _projectRoot;
     private string _client = string.Empty;
     private bool _isEnded = true;
     private string _endedText = string.Empty;
@@ -52,6 +53,25 @@ public sealed class InboxSessionViewModel : ObservableObject
         get => _cwd;
         private set => SetProperty(ref _cwd, value);
     }
+
+    /// <summary>The session's project root (ADR 0847) as its hello gave it (protocol 3), normalized as text
+    /// (<see cref="Folio.Core.Paths.ProjectIdentity.Normalize(string)"/>, no disk access); null when the hello had none. Display and
+    /// grouping data only: never opened, resolved or followed, and Folio does not compute it from <see cref="Cwd"/> (a session's
+    /// folder is never resolved). Compare roots with <see cref="Folio.Core.Paths.ProjectIdentity.Equals(string?, string?)"/>.</summary>
+    public string? ProjectRoot
+    {
+        get => _projectRoot;
+        private set
+        {
+            if (SetProperty(ref _projectRoot, value))
+            {
+                OnPropertyChanged(nameof(HasProjectRoot));
+            }
+        }
+    }
+
+    /// <summary>True when the session said which project it works in.</summary>
+    public bool HasProjectRoot => ProjectRoot is not null;
 
     /// <summary>What connected it (e.g. <c>folio-link/0.1</c>).</summary>
     public string Client
@@ -146,6 +166,7 @@ public sealed class InboxSessionViewModel : ObservableObject
         _peer = peer;
         Name = hello.Name;
         Cwd = hello.Cwd;
+        ProjectRoot = Folio.Core.Paths.ProjectIdentity.TryNormalize(hello.Root, out string? root) ? root : null;
         Client = hello.Client;
         EndedText = string.Empty;
         IsEnded = false;

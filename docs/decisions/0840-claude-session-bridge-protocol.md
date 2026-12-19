@@ -120,6 +120,26 @@ from are sent as confirmed corrections.**
 5. The `folio-link` mod (folio-ltg.7) sends `status`/`assumption` from the docket item and maps `asCorrection: true` to
    `$.docket.answer({..., asCorrection: true})`; until it does, no item is assumed.
 
+**Amended 2026-12-19 (folio-ltg.15, ADR 0847; Accepted (revisit)): protocol 3, the session's project root in `hello`.**
+
+1. **Field.** `hello` gains `root?`: the session's project root as ADR 0847 defines it (main working tree of its git repository, else
+   its Beads project folder), a fully qualified path (`Path.IsPathFullyQualified` on the receiving platform), single-line display text
+   (title character rules), at most **1024** characters (`SessionBridgeProtocol.MaxRootLength`). Absent when the session has none.
+2. **Version 3.** On 2026-12-19 `origin/main` (06a7346) already contained protocol 2 (folio-ltg.11, .13, .14; no tag did), so the
+   field is not folded into 2: `SessionBridgeProtocol.Version` = 3, `RootVersion` = 3. A hello that says 1 or 2 (or no `protocol`)
+   and carries `root` is `invalid` (the codec checks it against the hello's own version). Nothing else changed in 3.
+3. **Older Folio.** `folio bridge` sends the newest hello on the pipe (now 3, with the session's `root`). An older Folio refuses it with
+   `unsupportedProtocol`, or with `invalid` when it carries `root` (an older reader checks fields before the version); the bridge then
+   sends the hello once more as the older Folio can read it (`PipeInboxConnector.RetryHello`): the session's own hello, or, for a
+   session that said 3, the same hello at 2 without `root`. The session is welcomed at the older version, so it knows the root did
+   not arrive.
+4. **Trust.** The root is display and grouping data only: Folio normalizes it as text (`ProjectIdentity.TryNormalize`, no disk
+   access) and never opens, resolves or follows it. Folio does **not** compute a root from `cwd` (a session's folder is never resolved
+   or read, decision 6). `InboxSessionViewModel.ProjectRoot` / `HasProjectRoot` expose it; grouping and showing it in the panel are
+   later tasks.
+5. The `folio-link` mod (folio-ltg.7) computes and sends it (protocol 3); a mod that talks to an older `folio bridge` gets `invalid` or
+   `unsupportedProtocol` for its hello and must say hello again at 2 without `root`.
+
 ## Choices that depend on the owner's open questions (concept section 7)
 
 - q1 scope: v1 has no Folio -> session message other than `answer`; "tell session X ..." would be a new type and a new trust
@@ -146,8 +166,9 @@ Added 2026-12-18 (ADR 0842).
   word and icon, "as of" time) and the last report, collapsed, as plain text, with the same rate limit applied by the hub. For an
   assumed item it shows what Claude assumed and the same confirm step before sending ("Send as a correction" / "Not yet"); only
   that confirmation sets `asCorrection`.
-- **Data and protocol:** JSON lines, versioned (`protocol`), no Windows types (`session.status` `at` is ISO 8601 text); `cwd` is a string as the session reports it (the
-  project-root normalization is for P1 in `docs/design/cc-docket-needs.md`).
+- **Data and protocol:** JSON lines, versioned (`protocol`), no Windows types (`session.status` `at` is ISO 8601 text); `cwd` is a string as the session reports it;
+  `hello.root` (protocol 3) is ADR 0847's normalized root, a fully qualified path of the session's platform, compared with that
+  platform's case rule (`PathIdentity`).
 - **Web layer:** item text is rendered by the existing sanitizer; must render the same in WKWebView.
 - **Linux (later):** same as macOS.
 

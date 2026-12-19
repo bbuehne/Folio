@@ -3597,3 +3597,36 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   test (`.base`), fixed, then passed.
 - Not run (machine-load rule; CI runs them): the rest of App.Wpf, FlaUI, Snap. Not verified: a real `CapturePreviewAsync` cut on
   a live window; Mermaid/Vega/map boxes in real layout; pasting into Word, Outlook, WordPad (manual, folio-u6y.7).
+
+### M9: project identity, one normalized project root (folio-ltg.15, ADR 0847 "As built", ADR 0840 amendment folio-ltg.15, Accepted (revisit))
+
+- Built (Core): `Folio.Core.Paths.ProjectIdentity` (`TryCompute`, `Find` with the rule that matched, `Normalize`, `TryNormalize`,
+  `Equals`) and `Folio.Core.Paths.PathIdentity` (the platform's case rule in one place, for folio-ltg.4). Git metadata is read
+  directly (`.git` folder; `.git` file `gitdir:`, `commondir`; relative paths; bounded, shared reads; nothing written; `git` never
+  started); the root is the parent of a common dir named `.git`, so linked worktrees map to their repository. Decisions recorded in
+  ADR 0847 "As built": submodules (and `--separate-git-dir` repositories) are their own project; bare repositories give no git root
+  and fall through to Beads; a `.beads` folder counts only with a Beads project in it (the per-user `~/.beads` must not make the home
+  folder a project); on-disk letter case is applied by `Find`/`TryCompute` (one filtered listing per folder) but not by `Normalize`
+  (text only). Named `ProjectIdentity` because `Folio.Core.TabColors.ProjectRoot` (ADR 0823, a different rule) exists.
+- Built (protocol): session bridge **protocol 3** = 2 + optional `hello.root` (fully qualified path, single line, at most 1024; only
+  in a hello that says 3). Version 3 and not 2 because `git log origin/main` on 2026-12-19 (06a7346) already had protocol 2.
+  `folio bridge` passes the root on; an older Folio that refuses the hello (`unsupportedProtocol`, or `invalid` for the unknown
+  field) gets it once more without `root` at 2 (`PipeInboxConnector.RetryHello`). `InboxSessionViewModel.ProjectRoot` /
+  `HasProjectRoot` (text-normalized, display only; never computed from `cwd`). No panel change (grouping UI is a later task).
+- Not done here (later tasks): documents, workspaces, Activity and the tab-color rule do not use the helper yet; a linked worktree of a
+  submodule maps to itself (would need `core.worktree` from the git config); case-sensitive macOS volumes (folio-ltg.4);
+  `RecentPath.Normalize` overlaps `ProjectIdentity.Normalize` (fold in with folio-ltg.4).
+- New tests: Core `ProjectIdentityTests` 49 cases (hand-written trees: plain repository from folders, files and a not-yet-saved
+  file; `..` and trailing separators; linked worktree with absolute and with relative `gitdir`/`commondir`; submodule; separate git
+  dir; bare repository (stops, and falls through to Beads); inside `.git`; empty `.git` folder skipped; 4 broken `.git` files;
+  oversized `.git` file; empty `commondir`; Beads nearest and marker rule; git beats a nearer `.beads`; no project; never writes and
+  reads a file a writer holds open; disk case; lower-case drive letter; 15 Windows normalization cases incl. UNC and `\\?\`; 5 refusals;
+  case rule both ways; `Equals`; and a comparison with real `git rev-parse --git-common-dir` on a temp repository and worktree, which
+  ran here (git 2.45.1); 3 Unix normalization cases skip on Windows). Codec 3 (round trip, 10 refused root shapes, length cap and
+  version), relay 1, connector `RetryHello` 1; ViewModels 3 (`InboxSessionProjectRootTests`).
+- Counts (this worktree on main 0c966b5, Debug, -m:2 -nodeReuse:false): solution build 0 warnings 0 errors; Core 3738 (3726 passed,
+  12 skipped: the 9 as before and the 3 Unix cases); ViewModels 1298/1298; Architecture 18/18. App.Wpf, FlaUI, Snap, Playwright not
+  run (machine-load rule; nothing in the shell changed).
+- Not verified: a real session sending `root` (the `folio-link` mod, folio-ltg.7, does not send it yet; note on folio-ltg.7); the
+  older-Folio retry over a real pipe against an actually older Folio build (unit-tested as a pure decision); macOS/Linux behaviour
+  (Unix normalization tests exist but only run there).

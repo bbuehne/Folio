@@ -70,6 +70,12 @@ public sealed class AppPaths
 
     /// <summary>Where the release notes Folio shows in a read-only tab are written (ADR 0822); Folio's own files, never a user's.</summary>
     public string ReleaseNotesDirectory => Path.Combine(CacheDirectory, "ReleaseNotes");
+
+    /// <summary>
+    /// Where Folio copies the help documents that ship with it (User Guide, Getting Started; folio-tdo) before showing them in a
+    /// read-only tab, so a tab never shows the shipped copy itself. Folio's own files, never a user's.
+    /// </summary>
+    public string HelpDirectory => Path.Combine(CacheDirectory, "Help");
     public string HotExitDirectory => Path.Combine(LocalRoot, "HotExit");
 
     /// <summary>

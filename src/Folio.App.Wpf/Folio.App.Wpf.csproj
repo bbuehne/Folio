@@ -33,6 +33,39 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The help that ships with Folio (folio-tdo): Help > User Guide (F1) and Getting Started, which also opens on the first run
+         after Setup (ADR 0731 amendment), with the pictures the guide shows, at the same relative paths as in docs\. Folio shows a
+         read-only copy from its cache (HelpDocuments), never these files. App.Wpf.Tests checks every picture the documents link is listed. -->
+    <None Include="..\..\docs\USER_GUIDE.md" Link="docs\USER_GUIDE.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\GETTING_STARTED.md" Link="docs\GETTING_STARTED.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\agent-reload-highlight-light.png" Link="docs\screenshots\guide\agent-reload-highlight-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\changed-banner-light.png" Link="docs\screenshots\guide\changed-banner-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\csv-table-light.png" Link="docs\screenshots\guide\csv-table-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\deleted-banner-light.png" Link="docs\screenshots\guide\deleted-banner-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\diff-view-light.png" Link="docs\screenshots\guide\diff-view-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\diverged-banner-light.png" Link="docs\screenshots\guide\diverged-banner-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\find-in-files-light.png" Link="docs\screenshots\guide\find-in-files-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\html-split-scripted-light.png" Link="docs\screenshots\guide\html-split-scripted-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\interface-size-175-light.png" Link="docs\screenshots\guide\interface-size-175-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\markdown-mermaid-light.png" Link="docs\screenshots\guide\markdown-mermaid-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\outline-markdown-light.png" Link="docs\screenshots\guide\outline-markdown-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\quick-open-light.png" Link="docs\screenshots\guide\quick-open-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\guide\workspace-tree-light.png" Link="docs\screenshots\guide\workspace-tree-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m7\explorer-preview-light.png" Link="docs\screenshots\m7\explorer-preview-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\crash-recovery-notice-light.png" Link="docs\screenshots\m8\crash-recovery-notice-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\replace-in-files-preview-light.png" Link="docs\screenshots\m8\replace-in-files-preview-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\settings-appearance-light.png" Link="docs\screenshots\m8\settings-appearance-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\settings-changed-only-light.png" Link="docs\screenshots\m8\settings-changed-only-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\settings-integration-light.png" Link="docs\screenshots\m8\settings-integration-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\settings-narrow-light.png" Link="docs\screenshots\m8\settings-narrow-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\settings-search-light.png" Link="docs\screenshots\m8\settings-search-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\tab-color-dialog-light.png" Link="docs\screenshots\m8\tab-color-dialog-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m8\tab-colors-automatic-light.png" Link="docs\screenshots\m8\tab-colors-automatic-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m9\activity-follow-light.png" Link="docs\screenshots\m9\activity-follow-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\docs\screenshots\m9\activity-panel-light.png" Link="docs\screenshots\m9\activity-panel-light.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Folio.App.Wpf.Tests" />
   </ItemGroup>
 

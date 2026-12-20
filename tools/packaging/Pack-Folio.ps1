@@ -15,7 +15,7 @@
       3. dotnet publish Folio.Cli NativeAOT to bin\folio.exe (the `folio` command the install puts on the user's PATH, ADR 0722)
          and Folio.PreviewHandler self-contained into the same folder (the opt-in Explorer preview pane handler, ADR 0736;
          same .NET runtime, so it adds only its own few files)
-      4. checks the publish folder (Folio.exe, Folio.PreviewHandler.exe, web\editor.html, web\explorer-preview.html, the
+      4. checks the publish folder (Folio.exe, Folio.PreviewHandler.exe, web\editor.html, web\explorer-preview.html, docs\USER_GUIDE.md and docs\GETTING_STARTED.md, the
          .NET runtime, Velopack.dll, bin\folio.exe alone in bin\)
       5. runs tests\Folio.Cli.Tests against that bin\folio.exe (arguments, exit codes, handles, git using it as its editor)
       6. vpk pack (packId FolioApp, channel win, WebView2 bootstrapper, Start menu shortcut only)
@@ -195,7 +195,7 @@ try {
     $bundledNotes = Join-Path $PublishDir 'release-notes.md'
     if ($ReleaseNotes -ne '') { Copy-Item -LiteralPath (Resolve-Path -LiteralPath $ReleaseNotes).Path -Destination $bundledNotes }
 
-    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'Assets\Latex.ico', 'Assets\Text.ico', 'web\editor.html', 'web\explorer-preview.html', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe', $PreviewHandlerExe, 'Folio.PreviewHandler.dll', 'Folio.PreviewHandler.runtimeconfig.json')) {
+    foreach ($required in @($MainExe, 'Assets\Markdown.ico', 'Assets\Html.ico', 'Assets\Latex.ico', 'Assets\Text.ico', 'web\editor.html', 'web\explorer-preview.html', 'docs\USER_GUIDE.md', 'docs\GETTING_STARTED.md', 'Velopack.dll', 'coreclr.dll', 'PresentationFramework.dll', 'Microsoft.Web.WebView2.Core.dll', 'bin\folio.exe', $PreviewHandlerExe, 'Folio.PreviewHandler.dll', 'Folio.PreviewHandler.runtimeconfig.json')) {
         if (-not (Test-Path -LiteralPath (Join-Path $PublishDir $required))) {
             throw "The publish folder is missing $required; refusing to pack an incomplete app."
         }

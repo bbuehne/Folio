@@ -230,8 +230,10 @@ public partial class MainWindow : Window
                 }
 
                 item.Command = command;
-                // A shortcut the editor page takes itself (F8, ADR 0834) is shown, never bound: the shell must not also act on it.
-                string? shown = command!.DefaultGesture ?? (command.GestureScope == FolioCommand.DocumentScope ? command.ScopedGesture : null);
+                // A shortcut the editor page takes itself (F8, ADR 0834), or the editor, the views and every text box take themselves
+                // (Ctrl+Z, Ctrl+C and the rest, ADR 0851), is shown, never bound: the shell must not also act on it.
+                string? shown = command!.DefaultGesture
+                    ?? (command.GestureScope is FolioCommand.DocumentScope or FolioCommand.EditingScope ? command.ScopedGesture : null);
                 item.InputGestureText = shown ?? string.Empty;
                 AutomationProperties.SetAutomationId(item, id);
                 if (shown is { } gesture)
@@ -245,6 +247,18 @@ public partial class MainWindow : Window
             {
                 WireMenuCommands(node);
             }
+        }
+    }
+
+    /// <summary>
+    /// The Edit menu opened (ADR 0851): whether Undo to Select All can run depends on where the keyboard is (a text box or a view),
+    /// which no command hears about, so their state is read again now.
+    /// </summary>
+    private void OnEditMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, sender))
+        {
+            Model.App.NotifyEditCommandsChanged();
         }
     }
 

@@ -234,6 +234,7 @@ internal sealed class PrimaryShell
         using var replaceUndo = new Folio.Core.Search.ReplaceUndoStore(_paths.ReplaceInFilesUndoDirectory);
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
         appViewModel.AttachReplaceUndoStore(replaceUndo);
+        appViewModel.TextInputEditing = new Shell.WpfTextInputEditing(); // Edit menu on the shell's text boxes (ADR 0851)
         windowManager.Attach(appViewModel);
         appViewModel.AttachTabColors(tabColors);
         appViewModel.AttachSettings(settings, new Settings.SettingsWindowPresenter(() => windowManager.MostRecentWindow, new Folio.Core.Session.WindowPlacementStore(_paths)));

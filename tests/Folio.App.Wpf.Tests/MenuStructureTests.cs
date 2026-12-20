@@ -35,6 +35,8 @@ public sealed partial class MenuStructureTests
         ]),
         ("Menu_Edit", "_Edit",
         [
+            "edit.undo", "edit.redo", "|",
+            "edit.cut", "edit.copy", "edit.paste", "edit.selectAll", "|",
             "markdown.copyRichText", "file.copyPath", "|",
             "search.find", "search.findNext", "search.findPrevious", "search.replace", "|",
             "search.findInFiles", "search.replaceInFiles",

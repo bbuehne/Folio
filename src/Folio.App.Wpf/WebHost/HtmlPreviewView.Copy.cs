@@ -35,9 +35,15 @@ internal static class UserContentCopy
         root.TryGetProperty("executionContextId", out JsonElement id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out int value) ? value : null);
 
     /// <summary><c>Runtime.evaluate</c> parameters: the selection script in the isolated world, its value returned as JSON.</summary>
-    public static string EvaluateCall(int contextId) => Write(writer =>
+    public static string EvaluateCall(int contextId) => EvaluateCall(contextId, UserContentScripts.ReadSelection);
+
+    /// <summary>
+    /// <c>Runtime.evaluate</c> parameters for one of Folio's constant scripts (<see cref="UserContentScripts.ReadSelection"/>,
+    /// <see cref="UserContentScripts.SelectAll"/>) in the isolated world, its value returned as JSON.
+    /// </summary>
+    public static string EvaluateCall(int contextId, string expression) => Write(writer =>
     {
-        writer.WriteString("expression", UserContentScripts.ReadSelection);
+        writer.WriteString("expression", expression);
         writer.WriteNumber("contextId", contextId);
         writer.WriteBoolean("returnByValue", true);
         writer.WriteBoolean("silent", true);
@@ -116,7 +122,7 @@ public sealed partial class HtmlPreviewView
         return _webThread.InvokeAsync(async () =>
         {
             if (_disposed || _navigating || _core is not { } core) return null;
-            string? isolated = await ReadIsolatedAsync(core).ConfigureAwait(true);
+            string? isolated = await ReadIsolatedAsync(core, UserContentScripts.ReadSelection).ConfigureAwait(true);
             if (isolated is not null)
             {
                 Report(new HtmlViewActivity(HtmlViewActivityKind.SelectionRead, null, "isolated world"));
@@ -137,8 +143,36 @@ public sealed partial class HtmlPreviewView
         }).WaitAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Edit > Select All (folio-tdo, ADR 0851): runs <see cref="UserContentScripts.SelectAll"/> like <see cref="ReadSelectionJsonAsync"/>,
+    /// in an isolated world made for this call, else in the page's world. True when it selected something; false while there is no page
+    /// or a load is on its way. Any thread.
+    /// </summary>
+    public Task<bool> SelectAllAsync(CancellationToken cancellationToken)
+    {
+        if (_disposed || _webThread.Dispatcher.HasShutdownStarted) return Task.FromResult(false);
+        return _webThread.InvokeAsync(async () =>
+        {
+            if (_disposed || _navigating || _core is not { } core) return false;
+            string? answer = await ReadIsolatedAsync(core, UserContentScripts.SelectAll).ConfigureAwait(true);
+            if (answer is null)
+            {
+                try
+                {
+                    answer = await core.ExecuteScriptAsync(UserContentScripts.SelectAll).ConfigureAwait(true);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)
+                {
+                    return false;
+                }
+            }
+
+            return string.Equals(answer, "true", StringComparison.Ordinal);
+        }).WaitAsync(cancellationToken);
+    }
+
     /// <summary>WebView2 thread. The script's JSON from a fresh isolated world of the main frame, or null when any step fails.</summary>
-    private async Task<string?> ReadIsolatedAsync(CoreWebView2 core)
+    private async Task<string?> ReadIsolatedAsync(CoreWebView2 core, string expression)
     {
         try
         {
@@ -146,7 +180,7 @@ public sealed partial class HtmlPreviewView
             if (UserContentCopy.FrameId(tree) is not { } frameId) return null;
             string world = await core.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld", UserContentCopy.IsolatedWorldCall(frameId)).ConfigureAwait(true);
             if (UserContentCopy.ContextId(world) is not { } contextId) return null;
-            string result = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", UserContentCopy.EvaluateCall(contextId)).ConfigureAwait(true);
+            string result = await core.CallDevToolsProtocolMethodAsync("Runtime.evaluate", UserContentCopy.EvaluateCall(contextId, expression)).ConfigureAwait(true);
             return UserContentCopy.EvaluateValue(result);
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException or ArgumentException)

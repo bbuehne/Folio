@@ -38,6 +38,13 @@ public sealed class HtmlViewCopyTests
         Assert.Equal(9, call.RootElement.GetProperty("contextId").GetInt32());
         Assert.True(call.RootElement.GetProperty("returnByValue").GetBoolean());
         Assert.False(call.RootElement.TryGetProperty("includeCommandLineAPI", out _));
+
+        // Edit > Select All (ADR 0851) runs its own constant the same way, in the same world, with the same options.
+        using JsonDocument selectAll = JsonDocument.Parse(UserContentCopy.EvaluateCall(9, UserContentScripts.SelectAll));
+        Assert.Equal(UserContentScripts.SelectAll, selectAll.RootElement.GetProperty("expression").GetString());
+        Assert.Equal(9, selectAll.RootElement.GetProperty("contextId").GetInt32());
+        Assert.True(selectAll.RootElement.GetProperty("returnByValue").GetBoolean());
+        Assert.Equal("true", UserContentCopy.EvaluateValue("{\"result\":{\"type\":\"boolean\",\"value\":true}}"));
     }
 
     [Fact]

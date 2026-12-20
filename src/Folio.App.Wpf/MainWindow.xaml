@@ -19,8 +19,8 @@
               KeyboardNavigation.TabNavigation="None">
             <!-- The menu bar (folio-tdo, docs/design/menu-reorganisation.md; owner decisions q64-q66): File, Edit, View, Changes, Tools,
                  Window, Help, as Microsoft's menu guidelines order them, with Folio's own Changes menu for watching what agents write.
-                 Access keys are unique per menu (MenuAccessKeyTests, the UIA audit). Edit keeps U, R, T, C, P and A free for Undo, Redo,
-                 Cut, Copy, Paste and Select All (phase 2). -->
+                 Access keys are unique per menu (MenuAccessKeyTests, the UIA audit). Edit uses the usual U, R, T, C, P and A for Undo,
+                 Redo, Cut, Copy, Paste and Select All (phase 2, ADR 0851). -->
             <MenuItem Header="_File" AutomationProperties.AutomationId="Menu_File">
                 <MenuItem Header="_New File" Tag="file.new" />
                 <MenuItem Header="New _Window" Tag="file.newWindow" />
@@ -47,9 +47,19 @@
                 <Separator />
                 <MenuItem Header="E_xit" Tag="file.exit" />
             </MenuItem>
-            <!-- The document's text: copying, then Find and Replace in the open document, then Find in Files (folio-6ov, ADR 0824).
-                 Replace says why it is off for a read-only document. Copy as Rich Text is also Ctrl+C in the rendered page (ADR 0620). -->
-            <MenuItem Header="_Edit" AutomationProperties.AutomationId="Menu_Edit">
+            <!-- The document's text: Undo to Select All on the focused text box or the view the keyboard is in (folio-tdo, ADR 0851;
+                 their keys stay the editor's and the text boxes', so the gestures are shown, never bound), copying, then Find and Replace
+                 in the open document, then Find in Files (folio-6ov, ADR 0824). Replace says why it is off for a read-only document.
+                 Copy as Rich Text is also Ctrl+C in the rendered page (ADR 0620). Opening the menu re-reads the six commands' state. -->
+            <MenuItem Header="_Edit" AutomationProperties.AutomationId="Menu_Edit" SubmenuOpened="OnEditMenuOpened">
+                <MenuItem Header="_Undo" Tag="edit.undo" />
+                <MenuItem Header="_Redo" Tag="edit.redo" />
+                <Separator />
+                <MenuItem Header="Cu_t" Tag="edit.cut" />
+                <MenuItem Header="_Copy" Tag="edit.copy" />
+                <MenuItem Header="_Paste" Tag="edit.paste" />
+                <MenuItem Header="Select _All" Tag="edit.selectAll" />
+                <Separator />
                 <MenuItem Header="Copy as Ric_h Text" Tag="markdown.copyRichText" />
                 <MenuItem Header="Cop_y Path" Tag="file.copyPath" />
                 <Separator />

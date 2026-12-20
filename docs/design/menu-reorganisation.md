@@ -1,7 +1,13 @@
 # Menu reorganisation: review and plan (folio-tdo)
 
-Status: plan for the owner, 2026-12-20. Decisions marked **(owner)** are queued in CC-Docket; the rest follow Windows
-conventions (Notepad, VS Code, Office) and can change in review.
+Status: plan, owner decisions in (2026-12-20: q64 follow the standard, q65 top-level Changes, q66 all six edit commands).
+
+Standards used: Microsoft's desktop menu guidelines (learn.microsoft.com/windows/win32/uxguide/cmd-menus; written for
+Windows 7 and marked legacy, but still Microsoft's only menu-bar guidance; the current Fluent pages do not cover menu bars):
+standard categories File, Edit, View, Tools, Help; Exit last on File; Edit holds Undo, Redo, Cut, Copy, Paste, Select All,
+Find, Replace; View holds what changes the view, not the data; program options go under Tools; About goes last; at most 10
+categories; a category needs more than two items; a program may add categories for its purpose. Apple's menu bar
+guidelines for the Mac port: About, Settings and Quit in the app menu, Help last.
 
 ## 1. What the menus hold today
 
@@ -20,7 +26,7 @@ page, so a menu item needs a new host-to-page command (section 4).
 
 ## 2. Proposed layout
 
-Six menus: **File, Edit, View, Changes, Window, Help**. Shortcuts unchanged unless noted. Access keys are reassigned per
+Seven menus: **File, Edit, View, Changes, Tools, Window, Help**. Shortcuts unchanged unless noted. Access keys are reassigned per
 menu and checked by the menu accessibility audit test.
 
 **File** (files and windows only, 15)
@@ -37,16 +43,14 @@ menu and checked by the menu accessibility audit test.
 - Copy as Rich Text, Copy Path (Ctrl+Shift+C)
 - Find (Ctrl+F), Find Next (F3), Find Previous (Shift+F3), Replace (Ctrl+H)
 - Find in Files... (Ctrl+Shift+F), Replace in Files... (Ctrl+Shift+H)
-- Format Markdown Table
-- Encoding and Line Endings > Change Encoding..., Save with Encoding..., Convert Line Endings to LF, to CRLF
 
-**View** (how the window looks, 17)
+**View** (how the window looks, 16)
 - Raw (Ctrl+1), Rendered (Ctrl+2), Split (Ctrl+3), Cycle View Mode (Ctrl+Shift+V)
 - Panels, each a check mark: Outline, Local History (Ctrl+Alt+H), Activity (Ctrl+Shift+A), Problems and Backlinks
   (Ctrl+Shift+M), Inbox (Ctrl+Shift+I)
 - Sidebar; Folder Tree > Show Hidden Files, Show Ignored Files, Show Only Supported Files
 - Zoom In, Zoom Out, Reset Zoom
-- Go to File... (Ctrl+P), Jump to PDF (Ctrl+Shift+J), Command Palette... (Ctrl+Shift+P)
+- Go to File... (Ctrl+P), Jump to PDF (Ctrl+Shift+J)
 
 **Changes** (new; watching what agents write, Folio's main job, 8)
 - Watch This File > Live, Monitored, Static
@@ -54,25 +58,31 @@ menu and checked by the menu accessibility audit test.
 - Next Change (F8), Previous Change (Shift+F8), Clear Change Marks (Esc)
 - Show Changes (the diff of the last outside write, today only a banner and Activity button)
 
-**Window** (unchanged, 8)
+**Tools** (standard category; 5)
+- Command Palette... (Ctrl+Shift+P)
+- Format Markdown Table
+- Encoding and Line Endings > Change Encoding..., Save with Encoding..., Convert Line Endings to LF, to CRLF
+- Settings... (Ctrl+,), last after a separator. The guideline's word is "Options"; Folio keeps "Settings", the word
+  Windows 11 itself and the Settings window use.
 
-**Help** (new)
-- Welcome to Folio..., User Guide (opens docs/USER_GUIDE.md from the install), Keyboard Shortcuts (the palette filtered to
-  commands with shortcuts)
-- Check for Updates..., Settings... (Ctrl+,) **(owner: here or File)**, About Folio (the version line now in Settings > Updates and about)
+**Window** (unchanged, 8; not in the guideline's list, but the standard place for tab and window commands in tabbed
+programs)
 
-## 3. Decisions for the owner
+**Help** (new, last)
+- User Guide (F1; opens docs/USER_GUIDE.md from the install), Keyboard Shortcuts (the palette filtered to commands with
+  shortcuts), Welcome to Folio...
+- Check for Updates... (no standard place; Help is where Office and Visual Studio put it)
+- About Folio (last; the version line now in Settings > Updates and about)
 
-1. Where Settings, Check for Updates and Welcome go: a new Help menu (recommended; also where macOS expects them, in the
-   app menu, ADR 0842), or keep them at the bottom of File.
-2. A new top-level **Changes** menu for the watching-agents commands (recommended: they are Folio's reason to exist and
-   are now scattered through View), or a View > Changes submenu.
-3. Undo, Redo, Cut, Paste in Edit now (needs a bridge command, section 4), or Copy and Select All first and the rest
-   later.
+## 3. Owner decisions
+
+1. q64: follow the standard (Settings under Tools, a Help menu last with About and Check for Updates).
+2. q65: a top-level Changes menu.
+3. q66: all six edit commands, as phase 2 after the menu move.
 
 ## 4. How it is built
 
-- **Phase 1, menus only (Sonnet, WPF):** move existing commands to the layout above, new Changes and Help menus, access
+- **Phase 1, menus only (Sonnet, WPF):** move existing commands to the layout above, new Changes, Tools and Help menus, access
   keys, `Menu_*` AutomationIds kept stable where an item does not move; update the menu accessibility audit test, the UI
   tests that open a specific menu (`FolioApp.InvokeMenu(window, "Menu_View", ...)`, ExportPdfTests' `Menu_File_Export`),
   Snap manifests that open menus, USER_GUIDE. No new commands except Help items backed by existing ones.

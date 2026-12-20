@@ -319,6 +319,7 @@ Status meanings:
 | [0846](0846-append-aware-reload-and-follow-end.md) | Append-aware reload of a growing file (exact prefix hash, tail decode, insert at the end), Follow end, history coalescing | Accepted (revisit) | 2026-12-19 |
 | [0847](0847-project-identity-normalized-root.md) | Project identity: one normalized root path (worktrees map to the main repo), shared with CC-Docket, the docket server and Minuit | Accepted | 2026-12-18 |
 | [0849](0849-print-scripted-html-pages-as-shown.md) | Print and PDF of scripted HTML pages: the isolated view prints its own page, after a bounded settle | Accepted | 2026-12-18 |
+| [0851](0851-edit-menu-undo-redo-cut-copy-paste-select-all.md) | Edit menu: Undo, Redo, Cut, Copy, Paste and Select All routed to the focused surface | Accepted (revisit) | 2026-12-20 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

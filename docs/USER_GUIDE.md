@@ -2,7 +2,7 @@
 
 This guide explains how to use Folio. For what Folio is and how to install it, see the [README](../README.md).
 
-Contents: [Open files](#open-files) · [Views](#views) · [Live reload and change banners](#live-reload-and-change-banners) · [Diff view](#diff-view) · [Folders, Quick Open, Find in Files and outline](#folders-quick-open-find-in-files-and-outline) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [File Explorer preview pane](#file-explorer-preview-pane) · [Make Folio the default app](#make-folio-the-default-app) · [Accessibility](#accessibility) · [Where Folio keeps its files](#where-folio-keeps-its-files)
+Contents: [Open files](#open-files) · [Views](#views) · [Live reload and change banners](#live-reload-and-change-banners) · [Diff view](#diff-view) · [Edit menu](#edit-menu) · [Folders, Quick Open, Find in Files and outline](#folders-quick-open-find-in-files-and-outline) · [Export, print and copy](#export-print-and-copy) · [Settings](#settings) · [File Explorer preview pane](#file-explorer-preview-pane) · [Make Folio the default app](#make-folio-the-default-app) · [Accessibility](#accessibility) · [Where Folio keeps its files](#where-folio-keeps-its-files)
 
 A note on words: a **tab** is one open file. A **workspace** is a folder you opened, shown as a tree on the left. The **Command Palette** (Ctrl+Shift+P) lists every command and its shortcut, so you can find anything by typing part of its name.
 
@@ -215,6 +215,18 @@ ode_modules, .git, in, obj and anything your .gitignore excludes are not read, 
 - Limits, said in the panel when reached: at most 100,000 files listed, 5,000 Markdown and HTML files checked, files up to 1 MB, 5,000 links per file, 5,000 problems shown.
 
 Escape closes the panel. F6 includes it after the Activity panel.
+
+## Edit menu
+
+The Edit menu starts with **Undo**, **Redo**, **Cut**, **Copy**, **Paste** and **Select All**. They act where you are working:
+
+- In a text box (the Command Palette, a find bar, Settings, Find in Files) they act on that box, as in any Windows program.
+- In the source editor (Raw view, the left side of Split, the diff view) they act on the document. Paste inserts the text on the clipboard, with the document's line endings, and one Undo takes it back. With several cursors and as many lines on the clipboard, each cursor gets one line. Copy with nothing selected copies the whole line.
+- In the rendered view of Markdown, Copy is Copy as Rich Text, and Select All selects the page. In the rendered view of CSV and TSV, Copy copies the selected text. Undo, Redo, Cut and Paste are not available there: change the source instead.
+- In the rendered view of an HTML document, Copy and Select All work on the page; the others are not available.
+- In the PDF view of a LaTeX document they are not available yet.
+
+Cut, Paste, Undo and Redo are not available for a read-only document, such as this guide. Undo and Redo are greyed out when there is nothing to undo or redo. The shortcuts (Ctrl+Z, Ctrl+Y, Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+A) work as before in the editor, the views and text boxes; the menu shows them so you can find them. Edit > Paste pastes text only: to paste a picture into a Markdown document, use Ctrl+V in the editor.
 
 ## Find and Replace
 

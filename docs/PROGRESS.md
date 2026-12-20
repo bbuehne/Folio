@@ -3837,3 +3837,13 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   locally. CI must confirm it.
 - Not verified: paper printing (`PrintAsync`, needs the system dialog); flicker; zoom vs printed size; an endless `beforeprint`
   loop beyond the 120 s failure (the view stays busy until reloaded). See ADR 0849.
+### M9 screenshot pass on monitor 3 (folio-ae0, folio-8j3; owner t33, 2026-12-20)
+- Monitor 3 drew again (`Folio.Snap --check-display`: drawn). `m9.snap.json` ran in full: 16 shots, light and dark, looked at by eye. All right except
+  Settings > Files > Your own excluded names: the new-name text box (and the box of each added name) collapsed to a few characters, since the stacked card
+  sizes its content to fit; both boxes now have `MinWidth="280"` and the shot was retaken. The real `watch-mode-light|dark.png` replace the offscreen
+  stand-ins `watch-mode-tabrow-offscreen-*` (removed): Monitored tab with mode icon and dot, banner, Static tab icon, Activity row and status bar.
+- folio-8j3: `tools/Folio.Snap/UiaDriver.cs` no longer uses FlaUI's `Window.ModalWindows` (a whole-subtree search through WebView2); `OwnedModalWindows`
+  looks at Window children only, three levels deep, as the UI tests' `FolioApp.TryDialog` does. Verified by this full Snap run, which includes the
+  Settings-window shots.
+- UI tests that open menus run again here: `WatchModeUiTests` (including the menu-driven test that had never run locally) and `ExportPdfTests`
+  (including the three HTML export paths of ADR 0849): 10/10.

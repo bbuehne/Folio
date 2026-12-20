@@ -386,7 +386,7 @@
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
-                                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="260"
+                                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="260" MinWidth="280"
                                                                  Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
                                                                  AutomationProperties.Name="{Binding EditName}"
                                                                  AutomationProperties.HelpText="A file name; * matches any characters and ? one character. Saved when you leave the box." />
@@ -405,7 +405,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="260"
+                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="260" MinWidth="280"
                                                  Text="{Binding NewHistoryExclusionText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                  AutomationProperties.AutomationId="Settings_HistoryUserExcludedNew" AutomationProperties.Name="New name for history to never keep"
                                                  AutomationProperties.HelpText="A file name such as *.secret or private-notes.md. Press Enter to add it.">

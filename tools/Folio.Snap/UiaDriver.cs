@@ -203,7 +203,7 @@ internal sealed class UiaDriver : IDisposable
     /// window or a child, and not always among the desktop's windows, so all three are looked in (as the UI tests do).</summary>
     private Window? FindWindow(string automationId) =>
         MainWindow() is { } main
-            ? main.ModalWindows.FirstOrDefault(w => w.AutomationId == automationId)
+            ? OwnedModalWindows(main).FirstOrDefault(w => w.AutomationId == automationId)
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)).FirstOrDefault(w => w.AutomationId == automationId)?.AsWindow()
                 ?? _application.GetAllTopLevelWindows(_automation).FirstOrDefault(w => w.AutomationId == automationId)
             : _application.GetAllTopLevelWindows(_automation).FirstOrDefault(w => w.AutomationId == automationId);
@@ -285,6 +285,36 @@ internal sealed class UiaDriver : IDisposable
         return withTabs.Length == 1 ? withTabs[0] : null;
     }
 
+    /// <summary>How many levels of owned windows <see cref="OwnedModalWindows"/> follows (main window, settings, a dialog it raises).</summary>
+    private const int OwnedWindowMaxDepth = 3;
+
+    /// <summary>
+    /// The modal windows <paramref name="owner"/> shows (and the modal windows they show, to <see cref="OwnedWindowMaxDepth"/>
+    /// levels). Never FlaUI's <c>Window.ModalWindows</c>: in FlaUI 5.0.0 it is a <c>FindAllDescendants</c> of the window, which
+    /// walks every WebView2's Chromium tree and timed out on CI (folio-eqx, folio-8j3). UI Automation lists an owned window as a
+    /// child of its owner, so this is children-only, recursing only into children of type Window, as the UI tests'
+    /// <c>FolioApp.TryDialog</c> does.
+    /// </summary>
+    private static IEnumerable<Window> OwnedModalWindows(AutomationElement owner, int depth = OwnedWindowMaxDepth)
+    {
+        foreach (AutomationElement child in owner.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)))
+        {
+            Window window = child.AsWindow();
+            if (window.Patterns.Window.PatternOrDefault?.IsModal.ValueOrDefault == true)
+            {
+                yield return window;
+            }
+
+            if (depth > 1)
+            {
+                foreach (Window nested in OwnedModalWindows(child, depth - 1))
+                {
+                    yield return nested;
+                }
+            }
+        }
+    }
+
     /// <summary>The roots a shell search starts from: the main window, its modal dialogs and the process's other dialogs.</summary>
     private IEnumerable<AutomationElement> ShellRoots()
     {
@@ -295,7 +325,7 @@ internal sealed class UiaDriver : IDisposable
 
         yield return main;
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (Window dialog in main.ModalWindows)
+        foreach (Window dialog in OwnedModalWindows(main))
         {
             seen.Add(dialog.Properties.NativeWindowHandle.ValueOrDefault.ToString());
             yield return dialog;
@@ -314,7 +344,7 @@ internal sealed class UiaDriver : IDisposable
         // lists it under that owner, not among the desktop's windows.
         foreach (Window other in _application.GetAllTopLevelWindows(_automation).Where(w => w.AutomationId == "MainWindow"))
         {
-            foreach (Window dialog in other.ModalWindows.Where(w => w.AutomationId == "ShellDialog"))
+            foreach (Window dialog in OwnedModalWindows(other).Where(w => w.AutomationId == "ShellDialog"))
             {
                 if (seen.Add(dialog.Properties.NativeWindowHandle.ValueOrDefault.ToString()))
                 {

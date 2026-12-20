@@ -1,0 +1,104 @@
+# 0850. macOS and iOS shell: .NET MAUI with Folio's own WKWebView handler, gated on a keyboard check
+
+- **Status:** Proposed (spike result; the owner decides after the keyboard gate below, task to be filed under folio-ltg)
+- **Date:** 2026-12-20
+- **Task:** folio-ltg.5 (ADR 0842: macOS desktop and an iOS companion)
+
+## Context
+
+ADR 0842 needs a shell for the macOS desktop app and, later, the iOS companion. Three .NET shells were tried on one Mac with the
+smallest proof of each Windows guarantee: host `src/Folio.Web` (Monaco, IME, the preview of `fixtures/markdown/kitchen-sink.md`),
+a host/page bridge with an origin check (ADR 0047), a native control bound to an existing ViewModel, an isolated user-HTML view
+(ADR 0090, 0400, 0404), printing and a paginated PDF (ADR 0611), and, for MAUI and Uno, the same project on iOS.
+
+**Setup (all per-user, in one deleted folder).** macOS 27.2.1 arm64, Xcode 27.2 (27B52), iOS Simulator 27.2 (iPhone 18 Pro).
+.NET SDK 10.0.405 with workload set 10.0.405.1 (Microsoft.iOS / Microsoft.MacCatalyst 27.2.10029, the packs for Xcode 27.2).
+Folio main 47a17c3; Folio.Core and Folio.ViewModels built unchanged (warnings as errors). `pnpm@12.18.0` built Folio.Web; the
+spike made `APP_ORIGIN` a build-time value (not committed). Fixture copied by hash (sha256 `5b8d81be...7585`), never modified.
+Folio pins SDK 10.0.302: the 3xx band only reaches workload set 10.303.1, whose packs need Xcode 26.6, so an Apple build
+needs the 4xx band (or Xcode 26.6).
+
+| Item | MAUI 10.0.110 (Mac Catalyst + iOS) | Avalonia 12.2.2 + Avalonia.Controls.WebView 12.1.2 | Uno.Sdk 7.0.22 (Uno.WinUI 7.0.65, Skia) |
+|---|---|---|---|
+| 1. Host Folio.Web | **Pass.** Own handler, own `WKWebViewConfiguration`, `WKURLSchemeHandler` serves `folio-app://app` (secure context, `crypto.subtle`). Monaco, full preview (22 headings, table, 10 code blocks, 3 KaTeX, 7 SVG) | **Fails as shipped**: only `file://` (no scheme handler, Avalonia issue #57); WebKit refuses ES-module scripts on `file://`. **Pass** after setting WebKit's undocumented `allowFileAccessFromFileURLs` through the native handle | **Fails** on macOS and iOS: `SetVirtualHostNameToFolderMapping` becomes `file://`; modules refused (`load failed: editor-*.js` and every chunk); no access to the configuration |
+| Typing, IME | Paced keys, Return, arrows, Backspace and the Option-E, E dead key work. **Lost keys**: a 22-key synthetic burst kept 1; at 50 ms per key 13 of 14 arrived. TextEdit and Avalonia lost none with the same input | All keys, the burst and the dead key arrive (AppKit `WKWebView`) | Not reached (page does not run) |
+| 2. Bridge + origin | **Pass.** `WKScriptMessage.frameInfo` gives `securityOrigin` and `isMainFrame`; a page on `folio-user://doc` sending `bridge.hello` was rejected; 26 messages accepted | Works through a shim shipped inside the page (no document-start script API). `WebMessageReceived` carries the body only: no origin, no frame. Every view gets the handler | Works through the in-page shim. Event args carry only `WebMessageAsJson`; every view has `unoWebView`. `PostWebMessage*` is not implemented (host to page via `ExecuteScriptAsync`) |
+| 3. ViewModel binding | **Pass**: `DocumentTabViewModel.Title` and `IsDirty` bound to native labels; `IsDirty: True` after typing (Mac and iOS) | **Pass**: `ReflectionBinding`; label shows `IsDirty: True` | Bindings show the initial values; change not shown (no edits reached the host) |
+| 4. User-HTML isolation | **Pass.** Own scheme `folio-user://doc`, no message handler, CSP `sandbox allow-scripts` as a response header, non-persistent store, `WKContentRuleList` blocking `^https?://`: a `no-cors` fetch and a real remote image are blocked (checked on Mac; the iOS run used the earlier, weaker network probes); popups refused; top navigation cancelled | **Weak.** `loadHTMLString` with an https base: same handler as the app view, `localStorage` writable, cookies kept, CSP only as a meta tag (no `sandbox`), no request filter (`no-cors` fetch reached the network, image loaded). Navigation guard works | **Weak.** Origin `null`, no `localStorage`, but the `unoWebView` channel is present, the store is persistent, and there is no request filter (fetch reached the network, image loaded). Popup and navigation guards work |
+| 5. Print / PDF | `createPDF`: one tall page. `UIPrintPageRenderer` over a locked-down print view (JavaScript off, app scheme) of the rendered preview: **7 A4 pages**, Mac and iOS. Interactive print panel not exercised | `PrintToPdfStreamAsync`: one page. Silent paginated PDF **not achieved**: `NSPrintOperation` ignored `NSPrintJobSavingURL` and showed a Save panel; synchronous `runOperation` deadlocked. `ShowPrintUI` is a print panel | `PrintAsync`, `PrintToPdfAsync`, `ShowPrintUI`: `NotImplementedException` on Skia. On iOS the native `WKWebView` can be found through UIKit and used directly |
+| 6. Same project on iOS | **Pass**: identical results on the simulator (layout cramped) | Not in scope | Builds and runs on the simulator; same failures as macOS |
+| Licenses (nuspec of every package restored, beyond Folio's own) | 14 packages, all MIT | MIT, plus ANGLE natives (BSD-3, Windows only) | Apache-2.0/MIT, but the desktop output includes GtkSharp and friends (**LGPL-2.0**), Uno.Fonts.Roboto ships **OFL-1.1** fonts, and the implicit `Uno.Sdk.Extras` build package is under a **no-distribution EULA** |
+
+Other observations: Avalonia.Native would not start while the screen was locked (`not able to start the RenderTimer. Native
+error code is: -6661`); Avalonia cannot hide a native web view with `Opacity` (the "hidden" print view drew over the window);
+Uno's Debug build tries to reach a development server (`RemoteControlClient: Failed to connect`).
+
+**Not verified.** Human typing on a hardware keyboard in the MAUI build (all lost keys came from synthetic events; a human test
+is pending); a real IME (Japanese, Chinese, Korean input sources were not switched on: only dead-key composition); typing on
+iOS; whether the lost keys come from Mac Catalyst or from MAUI; the interactive print panels; signing, notarization, the App
+Sandbox (the Catalyst app ran unsandboxed and ad-hoc signed) and App Store review of a private WebKit preference; Release, trimmed
+or AOT builds, startup time and memory; Mac Catalyst desktop conventions (menus, multiple windows, file panels, FSEvents);
+Avalonia with Folio's own `WKWebView` in a `NativeControlHost`; Uno with a loopback server or a classic-script bundle; license
+texts of native assets inside packages (ICU data, Skia) beyond the nuspec.
+
+## Decision
+
+Proposed, not yet decided:
+
+- **Shell: .NET MAUI, one project for `net10.0-maccatalyst` and `net10.0-ios`, with Folio's own `WKWebView` handler** (not
+  MAUI's `WebView`): Folio creates the `WKWebViewConfiguration`, so it owns the scheme handlers, script message handler,
+  content worlds, content rule lists and data stores. MAUI is the only candidate that met items 1 to 6 with public APIs only.
+- **Gate before accepting:** a human typing test on a hardware keyboard and with one CJK input source in the Catalyst build,
+  next to a plain Mac Catalyst `UITextView` baseline. If keys are lost in real use and the cause is Mac Catalyst, take the
+  fallback instead: an AppKit desktop shell (Avalonia 12 hosting Folio's own `WKWebView` through `NativeControlHost`, to be
+  verified) with MAUI for the iOS companion, sharing the WebKit host code and Folio.ViewModels.
+- **Not Uno 7**: its WebView cannot host Folio.Web from the package on either Apple head, exposes no origin, has no print API on
+  Skia, and brings LGPL-2.0 assemblies and an EULA build package into a macOS build.
+
+## Consequences
+
+- The web layer gains a WebKit transport next to the WebView2 one (`window.webkit.messageHandlers.<name>`, host to page by
+  `evaluateJavaScript`), and `APP_ORIGIN` becomes a per-platform value: WebKit cannot register `http`/`https` with
+  `WKURLSchemeHandler`, so the app origin is a custom scheme (`folio-app://app`). The host maps the WebKit origin to the logical
+  one before `OriginValidator` (ADR 0047), using `frameInfo.securityOrigin` and `isMainFrame`.
+- ADR 0017's virtual host names need WebKit counterparts (`folio-app:`, `folio-user:` schemes); ADR 0090's `*` request filter
+  becomes a `WKContentRuleList` plus scheme handlers, which cannot inspect or answer `http(s)` requests (no 403 body, only block).
+- ADR 0611 maps to a locked-down print view paginated by `UIPrintPageRenderer` (proven) or `UIPrintInteractionController`.
+- The Apple build needs SDK 10.0.4xx (workload set pinned per Xcode); Folio's `global.json` pin (10.0.302) needs a decision.
+- Follow-up tasks: the keyboard gate; the WebKit bridge transport; the print path; Catalyst desktop conventions.
+
+## Platforms
+
+- **Logic:** unchanged: Folio.Core and Folio.ViewModels run as they are; the shell only creates views and wires.
+- **Platform services:** web hosting (scheme handlers, message handler, rule lists) behind the existing bridge transport seam;
+  printing behind `IDocumentPrinter`; the Windows implementations stay WebView2.
+- **macOS:** Mac Catalyst app (UIKit on Mac), unless the keyboard gate sends the desktop shell to AppKit.
+- **iOS companion (iPhone, iPad):** the same MAUI project; the spike rendered the document on an iPhone simulator.
+- **Data and protocol:** bridge protocol unchanged; only the transport and the app origin string differ per platform.
+- **Web layer:** works in WKWebView over a custom scheme with no Folio.Web change beyond the transport and `APP_ORIGIN`
+  (shown with an in-page shim); ES modules require a non-`file:` origin.
+- **Linux (later):** not covered by MAUI; a Linux shell would be a separate decision (WebKitGTK).
+
+## Alternatives considered
+
+- **Avalonia with its WebView control:** good AppKit text input and MVVM, but no scheme handler, no message origin, no
+  document-start scripts and a handler in every view; hosting needs a private WebKit preference. Kept as the fallback with
+  Folio's own `WKWebView` instead of the control.
+- **Uno Platform 7:** see the Decision.
+- **Native Swift shells:** not in this spike's scope (the .NET ViewModels would need a bridge or a port).
+
+## References
+
+- folio-ltg.5; ADR 0017, 0047, 0090, 0400, 0404, 0611, 0613, 0842; `docs/design/platform-ports.md`.
+- MAUI handler customization: https://learn.microsoft.com/dotnet/maui/user-interface/handlers/customize
+- WebKit: https://developer.apple.com/documentation/webkit/wkurlschemehandler,
+  https://developer.apple.com/documentation/webkit/wkscriptmessage/frameinfo,
+  https://developer.apple.com/documentation/webkit/wkcontentruleliststore,
+  https://developer.apple.com/documentation/uikit/uiprintpagerenderer
+- Avalonia WebView, no custom scheme: https://github.com/AvaloniaUI/Avalonia.Controls.WebView/issues/57 (open on 2026-12-20);
+  `MaciosWebViewAdapter.cs` at 12.1.2.
+- Uno 7.0.65: https://github.com/unoplatform/uno/blob/7.0.65/doc/articles/controls/WebView.md;
+  `src/Uno.UI/Generated/3.0.0.0/Microsoft.Web.WebView2.Core/CoreWebView2.cs` (`[Uno.NotImplemented("__SKIA__")]`),
+  `src/Uno.UI/UI/Xaml/Controls/WebView/Core/CoreWebView2WebMessageReceivedEventArgs.cs`,
+  `src/Uno.UI.Runtime.AppleUIKit/UI/Xaml/Controls/WebView/Native/iOSmacOS/UnoWKWebView.iOS.cs`.
+- Workload set contents: NuGet package `Microsoft.NET.Workloads.10.0.400` 10.405.1.

@@ -6,6 +6,35 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+## [0.9.12] - 2026-12-20
+
+LaTeX documents jump between source and PDF, the open folder gets a link checker, logs can follow their end, and HTML pages print and copy as you see them.
+
+### Added
+- **Jump between a LaTeX source and its PDF.** View > Jump to PDF (Ctrl+Shift+J) shows the place of the cursor in the compiled PDF, switching from Raw to Split if needed; double-click in the PDF goes to that line in the source. Uses the SyncTeX data Tectonic writes. (folio-7kw.5, ADR 0848)
+- **Problems and backlinks for the open folder.** View > Problems and Backlinks (Ctrl+Shift+M) lists links between Markdown and HTML files in the folder that point to a missing file, image or heading, and which files link to the current one. Links Folio does not open (root-absolute like `/docs/a.md`, drive paths, network paths) and links that differ only in letter case are listed as notes, not errors. Folio reads only local files to check them. (folio-d64.10, ADR 0845)
+- **Follow End for growing files.** A log or other file that another program appends to is reloaded by reading only the new part, and View > Follow End keeps the view at the end as lines arrive; scroll up to read, and following resumes when you are back at the end. (folio-a0n.3, ADR 0846)
+- **Copy as Rich Text for HTML documents.** File > Copy as Rich Text (or Ctrl+C in the page) copies the selection of an HTML document, cleaned of scripts and hidden content, to paste into Word or Outlook. In Markdown, formulas and diagrams are now pasted as pictures, drawn in the light theme even when Folio is dark, including ones scrolled out of view. (folio-u6y.8, folio-u6y.6, folio-5ct, ADR 0621, 0623)
+- **Print and PDF of HTML pages as they are shown.** When an HTML document runs its scripts, Print and Export to PDF print the page as the view shows it, after it has finished loading (at most 10 seconds), with its own print styles; the view keeps its scroll position. With Disable scripts on, or in the Raw view, the page prints without scripts as before and Folio says what is missing. (folio-o6j, ADR 0849)
+- **Open recent folders, and each window keeps its folder.** File > Open Recent lists folders too, and offers to remove one that no longer exists. Restoring a session reopens each window with the folder it showed. (folio-y2u.9, folio-y2u.8)
+- **Your own names that local history never keeps.** Settings > Files > Your own excluded names takes file names with `*` and `?` wildcards, in addition to the built-in list. (folio-a0n.4)
+- **LaTeX sections in the outline.** The outline panel lists the `\section`, `\subsection` and similar headings of a `.tex` file. (folio-06s.4)
+- **Inbox of Claude sessions (preview, for connector programs).** View > Inbox (Ctrl+Shift+I) lists questions and tasks that Claude sessions are waiting on, sent by a connector program over Folio's local pipe, and sends your answers back. Connectors are off until you allow one: a connecting program asks first, in a bar that does not take focus, and Settings > Connections lists them with a switch each. Windows notifications for urgent items are off by default (Settings > Connections). No connector ships yet; the CC-Docket one is in progress. (folio-ltg, ADR 0840, 0841, 0844)
+- **Screenshots for agents.** Folio's MCP server has a `screenshot` tool that returns a picture of a Folio window; the first request of each session asks you in a bar that does not take focus. (folio-2wu)
+
+### Changed
+- **Remote content works behind a manual proxy.** Charts and pages allowed to load remote data now go through the Windows proxy set in Settings > Network and Internet > Proxy (manual setup); automatic proxy scripts are not supported. (folio-qs3, ADR 0407)
+- **Replace in Files previews** show the lines around each change, centred on it. (folio-0ih)
+- The watch-mode default is written to settings once at start from the old Reload automatically choice. Nothing changes for you; the old setting is dropped in a later version. (folio-q81.4)
+
+### Fixed
+- **The folder tree keeps its contents when a folder cannot be listed for a moment** (a sync client or antivirus holding it), and tries again, instead of showing it empty. Folders that are normally skipped (such as `node_modules`) update live when expanded. (folio-fk3, folio-pfn, folio-y2u.10, folio-844)
+- **An HTML document keeps your place when it reloads**, also when the new page is short at first or a second reload follows quickly. (folio-e6o, ADR 0402)
+- **A tab moved to another window opens at the place you were reading**, also right after a smooth scroll. (folio-a8y)
+- **Several prompts waiting at once share one taskbar flash**, which stops only when none waits. (folio-ddc)
+- **Large Markdown documents show their first screen sooner** on a busy computer. (folio-3h5)
+- Settings > Files > Your own excluded names: the text boxes were only a few characters wide. (folio-ae0)
+
 ## [0.9.11] - 2026-12-18
 
 Each tab chooses how it follows its file: Live, Monitored or Static. Text and config files can be opened from Explorer, and local history skips files that hold secrets.

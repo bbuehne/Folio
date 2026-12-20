@@ -377,6 +377,66 @@ export interface DocSetOptionsPayload {
 export interface ViewStatePayload {
   docId: string;
   state: EditorViewState;
+  /**
+   * M9 (folio-tdo, ADR 0851): what the Edit menu's commands can do in the page now. Older pages leave it out (the host then
+   * keeps Undo, Redo, Cut, Copy and Paste off for the page). A page also sends `view.state` when only this changed, at most
+   * once per view-state delay; never while it is unchanged.
+   */
+  edit?: EditorEditState;
+}
+
+/** The Edit menu's commands (folio-tdo, ADR 0851). */
+export type EditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll';
+
+/**
+ * The part of the editor page the Edit menu acts on: Monaco (the diff's or version view's editor while one is open) or the rendered view.
+ * @fallback "editor"
+ */
+export type EditPane = 'editor' | 'preview';
+
+/**
+ * Where an `editor.edit` ran; `none`: nowhere (another document, nothing to do, read-only, a changed selection).
+ * @fallback "none"
+ */
+export type EditTarget = 'editor' | 'preview' | 'none';
+
+/** `view.state.edit` (M9, ADR 0851). */
+export interface EditorEditState {
+  /** The pane the keyboard is in, or was in last (the rendered view in Rendered mode, the editor in Raw mode). */
+  pane: EditPane;
+  /** The editor's model has something to undo / redo (always false for a read-only editor, where Monaco does neither). */
+  canUndo: boolean;
+  canRedo: boolean;
+  /** The editor (or the diff's or version view's editor) is read-only: no Cut, Paste, Undo or Redo. */
+  readOnly: boolean;
+  /** In `pane`: a non-empty selection (the editor) or selected text (the rendered view). */
+  hasSelection: boolean;
+}
+
+/**
+ * `editor.edit` (H->W request, M9, folio-tdo, ADR 0851): Edit > Undo, Redo, Cut, Copy, Paste or Select All from the host's menu
+ * or palette, for the pane of `view.state.edit`. The page never touches the system clipboard (a host menu gives the page no
+ * user activation): `copy` answers the text Monaco would copy (or, in the Markdown rendered view, `richCopy` for the host's
+ * Copy as Rich Text); `cut` deletes what `copy` answered only while that still equals `expectText` (the host put it on the
+ * clipboard first); `paste` inserts `text` (the host read it from the clipboard) through Monaco's own paste. Keyboard
+ * shortcuts never come here: Monaco and the views handle them as before.
+ */
+export interface EditorEditPayload {
+  docId: string;
+  command: EditCommand;
+  /** `paste`: the clipboard text. */
+  text?: string;
+  /** `cut`: the text the host put on the clipboard; the page cuts only while its copy text still equals it. */
+  expectText?: string;
+}
+
+/** `editor.edit` result. */
+export interface EditorEditResult {
+  target: EditTarget;
+  /** `copy` in the editor or the CSV/plain rendered view: the text for the clipboard. Absent: nothing to copy. */
+  text?: string;
+  /** `copy` in the Markdown rendered view with a selection: the host runs Copy as Rich Text (`clipboard.richSelection`). */
+  richCopy?: boolean;
 }
 
 /**
@@ -1165,6 +1225,14 @@ export interface ProtocolMap {
     direction: 'hostToPage';
     milestone: 'M2';
     payload: EditorActionPayload;
+  };
+  'editor.edit': {
+    kind: 'request';
+    direction: 'hostToPage';
+    milestone: 'M9';
+    timeoutMs: 10000;
+    payload: EditorEditPayload;
+    result: EditorEditResult;
   };
   'diff.open': {
     kind: 'request';

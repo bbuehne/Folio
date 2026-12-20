@@ -54,6 +54,7 @@ export const MESSAGES: { readonly [K in MessageType]: MessageMeta<K> } = {
   'command.invoke': { kind: 'event', direction: 'pageToHost', milestone: 'M1' },
   'clipboard.pasteImage': { kind: 'request', direction: 'pageToHost', milestone: 'M2', timeoutMs: 30000 },
   'editor.action': { kind: 'event', direction: 'hostToPage', milestone: 'M2' },
+  'editor.edit': { kind: 'request', direction: 'hostToPage', milestone: 'M9', timeoutMs: 10000 },
   'diff.open': { kind: 'request', direction: 'hostToPage', milestone: 'M3', timeoutMs: 60000 },
   'diff.close': { kind: 'event', direction: 'hostToPage', milestone: 'M3' },
   'diff.state': { kind: 'event', direction: 'pageToHost', milestone: 'M3' },

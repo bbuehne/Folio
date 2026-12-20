@@ -15,7 +15,8 @@ import { installKeyboardRouter } from './editor/keyboard';
 import { changedPlacesText, LiveAnnouncer } from './editor/liveAnnouncer';
 import { MarkdownHelpers } from './editor/markdownHelpers';
 import { TaskToggler } from './editor/taskToggle';
-import { createMonacoEditorPort, createMonacoScrollSurface } from './editor/monacoAdapter';
+import { createMonacoEditorPort, createMonacoScrollSurface, editEditorPortOf } from './editor/monacoAdapter';
+import { EditCommands, resolveEditPane } from './editor/editCommands';
 import { DiffView } from './editor/diffView';
 import { HistoryView } from './history/versionView';
 import { RenderedVersion } from './history/renderedVersion';
@@ -196,8 +197,12 @@ const findObserver = {
 // The view's content zoom (ADR 0734) as last applied: Copy as Rich Text pastes pictures at 100 % (folio-u6y.6).
 let contentZoom = 1;
 
+// The Edit menu's commands (folio-tdo, ADR 0851); created below, after the views they act on.
+const editing: { commands?: EditCommands } = {};
+
 const session = new EditorSession(editorPort, {
   emit,
+  editState: () => editing.commands?.state(),
   onChangeMarksWritten: (places) => {
     liveAnnouncer.announce(changedPlacesText(places));
   },
@@ -247,6 +252,7 @@ const diffView = new DiffView({
   layout,
   emitState: (state) => {
     emit('diff.state', state);
+    session.noteEditState(); // the diff's editor stands in for the editor while open
   },
   currentDocument: () => session.current,
 });
@@ -280,6 +286,7 @@ const historyView = new HistoryView({
   },
   emitState: (state) => {
     emit('history.state', state);
+    session.noteEditState(); // a version view's read-only editor stands in for the editor while open
   },
   currentDocument: () => session.current,
   restoreFocus: () => {
@@ -302,6 +309,45 @@ container.addEventListener('focusin', (e) => {
   if (!(target instanceof Node)) return;
   if (layout.previewPane.contains(target)) findRouter.noteFocus('preview');
   else if (layout.editorPane.contains(target) || layout.diffPane.contains(target) || layout.historyPane.contains(target)) findRouter.noteFocus('editor');
+  session.noteEditState(); // the Edit menu acts on the pane the keyboard is in (ADR 0851)
+});
+
+// Edit > Undo, Redo, Cut, Copy, Paste and Select All (folio-tdo, ADR 0851): the pane find would act on (the keyboard's last pane in
+// Split), Monaco there (the diff's or version view's editor while one is shown) or the rendered view. Keys never come here: Monaco and
+// the views keep handling Ctrl+Z, Ctrl+C and the rest themselves.
+/** The selection, when both its ends are inside the rendered view. */
+function previewSelection(): globalThis.Selection | undefined {
+  const selection = window.getSelection();
+  if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return undefined;
+  const pane = layout.previewPane;
+  return pane.contains(selection.anchorNode) && pane.contains(selection.focusNode) ? selection : undefined;
+}
+const editCommands = new EditCommands({
+  docId: () => session.current?.docId,
+  pane: () => resolveEditPane(layout.mode, diffView.isOpen || historyView.showsEditor, findRouter.lastPane),
+  editor: () => editEditorPortOf(monaco, historyView.modifiedEditor ?? diffView.modifiedEditor ?? editorPort.editor),
+  preview: {
+    hasSelection: () => previewSelection() !== undefined,
+    selectedText: () => previewSelection()?.toString(),
+    copiesRichText: () => richCopy.hasArticleSelection(),
+    selectAll: () => {
+      // The rendered Markdown, else the CSV/TSV table: whichever the pane shows (never the find bar or the notices).
+      const shown = [...layout.previewPane.children].find((el) => el instanceof HTMLElement && !el.hidden && el.matches('article.folio-markdown, .folio-csv'));
+      if (shown?.matches('article.folio-markdown') === true && richCopy.selectAll()) return;
+      const selection = window.getSelection();
+      if (shown === undefined || selection === null) return;
+      const range = document.createRange();
+      range.selectNodeContents(shown);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    },
+  },
+  forceCrlf: true, // WebView2 runs on Windows, where Monaco copies with CRLF
+});
+editing.commands = editCommands;
+// A selection made or cleared in the rendered view changes what Edit > Copy can do there.
+document.addEventListener('selectionchange', () => {
+  session.noteEditState();
 });
 
 changes.whatChanged = new WhatChanged({
@@ -605,6 +651,7 @@ async function connectHost(): Promise<void> {
       captureDone: ({ docId }) => {
         richCopy.captureDone(docId);
       },
+      edit: (payload) => editCommands.run(payload),
       renderReport: ({ docId }) => {
         if (session.current?.docId !== docId) throw new BridgeRequestError({ code: 'not_found', message: `The document ${docId} is not open in this page.` });
         return preview.report(docId);

@@ -13,6 +13,8 @@ import type {
   DiffOpenPayload,
   DiffOpenResult,
   EditorActionPayload,
+  EditorEditPayload,
+  EditorEditResult,
   HistoryClosePayload,
   HistoryOpenDiffPayload,
   HistoryOpenResult,
@@ -113,6 +115,10 @@ export function registerDocumentHandlers(client: BridgeClient, session: EditorSe
       options.captureDone?.(payload);
     });
   }
+  const edit = options.edit;
+  if (edit !== undefined) {
+    client.handle('editor.edit', (payload) => edit(payload));
+  }
   const renderReport = options.renderReport;
   if (renderReport !== undefined) {
     client.handle('render.report', (payload) => renderReport(payload));
@@ -161,6 +167,8 @@ export interface PageHostOptions {
   richSelection?: (payload: ClipboardRichSelectionPayload) => ClipboardRichSelectionResult | Promise<ClipboardRichSelectionResult>;
   /** `clipboard.captureDone` (folio-u6y.6): the host captured the blocks of the last `clipboard.richSelection`. */
   captureDone?: (payload: ClipboardCaptureDonePayload) => void;
+  /** Handles `editor.edit`, the Edit menu's commands (folio-tdo, ADR 0851); without it the page does not register it. */
+  edit?: (payload: EditorEditPayload) => EditorEditResult;
   /** Handles `render.report` (folio-8mi, ADR 0713); without it the page does not register it. Throws `not_found` for another document. */
   renderReport?: (payload: RenderReportPayload) => RenderReportResult;
   /** Receives the forwarded-shortcut table from `bridge.hello`. */

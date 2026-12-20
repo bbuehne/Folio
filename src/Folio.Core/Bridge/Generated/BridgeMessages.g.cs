@@ -139,6 +139,11 @@ public static class BridgeMessages
     public static BridgeEventType<global::Folio.Core.Bridge.Protocol.EditorActionPayload> EditorAction { get; } = new(
         "editor.action", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M2, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.EditorActionPayload);
 
+    /// <summary><c>editor.edit</c>: request, hostToPage, M9.</summary>
+    public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.EditorEditPayload, global::Folio.Core.Bridge.Protocol.EditorEditResult> EditorEdit { get; } = new(
+        "editor.edit", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M9, global::System.TimeSpan.FromMilliseconds(10000),
+        global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.EditorEditPayload, global::Folio.Core.Bridge.Protocol.BridgeJsonContext.Default.EditorEditResult);
+
     /// <summary><c>diff.open</c>: request, hostToPage, M3.</summary>
     public static BridgeRequestType<global::Folio.Core.Bridge.Protocol.DiffOpenPayload, global::Folio.Core.Bridge.Protocol.DiffOpenResult> DiffOpen { get; } = new(
         "diff.open", global::Folio.Core.Bridge.Protocol.Direction.HostToPage, global::Folio.Core.Bridge.Protocol.Milestone.M3, global::System.TimeSpan.FromMilliseconds(60000),
@@ -237,6 +242,7 @@ public static class BridgeMessages
         CommandInvoke,
         ClipboardPasteImage,
         EditorAction,
+        EditorEdit,
         DiffOpen,
         DiffClose,
         DiffState,

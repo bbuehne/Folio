@@ -591,6 +591,90 @@ public sealed record ViewStatePayload
 
     [JsonPropertyName("state")]
     public required EditorViewState State { get; init; }
+
+    /// <summary>
+    /// M9 (folio-tdo, ADR 0851): what the Edit menu's commands can do in the page now. Older pages leave it out (the host then keeps Undo, Redo, Cut, Copy and Paste off for the page). A page also sends <c>view.state</c> when only this changed, at most once per view-state delay; never while it is unchanged.
+    /// </summary>
+    [JsonPropertyName("edit")]
+    public EditorEditState? Edit { get; init; }
+}
+
+/// <summary>
+/// <c>view.state.edit</c> (M9, ADR 0851).
+/// </summary>
+public sealed record EditorEditState
+{
+    /// <summary>
+    /// The pane the keyboard is in, or was in last (the rendered view in Rendered mode, the editor in Raw mode).
+    /// </summary>
+    [JsonPropertyName("pane")]
+    public required EditPane Pane { get; init; }
+
+    /// <summary>
+    /// The editor's model has something to undo / redo (always false for a read-only editor, where Monaco does neither).
+    /// </summary>
+    [JsonPropertyName("canUndo")]
+    public required bool CanUndo { get; init; }
+
+    [JsonPropertyName("canRedo")]
+    public required bool CanRedo { get; init; }
+
+    /// <summary>
+    /// The editor (or the diff's or version view's editor) is read-only: no Cut, Paste, Undo or Redo.
+    /// </summary>
+    [JsonPropertyName("readOnly")]
+    public required bool ReadOnly { get; init; }
+
+    /// <summary>
+    /// In <c>pane</c>: a non-empty selection (the editor) or selected text (the rendered view).
+    /// </summary>
+    [JsonPropertyName("hasSelection")]
+    public required bool HasSelection { get; init; }
+}
+
+/// <summary>
+/// <c>editor.edit</c> (H-&gt;W request, M9, folio-tdo, ADR 0851): Edit &gt; Undo, Redo, Cut, Copy, Paste or Select All from the host's menu or palette, for the pane of <c>view.state.edit</c>. The page never touches the system clipboard (a host menu gives the page no user activation): <c>copy</c> answers the text Monaco would copy (or, in the Markdown rendered view, <c>richCopy</c> for the host's Copy as Rich Text); <c>cut</c> deletes what <c>copy</c> answered only while that still equals <c>expectText</c> (the host put it on the clipboard first); <c>paste</c> inserts <c>text</c> (the host read it from the clipboard) through Monaco's own paste. Keyboard shortcuts never come here: Monaco and the views handle them as before.
+/// </summary>
+public sealed record EditorEditPayload
+{
+    [JsonPropertyName("docId")]
+    public required string DocId { get; init; }
+
+    [JsonPropertyName("command")]
+    public required EditCommand Command { get; init; }
+
+    /// <summary>
+    /// <c>paste</c>: the clipboard text.
+    /// </summary>
+    [JsonPropertyName("text")]
+    public string? Text { get; init; }
+
+    /// <summary>
+    /// <c>cut</c>: the text the host put on the clipboard; the page cuts only while its copy text still equals it.
+    /// </summary>
+    [JsonPropertyName("expectText")]
+    public string? ExpectText { get; init; }
+}
+
+/// <summary>
+/// <c>editor.edit</c> result.
+/// </summary>
+public sealed record EditorEditResult
+{
+    [JsonPropertyName("target")]
+    public required EditTarget Target { get; init; }
+
+    /// <summary>
+    /// <c>copy</c> in the editor or the CSV/plain rendered view: the text for the clipboard. Absent: nothing to copy.
+    /// </summary>
+    [JsonPropertyName("text")]
+    public string? Text { get; init; }
+
+    /// <summary>
+    /// <c>copy</c> in the Markdown rendered view with a selection: the host runs Copy as Rich Text (<c>clipboard.richSelection</c>).
+    /// </summary>
+    [JsonPropertyName("richCopy")]
+    public bool? RichCopy { get; init; }
 }
 
 /// <summary>

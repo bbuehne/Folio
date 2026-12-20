@@ -540,6 +540,185 @@ public sealed class ApplyEditsReasonJsonConverter : JsonConverter<ApplyEditsReas
 }
 
 /// <summary>
+/// The part of the editor page the Edit menu acts on: Monaco (the diff's or version view's editor while one is open) or the rendered view.
+/// </summary>
+[JsonConverter(typeof(EditPaneJsonConverter))]
+public enum EditPane
+{
+    /// <summary>Wire value <c>editor</c>.</summary>
+    Editor,
+    /// <summary>Wire value <c>preview</c>.</summary>
+    Preview,
+}
+
+/// <summary>Wire names of <see cref="EditPane"/>.</summary>
+public static class EditPaneWire
+{
+    public static string ToWire(this EditPane value) => value switch
+    {
+        EditPane.Editor => "editor",
+        EditPane.Preview => "preview",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out EditPane value)
+    {
+        switch (wire)
+        {
+            case "editor": value = EditPane.Editor; return true;
+            case "preview": value = EditPane.Preview; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="EditPane"/> as its wire string. Unknown values read as <c>editor</c>.</summary>
+public sealed class EditPaneJsonConverter : JsonConverter<EditPane>
+{
+    public override EditPane Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("EditPane must be a JSON string.");
+        }
+
+        return EditPaneWire.TryParse(reader.GetString(), out EditPane value) ? value : EditPane.Editor;
+    }
+
+    public override void Write(Utf8JsonWriter writer, EditPane value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
+/// The Edit menu's commands (folio-tdo, ADR 0851).
+/// </summary>
+[JsonConverter(typeof(EditCommandJsonConverter))]
+public enum EditCommand
+{
+    /// <summary>Wire value <c>undo</c>.</summary>
+    Undo,
+    /// <summary>Wire value <c>redo</c>.</summary>
+    Redo,
+    /// <summary>Wire value <c>cut</c>.</summary>
+    Cut,
+    /// <summary>Wire value <c>copy</c>.</summary>
+    Copy,
+    /// <summary>Wire value <c>paste</c>.</summary>
+    Paste,
+    /// <summary>Wire value <c>selectAll</c>.</summary>
+    SelectAll,
+}
+
+/// <summary>Wire names of <see cref="EditCommand"/>.</summary>
+public static class EditCommandWire
+{
+    public static string ToWire(this EditCommand value) => value switch
+    {
+        EditCommand.Undo => "undo",
+        EditCommand.Redo => "redo",
+        EditCommand.Cut => "cut",
+        EditCommand.Copy => "copy",
+        EditCommand.Paste => "paste",
+        EditCommand.SelectAll => "selectAll",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out EditCommand value)
+    {
+        switch (wire)
+        {
+            case "undo": value = EditCommand.Undo; return true;
+            case "redo": value = EditCommand.Redo; return true;
+            case "cut": value = EditCommand.Cut; return true;
+            case "copy": value = EditCommand.Copy; return true;
+            case "paste": value = EditCommand.Paste; return true;
+            case "selectAll": value = EditCommand.SelectAll; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="EditCommand"/> as its wire string. Unknown values fail.</summary>
+public sealed class EditCommandJsonConverter : JsonConverter<EditCommand>
+{
+    public override EditCommand Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("EditCommand must be a JSON string.");
+        }
+
+        return EditCommandWire.TryParse(reader.GetString(), out EditCommand value) ? value : throw new JsonException("Unknown EditCommand value.");
+    }
+
+    public override void Write(Utf8JsonWriter writer, EditCommand value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
+/// Where an <c>editor.edit</c> ran; <c>none</c>: nowhere (another document, nothing to do, read-only, a changed selection).
+/// </summary>
+[JsonConverter(typeof(EditTargetJsonConverter))]
+public enum EditTarget
+{
+    /// <summary>Wire value <c>editor</c>.</summary>
+    Editor,
+    /// <summary>Wire value <c>preview</c>.</summary>
+    Preview,
+    /// <summary>Wire value <c>none</c>.</summary>
+    None,
+}
+
+/// <summary>Wire names of <see cref="EditTarget"/>.</summary>
+public static class EditTargetWire
+{
+    public static string ToWire(this EditTarget value) => value switch
+    {
+        EditTarget.Editor => "editor",
+        EditTarget.Preview => "preview",
+        EditTarget.None => "none",
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, null),
+    };
+
+    public static bool TryParse(string? wire, out EditTarget value)
+    {
+        switch (wire)
+        {
+            case "editor": value = EditTarget.Editor; return true;
+            case "preview": value = EditTarget.Preview; return true;
+            case "none": value = EditTarget.None; return true;
+            default: value = default; return false;
+        }
+    }
+}
+
+/// <summary>Reads and writes <see cref="EditTarget"/> as its wire string. Unknown values read as <c>none</c>.</summary>
+public sealed class EditTargetJsonConverter : JsonConverter<EditTarget>
+{
+    public override EditTarget Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            throw new JsonException("EditTarget must be a JSON string.");
+        }
+
+        return EditTargetWire.TryParse(reader.GetString(), out EditTarget value) ? value : EditTarget.None;
+    }
+
+    public override void Write(Utf8JsonWriter writer, EditTarget value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WriteStringValue(value.ToWire());
+    }
+}
+
+/// <summary>
 /// A part of the editor page that keyboard focus can be moved to with Focus Next Region / Focus Previous Region (F6, Shift+F6; folio-1nw, ADR 0821), in the page's own order: the What changed bar, the editor (Monaco, or the diff view while it is open), the preview pane and the outline panel.
 /// </summary>
 [JsonConverter(typeof(PageRegionJsonConverter))]

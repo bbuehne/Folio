@@ -40,6 +40,7 @@ import type {
   HistoryStatePayload,
   DocSetOptionsPayload,
   EditorSettings,
+  EditorEditState,
   EditorViewState,
   ErrorReportPayload,
   EolKind,
@@ -60,6 +61,7 @@ import { lfSha256 } from '../bridge/text';
 import { changedLineRanges, type LineRange, mapLineThroughEdits } from './changedRegions';
 import { ChangeMarkTracker, DEFAULT_CHANGE_MARKS_MODE, type MarksState, stepRun } from './changeMarks';
 import type { RenderState } from '../renderState';
+import { sameEditState } from './editCommands';
 import { clampZoom, stepZoom, type ZoomKey } from './keyboard';
 import { resolveLanguageId } from './languageIds';
 import type { ContentChangeEvent, Disposable, EditorPort, TextModelPort, ViewOptions } from './ports';
@@ -109,6 +111,8 @@ export interface SessionOptions {
   onZoom?: (zoom: number) => void;
   /** An outside write marked `places` places (ADR 0834): the live announcement, once per write. Not called for 0. */
   onChangeMarksWritten?: (places: number) => void;
+  /** What the Edit menu's commands can do now (`view.state.edit`, folio-tdo, ADR 0851); without it `view.state` carries none. */
+  editState?: () => EditorEditState | undefined;
 }
 
 /** A reload the host applied with `highlight: true` (ADR 0352): what "What changed" needs to open its diff. */
@@ -222,6 +226,9 @@ export class EditorSession {
   readonly #marks: ChangeMarkTracker;
   /** The count last sent in `changeMarks.count`. */
   #sentMarkCount = 0;
+  readonly #editState: () => EditorEditState | undefined;
+  /** The `view.state.edit` last sent for the open document (ADR 0851). */
+  #sentEditState: EditorEditState | undefined;
 
   constructor(editor: EditorPort, options: SessionOptions) {
     this.#editor = editor;
@@ -233,6 +240,7 @@ export class EditorSession {
     this.#observer = options.observer;
     this.#hostChanges = options.hostChanges;
     this.#onZoom = options.onZoom ?? ((): void => undefined);
+    this.#editState = options.editState ?? ((): undefined => undefined);
     const written = options.onChangeMarksWritten;
     this.#marks = new ChangeMarkTracker({
       onChange: (state) => {
@@ -429,6 +437,7 @@ export class EditorSession {
     if (rest.tabSize !== undefined) doc.model.setIndentation(rest.tabSize, this.#settings.insertSpaces, false);
     doc.overrides = { ...doc.overrides, ...rest };
     this.#applyView();
+    if (readOnly !== undefined) this.noteEditState(); // after Monaco got the new readOnly option
   }
 
   /**
@@ -518,6 +527,18 @@ export class EditorSession {
     return this.#defaultZoom;
   }
 
+  /**
+   * What the Edit menu can do may have changed (an edit, the read-only state, the pane with the keyboard, a selection in the rendered
+   * view; ADR 0851): when it differs from what was last sent, a `view.state` goes out after the usual delay. Nothing is sent while
+   * it is unchanged, so this may be called often.
+   */
+  noteEditState(): void {
+    if (this.#doc === undefined) return;
+    const state = this.#editState();
+    if (state === undefined || sameEditState(state, this.#sentEditState)) return;
+    this.#scheduleViewState();
+  }
+
   dispose(): void {
     this.#close();
     this.#viewSubscription.dispose();
@@ -541,6 +562,7 @@ export class EditorSession {
     this.#marks.reset(); // while the document is still current: the count event names it
     this.#doc = undefined;
     this.#lastSaved = undefined;
+    this.#sentEditState = undefined;
     doc.subscription.dispose();
     this.#editor.setModel(undefined);
     doc.model.dispose();
@@ -580,6 +602,7 @@ export class EditorSession {
       origin,
     });
     this.#observer?.changed(observed(doc));
+    this.noteEditState(); // Undo and Redo follow the model's stacks
     if (origin !== 'host') {
       // The user's own edit: the raw marks go, the rendered view keeps the marks of blocks it did not touch (ADR 0834).
       this.#marks.userEdit(changes, hasRenderedView(doc.languageId));
@@ -708,7 +731,9 @@ export class EditorSession {
       zoom: this.#zoom,
       viewMode: this.#viewMode,
     };
-    this.#emit('view.state', { docId: doc.docId, state });
+    const edit = this.#editState();
+    this.#sentEditState = edit;
+    this.#emit('view.state', edit === undefined ? { docId: doc.docId, state } : { docId: doc.docId, state, edit });
   }
 
   #report(message: string): void {

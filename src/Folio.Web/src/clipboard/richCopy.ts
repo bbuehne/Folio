@@ -190,6 +190,18 @@ export class RichCopy {
     this.#menu.close();
   }
 
+  /** True when text of the rendered Markdown is selected: a copy of it is the host's Copy as Rich Text (Edit > Copy, ADR 0851). */
+  hasArticleSelection(): boolean {
+    return this.#hasSelection();
+  }
+
+  /** Selects the whole rendered Markdown, as the context menu's Select All (Edit > Select All, ADR 0851). False without an article. */
+  selectAll(): boolean {
+    if (this.#article === null) return false;
+    this.#selectAll();
+    return true;
+  }
+
   #hasSelection(): boolean {
     const article = this.#article;
     return article !== null && extractSelection(this.#options.window.getSelection(), article) !== null;

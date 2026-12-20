@@ -6,6 +6,7 @@ import type { editor as MonacoEditor, IDisposable } from 'monaco-editor/editor/e
 import type { EolKind, Selection as WireSelection, TextEdit, TextRange, ThemeInfo } from '../bridge/protocol';
 import type { EditorScrollSurface } from '../render/preview';
 import { intersectsLines } from './changedRegions';
+import type { EditEditorPort } from './editCommands';
 import type { ChangeMarksDrawing, ContentChangeEvent, Disposable, EditorPort, ModelSpec, TextModelPort, ViewOptions, ViewSnapshot } from './ports';
 import { READ_ONLY_MESSAGE } from './session';
 import type { Monaco } from './monacoSetup';
@@ -297,6 +298,52 @@ export function createMonacoEditorPort(monaco: Monaco, container: HTMLElement): 
     },
   };
   return port;
+}
+
+/** The Edit menu's view of a Monaco editor (folio-tdo, ADR 0851); see `editCommands.ts`. */
+export function editEditorPortOf(monaco: Monaco, editor: MonacoEditor.ICodeEditor): EditEditorPort {
+  const SOURCE = 'folio.editMenu';
+  return {
+    hasModel: () => editor.getModel() !== null,
+    readOnly: () => editor.getOption(monaco.editor.EditorOption.readOnly),
+    canUndo: () => editor.getModel()?.canUndo() ?? false,
+    canRedo: () => editor.getModel()?.canRedo() ?? false,
+    undo: () => {
+      void editor.getModel()?.undo();
+    },
+    redo: () => {
+      void editor.getModel()?.redo();
+    },
+    selectAll: () => {
+      const model = editor.getModel();
+      if (model === null) return;
+      // As Monaco's Select All (coreCommands.js): an undo stop, then the whole model selected.
+      model.pushStackElement();
+      editor.setSelection(model.getFullModelRange());
+    },
+    selections: () =>
+      (editor.getSelections() ?? []).map((s) => ({ startLine: s.startLineNumber, startColumn: s.startColumn, endLine: s.endLineNumber, endColumn: s.endColumn })),
+    lineContent: (line) => editor.getModel()?.getLineContent(line) ?? '',
+    lineMaxColumn: (line) => editor.getModel()?.getLineMaxColumn(line) ?? 1,
+    valueInRange: (r, crlf) =>
+      editor
+        .getModel()
+        ?.getValueInRange(
+          new monaco.Range(r.startLine, r.startColumn, r.endLine, r.endColumn),
+          crlf ? monaco.editor.EndOfLinePreference.CRLF : monaco.editor.EndOfLinePreference.TextDefined,
+        ) ?? '',
+    eol: () => editor.getModel()?.getEOL() ?? '\n',
+    emptySelectionClipboard: () => editor.getOption(monaco.editor.EditorOption.emptySelectionClipboard),
+    paste: (text, pasteOnNewLine, multicursorText) => {
+      editor.trigger(SOURCE, 'paste', { text, pasteOnNewLine, multicursorText: multicursorText === null ? null : [...multicursorText] });
+    },
+    cut: () => {
+      editor.trigger(SOURCE, 'cut', null);
+    },
+    focus: () => {
+      editor.focus();
+    },
+  };
 }
 
 /**

@@ -801,6 +801,10 @@
         },
         "state": {
           "$ref": "#/definitions/EditorViewState"
+        },
+        "edit": {
+          "$ref": "#/definitions/EditorEditState",
+          "description": "M9 (folio-tdo, ADR 0851): what the Edit menu's commands can do in the page now. Older pages leave it out (the host then keeps Undo, Redo, Cut, Copy and Paste off for the page). A page also sends `view.state` when only this changed, at most once per view-state delay; never while it is unchanged."
         }
       },
       "required": [
@@ -808,6 +812,113 @@
         "state"
       ],
       "description": "`view.state` (W->H event, M1): throttled; feeds the status bar and the session."
+    },
+    "EditorEditState": {
+      "type": "object",
+      "properties": {
+        "pane": {
+          "$ref": "#/definitions/EditPane",
+          "description": "The pane the keyboard is in, or was in last (the rendered view in Rendered mode, the editor in Raw mode)."
+        },
+        "canUndo": {
+          "type": "boolean",
+          "description": "The editor's model has something to undo / redo (always false for a read-only editor, where Monaco does neither)."
+        },
+        "canRedo": {
+          "type": "boolean"
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "The editor (or the diff's or version view's editor) is read-only: no Cut, Paste, Undo or Redo."
+        },
+        "hasSelection": {
+          "type": "boolean",
+          "description": "In `pane`: a non-empty selection (the editor) or selected text (the rendered view)."
+        }
+      },
+      "required": [
+        "pane",
+        "canUndo",
+        "canRedo",
+        "readOnly",
+        "hasSelection"
+      ],
+      "description": "`view.state.edit` (M9, ADR 0851)."
+    },
+    "EditPane": {
+      "type": "string",
+      "enum": [
+        "editor",
+        "preview"
+      ],
+      "description": "The part of the editor page the Edit menu acts on: Monaco (the diff's or version view's editor while one is open) or the rendered view.",
+      "fallback": "editor"
+    },
+    "EditCommand": {
+      "type": "string",
+      "enum": [
+        "undo",
+        "redo",
+        "cut",
+        "copy",
+        "paste",
+        "selectAll"
+      ],
+      "description": "The Edit menu's commands (folio-tdo, ADR 0851)."
+    },
+    "EditTarget": {
+      "type": "string",
+      "enum": [
+        "editor",
+        "preview",
+        "none"
+      ],
+      "description": "Where an `editor.edit` ran; `none`: nowhere (another document, nothing to do, read-only, a changed selection).",
+      "fallback": "none"
+    },
+    "EditorEditPayload": {
+      "type": "object",
+      "properties": {
+        "docId": {
+          "type": "string"
+        },
+        "command": {
+          "$ref": "#/definitions/EditCommand"
+        },
+        "text": {
+          "type": "string",
+          "description": "`paste`: the clipboard text."
+        },
+        "expectText": {
+          "type": "string",
+          "description": "`cut`: the text the host put on the clipboard; the page cuts only while its copy text still equals it."
+        }
+      },
+      "required": [
+        "docId",
+        "command"
+      ],
+      "description": "`editor.edit` (H->W request, M9, folio-tdo, ADR 0851): Edit > Undo, Redo, Cut, Copy, Paste or Select All from the host's menu or palette, for the pane of `view.state.edit`. The page never touches the system clipboard (a host menu gives the page no user activation): `copy` answers the text Monaco would copy (or, in the Markdown rendered view, `richCopy` for the host's Copy as Rich Text); `cut` deletes what `copy` answered only while that still equals `expectText` (the host put it on the clipboard first); `paste` inserts `text` (the host read it from the clipboard) through Monaco's own paste. Keyboard shortcuts never come here: Monaco and the views handle them as before."
+    },
+    "EditorEditResult": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "#/definitions/EditTarget"
+        },
+        "text": {
+          "type": "string",
+          "description": "`copy` in the editor or the CSV/plain rendered view: the text for the clipboard. Absent: nothing to copy."
+        },
+        "richCopy": {
+          "type": "boolean",
+          "description": "`copy` in the Markdown rendered view with a selection: the host runs Copy as Rich Text (`clipboard.richSelection`)."
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "description": "`editor.edit` result."
     },
     "ViewRevealPayload": {
       "type": "object",
@@ -2697,6 +2808,41 @@
             "payload"
           ]
         },
+        "editor.edit": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "request"
+            },
+            "direction": {
+              "type": "string",
+              "const": "hostToPage"
+            },
+            "milestone": {
+              "type": "string",
+              "const": "M9"
+            },
+            "timeoutMs": {
+              "type": "number",
+              "const": 10000
+            },
+            "payload": {
+              "$ref": "#/definitions/EditorEditPayload"
+            },
+            "result": {
+              "$ref": "#/definitions/EditorEditResult"
+            }
+          },
+          "required": [
+            "kind",
+            "direction",
+            "milestone",
+            "timeoutMs",
+            "payload",
+            "result"
+          ]
+        },
         "diff.open": {
           "type": "object",
           "properties": {
@@ -3172,6 +3318,7 @@
         "command.invoke",
         "clipboard.pasteImage",
         "editor.action",
+        "editor.edit",
         "diff.open",
         "diff.close",
         "diff.state",

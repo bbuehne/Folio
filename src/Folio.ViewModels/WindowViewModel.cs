@@ -566,7 +566,32 @@ public sealed class WindowViewModel : ObservableObject
         return result.Tab;
     }
 
-    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken)
+    /// <summary>
+    /// The first run's open of Getting Started (ADR 0731 amendment, folio-tdo): the same open as
+    /// <see cref="OpenDocumentAsync(string, bool, CancellationToken)"/> with nothing brought forward, but the new tab is added at the
+    /// end and selected only when the window shows no other tab, so a file the person opened stays in front. A path already open
+    /// anywhere returns its tab unchanged (not selected). Returns the tab, or null when nothing opened.
+    /// </summary>
+    internal async Task<DocumentTabViewModel?> OpenBesideAsync(string path, CancellationToken cancellationToken = default)
+    {
+        if (_isClosed || IdentityOf(path) is not { } fullPath || Directory.Exists(fullPath))
+        {
+            return null;
+        }
+
+        if (_app.FindOpenTab(fullPath) is { } open)
+        {
+            return open;
+        }
+
+        OpenDocumentResult result = await _app.OpenOnceAsync(
+            fullPath, () => LoadIntoNewTabAsync(fullPath, bringForward: false, quiet: false, cancellationToken, keepSelection: true), bringForward: false)
+            .ConfigureAwait(true);
+        return result.Tab;
+    }
+
+    private async Task<OpenDocumentResult> LoadIntoNewTabAsync(
+        string fullPath, bool bringForward, bool quiet, CancellationToken cancellationToken, bool keepSelection = false)
     {
         DocumentLoadResult load;
         try
@@ -642,7 +667,11 @@ public sealed class WindowViewModel : ObservableObject
         tab.History?.Opened(load); // the opening version, from the bytes the load read (ADR 0833); set once the tab is in a window
         if (!quiet)
         {
-            ActiveTab = tab;
+            if (!keepSelection || ActiveTab is null)
+            {
+                ActiveTab = tab;
+            }
+
             _app.RecordRecent(fullPath);
         }
 

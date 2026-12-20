@@ -64,6 +64,31 @@ public class FirstRunNoticeTests
     }
 
     [Fact]
+    public void A_first_run_started_with_a_file_puts_Getting_Started_behind_it_in_the_same_one_window()
+    {
+        using var workspace = new TestWorkspace();
+        string file = workspace.CopyFixture("markdown", "alerts.md");
+        using FolioApp app = FolioApp.Launch(workspace.Args(file), new Dictionary<string, string>
+        {
+            [FirstRunWelcome.TestInstallRootVariable] = SimulatedRoot,
+            [FirstRunWelcome.TestFirstRunVariable] = "1",
+        });
+        Window main = app.WaitForWindow();
+
+        Assert.NotNull(Retry.WhileNull(() => ShownBanner(main), FolioApp.Timeout, Poll).Result);
+        AutomationElement[] tabs = FolioApp.WaitForTabs(main, "alerts.md", "GETTING_STARTED.md");
+        Assert.True(tabs[0].AsTabItem().IsSelected, "The file from the command line must stay in front.");
+        Assert.False(tabs[1].AsTabItem().IsSelected);
+        // Still one window a moment later: the first-run step must not open a window of its own (folio-tdo bug: 2 windows).
+        Assert.False(
+            Retry.WhileFalse(
+                () => app.Application.GetAllTopLevelWindows(app.Automation).Count(w => w.AutomationId == "MainWindow") > 1,
+                TimeSpan.FromSeconds(2),
+                Poll).Success,
+            "A second main window appeared.");
+    }
+
+    [Fact]
     public void Without_a_first_run_there_is_no_notice_and_the_Help_menu_opens_Getting_Started_and_the_User_Guide()
     {
         using var workspace = new TestWorkspace();

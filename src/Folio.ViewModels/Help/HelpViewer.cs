@@ -33,7 +33,7 @@ public sealed class HelpViewer
     /// <summary>Opens <paramref name="document"/> in a tab. False when this build does not ship it or the copy could not be written.</summary>
     public async Task<bool> ShowAsync(HelpDocument document)
     {
-        string? path = _documents.Materialize(document);
+        string? path = Prepare(document);
         if (path is null)
         {
             return false;
@@ -42,4 +42,11 @@ public sealed class HelpViewer
         await _openReadOnly(path).ConfigureAwait(true);
         return true;
     }
+
+    /// <summary>
+    /// Writes the read-only copy of <paramref name="document"/> and returns its path, for a caller that opens it its own way
+    /// (the first run puts it beside the window's documents: <see cref="AppViewModel.ShowFirstRunAsync"/>). Null when this
+    /// build does not ship it or the copy could not be written.
+    /// </summary>
+    public string? Prepare(HelpDocument document) => _documents.Materialize(document);
 }

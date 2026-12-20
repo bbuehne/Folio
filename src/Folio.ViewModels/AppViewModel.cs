@@ -699,6 +699,29 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         });
     }
 
+    /// <summary>
+    /// The whole first-run step after Setup (ADR 0731 amendment): call it after the session's windows, the command line's files
+    /// and any automation window exist. Getting Started joins the most recent window as a tab, selected only when that window
+    /// shows no other document, and the notice shows under that window's menu; only when no window exists is one opened.
+    /// Nothing is brought forward and nothing takes focus (ADR 0114). A Getting Started copy that cannot be written is
+    /// reported in the result (the caller logs it), never with a dialog: the first run must not start with an error box.
+    /// </summary>
+    public async Task<FirstRunShown> ShowFirstRunAsync(Folio.Core.Integration.WelcomeInstallInfo install, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        WindowViewModel window = MostRecentWindow ?? NewWindow();
+        DocumentTabViewModel? guide = null;
+        if (CanShowHelp(Folio.Core.Help.HelpDocument.GettingStarted) && Help!.Prepare(Folio.Core.Help.HelpDocument.GettingStarted) is { } path)
+        {
+            guide = await window.OpenBesideAsync(path, cancellationToken).ConfigureAwait(true);
+        }
+
+        // After the tab, so a screenshot that waits for the notice also finds Getting Started.
+        bool notice = !_disposed && ShowFirstRunNotice(install);
+        return new FirstRunShown(window, notice, guide);
+    }
+
     /// <summary>The id of the Settings page the first-run notice opens.</summary>
     public const string SettingsIntegrationPage = "integration";
 

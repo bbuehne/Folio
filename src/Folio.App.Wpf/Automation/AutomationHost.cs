@@ -29,6 +29,14 @@ internal sealed class AutomationHost : IAutomationHandler
     private readonly AppPaths _paths;
     private readonly ILogger _log;
     private readonly TaskCompletionSource<Shell> _shell = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _firstWindowOpened = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Completes once the first <c>open-window</c> command opened its window. A simulated first run waits for it (ADR 0731
+    /// amendment): Folio.Snap opens the shot's window over the pipe after start-up, and Getting Started joins that window, as it
+    /// joins the command line's window on a real first run.
+    /// </summary>
+    public Task FirstWindowOpened => _firstWindowOpened.Task;
 
     /// <exception cref="InvalidOperationException"><paramref name="paths"/> is not an overridden data directory.</exception>
     public AutomationHost(AppPaths paths, ILogger log)
@@ -133,6 +141,7 @@ internal sealed class AutomationHost : IAutomationHandler
                 _log.LogInformation(
                     "Automation: opened window {WindowId} ({Count} tabs, {Width}x{Height})",
                     window.Id.ToString("N"), window.Tabs.Count, command.Width, command.Height);
+                _firstWindowOpened.TrySetResult();
                 return new AutomationWindowOpened(window.Id.ToString("N"), window.Tabs.Count, activeMode);
             },
             cancellationToken).ConfigureAwait(false);

@@ -46,6 +46,7 @@ internal sealed class PrimaryShell
     private UpdateCoordinator? _startupUpdateCheck;
     private SettingsStore? _settings;
     private Folio.Core.Integration.WelcomeInstallInfo? _firstRunInstall;
+    private Automation.AutomationHost? _automation;
     private readonly CrashHandler _crash;
     private readonly Folio.Core.Diagnostics.RunMarker _runMarker;
     private Folio.Core.Diagnostics.UncleanExit? _previousRun;
@@ -136,6 +137,7 @@ internal sealed class PrimaryShell
         SessionBridge.InboxHostBridge? inbox = null)
     {
         _firstRunInstall = firstRun ? install : null;
+        _automation = automation;
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
             SubscriberFailed = ex => _log.LogError(ex, "A settings subscriber failed"),
@@ -490,11 +492,19 @@ internal sealed class PrimaryShell
         await StartWindowsAsync(options).ConfigureAwait(true);
         if (_firstRunInstall is { } install)
         {
-            // First run after Setup (ADR 0731 amendment): a notice that takes no focus and Getting Started in a tab. Before the
-            // What's new check, so a reinstall over an older data folder shows this notice rather than that one. Nothing waits
-            // for the person: the startup update check below follows the saved setting.
+            // First run after Setup (ADR 0731 amendment): a notice that takes no focus and Getting Started in a tab of the most
+            // recent window, so it runs after the session's and the command line's windows exist (and, in an automation run,
+            // after Folio.Snap's window: it is opened over the pipe after start-up). Before the What's new check, so a reinstall
+            // over an older data folder shows this notice rather than that one. Nothing waits for the person: the startup
+            // update check below follows the saved setting.
             try
             {
+                if (_automation is { } automation)
+                {
+                    _log.LogInformation("First run in an automation run: waiting for the first automation window");
+                    await automation.FirstWindowOpened.ConfigureAwait(true);
+                }
+
                 await ShowFirstRunAsync(install).ConfigureAwait(true);
             }
             catch (Exception ex)
@@ -564,16 +574,21 @@ internal sealed class PrimaryShell
 
     /// <summary>
     /// The first run after Setup (ADR 0731 amendment, owner 2026-12-20): the one-time notice under the menu (what was installed
-    /// for this account, and that nothing in Windows changed; a button to Settings > Windows integration), then Getting Started
-    /// in a read-only tab. Nothing is written to settings and nothing takes focus.
+    /// for this account, and that nothing in Windows changed; a button to Settings > Windows integration) and Getting Started in
+    /// a read-only tab of the most recent window, behind a document that window already shows. Nothing is written to settings
+    /// and nothing takes focus.
     /// </summary>
     private async Task ShowFirstRunAsync(Folio.Core.Integration.WelcomeInstallInfo install)
     {
-        AppViewModel app = _appViewModel!;
-        bool notice = app.ShowFirstRunNotice(install);
-        bool guide = app.CanShowHelp(Folio.Core.Help.HelpDocument.GettingStarted)
-            && await app.ShowHelpAsync(Folio.Core.Help.HelpDocument.GettingStarted).ConfigureAwait(true);
-        _log.LogInformation("First run: notice shown {Notice}, Getting Started opened {Guide} (simulated install {Simulated})", notice, guide, install.Simulated);
+        Folio.ViewModels.Help.FirstRunShown shown = await _appViewModel!.ShowFirstRunAsync(install).ConfigureAwait(true);
+        _log.LogInformation(
+            "First run: notice shown {Notice}, Getting Started opened {Guide} (selected {Selected}) in window {WindowId} with {Tabs} tabs (simulated install {Simulated})",
+            shown.NoticeShown,
+            shown.GettingStarted is not null,
+            shown.GettingStarted is { } tab && ReferenceEquals(shown.Window.ActiveTab, tab),
+            shown.Window.Id.ToString("N"),
+            shown.Window.Tabs.Count,
+            install.Simulated);
     }
 
     private async Task StartWindowsAsync(LaunchOptions options)

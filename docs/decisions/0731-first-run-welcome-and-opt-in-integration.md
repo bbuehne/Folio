@@ -114,6 +114,15 @@ better than a dialog. Nothing about the opt-in rule changes: PATH and file assoc
   build output) and `FirstRunNoticeTests` (FlaUI: a simulated first run shows the notice without focus, opens Getting Started,
   and the button opens Windows integration). `FirstRunWelcomeTests` (Core) stay as they were. Folio.Snap: the `welcome` shots
   left `m7.snap.json`; `m9-first-run.snap.json` (manifest field `simulatedFirstRun`) shoots the notice.
+- **Which window (fix, 2026-12-20, found with Folio.Snap: "Main windows found: 2").** The first-run step runs after the
+  session's windows, the command line's files and, in an automation run, Folio.Snap's first window (`AutomationHost
+  .FirstWindowOpened`: that window is opened over the pipe after start-up) exist. `AppViewModel.ShowFirstRunAsync` puts
+  Getting Started as a tab in the most recent window (`WindowViewModel.OpenBesideAsync`): at the end, not selected when the
+  window already shows a document, selected when it is otherwise empty; a Getting Started tab already open stays where it is.
+  The notice shows in that window's bar (the bar is shared by every main window). Only when no window exists is one opened.
+  Nothing is brought forward, and a copy that cannot be written is logged, not shown as an error dialog. Tests: ViewModels
+  `HelpMenuTests` (with a file, without files, no window at all, most recent of two windows, no first run, already open),
+  UiTests `FirstRunNoticeTests` (a first run started with a file: one window, the file in front).
 
 **Consequences.** Setup still changes nothing beyond Velopack's own uninstall entry and shortcut. A person who dismisses the
 notice without reading it finds the same facts in Getting Started and the choices in Settings. Not verified: the notice on a
@@ -127,7 +136,7 @@ the menu).
 ### Platforms
 
 - **Logic:** Core (`FirstRunWelcome` decides when and what; `HelpDocuments` copies the shipped documents) and ViewModels
-  (`RecoveryNoticeViewModel.ShowFirstRun`, `HelpViewer`, `AppViewModel.ShowFirstRunNotice`/`ShowHelpAsync`); the shell only
+  (`RecoveryNoticeViewModel.ShowFirstRun`, `HelpViewer`, `AppViewModel.ShowFirstRunAsync`/`ShowFirstRunNotice`/`ShowHelpAsync`); the shell only
   draws the bar and opens the tab.
 - **Platform services:** "first run after install" comes from the installer (Velopack's `OnFirstRun` on Windows) and the install
   facts from the install layout; both are read in the shell and handed to Core as plain values. Opening a tab and opening

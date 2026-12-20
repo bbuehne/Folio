@@ -290,6 +290,125 @@ public sealed class HelpMenuTests : IDisposable
         Assert.Null(h.ReadFile()); // showing it never writes settings
     }
 
+    // ---- the first-run step: which window gets Getting Started and the notice ----
+
+    /// <summary>An app with the notice bar and a help viewer that ships Getting Started, as the shell attaches them.</summary>
+    private RecoveryNoticeViewModel AttachFirstRun(TestApp t)
+    {
+        var notice = new RecoveryNoticeViewModel(_ => true, @"C:\logs");
+        t.App.AttachRecoveryNotice(notice);
+        t.App.AttachHelp(CreateViewer(t, (HelpDocuments.GettingStartedFileName, "# Getting started\n")));
+        return notice;
+    }
+
+    [Fact]
+    public async Task A_first_run_with_a_file_puts_Getting_Started_behind_the_file_in_its_window_with_the_notice()
+    {
+        using var t = new TestApp();
+        using var dir = new TempDir();
+        RecoveryNoticeViewModel notice = AttachFirstRun(t);
+        string file = dir.Write("notes.md", "# Notes\n");
+        await t.App.OpenPathsAsync([file], newWindow: false, Ct); // the command line's file, before the first-run step
+        WindowViewModel window = Assert.Single(t.App.Windows);
+        int activations = t.WindowManager.Activated.Count;
+
+        FirstRunShown shown = await t.App.ShowFirstRunAsync(Install, Ct);
+
+        Assert.Same(window, Assert.Single(t.App.Windows)); // no second window
+        Assert.Same(window, shown.Window);
+        Assert.Equal(["notes.md", HelpDocuments.GettingStartedFileName], window.Tabs.Select(tab => Path.GetFileName(tab.FilePath)));
+        Assert.Equal(file, window.ActiveTab!.FilePath); // the person's file stays in front
+        Assert.Same(window.Tabs[1], shown.GettingStarted);
+        Assert.True(shown.NoticeShown);
+        Assert.Equal(RecoveryNoticeKind.FirstRun, notice.Kind); // the bar under every main window's menu, this one included
+        Assert.Equal(activations, t.WindowManager.Activated.Count); // nothing brought forward (ADR 0114)
+        Assert.Empty(t.Dialogs.Errors);
+    }
+
+    [Fact]
+    public async Task A_first_run_without_files_shows_Getting_Started_selected_in_the_one_window_with_the_notice()
+    {
+        using var t = new TestApp();
+        RecoveryNoticeViewModel notice = AttachFirstRun(t);
+        WindowViewModel window = t.App.NewWindow(); // the start-up window of a start without files
+
+        FirstRunShown shown = await t.App.ShowFirstRunAsync(Install, Ct);
+
+        Assert.Same(window, Assert.Single(t.App.Windows));
+        Assert.Same(window, shown.Window);
+        DocumentTabViewModel tab = Assert.Single(window.Tabs);
+        Assert.Equal(HelpDocuments.GettingStartedFileName, Path.GetFileName(tab.FilePath));
+        Assert.Same(tab, window.ActiveTab); // nothing else to show: Getting Started is in front
+        Assert.Equal(RecoveryNoticeKind.FirstRun, notice.Kind);
+        Assert.Empty(t.WindowManager.Activated);
+    }
+
+    [Fact]
+    public async Task A_first_run_with_no_window_at_all_opens_exactly_one()
+    {
+        using var t = new TestApp();
+        AttachFirstRun(t);
+
+        FirstRunShown shown = await t.App.ShowFirstRunAsync(Install, Ct);
+
+        Assert.Same(shown.Window, Assert.Single(t.App.Windows));
+        Assert.Same(shown.GettingStarted, shown.Window.ActiveTab);
+        Assert.True(shown.NoticeShown);
+    }
+
+    [Fact]
+    public async Task A_first_run_joins_the_most_recent_window_and_leaves_the_others_alone()
+    {
+        using var t = new TestApp();
+        using var dir = new TempDir();
+        AttachFirstRun(t);
+        WindowViewModel restored = t.App.NewWindow(); // e.g. the empty start-up window
+        await t.App.OpenPathsAsync([dir.Write("shot.md", "# Shot\n")], newWindow: true, Ct); // e.g. Folio.Snap's window
+        WindowViewModel recent = t.App.MostRecentWindow!;
+        Assert.NotSame(restored, recent);
+
+        FirstRunShown shown = await t.App.ShowFirstRunAsync(Install, Ct);
+
+        Assert.Same(recent, shown.Window);
+        Assert.Equal(2, t.App.Windows.Count);
+        Assert.Empty(restored.Tabs);
+        Assert.Equal(["shot.md", HelpDocuments.GettingStartedFileName], recent.Tabs.Select(tab => Path.GetFileName(tab.FilePath)));
+        Assert.Equal("shot.md", Path.GetFileName(recent.ActiveTab!.FilePath));
+    }
+
+    [Fact]
+    public async Task Without_a_first_run_a_start_with_a_file_has_no_notice_and_no_Getting_Started()
+    {
+        // The shell calls ShowFirstRunAsync only when FirstRunWelcome.ShowAtStart says so (Core tests cover that decision).
+        using var t = new TestApp();
+        using var dir = new TempDir();
+        RecoveryNoticeViewModel notice = AttachFirstRun(t);
+
+        await t.App.OpenPathsAsync([dir.Write("notes.md", "# Notes\n")], newWindow: false, Ct);
+
+        WindowViewModel window = Assert.Single(t.App.Windows);
+        Assert.Equal("notes.md", Path.GetFileName(Assert.Single(window.Tabs).FilePath));
+        Assert.False(notice.IsNoticeVisible);
+    }
+
+    [Fact]
+    public async Task A_first_run_leaves_a_Getting_Started_tab_restored_with_the_session_where_it_is()
+    {
+        using var t = new TestApp();
+        using var dir = new TempDir();
+        AttachFirstRun(t);
+        await t.App.ShowHelpAsync(HelpDocument.GettingStarted); // e.g. restored from an earlier install's session
+        string file = dir.Write("notes.md", "# Notes\n");
+        await t.App.OpenPathsAsync([file], newWindow: false, Ct);
+        WindowViewModel window = Assert.Single(t.App.Windows);
+
+        FirstRunShown shown = await t.App.ShowFirstRunAsync(Install, Ct);
+
+        Assert.Equal(2, window.Tabs.Count); // not opened twice
+        Assert.Same(window.Tabs[0], shown.GettingStarted);
+        Assert.Equal(file, window.ActiveTab!.FilePath);
+    }
+
     [Fact]
     public void Showing_Settings_on_a_page_clears_a_search_and_selects_that_page()
     {

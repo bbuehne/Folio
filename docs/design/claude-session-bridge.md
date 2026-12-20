@@ -294,6 +294,9 @@ CC-Docket and the owner are also drafting a permanent **CC-Docket server** (`cc-
 branch) that Folio, a phone page, a native Folio phone app and Minuit would connect to, with ADR 0840's format as a candidate for
 client connections. Not built; may change how Folio connects (shape b, folio-ltg.8).
 
+**Update 2026-12-20:** that server now exists and is named **Eponine** (repository bbuehne/eponine, formerly docket-server). It relays
+CC-Docket items to the owner's phone and browser. "The docket server" elsewhere in Folio's docs and ADRs means Eponine.
+
 ### Answers to questions Claude moved on from (2026-12-18, CC-Docket commit bf9f8d2, owner decision)
 
 An answer to an item whose status is `assumed` (Claude went ahead on a guess and may have built on it) must be reviewed before it

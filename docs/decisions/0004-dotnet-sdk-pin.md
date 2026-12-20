@@ -1,4 +1,13 @@
-# 0004. Pin the .NET SDK with global.json (10.0.302, latestPatch, no prerelease)
+# 0004. Pin the .NET SDK with global.json (10.0.405 since 2026-12-20, latestPatch, no prerelease)
+
+> **Amendment 2026-12-20 (owner decision): the pin moves to 10.0.405**, the newest .NET 10 SDK (feature band 4xx, released
+> 2026-12-08). 10.0.302 was chosen only because it was the SDK on the machine that built M0, not for a reason. Every band
+> builds the same .NET 10 runtime; the bands differ in tooling (compiler, analyzers, Apple and Android workloads). The macOS
+> spike (ADR 0850) found that Apple builds need the 4xx band: workload set 10.405.1 is the one for Xcode 27.2, while the newest
+> 3xx workloads need Xcode 26.6. One SDK for the whole repo keeps Core and ViewModels built the same way on every platform.
+> `rollForward` stays `latestPatch` (now: the highest installed 10.0.4xx >= 10.0.405); CI installs it through
+> `actions/setup-dotnet` from `global.json` as before. The rest of this ADR is the original decision, with 302/3xx read as
+> 405/4xx. Releases from 0.9.13 on are built with it.
 
 - **Status:** Accepted (revisit)
 - **Date:** 2026-12-09

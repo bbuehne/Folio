@@ -36,8 +36,8 @@ rule that fires either fixes the code or sets the rule's severity in
   CA rules.
 - Some useful rules (for example around `ConfigureAwait`, disposal, globalization)
   are not enforced until the revisit task runs; reviewers watch for them.
-- `latest` follows the SDK; with the SDK pinned to the 10.0.3xx band
-  (ADR 0004) the rule set changes only when the SDK does.
+- `latest` follows the SDK; with the SDK pinned to one feature band
+  (ADR 0004; 10.0.4xx since 2026-12-20) the rule set changes only when the SDK does.
 
 ## Alternatives considered
 

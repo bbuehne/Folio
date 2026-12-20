@@ -18,7 +18,7 @@ Status meanings:
 | [0001](0001-record-decisions-as-adrs.md) | Record decisions as ADRs in docs/decisions | Accepted | 2026-12-09 |
 | [0002](0002-github-repo-private-mit.md) | Repository: GitHub bbuehne/Folio, private, MIT license | Accepted | 2026-12-09 |
 | [0003](0003-bridge-webview2-monaco-in-m1.md) | Bridge, WebView2 hosting and Monaco move into M1 | Accepted | 2026-12-09 |
-| [0004](0004-dotnet-sdk-pin.md) | Pin the .NET SDK with global.json (10.0.302, latestPatch, no prerelease) | Accepted (revisit) | 2026-12-09 |
+| [0004](0004-dotnet-sdk-pin.md) | Pin the .NET SDK with global.json (10.0.405 since 2026-12-20, latestPatch, no prerelease) | Accepted (revisit) | 2026-12-09 |
 | [0005](0005-analyzer-baseline.md) | Analyzer baseline: AnalysisLevel=latest, AnalysisMode not Recommended (yet) | Accepted (revisit) | 2026-12-09 |
 | [0006](0006-byte-exact-fixtures.md) | Keep the fixture corpus byte-exact in git and in editors | Accepted | 2026-12-09 |
 | [0007](0007-graphify-output-in-git.md) | Ignore graphify-out/ except GRAPH_REPORT.md | Accepted (revisit) | 2026-12-09 |

@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "id": "w-9",
+  "kind": "event",
+  "type": "view.state",
+  "payload": {
+    "docId": "d-7f3a",
+    "state": {
+      "cursor": { "line": 3, "column": 1 },
+      "selections": [{ "anchor": { "line": 3, "column": 1 }, "active": { "line": 3, "column": 6 } }],
+      "firstVisibleLine": 1,
+      "scrollTop": 0,
+      "zoom": 1,
+      "viewMode": "split"
+    },
+    "edit": { "pane": "editor", "canUndo": true, "canRedo": false, "readOnly": false, "hasSelection": true }
+  }
+}

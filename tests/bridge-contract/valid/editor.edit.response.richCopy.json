@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-94",
+  "kind": "response",
+  "type": "editor.edit",
+  "correlationId": "h-94",
+  "payload": { "target": "preview", "richCopy": true }
+}

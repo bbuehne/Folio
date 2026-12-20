@@ -18,6 +18,12 @@ public interface IHtmlViewSelection
 {
     /// <summary>The JSON of the script's answer, untrusted; null when there is no page to ask. Call on any thread.</summary>
     Task<string?> ReadSelectionJsonAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Edit > Select All (folio-tdo, ADR 0851): runs Folio's fixed script <see cref="UserContentScripts.SelectAll"/> in the view, the same
+    /// way as <see cref="ReadSelectionJsonAsync"/>. True when it ran; false when there is no page to ask. Call on any thread.
+    /// </summary>
+    Task<bool> SelectAllAsync(CancellationToken cancellationToken) => Task.FromResult(false);
 }
 
 /// <summary>Copy as Rich Text of <see cref="HtmlPreviewSession"/> (folio-u6y.8, ADR 0623).</summary>
@@ -33,6 +39,28 @@ public sealed partial class HtmlPreviewSession
 
     /// <summary>The view that reads its selection, or null to detach (UI thread).</summary>
     public void AttachSelectionReader(IHtmlViewSelection? reader) => _selection = reader;
+
+    /// <summary>
+    /// Edit > Select All in the rendered view (folio-tdo, ADR 0851), UI thread: everything the page shows is selected, or the text of
+    /// its focused field. False when there is no rendered view or page now. Never throws for a page that is gone or does not answer.
+    /// </summary>
+    public async Task<bool> SelectAllAsync(CancellationToken cancellationToken = default)
+    {
+        if (_disposed || _tab.ViewMode == TabViewMode.Raw || State.DocumentUri is null || _selection is not { } view)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await view.SelectAllAsync(cancellationToken).WaitAsync(SelectionReadTimeout, cancellationToken).ConfigureAwait(true);
+        }
+        catch (TimeoutException)
+        {
+            _log.LogWarning("HTML view of {Title}: Select All was not answered in time", _tab.Title);
+            return false;
+        }
+    }
 
     /// <summary>
     /// Copies what is selected in the rendered view (UI thread). The view answers with the selection's HTML (untrusted), which

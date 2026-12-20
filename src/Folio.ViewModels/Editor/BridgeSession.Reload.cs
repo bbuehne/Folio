@@ -66,6 +66,9 @@ internal interface IEditorPageLink
     void CloseHistoryView()
     {
     }
+
+    /// <summary>Runs an Edit menu command in the page (<see cref="BridgeSession.RunEditAsync"/>, ADR 0851).</summary>
+    Task RunEditAsync(EditCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>A text replacement sent to the page first (ADR 0347, 0511).</summary>

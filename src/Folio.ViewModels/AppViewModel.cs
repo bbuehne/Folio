@@ -128,6 +128,27 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     internal IClipboard Clipboard => _clipboard;
 
+    /// <summary>
+    /// The shell's text boxes for the Edit menu (folio-tdo, ADR 0851): when the keyboard is in one, Undo, Redo, Cut, Copy, Paste and
+    /// Select All are its. Set by the shell at start-up; until then (and in tests) the Edit menu always goes to the active document.
+    /// </summary>
+    public ITextInputEditing TextInputEditing { get; set; } = NoTextInputEditing.Instance;
+
+    /// <summary>
+    /// Re-reads the enabled state of the Edit menu's six commands only (ADR 0851): the shell calls it when the Edit menu opens (the
+    /// keyboard may have moved into or out of a text box), and a tab when its page reported a new edit state.
+    /// </summary>
+    public void NotifyEditCommandsChanged()
+    {
+        foreach (string id in global::Folio.ViewModels.Commands.EditCommands.Ids)
+        {
+            if (_commands.TryGet(id, out global::Folio.ViewModels.Commands.FolioCommand? command))
+            {
+                command!.NotifyEnabledChanged();
+            }
+        }
+    }
+
     internal IUiDispatcher Dispatcher => _dispatcher;
 
     /// <summary>The session coordinator, once one is attached (session restore and hot exit, ADR 0100).</summary>

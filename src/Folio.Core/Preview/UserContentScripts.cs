@@ -199,6 +199,24 @@ public static class UserContentScripts
         + " return { kind: 'selection', html: parts.join('') };"
         + "})()";
 
+    /// <summary>
+    /// Edit > Select All in the isolated HTML view (folio-tdo, ADR 0851): selects the text of the focused text field (<c>textarea</c> or
+    /// an <c>input</c> that has text), else everything in <c>body</c>, as a browser's Select All does. Evaluates to true when it selected
+    /// something. A constant run like <see cref="ReadSelection"/> (an isolated world when the browser allows it); it reads nothing and
+    /// sends nothing back but the flag.
+    /// </summary>
+    public const string SelectAll =
+        "(() => {"
+        + " const active = document.activeElement;"
+        + " if (active && (active.localName === 'textarea' || active.localName === 'input') && typeof active.select === 'function') {"
+        + "  try { active.select(); return true; } catch (e) { }"
+        + " }"
+        + " const selection = document.getSelection();"
+        + " if (!selection || !document.body) return false;"
+        + " selection.selectAllChildren(document.body);"
+        + " return true;"
+        + "})()";
+
     // ---- Printing a scripted page as shown (ADR 0849, folio-o6j) ------------------------------------------------------------
 
     /// <summary>The name of the isolated world the print probe runs in.</summary>

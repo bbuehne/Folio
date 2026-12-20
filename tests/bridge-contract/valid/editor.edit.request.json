@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "id": "h-91",
+  "kind": "request",
+  "type": "editor.edit",
+  "payload": { "docId": "d-7f3a", "command": "paste", "text": "first line\r\nsecond line" }
+}

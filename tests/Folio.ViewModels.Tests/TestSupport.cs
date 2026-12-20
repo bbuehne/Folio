@@ -147,13 +147,27 @@ internal sealed class FakeClipboard : IClipboard
     /// <summary>How many times the image was read.</summary>
     public int ImageReads { get; private set; }
 
+    /// <summary>When set, <see cref="SetTextAsync"/> throws it (a clipboard held by another program).</summary>
+    public IOException? TextWriteFailure { get; set; }
+
+    /// <summary>When set, <see cref="GetTextAsync"/> throws it (the clipboard could not be read).</summary>
+    public IOException? TextReadFailure { get; set; }
+
+    /// <summary>Puts <paramref name="text"/> on the clipboard as another program would.</summary>
+    public void Hold(string? text) => Text = text;
+
     public Task SetTextAsync(string text)
     {
+        if (TextWriteFailure is { } failure)
+        {
+            return Task.FromException(failure);
+        }
+
         Text = text;
         return Task.CompletedTask;
     }
 
-    public Task<string?> GetTextAsync() => Task.FromResult(Text);
+    public Task<string?> GetTextAsync() => TextReadFailure is { } failure ? Task.FromException<string?>(failure) : Task.FromResult(Text);
 
     /// <summary>The last rich text placed (Copy as Rich Text); the plain text is also in <see cref="Text"/>.</summary>
     public ClipboardRichText? RichText { get; private set; }

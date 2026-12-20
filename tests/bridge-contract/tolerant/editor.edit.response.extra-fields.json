@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-96",
+  "kind": "response",
+  "type": "editor.edit",
+  "correlationId": "h-96",
+  "payload": { "target": "editor", "text": "x", "futureField": 1 }
+}

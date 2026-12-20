@@ -1009,6 +1009,11 @@ public sealed class WindowViewModel : ObservableObject
         {
             _app.NotifyActivityFeedsOfTabs(); // the feeds' "open in a tab" flags (ADR 0835)
         }
+
+        if (e.PropertyName is nameof(DocumentTabViewModel.PageEditState) && ReferenceEquals(sender, _activeTab))
+        {
+            _app.NotifyEditCommandsChanged(); // Undo, Redo, Cut, Copy, Paste and Select All follow the page (ADR 0851)
+        }
     }
 
     /// <summary>The editor page of a tab reported the user's wheel, keys or pointer: scrolling holds follow mode (ADR 0835).</summary>

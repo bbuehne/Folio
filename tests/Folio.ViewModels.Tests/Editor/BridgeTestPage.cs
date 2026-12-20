@@ -81,6 +81,12 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     /// <summary>The <c>clipboard.richSelection</c> payloads the host sent, in order.</summary>
     public ConcurrentQueue<ClipboardRichSelectionPayload> RichSelectionRequests { get; } = new();
 
+    /// <summary>The <c>editor.edit</c> requests received (ADR 0851).</summary>
+    public ConcurrentQueue<EditorEditPayload> EditRequests { get; } = new();
+
+    /// <summary>The answer to an <c>editor.edit</c>; null answers <c>target: editor</c> with nothing else.</summary>
+    public Func<EditorEditPayload, EditorEditResult>? EditAnswer { get; set; }
+
     /// <summary>What the page answers <c>clipboard.richSelection</c> with; null answers "nothing selected".</summary>
     public ClipboardRichSelectionResult? RichSelection { get; set; }
 
@@ -440,6 +446,15 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
                 ExportHtmlResult result = ExportResult?.Invoke(version)
                     ?? new ExportHtmlResult { Html = "<!DOCTYPE html><p>empty</p>", Images = [], Version = version, BlockErrors = 0 };
                 await ReplyAsync(request, result, BridgeJsonContext.Default.ExportHtmlResult);
+                break;
+            }
+
+            case "editor.edit":
+            {
+                EditorEditPayload edit = payload.Deserialize(BridgeJsonContext.Default.EditorEditPayload)!;
+                EditRequests.Enqueue(edit);
+                EditorEditResult editAnswer = EditAnswer?.Invoke(edit) ?? new EditorEditResult { Target = EditTarget.Editor };
+                await ReplyAsync(request, editAnswer, BridgeJsonContext.Default.EditorEditResult);
                 break;
             }
 

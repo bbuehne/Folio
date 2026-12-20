@@ -199,6 +199,24 @@ public static class CommandIds
     /// <summary>Convert the active tab's line endings to CRLF.</summary>
     public const string LineEndingCrLf = "lineEnding.crlf";
 
+    /// <summary>Edit > Undo (folio-tdo, ADR 0851): the focused text box, else the active tab's editor. Ctrl+Z itself stays the editor's and the text box's.</summary>
+    public const string EditUndo = "edit.undo";
+
+    /// <summary>Edit > Redo (ADR 0851); Ctrl+Y stays the editor's and the text box's.</summary>
+    public const string EditRedo = "edit.redo";
+
+    /// <summary>Edit > Cut (ADR 0851); Ctrl+X stays the editor's and the text box's.</summary>
+    public const string EditCut = "edit.cut";
+
+    /// <summary>Edit > Copy (ADR 0851): the editor's text, or the rendered view's selection (rich text for Markdown and HTML).</summary>
+    public const string EditCopy = "edit.copy";
+
+    /// <summary>Edit > Paste (ADR 0851): the clipboard's text into the focused text box or the editor.</summary>
+    public const string EditPaste = "edit.paste";
+
+    /// <summary>Edit > Select All (ADR 0851): the focused text box, the editor or the rendered view.</summary>
+    public const string EditSelectAll = "edit.selectAll";
+
     /// <summary>"Format Markdown Table": align the pipes of the GFM table at the caret in the active Markdown tab (ADR 0243).</summary>
     public const string MarkdownFormatTable = "markdown.formatTable";
 

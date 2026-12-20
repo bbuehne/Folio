@@ -224,6 +224,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             Interlocked.Exchange(ref _resyncing, 0);
             SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
             SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
+            _tab.NotePageEditState(null); // the new page reports its own once it shows the document (ADR 0851)
             UpdateRenderState();
             SignalIdle();
         }).ConfigureAwait(false);
@@ -397,6 +398,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             }
 
             _tab.NoteChangeMarkCount(0); // the marks went with the page (ADR 0834)
+            _tab.NotePageEditState(null); // no page, no Edit commands for it (ADR 0851)
         }
 
         _pageEdit = null;
@@ -837,6 +839,8 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             _tab.ViewState = next;
         }
+
+        _tab.NotePageEditState(payload.Edit); // the Edit menu's enablement (ADR 0851); null from a page older than M9
     }
 
     private void OnViewReady(ViewReadyPayload payload)

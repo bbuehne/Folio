@@ -1,0 +1,8 @@
+{
+  "v": 1,
+  "id": "w-95",
+  "kind": "response",
+  "type": "editor.edit",
+  "correlationId": "h-95",
+  "payload": { "target": "none" }
+}

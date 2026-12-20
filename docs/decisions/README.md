@@ -265,7 +265,7 @@ Status meanings:
 | [0723](0723-registry-seam-and-test-isolation.md) | Registry writes go through a seam; tests never reach the real hive | Accepted (revisit) | 2026-12-11 |
 | [0724](0724-integration-in-the-velopack-hooks-and-the-settings-follower.md) | Integration runs in the Velopack hooks and, for the toggles, in an installed primary (amended: PATH is the opt-in setting `shell.folioOnPath`, folio-4x5.12) | Accepted (revisit) | 2026-12-11 |
 | [0730](0730-icons-and-product-art.md) | Icons are hand-drawn SVGs rendered to multi-size .ico; generated art only for background plates | Accepted (revisit) | 2026-12-11 |
-| [0731](0731-first-run-welcome-and-opt-in-integration.md) | A first-run Welcome says what was installed; PATH and associations are opt-in choices made there or in Settings | Accepted (revisit) | 2026-12-11 |
+| [0731](0731-first-run-welcome-and-opt-in-integration.md) | A first-run Welcome says what was installed; PATH and associations are opt-in choices made there or in Settings (amended 2026-12-20: a notice and Getting Started replace the window) | Accepted (revisit) | 2026-12-11 |
 | [0732](0732-pre-install-confirm-screen-bootstrapper.md) | Pre-install confirm screen: `Folio-Setup.exe`, a NativeAOT bootstrapper with Velopack's Setup inside | Accepted (revisit) | 2026-12-11 |
 | [0733](0733-files-open-in-the-rendered-view-by-default.md) | Files open in the rendered view by default (`view.defaultMode`); a line reveal shows the editor | Accepted (revisit) | 2026-12-11 |
 | [0734](0734-content-zoom-for-every-view-and-interface-size.md) | Content zoom for every view of a tab, interface size for the shell, Windows text size | Accepted (revisit) | 2026-12-11 |

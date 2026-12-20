@@ -835,7 +835,7 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
 - **Packaging.** `tools/packaging/Pack-Folio.ps1`: self-contained win-x64 publish (web layer included), `vpk pack --framework webview2`, output in `artifacts/` (ignored). CI `package` job: artifact only. `.github/workflows/release.yml`: manual dispatch, draft release only. Unsigned (ADR 0704).
 - **Preview handler.** The updater kills processes under `current\`; the preview handler (folio-4x5.4) is out of process and tolerates that (ADR 0706, 0736; section 8.4). `Pack-Folio.ps1` publishes it self-contained to its own folder and merges it beside `Folio.exe` (identical shared files only; the app's `WindowsBase.dll` wins).
 
-### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH, first-run Welcome, make Folio the default (SPEC 5.9, folio-4x5.2, folio-4x5.3, folio-4x5.9, folio-4x5.12, folio-4x5.14, ADR 0720 to 0724, 0731, 0735, 0737)
+### 8.3 Windows integration: file associations, "Open with Folio", `folio` on PATH, first run, make Folio the default (SPEC 5.9, folio-4x5.2, folio-4x5.3, folio-4x5.9, folio-4x5.12, folio-4x5.14, ADR 0720 to 0724, 0731, 0735, 0737)
 
 **[implemented; not yet run in a real install: RELEASING.md 8.1, folio-4x5.8]**
 
@@ -849,24 +849,30 @@ Consequence of the Velopack fact: if the packId were `Folio`, the install root w
   migration then `Apply(associations, folioOnPath)`; `Uninstall`; notifying only on change), `ShellIntegrationPolicy` and
   `ShellIntegrationFollower` (ADR 0724, 0731). PATH follows `shell.folioOnPath` (default off, owner decision q15); an install
   from before the setting keeps its entry (`MigratePathSetting` writes true when the key is not in settings.json and the entry
-  is on PATH; `SettingsStore.IsSetInFile` tells the two apart). `FirstRunWelcome` decides what the Welcome describes and when
-  it opens by itself.
+  is on PATH; `SettingsStore.IsSetInFile` tells the two apart). `FirstRunWelcome` decides what the first-run notice describes and
+  when it shows.
   `IShellChangeNotifier` seams `SHChangeNotify` and the `WM_SETTINGCHANGE` broadcast.
 - **Paths.** Everything points into `<root>\current\` (ADR 0721): associations start `current\Folio.exe`, PATH holds
   `current\bin`. Velopack replaces `current\` in place, so the paths survive updates; the after-update hook re-applies.
 - **Shell.** `VelopackStartup` adds the after-install and after-update hooks and extends the before-uninstall hook;
   `Integration/WindowsShellChangeNotifier` is the real notifier; `Integration/ShellIntegrationStartup` starts the follower in
   `PrimaryShell.Run` only for an installed copy without `--data-dir` or `--automation`. `VelopackApp.OnFirstRun` sets
-  `VelopackStartup.IsFirstRun`; the primary then opens `Welcome/WelcomeWindow` (a thin view over ViewModels
-  `Welcome/WelcomeViewModel`, through `IWelcomePresenter`/`AppViewModel.AttachWelcome`; also File > Welcome to Folio,
-  `app.welcome`) after the windows and before the startup update check. Nothing is written before Done (ADR 0731).
+  `VelopackStartup.IsFirstRun`; after the windows the primary shows the first-run notice (`AppViewModel.ShowFirstRunNotice`:
+  `RecoveryNoticeViewModel.ShowFirstRun` in the `Controls/RecoveryBanner` bar, no focus; its button opens Settings on the
+  Windows integration page) and opens Getting Started in a read-only tab (ADR 0731 amendment, owner 2026-12-20: the Welcome
+  window is gone). Nothing is written to settings; the startup update check follows the saved setting.
+- **Help (folio-tdo).** The build copies `docs/USER_GUIDE.md`, `docs/GETTING_STARTED.md` and the pictures the guide shows to
+  `<output>\docs\`. Core `Help/HelpDocuments` copies a document byte for byte into `<Cache>\Help` (marked read-only, pictures
+  beside it) and ViewModels `Help/HelpViewer` opens that copy in a tab (`AppViewModel.AttachHelp`, `help.userGuide` F1,
+  `help.gettingStarted`), so a save never reaches the install folder. `help.keyboardShortcuts` is the command palette with
+  `shortcutsOnly`; `help.about` is the shell's choice dialog.
 - **Make Folio the default (folio-4x5.14, ADR 0735).** `FileAssociations` also registers Folio as a capable application
   (`Software\RegisteredApplications\Folio` = `Software\Folio\Capabilities`: `ApplicationName`, `ApplicationDescription`,
   `ApplicationIcon`, `FileAssociations\.ext` = ProgID for the enabled types). Core `DefaultApps` reads who opens each type
   (`Check`, read only, via `IAssociationQuery`; `WindowsAssociationQuery` = `AssocQueryStringW` ProgID and `open` executable)
   and holds the page URI `ms-settings:defaultapps?registeredAppUser=Folio`. ViewModels `Integration/DefaultAppViewModel`
-  (attached by `AppViewModel.AttachDefaultApp`, shown in Settings and the Welcome) offers once per run (`OfferAtStart`, from
-  `PrimaryShell.StartAsync` after the Welcome) and re-checks on `Application.Activated` after opening Settings, through
+  (attached by `AppViewModel.AttachDefaultApp`, shown in Settings) offers once per run (`OfferAtStart`, from
+  `PrimaryShell.StartAsync` after the windows and the first-run notice) and re-checks on `Application.Activated` after opening Settings, through
   `Shell/IDefaultAppsLauncher`. App.Wpf: `Controls/DefaultAppBanner` under the menu, `Integration/DefaultAppStartup` (installed
   copies only; the `FOLIO_TEST_DEFAULT_APPS` hook with fakes for test runs). Setting `fileAssociations.askToMakeDefault`.
 - **`src/Folio.Cli`** (assembly `folio`, references nothing of Folio): the launcher published NativeAOT to

@@ -85,7 +85,7 @@ That is expected for an unsigned program. It does not mean the file is damaged. 
 What the installer does:
 - It describes what it will do and asks you to choose Install or Cancel.
 - It needs **no administrator rights**. It installs for your account only, in `%LOCALAPPDATA%\FolioApp`, and adds a Start menu shortcut.
-- On first start, a **Welcome** window offers (all off until you tick them) to add `folio` to your PATH and to make Folio the default app for Markdown and HTML. Nothing changes until you press Done.
+- On first start, a notice under the menu says what Setup installed and that it changed no file associations and no PATH, and Folio opens a short Getting Started page. The notice's **Windows integration** button opens the Settings page where you can add `folio` to your PATH and make Folio the default app for Markdown and HTML (all off until you turn them on).
 
 **Uninstall:** Windows Settings, Apps, Installed apps, Folio, Uninstall. Your documents are never touched. Folio leaves its settings and logs in `%APPDATA%\Folio` and `%LOCALAPPDATA%\Folio`. Delete those by hand to remove everything.
 
@@ -127,7 +127,7 @@ folio --wait notes.md           wait until the tab is closed, then exit
 folio --help                    show all options
 ```
 
-Turn on "Add folio to my PATH" in the Welcome window or in Settings, then open a new terminal. `--wait` makes Folio usable as an editor for other tools:
+Turn on "Add folio to my PATH" in Settings > Windows integration, then open a new terminal. `--wait` makes Folio usable as an editor for other tools:
 
 ```
 git config --global core.editor "folio --wait"
@@ -146,7 +146,7 @@ Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 ## Privacy
 
 - No analytics, no accounts, no usage data. This is the project's own statement, not an outside audit.
-- **Update check.** By default Folio asks GitHub once at start-up whether a newer release exists. GitHub can see your IP address and that a request was made. Nothing is downloaded until you choose. Turn it off in Settings or in the Welcome window. Copies that are not installed (a portable or development build) do not check.
+- **Update check.** By default Folio asks GitHub once at start-up whether a newer release exists. GitHub can see your IP address and that a request was made. Nothing is downloaded until you choose. Turn it off in Settings > Updates and about. Copies that are not installed (a portable or development build) do not check.
 - **Remote content.** Markdown pages do not load remote images until you allow it. HTML pages have their own switch. When allowed, Folio fetches the content itself, from public addresses only.
 - **The MCP server** talks to the agent over standard input and output. It opens no network port. A screenshot of a tab goes to the agent (and from there usually to its model service) only after you allow screenshots for that session in Folio.
 - Crash reports and logs stay on your computer. Links you click open in your web browser.

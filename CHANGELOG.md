@@ -6,8 +6,17 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **Help menu.** Help > User Guide (F1) opens the user guide in Folio, Help > Getting Started a short introduction, Help > Keyboard Shortcuts the Command Palette with only the commands that have a shortcut, and Help > About Folio the version, license and project page. Check for Updates is in this menu now. The guide and Getting Started open as read-only copies, so you cannot save over the ones Folio ships with. (folio-tdo)
+- **Getting Started.** A short page on what Folio is for and how to watch files that agents change. It opens on the first start after Setup and from the Help menu. (folio-tdo, ADR 0731 amendment)
+
 ### Changed
+- **Menus reorganised.** The menu bar is now File, Edit, View, Changes, Tools, Window and Help. The new **Changes** menu holds Watch This File (Live, Monitored, Static), Follow Changes, Follow End and Next/Previous Change and Clear Change Marks. Edit starts with Copy as Rich Text and Copy Path. Tools holds the Command Palette, Format Markdown Table, the encoding and line-ending commands and Settings. View keeps the views, panels, sidebar, a Folder Tree submenu, zoom, Go to File and Jump to PDF. File keeps files and windows, and gains Reopen with Encoding. Access keys changed to stay unique in each menu. (folio-tdo)
+- **First start after Setup.** Instead of the Welcome window, a notice under the menu says Folio was installed for your Windows account only, where, and that Setup changed no file associations and no PATH; its Windows integration button opens that page of Settings. The notice takes no focus. (folio-tdo, ADR 0731 amendment)
 - The old Reload automatically setting (`autoReloadWhenClean`) is no longer read. It has been converted to New tabs watch files at start-up since 0.9.12, and that conversion stays for anyone upgrading from an earlier version. (folio-q81.3)
+
+### Removed
+- **The Welcome window** and File > Welcome to Folio. Its facts are in the first-run notice and Getting Started, and its choices are in Settings > Windows integration and Settings > Updates and about. (folio-tdo, ADR 0731 amendment)
 
 ## [0.9.12] - 2026-12-20
 

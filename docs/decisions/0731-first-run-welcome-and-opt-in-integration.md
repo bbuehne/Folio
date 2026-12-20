@@ -1,6 +1,6 @@
 # 0731. A first-run Welcome says what was installed; PATH and associations are opt-in choices made there or in Settings
 
-- **Status:** Accepted (revisit)
+- **Status:** Accepted (revisit); amended 2026-12-20 (the Welcome window is replaced by a notice and a document, see Amendment)
 - **Date:** 2026-12-11
 
 ## Context
@@ -74,3 +74,68 @@ it runs before the command line, logging, the single-instance election and WPF (
 
 - SPEC 5.9, 9; owner decisions q14, q15; ADR 0050, 0114, 0377, 0700, 0702, 0720 to 0724; Beads folio-4x5.12
 - https://docs.velopack.io/integrating/hooks , https://docs.velopack.io/troubleshooting/debugging
+
+## Amendment (2026-12-20, owner decision): no Welcome window; a first-run notice and Getting Started
+
+**Owner decision** (2026-12-20, folio-tdo): drop the Welcome window. On the first run after Setup Folio shows a notice bar that
+does not take focus, saying what Setup installed and that nothing in Windows changed, with a button to Settings > Windows
+integration, and opens a getting-started Markdown document in a tab.
+
+**Why.** The window repeated the Windows integration page of Settings with its own copy of the switches, asked for choices
+before the person had seen Folio do anything, and was a second window to place, focus and keep in step with Settings (its
+wording was already read from the Settings catalogue for that reason). The facts it gave (installed for this account only,
+where, nothing changed) fit in one calm line; the choices have one home, Settings; and a document teaches what Folio is for
+better than a dialog. Nothing about the opt-in rule changes: PATH and file associations stay off until the person turns them on.
+
+**What changes.**
+- **When:** unchanged (`FirstRunWelcome.ShowAtStart`: Velopack's first-run flag, once per install; never in a background
+  primary; the `FOLIO_TEST_INSTALL_ROOT` + `FOLIO_TEST_FIRST_RUN=1` hooks with an overridden data folder). `FirstRunWelcome`
+  and `WelcomeInstallInfo` keep their names and the facts `Describe` computes (install folder, Start menu shortcut, update
+  source).
+- **The notice:** `RecoveryNoticeViewModel.ShowFirstRun` in the existing bar under the menu (`Controls/RecoveryBanner`, the
+  bar of ADR 0800 and 0822; kind `FirstRun`). First line "Folio is installed for your Windows account only."; second line the
+  install folder, the Start menu shortcut, "It did not change your file associations or your PATH", and where updates come
+  from. Buttons **Windows integration...** (opens Settings on the `integration` page, `AppViewModel.ShowSettings(pageId)`, and
+  hides the notice) and Dismiss. The bar never takes focus (ADR 0114) and is a polite UI Automation live region, announced
+  once. It does not replace a crash notice that is still showing. It is shown before the What's new check, so a reinstall over
+  an older data folder gets this notice rather than What's new.
+- **The document:** `docs/GETTING_STARTED.md` (plain language: what Folio is for, open a folder, views, watch modes, change
+  marks and F8, Local History, Activity and Follow Changes, Problems, Copy as Rich Text, Settings, the User Guide on F1) ships
+  beside Folio.exe in `docs\` with the User Guide (folio-tdo) and opens in a tab. The tab shows a copy Folio writes into
+  `<Cache>\Help` and marks read-only (Core `HelpDocuments`, ViewModels `HelpViewer`), with a notice that it is Folio's own
+  help; the person cannot save over the install's copy. Help > Getting Started opens it any time.
+- **The update check:** it no longer waits for a window; the startup check runs after the session as before and follows the
+  saved `updates.checkOnStartup` (default on). The person turns it off in Settings > Updates and about.
+- **Removed:** `Welcome/WelcomeWindow` (App.Wpf), `WelcomeViewModel`, `WelcomeChoice`, `IWelcomePresenter`,
+  `AppViewModel.AttachWelcome`/`ShowWelcomeAsync`, the `app.welcome` command and File > Welcome to Folio. "Make Folio the
+  default" (ADR 0735) keeps its Settings button and the once-per-run offer.
+- **Tests:** the Welcome model and window tests became `HelpMenuTests` (ViewModels: the notice's text, button, dismissal,
+  Settings page; the help commands), `MenuStructureTests` (App.Wpf: the bar loaded without a window, the documents in the
+  build output) and `FirstRunNoticeTests` (FlaUI: a simulated first run shows the notice without focus, opens Getting Started,
+  and the button opens Windows integration). `FirstRunWelcomeTests` (Core) stay as they were. Folio.Snap: the `welcome` shots
+  left `m7.snap.json`; `m9-first-run.snap.json` (manifest field `simulatedFirstRun`) shoots the notice.
+
+**Consequences.** Setup still changes nothing beyond Velopack's own uninstall entry and shortcut. A person who dismisses the
+notice without reading it finds the same facts in Getting Started and the choices in Settings. Not verified: the notice on a
+real Velopack first run (RELEASING.md 8.1, owner in Windows Sandbox).
+
+**Alternatives considered.** Keep the window but make it informational only (still a second window that takes focus at the
+moment Setup hands over); a toast notification (leaves Folio, can be suppressed by Focus Assist, and cannot open a Settings
+page in Folio without activating it); only the document (the "nothing changed" fact belongs where the person looks first, under
+the menu).
+
+### Platforms
+
+- **Logic:** Core (`FirstRunWelcome` decides when and what; `HelpDocuments` copies the shipped documents) and ViewModels
+  (`RecoveryNoticeViewModel.ShowFirstRun`, `HelpViewer`, `AppViewModel.ShowFirstRunNotice`/`ShowHelpAsync`); the shell only
+  draws the bar and opens the tab.
+- **Platform services:** "first run after install" comes from the installer (Velopack's `OnFirstRun` on Windows) and the install
+  facts from the install layout; both are read in the shell and handed to Core as plain values. Opening a tab and opening
+  Settings are existing seams.
+- **macOS:** same notice and document; the facts differ ("Folio is in Applications", no PATH or file associations changed, a
+  `folio` command link offered in Settings). The first-run flag comes from the macOS installer or Sparkle; the notice text is
+  built from the same record, so its wording moves with it.
+- **iOS companion (iPhone, iPad):** desktop only; the companion has no install step to explain and no PATH. Getting Started
+  could be shown as the companion's own first screen.
+- **Data and protocol:** nothing stored or sent. The help copy lives in the cache folder and is rewritten on each show.
+- **Web layer:** the document is rendered by the normal Markdown view; nothing WebView2-specific.

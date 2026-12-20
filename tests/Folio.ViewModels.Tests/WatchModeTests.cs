@@ -435,12 +435,20 @@ public sealed class WatchModeTests : IDisposable
     }
 
     [Theory]
-    [InlineData("""{ "autoReloadWhenClean": false }""", WatchMode.Monitored)]
-    [InlineData("""{ "autoReloadWhenClean": true }""", WatchMode.Live)]
-    [InlineData("""{ "hotExit": true }""", WatchMode.Live)]
-    public async Task A_settings_file_from_before_the_watch_modes_keeps_its_meaning_for_new_tabs(string json, WatchMode expected)
+    [InlineData("""{ "autoReloadWhenClean": false }""", false, WatchMode.Live)] // no longer read (0.9.13): only the start-up migration converts it
+    [InlineData("""{ "autoReloadWhenClean": false }""", true, WatchMode.Monitored)]
+    [InlineData("""{ "autoReloadWhenClean": true }""", true, WatchMode.Live)]
+    [InlineData("""{ "hotExit": true }""", true, WatchMode.Live)]
+    [InlineData("""{ "watchMode": { "default": "monitored" } }""", false, WatchMode.Monitored)]
+    public async Task A_settings_file_from_before_the_watch_modes_gets_its_default_for_new_tabs_through_the_start_up_migration(
+        string json, bool migrate, WatchMode expected)
     {
         using var settings = new SettingsHarness(json);
+        if (migrate)
+        {
+            Assert.True(settings.Store.MigrateLegacyWatchMode().Success);
+        }
+
         using var t = new TestApp();
         using var source = new FakeChangeSource();
         var service = new ExternalChangeService(source, t.Dispatcher, t.Dialogs, t.App.CloseTabFromNoticeAsync, settings.Store, null, _time, null, startReader: false);

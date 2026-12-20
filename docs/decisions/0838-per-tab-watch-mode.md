@@ -81,3 +81,21 @@ instances forward to it. Calling it again is a no-op.
 
 **Platforms:** same everywhere. It is a JSON edit through the settings store (OS-neutral data, no platform service); a macOS or
 iOS port keeps the same key, values and rule.
+
+## Addendum 2026-12-20: the legacy read is gone (owner decision q59, folio-q81.3, 0.9.13)
+
+Removed: `SettingsSchema.ReadLegacyAutoReload`, the fallback that gave `watchMode.default` its value from `autoReloadWhenClean` when the new
+key was absent (and the warning under the old key's name for an invalid old value). Reading settings no longer consults the old key; a
+file with only the old key now gives the default (`live`) until the start-up migration has run.
+
+Kept on purpose:
+- `SettingsStore.MigrateLegacyWatchMode()` (called from `PrimaryShell.Run` right after the store is created, before anything reads
+  the setting), so a user going 0.9.11 to 0.9.13 still keeps their choice. The store's commit applies the written value to `Current`, so
+  the first read after it is right.
+- `SettingsSchema.LegacyKeys`: `ResetToDefault("watchMode.default")` still removes the old key. Without that, the reset would leave the
+  old key in the file, the new key would be absent, and the migration would bring the old value back at the next start.
+
+Callers moved: Folio.Snap manifests write `"watchMode.default": "monitored"` (new setting kind `watchMode`: live, monitored or static) and
+the UI tests write `{ "watchMode": { "default": "monitored" } }`; both meant "old false" before.
+
+**Platforms:** unchanged (JSON key in OS-neutral settings).

@@ -98,7 +98,7 @@ internal sealed class SnapShotSpec
     public required string Name { get; init; }
 
     /// <summary>Settings written to the shot's own settings file before Folio starts, as flat dotted keys
-    /// (<c>"autoReloadWhenClean": false</c>, <c>"editor.minimap": false</c>). See <see cref="SnapManifest.SettingKinds"/>.</summary>
+    /// (<c>"watchMode.default": "monitored"</c>, <c>"editor.minimap": false</c>). See <see cref="SnapManifest.SettingKinds"/>.</summary>
     public Dictionary<string, JsonElement>? Settings { get; init; }
 
     /// <summary>Steps run in order after the window's first render has completed.</summary>
@@ -664,7 +664,7 @@ internal sealed partial class SnapManifest
     /// </summary>
     public static IReadOnlyDictionary<string, string> SettingKinds { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["autoReloadWhenClean"] = "bool",
+        ["watchMode.default"] = "watchMode", // live, monitored or static (ADR 0838)
         ["hotExit"] = "bool",
         ["autosave.enabled"] = "bool",
         ["editor.wordWrap"] = "bool",
@@ -680,6 +680,8 @@ internal sealed partial class SnapManifest
         ["fileAssociations.html"] = "bool",
         ["fileAssociations.askToMakeDefault"] = "bool",
     };
+
+    private static readonly string[] WatchModeNames = ["live", "monitored", "static"];
 
     private static KeyValuePair<string, JsonElement>[] ResolveSettings(Dictionary<string, JsonElement>? settings, string where)
     {
@@ -706,11 +708,12 @@ internal sealed partial class SnapManifest
             {
                 "bool" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 "int" => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
+                "watchMode" => value.ValueKind == JsonValueKind.String && WatchModeNames.Contains(value.GetString()!, StringComparer.Ordinal),
                 _ => value.ValueKind == JsonValueKind.Number,
             };
             if (!valid)
             {
-                throw new SnapException($"{where}: setting '{key}' needs {(kind == "bool" ? "true or false" : kind == "int" ? "a whole number" : "a number")}.");
+                throw new SnapException($"{where}: setting '{key}' needs {(kind == "bool" ? "true or false" : kind == "int" ? "a whole number" : kind == "watchMode" ? "\"live\", \"monitored\" or \"static\"" : "a number")}.");
             }
 
             result.Add(new KeyValuePair<string, JsonElement>(key, value.Clone()));

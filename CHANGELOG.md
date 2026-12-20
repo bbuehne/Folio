@@ -6,6 +6,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Changed
+- The old Reload automatically setting (`autoReloadWhenClean`) is no longer read. It has been converted to New tabs watch files at start-up since 0.9.12, and that conversion stays for anyone upgrading from an earlier version. (folio-q81.3)
+
 ## [0.9.12] - 2026-12-20
 
 LaTeX documents jump between source and PDF, the open folder gets a link checker, logs can follow their end, and HTML pages print and copy as you see them.

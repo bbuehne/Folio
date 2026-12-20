@@ -24,16 +24,19 @@ public sealed class WatchModeSettingsTests
     }
 
     [Theory]
-    [InlineData("true", WatchMode.Live)]
-    [InlineData("false", WatchMode.Monitored)]
-    public void The_old_boolean_still_applies_when_the_new_key_is_absent(string legacy, WatchMode expected)
+    [InlineData("true")]
+    [InlineData("false")]
+    public void The_old_boolean_is_no_longer_read_so_the_default_applies_until_the_start_up_migration_converts_it(string legacy)
     {
         using var dir = new TempSettingsDir();
         dir.WriteSettings($$"""{ "autoReloadWhenClean": {{legacy}} }""");
         using var store = new SettingsStore(dir.Paths);
 
-        Assert.Equal(expected, store.Current.WatchModeDefault);
+        Assert.Equal(WatchMode.Live, store.Current.WatchModeDefault);
         Assert.Empty(store.Diagnostics);
+
+        Assert.True(store.MigrateLegacyWatchMode().Written);
+        Assert.Equal(legacy == "true" ? WatchMode.Live : WatchMode.Monitored, store.Current.WatchModeDefault);
     }
 
     [Fact]
@@ -69,15 +72,14 @@ public sealed class WatchModeSettingsTests
     }
 
     [Fact]
-    public void An_invalid_old_key_is_reported_under_its_own_name()
+    public void An_invalid_old_key_is_ignored_without_a_diagnostic()
     {
         using var dir = new TempSettingsDir();
         dir.WriteSettings("""{ "autoReloadWhenClean": "no" }""");
         using var store = new SettingsStore(dir.Paths);
 
         Assert.Equal(WatchMode.Live, store.Current.WatchModeDefault);
-        SettingsDiagnostic diagnostic = Assert.Single(store.Diagnostics);
-        Assert.Equal("autoReloadWhenClean", diagnostic.Key);
+        Assert.Empty(store.Diagnostics);
     }
 
     [Theory]
@@ -109,7 +111,7 @@ public sealed class WatchModeSettingsTests
 
         JsonNode root = JsonNode.Parse(File.ReadAllText(dir.SettingsFile))!;
         Assert.Equal(mode.ToString().ToLowerInvariant(), (string?)root["watchMode"]!["default"]);
-        Assert.True((bool)root["autoReloadWhenClean"]!); // an older Folio still reads its own key (one release)
+        Assert.True((bool)root["autoReloadWhenClean"]!); // an older Folio still reads its own key
 
         using var again = new SettingsStore(dir.Paths);
         Assert.Equal(mode, again.Current.WatchModeDefault);
@@ -121,6 +123,7 @@ public sealed class WatchModeSettingsTests
         using var dir = new TempSettingsDir();
         dir.WriteSettings("""{ "autoReloadWhenClean": false, "hotExit": false }""");
         using var store = new SettingsStore(dir.Paths);
+        Assert.True(store.MigrateLegacyWatchMode().Written);
         Assert.Equal(WatchMode.Monitored, store.Current.WatchModeDefault);
         Assert.False(SettingsStore.IsDefault(store.Current, "watchMode.default"));
 

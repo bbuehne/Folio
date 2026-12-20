@@ -18,7 +18,7 @@ public class AccessibilityAuditTests
 {
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);
     private const string SimulatedRoot = @"C:\Users\Ada\AppData\Local\FolioApp";
-    private const string AutoReloadOff = """{ "autoReloadWhenClean": false }""";
+    private const string AutoReloadOff = """{ "watchMode": { "default": "monitored" } }""";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -87,7 +87,7 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 ```jsonc
 { "name": "external-diverged-banner",
   "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
-  "settings": { "autoReloadWhenClean": false },
+  "settings": { "watchMode.default": "monitored" },
   "afterLoad": [
     { "step": "invoke", "id": "StatusLineEnding" },
     { "step": "invoke", "id": "Choice_crlf" },
@@ -97,7 +97,7 @@ so a tab with unsaved text does not stop on a "save changes?" question; Folio's 
 ```
 
 - `settings`: flat dotted keys written to the shot's own `settings.json` before Folio starts. Allowed keys (anything else is
-  an error, because a key Folio ignores would silently give the wrong screenshot): `autoReloadWhenClean`, `hotExit`,
+  an error, because a key Folio ignores would silently give the wrong screenshot): `watchMode.default` (`"live"`, `"monitored"` or `"static"`), `hotExit`,
   `autosave.enabled`, `editor.wordWrap`, `editor.minimap`, `editor.lineNumbers` (true/false), `editor.fontSize` (whole
   number), `editor.zoom` (number), `display.interfaceScale` (number), `display.followWindowsTextSize` (true/false). The file is re-read with Core's `SettingsStore` and the run fails if that reports anything.
   Not available for `restoreNotice` shots; the theme is the shot's `themes`, not a setting.

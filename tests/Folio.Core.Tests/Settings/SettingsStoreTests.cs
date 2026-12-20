@@ -83,7 +83,7 @@ public sealed class SettingsStoreTests
 
         string?[] keys = [.. store.Diagnostics.Select(d => d.Key).Order()];
         Assert.Equal(
-            ["autoReloadWhenClean", "autosave.delayMs", "editor.fontSize", "editor.lineNumbers", "editor.zoom", "largeFile.previewThresholdBytes", "theme"],
+            ["autosave.delayMs", "editor.fontSize", "editor.lineNumbers", "editor.zoom", "largeFile.previewThresholdBytes", "theme"],
             keys);
         Assert.All(store.Diagnostics, d =>
         {

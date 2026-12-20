@@ -36,7 +36,7 @@ public sealed class SnapStepTests : IDisposable
     {
         SnapShot shot = Assert.Single(Parse(Shot(
             """
-            "settings": { "autoReloadWhenClean": false, "editor.zoom": 1.25 },
+            "settings": { "watchMode.default": "monitored", "editor.zoom": 1.25 },
             "afterLoad": [
               { "step": "writeFile", "file": "a.md", "text": "x\r\ny" },
               { "step": "writeFile", "file": "b.md", "path": "new.md" },
@@ -52,8 +52,8 @@ public sealed class SnapStepTests : IDisposable
             """)).Shots);
 
         Assert.True(shot.NeedsOwnProcess);
-        Assert.Equal(["autoReloadWhenClean", "editor.zoom"], shot.Settings.Select(s => s.Key));
-        Assert.False(shot.Settings[0].Value.GetBoolean());
+        Assert.Equal(["editor.zoom", "watchMode.default"], shot.Settings.Select(s => s.Key));
+        Assert.Equal("monitored", shot.Settings[1].Value.GetString());
         Assert.Equal(
             [typeof(WriteFileStep), typeof(WriteFileStep), typeof(EditFileStep), typeof(DeleteFileStep), typeof(WaitElementStep), typeof(InvokeStep), typeof(SelectTabStep), typeof(WaitRenderedStep), typeof(SetValueStep), typeof(ScrollIntoViewStep)],
             shot.AfterLoad.Select(s => s.GetType()));
@@ -163,7 +163,7 @@ public sealed class SnapStepTests : IDisposable
             Assert.All(s.Inputs, i => Assert.True(File.Exists(i.SourcePath)));
         });
         Assert.All(parsed.Shots.Where(s => s.Name is "external-changed-banner" or "external-background-tab-marker"), s =>
-            Assert.False(s.Settings.Single(p => p.Key == "autoReloadWhenClean").Value.GetBoolean()));
+            Assert.Equal("monitored", s.Settings.Single(p => p.Key == "watchMode.default").Value.GetString()));
         Assert.Empty(parsed.Shots.Single(s => s.Name == "external-reload-highlight").Settings); // auto-reload stays at its default (on)
     }
 
@@ -193,7 +193,8 @@ public sealed class SnapStepTests : IDisposable
     [Theory]
     [InlineData("\"settings\": {}", "settings is empty")]
     [InlineData("\"settings\": { \"theme\": \"dark\" }", "setting 'theme' is not one of")]
-    [InlineData("\"settings\": { \"autoReloadWhenClean\": \"no\" }", "true or false")]
+    [InlineData("\"settings\": { \"watchMode.default\": \"paused\" }", "\"live\", \"monitored\" or \"static\"")]
+    [InlineData("\"settings\": { \"hotExit\": \"no\" }", "true or false")]
     [InlineData("\"settings\": { \"editor.fontSize\": 12.5 }", "whole number")]
     [InlineData("\"settings\": { \"editor.zoom\": true }", "a number")]
     [InlineData("\"afterLoad\": []", "afterLoad is empty")]
@@ -320,7 +321,7 @@ public sealed class SnapStepTests : IDisposable
         string data = Path.Combine(_dir, "data");
         var settings = new[]
         {
-            new KeyValuePair<string, JsonElement>("autoReloadWhenClean", JsonDocument.Parse("false").RootElement),
+            new KeyValuePair<string, JsonElement>("watchMode.default", JsonDocument.Parse("\"monitored\"").RootElement),
             new KeyValuePair<string, JsonElement>("editor.minimap", JsonDocument.Parse("false").RootElement),
         };
 
@@ -328,7 +329,7 @@ public sealed class SnapStepTests : IDisposable
 
         using var store = new SettingsStore(AppPaths.FromEnvironment(data));
         Assert.Empty(store.Diagnostics);
-        Assert.Equal(WatchMode.Monitored, store.Current.WatchModeDefault); // the legacy key still applies (ADR 0838)
+        Assert.Equal(WatchMode.Monitored, store.Current.WatchModeDefault); // the shot writes the nested watchMode.default (ADR 0838)
         Assert.False(store.Current.Editor.Minimap);
         Assert.Equal(WatchMode.Live, FolioSettings.Defaults.WatchModeDefault); // the shot's value is a real change from the default
     }
@@ -343,7 +344,7 @@ public sealed class SnapStepTests : IDisposable
         [
             .. SnapManifest.SettingKinds.Select(kind => new KeyValuePair<string, JsonElement>(
                 kind.Key,
-                JsonDocument.Parse(kind.Value switch { "bool" => "true", "int" => "14", _ => "1.5" }).RootElement)),
+                JsonDocument.Parse(kind.Value switch { "bool" => "true", "int" => "14", "watchMode" => "\"live\"", _ => "1.5" }).RootElement)),
         ];
 
         SnapFiles.WriteSettings(all, data, "all settings");

@@ -18,7 +18,7 @@ namespace Folio.UiTests;
 /// </summary>
 public class ExternalChangeBannerTests
 {
-    private const string AutoReloadOff = """{ "autoReloadWhenClean": false }""";
+    private const string AutoReloadOff = """{ "watchMode": { "default": "monitored" } }""";
     private const string Original = "alpha beta gamma\n";
     private const string Changed = "alpha beta gamma delta epsilon\n";
     internal static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(100);

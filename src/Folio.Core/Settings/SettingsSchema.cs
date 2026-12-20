@@ -36,9 +36,9 @@ internal static class SettingsSchema
     public const string WatchModeDefaultKey = "watchMode.default";
 
     /// <summary>
-    /// The boolean key <see cref="WatchModeDefaultKey"/> replaced (ADR 0838). Still read for one release when the new key is
-    /// absent (true means live, false monitored), never written; removed with the new key by <c>ResetToDefault</c>. Drop this
-    /// read (and <see cref="LegacyKeys"/>) one release after 0838 shipped.
+    /// The boolean key <see cref="WatchModeDefaultKey"/> replaced (ADR 0838). Settings no longer read it (dropped in 0.9.13,
+    /// folio-q81.3); only the start-up migration <see cref="SettingsStore.MigrateLegacyWatchMode"/> converts it once, and
+    /// <c>ResetToDefault</c> removes it with the new key (otherwise the migration would revive it at the next start).
     /// </summary>
     public const string LegacyAutoReloadKey = "autoReloadWhenClean";
 
@@ -216,30 +216,7 @@ internal static class SettingsSchema
             settings = descriptor.Read(settings, tree.Root, diagnostics);
         }
 
-        settings = ReadLegacyAutoReload(settings, tree.Root, diagnostics);
         return new ParseResult(settings, tree.Root, null, diagnostics);
-    }
-
-    /// <summary>
-    /// ADR 0838 migration: a file without <see cref="WatchModeDefaultKey"/> that still has the old boolean
-    /// <see cref="LegacyAutoReloadKey"/> keeps its meaning (true: live, false: monitored). The new key wins when both are
-    /// present. The old key is left in the file as it is (it is not a setting any more, so it is kept like any unknown key).
-    /// </summary>
-    private static FolioSettings ReadLegacyAutoReload(FolioSettings settings, JsonObject root, List<SettingsDiagnostic> diagnostics)
-    {
-        if ((root["watchMode"] as JsonObject)?["default"] is not null || root[LegacyAutoReloadKey] is not { } legacy)
-        {
-            return settings;
-        }
-
-        if (!Parsers.Bool(NodeToElement(legacy), out bool autoReload, out string problem))
-        {
-            diagnostics.Add(new SettingsDiagnostic(SettingsDiagnosticSeverity.Warning, SettingsDiagnosticCode.InvalidValue, LegacyAutoReloadKey,
-                $"'{LegacyAutoReloadKey}': {problem}; using the default."));
-            return settings;
-        }
-
-        return settings with { WatchModeDefault = autoReload ? WatchMode.Live : WatchMode.Monitored };
     }
 
     /// <summary>True when <paramref name="legacy"/> (the old <see cref="LegacyAutoReloadKey"/> value) is a usable boolean.</summary>

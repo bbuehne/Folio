@@ -349,8 +349,8 @@ public sealed record FolioSettings
 
     /// <summary>
     /// The watch mode new tabs start in (<c>watchMode.default</c>, ADR 0838; default <see cref="WatchMode.Live"/>, owner decision
-    /// q47). Replaces the boolean <c>autoReloadWhenClean</c>, which is still read for one release when this key is absent:
-    /// true means <see cref="WatchMode.Live"/>, false <see cref="WatchMode.Monitored"/>.
+    /// q47). Replaces the boolean <c>autoReloadWhenClean</c>, which is no longer read (0.9.13); the start-up migration
+    /// <c>SettingsStore.MigrateLegacyWatchMode</c> converts it once (true: <see cref="WatchMode.Live"/>, false <see cref="WatchMode.Monitored"/>).
     /// </summary>
     public WatchMode WatchModeDefault { get; init; } = WatchMode.Live;
 

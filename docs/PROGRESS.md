@@ -3847,3 +3847,11 @@ egex.source. Known gaps (ADR 0845): link text spanning lines, unmatched _ in hea
   Settings-window shots.
 - UI tests that open menus run again here: `WatchModeUiTests` (including the menu-driven test that had never run locally) and `ExportPdfTests`
   (including the three HTML export paths of ADR 0849): 10/10.
+
+
+### M9: stop reading autoReloadWhenClean; the start-up migration stays (folio-q81.3, ADR 0838 addendum, owner decision q59)
+
+- Built: removed `SettingsSchema.ReadLegacyAutoReload` (the live fallback and its invalid-old-value warning). Kept `SettingsStore.MigrateLegacyWatchMode()` (runs in `PrimaryShell.Run` before the first use of the setting; its commit updates `Current`) and `SettingsSchema.LegacyKeys` (a reset must also remove the old key, or the migration would revive it at the next start).
+- Moved callers: Snap manifests (`m3.snap.json`, `docs.snap.json`, README) and `SnapManifest.SettingKinds` (new kind `watchMode`: "live", "monitored" or "static"); UI tests `ExternalChangeBannerTests`, `AgentSimulatorTests`, `AccessibilityAuditTests` now write `{ "watchMode": { "default": "monitored" } }` (same meaning as the old false).
+- Tests: Core `WatchModeSettingsTests` (old key only gives Live when read directly, then the migration converts it; invalid old key gives no diagnostic; reset test migrates first), `SettingsStoreTests` (old key no longer reported), ViewModels `WatchModeTests` (old file with and without the migration), Snap tests (new setting kind and bad value). `WatchModeMigrationTests` unchanged.
+- Not run here: FlaUI UI tests and Folio.Snap (compile only).

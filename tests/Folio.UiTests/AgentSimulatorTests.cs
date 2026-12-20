@@ -25,7 +25,7 @@ namespace Folio.UiTests;
 public class AgentSimulatorTests
 {
     private const string Fixture = "utf8-nobom-lf.md";
-    private const string AutoReloadOff = """{ "autoReloadWhenClean": false }""";
+    private const string AutoReloadOff = """{ "watchMode": { "default": "monitored" } }""";
     private static readonly TimeSpan SimTimeout = TimeSpan.FromSeconds(60);
 
     [Fact]

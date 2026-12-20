@@ -17,7 +17,7 @@
       "name": "external-changed-banner",
       "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
       "viewMode": "split",
-      "settings": { "autoReloadWhenClean": false },
+      "settings": { "watchMode.default": "monitored" },
       "afterLoad": [
         { "step": "editFile", "file": "alerts.md", "find": "Helpful advice for doing things better or more easily.", "replaceWith": "Helpful advice, reworded by an agent while this file was open." },
         { "step": "waitElement", "id": "ExternalChangeBanner", "nameContains": "changed on disk" },
@@ -52,7 +52,7 @@
       "name": "external-background-tab-marker",
       "files": [ { "path": "../../fixtures/markdown/alerts.md" }, { "path": "../../fixtures/markdown/task-lists.md" } ],
       "viewMode": "split",
-      "settings": { "autoReloadWhenClean": false },
+      "settings": { "watchMode.default": "monitored" },
       "afterLoad": [
         { "step": "selectTab", "name": "alerts.md" },
         { "step": "waitRendered" },

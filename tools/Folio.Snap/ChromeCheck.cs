@@ -86,7 +86,7 @@ internal static class ChromeCheck
     }
 
     /// <summary>
-    /// Inspects the image of an owned window or dialog (Settings, Quick Open, Welcome, Tab Color, the restore notice) below its title
+    /// Inspects the image of an owned window or dialog (Settings, Quick Open, Tab Color, the restore notice) below its title
     /// bar (folio-77u, folio-fwz). These windows have no menu bar band, so the test is everything under the title bar: real content
     /// (text, icons, borders) has hundreds of distinct colours, a failed capture one or two. The title bar is left out because the
     /// system draws it and it survives a failed WPF render: its caption text and buttons alone can have

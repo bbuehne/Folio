@@ -1,0 +1,21 @@
+// Folio.Snap manifest for the first run after Setup (ADR 0731 amendment, folio-tdo): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m9 --manifest tools/Folio.Snap/m9-first-run.snap.json
+// A manifest of its own because the simulated first run applies to the whole run. A simulated install: nothing is installed and
+// the registry is untouched. Paths are relative to this file; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 1280, "height": 800, "themes": ["light", "dark"] },
+  "simulatedInstallRoot": "C:\\Users\\you\\AppData\\Local\\FolioApp",
+  "simulatedFirstRun": true,
+  "shots": [
+    {
+      // The first-run notice under the menu (installed for this account only, where, nothing in Windows changed, the
+      // Windows integration... button) and Getting Started opened in a read-only tab beside the file.
+      "name": "first-run-notice",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "afterLoad": [
+        { "step": "waitElement", "id": "Recovery_ShowDetails", "name": "Windows integration...", "timeoutSeconds": 30 }
+      ]
+    }
+  ]
+}

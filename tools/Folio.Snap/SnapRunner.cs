@@ -280,6 +280,11 @@ internal sealed class SnapRunner(SnapOptions options, TextWriter output)
         if (options.Manifest.SimulatedInstallRoot is { } simulatedRoot)
         {
             info.Environment[Folio.Core.Integration.FirstRunWelcome.TestInstallRootVariable] = simulatedRoot;
+            if (options.Manifest.SimulatedFirstRun)
+            {
+                // The first run after Setup (ADR 0731 amendment): the first-run notice and Getting Started.
+                info.Environment[Folio.Core.Integration.FirstRunWelcome.TestFirstRunVariable] = "1";
+            }
         }
 
         // Simulated default apps (ADR 0735): a fake instead of AssocQueryString, and no Windows Settings launch.

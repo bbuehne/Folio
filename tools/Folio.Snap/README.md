@@ -156,18 +156,20 @@ A shot can name an owned window by its AutomationId and capture that instead of 
 The shot needs `afterLoad` steps (something has to open the window). Folio waits, bounded by the step timeout, for a loaded window owned by
 the shot's window with that AutomationId, waits for it to render, and captures it the same way as the main window (`PrintWindow`, two
 identical frames). UIA steps (`waitElement`, `invoke`, `setValue`, `select`, `toggle`) also search the `QuickOpen` and shell dialog windows,
-and windows UI Automation lists under the main window (`WelcomeWindow`, `SettingsWindow`; the Settings shots in
+and windows UI Automation lists under the main window (`SettingsWindow`; the Settings shots in
 `m8.snap.json` open a page with `select`). The PNG is just that window.
 
-## A simulated install (`simulatedInstallRoot`, ADR 0731)
+## A simulated install and first run (`simulatedInstallRoot`, `simulatedFirstRun`, ADR 0731)
 
 A manifest can name a simulated install folder (absolute path) at the top level. Snap then starts Folio with
-`FOLIO_TEST_INSTALL_ROOT` set to it, so File > Welcome to Folio (`app.welcome`) is available and describes that folder.
-Folio honours the variable only with an overridden data folder (always the case under Snap); nothing is installed and the
-registry is never touched. `m7.snap.json` uses it for the `welcome` shot (`captureWindow: "WelcomeWindow"`).
+`FOLIO_TEST_INSTALL_ROOT` set to it. With `"simulatedFirstRun": true` as well, every shot of the run starts as the first run
+after Setup (`FOLIO_TEST_FIRST_RUN=1`, ADR 0731 amendment): the first-run notice under the menu describes that folder and
+Getting Started opens in a tab. Folio honours the variables only with an overridden data folder (always the case under Snap);
+nothing is installed and the registry is never touched. `m9-first-run.snap.json` uses both for the `first-run-notice` shot.
+(The Welcome window and its `welcome` shots in `m7.snap.json` were removed with ADR 0731's amendment.)
 
 ```jsonc
-{ "version": 1, "simulatedInstallRoot": "C:\\Users\\you\\AppData\\Local\\FolioApp", "shots": [ ... ] }
+{ "version": 1, "simulatedInstallRoot": "C:\\Users\\you\\AppData\\Local\\FolioApp", "simulatedFirstRun": true, "shots": [ ... ] }
 ```
 
 ## Blank-chrome check (ADR 0379, folio-b21)
@@ -179,7 +181,7 @@ render-complete again and captures once more, and a second blank capture fails t
 colours there (the committed screenshots: at least 612). The check cannot tell wrong chrome from right chrome, only a flat band; it does not apply to
 dialog captures or `captureWindow` shots (see below). If it trips, check that the monitor Folio opens on (`FOLIO_TEST_MONITOR`, ADR 0377) is on and not asleep.
 
-Owned windows and dialogs (`captureWindow` shots such as Settings, Quick Open, Welcome and the Tab Color dialog, and the restore notice) get the
+Owned windows and dialogs (`captureWindow` shots such as Settings, Quick Open and the Tab Color dialog, and the restore notice) get the
 same rule on a different region (`ChromeCheck.InspectBelowTitleBar`, folio-77u, folio-fwz): everything below the title bar must have at least 40
 distinct colours. The title bar (the top 34 DIP, at the scale `GetDpiForWindow` reports for Folio's windows; the top third when no window is found)
 is left out because the system draws it even when WPF draws nothing, and its caption text alone can pass a whole-image count: on 2026-12-16, with the

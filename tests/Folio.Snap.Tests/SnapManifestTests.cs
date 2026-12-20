@@ -356,6 +356,14 @@ public sealed class SnapManifestTests : IDisposable
     }
 
     [Fact]
+    public void SimulatedFirstRun_IsOffByDefaultAndNeedsASimulatedInstall()
+    {
+        Assert.False(Parse("""{ "version": 1, "shots": [ { "name": "one" } ] }""").SimulatedFirstRun);
+        Assert.True(Parse("""{ "version": 1, "simulatedInstallRoot": "C:\\Users\\Ada\\AppData\\Local\\FolioApp", "simulatedFirstRun": true, "shots": [ { "name": "one" } ] }""").SimulatedFirstRun);
+        Assert.Contains("simulatedInstallRoot", Fails("""{ "version": 1, "simulatedFirstRun": true, "shots": [ { "name": "one" } ] }"""), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SimulatedDefaultApps_IsOptionalAndIsOtherOrFolio()
     {
         Assert.Null(Parse("""{ "version": 1, "shots": [ { "name": "one" } ] }""").SimulatedDefaultApps);

@@ -170,10 +170,16 @@ internal sealed class SnapManifestSpec
 
     /// <summary>
     /// A simulated install for this run (ADR 0731): Folio is started with <c>FOLIO_TEST_INSTALL_ROOT</c> set to this absolute
-    /// path, so File > Welcome to Folio is available (a <c>command</c> step <c>app.welcome</c>) and describes that folder.
-    /// Nothing is installed and the registry is never touched (the run uses a temporary data folder).
+    /// path, the folder the first-run notice describes (with <see cref="SimulatedFirstRun"/>). Nothing is installed and the
+    /// registry is never touched (the run uses a temporary data folder).
     /// </summary>
     public string? SimulatedInstallRoot { get; init; }
+
+    /// <summary>
+    /// With <see cref="SimulatedInstallRoot"/>: start every shot of this run as the first run after Setup
+    /// (<c>FOLIO_TEST_FIRST_RUN=1</c>, ADR 0731 amendment): the first-run notice under the menu and Getting Started in a tab.
+    /// </summary>
+    public bool? SimulatedFirstRun { get; init; }
 
     /// <summary>
     /// Simulated default apps for this run (ADR 0735): <c>other</c> or <c>folio</c>. Folio is started with
@@ -361,10 +367,11 @@ internal sealed partial class SnapManifest
     public const int DefaultWidth = 1280;
     public const int DefaultHeight = 800;
 
-    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot, string? simulatedDefaultApps, (string Version, int? HoldAt)? simulatedUpdate)
+    private SnapManifest(IReadOnlyList<SnapShot> shots, string? simulatedInstallRoot, bool simulatedFirstRun, string? simulatedDefaultApps, (string Version, int? HoldAt)? simulatedUpdate)
     {
         Shots = shots;
         SimulatedInstallRoot = simulatedInstallRoot;
+        SimulatedFirstRun = simulatedFirstRun;
         SimulatedDefaultApps = simulatedDefaultApps;
         SimulatedUpdate = simulatedUpdate;
     }
@@ -373,6 +380,9 @@ internal sealed partial class SnapManifest
 
     /// <summary>See <see cref="SnapManifestSpec.SimulatedInstallRoot"/>; null for none.</summary>
     public string? SimulatedInstallRoot { get; }
+
+    /// <summary>See <see cref="SnapManifestSpec.SimulatedFirstRun"/>.</summary>
+    public bool SimulatedFirstRun { get; }
 
     /// <summary>See <see cref="SnapManifestSpec.SimulatedDefaultApps"/>; null for none.</summary>
     public string? SimulatedDefaultApps { get; }
@@ -441,6 +451,11 @@ internal sealed partial class SnapManifest
         if (spec.SimulatedInstallRoot is { } simulated && !System.IO.Path.IsPathFullyQualified(simulated))
         {
             throw new SnapException($"simulatedInstallRoot '{simulated}' must be an absolute path.");
+        }
+
+        if (spec.SimulatedFirstRun == true && spec.SimulatedInstallRoot is null)
+        {
+            throw new SnapException("simulatedFirstRun needs simulatedInstallRoot: the first run describes that install.");
         }
 
         if (spec.SimulatedDefaultApps is { } defaults && defaults is not ("other" or "folio"))
@@ -617,7 +632,7 @@ internal sealed partial class SnapManifest
             shots.Add(new SnapShot(shot.Name, inputs, viewMode, width, height, themes) { RestoreNotice = restoreNotice, CrashedRunUnsaved = crashedRun, WhatsNewNotesPath = whatsNewNotes, LatexEngine = shot.LatexEngine == true, Workspace = workspace, SupportFiles = supportFiles, Settings = settings, AfterLoad = afterLoad, CaptureWindow = shot.CaptureWindow });
         }
 
-        return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedDefaultApps, simulatedUpdate);
+        return new SnapManifest(shots, spec.SimulatedInstallRoot, spec.SimulatedFirstRun == true, spec.SimulatedDefaultApps, simulatedUpdate);
     }
 
     /// <summary>The output file of a shot in a theme: <c>&lt;name&gt;-light.png</c> / <c>&lt;name&gt;-dark.png</c>.</summary>

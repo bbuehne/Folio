@@ -78,8 +78,24 @@ public sealed class InboxEndpoint
     /// connection's first <c>inbox</c> envelope.</summary>
     internal async Task HandleAsync(IpcChannel channel, IpcMessage first, CancellationToken shutdown)
     {
+        // The connection's reads outlive the session's waits: a session that stops waiting (switched off) leaves its read
+        // pending, and that read is finished here, after the last write, before the connection's close reads (folio-8dv).
+        var reads = new ConnectionReads(channel, shutdown);
+        try
+        {
+            await HandleSessionAsync(channel, reads, first, shutdown).ConfigureAwait(false);
+        }
+        finally
+        {
+            await reads.StopAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleSessionAsync(IpcChannel channel, ConnectionReads reads, IpcMessage first, CancellationToken shutdown)
+    {
         // Every write goes through the peer's queue, so this loop keeps reading while a write waits for the bridge to read:
-        // the pipe has no buffer (CurrentUserPipe), and a write completes only when the other side reads it.
+        // the pipe has no buffer (CurrentUserPipe), and a write completes only when the other side reads it. The peer is
+        // disposed (what is queued is written) before the reads stop, so the final error goes out while the read still drains.
         PipePeer peer = new(channel);
         await using (peer.ConfigureAwait(false))
         {
@@ -104,7 +120,8 @@ public sealed class InboxEndpoint
 
             // The first read starts now: while the hello waits for the gate (the person's answer), it notices the connection
             // going away. A session sends nothing before its welcome; once admitted, this read is the session's first message.
-            Task<IpcMessage?> firstRead = channel.ReceiveAsync(shutdown);
+            // A refused connection leaves this read pending; HandleAsync finishes it before the connection closes.
+            Task<IpcMessage?> firstRead = reads.Next();
 
             // Registered before the gate is read: a switch-off between the check and the session's start still reaches it.
             using var off = new CancellationTokenSource();
@@ -116,14 +133,11 @@ public sealed class InboxEndpoint
                     return;
                 }
 
-                await RunAttachedAsync(channel, peer, hello, firstRead, off, shutdown).ConfigureAwait(false);
+                await RunAttachedAsync(channel, reads, peer, hello, off, shutdown).ConfigureAwait(false);
             }
             finally
             {
                 _live.TryRemove(off, out _);
-
-                // A refused or abandoned connection leaves its first read behind; the channel closes after this returns.
-                Observe(firstRead);
             }
         }
     }
@@ -175,7 +189,7 @@ public sealed class InboxEndpoint
         task.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
     private async Task RunAttachedAsync(
-        IpcChannel channel, PipePeer peer, SessionHello hello, Task<IpcMessage?> firstRead, CancellationTokenSource off, CancellationToken shutdown)
+        IpcChannel channel, ConnectionReads reads, PipePeer peer, SessionHello hello, CancellationTokenSource off, CancellationToken shutdown)
     {
         InboxAttachResult attach = await Host.AttachAsync(hello, peer, shutdown).ConfigureAwait(false);
         if (attach.Sink is not { } sink)
@@ -190,7 +204,7 @@ public sealed class InboxEndpoint
         try
         {
             await peer.SendWelcomeAsync(session.Token).ConfigureAwait(false);
-            end = await RunSessionAsync(channel, firstRead, peer, hello.Session, peer.Version, into, session.Token).ConfigureAwait(false);
+            end = await RunSessionAsync(channel, reads, peer, hello.Session, peer.Version, into, session.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
         {
@@ -215,22 +229,22 @@ public sealed class InboxEndpoint
 
     private static async Task<InboxSessionEnd> RunSessionAsync(
         IpcChannel channel,
-        Task<IpcMessage?>? firstRead,
+        ConnectionReads reads,
         PipePeer peer,
         string session,
         int version,
         SessionStatusCoalescer sink,
-        CancellationToken shutdown)
+        CancellationToken ending)
     {
         while (true)
         {
             IpcMessage? message;
             try
             {
-                // The first message was already being read while the hello waited (HandleAsync).
-                Task<IpcMessage?> read = firstRead ?? channel.ReceiveAsync(shutdown);
-                firstRead = null;
-                message = await read.WaitAsync(shutdown).ConfigureAwait(false);
+                // The first message was already being read while the hello waited (HandleAsync). Only the wait ends with the
+                // session (switch-off); the read itself stays with the connection until HandleAsync stops it.
+                message = await reads.Next().WaitAsync(ending).ConfigureAwait(false);
+                reads.Taken();
             }
             catch (IpcConnectionLostException)
             {
@@ -345,6 +359,48 @@ public sealed class InboxEndpoint
         SessionError m => m.Id,
         _ => null,
     };
+
+    /// <summary>
+    /// The reads of one connection, one at a time (folio-8dv). A read is started with a token that only shutdown or
+    /// <see cref="StopAsync"/> cancels, never the session's own end, so the session can stop waiting for its message (switched
+    /// off, refused) without abandoning a read that would still be pending when <see cref="InstanceServer"/>'s close starts its
+    /// own read: two reads on one pipe split its bytes, and the channel refuses the second.
+    /// </summary>
+    private sealed class ConnectionReads(IpcChannel channel, CancellationToken shutdown)
+    {
+        private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
+        private Task<IpcMessage?>? _current;
+
+        /// <summary>The read whose message nobody has taken yet, or a new one.</summary>
+        public Task<IpcMessage?> Next() => _current ??= channel.ReceiveAsync(_stop.Token);
+
+        /// <summary>The current read's message was taken; the next <see cref="Next"/> reads again.</summary>
+        public void Taken() => _current = null;
+
+        /// <summary>Cancels the read still pending, if any, and waits until it has ended. What it read (after the session
+        /// ended) is dropped, as the close drops what a client sends after the conversation ended.</summary>
+        public async Task StopAsync()
+        {
+            Task<IpcMessage?>? pending = _current;
+            _current = null;
+            try
+            {
+                if (pending is not null)
+                {
+                    await _stop.CancelAsync().ConfigureAwait(false);
+                    await pending.ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is IpcException or OperationCanceledException)
+            {
+                // Cancelled, broken pipe or garbage: the connection is ending either way.
+            }
+            finally
+            {
+                _stop.Dispose();
+            }
+        }
+    }
 
     /// <summary>The way back to one connection: messages are queued and written one at a time by a single writer, each
     /// within <see cref="ReplyTimeout"/>; a bridge that does not read in time loses its connection's answers (they fail).

@@ -22,7 +22,7 @@ public class CommandPaletteTests
 
     private static AutomationElement OpenPalette(Window main)
     {
-        FolioApp.InvokeMenu(main, "Menu_View", "app.commandPalette");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.commandPalette");
         return FindPalette(main, FolioApp.Timeout) ?? throw new TimeoutException("The command palette did not appear.");
     }
 

@@ -8,7 +8,8 @@
              AutomationProperties.Name="{Binding Message}"
              AutomationProperties.HelpText="{Binding Detail}"
              AutomationProperties.LiveSetting="Polite">
-    <!-- The notice after a crash or an editor restart (ADR 0800). DataContext: AppViewModel.RecoveryNotice (null = collapsed,
+    <!-- The notice after a crash or an editor restart (ADR 0800), What's new after an update (ADR 0822) and the first-run notice
+         after Setup (ADR 0731 amendment). DataContext: AppViewModel.RecoveryNotice (null = collapsed,
          Visibility set in code). A calm, non-modal info bar under the menu that never takes focus: informational colours, not
          an error. Fluent theme brushes only, so light, dark and high contrast follow the app theme. -->
     <UserControl.Resources>
@@ -41,7 +42,8 @@
                     <Button Margin="0,0,8,0" Padding="12,4" Command="{Binding ShowDetailsCommand}"
                             Content="{Binding DetailsLabel}"
                             AutomationProperties.AutomationId="Recovery_ShowDetails"
-                            ToolTip="Shows the file in File Explorer. It holds technical details only, never your text." />
+                            ToolTip="{Binding DetailsToolTip}"
+                            AutomationProperties.HelpText="{Binding DetailsToolTip}" />
                 </WrapPanel>
             </StackPanel>
             <Button Grid.Column="2" Margin="8,0,0,0" Padding="6" VerticalAlignment="Top"

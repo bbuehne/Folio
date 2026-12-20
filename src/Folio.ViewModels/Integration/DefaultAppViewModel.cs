@@ -28,13 +28,12 @@ public enum DefaultAppNoticeState
 /// <summary>
 /// "Make Folio the default" (ADR 0735). Windows protects the user's default app; Folio never writes it. This model reads who
 /// opens Markdown and HTML files (<see cref="DefaultApps.Check"/>, read only) and opens Windows' Default apps page for Folio,
-/// where the user makes the choice. It backs three places:
+/// where the user makes the choice. It backs two places (the Welcome window that was a third is gone, ADR 0731 amendment):
 /// <list type="bullet">
 /// <item>a non-modal notice in the main windows, offered at most once per run (<see cref="OfferAtStart"/>), only while
 /// Markdown files are associated (<c>fileAssociations.markdown</c>), Windows does not open <c>.md</c> with Folio and
 /// <c>fileAssociations.askToMakeDefault</c> is on. "Not now" hides it for this run; "Don't ask again" turns the setting off;</item>
 /// <item>a permanent button and status in Settings > File associations;</item>
-/// <item>the same button in the Welcome window when associations are on.</item>
 /// </list>
 /// After Windows Settings was opened, the next activation of a Folio window (the user coming back) or Check again re-reads the
 /// defaults and updates the notice and the status. Nothing here writes the registry.
@@ -115,7 +114,7 @@ public sealed partial class DefaultAppViewModel : ObservableObject, IDisposable
     /// <summary>True when Folio is registered for at least one type (so Windows can offer it as a default).</summary>
     public bool HasAssociations => _store.Current.FileAssociations.Markdown || _store.Current.FileAssociations.Html || _store.Current.FileAssociations.Latex || _store.Current.FileAssociations.Text;
 
-    /// <summary>The hint under the Settings and Welcome button.</summary>
+    /// <summary>The hint under the Settings button.</summary>
     public string ButtonHint => HasAssociations
         ? "Opens Windows Settings > Default apps on Folio. Windows asks you to choose; Folio never changes your default app by itself."
         : "Turn on Markdown, HTML, LaTeX or text files first: Windows offers only apps registered for a file type.";
@@ -146,7 +145,7 @@ public sealed partial class DefaultAppViewModel : ObservableObject, IDisposable
             _ => string.Empty,
         };
 
-    /// <summary>Opens Windows' Default apps page on Folio (Settings and Welcome button); re-checks when the user comes back.</summary>
+    /// <summary>Opens Windows' Default apps page on Folio (the Settings button); re-checks when the user comes back.</summary>
     public IRelayCommand OpenDefaultAppsCommand { get; }
 
     /// <summary>The notice's "Open Default apps": as <see cref="OpenDefaultAppsCommand"/>, and the notice waits for the user.</summary>
@@ -165,7 +164,7 @@ public sealed partial class DefaultAppViewModel : ObservableObject, IDisposable
     public IRelayCommand DismissCommand { get; }
 
     /// <summary>
-    /// The once-per-run offer (after the session's windows and the first-run Welcome): shows the notice when Markdown files
+    /// The once-per-run offer (after the session's windows): shows the notice when Markdown files
     /// are associated, Windows does not open <c>.md</c> with Folio and the user has not said "Don't ask again". Any later
     /// call does nothing.
     /// </summary>

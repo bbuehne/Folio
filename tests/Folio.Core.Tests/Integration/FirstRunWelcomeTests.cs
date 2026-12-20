@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Folio.Core.Tests.Integration;
 
-/// <summary>What the Welcome describes and when it opens by itself (ADR 0731).</summary>
+/// <summary>What the first-run notice describes and when it shows (ADR 0731 and its 2026-12-20 amendment).</summary>
 public sealed class FirstRunWelcomeTests
 {
     private const string Root = @"C:\Users\Ada Lovelace\AppData\Local\FolioApp";

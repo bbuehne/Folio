@@ -25,7 +25,7 @@ internal static class VelopackStartup
 
     /// <summary>
     /// True when Velopack's <c>OnFirstRun</c> hook fired in this process: the start Setup makes right after installing
-    /// (Velopack sets and clears <c>VELOPACK_FIRSTRUN</c> inside <c>Run()</c>). The primary shows the Welcome then (ADR 0731).
+    /// (Velopack sets and clears <c>VELOPACK_FIRSTRUN</c> inside <c>Run()</c>). The primary shows the first-run notice and Getting Started then (ADR 0731 amendment).
     /// </summary>
     public static bool IsFirstRun { get; private set; }
 
@@ -60,7 +60,7 @@ internal static class VelopackStartup
     /// after install and after update (in the new version), the per-user integration as the settings say (ADR 0724, 0731:
     /// associations, "Open with Folio", and <c>folio</c> on PATH only when <c>shell.folioOnPath</c> is on, with the migration
     /// that keeps the PATH entry of an older install); before uninstall, the integration removed and the cache deleted.
-    /// <c>OnFirstRun</c> (a normal start, not a hook: the app keeps running) only records the first run for the Welcome.
+    /// <c>OnFirstRun</c> (a normal start, not a hook: the app keeps running) only records the first run for the first-run notice (ADR 0731 amendment).
     /// </summary>
     public static VelopackApp Configure(VelopackApp app, string[] args)
     {

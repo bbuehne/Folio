@@ -191,7 +191,7 @@ public sealed class ReleaseNotesTests
     [InlineData("0.9.1", "1.0.0", true, true)]
     [InlineData("0.9.2", "0.9.2", true, false)] // same version again: once only
     [InlineData("0.9.2", "0.9.1", true, false)] // downgrade
-    [InlineData(null, "0.9.2", true, false)] // fresh install or first run: the Welcome covers it
+    [InlineData(null, "0.9.2", true, false)] // fresh install or first run: the first-run notice covers it
     [InlineData("garbage", "0.9.2", true, false)]
     [InlineData("0.9.1", "unknown", true, false)]
     [InlineData("0.9.1", "0.9.2", false, false)] // a dev or test build carries no notes

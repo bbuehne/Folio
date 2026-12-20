@@ -247,7 +247,7 @@ public class CrashRecoveryTests
 
     private static void RunPaletteCommand(Window main, string query, string commandId)
     {
-        FolioApp.InvokeMenu(main, "Menu_View", "app.commandPalette");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.commandPalette");
         AutomationElement palette = Retry.WhileNull(
             () => FolioApp.TryDialog(main, "CommandPalette")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)).FirstOrDefault(w => w.AutomationId == "CommandPalette"),

@@ -49,7 +49,11 @@ public sealed record ChoiceOption(string Id, string Label);
 /// <param name="Title">Dialog title.</param>
 /// <param name="Message">What is being chosen, and the current state.</param>
 /// <param name="Options">The answers, in display order.</param>
-public sealed record ChoiceRequest(string Title, string Message, IReadOnlyList<ChoiceOption> Options);
+public sealed record ChoiceRequest(string Title, string Message, IReadOnlyList<ChoiceOption> Options)
+{
+    /// <summary>The label of the button that answers nothing (null is returned); "Cancel" unless set ("Close" for About Folio).</summary>
+    public string CancelText { get; init; } = "Cancel";
+}
 
 /// <summary>
 /// Every dialog the view models need. Implementations show native UI and complete when the user has

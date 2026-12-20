@@ -37,7 +37,7 @@ public class UpdateDownloadTests
         Window main = app.WaitForWindow();
         Assert.True(FolioApp.TryRegion(main, "UpdateDownloadBar") is null or { IsOffscreen: true }); // collapsed while idle (the banner peers stay in the tree, off screen)
 
-        FolioApp.InvokeMenu(main, "Menu_File", "app.checkForUpdates");
+        FolioApp.InvokeMenu(main, "Menu_Help", "app.checkForUpdates");
         Window offer = WaitForDialog(app, main);
         Assert.Contains("9.9.9", FolioApp.Find(offer, "DialogMessage").Name, StringComparison.Ordinal);
         FolioApp.Find(offer, "Choice_installOnClose").AsButton().Invoke();
@@ -66,7 +66,7 @@ public class UpdateDownloadTests
             "Dismiss must hide the bar");
 
         // Folio is still running and can check again: the offer comes back.
-        FolioApp.InvokeMenu(main, "Menu_File", "app.checkForUpdates");
+        FolioApp.InvokeMenu(main, "Menu_Help", "app.checkForUpdates");
         Window again = WaitForDialog(app, main);
         FolioApp.Find(again, "Choice_notNow").AsButton().Invoke();
         Assert.Single(app.Application.GetAllTopLevelWindows(app.Automation), w => w.AutomationId == "MainWindow");

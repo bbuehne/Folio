@@ -78,7 +78,7 @@ public class AccessibilityAuditTests
         {
             string id = child.Properties.AutomationId.ValueOrDefault ?? string.Empty;
             found.Add((id, child));
-            if (child.Patterns.ExpandCollapse.IsSupported && id is "Menu_File_Export" or "Menu_View_WatchMode")
+            if (child.Patterns.ExpandCollapse.IsSupported && Submenus.Contains(id, StringComparer.Ordinal))
             {
                 found.AddRange(MenuItems(child.AsMenuItem()));
             }
@@ -99,7 +99,11 @@ public class AccessibilityAuditTests
         return gesture[..(plus + 1)] + key;
     }
 
-    private static readonly string[] TopMenus = ["Menu_File", "Menu_Edit", "Menu_View", "Menu_Window"];
+    /// <summary>The menu bar since folio-tdo (docs/design/menu-reorganisation.md).</summary>
+    private static readonly string[] TopMenus = ["Menu_File", "Menu_Edit", "Menu_View", "Menu_Changes", "Menu_Tools", "Menu_Window", "Menu_Help"];
+
+    /// <summary>The submenus whose items are commands (Open Recent lists files and is not walked).</summary>
+    private static readonly string[] Submenus = ["Menu_File_Export", "Menu_View_FolderTree", "Menu_Changes_WatchMode", "Menu_Tools_Encoding"];
 
     /// <summary>
     /// Every item of an open menu (and of its open submenus) has an access key, unique among its siblings, so the whole
@@ -209,24 +213,42 @@ public class AccessibilityAuditTests
     }
 
     [Fact]
-    public async Task The_Welcome_the_command_palette_Go_to_File_and_a_prompt_have_named_controls_and_unique_ids()
+    public async Task The_first_run_notice_the_command_palette_Keyboard_Shortcuts_About_Go_to_File_and_a_prompt_have_named_controls_and_unique_ids()
     {
         using var workspace = new TestWorkspace();
         string folder = Path.Combine(workspace.Root, "project");
         Directory.CreateDirectory(folder);
         await File.WriteAllTextAsync(Path.Combine(folder, "a.md"), "# A\n", Ct);
-        using FolioApp app = FolioApp.Launch(workspace.Args(folder), new Dictionary<string, string> { [FirstRunWelcome.TestInstallRootVariable] = SimulatedRoot });
+        // A simulated first run (ADR 0731 amendment): the notice under the menu and Getting Started in a tab replace the Welcome window.
+        using FolioApp app = FolioApp.Launch(workspace.Args(folder), new Dictionary<string, string>
+        {
+            [FirstRunWelcome.TestInstallRootVariable] = SimulatedRoot,
+            [FirstRunWelcome.TestFirstRunVariable] = "1",
+        });
         Window main = app.WaitForWindow();
         FolioApp.WaitForRegion(main, "WorkspaceSidebar");
+        Assert.True(
+            Retry.WhileFalse(() => FolioApp.TryRegion(main, "RecoveryBanner") is { IsOffscreen: false }, FolioApp.Timeout, Poll).Result,
+            "The first-run notice did not appear.");
+        FolioApp.WaitForTabs(main, "GETTING_STARTED.md");
+        AssertClean("main window with the first-run notice and Getting Started", UiaAudit.Walk(main));
 
-        Window welcome = Open(app, main, "Menu_File", "app.welcome", "WelcomeWindow");
-        AssertClean("Welcome", UiaAudit.Walk(welcome));
-        Close(welcome);
-
-        Window palette = Open(app, main, "Menu_View", "app.commandPalette", "CommandPalette");
+        Window palette = Open(app, main, "Menu_Tools", "app.commandPalette", "CommandPalette");
         FolioApp.WaitForElement(palette, "Palette_file.save");
         AssertClean("command palette", UiaAudit.Walk(palette));
         Close(palette);
+
+        Window shortcuts = Open(app, main, "Menu_Help", "help.keyboardShortcuts", "CommandPalette");
+        FolioApp.WaitForElement(shortcuts, "Palette_file.save");
+        AssertClean("Keyboard Shortcuts", UiaAudit.Walk(shortcuts));
+        Close(shortcuts);
+
+        FolioApp.InvokeMenu(main, "Menu_Help", "help.about");
+        Window about = Retry.WhileNull(() => FolioApp.TryDialog(main, "ShellDialog"), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("About Folio did not appear.");
+        AssertClean("About Folio", UiaAudit.Walk(about));
+        FolioApp.Find(about, "CancelButton").AsButton().Invoke();
+        Retry.WhileFalse(() => FolioApp.TryDialog(main, "ShellDialog") is null, FolioApp.Timeout, Poll);
 
         Window quickOpen = Open(app, main, "Menu_View", "app.quickOpen", "QuickOpen");
         AssertClean("Go to File", UiaAudit.Walk(quickOpen));
@@ -257,7 +279,7 @@ public class AccessibilityAuditTests
         FolioApp.WaitForRegion(main, "WorkspaceSidebar");
 
         // Menu items that open a submenu or list files, not commands.
-        string[] notCommands = ["Menu_File_OpenRecent", "Menu_File_Export", "Menu_View_WatchMode"];
+        string[] notCommands = ["Menu_File_OpenRecent", .. Submenus];
         var menuCommands = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (string menuId in TopMenus)
         {
@@ -276,7 +298,7 @@ public class AccessibilityAuditTests
 
         Assert.True(menuCommands.Count > 30, $"Expected the menus' commands, found {menuCommands.Count}.");
 
-        Window palette = Open(app, main, "Menu_View", "app.commandPalette", "CommandPalette");
+        Window palette = Open(app, main, "Menu_Tools", "app.commandPalette", "CommandPalette");
         AutomationElement list = FolioApp.WaitForElement(palette, "PaletteList");
         FolioApp.WaitForElement(palette, "Palette_file.save");
         var rows = new Dictionary<string, string>(StringComparer.Ordinal);

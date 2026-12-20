@@ -28,17 +28,18 @@ public sealed class ChangeMarksChromeTests
         e.Attributes().FirstOrDefault(a => a.Name.LocalName == "AutomationProperties.AutomationId")?.Value;
 
     [Fact]
-    public void The_View_menu_has_the_three_commands_each_with_an_access_key()
+    public void The_Changes_menu_has_the_three_commands_each_with_an_access_key()
     {
-        XElement view = Load("MainWindow.xaml").Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_View");
-        var items = view.Elements(Wpf + "MenuItem").ToDictionary(m => (string?)m.Attribute("Tag") ?? "", m => (string)m.Attribute("Header")!);
+        // In the Changes menu since folio-tdo (they were in View).
+        XElement changes = Load("MainWindow.xaml").Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_Changes");
+        var items = changes.Elements(Wpf + "MenuItem").ToDictionary(m => (string?)m.Attribute("Tag") ?? "", m => (string)m.Attribute("Header")!);
 
-        Assert.Equal("Nex_t Change", items["view.nextChange"]);
-        Assert.Equal("Pre_vious Change", items["view.previousChange"]);
-        Assert.Equal("Clear Change _Marks", items["view.clearChangeMarks"]);
-        string[] headers = [.. view.Elements(Wpf + "MenuItem").Select(m => (string)m.Attribute("Header")!)];
+        Assert.Equal("_Next Change", items["view.nextChange"]);
+        Assert.Equal("_Previous Change", items["view.previousChange"]);
+        Assert.Equal("_Clear Change Marks", items["view.clearChangeMarks"]);
+        string[] headers = [.. changes.Elements(Wpf + "MenuItem").Select(m => (string)m.Attribute("Header")!)];
         string[] keys = [.. headers.Select(h => h[(h.IndexOf('_', StringComparison.Ordinal) + 1)..][..1].ToUpperInvariant())];
-        Assert.Equal(keys.Length, keys.Distinct().Count()); // the View menu's access keys are unique
+        Assert.Equal(keys.Length, keys.Distinct().Count()); // the Changes menu's access keys are unique
     }
 
     [Fact]

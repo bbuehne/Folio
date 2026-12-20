@@ -48,14 +48,23 @@ public static class CommandIds
     /// <summary>Exit the application.</summary>
     public const string FileExit = "file.exit";
 
-    /// <summary>Open the settings window (File menu, Ctrl+,).</summary>
+    /// <summary>Open the settings window (Tools menu, Ctrl+,).</summary>
     public const string AppSettings = "app.settings";
 
     /// <summary>Check the update feed for a newer Folio (ADR 0702); the user decides what happens next.</summary>
     public const string AppCheckForUpdates = "app.checkForUpdates";
 
-    /// <summary>Show the Welcome: what was installed and the integration choices (ADR 0731); installed copies only.</summary>
-    public const string AppWelcome = "app.welcome";
+    /// <summary>"User Guide" (F1, Help menu): the guide that ships with Folio, in a read-only tab (folio-tdo).</summary>
+    public const string HelpUserGuide = "help.userGuide";
+
+    /// <summary>"Getting Started" (Help menu): the short start that also opens on the first run after Setup (ADR 0731 amendment).</summary>
+    public const string HelpGettingStarted = "help.gettingStarted";
+
+    /// <summary>"Keyboard Shortcuts" (Help menu): the command palette listing only the commands that have a shortcut (folio-tdo).</summary>
+    public const string HelpKeyboardShortcuts = "help.keyboardShortcuts";
+
+    /// <summary>"About Folio" (Help menu): name, version, license and the project page in the shell's dialog (folio-tdo).</summary>
+    public const string HelpAbout = "help.about";
 
     /// <summary>Open the command palette (Ctrl+Shift+P, SPEC 5.10).</summary>
     public const string AppCommandPalette = "app.commandPalette";

@@ -35,14 +35,14 @@ public class ChangeMarksTests
 
         FolioApp.WaitForStatus(window, "StatusChangeMarks", e => e.Name == "Changes from outside Folio: 2");
 
-        FolioApp.InvokeMenu(window, "Menu_View", "view.nextChange");
+        FolioApp.InvokeMenu(window, "Menu_Changes", "view.nextChange");
         FolioApp.WaitForStatus(window, "StatusPosition", e => e.Name == "Ln 3, Col 1");
-        FolioApp.InvokeMenu(window, "Menu_View", "view.nextChange");
+        FolioApp.InvokeMenu(window, "Menu_Changes", "view.nextChange");
         FolioApp.WaitForStatus(window, "StatusPosition", e => e.Name == "Ln 9, Col 1");
-        FolioApp.InvokeMenu(window, "Menu_View", "view.previousChange");
+        FolioApp.InvokeMenu(window, "Menu_Changes", "view.previousChange");
         FolioApp.WaitForStatus(window, "StatusPosition", e => e.Name == "Ln 3, Col 1");
 
-        FolioApp.InvokeMenu(window, "Menu_View", "view.clearChangeMarks");
+        FolioApp.InvokeMenu(window, "Menu_Changes", "view.clearChangeMarks");
         FlaUI.Core.Tools.Retry.WhileTrue(() => StatusVisible(window), FolioApp.Timeout, TimeSpan.FromMilliseconds(100));
         Assert.False(StatusVisible(window), "Clear change marks takes the count away");
         Assert.Equal(Changed, await File.ReadAllTextAsync(file, Ct)); // Folio never rewrote the file

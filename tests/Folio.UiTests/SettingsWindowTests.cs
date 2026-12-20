@@ -14,7 +14,7 @@ public class SettingsWindowTests
 {
     internal static Window OpenSettings(FolioApp app, Window main)
     {
-        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.settings");
         return FindSettingsWindow(app, main, FolioApp.Timeout) ?? throw new TimeoutException("The settings window did not appear.");
     }
 

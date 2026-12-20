@@ -7,7 +7,7 @@ namespace Folio.App.Wpf.Controls;
 
 /// <summary>
 /// The three watch-mode choices of a tab (ADR 0838, owner decision q49): Live, Monitored, Static, as checkable menu items with the
-/// current mode checked. The tab's right-click menu and the status bar item build their items here; the View menu has the same
+/// current mode checked. The tab's right-click menu and the status bar item build their items here; the Changes menu has the same
 /// three as registry commands (<c>view.watchLive</c> and so on). Selecting one runs the tab's <c>SetWatchModeCommand</c>.
 /// </summary>
 public static class WatchModeMenu

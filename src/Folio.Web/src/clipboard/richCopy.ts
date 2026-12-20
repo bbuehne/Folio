@@ -8,7 +8,7 @@
  *   page markup and `folio.invalid` image URLs on the clipboard), the plain text is put there at once so a paste that
  *   follows immediately still has the words, and the page sends `command.invoke`.
  * - **The preview's context menu** (WebView2's own menus are off in app pages): Copy and Select All.
- * - **The command** from the palette or File menu: the host asks directly.
+ * - **The command** from the palette or Edit menu: the host asks directly.
  *
  * A copy whose selection is in the editor, or anywhere but the preview's article, is left alone.
  *

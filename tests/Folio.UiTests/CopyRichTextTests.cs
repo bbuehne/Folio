@@ -33,10 +33,10 @@ public class CopyRichTextTests
         AutomationElement host = FolioApp.TryEditorHost(window) ?? throw new InvalidOperationException("The selected tab shows no EditorHost.");
         FolioApp.WaitForPageElementText(host, "folio-preview", "Load for this document");
 
-        MenuItem fileMenu = FolioApp.TopMenu(window, "Menu_File");
-        fileMenu.Expand();
-        AutomationElement copy = Retry.WhileNull(() => fileMenu.FindFirstDescendant(cf => cf.ByAutomationId("markdown.copyRichText")), FolioApp.Timeout, Poll).Result
-            ?? throw new TimeoutException("File > Copy as Rich Text did not appear.");
+        MenuItem editMenu = FolioApp.TopMenu(window, "Menu_Edit"); // in the Edit menu since folio-tdo
+        editMenu.Expand();
+        AutomationElement copy = Retry.WhileNull(() => editMenu.FindFirstDescendant(cf => cf.ByAutomationId("markdown.copyRichText")), FolioApp.Timeout, Poll).Result
+            ?? throw new TimeoutException("Edit > Copy as Rich Text did not appear.");
         Assert.Equal("Copy as Rich Text", copy.Name.Replace("_", "", StringComparison.Ordinal));
         Assert.True(copy.IsEnabled, "Copy as Rich Text must be enabled for a Markdown tab");
         copy.AsMenuItem().Invoke();

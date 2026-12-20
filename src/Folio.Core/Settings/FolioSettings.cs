@@ -146,7 +146,7 @@ public sealed record ShellSettings
 {
     /// <summary>
     /// Default false (owner decision q15): an installed Folio puts <c>&lt;install root&gt;\current\bin</c> (the <c>folio</c>
-    /// command) on the user's PATH only when this is on. The first-run Welcome and the Settings window offer it. An install
+    /// command) on the user's PATH only when this is on. The Settings window offers it (Windows integration). An install
     /// that had the entry before this setting existed keeps it: the key is then written as true (ADR 0731). Uninstall
     /// removes the entry whatever this says.
     /// </summary>

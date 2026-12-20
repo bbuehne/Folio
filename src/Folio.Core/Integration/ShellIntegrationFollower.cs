@@ -10,7 +10,7 @@ namespace Folio.Core.Integration;
 /// association toggles (<c>fileAssociations.*</c>), the <c>folio</c> command on PATH (<c>shell.folioOnPath</c>) and the Explorer
 /// preview handler (<c>shell.explorerPreview</c>, ADR 0736). Once at
 /// start (an edit made while Folio was closed, and the PATH migration of an older install), then on every change of those
-/// keys, from the Settings window, the first-run Welcome or an external edit of settings.json. Work runs on the injected
+/// keys, from the Settings window or an external edit of settings.json. Work runs on the injected
 /// runner (the thread pool in the app), one change at a time, always applying the latest settings; failures are logged,
 /// never thrown.
 /// </summary>

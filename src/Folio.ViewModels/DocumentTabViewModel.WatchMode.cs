@@ -60,7 +60,7 @@ public sealed partial class DocumentTabViewModel
     /// <summary>"Watch mode: Live": the status bar item's accessible name (the value is part of the name, ADR 0838 accessibility).</summary>
     public string WatchModeAccessibleName => $"Watch mode: {LabelFor(_watchMode)}";
 
-    /// <summary>Sets <see cref="WatchMode"/> to the command parameter (tab menu, status bar, View menu, palette).</summary>
+    /// <summary>Sets <see cref="WatchMode"/> to the command parameter (tab menu, status bar, Changes menu, palette).</summary>
     public IRelayCommand<WatchMode> SetWatchModeCommand => _setWatchModeCommand ??= new RelayCommand<WatchMode>(mode => WatchMode = mode);
 
     /// <summary>True once the mode was set (restored from the session, chosen by the user, or the default applied on first tracking).</summary>

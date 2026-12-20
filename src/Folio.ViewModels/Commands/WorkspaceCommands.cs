@@ -18,6 +18,7 @@ internal static class WorkspaceCommands
     private const string EncodingCategory = "Encoding";
     private const string LineEndingCategory = "Line Endings";
     private const string MarkdownCategory = "Markdown";
+    private const string HelpCategory = "Help";
 
     public static void Register(AppViewModel app, CommandRegistry registry)
     {
@@ -120,13 +121,26 @@ internal static class WorkspaceCommands
             (_, ct) => app.CheckForUpdatesAsync(ct),
             () => app.CanCheckForUpdates));
 
-        registry.Register(new FolioCommand(CommandIds.AppWelcome, "Welcome to Folio...", "App", null,
+        // The Help menu (folio-tdo). F1: no other command uses it; the page forwards it like every registry gesture (ADR 0123), so
+        // in the editor F1 is the User Guide, not Monaco's own command list (Folio's palette is Ctrl+Shift+P).
+        registry.Register(new FolioCommand(CommandIds.HelpUserGuide, "User Guide", HelpCategory, "F1",
+            async (_, _) => await app.ShowHelpAsync(Folio.Core.Help.HelpDocument.UserGuide).ConfigureAwait(true),
+            () => app.CanShowHelp(Folio.Core.Help.HelpDocument.UserGuide)));
+
+        registry.Register(new FolioCommand(CommandIds.HelpGettingStarted, "Getting Started", HelpCategory, null,
+            async (_, _) => await app.ShowHelpAsync(Folio.Core.Help.HelpDocument.GettingStarted).ConfigureAwait(true),
+            () => app.CanShowHelp(Folio.Core.Help.HelpDocument.GettingStarted)));
+
+        registry.Register(new FolioCommand(CommandIds.HelpKeyboardShortcuts, "Keyboard Shortcuts", HelpCategory, null,
             (_, _) =>
             {
-                _ = app.ShowWelcomeAsync(); // the command is done once the window is up; it stays open on its own
+                app.ShowCommandPalette(shortcutsOnly: true);
                 return Task.CompletedTask;
             },
-            () => app.CanShowWelcome));
+            () => app.CanShowCommandPalette));
+
+        registry.Register(new FolioCommand(CommandIds.HelpAbout, "About Folio", HelpCategory, null,
+            (_, _) => app.ShowAboutAsync()));
 
         registry.Register(new FolioCommand(CommandIds.AppCommandPalette, "Show Command Palette", "App", "Ctrl+Shift+P",
             (_, _) =>
@@ -196,7 +210,7 @@ internal static class WorkspaceCommands
         // Activity panel and follow mode (folio-d64.3.2, ADR 0835). Ctrl+Shift+A: no other command or scoped gesture uses it (the test
         // asserts exactly one), Monaco binds nothing to it (its block comment is Shift+Alt+A) and the page's own keys are Alt+Shift+O,
         // F8 and Ctrl+F; no AltGr character is involved, unlike Ctrl+Alt+A (a letter on Polish layouts). Follow has no gesture: it is a
-        // switch the user turns on for a while, in the panel, the View menu or the palette.
+        // switch the user turns on for a while, in the panel, the Changes menu or the palette.
         registry.Register(new FolioCommand(CommandIds.ViewActivity, "Activity", View, "Ctrl+Shift+A",
             (_, _) =>
             {

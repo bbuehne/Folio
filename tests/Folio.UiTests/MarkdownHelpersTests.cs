@@ -32,7 +32,7 @@ public class MarkdownHelpersTests
         // The page has shown the document and put the caret on line 5 (inside the table).
         FolioApp.WaitForStatus(main, "StatusPosition", e => e.Name == "Ln 5, Col 1");
 
-        FolioApp.InvokeMenu(main, "Menu_View", "app.commandPalette");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.commandPalette");
         AutomationElement palette = Retry.WhileNull(
             () => FolioApp.TryDialog(main, "CommandPalette")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window)).FirstOrDefault(w => w.AutomationId == "CommandPalette"),

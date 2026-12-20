@@ -164,7 +164,7 @@ public sealed partial class SettingsViewModel
         ? "Updates are checked only in the installed Folio."
         : null;
 
-    /// <summary>Runs Check for Updates (the same command as the File menu).</summary>
+    /// <summary>Runs Check for Updates (the same command as the Help menu).</summary>
     public IAsyncRelayCommand CheckForUpdatesCommand => _checkForUpdatesCommand;
 
     /// <summary>Opens the release notes of the running version in a read-only tab (ADR 0822).</summary>

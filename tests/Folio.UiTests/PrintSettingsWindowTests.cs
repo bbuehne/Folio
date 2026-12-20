@@ -12,7 +12,7 @@ public class PrintSettingsWindowTests
 {
     private static Window OpenSettings(FolioApp app, Window main)
     {
-        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.settings");
         return Retry.WhileNull(
             () => FolioApp.TryDialog(main, "SettingsWindow")
                 ?? main.FindAllChildren(cf => cf.ByControlType(FlaUI.Core.Definitions.ControlType.Window))

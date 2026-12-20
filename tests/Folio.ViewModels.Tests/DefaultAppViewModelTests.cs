@@ -2,7 +2,6 @@ using Folio.Core.Integration;
 using Folio.ViewModels.Integration;
 using Folio.ViewModels.Settings;
 using Folio.ViewModels.Shell;
-using Folio.ViewModels.Welcome;
 using Xunit;
 
 namespace Folio.ViewModels.Tests;
@@ -134,7 +133,7 @@ public sealed class DefaultAppViewModelTests
         using DefaultAppViewModel vm = Create(h, query, out RecordingLauncher launcher);
         Assert.False(vm.IsHtmlDefault);
 
-        vm.OpenDefaultAppsCommand.Execute(null); // the Settings / Welcome button
+        vm.OpenDefaultAppsCommand.Execute(null); // the Settings button
         Assert.Single(launcher.Opened);
         Assert.False(vm.IsNoticeVisible); // the button does not raise the notice
 
@@ -187,19 +186,18 @@ public sealed class DefaultAppViewModelTests
     }
 
     [Fact]
-    public void Settings_and_Welcome_expose_the_model_and_the_setting()
+    public void Settings_exposes_the_model_and_the_setting()
     {
+        // The Welcome window that also showed the button is gone (ADR 0731 amendment); Settings is its one permanent home.
         using var h = new SettingsHarness(MarkdownOn);
         using DefaultAppViewModel vm = Create(h, new FakeQuery(), out _);
         using var settings = new SettingsViewModel(h.Store, new FakeDispatcher(), new FakeDialogs(), defaultApp: vm);
-        var welcome = new WelcomeViewModel(h.Store, new WelcomeInstallInfo(@"C:\A", @"C:\A\current\bin", "Folio", new Uri("https://example.org/releases"), false), vm);
 
         Assert.Same(vm, settings.DefaultApp);
         Assert.True(settings.AskToMakeDefault);
         settings.AskToMakeDefault = false;
         Assert.False(h.Store.Current.FileAssociations.AskToMakeDefault);
-        Assert.True(welcome.ShowsMakeDefault);
-        Assert.False(new WelcomeViewModel(h.Store, welcome.Install).ShowsMakeDefault);
+        Assert.True(vm.HasAssociations);
     }
 
     private static DefaultAppViewModel Create(SettingsHarness h, FakeQuery query, out RecordingLauncher launcher)

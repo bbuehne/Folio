@@ -15,7 +15,7 @@ public sealed partial class DocumentTabViewModel
     /// <summary>True while the editor follows the end of the file (the user's choice, else the default for the file's type).</summary>
     public bool FollowEnd => _followEndChoice ?? FollowsEndByDefault(_filePath);
 
-    /// <summary>Turns <see cref="FollowEnd"/> on or off for this tab (View menu, palette).</summary>
+    /// <summary>Turns <see cref="FollowEnd"/> on or off for this tab (Changes menu, palette).</summary>
     public IRelayCommand ToggleFollowEndCommand => _toggleFollowEndCommand ??= new RelayCommand(() => SetFollowEnd(!FollowEnd));
 
     /// <summary>The default for a path: on for <c>.log</c> files (case-insensitive), off otherwise and for untitled tabs.</summary>

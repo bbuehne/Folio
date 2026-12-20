@@ -68,13 +68,25 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
     /// <summary>Creates the palette and fills it with every command.</summary>
     /// <param name="registry">The command table.</param>
     /// <param name="reportFailure">Shows a command's failure to the user; the palette has no window of its own for it.</param>
-    public CommandPaletteViewModel(ICommandRegistry registry, Func<FolioCommand, Exception, Task>? reportFailure = null)
+    /// <param name="shortcutsOnly">List only the commands that have a keyboard shortcut (Help > Keyboard Shortcuts, folio-tdo).</param>
+    public CommandPaletteViewModel(ICommandRegistry registry, Func<FolioCommand, Exception, Task>? reportFailure = null, bool shortcutsOnly = false)
     {
         _registry = registry ?? throw new ArgumentNullException(nameof(registry));
         _reportFailure = reportFailure;
+        ShortcutsOnly = shortcutsOnly;
         Items = [];
         StatusText = string.Empty;
         Refresh();
+    }
+
+    /// <summary>True when the palette lists only commands with a keyboard shortcut (Help > Keyboard Shortcuts).</summary>
+    public bool ShortcutsOnly { get; }
+
+    /// <summary>True when <paramref name="command"/> has a shortcut the palette shows (a window shortcut or one that works in one part of the window).</summary>
+    public static bool HasShortcut(FolioCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return command.DefaultGesture is not null || command.ScopedGesture is not null;
     }
 
     /// <summary>Raised when the palette should go away: after a command was chosen to run.</summary>
@@ -99,7 +111,8 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
     /// <summary>Rebuilds <see cref="Items"/> from the registry for the current <see cref="Query"/> and selects the first command that can run.</summary>
     public void Refresh()
     {
-        IReadOnlyList<FolioCommand> matches = CommandPaletteFilter.Filter(Query, _registry.Commands);
+        IEnumerable<FolioCommand> listed = ShortcutsOnly ? _registry.Commands.Where(HasShortcut) : _registry.Commands;
+        IReadOnlyList<FolioCommand> matches = CommandPaletteFilter.Filter(Query, listed);
         PaletteItem[] items = [.. matches.Select(c => new PaletteItem(c, c.IsEnabled))];
         Items = items;
         SelectedItem = items.FirstOrDefault(i => i.IsEnabled) ?? items.FirstOrDefault();
@@ -108,11 +121,14 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
 
     partial void OnQueryChanged(string value) => Refresh();
 
-    private static string CountText(int count) => count switch
+    private string CountText(int count) => (count, ShortcutsOnly) switch
     {
-        0 => "No matching commands",
-        1 => "1 command",
-        _ => $"{count} commands",
+        (0, false) => "No matching commands",
+        (1, false) => "1 command",
+        (_, false) => $"{count} commands",
+        (0, true) => "No matching keyboard shortcuts",
+        (1, true) => "1 command with a keyboard shortcut",
+        (_, true) => $"{count} commands with keyboard shortcuts",
     };
 
     /// <summary>Moves the highlight by <paramref name="delta"/> rows, wrapping at both ends.</summary>

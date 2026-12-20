@@ -226,11 +226,17 @@ public sealed class ActivityPanelTests(WpfUiThread ui) : IDisposable
     }
 
     [Fact]
-    public void The_View_menu_and_the_window_carry_the_panel_the_menu_items_and_the_key_is_recorded()
+    public void The_View_and_Changes_menus_and_the_window_carry_the_panel_the_menu_items_and_the_key_is_recorded()
     {
         XDocument main = XDocument.Load(Path.Combine(RepoRoot(), "src", "Folio.App.Wpf", "MainWindow.xaml"));
-        XElement view = main.Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_View");
-        var items = view.Elements(Wpf + "MenuItem").ToDictionary(m => (string?)m.Attribute("Tag") ?? "", m => m);
+        // The panel is in View; Follow Changes moved to the Changes menu in folio-tdo.
+        var items = main.Descendants(Wpf + "MenuItem")
+            .Where(m => (string?)m.Attribute("Header") is "_View" or "_Changes")
+            .SelectMany(m => m.Elements(Wpf + "MenuItem"))
+            .Where(m => m.Attribute("Tag") is not null) // submenus (Folder Tree, Watch This File) have none
+            .ToDictionary(m => (string)m.Attribute("Tag")!, m => m);
+        Assert.Equal("_View", (string?)items[CommandIds.ViewActivity].Parent!.Attribute("Header"));
+        Assert.Equal("_Changes", (string?)items[CommandIds.ViewFollowChanges].Parent!.Attribute("Header"));
 
         Assert.Equal("_Activity", (string)items[CommandIds.ViewActivity].Attribute("Header")!);
         Assert.Equal("_Follow Changes", (string)items[CommandIds.ViewFollowChanges].Attribute("Header")!);

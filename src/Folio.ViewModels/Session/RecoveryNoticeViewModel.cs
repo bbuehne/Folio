@@ -19,19 +19,23 @@ public enum RecoveryNoticeKind
 
     /// <summary>Folio was updated since the last start: "What's new in Folio {version}" (ADR 0822).</summary>
     WhatsNew,
+
+    /// <summary>The first run after Setup: what was installed, and that nothing in Windows changed (ADR 0731 amendment, folio-tdo).</summary>
+    FirstRun,
 }
 
 /// <summary>
 /// The calm, non-modal notice after a crash (ADR 0800), shown under the menu of every main window: "Folio closed
 /// unexpectedly. Your unsaved changes were restored." after a start that found the previous run's marker, or "The editor
 /// stopped and was restarted" after a WebView2 process failure. Offers the crash report (or the log) in File Explorer
-/// and Dismiss. Nothing here saves into a user's file: restored text stays unsaved until the user saves it.
+/// and Dismiss. Nothing here saves into a user's file: restored text stays unsaved until the user saves it. The same bar
+/// carries the one-time "What's new" after an update (ADR 0822) and the first-run notice after Setup (ADR 0731 amendment).
 /// </summary>
 /// <remarks>UI thread only.</remarks>
 public sealed partial class RecoveryNoticeViewModel : ObservableObject
 {
     private readonly Func<string, bool> _reveal;
-    private Func<Task>? _openWhatsNew;
+    private Func<Task>? _open;
 
     /// <param name="reveal">Shows a file in File Explorer (selected); false when the shell failed.</param>
     /// <param name="logsDirectory">The log folder, revealed when no crash report or log file of the previous run is known.</param>
@@ -40,7 +44,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         _reveal = reveal ?? throw new ArgumentNullException(nameof(reveal));
         ArgumentException.ThrowIfNullOrWhiteSpace(logsDirectory);
         LogsDirectory = logsDirectory;
-        ShowDetailsCommand = new RelayCommand(ShowDetails, () => DetailsPath is not null || Kind == RecoveryNoticeKind.WhatsNew);
+        ShowDetailsCommand = new RelayCommand(ShowDetails, () => HasDetails);
         DismissCommand = new RelayCommand(Dismiss);
     }
 
@@ -70,6 +74,12 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     [ObservableProperty]
     public partial string DetailsLabel { get; private set; } = "Show _log";
 
+    /// <summary>What the details button does, as its tooltip.</summary>
+    [ObservableProperty]
+    public partial string DetailsToolTip { get; private set; } = RevealToolTip;
+
+    private const string RevealToolTip = "Shows the file in File Explorer. It holds technical details only, never your text.";
+
     /// <summary>Why revealing the file failed, or null.</summary>
     [ObservableProperty]
     public partial string? RevealError { get; private set; }
@@ -78,7 +88,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     public bool IsNoticeVisible => Kind != RecoveryNoticeKind.Hidden;
 
     /// <summary>True when the details button is shown.</summary>
-    public bool HasDetails => DetailsPath is not null || Kind == RecoveryNoticeKind.WhatsNew;
+    public bool HasDetails => DetailsPath is not null || Kind is RecoveryNoticeKind.WhatsNew or RecoveryNoticeKind.FirstRun;
 
     /// <summary>Reveals <see cref="DetailsPath"/> in File Explorer.</summary>
     public IRelayCommand ShowDetailsCommand { get; }
@@ -108,6 +118,8 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         (DetailsPath, DetailsLabel) = previous.CrashReportPath is { } report
             ? (report, "Show _crash report")
             : (previous.LogFilePath ?? LogsDirectory, "Show _log");
+        DetailsToolTip = RevealToolTip;
+        _open = null;
         RevealError = null;
         Kind = RecoveryNoticeKind.UncleanExit;
         ShowDetailsCommand.NotifyCanExecuteChanged();
@@ -129,6 +141,8 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         Detail = "Your text was not affected: it comes from Folio's own copy, including unsaved changes.";
         DetailsPath = logFile ?? LogsDirectory;
         DetailsLabel = "Show _log";
+        DetailsToolTip = RevealToolTip;
+        _open = null;
         RevealError = null;
         Kind = RecoveryNoticeKind.EditorRestarted;
         ShowDetailsCommand.NotifyCanExecuteChanged();
@@ -150,11 +164,12 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
             return false;
         }
 
-        _openWhatsNew = openNotes;
+        _open = openNotes;
         Message = "What's new in Folio " + version;
         Detail = "Folio was updated. The release notes list what changed.";
         DetailsPath = null;
         DetailsLabel = "View _release notes";
+        DetailsToolTip = "Opens the release notes in a tab.";
         RevealError = null;
         Kind = RecoveryNoticeKind.WhatsNew;
         OnPropertyChanged(nameof(HasDetails));
@@ -162,12 +177,51 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// The first run after Setup (ADR 0731 amendment, owner 2026-12-20): says in plain words that Folio was installed for this
+    /// Windows account only, where, and that Setup changed no file associations and no PATH, with a button that opens Settings
+    /// on the Windows integration page. Nothing takes focus. Never replaces a crash or editor notice that is still showing.
+    /// Returns whether the notice was shown.
+    /// </summary>
+    /// <param name="install">What was installed (<see cref="Folio.Core.Integration.FirstRunWelcome.Describe"/>).</param>
+    /// <param name="openIntegration">Opens Settings on the Windows integration page.</param>
+    public bool ShowFirstRun(Folio.Core.Integration.WelcomeInstallInfo install, Func<Task> openIntegration)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        ArgumentNullException.ThrowIfNull(openIntegration);
+        if (IsNoticeVisible)
+        {
+            return false;
+        }
+
+        _open = openIntegration;
+        Message = "Folio is installed for your Windows account only.";
+        Detail = FirstRunDetail(install);
+        DetailsPath = null;
+        DetailsLabel = "_Windows integration...";
+        DetailsToolTip = "Opens Settings on the Windows integration page, where you can choose which files Folio opens and add folio to your PATH.";
+        RevealError = null;
+        Kind = RecoveryNoticeKind.FirstRun;
+        OnPropertyChanged(nameof(HasDetails));
+        ShowDetailsCommand.NotifyCanExecuteChanged();
+        return true;
+    }
+
+    /// <summary>The first-run notice's second line: where, the Start menu shortcut, what did not change, where updates come from.</summary>
+    public static string FirstRunDetail(Folio.Core.Integration.WelcomeInstallInfo install)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        return $"Setup put it in {install.InstallRoot} and added the Start menu shortcut \"{install.StartMenuShortcut}\". "
+            + "It did not change your file associations or your PATH: Windows integration in Settings does that, if you want it. "
+            + $"Updates come from {install.UpdateSource.AbsoluteUri}.";
+    }
+
     private void ShowDetails()
     {
-        if (Kind == RecoveryNoticeKind.WhatsNew)
+        if (Kind is RecoveryNoticeKind.WhatsNew or RecoveryNoticeKind.FirstRun)
         {
-            // The notes open in a tab; the notice goes away because it has done its job (it shows once per version).
-            Func<Task>? open = _openWhatsNew;
+            // The notes or Settings open; the notice goes away because it has done its job (it shows once).
+            Func<Task>? open = _open;
             Dismiss();
             if (open is not null)
             {
@@ -198,7 +252,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
 
     private void Dismiss()
     {
-        _openWhatsNew = null;
+        _open = null;
         Kind = RecoveryNoticeKind.Hidden;
         RevealError = null;
     }

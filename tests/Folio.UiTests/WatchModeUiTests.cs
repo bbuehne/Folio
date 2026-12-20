@@ -129,12 +129,12 @@ public class WatchModeUiTests
 
     private static AutomationElement Tab(Window window) => FolioApp.WaitForTabs(window, "notes.md")[0];
 
-    /// <summary>View > Watch for Changes > the item for <paramref name="commandId"/>, by UI Automation invoke.</summary>
+    /// <summary>Changes > Watch This File > the item for <paramref name="commandId"/>, by UI Automation invoke (View > Watch for Changes before folio-tdo).</summary>
     private static void SetMode(Window window, string commandId)
     {
-        MenuItem view = FolioApp.TopMenu(window, "Menu_View");
-        view.Expand();
-        MenuItem sub = Find(view, "Menu_View_WatchMode").AsMenuItem();
+        MenuItem changes = FolioApp.TopMenu(window, "Menu_Changes");
+        changes.Expand();
+        MenuItem sub = Find(changes, "Menu_Changes_WatchMode").AsMenuItem();
         sub.Expand();
         Find(sub, commandId).AsMenuItem().Invoke();
     }

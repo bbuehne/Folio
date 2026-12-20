@@ -165,7 +165,7 @@ internal sealed class DialogService(Func<Window?> owner) : IDialogService
         List<DialogButton> buttons =
         [
             .. request.Options.Select((o, i) => new DialogButton(o.Label, "Choice_" + o.Id, o.Id, IsDefault: i == 0)),
-            new DialogButton("Cancel", "CancelButton", string.Empty, IsCancel: true),
+            new DialogButton(request.CancelText, "CancelButton", string.Empty, IsCancel: true),
         ];
         object result = ShellDialog.Show(owner(), request.Title, request.Message, null, buttons, stackButtons: true);
         return Task.FromResult<string?>(result is string { Length: > 0 } id ? id : null);

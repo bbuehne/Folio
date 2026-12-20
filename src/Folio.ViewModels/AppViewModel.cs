@@ -13,6 +13,7 @@ using Folio.Core.Workspace;
 using Folio.ViewModels.Autosave;
 using Folio.ViewModels.Commands;
 using Folio.ViewModels.Editor;
+using Folio.ViewModels.Help;
 using Folio.ViewModels.ExternalChanges;
 using Folio.ViewModels.History;
 using Folio.ViewModels.QuickOpen;
@@ -21,7 +22,6 @@ using Folio.ViewModels.Session;
 using Folio.ViewModels.Shell;
 using Folio.ViewModels.TabColors;
 using Folio.ViewModels.Updates;
-using Folio.ViewModels.Welcome;
 using Microsoft.Extensions.Logging;
 
 namespace Folio.ViewModels;
@@ -54,10 +54,6 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private SettingsStore? _settingsStore;
     private ISettingsPresenter? _settingsPresenter;
     private SettingsWindowInfo _settingsWindowInfo = new(false, null, null);
-    private IWelcomePresenter? _welcomePresenter;
-    private Folio.Core.Integration.WelcomeInstallInfo? _welcomeInstall;
-    private WelcomeViewModel? _welcomeModel;
-    private Task? _welcomeShown;
     private ICommandPalettePresenter? _palettePresenter;
     private IQuickOpenPresenter? _quickOpenPresenter;
     private ITabColorDialogPresenter? _tabColorDialogPresenter;
@@ -608,7 +604,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         return false;
     }
 
-    /// <summary>"Make Folio the default" (ADR 0735): the notice, and the Settings and Welcome buttons; null until attached (installed copies and the test hook only).</summary>
+    /// <summary>"Make Folio the default" (ADR 0735): the notice and the Settings button; null until attached (installed copies and the test hook only).</summary>
     public Integration.DefaultAppViewModel? DefaultApp { get; private set; }
 
     /// <summary>Connects "Make Folio the default" (ADR 0735). Call once at startup, before the first window; the app disposes it.</summary>
@@ -646,53 +642,93 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         OnPropertyChanged(nameof(RecoveryNotice));
     }
 
-    /// <summary>True when "Welcome to Folio" can run: an installed copy (or the test hook's simulated install) with settings attached.</summary>
-    public bool CanShowWelcome => _welcomePresenter is not null && _settingsStore is not null && !_disposed;
+    /// <summary>Shows the help documents that ship with Folio in a read-only tab (folio-tdo), or null until the shell attaches it.</summary>
+    public HelpViewer? Help { get; private set; }
 
-    /// <summary>The model of the open Welcome, or of the last one shown; null before the first.</summary>
-    public WelcomeViewModel? WelcomeModel => _welcomeModel;
-
-    /// <summary>
-    /// Connects the Welcome (ADR 0731): what was installed (<paramref name="install"/>) and the shell's window. Call once at
-    /// startup, after <see cref="AttachSettings"/>, and only when there is an install to describe; otherwise "Welcome to
-    /// Folio" stays unavailable.
-    /// </summary>
-    public void AttachWelcome(Folio.Core.Integration.WelcomeInstallInfo install, IWelcomePresenter presenter)
+    /// <summary>Connects the help viewer (folio-tdo). Call once at startup.</summary>
+    public void AttachHelp(HelpViewer viewer)
     {
-        ArgumentNullException.ThrowIfNull(install);
-        ArgumentNullException.ThrowIfNull(presenter);
-        if (_welcomePresenter is not null)
+        ArgumentNullException.ThrowIfNull(viewer);
+        if (Help is not null)
         {
-            throw new InvalidOperationException("The Welcome is already attached.");
+            throw new InvalidOperationException("Help is already attached.");
         }
 
-        _welcomeInstall = install;
-        _welcomePresenter = presenter;
+        Help = viewer;
         _commands.NotifyAllEnabledChanged();
     }
 
+    /// <summary>True when this build ships <paramref name="document"/> and the help viewer is attached.</summary>
+    public bool CanShowHelp(Folio.Core.Help.HelpDocument document) => Help is { } help && help.IsAvailable(document) && !_disposed;
+
     /// <summary>
-    /// Shows the Welcome (the first run does this by itself; "Welcome to Folio" any time later). A fresh model starting from
-    /// the current settings, unless one is open, which is brought forward. Completes when the window closes.
+    /// Opens a help document in a read-only tab (Help > User Guide, Help > Getting Started, the first run). Explains it when
+    /// the copy could not be made. Returns whether a tab was opened.
     /// </summary>
-    public Task ShowWelcomeAsync()
+    public async Task<bool> ShowHelpAsync(Folio.Core.Help.HelpDocument document)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!CanShowWelcome)
+        if (Help is { } help && await help.ShowAsync(document).ConfigureAwait(true))
         {
-            throw new InvalidOperationException("The Welcome is not attached.");
+            return true;
         }
 
-        if (_welcomeShown is { IsCompleted: false } open)
-        {
-            _ = _welcomePresenter!.ShowAsync(_welcomeModel!);
-            return open;
-        }
-
-        _welcomeModel = new WelcomeViewModel(_settingsStore!, _welcomeInstall!, DefaultApp);
-        _welcomeShown = _welcomePresenter!.ShowAsync(_welcomeModel);
-        return _welcomeShown;
+        await Dialogs.ShowErrorAsync(
+            "Help unavailable",
+            "This copy of Folio could not show its help document. Installed copies carry it in the docs folder beside Folio.exe.").ConfigureAwait(true);
+        return false;
     }
+
+    /// <summary>
+    /// The first run after Setup (ADR 0731 amendment, owner 2026-12-20): the one-time notice under the menu saying what was
+    /// installed and that nothing in Windows changed, with a button to Settings > Windows integration. Never takes focus.
+    /// Returns whether the notice was shown (false without a notice bar, or when a crash notice is still showing).
+    /// </summary>
+    public bool ShowFirstRunNotice(Folio.Core.Integration.WelcomeInstallInfo install)
+    {
+        ArgumentNullException.ThrowIfNull(install);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return RecoveryNotice is { } notice && notice.ShowFirstRun(install, () =>
+        {
+            if (CanShowSettings)
+            {
+                ShowSettings(SettingsIntegrationPage);
+            }
+
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>The id of the Settings page the first-run notice opens.</summary>
+    public const string SettingsIntegrationPage = "integration";
+
+    /// <summary>
+    /// "About Folio" (Help menu): the name, version, license and the project's page, in the shell's own dialog. The page opens
+    /// in the browser only when the person chooses it.
+    /// </summary>
+    public async Task ShowAboutAsync()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        string version = _settingsWindowInfo.Version is { Length: > 0 } v ? v : "(development build)";
+        var request = new ChoiceRequest(
+            "About Folio",
+            AboutText(version),
+            ExternalLauncher is null ? [] : [new ChoiceOption("website", "Open the project page")])
+        {
+            CancelText = "Close",
+        };
+        if (await Dialogs.PickChoiceAsync(request).ConfigureAwait(true) == "website")
+        {
+            _ = ExternalLauncher?.TryOpen(new Uri(Folio.Core.Updates.UpdateFeed.DefaultRepositoryUrl));
+        }
+    }
+
+    /// <summary>The text of "About Folio" for <paramref name="version"/>.</summary>
+    public static string AboutText(string version) =>
+        $"Folio {version}\n\n"
+        + "A viewer and editor for Markdown, HTML and LaTeX files, made to watch files that AI agents rewrite.\n\n"
+        + "MIT License. Copyright (c) 2026 bbuehne.\n"
+        + Folio.Core.Updates.UpdateFeed.DefaultRepositoryUrl;
 
     /// <summary>Runs "Check for Updates" as the user asked for it (reports every outcome).</summary>
     public Task CheckForUpdatesAsync(CancellationToken cancellationToken = default) =>
@@ -718,7 +754,13 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     /// Opens the command palette over the registry, or brings it forward when it is open. Each call hands the presenter a
     /// fresh model, so the list always reflects the commands registered now.
     /// </summary>
-    public void ShowCommandPalette()
+    public void ShowCommandPalette() => ShowCommandPalette(shortcutsOnly: false);
+
+    /// <summary>
+    /// Opens the command palette; with <paramref name="shortcutsOnly"/> it lists only the commands that have a keyboard shortcut
+    /// (Help > Keyboard Shortcuts), still filtered by what is typed.
+    /// </summary>
+    public void ShowCommandPalette(bool shortcutsOnly)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_palettePresenter is null)
@@ -728,7 +770,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
         _palettePresenter.Show(new CommandPaletteViewModel(
             _commands,
-            (command, ex) => Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message)));
+            (command, ex) => Dialogs.ShowErrorAsync($"\"{command.DisplayName}\" failed", ex.Message),
+            shortcutsOnly));
     }
 
     /// <summary>True when the Tab Color dialog can be shown (the shell attached it).</summary>
@@ -808,7 +851,10 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private sealed record SettingsWindowInfo(bool WindowsIntegrationApplies, string? Version, string? StylesheetPath);
 
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>
-    public void ShowSettings()
+    public void ShowSettings() => ShowSettings(null);
+
+    /// <summary>Opens the settings window on the page <paramref name="pageId"/> (null: the page it shows), or brings it forward.</summary>
+    public void ShowSettings(string? pageId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_settingsStore is null || _settingsPresenter is null)
@@ -835,7 +881,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     CanCheckForUpdates = () => CanCheckForUpdates,
                     ShowWhatsNew = () => ShowWhatsNewAsync(),
                     CanShowWhatsNew = () => CanShowWhatsNew,
-                    ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.AppCommandPalette),
+                    ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.HelpKeyboardShortcuts),
                     HistoryFolder = _history?.Store.RootDirectory,
                     GetHistorySpaceUsed = _history is { } spaceOf ? () => spaceOf.Store.GetSpaceUsedAsync() : null,
                     ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,
@@ -849,6 +895,12 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 }
             };
             _settingsViewModel = model;
+        }
+
+        if (pageId is not null)
+        {
+            _settingsViewModel.ClearFilter();
+            _settingsViewModel.ShowPage(pageId);
         }
 
         _settingsPresenter.Show(_settingsViewModel);
@@ -1391,6 +1443,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 {
                     // Folio's own read-only copy of the release notes (ADR 0822), also when restored with the session.
                     tab.AppOwnedReadOnlyMessage = ReleaseNotesViewer.ReadOnlyNotice;
+                }
+                else if (Help is { } help && help.OwnsDocument(tab.FilePath))
+                {
+                    // Folio's own read-only copy of a help document (folio-tdo), also when restored with the session.
+                    tab.AppOwnedReadOnlyMessage = HelpViewer.ReadOnlyNotice;
                 }
             }
         }

@@ -6,6 +6,8 @@ Contents: [Open files](#open-files) · [Views](#views) · [Live reload and chang
 
 A note on words: a **tab** is one open file. A **workspace** is a folder you opened, shown as a tree on the left. The **Command Palette** (Ctrl+Shift+P) lists every command and its shortcut, so you can find anything by typing part of its name.
 
+The menus are File, Edit, View, **Changes** (watching files that other programs change), Tools, Window and Help. **Help > User Guide** (F1) opens this guide in Folio, Help > Getting Started a short introduction, and Help > Keyboard Shortcuts the Command Palette with only the commands that have a shortcut.
+
 ## Open files
 
 - File > Open File (Ctrl+O), or File > Open Folder.
@@ -41,7 +43,7 @@ Markdown editing helpers: Ctrl+B for bold, Ctrl+I for italic, Ctrl+K for a link,
 
 Zoom a tab with Ctrl+Plus, Ctrl+Minus or Ctrl+mouse wheel. Ctrl+0 returns to the zoom set in Settings. The zoom applies to every view of that tab.
 
-Status bar: line and column, the view, the language, a word count, the encoding and the line ending. Use the encoding and line-ending commands (Command Palette) to reopen or save with a different one. Folio never changes them unless you ask.
+Status bar: line and column, the view, the language, a word count, the encoding and the line ending. Use File > Reopen with Encoding, Tools > Encoding and Line Endings, or the Command Palette to reopen or save with a different one. Folio never changes them unless you ask.
 
 ## LaTeX
 
@@ -61,7 +63,7 @@ Nothing is ever written next to your files: the PDF is kept in Folio's cache.
   in another file of the project opens that file. Problems inside a LaTeX package are listed but cannot be opened.
 - **Build** (or F5 in the PDF) compiles now. Ctrl+F finds text in the PDF; Ctrl+Plus, Ctrl+Minus and Ctrl+mouse wheel zoom it.
   The area around the pages follows Folio's light or dark theme; the pages look as the PDF was written.
-- **File > Export to PDF** saves the compiled PDF exactly as it was made, and **File > Print** (Ctrl+Alt+P) prints it through
+- **File > Export > PDF** saves the compiled PDF exactly as it was made, and **File > Print** (Ctrl+Alt+P) prints it through
   the Windows print dialog, with the PDF's own pages (no added margins or headers). Both need an up-to-date PDF: if the
   document has not compiled yet, is compiling, or its last compile failed (the PDF shown is stale), Folio says so and does
   nothing. Show the document in Rendered or Split at least once so it compiles. If you have unsaved changes, Folio asks first:
@@ -104,7 +106,7 @@ Each tab has its own watch mode:
 - **Monitored**: Folio checks the file and tells you a newer version is on disk, but loads it only when you choose Reload. The banner appears as usual, and the tab also gets a small accent-coloured dot, which you can see while another tab is selected.
 - **Static**: Folio does not check the file at all, so nothing is read, reported or reloaded. The tab can show text that is out of date. Saving a Static tab first compares the file on disk with the version the tab was based on and asks before it overwrites a file that changed.
 
-To set a tab's mode, right-click the tab and choose **Watch for changes**; or click the mode in the status bar (bottom right); or use **View > Watch for Changes**; or run "Watch for Changes: Live", "Monitored" or "Static" from the Command Palette. The change takes effect at once: going from Static to Monitored or Live checks the file immediately. Settings > Files > **New tabs watch files** sets the mode that new tabs start in, and the mode of each tab is restored after a restart.
+To set a tab's mode, right-click the tab and choose **Watch for changes**; or click the mode in the status bar (bottom right); or use **Changes > Watch This File**; or run "Watch for Changes: Live", "Monitored" or "Static" from the Command Palette. The change takes effect at once: going from Static to Monitored or Live checks the file immediately. Settings > Files > **New tabs watch files** sets the mode that new tabs start in, and the mode of each tab is restored after a restart.
 
 A tab shows a small icon (a pause sign for Static, an eye for Monitored) when its mode is not the default for new tabs. The mode is also in the tab's accessible description and in the status bar item's name. The Activity panel shows the mode of the tab a changed file is open in.
 
@@ -112,7 +114,7 @@ A tab shows a small icon (a pause sign for Static, an eye for Monitored) when it
 
 When a file in a Live tab only grows (a log that a program keeps writing to), Folio adds just the new text at the end instead of reloading the whole file, and marks the new lines. Folio first checks that the earlier part of the file is byte for byte what the tab shows; if the file was rewritten, cut short or replaced (for example by log rotation), it is reloaded as usual. A tab with unsaved edits still gets the "changed on disk" notice, and a Monitored tab still waits for Reload.
 
-**View > Follow End** keeps the end of the file in view while new lines arrive. It is on by default for `.log` files and off for other files; the choice is per tab and is not remembered after Folio restarts. Following stops while you scroll up to read earlier lines, and starts again when you scroll back to the end. A `.log` file opens scrolled to its end.
+**Changes > Follow End** keeps the end of the file in view while new lines arrive. It is on by default for `.log` files and off for other files; the choice is per tab and is not remembered after Folio restarts. Following stops while you scroll up to read earlier lines, and starts again when you scroll back to the end. A `.log` file opens scrolled to its end.
 
 Local history keeps at most one version every 5 minutes of a file that only grows (every earlier version is part of the later one, so no text is lost); the newest version is kept before the file is rewritten, cut or replaced, and when you close the tab.
 
@@ -125,7 +127,7 @@ Choose how long marks stay in Settings > Files > Change marks:
 - **Until cleared.** Marks add up from one outside change to the next, and move with the text as you and agents edit around them, until you clear them.
 - **Flash only.** A brief flash and nothing else: no marks stay, no count, nothing to step through.
 
-Press **F8** to go to the next marked place and **Shift+F8** for the previous one. At the last place the next press wraps to the first. In the rendered view the marked block takes the keyboard focus, and a screen reader says "Changed outside Folio"; where text was deleted it says "Content removed here". **Esc** clears the marks (when nothing else in the view uses Esc first, for example a search bar). The View menu has the same commands: **Next Change**, **Previous Change** and **Clear Change Marks**; they are also in the Command Palette. F8 and Shift+F8 work while the document has the keyboard; with the menu or palette you can step from anywhere.
+Press **F8** to go to the next marked place and **Shift+F8** for the previous one. At the last place the next press wraps to the first. In the rendered view the marked block takes the keyboard focus, and a screen reader says "Changed outside Folio"; where text was deleted it says "Content removed here". **Esc** clears the marks (when nothing else in the view uses Esc first, for example a search bar). The **Changes** menu has the same commands: **Next Change**, **Previous Change** and **Clear Change Marks**; they are also in the Command Palette. F8 and Shift+F8 work while the document has the keyboard; with the menu or palette you can step from anywhere.
 
 The status bar shows how many places are marked ("2 changes"), for the tab you are looking at. It is hidden when there are none, and in the flash-only mode. Typing in a marked place, undo, redo, Revert and closing the file remove marks; in the raw view any typing removes them all, while the rendered view keeps the marks you did not touch. In a diff or a Local History view F8 keeps its own meaning (the next difference). Marks are not saved: they are gone when you close the tab or Folio.
 
@@ -176,7 +178,7 @@ When an agent writes several files in a folder, **View > Activity** (Ctrl+Shift+
 - **Filter by name** narrows the list by file name or folder. Down arrow moves from the filter to the list; Escape clears the filter, and Escape again closes the panel. F6 includes the panel; it comes after the History panel.
 - Files the folder tree hides (hidden files, ignored files while the tree leaves them out, `node_modules`, `.git`, build folders) are not listed. The panel keeps at most 1,000 files, dropping the oldest activity first. With no folder open it lists only changes to the files open in this window's tabs.
 
-**Follow changes** (a switch in the panel and View > Follow Changes; off by default, one per window) shows the file an agent writes. While it is on, a write to a file under the folder selects that file's tab, or opens the file in a new tab when it is not open, and goes to the first changed place of the write (see [Change marks](#change-marks)). Follow never brings Folio to the front and never takes the keyboard from another program: it only changes which tab is shown in the window. It also waits for you:
+**Follow changes** (a switch in the panel and Changes > Follow Changes; off by default, one per window) shows the file an agent writes. While it is on, a write to a file under the folder selects that file's tab, or opens the file in a new tab when it is not open, and goes to the first changed place of the write (see [Change marks](#change-marks)). Follow never brings Folio to the front and never takes the keyboard from another program: it only changes which tab is shown in the window. It also waits for you:
 
 - at most one switch every 2 seconds;
 - no switch for 3 seconds after you scroll, type or change tabs in that window (a switch that was held back happens afterwards, to the newest file written meanwhile);
@@ -195,7 +197,7 @@ Both commands are in the Command Palette ("Activity", "Follow Changes"). Follow 
 **Problems** lists, by file and line:
 
 - **Broken link**: a relative link to a file or folder that does not exist ([guide](docs/guide.md), <a href="../a.html">).
-- **Missing image**: an image that does not exist (![logo](img/logo.png), <img src>, a video poster).
+- **Missing image**: an image that does not exist (`![logo](img/logo.png)`, `<img src>`, a video poster).
 - **Missing anchor**: a #fragment that names no heading or id in the target, or in the same file ([setup](guide.md#setup), [top](#intro)). Markdown headings get the same ids as in the rendered view (GitHub style: ## Café Über is #café-über; a second ## Intro is #intro-1); #Setup also finds a setup heading, and ids written in HTML (<a id="x">) count. In HTML files the id must match exactly.
 - **Note** (letter case): the link works on Windows, but the file's name differs in upper and lower case (
 eadme.md for README.md), so it would break on a case-sensitive system such as Linux or most web servers.
@@ -230,7 +232,7 @@ The rendered view's find bar does not search diagrams, the bodies of closed sect
 
 ## Folders, Quick Open, Find in Files and outline
 
-**Open a folder** with File > Open Folder, or `folio C:\path\to\folder`. A tree appears on the left. You can create files and folders, rename, move to the Recycle Bin, reveal in File Explorer, and filter to supported file types. The tree updates when files are created or deleted outside Folio. View > Toggle Sidebar hides it.
+**Open a folder** with File > Open Folder, or `folio C:\path\to\folder`. A tree appears on the left. You can create files and folders, rename, move to the Recycle Bin, reveal in File Explorer, and filter to supported file types. The tree updates when files are created or deleted outside Folio. View > Sidebar hides it, and View > Folder Tree chooses which files the tree lists.
 
 ![The workspace tree](screenshots/guide/workspace-tree-light.png)
 
@@ -255,7 +257,7 @@ Folio leaves a file alone, and says why, when it changed since the search (an ag
 
 ![Replace in Files: the preview](screenshots/m8/replace-in-files-preview-light.png)
 
-**Outline** (View > Toggle Outline) lists the headings of the active Markdown or HTML document, or the sections of a LaTeX document (`\part` down to `\subparagraph`, starred forms included; a `\section[short]{long}` shows the long title). Click one to move both views there. For LaTeX, a click moves the source editor; the PDF view does not follow yet.
+**Outline** (View > Outline) lists the headings of the active Markdown or HTML document, or the sections of a LaTeX document (`\part` down to `\subparagraph`, starred forms included; a `\section[short]{long}` shows the long title). Click one to move both views there. For LaTeX, a click moves the source editor; the PDF view does not follow yet.
 
 ![The outline of a Markdown document](screenshots/guide/outline-markdown-light.png)
 
@@ -278,17 +280,17 @@ The color shows as a stripe under the tab, in every window. The tab's tooltip na
 
 ## Export, print and copy
 
-- **File > Export to PDF**: choose paper size, orientation and margins in Settings > Print and PDF. A print style sheet applies.
-- **File > Export to HTML**: one self-contained file. Styles, fonts, images, math, diagrams and charts are inside it, so it opens anywhere without a network.
+- **File > Export > PDF**: choose paper size, orientation and margins in Settings > Print and PDF. A print style sheet applies.
+- **File > Export > HTML**: one self-contained file. Styles, fonts, images, math, diagrams and charts are inside it, so it opens anywhere without a network.
 - **File > Print** (Ctrl+Alt+P) opens the Windows print dialog.
-- **Copy as Rich Text** copies the selected part of a rendered Markdown page so it pastes with its formatting into email or Word. Formulas, diagrams, charts and maps do not copy as pictures yet.
+- **Copy as Rich Text** (Edit menu) copies the selected part of a rendered Markdown page so it pastes with its formatting into email or Word. Formulas, diagrams, charts and maps do not copy as pictures yet.
 - In a rendered **HTML** document, Ctrl+C, Copy in the right-click menu and Copy as Rich Text all make the same clean copy: headings, lists, tables, links and pictures from the document's folder are kept; scripts, styles, frames, forms and anything from the internet are left out (a picture from the internet stays a link only when you allowed remote content for the document). Text you select in a box of the page is copied as plain text. Password boxes are never copied.
 
 Print and PDF use a light theme by default, even when the document is shown dark. Change this in Settings > Print and PDF > Colours. Printed HTML pages do not include what their scripts draw. A LaTeX document exports and prints its compiled PDF as it is (see LaTeX above); the Print and PDF settings do not apply to it.
 
 ## Settings
 
-Open Settings with Ctrl+Comma or File > Settings. Pages are on the left. The search box (Ctrl+F or Ctrl+E) finds a setting by name or description and shows matches from every page. Each changed setting has a mark and a reset button. "Changed only" lists settings that differ from the default. "Reset this page" restores a whole page after it shows you what will change. Esc clears the search, then closes the window. Settings apply at once. Folio stores them in `settings.json`; the link "Open settings.json" opens it. Edits you make to that file apply while Folio runs.
+Open Settings with Ctrl+Comma or Tools > Settings. Pages are on the left. The search box (Ctrl+F or Ctrl+E) finds a setting by name or description and shows matches from every page. Each changed setting has a mark and a reset button. "Changed only" lists settings that differ from the default. "Reset this page" restores a whole page after it shows you what will change. Esc clears the search, then closes the window. Settings apply at once. Folio stores them in `settings.json`; the link "Open settings.json" opens it. Edits you make to that file apply while Folio runs.
 
 There are eight pages. This is the Appearance page:
 
@@ -337,7 +339,7 @@ Folio can show rendered Markdown in File Explorer's preview pane. It is off by d
 
 Folio never changes your default apps without you asking.
 
-1. Open Settings > Windows integration, or use the Welcome window (File > Welcome to Folio).
+1. Open Settings > Windows integration (Tools > Settings). On the first start after Setup, the notice under the menu has a **Windows integration** button that opens this page.
 2. Turn on Markdown files, HTML files, LaTeX files (.tex), Text and config files (.txt, .log, .json, .yaml, .yml, .toml, .ini, .xml), or any mix. This registers Folio so Windows lists it. It also adds an Open with Folio entry to the right-click menu for files. On Windows 11 the entry is under "Show more options".
 Scripts and other files Windows runs (.bat, .cmd, .ps1, .vbs, .js, .reg), .rtf, .url, .svg, .env and key files are never registered; Folio still opens them from File > Open, drag and drop, or the command line.
 3. Windows decides the default. Press the "Default app" button. Windows Settings opens on Folio's page, where you choose Folio for each file type.

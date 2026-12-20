@@ -45,7 +45,7 @@ internal sealed class PrimaryShell
     private DispatcherTimer? _idleExit;
     private UpdateCoordinator? _startupUpdateCheck;
     private SettingsStore? _settings;
-    private bool _showWelcomeAtStart;
+    private Folio.Core.Integration.WelcomeInstallInfo? _firstRunInstall;
     private readonly CrashHandler _crash;
     private readonly Folio.Core.Diagnostics.RunMarker _runMarker;
     private Folio.Core.Diagnostics.UncleanExit? _previousRun;
@@ -123,19 +123,19 @@ internal sealed class PrimaryShell
     /// <param name="updates">The updater (ADR 0700); "Check for Updates" explains why it is unavailable in dev and test runs.</param>
     /// <param name="automation">The <c>--automation</c> host (ADR 0110), or null.</param>
     /// <param name="display">The display commands of <c>folio mcp</c> (ADR 0711), or null.</param>
-    /// <param name="welcome">What the Welcome describes (ADR 0731): the install, or null when there is none (dev and test builds).</param>
-    /// <param name="showWelcomeAtStart">Open the Welcome once the windows are up (the first run after Setup).</param>
+    /// <param name="install">What was installed (ADR 0731): the install, or null when there is none (dev and test builds).</param>
+    /// <param name="firstRun">The first run after Setup: once the windows are up, show the first-run notice and open Getting Started (ADR 0731 amendment).</param>
     public int Run(
         InstanceLaunch launch,
         LaunchOptions options,
         IUpdateService updates,
         Automation.AutomationHost? automation = null,
         Display.DisplayHost? display = null,
-        Folio.Core.Integration.WelcomeInstallInfo? welcome = null,
-        bool showWelcomeAtStart = false,
+        Folio.Core.Integration.WelcomeInstallInfo? install = null,
+        bool firstRun = false,
         SessionBridge.InboxHostBridge? inbox = null)
     {
-        _showWelcomeAtStart = showWelcomeAtStart && welcome is not null;
+        _firstRunInstall = firstRun ? install : null;
         using var settings = new SettingsStore(_paths, new SettingsStoreOptions
         {
             SubscriberFailed = ex => _log.LogError(ex, "A settings subscriber failed"),
@@ -248,19 +248,14 @@ internal sealed class PrimaryShell
         Display.InterfaceScaling.SetScale(displayScale.InterfaceScale);
         _log.LogInformation("Interface scale {Scale} (Windows text size {TextScale})", displayScale.InterfaceScale, displayScale.WindowsTextScale);
         displayScale.Changed += (_, _) => _dispatcher.Post(() => Display.InterfaceScaling.SetScale(displayScale.InterfaceScale));
-        // "Make Folio the default" (ADR 0735): installed copies (and the test hook) only. Attached before the Welcome, which
-        // shows its button; the offer itself comes after the session's windows (StartAsync).
+        // "Make Folio the default" (ADR 0735): installed copies (and the test hook) only. The offer itself comes after the session's
+        // windows (StartAsync).
         if (Integration.DefaultAppStartup.Create(settings, _paths, options.Automation, _dispatcher, _logging.LoggerFactory.CreateLogger("Folio.Integration")) is { } defaultApp)
         {
             appViewModel.AttachDefaultApp(defaultApp);
             application.Activated += (_, _) => defaultApp.OnAppActivated(); // the user coming back from Windows Settings
         }
 
-        if (welcome is not null)
-        {
-            // What was installed, and the integration choices (ADR 0731): File > Welcome to Folio, and the first run.
-            appViewModel.AttachWelcome(welcome, new Welcome.WelcomeWindowPresenter(() => windowManager.MostRecentWindow));
-        }
         appViewModel.AttachChangeMonitor(changeMonitor, _logging.LoggerFactory.CreateLogger("Folio.ExternalChanges"));
         // Local history (ADR 0833): open tabs' versions (at open, external writes, saves) queued off the UI thread into
         // <LocalRoot>\History, following the history.* settings live. Shut down (bounded) after the last window closes.
@@ -360,6 +355,11 @@ internal sealed class PrimaryShell
                 new Uri(Folio.Core.Updates.UpdateFeed.DefaultRepositoryUrl),
                 Program.Version),
             editorContext.ExternalLauncher);
+        // The help that ships beside Folio.exe in docs\ (folio-tdo): User Guide (F1) and Getting Started, shown from a read-only
+        // copy in the cache so a save can never reach the install folder.
+        appViewModel.AttachHelp(new Folio.ViewModels.Help.HelpViewer(
+            new Folio.Core.Help.HelpDocuments(_paths, AppContext.BaseDirectory),
+            async path => await appViewModel.OpenPathsAsync([path], newWindow: false).ConfigureAwait(true)));
         // The opt-in check after startup (ADR 0702): off by default, never for a --wait background primary.
         _startupUpdateCheck = options.BackgroundPrimary || !Folio.Core.Updates.UpdatePolicy.ShouldCheckAtStartup(updates.Availability, settings.Current.Updates.CheckOnStartup)
             ? null
@@ -488,24 +488,25 @@ internal sealed class PrimaryShell
     private async Task StartAsync(LaunchOptions options)
     {
         await StartWindowsAsync(options).ConfigureAwait(true);
-        ShowWhatsNewIfUpdated(options);
-        if (_showWelcomeAtStart)
+        if (_firstRunInstall is { } install)
         {
-            // First run after Setup (ADR 0731): the Welcome comes before the startup update check, which then follows the
-            // choice made in it.
+            // First run after Setup (ADR 0731 amendment): a notice that takes no focus and Getting Started in a tab. Before the
+            // What's new check, so a reinstall over an older data folder shows this notice rather than that one. Nothing waits
+            // for the person: the startup update check below follows the saved setting.
             try
             {
-                await ShowWelcomeAsync().ConfigureAwait(true);
+                await ShowFirstRunAsync(install).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
-                _log.LogError(ex, "The first-run Welcome failed");
+                _log.LogError(ex, "The first-run notice failed");
             }
         }
 
+        ShowWhatsNewIfUpdated(options);
         if (!options.BackgroundPrimary && _appViewModel!.DefaultApp is { } defaultApp)
         {
-            // At most once per run, after the session and the Welcome (whose Done may just have associated Markdown).
+            // At most once per run, after the session's windows.
             defaultApp.OfferAtStart();
         }
 
@@ -562,20 +563,17 @@ internal sealed class PrimaryShell
     }
 
     /// <summary>
-    /// Opens the Welcome on the first run (ADR 0731) and completes when it closes. Nothing is written unless the user
-    /// presses Done; the follower then applies the choices like any settings change.
+    /// The first run after Setup (ADR 0731 amendment, owner 2026-12-20): the one-time notice under the menu (what was installed
+    /// for this account, and that nothing in Windows changed; a button to Settings > Windows integration), then Getting Started
+    /// in a read-only tab. Nothing is written to settings and nothing takes focus.
     /// </summary>
-    private async Task ShowWelcomeAsync()
+    private async Task ShowFirstRunAsync(Folio.Core.Integration.WelcomeInstallInfo install)
     {
         AppViewModel app = _appViewModel!;
-        _log.LogInformation("First-run Welcome shown");
-        await app.ShowWelcomeAsync().ConfigureAwait(true);
-        if (app.WelcomeModel is { } model)
-        {
-            _log.LogInformation(
-                "First-run Welcome closed: applied {Applied} (folio on PATH {Path}, markdown {Markdown}, html {Html}, latex {Latex}, text {Text}, check for updates {Updates})",
-                model.Applied, model.AddToPath, model.AssociateMarkdown, model.AssociateHtml, model.AssociateLatex, model.AssociateText, model.CheckForUpdatesOnStartup);
-        }
+        bool notice = app.ShowFirstRunNotice(install);
+        bool guide = app.CanShowHelp(Folio.Core.Help.HelpDocument.GettingStarted)
+            && await app.ShowHelpAsync(Folio.Core.Help.HelpDocument.GettingStarted).ConfigureAwait(true);
+        _log.LogInformation("First run: notice shown {Notice}, Getting Started opened {Guide} (simulated install {Simulated})", notice, guide, install.Simulated);
     }
 
     private async Task StartWindowsAsync(LaunchOptions options)

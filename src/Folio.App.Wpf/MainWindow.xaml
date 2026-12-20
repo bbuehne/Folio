@@ -17,50 +17,52 @@
         <!-- Not in the Tab cycle (ADR 0821 amendment): as in other Windows apps, Alt, F10 and the access keys reach the menu bar. -->
         <Menu x:Name="MainMenu" DockPanel.Dock="Top" AutomationProperties.AutomationId="MainMenu" AutomationProperties.Name="Main menu"
               KeyboardNavigation.TabNavigation="None">
+            <!-- The menu bar (folio-tdo, docs/design/menu-reorganisation.md; owner decisions q64-q66): File, Edit, View, Changes, Tools,
+                 Window, Help, as Microsoft's menu guidelines order them, with Folio's own Changes menu for watching what agents write.
+                 Access keys are unique per menu (MenuAccessKeyTests, the UIA audit). Edit keeps U, R, T, C, P and A free for Undo, Redo,
+                 Cut, Copy, Paste and Select All (phase 2). -->
             <MenuItem Header="_File" AutomationProperties.AutomationId="Menu_File">
                 <MenuItem Header="_New File" Tag="file.new" />
                 <MenuItem Header="New _Window" Tag="file.newWindow" />
                 <Separator />
                 <MenuItem Header="_Open File..." Tag="file.open" />
-                <MenuItem x:Name="OpenRecentMenu" Header="Open _Recent" AutomationProperties.AutomationId="Menu_File_OpenRecent" />
-                <Separator />
                 <MenuItem Header="Open _Folder..." Tag="workspace.openFolder" />
-                <MenuItem Header="Close Fol_der" Tag="workspace.closeFolder" />
+                <MenuItem x:Name="OpenRecentMenu" Header="Open _Recent" AutomationProperties.AutomationId="Menu_File_OpenRecent" />
                 <Separator />
                 <MenuItem Header="_Save" Tag="file.save" />
                 <MenuItem Header="Save _As..." Tag="file.saveAs" />
                 <MenuItem Header="Save A_ll" Tag="file.saveAll" />
                 <MenuItem Header="Re_vert File" Tag="file.revert" />
+                <MenuItem Header="Reopen with _Encoding..." Tag="encoding.reopenWith" />
                 <Separator />
-                <MenuItem Header="_Export" AutomationProperties.AutomationId="Menu_File_Export">
+                <MenuItem Header="Expor_t" AutomationProperties.AutomationId="Menu_File_Export">
                     <MenuItem Header="_HTML..." Tag="file.exportHtml" />
                     <MenuItem Header="_PDF..." Tag="file.exportPdf" />
                 </MenuItem>
                 <MenuItem Header="_Print..." Tag="file.print" />
                 <Separator />
-                <MenuItem Header="Cop_y Path" Tag="file.copyPath" />
-                <MenuItem Header="Copy as Ric_h Text" Tag="markdown.copyRichText" />
-                <Separator />
                 <MenuItem Header="Close Ta_b" Tag="file.close" />
+                <MenuItem Header="Close Fol_der" Tag="workspace.closeFolder" />
                 <MenuItem Header="_Close Window" Tag="file.closeWindow" />
-                <Separator />
-                <MenuItem Header="Se_ttings..." Tag="app.settings" />
-                <MenuItem Header="Check for _Updates..." Tag="app.checkForUpdates" />
-                <MenuItem Header="Welco_me to Folio..." Tag="app.welcome" />
                 <Separator />
                 <MenuItem Header="E_xit" Tag="file.exit" />
             </MenuItem>
-            <!-- Find and Replace in the open document, then Find in Files (folio-6ov, ADR 0824). Replace says why it is off for a read-only document. -->
+            <!-- The document's text: copying, then Find and Replace in the open document, then Find in Files (folio-6ov, ADR 0824).
+                 Replace says why it is off for a read-only document. Copy as Rich Text is also Ctrl+C in the rendered page (ADR 0620). -->
             <MenuItem Header="_Edit" AutomationProperties.AutomationId="Menu_Edit">
+                <MenuItem Header="Copy as Ric_h Text" Tag="markdown.copyRichText" />
+                <MenuItem Header="Cop_y Path" Tag="file.copyPath" />
+                <Separator />
                 <MenuItem Header="_Find" Tag="search.find" />
                 <MenuItem Header="Find _Next" Tag="search.findNext" />
-                <MenuItem Header="Find _Previous" Tag="search.findPrevious" />
-                <MenuItem Header="_Replace" Tag="search.replace" ToolTipService.ShowOnDisabled="True"
+                <MenuItem Header="Find Pre_vious" Tag="search.findPrevious" />
+                <MenuItem Header="R_eplace" Tag="search.replace" ToolTipService.ShowOnDisabled="True"
                           ToolTip="{Binding Window.ActiveTab.ReplaceUnavailableReason}" />
                 <Separator />
                 <MenuItem Header="F_ind in Files..." Tag="search.findInFiles" />
-                <MenuItem Header="Replace in Fi_les..." Tag="search.replaceInFiles" />
+                <MenuItem Header="Replace in File_s..." Tag="search.replaceInFiles" />
             </MenuItem>
+            <!-- How the window looks, not the data. -->
             <MenuItem Header="_View" AutomationProperties.AutomationId="Menu_View">
                 <MenuItem Header="_Raw" Tag="view.raw"
                           IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Raw}" />
@@ -68,36 +70,51 @@
                           IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Rendered}" />
                 <MenuItem Header="_Split" Tag="view.split"
                           IsChecked="{Binding Window.ActiveTab.ViewMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Split}" />
-                <Separator />
                 <MenuItem Header="_Cycle View Mode" Tag="view.cycle" />
-                <MenuItem Header="Toggle _Outline" Tag="view.toggleOutline" />
-                <!-- SyncTeX forward search of a LaTeX tab (folio-7kw.5, ADR 0848). Named "Jump to PDF" for the free access key J (every
-                     letter of "Show in PDF" is another View item's); Ctrl+Shift+J is its key. -->
-                <MenuItem Header="_Jump to PDF" Tag="view.showInPdf" />
+                <Separator />
+                <!-- The panels. Outline has no check mark: the editor page opens and closes it (ADR 0534) and does not tell the host. -->
+                <MenuItem Header="_Outline" Tag="view.toggleOutline" />
                 <!-- Local history of the active tab (ADR 0833): the History panel to the right of its editor. -->
                 <MenuItem Header="_Local History" Tag="view.history"
                           IsChecked="{Binding Window.ActiveTab.IsHistoryPanelOpen, Mode=OneWay, FallbackValue=False}" />
-                <!-- The activity feed and follow mode of the window (folio-d64.3.2, ADR 0835): the Activity panel right of the document area. -->
+                <!-- The activity feed of the window (folio-d64.3.2, ADR 0835): the Activity panel right of the document area. -->
                 <MenuItem Header="_Activity" Tag="view.activity"
                           IsChecked="{Binding Window.IsActivityPanelOpen, Mode=OneWay}" />
-                <MenuItem Header="_Follow Changes" Tag="view.followChanges"
-                          IsChecked="{Binding Window.ActivityFeed.Follow.IsOn, Mode=OneWay}" />
-                <!-- The link checker and backlinks of the open folder (folio-d64.10, ADR 0845): the Problems panel right of the Activity panel. -->
-                <!-- One item for the panel (its Problems and Backlinks tabs); the palette also lists Backlinks. K: every letter of "Problems" is
-                     another View item's access key. -->
-                <MenuItem Header="Problems and Backlin_ks" Tag="view.problems"
+                <!-- The link checker and backlinks of the open folder (folio-d64.10, ADR 0845): the Problems panel right of the Activity panel.
+                     One item for the panel (its Problems and Backlinks tabs); the palette also lists Backlinks. -->
+                <MenuItem Header="Problems and Bac_klinks" Tag="view.problems"
                           IsChecked="{Binding Window.IsProblemsPanelOpen, Mode=OneWay}" />
                 <!-- The Inbox of Claude sessions (folio-ltg.9, ADR 0844); its header carries the quiet count of items that wait. -->
                 <MenuItem Header="{Binding Window.App.InboxNotifications.MenuText, FallbackValue=Inbo_x}" Tag="view.inbox"
                           AutomationProperties.HelpText="{Binding Window.App.InboxNotifications.AccessibleText, FallbackValue=''}"
                           IsChecked="{Binding Window.IsInboxPanelOpen, Mode=OneWay}" />
-                <!-- Changes another program made (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys: the menu only shows them. -->
-                <MenuItem Header="Nex_t Change" Tag="view.nextChange" />
-                <MenuItem Header="Pre_vious Change" Tag="view.previousChange" />
-                <MenuItem Header="Clear Change _Marks" Tag="view.clearChangeMarks" />
+                <Separator />
+                <MenuItem Header="Side_bar" Tag="workspace.toggleSidebar"
+                          IsChecked="{Binding Window.IsSidebarVisible, Mode=OneWay}" />
+                <!-- What the folder tree lists (ADR 0520). -->
+                <MenuItem Header="Folder _Tree" AutomationProperties.AutomationId="Menu_View_FolderTree">
+                    <MenuItem Header="Show _Hidden Files" Tag="workspace.toggleHidden"
+                              IsChecked="{Binding Window.Workspace.ShowHidden, Mode=OneWay, FallbackValue=False}" />
+                    <MenuItem Header="Show _Ignored Files" Tag="workspace.toggleIgnored"
+                              IsChecked="{Binding Window.Workspace.ShowIgnored, Mode=OneWay, FallbackValue=False}" />
+                    <MenuItem Header="Show Only _Supported Files" Tag="workspace.toggleSupportedOnly"
+                              IsChecked="{Binding Window.Workspace.ShowSupportedOnly, Mode=OneWay, FallbackValue=False}" />
+                </MenuItem>
+                <Separator />
+                <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->
+                <MenuItem Header="Zoom _In" Tag="view.zoomIn" />
+                <MenuItem Header="Zoom O_ut" Tag="view.zoomOut" />
+                <MenuItem Header="Reset _Zoom" Tag="view.zoomReset" />
+                <Separator />
+                <MenuItem Header="_Go to File..." Tag="app.quickOpen" />
+                <!-- SyncTeX forward search of a LaTeX tab (folio-7kw.5, ADR 0848); Ctrl+Shift+J is its key. -->
+                <MenuItem Header="_Jump to PDF" Tag="view.showInPdf" />
+            </MenuItem>
+            <!-- Watching what other programs (agents) write: Folio's main job (owner q65, folio-tdo). -->
+            <MenuItem Header="_Changes" AutomationProperties.AutomationId="Menu_Changes">
                 <!-- How the active tab follows its file on disk (folio-q81.2, ADR 0838): the same three choices as the tab's menu and
                      the status bar item. The items are registry commands, so the palette lists them. -->
-                <MenuItem Header="_Watch for Changes" AutomationProperties.AutomationId="Menu_View_WatchMode">
+                <MenuItem Header="_Watch This File" AutomationProperties.AutomationId="Menu_Changes_WatchMode">
                     <MenuItem Header="_Live" Tag="view.watchLive"
                               IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Live}" />
                     <MenuItem Header="_Monitored" Tag="view.watchMonitored"
@@ -105,26 +122,31 @@
                     <MenuItem Header="_Static" Tag="view.watchStatic"
                               IsChecked="{Binding Window.ActiveTab.WatchMode, Mode=OneWay, Converter={StaticResource EnumEquals}, ConverterParameter=Static}" />
                 </MenuItem>
+                <Separator />
+                <!-- Follow mode of the window (ADR 0835): show the file an outside write changed. -->
+                <MenuItem Header="_Follow Changes" Tag="view.followChanges"
+                          IsChecked="{Binding Window.ActivityFeed.Follow.IsOn, Mode=OneWay}" />
                 <!-- Keep the end of a growing file in view (folio-a0n.3, ADR 0846); on by default for .log files. -->
-                <MenuItem Header="Follow En_d" Tag="view.followEnd" AutomationProperties.AutomationId="Menu_View_FollowEnd"
+                <MenuItem Header="Follow _End" Tag="view.followEnd" AutomationProperties.AutomationId="Menu_Changes_FollowEnd"
                           IsChecked="{Binding Window.ActiveTab.FollowEnd, Mode=OneWay, FallbackValue=False}" />
                 <Separator />
-                <!-- Content zoom of the active tab (folio-4x5.16, ADR 0734). -->
-                <MenuItem Header="Zoom _In" Tag="view.zoomIn" />
-                <MenuItem Header="Zoom O_ut" Tag="view.zoomOut" />
-                <MenuItem Header="Reset _Zoom" Tag="view.zoomReset" />
-                <Separator />
-                <MenuItem Header="Side_bar" Tag="workspace.toggleSidebar"
-                          IsChecked="{Binding Window.IsSidebarVisible, Mode=OneWay}" />
-                <MenuItem Header="Show _Hidden Files" Tag="workspace.toggleHidden"
-                          IsChecked="{Binding Window.Workspace.ShowHidden, Mode=OneWay, FallbackValue=False}" />
-                <MenuItem Header="Show Ignor_ed Files" Tag="workspace.toggleIgnored"
-                          IsChecked="{Binding Window.Workspace.ShowIgnored, Mode=OneWay, FallbackValue=False}" />
-                <MenuItem Header="Show Onl_y Supported Files" Tag="workspace.toggleSupportedOnly"
-                          IsChecked="{Binding Window.Workspace.ShowSupportedOnly, Mode=OneWay, FallbackValue=False}" />
-                <Separator />
-                <MenuItem Header="_Go to File..." Tag="app.quickOpen" />
+                <!-- Changes another program made (folio-d64.2.2, ADR 0834). F8 and Shift+F8 are the page's own keys: the menu only shows them. -->
+                <MenuItem Header="_Next Change" Tag="view.nextChange" />
+                <MenuItem Header="_Previous Change" Tag="view.previousChange" />
+                <MenuItem Header="_Clear Change Marks" Tag="view.clearChangeMarks" />
+            </MenuItem>
+            <!-- Tools: commands that work on the document as a whole, and the program's settings (last). -->
+            <MenuItem Header="_Tools" AutomationProperties.AutomationId="Menu_Tools">
                 <MenuItem Header="Command _Palette..." Tag="app.commandPalette" />
+                <MenuItem Header="_Format Markdown Table" Tag="markdown.formatTable" />
+                <MenuItem Header="_Encoding and Line Endings" AutomationProperties.AutomationId="Menu_Tools_Encoding">
+                    <MenuItem Header="_Change Encoding..." Tag="encoding.change" />
+                    <MenuItem Header="_Save with Encoding..." Tag="encoding.saveWith" />
+                    <MenuItem Header="Convert Line Endings to _LF" Tag="lineEnding.lf" />
+                    <MenuItem Header="Convert Line Endings to C_RLF" Tag="lineEnding.crlf" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="_Settings..." Tag="app.settings" />
             </MenuItem>
             <MenuItem Header="_Window" AutomationProperties.AutomationId="Menu_Window">
                 <MenuItem Header="_Next Tab" Tag="tab.next" />
@@ -136,6 +158,16 @@
                 <MenuItem Header="Move Tab _Right" Tag="tab.moveRight" />
                 <MenuItem Header="Move Tab to New _Window" Tag="tab.moveToNewWindow" />
                 <MenuItem Header="_Merge All Windows" Tag="window.mergeAll" />
+            </MenuItem>
+            <!-- Help, last (folio-tdo). User Guide and Getting Started open the help that ships with Folio in a read-only tab. -->
+            <MenuItem Header="_Help" AutomationProperties.AutomationId="Menu_Help">
+                <MenuItem Header="_User Guide" Tag="help.userGuide" />
+                <MenuItem Header="_Keyboard Shortcuts" Tag="help.keyboardShortcuts" />
+                <MenuItem Header="_Getting Started" Tag="help.gettingStarted" />
+                <Separator />
+                <MenuItem Header="_Check for Updates..." Tag="app.checkForUpdates" />
+                <Separator />
+                <MenuItem Header="_About Folio" Tag="help.about" />
             </MenuItem>
         </Menu>
 
@@ -149,7 +181,8 @@
         <!-- "Make Folio the default for Markdown files?" (ADR 0735): offered at most once per run; null model = collapsed. -->
         <controls:DefaultAppBanner x:Name="DefaultAppNotice" DockPanel.Dock="Top" DataContext="{Binding App.DefaultApp}" />
 
-        <!-- "Folio closed unexpectedly. Your unsaved changes were restored." / editor restarted (ADR 0800); null model = collapsed. -->
+        <!-- "Folio closed unexpectedly. Your unsaved changes were restored." / editor restarted (ADR 0800), What's new (ADR 0822) and the
+             first-run notice after Setup (ADR 0731 amendment); null model = collapsed. -->
         <controls:RecoveryBanner x:Name="RecoveryNotice" DockPanel.Dock="Top" DataContext="{Binding App.RecoveryNotice}" />
 
         <!-- Check for Updates: the download's progress and Cancel, then its outcome (folio-4x5.7, ADR 0826); collapsed while idle. -->

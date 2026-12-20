@@ -178,7 +178,7 @@ public sealed class ProblemsPanelTests(WpfUiThread ui) : IDisposable
         XDocument main = XDocument.Load(Path.Combine(RepoRoot(), "src", "Folio.App.Wpf", "MainWindow.xaml"));
         XElement view = main.Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_View");
         XElement item = view.Elements(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Tag") == CommandIds.ViewProblems);
-        Assert.Equal("Problems and Backlin_ks", (string)item.Attribute("Header")!);
+        Assert.Equal("Problems and Bac_klinks", (string)item.Attribute("Header")!); // access keys reassigned in folio-tdo
         Assert.Contains("Window.IsProblemsPanelOpen", (string)item.Attribute("IsChecked")!, StringComparison.Ordinal);
 
         XElement panel = main.Descendants().Single(e => e.Name.LocalName == "ProblemsPanel");

@@ -116,7 +116,7 @@ public static class SettingsCatalog
     /// <summary>What each choice of <see cref="ChangeMarksChoices"/> does, in plain words; shown under the card.</summary>
     public const string ChangeMarksExplanation =
         "Next change: the marks stay until the next change from outside replaces them.\n"
-        + "Until cleared: marks add up from one change to the next until you press Esc or choose View, Clear Change Marks.\n"
+        + "Until cleared: marks add up from one change to the next until you press Esc or choose Changes, Clear Change Marks.\n"
         + "Flash only: a brief flash only. No marks stay, so there is nothing to step through and no count.";
 
     /// <summary>The paper sizes of an exported PDF (ADR 0610).</summary>
@@ -387,7 +387,7 @@ public static class SettingsCatalog
 
         // ---- Updates and about ----
         Action("#version", "about", "about.updates", "Version",
-            "Check for updates now runs the same check as File, Check for Updates.", "version about release update") with { Glyph = "" },
+            "Check for updates now runs the same check as Help, Check for Updates.", "version about release update") with { Glyph = "" },
         Switch("updates.checkOnStartup", "about", "about.updates", "Check for updates when Folio starts",
             "Installed copies only. Asks before downloading anything.", "github update automatic", s => s.Updates.CheckOnStartup)
             with { Glyph = "", Tag = SettingTag.UsesInternet },

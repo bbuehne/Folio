@@ -71,7 +71,7 @@ public sealed class ReleaseNotesViewer
             offer.Version,
             offer.Notes,
             PageUrl(offer.Version),
-            $"Folio {offer.Version} is available. You have {_runningVersion}. To install it, choose File > Check for Updates.");
+            $"Folio {offer.Version} is available. You have {_runningVersion}. To install it, choose Help > Check for Updates.");
         return await OpenAsync(FileNamePart(offer.Version) + "-available", document).ConfigureAwait(true);
     }
 

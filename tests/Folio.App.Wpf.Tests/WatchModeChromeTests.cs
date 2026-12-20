@@ -12,7 +12,7 @@ namespace Folio.App.Wpf.Tests;
 
 /// <summary>
 /// The watch mode chrome (folio-q81.2, ADR 0838): the tab's right-click submenu (three checkable items, the current one checked,
-/// a click sets the mode of the right-clicked tab), and the structure of the tab header marks, the status bar item and the View
+/// a click sets the mode of the right-clicked tab), and the structure of the tab header marks, the status bar item and the Changes
 /// menu in MainWindow.xaml (ids, bindings to the view model, commands that exist in the registry).
 /// </summary>
 public sealed class WatchModeChromeTests
@@ -54,14 +54,15 @@ public sealed class WatchModeChromeTests
     }
 
     [Fact]
-    public void The_View_menu_submenu_uses_the_three_registry_commands()
+    public void The_Changes_menu_submenu_uses_the_three_registry_commands()
     {
         Sta.Run(() =>
         {
             using var t = new TestAppViewModel();
-            XElement view = XDocument.Load(MainWindowPath()).Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_View");
-            XElement sub = view.Elements(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_Watch for Changes");
-            Assert.Equal("Menu_View_WatchMode", AutomationId(sub));
+            // In the Changes menu since folio-tdo (it was View > Watch for Changes).
+            XElement changes = XDocument.Load(MainWindowPath()).Descendants(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_Changes");
+            XElement sub = changes.Elements(Wpf + "MenuItem").Single(m => (string?)m.Attribute("Header") == "_Watch This File");
+            Assert.Equal("Menu_Changes_WatchMode", AutomationId(sub));
             XElement[] items = sub.Elements(Wpf + "MenuItem").ToArray();
             Assert.Equal([CommandIds.ViewWatchLive, CommandIds.ViewWatchMonitored, CommandIds.ViewWatchStatic], items.Select(i => (string)i.Attribute("Tag")!));
             foreach (XElement item in items)

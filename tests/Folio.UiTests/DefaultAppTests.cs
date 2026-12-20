@@ -85,7 +85,7 @@ public class DefaultAppTests
         Assert.False(File.Exists(LaunchLog(workspace)), "Don't ask again must not open Windows Settings.");
 
         // The same setting is the Settings window's check box.
-        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.settings");
         Window settings = Retry.WhileNull(() => FindWindowNow(app, main, "SettingsWindow"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The settings window did not appear.");
         SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5
@@ -99,7 +99,7 @@ public class DefaultAppTests
         workspace.WriteSettings("""{ "fileAssociations": { "html": true } }""");
         using FolioApp app = Launch(workspace, "other");
         Window main = app.WaitForWindow();
-        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.settings");
         Window settings = Retry.WhileNull(() => FindWindowNow(app, main, "SettingsWindow"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The settings window did not appear.");
         SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5
@@ -123,7 +123,7 @@ public class DefaultAppTests
         workspace.WriteSettings("""{ "fileAssociations": { "markdown": true } }""");
         using FolioApp app = FolioApp.Launch(workspace.Args());
         Window main = app.WaitForWindow();
-        FolioApp.InvokeMenu(main, "Menu_File", "app.settings");
+        FolioApp.InvokeMenu(main, "Menu_Tools", "app.settings");
         Window settings = Retry.WhileNull(() => FindWindowNow(app, main, "SettingsWindow"), FolioApp.Timeout, TimeSpan.FromMilliseconds(100)).Result
             ?? throw new TimeoutException("The settings window did not appear.");
         SettingsWindowTests.ShowPage(settings, "integration", "Windows integration"); // one page at a time since folio-5l5

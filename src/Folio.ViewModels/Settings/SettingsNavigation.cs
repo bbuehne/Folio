@@ -316,7 +316,7 @@ public sealed record SettingsWindowServices
     /// <summary>Shows a file or folder in File Explorer; null hides "Open folder".</summary>
     public Func<string, Task>? RevealInExplorer { get; init; }
 
-    /// <summary>Runs Check for Updates (the File menu command); null disables "Check for updates now".</summary>
+    /// <summary>Runs Check for Updates (the Help menu command); null disables "Check for updates now".</summary>
     public Func<Task>? CheckForUpdates { get; init; }
 
     /// <summary>Whether Check for Updates can run now; null means always when <see cref="CheckForUpdates"/> is set.</summary>

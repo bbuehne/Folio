@@ -1,6 +1,7 @@
-# 0850. macOS and iOS shell: .NET MAUI with Folio's own WKWebView handler, gated on a keyboard check
+# 0850. macOS and iOS shell: .NET MAUI with Folio's own WKWebView handler, gated on an input-method check
 
-- **Status:** Proposed (spike result; the owner decides after the keyboard gate below, task to be filed under folio-ltg)
+- **Status:** Proposed (spike result; the hardware-keyboard part of the gate passed on 2026-12-20; the IME part and the
+  owner's decision remain, task to be filed under folio-ltg)
 - **Date:** 2026-12-20
 - **Task:** folio-ltg.5 (ADR 0842: macOS desktop and an iOS companion)
 
@@ -21,7 +22,7 @@ needs the 4xx band (or Xcode 26.6).
 | Item | MAUI 10.0.110 (Mac Catalyst + iOS) | Avalonia 12.2.2 + Avalonia.Controls.WebView 12.1.2 | Uno.Sdk 7.0.22 (Uno.WinUI 7.0.65, Skia) |
 |---|---|---|---|
 | 1. Host Folio.Web | **Pass.** Own handler, own `WKWebViewConfiguration`, `WKURLSchemeHandler` serves `folio-app://app` (secure context, `crypto.subtle`). Monaco, full preview (22 headings, table, 10 code blocks, 3 KaTeX, 7 SVG) | **Fails as shipped**: only `file://` (no scheme handler, Avalonia issue #57); WebKit refuses ES-module scripts on `file://`. **Pass** after setting WebKit's undocumented `allowFileAccessFromFileURLs` through the native handle | **Fails** on macOS and iOS: `SetVirtualHostNameToFolderMapping` becomes `file://`; modules refused (`load failed: editor-*.js` and every chunk); no access to the configuration |
-| Typing, IME | Paced keys, Return, arrows, Backspace and the Option-E, E dead key work. **Lost keys**: a 22-key synthetic burst kept 1; at 50 ms per key 13 of 14 arrived. TextEdit and Avalonia lost none with the same input | All keys, the burst and the dead key arrive (AppKit `WKWebView`) | Not reached (page does not run) |
+| Typing, IME | A person typing fast on the hardware keyboard: a whole 69-character sentence arrived, nothing lost. Paced synthetic keys, Return, arrows, Backspace and the Option-E, E dead key work. **Synthetic bursts lose keys**: 22 keys sent at once kept 1; at 50 ms per key 13 of 14 arrived; TextEdit and Avalonia lost none with the same input (cause not found) | All keys, the burst and the dead key arrive (AppKit `WKWebView`) | Not reached (page does not run) |
 | 2. Bridge + origin | **Pass.** `WKScriptMessage.frameInfo` gives `securityOrigin` and `isMainFrame`; a page on `folio-user://doc` sending `bridge.hello` was rejected; 26 messages accepted | Works through a shim shipped inside the page (no document-start script API). `WebMessageReceived` carries the body only: no origin, no frame. Every view gets the handler | Works through the in-page shim. Event args carry only `WebMessageAsJson`; every view has `unoWebView`. `PostWebMessage*` is not implemented (host to page via `ExecuteScriptAsync`) |
 | 3. ViewModel binding | **Pass**: `DocumentTabViewModel.Title` and `IsDirty` bound to native labels; `IsDirty: True` after typing (Mac and iOS) | **Pass**: `ReflectionBinding`; label shows `IsDirty: True` | Bindings show the initial values; change not shown (no edits reached the host) |
 | 4. User-HTML isolation | **Pass.** Own scheme `folio-user://doc`, no message handler, CSP `sandbox allow-scripts` as a response header, non-persistent store, `WKContentRuleList` blocking `^https?://`: a `no-cors` fetch and a real remote image are blocked (checked on Mac; the iOS run used the earlier, weaker network probes); popups refused; top navigation cancelled | **Weak.** `loadHTMLString` with an https base: same handler as the app view, `localStorage` writable, cookies kept, CSP only as a meta tag (no `sandbox`), no request filter (`no-cors` fetch reached the network, image loaded). Navigation guard works | **Weak.** Origin `null`, no `localStorage`, but the `unoWebView` channel is present, the store is persistent, and there is no request filter (fetch reached the network, image loaded). Popup and navigation guards work |
@@ -29,13 +30,14 @@ needs the 4xx band (or Xcode 26.6).
 | 6. Same project on iOS | **Pass**: identical results on the simulator (layout cramped) | Not in scope | Builds and runs on the simulator; same failures as macOS |
 | Licenses (nuspec of every package restored, beyond Folio's own) | 14 packages, all MIT | MIT, plus ANGLE natives (BSD-3, Windows only) | Apache-2.0/MIT, but the desktop output includes GtkSharp and friends (**LGPL-2.0**), Uno.Fonts.Roboto ships **OFL-1.1** fonts, and the implicit `Uno.Sdk.Extras` build package is under a **no-distribution EULA** |
 
-Other observations: Avalonia.Native would not start while the screen was locked (`not able to start the RenderTimer. Native
+Other observations: in the Catalyst build all three web content processes ended together after about 18 idle minutes
+(nothing in the system log; the disk was 97% full), leaving blank views that took no input until the app was restarted: a shell
+must reload on `webViewWebContentProcessDidTerminate`, the WebKit counterpart of WebView2's `ProcessFailed`. Avalonia.Native would not start while the screen was locked (`not able to start the RenderTimer. Native
 error code is: -6661`); Avalonia cannot hide a native web view with `Opacity` (the "hidden" print view drew over the window);
 Uno's Debug build tries to reach a development server (`RemoteControlClient: Failed to connect`).
 
-**Not verified.** Human typing on a hardware keyboard in the MAUI build (all lost keys came from synthetic events; a human test
-is pending); a real IME (Japanese, Chinese, Korean input sources were not switched on: only dead-key composition); typing on
-iOS; whether the lost keys come from Mac Catalyst or from MAUI; the interactive print panels; signing, notarization, the App
+**Not verified.** A real IME (Japanese, Chinese, Korean input sources were not switched on: only dead-key composition); typing on
+iOS; why synthetic bursts lose keys (Mac Catalyst or MAUI); the interactive print panels; signing, notarization, the App
 Sandbox (the Catalyst app ran unsandboxed and ad-hoc signed) and App Store review of a private WebKit preference; Release, trimmed
 or AOT builds, startup time and memory; Mac Catalyst desktop conventions (menus, multiple windows, file panels, FSEvents);
 Avalonia with Folio's own `WKWebView` in a `NativeControlHost`; Uno with a loopback server or a classic-script bundle; license
@@ -48,9 +50,9 @@ Proposed, not yet decided:
 - **Shell: .NET MAUI, one project for `net10.0-maccatalyst` and `net10.0-ios`, with Folio's own `WKWebView` handler** (not
   MAUI's `WebView`): Folio creates the `WKWebViewConfiguration`, so it owns the scheme handlers, script message handler,
   content worlds, content rule lists and data stores. MAUI is the only candidate that met items 1 to 6 with public APIs only.
-- **Gate before accepting:** a human typing test on a hardware keyboard and with one CJK input source in the Catalyst build,
-  next to a plain Mac Catalyst `UITextView` baseline. If keys are lost in real use and the cause is Mac Catalyst, take the
-  fallback instead: an AppKit desktop shell (Avalonia 12 hosting Folio's own `WKWebView` through `NativeControlHost`, to be
+- **Gate before accepting:** typing with one CJK input source in the Catalyst build (fast typing on the hardware keyboard
+  passed). Before UI automation relies on synthetic key events, find why bursts lose keys, next to a plain Mac Catalyst
+  `UITextView`. If real input loses keys and the cause is Mac Catalyst, take the fallback instead: an AppKit desktop shell (Avalonia 12 hosting Folio's own `WKWebView` through `NativeControlHost`, to be
   verified) with MAUI for the iOS companion, sharing the WebKit host code and Folio.ViewModels.
 - **Not Uno 7**: its WebView cannot host Folio.Web from the package on either Apple head, exposes no origin, has no print API on
   Skia, and brings LGPL-2.0 assemblies and an EULA build package into a macOS build.
@@ -65,7 +67,9 @@ Proposed, not yet decided:
   becomes a `WKContentRuleList` plus scheme handlers, which cannot inspect or answer `http(s)` requests (no 403 body, only block).
 - ADR 0611 maps to a locked-down print view paginated by `UIPrintPageRenderer` (proven) or `UIPrintInteractionController`.
 - The Apple build needs SDK 10.0.4xx (workload set pinned per Xcode); Folio's `global.json` pin (10.0.302) needs a decision.
-- Follow-up tasks: the keyboard gate; the WebKit bridge transport; the print path; Catalyst desktop conventions.
+- Every web view reloads when its content process ends (seen in the spike after 18 idle minutes), as the WebView2 shell does
+  on `ProcessFailed`.
+- Follow-up tasks: the IME gate; the WebKit bridge transport; the print path; Catalyst desktop conventions.
 
 ## Platforms
 

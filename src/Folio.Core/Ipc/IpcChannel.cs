@@ -8,11 +8,13 @@ namespace Folio.Core.Ipc;
 internal sealed record IpcMessage(int Version, string Type, JsonElement? Payload);
 
 /// <summary>Sends and receives protocol envelopes over a stream (one per pipe connection).
-/// Not thread-safe for concurrent sends or concurrent receives; one of each at a time is fine.</summary>
+/// One send and one receive at a time is fine. Concurrent sends are not supported; a receive started while another is still
+/// pending is refused (<see cref="InvalidOperationException"/>), because two reads on one pipe split its bytes between them.</summary>
 internal sealed class IpcChannel
 {
     private readonly Stream _stream;
     private readonly int _maxMessageBytes;
+    private int _receiving;
 
     public IpcChannel(Stream stream, int maxMessageBytes)
     {
@@ -83,7 +85,26 @@ internal sealed class IpcChannel
     /// <summary>Receives the next envelope, or null when the peer closed the connection cleanly.</summary>
     /// <exception cref="IpcProtocolException">Bad framing or JSON.</exception>
     /// <exception cref="IpcConnectionLostException">The pipe broke.</exception>
+    /// <exception cref="InvalidOperationException">Another receive on this channel has not completed yet (a caller bug: the
+    /// earlier read would take bytes meant for this one, folio-8dv).</exception>
     public async Task<IpcMessage?> ReceiveAsync(CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _receiving, 1) != 0)
+        {
+            throw new InvalidOperationException("Another receive is still pending on this connection; a channel reads one message at a time.");
+        }
+
+        try
+        {
+            return await ReceiveCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Volatile.Write(ref _receiving, 0);
+        }
+    }
+
+    private async Task<IpcMessage?> ReceiveCoreAsync(CancellationToken cancellationToken)
     {
         byte[]? body;
         try

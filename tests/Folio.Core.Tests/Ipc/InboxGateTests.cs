@@ -324,6 +324,48 @@ public sealed class InboxGateTests
         }
     }
 
+    [Fact]
+    public async Task SwitchingOff_AnIdleSession_HandsTheConnectionToTheCloseWithoutASecondRead()
+    {
+        // The session sent nothing after its welcome, so its read was still pending when it was switched off. The close (the
+        // server's 2 s linger) must not start a second read beside it: the channel refuses that, which surfaced as a connection
+        // error (folio-8dv). Disposing the server waits for every connection handler, so the errors are all in by then.
+        InstanceIdentity identity = NewIdentity();
+        var gate = new InboxGate(isOpen: true, _time);
+        InstanceServer server = Start(identity, gate);
+        await using (server)
+        {
+            await using InboxClient client = await InboxClient.ConnectAsync(identity.PipeName, Hello, Guard, Guard, Ct);
+            FakeSession session = await _host.NextSessionAsync();
+
+            gate.Set(false);
+            await ReadConnectorOffThenEndAsync(client);
+            Assert.Equal(InboxSessionEnd.SwitchedOff, await session.Ended);
+        }
+
+        Assert.Empty(_connectionErrors);
+    }
+
+    [Fact]
+    public async Task ADeniedHello_HandsTheConnectionToTheCloseWithoutASecondRead()
+    {
+        // While a hello waits for the gate, the connection's first read is already pending (it notices the bridge going away);
+        // after the refusal it must be finished before the close reads (folio-8dv).
+        InstanceIdentity identity = NewIdentity();
+        var gate = new InboxGate(isOpen: false, _time);
+        InstanceServer server = Start(identity, gate);
+        await using (server)
+        {
+            Task<InboxClient> connecting = Connect(identity, Hello2);
+            InboxConnectRequest request = Assert.Single(await WaitingAsync(gate, 1));
+            Assert.True(gate.Deny(request.Id));
+            SessionRefusedException refused = await Assert.ThrowsAsync<SessionRefusedException>(() => connecting.WaitAsync(Guard, Ct));
+            Assert.Equal(InboxEndpoint.DeniedMessage, refused.Error.Message);
+        }
+
+        Assert.Empty(_connectionErrors);
+    }
+
     /// <summary>The session's next message is <c>connectorOff</c>, and then Folio closes the connection: the end of the pipe, or a
     /// broken pipe if the close raced the read.</summary>
     private static async Task ReadConnectorOffThenEndAsync(InboxClient client)

@@ -264,19 +264,10 @@ public sealed class InboxGateTests
 
         gate.Set(false);
 
-        foreach (InboxClient client in new[] { first, second })
-        {
-            SessionError error = Assert.IsType<SessionError>(await client.ReceiveAsync(Ct).WaitAsync(Guard, Ct));
-            Assert.Equal(Codes.ConnectorOff, error.Code);
-            // Then Folio closes the connection: the end of the pipe, or a broken pipe if the close raced the read.
-            try
-            {
-                Assert.Null(await client.ReceiveAsync(Ct).WaitAsync(Guard, Ct));
-            }
-            catch (IpcConnectionLostException)
-            {
-            }
-        }
+        // Each session is read on its own, as each real bridge reads its own connection (folio-g8s). Reading them one after the
+        // other made the second wait for the first's close (the server lingers 2 s for a client that has not hung up), while the
+        // second's error may wait only 5 s for its reader (ADR 0840 decision 3): on a loaded CI runner it was dropped.
+        await Task.WhenAll(ReadConnectorOffThenEndAsync(first), ReadConnectorOffThenEndAsync(second));
 
         Assert.Equal(InboxSessionEnd.SwitchedOff, await a.Ended);
         Assert.Equal(InboxSessionEnd.SwitchedOff, await b.Ended);
@@ -288,6 +279,65 @@ public sealed class InboxGateTests
         gate.Set(true);
         await using InboxClient back = await again.WaitAsync(Guard, Ct);
         Assert.Equal(Hello2, (await _host.NextSessionAsync()).Hello);
+    }
+
+    [Fact]
+    public async Task SwitchingOff_ClosesEachConnectionOnlyAfterItsSessionTookTheError_EvenWhenItsBridgeReadsLate()
+    {
+        // The pipe has no buffer: a write that is still waiting for its reader when the server closes the pipe is lost, and the
+        // reader sees the end of the pipe. So the server must close only after the error was taken. These bridges start reading
+        // well after the switch-off (but within the 5 s a write may wait, ADR 0840), when a close that did not wait would be done.
+        InstanceIdentity identity = NewIdentity();
+        var gate = new InboxGate(isOpen: true, _time);
+        await using InstanceServer server = Start(identity, gate);
+        var clients = new List<InboxClient>();
+        try
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                clients.Add(await InboxClient.ConnectAsync(identity.PipeName, Hello with { Session = "s-" + i }, Guard, Guard, Ct));
+            }
+
+            var sessions = new List<FakeSession>();
+            for (int i = 0; i < clients.Count; i++)
+            {
+                sessions.Add(await _host.NextSessionAsync());
+            }
+
+            gate.Set(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
+
+            await Task.WhenAll(clients.Select(ReadConnectorOffThenEndAsync));
+            foreach (FakeSession session in sessions)
+            {
+                Assert.Equal(InboxSessionEnd.SwitchedOff, await session.Ended);
+            }
+
+            Assert.Empty(_connectionErrors);
+        }
+        finally
+        {
+            foreach (InboxClient client in clients)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    /// <summary>The session's next message is <c>connectorOff</c>, and then Folio closes the connection: the end of the pipe, or a
+    /// broken pipe if the close raced the read.</summary>
+    private static async Task ReadConnectorOffThenEndAsync(InboxClient client)
+    {
+        SessionError error = Assert.IsType<SessionError>(await client.ReceiveAsync(Ct).WaitAsync(Guard, Ct));
+        Assert.Equal(Codes.ConnectorOff, error.Code);
+        Assert.Equal(InboxEndpoint.ConnectorOffMessage, error.Message);
+        try
+        {
+            Assert.Null(await client.ReceiveAsync(Ct).WaitAsync(Guard, Ct));
+        }
+        catch (IpcConnectionLostException)
+        {
+        }
     }
 
     // ---- The gate alone ----------------------------------------------------------------------------------------------------

@@ -114,6 +114,8 @@ To set a tab's mode, right-click the tab and choose **Watch for changes**; or cl
 
 A tab shows a small icon (a pause sign for Static, an eye for Monitored) when its mode is not the default for new tabs. The mode is also in the tab's accessible description and in the status bar item's name. The Activity panel shows the mode of the tab a changed file is open in.
 
+If Folio cannot watch for changes, the status bar says **Not watching** instead of the mode, and its tooltip says why. Folio keeps trying and shows what changed once it works again. When this concerns every file, a notice under the menu says so too.
+
 ### Growing log files and Follow End
 
 When a file in a Live tab only grows (a log that a program keeps writing to), Folio adds just the new text at the end instead of reloading the whole file, and marks the new lines. Folio first checks that the earlier part of the file is byte for byte what the tab shows; if the file was rewritten, cut short or replaced (for example by log rotation), it is reloaded as usual. A tab with unsaved edits still gets the "changed on disk" notice, and a Monitored tab still waits for Reload.

@@ -56,6 +56,37 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
         }
     }
 
+    private readonly Dictionary<string, Func<Exception>> _faults = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Until <see cref="Heal"/>, every read, stat and listing of the path throws what <paramref name="exception"/> makes: a fault
+    /// the file system contract does not foresee (out of memory, a bug), not a failed read (folio-yzu.4).
+    /// </summary>
+    public void Break(string path, Func<Exception> exception)
+    {
+        lock (_gate)
+        {
+            _faults[path] = exception;
+        }
+    }
+
+    /// <summary>Ends <see cref="Break"/>.</summary>
+    public void Heal(string path)
+    {
+        lock (_gate)
+        {
+            _faults.Remove(path);
+        }
+    }
+
+    private void ThrowIfBroken(string path)
+    {
+        if (_faults.TryGetValue(path, out Func<Exception>? exception))
+        {
+            throw exception();
+        }
+    }
+
     /// <summary>Writes the file with a new last-write time.</summary>
     public void Write(string path, string text) => Write(path, Encoding.UTF8.GetBytes(text));
 
@@ -192,6 +223,7 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
         lock (_gate)
         {
             _stats[path] = (_stats.TryGetValue(path, out int n) ? n : 0) + 1;
+            ThrowIfBroken(path);
             if (TakeFailure(_failingStats, path))
             {
                 return FileStat.Unknown;
@@ -214,6 +246,7 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
         {
             ReadCount++;
             _reads[path] = (_reads.TryGetValue(path, out int n) ? n : 0) + 1;
+            ThrowIfBroken(path);
             if (TakeFailure(_failingReads, path))
             {
                 return new FileReadResult(ReadStatus.Failed, null, "access denied (fake)");
@@ -295,6 +328,8 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
             {
                 ChildListingCount++;
             }
+
+            ThrowIfBroken(root);
 
             // Like the real one: a root that is not there lists as empty, with nothing unknown.
             if (!_directories.Contains(root))
@@ -407,6 +442,9 @@ internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
     /// <summary>Directories where starting a watcher throws (as for a missing folder).</summary>
     public HashSet<string> Failing { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Directories where starting a watcher throws something no watcher is expected to throw (folio-yzu.4).</summary>
+    public HashSet<string> Broken { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public int StartCount { get; private set; }
 
     public IReadOnlyList<FakeWatcher> Active
@@ -425,6 +463,11 @@ internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
         lock (_gate)
         {
             StartCount++;
+            if (Broken.Contains(directory))
+            {
+                throw new InvalidOperationException("watcher bug (fake)");
+            }
+
             if (Failing.Contains(directory))
             {
                 throw new FileNotFoundException("no such folder (fake)", directory);

@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Diagnostics;
+using Folio.ViewModels.ExternalChanges;
 
 namespace Folio.ViewModels.Session;
 
@@ -22,6 +23,9 @@ public enum RecoveryNoticeKind
 
     /// <summary>The first run after Setup: what was installed, and that nothing in Windows changed (ADR 0731 amendment, folio-tdo).</summary>
     FirstRun,
+
+    /// <summary>The change monitor cannot watch: open files and folders may be out of date (ADR 0340 amendment, folio-yzu.4).</summary>
+    WatchingStopped,
 }
 
 /// <summary>
@@ -36,6 +40,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
 {
     private readonly Func<string, bool> _reveal;
     private Func<Task>? _open;
+    private MonitorState _watching; // what the person has not yet dismissed
 
     /// <param name="reveal">Shows a file in File Explorer (selected); false when the shell failed.</param>
     /// <param name="logsDirectory">The log folder, revealed when no crash report or log file of the previous run is known.</param>
@@ -216,6 +221,45 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
             + $"Updates come from {install.UpdateSource.AbsoluteUri}.";
     }
 
+    /// <summary>
+    /// The change monitor stopped watching, or watches again (folio-yzu.4). Nothing takes focus. A crash notice still showing stays;
+    /// this one follows when it is dismissed. Dismissing this one keeps it away until the state changes again; it goes by itself when
+    /// watching works again.
+    /// </summary>
+    /// <param name="state">What the monitor does now.</param>
+    public void SetWatchingStopped(MonitorState state)
+    {
+        _watching = state;
+        if (state != MonitorState.Watching)
+        {
+            ShowWatchingStopped();
+        }
+        else if (Kind == RecoveryNoticeKind.WatchingStopped)
+        {
+            Hide();
+        }
+    }
+
+    private void ShowWatchingStopped()
+    {
+        if (Kind is RecoveryNoticeKind.UncleanExit or RecoveryNoticeKind.EditorRestarted)
+        {
+            return; // shown by Dismiss
+        }
+
+        Message = "Folio cannot see changes that other programs make to your files.";
+        Detail = _watching == MonitorState.Ended
+            ? "Open files and folders may be out of date. Restart Folio to watch them again. Your own changes are safe, and saving still checks the file first."
+            : "Open files and folders may be out of date. Folio keeps trying and catches up when it works again. Your own changes are safe, and saving still checks the file first.";
+        DetailsPath = LogsDirectory;
+        DetailsLabel = "Show _log";
+        DetailsToolTip = RevealToolTip;
+        _open = null;
+        RevealError = null;
+        Kind = RecoveryNoticeKind.WatchingStopped;
+        ShowDetailsCommand.NotifyCanExecuteChanged();
+    }
+
     private void ShowDetails()
     {
         if (Kind is RecoveryNoticeKind.WhatsNew or RecoveryNoticeKind.FirstRun)
@@ -251,6 +295,20 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     }
 
     private void Dismiss()
+    {
+        if (Kind == RecoveryNoticeKind.WatchingStopped)
+        {
+            _watching = MonitorState.Watching; // seen
+        }
+
+        Hide();
+        if (_watching != MonitorState.Watching)
+        {
+            ShowWatchingStopped(); // it waited behind the notice just dismissed
+        }
+    }
+
+    private void Hide()
     {
         _open = null;
         Kind = RecoveryNoticeKind.Hidden;

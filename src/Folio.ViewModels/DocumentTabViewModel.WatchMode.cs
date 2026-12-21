@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Changes;
+using Folio.ViewModels.ExternalChanges;
 
 namespace Folio.ViewModels;
 
@@ -33,19 +34,27 @@ public sealed partial class DocumentTabViewModel
             _watchModeSet = true;
             if (SetProperty(ref _watchMode, value))
             {
-                OnPropertyChanged(nameof(WatchModeDescription));
-                OnPropertyChanged(nameof(WatchModeLabel));
-                OnPropertyChanged(nameof(TabAccessibleDescription));
-                OnPropertyChanged(nameof(WatchModeAccessibleName));
+                OnWatchProblemChanged();
             }
         }
+    }
+
+    /// <summary>The words for the mode changed, because the mode did or because the file can (or cannot) be watched now.</summary>
+    internal void OnWatchProblemChanged()
+    {
+        OnPropertyChanged(nameof(WatchModeDescription));
+        OnPropertyChanged(nameof(WatchModeLabel));
+        OnPropertyChanged(nameof(TabAccessibleDescription));
+        OnPropertyChanged(nameof(WatchModeAccessibleName));
     }
 
     /// <summary>
     /// The mode in words for the tab's accessible description and tooltip ("Static: not watching for changes", ADR 0838
     /// accessibility).
     /// </summary>
-    public string WatchModeDescription => DescribeWatchMode(_watchMode);
+    /// <remarks>When the file cannot be watched it says that instead (<see cref="ExternalChangeViewModel.WatchProblem"/>, folio-yzu.4).</remarks>
+    public string WatchModeDescription =>
+        ExternalChange.WatchProblem is { } problem ? $"{LabelFor(_watchMode)}, but not watching: {problem}" : DescribeWatchMode(_watchMode);
 
     /// <summary>
     /// The tab's accessible description (UI Automation HelpText): the full path or "Unsaved document", then the watch mode in words
@@ -53,11 +62,15 @@ public sealed partial class DocumentTabViewModel
     /// </summary>
     public string TabAccessibleDescription => $"{TabToolTip}. {WatchModeDescription}";
 
-    /// <summary>The mode's name alone ("Live", "Monitored", "Static"): the status bar item's text.</summary>
-    public string WatchModeLabel => LabelFor(_watchMode);
+    /// <summary>
+    /// The mode's name alone ("Live", "Monitored", "Static"), or "Not watching" while the file cannot be watched: the status bar
+    /// item's text.
+    /// </summary>
+    public string WatchModeLabel => ExternalChange.WatchProblem is null ? LabelFor(_watchMode) : "Not watching";
 
     /// <summary>"Watch mode: Live": the status bar item's accessible name (the value is part of the name, ADR 0838 accessibility).</summary>
-    public string WatchModeAccessibleName => $"Watch mode: {LabelFor(_watchMode)}";
+    public string WatchModeAccessibleName =>
+        $"Watch mode: {LabelFor(_watchMode)}{(ExternalChange.WatchProblem is null ? string.Empty : ", not watching")}";
 
     /// <summary>Sets <see cref="WatchMode"/> to the command parameter (tab menu, status bar, Changes menu, palette).</summary>
     public IRelayCommand<WatchMode> SetWatchModeCommand => _setWatchModeCommand ??= new RelayCommand<WatchMode>(mode => WatchMode = mode);

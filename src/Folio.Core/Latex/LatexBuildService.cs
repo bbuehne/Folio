@@ -106,7 +106,7 @@ public sealed class LatexBuildService : ILatexBuildService
         _time = timeProvider ?? TimeProvider.System;
         _log = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<LatexBuildService>();
         _ownsWatcher = watcher is null;
-        _watcher = watcher ?? new FileChangeMonitorDependencyWatcher(timeProvider: _time);
+        _watcher = watcher ?? new FileChangeMonitorDependencyWatcher(timeProvider: _time, log: _log);
     }
 
     /// <inheritdoc/>

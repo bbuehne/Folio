@@ -86,6 +86,29 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     public bool IsWatching => _watch is not null;
 
     /// <summary>
+    /// Why changes of the tab's file cannot be watched although its mode asks for it, as a sentence, or null (folio-yzu.4). The tab
+    /// then does not claim to be Live or Monitored (<see cref="DocumentTabViewModel.WatchModeLabel"/>). Null in
+    /// <see cref="WatchMode.Static"/>, which does not watch on purpose.
+    /// </summary>
+    public string? WatchProblem
+    {
+        get
+        {
+            if (_service is not { } service || _tab.FilePath is null || _tab.WatchMode == WatchMode.Static)
+            {
+                return null;
+            }
+
+            return service.WatchingStopped switch
+            {
+                MonitorState.Restarting => "Folio cannot watch files for changes right now. It keeps trying.",
+                MonitorState.Ended => "Folio cannot watch files for changes any more. Restart Folio to watch them again.",
+                _ => null,
+            };
+        }
+    }
+
+    /// <summary>
     /// The tab's "newer version on disk" dot (ADR 0838, owner decision q48): true while the tab is <see cref="WatchMode.Monitored"/>
     /// and its notice that the file changed on disk is unanswered. Cleared by Reload, Keep mine, or the file returning to what the
     /// tab shows; false in the other modes.
@@ -153,6 +176,10 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         StartWatching();
         Sync();
         OnPropertyChanged(nameof(WatchModeDiffersFromDefault));
+        if (WatchProblem is not null)
+        {
+            _tab.OnWatchProblemChanged(); // opened while nothing is watched
+        }
     }
 
     /// <summary>Stops following the tab (closed, or leaving its window). The state machine and notice are kept for a re-attach.</summary>

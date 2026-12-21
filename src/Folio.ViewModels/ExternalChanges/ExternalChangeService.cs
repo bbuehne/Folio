@@ -9,6 +9,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folio.ViewModels.ExternalChanges;
 
+/// <summary>Whether the app's change monitor watches (<see cref="ExternalChangeService.WatchingStopped"/>).</summary>
+public enum MonitorState
+{
+    /// <summary>It watches.</summary>
+    Watching = 0,
+
+    /// <summary>It failed several times in a row and keeps trying to start again.</summary>
+    Restarting,
+
+    /// <summary>It cannot go on until Folio is started again.</summary>
+    Ended,
+}
+
 /// <summary>
 /// Connects open tabs to the app's one <see cref="IFileChangeSource"/> (the <see cref="FileChangeMonitor"/> owned by the
 /// composition root, ADR 0348). Each tracked tab with a file is watched with the hash it was loaded from; its saves announce
@@ -102,6 +115,18 @@ public sealed class ExternalChangeService : IDisposable
     /// thread. The activity feeds show the mode of the tab of a row.
     /// </summary>
     public event EventHandler<DocumentTabViewModel>? WatchModeChanged;
+
+    /// <summary>
+    /// The change monitor stopped watching, or watches again (<see cref="WatchingStopped"/>); raised on the UI thread
+    /// (folio-yzu.4). The app shows a notice; every tracked tab already says it.
+    /// </summary>
+    public event EventHandler? WatchingStoppedChanged;
+
+    /// <summary>
+    /// Whether the change monitor stopped watching: <see cref="MonitorState.Restarting"/> while it keeps trying by itself,
+    /// <see cref="MonitorState.Ended"/> when it cannot go on. Changed on the UI thread.
+    /// </summary>
+    public MonitorState WatchingStopped { get; private set; }
 
     /// <summary>The watch mode new tabs start in (<c>watchMode.default</c>) as last read. Changing it does not change open tabs.</summary>
     public WatchMode DefaultWatchMode => _defaultWatchMode;
@@ -208,6 +233,12 @@ public sealed class ExternalChangeService : IDisposable
             return;
         }
 
+        if (change is WatchingStateChanged state)
+        {
+            await SetWatchingStoppedAsync(state.IsWatching ? MonitorState.Watching : MonitorState.Restarting).ConfigureAwait(false);
+            return;
+        }
+
         if (change is not FileChange file)
         {
             return;
@@ -299,30 +330,54 @@ public sealed class ExternalChangeService : IDisposable
 
     private async Task ReadAsync()
     {
-        CancellationToken stop = _stop.Token;
         try
         {
-            await foreach (ChangeEvent change in Source.Events.ReadAllAsync(stop).ConfigureAwait(false))
+            await foreach (ChangeEvent change in Source.Events.ReadAllAsync(_stopToken).ConfigureAwait(false))
             {
                 try
                 {
                     await DeliverAsync(change).ConfigureAwait(false);
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
+                catch (Exception e) when (!_stopToken.IsCancellationRequested)
                 {
                     Log.LogError(e, "Handling a change of {Path} failed", (change as FileChange)?.Path);
                 }
             }
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        catch (Exception) when (_stopToken.IsCancellationRequested)
         {
             // Disposed.
         }
-        catch (ObjectDisposedException)
+        catch (Exception e)
         {
-            // The token source was disposed while the reader was stopping.
+            // The monitor ended with an exception: it restarts by itself, so this is the case where even that failed.
+            Log.LogCritical(e, "Changes made by other programs are not seen any more");
+            try
+            {
+                await SetWatchingStoppedAsync(MonitorState.Ended).ConfigureAwait(false);
+            }
+            catch (Exception ui)
+            {
+                Log.LogError(ui, "Could not say that changes are not watched"); // the UI thread is gone: the app is closing
+            }
         }
     }
+
+    private Task SetWatchingStoppedAsync(MonitorState state) => Dispatcher.InvokeAsync(() =>
+    {
+        if (_disposed || WatchingStopped == state)
+        {
+            return;
+        }
+
+        WatchingStopped = state;
+        foreach (DocumentTabViewModel tab in _tracked.ToArray())
+        {
+            tab.OnWatchProblemChanged();
+        }
+
+        WatchingStoppedChanged?.Invoke(this, EventArgs.Empty);
+    });
 
     private void OnSettingsChanged(object? sender, SettingsChangedEventArgs e)
     {

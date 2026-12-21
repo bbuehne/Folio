@@ -33,8 +33,18 @@ internal sealed class FakeChangeSource : IFileChangeSource, IDisposable
 
     public ChannelReader<ChangeEvent> Events => _events.Reader;
 
+    /// <summary>The monitor delivers an event (for a service with its reader running).</summary>
+    public void Send(ChangeEvent change) => Assert.True(_events.Writer.TryWrite(change));
+
+    /// <summary>The monitor ended with an exception it could not recover from.</summary>
+    public void Fail(Exception error) => Assert.True(_events.Writer.TryComplete(error));
+
+    /// <summary>Calls of <see cref="WatchFile"/>, failed ones included.</summary>
+    public int WatchAttempts { get; private set; }
+
     public IDisposable WatchFile(string path, string? knownSha256 = null)
     {
+        WatchAttempts++;
         if (WatchFailure is { } failure)
         {
             throw failure;

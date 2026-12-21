@@ -3,10 +3,19 @@ namespace Folio.Core.Watching;
 /// <summary>
 /// Something the <see cref="FileChangeMonitor"/> observed. Delivered in order on <see cref="FileChangeMonitor.Events"/>
 /// (ADR 0340): a <see cref="FileChange"/> for a watched file, a <see cref="FolderEntryChange"/> for an entry under a
-/// watched folder.
+/// watched folder, a <see cref="WatchingStateChanged"/> when the monitor itself stops or resumes watching.
 /// </summary>
 /// <param name="ObservedAtUtc">When the monitor confirmed the change (its <see cref="TimeProvider"/>).</param>
 public abstract record ChangeEvent(DateTimeOffset ObservedAtUtc);
+
+/// <summary>
+/// The monitor stopped watching, or watches again (folio-yzu.4, ADR 0340 amendment). It restarts by itself after an unexpected
+/// failure; this is sent only when restarting did not help, so changes may go unseen until <paramref name="IsWatching"/> is true
+/// again. What changed meanwhile is reported then.
+/// </summary>
+/// <param name="IsWatching">False: nothing is watched for now. True: everything is watched again.</param>
+/// <param name="Error">When it stopped: the message of the failure.</param>
+public sealed record WatchingStateChanged(DateTimeOffset ObservedAtUtc, bool IsWatching, string? Error) : ChangeEvent(ObservedAtUtc);
 
 /// <summary>What happened to a watched file.</summary>
 public enum FileChangeKind

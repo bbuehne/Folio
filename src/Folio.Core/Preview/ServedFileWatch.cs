@@ -1,5 +1,7 @@
 using Folio.Core.Paths;
 using Folio.Core.Watching;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folio.Core.Preview;
 
@@ -34,11 +36,13 @@ public sealed class FolderEntryWatcher : IFolderEntryWatcher, IAsyncDisposable
     private readonly FileChangeMonitor _monitor;
     private readonly Dictionary<string, List<Action<string>>> _callbacks = new(PathIdentity.Comparer);
     private readonly Lock _gate = new();
+    private readonly ILogger _log;
     private readonly Task _loop;
 
-    public FolderEntryWatcher(FileChangeMonitorOptions? options = null, TimeProvider? timeProvider = null)
+    public FolderEntryWatcher(FileChangeMonitorOptions? options = null, TimeProvider? timeProvider = null, ILogger? log = null)
     {
-        _monitor = new FileChangeMonitor(options, timeProvider);
+        _log = log ?? NullLogger.Instance;
+        _monitor = new FileChangeMonitor(options, timeProvider, log);
         _loop = Task.Run(ReadEventsAsync);
     }
 
@@ -119,9 +123,10 @@ public sealed class FolderEntryWatcher : IFolderEntryWatcher, IAsyncDisposable
             {
                 target(path);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // A subscriber's failure must not stop delivery to the others.
+                _log.LogError(ex, "Handling a change of the served file {Path} failed", path);
             }
         }
     }

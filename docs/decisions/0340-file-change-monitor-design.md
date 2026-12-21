@@ -173,3 +173,31 @@ changed" note above.
 `IFileSystemAccess.Read` returns the bytes of files up to `MaxContentBytes` unhashed; the engine hashes them (`ProbeHasher`), and
 while a file grows it hashes only the bytes after the part it verified byte for byte against the bytes it hashed last. One read per
 probe as before; every hash is still of exactly the bytes read. Details and the correctness argument: ADR 0846, addendum folio-a0n.5.
+
+## Amendment 2026-12-21 (folio-yzu.4): one failure does not end live updates
+
+Any unexpected exception (an exclude callback that threw, out of memory while reading a very large file) used to end the one
+processing loop and complete `Events` with it. Nobody observed that: live updates stopped for the whole app and tabs still said Live.
+
+- **Per path:** what the file system calls throw beyond the failures they report stays with the path: a read that throws is a failed read
+  (backoff, then one `Unreadable`), a stat that throws is unknown, a listing that throws leaves the folder unlisted (backoff), an exclude
+  callback that throws skips the folder it was asked about, a watcher that cannot start for any reason is polled. Each is logged, once per
+  episode where it repeats.
+- **The loop:** what still escapes a pass is logged as an error and the engine is rebuilt: a fresh engine takes over every watch (user
+  counts, known hashes, last folder listings) and looks at everything again, so a change made meanwhile is reported. The pause is 1 s,
+  doubling to 60 s per failure in a row, so a fault that stays cannot spin. 10 s without a failure ends the episode.
+- **Saying so:** after 3 failures in a row a `WatchingStateChanged(false)` goes out on `Events`, and `WatchingStateChanged(true)` once it works again.
+  The monitor never gives up by itself; only a failure of the recovery completes `Events` with an exception.
+  `ExternalChangeService` marks every tab as not watching (ADR 0838 addendum) and the app shows the existing notice bar under the menu
+  (`RecoveryNoticeKind.WatchingStopped`: polite live region, no focus, ADR 0114), behind a crash notice that is still showing.
+- **Other owners:** the LaTeX dependency watcher and the served-files watcher have monitors of their own, so they restart the same way and
+  log. They show no notice: the document's own monitor is the one that matters to what the user may lose, and a rendered view can be
+  refreshed by hand. The folder tree uses the documents' monitor.
+- Tests: `ChangeMonitorFailureTests` (Core), `WatchingFailureTests` (ViewModels).
+
+### Platforms
+
+- **Logic:** Core (`ChangeMonitorEngine`, `FileChangeMonitor`) and ViewModels (`ExternalChangeService`, the notice). Nothing is Windows-only.
+- **Platform services:** unchanged (`IFileSystemAccess`, `IDirectoryWatcherFactory`); a port's watcher may throw anything.
+- **Shell:** binds the existing notice bar and status text; a macOS shell does the same.
+- **iOS companion:** not applicable. **Data and protocol:** none.

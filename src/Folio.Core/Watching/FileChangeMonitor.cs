@@ -1,5 +1,7 @@
 using Folio.Core.Paths;
 using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folio.Core.Watching;
 
@@ -22,7 +24,15 @@ namespace Folio.Core.Watching;
 /// <b>Threading.</b> All public members are thread-safe and never block on I/O: commands are queued to a single processing
 /// loop on the thread pool, which owns all state, reads files and writes events. <see cref="Events"/> delivers events in the
 /// order they were confirmed, from that loop; read them on any thread (one reader). Commands take effect in order, shortly
-/// after the call returns. If the loop ever fails with an unexpected exception, <see cref="Events"/> completes with it.
+/// after the call returns.
+/// </para>
+/// <para>
+/// <b>Failures</b> (folio-yzu.4, ADR 0340 amendment). An unexpected exception stays with its path or folder
+/// (<see cref="ChangeMonitorEngine"/>). One that ends a pass anyway is logged; the monitor then rebuilds its engine with every watch
+/// and looks at everything again, after a pause that doubles per failure in a row
+/// (<see cref="FileChangeMonitorOptions.InitialRestartDelay"/>). After
+/// <see cref="FileChangeMonitorOptions.RestartsBeforeReporting"/> failures in a row a <see cref="WatchingStateChanged"/> says that
+/// nothing is watched; the restarts go on, and another one says when they worked.
 /// </para>
 /// <para>
 /// <b>Disposal.</b> <see cref="DisposeAsync"/> stops the loop, disposes every watcher and timer, completes
@@ -35,46 +45,61 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     private readonly Channel<ChangeEvent> _events = Channel.CreateUnbounded<ChangeEvent>(new UnboundedChannelOptions { SingleWriter = true });
     private readonly TimeProvider _time;
     private readonly SelfSaveSuppressor _selfSaves;
-    private readonly ChangeMonitorEngine _engine;
+    private readonly FileChangeMonitorOptions _options;
+    private readonly IFileSystemAccess _fileSystem;
+    private readonly IDirectoryWatcherFactory _watchers;
+    private readonly ILogger _log;
     private readonly ITimer _timer;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
     private readonly Dictionary<string, TaskCompletionSource> _childrenListed = new(PathIdentity.Comparer);
     private readonly Lock _listedGate = new();
+    private ChangeMonitorEngine _engine; // replaced on the loop after a failure
+    private int _failures; // in a row; loop only
+    private long _restartedAt; // loop only
+    private bool _reportedStopped; // loop only
     private int _disposed;
 
     /// <summary>Creates a monitor of the real file system.</summary>
     /// <param name="options">Timing and limits; null for the defaults.</param>
     /// <param name="timeProvider">Clock and timers; null for <see cref="TimeProvider.System"/>.</param>
-    public FileChangeMonitor(FileChangeMonitorOptions? options = null, TimeProvider? timeProvider = null)
-        : this(options, timeProvider, PhysicalFileSystemAccess.Instance, FileSystemWatcherFactory.Instance)
+    /// <param name="log">Unexpected failures and restarts; null for none.</param>
+    public FileChangeMonitor(FileChangeMonitorOptions? options = null, TimeProvider? timeProvider = null, ILogger? log = null)
+        : this(options, timeProvider, PhysicalFileSystemAccess.Instance, FileSystemWatcherFactory.Instance, log)
     {
     }
 
-    internal FileChangeMonitor(FileChangeMonitorOptions? options, TimeProvider? timeProvider, IFileSystemAccess fileSystem, IDirectoryWatcherFactory watchers)
+    internal FileChangeMonitor(
+        FileChangeMonitorOptions? options,
+        TimeProvider? timeProvider,
+        IFileSystemAccess fileSystem,
+        IDirectoryWatcherFactory watchers,
+        ILogger? log = null)
     {
+        _fileSystem = fileSystem;
+        _watchers = watchers;
+        _log = log ?? NullLogger.Instance;
         options ??= new FileChangeMonitorOptions();
         options.Validate();
+        _options = options;
         _time = timeProvider ?? TimeProvider.System;
         _selfSaves = new SelfSaveSuppressor(_time, completion => Post(new CompletionInput(completion)));
-        _engine = new ChangeMonitorEngine(
-            options,
-            _time,
-            fileSystem,
-            watchers,
-            this,
-            _selfSaves,
-            e => _events.Writer.TryWrite(e),
-            _stop.Token)
-        {
-            FolderBaselined = OnFolderBaselined,
-            FolderReleased = OnFolderReleased,
-        };
+        _engine = CreateEngine();
         _timer = _time.CreateTimer(static state => ((FileChangeMonitor)state!).Post(TickInput.Instance), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _loop = Task.Run(RunAsync);
     }
 
-    /// <summary>Confirmed changes, in order. Single reader. Completes on dispose (or with the loop's exception if it failed).</summary>
+    private ChangeMonitorEngine CreateEngine() =>
+        new(_options, _time, _fileSystem, _watchers, this, _selfSaves, e => _events.Writer.TryWrite(e), _stop.Token, _log)
+        {
+            FolderBaselined = OnFolderBaselined,
+            FolderReleased = OnFolderReleased,
+        };
+
+    /// <summary>Runs at the start of every pass of the processing loop; what it throws ends the pass like a bug would (tests).</summary>
+    internal Action? PassStarting { get; set; }
+
+    /// <summary>Confirmed changes, in order. Single reader. Completes on dispose (with an exception if the monitor could not go on at all).</summary>
     public ChannelReader<ChangeEvent> Events => _events.Reader;
 
     /// <summary>
@@ -277,13 +302,119 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
 
     private async Task RunAsync()
     {
+        Exception? failure = null;
+        bool rebuild = false;
+        try
+        {
+            while (true)
+            {
+                TimeSpan pause;
+                try
+                {
+                    if (rebuild)
+                    {
+                        Rebuild();
+                        rebuild = false;
+                    }
+
+                    await ProcessAsync().ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception ex) when (!_stop.IsCancellationRequested)
+                {
+                    rebuild = true;
+                    pause = OnFailed(ex);
+                }
+
+                await Task.Delay(pause, _time, _stop.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception) when (_stop.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            failure = ex; // Handling the failure failed: nothing left to try.
+            _log.LogCritical(ex, "The change monitor stopped");
+        }
+        finally
+        {
+            _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _engine.Dispose();
+            _events.Writer.TryComplete(failure);
+            while (_inputs.Reader.TryRead(out Input? left))
+            {
+                if (left is FlushInput flush)
+                {
+                    flush.Done.TrySetCanceled();
+                }
+            }
+        }
+    }
+
+    /// <summary>The loop failed: logs it, stops the watchers, says so when restarting does not help, and gives the pause before the next try.</summary>
+    private TimeSpan OnFailed(Exception ex)
+    {
+        _failures++;
+        double factor = Math.Pow(2, Math.Min(_failures - 1, 30));
+        var pause = TimeSpan.FromTicks((long)Math.Min(_options.InitialRestartDelay.Ticks * factor, _options.MaxRestartDelay.Ticks));
+        _log.LogError(ex, "Watching files for changes failed ({Failures} in a row); restarting in {Pause}", _failures, pause);
+        _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _engine.StopWatchers(); // their notifications would only pile up; the restart looks at everything again
+        if (_failures >= _options.RestartsBeforeReporting && !_reportedStopped)
+        {
+            _reportedStopped = true;
+            _events.Writer.TryWrite(new WatchingStateChanged(_time.GetUtcNow(), IsWatching: false, ex.Message));
+        }
+
+        return pause;
+    }
+
+    private void Rebuild()
+    {
+        ChangeMonitorEngine fresh = CreateEngine();
+        try
+        {
+            fresh.TakeOver(_engine);
+        }
+        catch
+        {
+            fresh.Dispose();
+            throw;
+        }
+
+        _engine.Dispose();
+        _engine = fresh;
+        _restartedAt = _time.GetTimestamp();
+        Post(TickInput.Instance); // look at everything now
+    }
+
+    /// <summary>After a pass that worked: the failures are over once the monitor has run long enough since the restart.</summary>
+    private void NoteHealthy()
+    {
+        if (_failures == 0 || _time.GetElapsedTime(_restartedAt) < _options.RestartStableAfter)
+        {
+            return;
+        }
+
+        _failures = 0;
+        _log.LogInformation("Watching files for changes works again");
+        if (_reportedStopped)
+        {
+            _reportedStopped = false;
+            _events.Writer.TryWrite(new WatchingStateChanged(_time.GetUtcNow(), IsWatching: true, null));
+        }
+    }
+
+    private async Task ProcessAsync()
+    {
         ChannelReader<Input> reader = _inputs.Reader;
         var flushes = new List<Action>();
-        Exception? failure = null;
         try
         {
             while (await reader.WaitToReadAsync(_stop.Token).ConfigureAwait(false))
             {
+                PassStarting?.Invoke();
                 while (reader.TryRead(out Input? input))
                 {
                     switch (input)
@@ -301,6 +432,7 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
                 }
 
                 _engine.ProcessDue();
+                NoteHealthy();
                 Reschedule();
                 foreach (Action flush in flushes)
                 {
@@ -310,26 +442,8 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
                 flushes.Clear();
             }
         }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            failure = ex;
-        }
         finally
         {
-            _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            _engine.Dispose();
-            _events.Writer.TryComplete(failure);
-            while (reader.TryRead(out Input? left))
-            {
-                if (left is FlushInput flush)
-                {
-                    flush.Done.TrySetCanceled();
-                }
-            }
-
             foreach (Action flush in flushes)
             {
                 flush();
@@ -376,6 +490,13 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     private void Reschedule()
     {
         DateTimeOffset? next = _engine.NextDue;
+        if (_failures > 0)
+        {
+            // Look in time to say that the failures are over, also when nothing else is due.
+            DateTimeOffset stable = _time.GetUtcNow() + _options.RestartStableAfter - _time.GetElapsedTime(_restartedAt);
+            next = next is null || stable < next ? stable : next;
+        }
+
         if (next is null)
         {
             _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);

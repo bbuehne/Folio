@@ -12,6 +12,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ## [0.9.13] - 2026-12-21
 
 New menus (File, Edit, View, Changes, Tools, Window, Help) with Undo, Cut, Copy and Paste in Edit, a Help menu and Getting Started, and HTML pages that follow the files they load.
+
 ### Added
 - **Help menu.** Help > User Guide (F1) opens the user guide in Folio, Help > Getting Started a short introduction, Help > Keyboard Shortcuts the Command Palette with only the commands that have a shortcut, and Help > About Folio the version, license and project page. Check for Updates is in this menu now. The guide and Getting Started open as read-only copies, so you cannot save over the ones Folio ships with. (folio-tdo)
 - **Edit > Undo, Redo, Cut, Copy, Paste and Select All.** They act on the text box you are typing in, or on the document in the view you are in: the editor, the rendered Markdown or CSV view (Copy and Select All), or an HTML page (Copy and Select All). Cut and Paste are off for read-only documents, Undo and Redo when there is nothing to undo. The keyboard shortcuts work exactly as before. (folio-tdo, ADR 0851)

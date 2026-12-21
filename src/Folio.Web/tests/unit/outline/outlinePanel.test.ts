@@ -386,4 +386,21 @@ describe('combineObservers', () => {
     both.closed();
     expect(calls).toEqual(['a.opened', 'bare.opened', 'b.opened', 'a.readOnlyChanged', 'b.readOnlyChanged', 'a.marksChanged', 'b.marksChanged', 'a.closed', 'b.closed']);
   });
+
+  it('gives the event to every observer when one throws, then throws the first error (ADR 0854)', () => {
+    const calls: string[] = [];
+    const bad: DocumentObserver = {
+      opened: () => {
+        throw new Error('outline broke');
+      },
+      changed: () => undefined,
+      languageChanged: () => undefined,
+      closed: () => undefined,
+    };
+    const good: DocumentObserver = { opened: () => calls.push('good.opened'), changed: () => undefined, languageChanged: () => undefined, closed: () => undefined };
+    expect(() => {
+      combineObservers(bad, good).opened(observed({ text: '', version: 1 }));
+    }).toThrow('outline broke');
+    expect(calls).toEqual(['good.opened']);
+  });
 });

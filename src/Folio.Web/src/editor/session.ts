@@ -279,8 +279,21 @@ export class EditorSession {
 
   // ---- Host requests ---------------------------------------------------------------------------
 
-  /** `doc.open`: replaces any open document with a new model. */
+  /**
+   * `doc.open`: replaces any open document with a new model. When it throws, no document is open and the editor is read-only:
+   * the host hears an error, so nothing may be left that takes typing the host does not expect (ADR 0854).
+   */
   open(payload: DocOpenPayload): DocOpenResult {
+    try {
+      return this.#open(payload);
+    } catch (e) {
+      this.#close();
+      this.#applyView();
+      throw e;
+    }
+  }
+
+  #open(payload: DocOpenPayload): DocOpenResult {
     this.#mark('folio:doc.open:start');
     const seq = ++this.#seq;
     this.#setRenderState('pending', seq);
@@ -315,7 +328,7 @@ export class EditorSession {
     if (viewState !== undefined) this.#editor.restoreView(viewState.selections, viewState.scrollTop);
     else if (payload.followEnd === true) this.#editor.scrollToEnd(); // Follow end opens at the end (ADR 0846)
 
-    this.#observer?.opened(observed(doc));
+    this.#notify(() => this.#observer?.opened(observed(doc)));
     void this.#completeRender(doc.docId, seq);
     return { version: doc.version };
   }
@@ -424,13 +437,13 @@ export class EditorSession {
       doc.model.setLanguage(resolveLanguageId(languageId));
       if (languageId !== doc.languageId) {
         doc.languageId = languageId;
-        this.#observer?.languageChanged(observed(doc));
+        this.#notify(() => this.#observer?.languageChanged(observed(doc)));
       }
     }
 
     if (readOnly !== undefined && readOnly !== doc.readOnly) {
       doc.readOnly = readOnly;
-      this.#observer?.readOnlyChanged?.(observed(doc));
+      this.#notify(() => this.#observer?.readOnlyChanged?.(observed(doc)));
     }
 
     if (eol !== undefined) this.#setEol(doc, eol);
@@ -562,15 +575,26 @@ export class EditorSession {
   #close(): void {
     const doc = this.#doc;
     if (doc === undefined) return;
-    this.#marks.reset(); // while the document is still current: the count event names it
+    this.#notify(() => {
+      this.#marks.reset(); // while the document is still current: the count event names it
+    });
     this.#doc = undefined;
     this.#lastSaved = undefined;
     this.#sentEditState = undefined;
     doc.subscription.dispose();
     this.#editor.setModel(undefined);
     doc.model.dispose();
-    this.#observer?.closed();
-    this.#hostChanges?.closed();
+    this.#notify(() => this.#observer?.closed());
+    this.#notify(() => this.#hostChanges?.closed());
+  }
+
+  /** Calls a listener (preview, outline, find bar, "What changed"). One that throws is reported and never stops the editing itself. */
+  #notify(call: () => void): void {
+    try {
+      call();
+    } catch (e) {
+      this.#report(`A view of the document failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+    }
   }
 
   #onContentChanged(doc: OpenDocument, e: ContentChangeEvent): void {
@@ -604,7 +628,7 @@ export class EditorSession {
       changes,
       origin,
     });
-    this.#observer?.changed(observed(doc));
+    this.#notify(() => this.#observer?.changed(observed(doc)));
     this.noteEditState(); // Undo and Redo follow the model's stacks
     if (origin !== 'host') {
       // The user's own edit: the raw marks go, the rendered view keeps the marks of blocks it did not touch (ADR 0834).
@@ -619,7 +643,7 @@ export class EditorSession {
     if (doc === undefined) return;
     const raw = state.rawVisible && state.runs.length > 0;
     this.#editor.setChangeMarks({ runs: raw ? state.runs : [], fresh: raw ? state.fresh : [], fade: state.mode === 'fade' });
-    this.#observer?.marksChanged?.(observed(doc), state);
+    this.#notify(() => this.#observer?.marksChanged?.(observed(doc), state));
     const count = this.#marks.count;
     if (count !== this.#sentMarkCount) {
       this.#sentMarkCount = count;

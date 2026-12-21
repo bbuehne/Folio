@@ -345,26 +345,53 @@ function readOpen(storage: Pick<Storage, 'getItem' | 'setItem'> | undefined): bo
   }
 }
 
-/** Fans one session observer slot out to several observers, in the order given. */
+/**
+ * Fans one session observer slot out to several observers, in the order given. One that throws does not keep the event from the
+ * others; the first error is thrown after all of them ran, and the session reports it (ADR 0854).
+ */
 export function combineObservers(...observers: readonly DocumentObserver[]): DocumentObserver {
+  const each = (call: (o: DocumentObserver) => void): void => {
+    const errors: unknown[] = [];
+    for (const o of observers) {
+      try {
+        call(o);
+      } catch (e) {
+        errors.push(e);
+      }
+    }
+
+    if (errors.length > 0) throw errors[0];
+  };
   return {
     opened: (doc) => {
-      for (const o of observers) o.opened(doc);
+      each((o) => {
+        o.opened(doc);
+      });
     },
     changed: (doc) => {
-      for (const o of observers) o.changed(doc);
+      each((o) => {
+        o.changed(doc);
+      });
     },
     languageChanged: (doc) => {
-      for (const o of observers) o.languageChanged(doc);
+      each((o) => {
+        o.languageChanged(doc);
+      });
     },
     readOnlyChanged: (doc) => {
-      for (const o of observers) o.readOnlyChanged?.(doc);
+      each((o) => {
+        o.readOnlyChanged?.(doc);
+      });
     },
     marksChanged: (doc, state) => {
-      for (const o of observers) o.marksChanged?.(doc, state);
+      each((o) => {
+        o.marksChanged?.(doc, state);
+      });
     },
     closed: () => {
-      for (const o of observers) o.closed();
+      each((o) => {
+        o.closed();
+      });
     },
   };
 }

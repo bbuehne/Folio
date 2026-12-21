@@ -181,7 +181,27 @@ internal sealed class WindowEditorHost : IDisposable
     }
 
     /// <summary>Shows why an editor could not start, in place of it.</summary>
-    public void ShowFailure(TabEditor editor, string message)
+    public void ShowFailure(TabEditor editor, string message) => AddFailure(editor,
+        "The editor could not start: " + message + Environment.NewLine +
+        "The document is still open in Folio; Save, Revert and Close work. Details are in the log.");
+
+    /// <summary>Shows in place of the page that it could not open the document (after one retry, ADR 0854).</summary>
+    public void ShowOpenFailure(TabEditor editor, string message) => AddFailure(editor,
+        "The editor could not open this document: " + message + Environment.NewLine +
+        "Folio still has the document and anything you typed that it could read; Save, Save As and Close work. " +
+        "To edit it again, close the tab and open the document again. Details are in the log.");
+
+    /// <summary>Removes the failure text: a later try opened the document.</summary>
+    public void ClearFailure(TabEditor editor)
+    {
+        if (_failures.Remove(editor, out TextBlock? failure))
+        {
+            _panel?.Children.Remove(failure);
+            Update();
+        }
+    }
+
+    private void AddFailure(TabEditor editor, string message)
     {
         if (!_editors.Contains(editor) || _failures.ContainsKey(editor))
         {
@@ -190,8 +210,7 @@ internal sealed class WindowEditorHost : IDisposable
 
         var text = new TextBlock
         {
-            Text = "The editor could not start: " + message + Environment.NewLine +
-                "The document is still open in Folio; Save, Revert and Close work. Details are in the log.",
+            Text = message,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(24),
             HorizontalAlignment = HorizontalAlignment.Center,

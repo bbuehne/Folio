@@ -309,7 +309,11 @@ internal sealed class EditorHostService : IAsyncDisposable
             session.NotifyDocumentOpened(info.Version);
             _log.LogDebug("doc.open {Generation} of {DocId}: {Length} chars in {Ms:0} ms", info.Generation, session.DocId, info.ContentLength, info.Elapsed.TotalMilliseconds);
         };
-        view.DocumentOpenFailed += (_, ex) => _log.LogError(ex, "doc.open of {DocId} failed", session.DocId);
+        view.DocumentOpenFailed += (_, ex) =>
+        {
+            _log.LogError(ex, "doc.open of {DocId} failed", session.DocId);
+            session.NotifyDocumentOpenFailed(ex); // tries once more, then reports OpenFailure (ADR 0854)
+        };
         if (spare is not null)
         {
             // Last: the session's handlers and DocumentOpened are in place before doc.open can go out.
@@ -318,10 +322,22 @@ internal sealed class EditorHostService : IAsyncDisposable
             _log.LogDebug("The spare editor became the editor of {Title}", tab.Title);
         }
 
-        return new TabEditor(
+        var editor = new TabEditor(
             tab, view, session, Options.SuspendDelay, _log,
             UserContent is null ? null : CreateHtmlView,
             UserContent is null ? null : CreatePdfView);
+        session.OpenFailureChanged += (_, _) =>
+        {
+            if (session.OpenFailure is { } failure)
+            {
+                editor.Owner?.ShowOpenFailure(editor, failure);
+            }
+            else
+            {
+                editor.Owner?.ClearFailure(editor);
+            }
+        };
+        return editor;
     }
 
     /// <summary>

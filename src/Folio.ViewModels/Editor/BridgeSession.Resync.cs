@@ -18,8 +18,9 @@ namespace Folio.ViewModels.Editor;
 /// <item>While the <c>doc.open</c> with Core's text is on its way the page still shows its old model. An edit made on it
 /// (<see cref="OnLateDocChanged"/>) is applied to Core against the text just read, and reaches the new model by
 /// <see cref="Converge"/> once the page answered.</item>
-/// <item>Only when the page's text cannot be read (or an edit cannot be placed) can typing be missing; then a message says so.
-/// Nothing is dropped silently.</item>
+/// <item>A <c>doc.open</c> that fails is sent once more, after the page's text was read again; then the page is reported as failed
+/// and locked (<see cref="OpenFailure"/>, ADR 0854).</item>
+/// <item>Only when the page's text cannot be read (or an edit cannot be placed) can typing be missing; then a message says so.</item>
 /// </list>
 /// </summary>
 public sealed partial class BridgeSession
@@ -36,9 +37,10 @@ public sealed partial class BridgeSession
     /// <summary>
     /// Re-sends <c>doc.open</c> with Core's text because the page is out of step (ADR 0513). With <paramref name="takePageText"/>
     /// the page's text is first folded into Core (the editor's text is what the user sees, ARCHITECTURE 4.3); without it (a page
-    /// error, a read-only document) Core's text is shown again. Either way edits typed while it runs are kept. UI thread.
+    /// error, a read-only document) Core's text is shown again. Either way edits typed while it runs are kept. A failed open is sent
+    /// again <paramref name="retries"/> times, then the page counts as failed. UI thread.
     /// </summary>
-    private async Task ReopenFromCoreAsync(string reason, bool takePageText = true)
+    private async Task ReopenFromCoreAsync(string reason, bool takePageText = true, int retries = 1)
     {
         if (_disposed || _endpoint is not { IsReady: true } endpoint)
         {
@@ -55,55 +57,54 @@ public sealed partial class BridgeSession
         _log.LogWarning("Reloading the editor of {Title} from Folio's copy: {Reason}", _tab.Title, reason);
         try
         {
-            DocGetTextResult? page = null;
-            try
+            for (int attempt = 0; ; attempt++)
             {
-                page = await endpoint.RequestAsync(BridgeMessages.DocGetText, new DocGetTextPayload { DocId = DocId }).ConfigureAwait(true);
-            }
-            catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
-            {
-                _log.LogWarning("Could not read the editor of {Title} before reloading it: {Message}", _tab.Title, e.Message);
-            }
-
-            if (_disposed || generation != _loadGeneration)
-            {
-                return; // A new page load sends its own doc.open from Core.
-            }
-
-            // Whatever was in flight was answered before the text (the page answers in order); what is left had no answer.
-            _corePush = null;
-            _pageEdit = null;
-            _echoTakenFromReply = null;
-            if (page is not null)
-            {
-                string pageLf = LfText.Normalize(page.Content);
-                TextDocument pageModel;
-                if (takePageText && !_tab.IsReadOnly)
+                PageTextState read = await TakePageTextAsync(endpoint, takePageText, CancellationToken.None).ConfigureAwait(true);
+                if (_disposed || generation != _loadGeneration)
                 {
-                    _unplacedEdits = 0; // every edit that did not fit is in the text about to be folded
-                    pageModel = FoldPageText(pageLf);
-                }
-                else
-                {
-                    pageModel = DocumentWithLf(_pageDocument ?? _tab.Document, pageLf);
+                    return; // A new page load sends its own doc.open from Core.
                 }
 
-                _lateModel = (pageModel, page.Version);
-                _version = Math.Max(_version, page.Version); // the new model's version follows every version the old one reported
-            }
+                // Whatever was in flight was answered before the text (the page answers in order); what is left had no answer.
+                _corePush = null;
+                _pageEdit = null;
+                _echoTakenFromReply = null;
+                if (read != PageTextState.Taken)
+                {
+                    PlaceEarlyEditsWithoutPage();
+                    _lateModel = null; // its text is unknown: an edit still made on it cannot be placed
+                }
 
-            DocOpenPayload payload = BuildOpenPayload();
-            DocOpenResult result = await endpoint.RequestAsync(BridgeMessages.DocOpen, payload).ConfigureAwait(true);
-            if (generation == _loadGeneration)
-            {
-                _lateModel = null;
-                OnDocumentOpened(result.Version);
+                DocOpenPayload payload = BuildOpenPayload();
+                string failure;
+                try
+                {
+                    DocOpenResult result = await endpoint.RequestAsync(BridgeMessages.DocOpen, payload).ConfigureAwait(true);
+                    if (generation == _loadGeneration)
+                    {
+                        _lateModel = null;
+                        OnDocumentOpened(result.Version);
+                    }
+
+                    return;
+                }
+                catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
+                {
+                    _log.LogWarning("Reloading the editor of {Title} failed: {Message}", _tab.Title, e.Message);
+                    if (_disposed || generation != _loadGeneration || !endpoint.IsReady || e is not BridgeException { Code: not ErrorCode.Cancelled })
+                    {
+                        return; // The page went away. A reload or crash recovery sends its own doc.open from Core, which holds every edit it took.
+                    }
+
+                    failure = e.Message;
+                }
+
+                if (attempt >= retries)
+                {
+                    await GiveUpOpeningAsync(endpoint, failure).ConfigureAwait(true);
+                    return;
+                }
             }
-        }
-        catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException)
-        {
-            // A reload or crash recovery will send its own doc.open from Core, which holds every edit it took.
-            _log.LogWarning("Reloading the editor of {Title} failed: {Message}", _tab.Title, e.Message);
         }
         finally
         {
@@ -111,9 +112,14 @@ public sealed partial class BridgeSession
             _unplacedEdits = 0;
             if (generation == _loadGeneration)
             {
-                _lateModel = null;
+                if (OpenFailure is null)
+                {
+                    _lateModel = null; // a page that failed keeps it: it still shows that model
+                }
+
                 Interlocked.Exchange(ref _resyncing, 0);
                 Converge(); // edits made on the old model while the doc.open was on its way
+                ReplayEarlyEdits(); // edits made on the new model before its open was acknowledged
             }
 
             if (unplaced > 0 && !_disposed)
@@ -122,19 +128,19 @@ public sealed partial class BridgeSession
             }
 
             SignalIdle();
+            SignalOpen();
         }
     }
 
     /// <summary>
     /// Takes the page's text into Core as a user edit (ADR 0513). The base is the text Core last knew the page had
-    /// (<c>_pageDocument</c>): what the page has beyond it is the user's, what Core has beyond it is Folio's. The user's part is
+    /// (<paramref name="known"/>): what the page has beyond it is the user's, what Core has beyond it is Folio's. The user's part is
     /// moved past Folio's (<see cref="HostEditRebase"/>); when the two touch the same text Core takes the page's text and a message
     /// says so. Returns the page model's text. UI thread.
     /// </summary>
-    private TextDocument FoldPageText(string pageLf)
+    private TextDocument FoldPageText(string pageLf, TextDocument known)
     {
         TextDocument core = _tab.Document;
-        TextDocument known = _pageDocument ?? core;
         string coreLf = LfText.Of(core);
         if (string.Equals(coreLf, pageLf, StringComparison.Ordinal))
         {

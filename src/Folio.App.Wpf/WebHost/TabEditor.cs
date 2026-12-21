@@ -262,11 +262,12 @@ internal sealed class TabEditor : IAutomationSurface, IAsyncDisposable
         _pdfSurfaceRegistration = PdfView is { } pdf ? AutomationSurfaces.Register(window, new PdfSurface(pdf)) : null;
     }
 
-    /// <summary>Shows the page and wakes it (ADR 0018, 0091).</summary>
+    /// <summary>Shows the page and wakes it (ADR 0018, 0091). A page that could not open the document stays hidden: the window shows why
+    /// in its place, and nobody can type into it (ADR 0854).</summary>
     public void Show()
     {
         _suspendTimer.Stop();
-        View.Visibility = Visibility.Visible;
+        View.Visibility = Session.OpenFailure is null ? Visibility.Visible : Visibility.Collapsed;
         View.Resume();
         if (HtmlView is { } html) html.Visibility = Panes.Html ? Visibility.Visible : Visibility.Collapsed;
         if (PdfView is { } pdf) pdf.Visibility = Panes.Html ? Visibility.Visible : Visibility.Collapsed;

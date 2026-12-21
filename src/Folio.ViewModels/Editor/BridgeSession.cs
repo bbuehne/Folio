@@ -219,14 +219,18 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             _corePush = null; // the new page never saw it; its doc.open carries Core's text
             _pageEdit = null; // the new page never saw it; the caller sees Busy and retries or reports (ADR 0347, 0511)
             _echoTakenFromReply = null;
+            PlaceEarlyEditsWithoutPage(); // typed into the old load, whose open was never acknowledged
             _loadGeneration++; // a reopen in flight belongs to the old load; this load's doc.open carries Core's text
             _lateModel = null;
+            _sentOpen = null;
+            SetOpenFailure(null);
             Interlocked.Exchange(ref _resyncing, 0);
             SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
             SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
             _tab.NotePageEditState(null); // the new page reports its own once it shows the document (ADR 0851)
             UpdateRenderState();
             SignalIdle();
+            SignalOpen();
         }).ConfigureAwait(false);
         return _context.CreateHelloResult();
     }
@@ -266,16 +270,38 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// <summary>
     /// The pre-save consistency check (ARCHITECTURE 4.2, 4.3): <c>doc.flush</c>, wait for the page's pending
     /// <c>doc.changed</c>, compare version and LF hash. True when saving may go ahead (also when no page holds the
-    /// document: then Core is all there is). False after a mismatch (the page's text was taken into Core and an error
-    /// shown) or when the page did not answer.
+    /// document: then Core is all there is). An edit the page made that never arrived is taken from the page's text. False after
+    /// a mismatch (the page's text was taken into Core and an error shown), when the page did not answer, or when a page that
+    /// failed to open the document cannot say what it holds (ADR 0854).
     /// </summary>
     internal async Task<bool> VerifyBeforeSaveAsync(CancellationToken cancellationToken)
     {
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            if (_disposed || _endpoint is not { IsReady: true } endpoint || !_documentOpen)
+            if (_disposed || _endpoint is not { IsReady: true } endpoint)
             {
                 return true;
+            }
+
+            if (!_documentOpen)
+            {
+                switch (await SettleOpenAsync(_options.FlushCatchUpTimeout, cancellationToken).ConfigureAwait(true))
+                {
+                    case OpenState.CoreIsAll:
+                        return true;
+                    case OpenState.Unknown:
+                        _log.LogError("The editor of {Title} did not open the document and cannot say what it holds; not saving", _tab.Title);
+                        await _dialogs.ShowErrorAsync(
+                            $"Could not save \"{_tab.Title}\"",
+                            "The editor could not open this document, and Folio cannot tell whether you typed something there that it does not have. Nothing was written. Close the tab and open the document again, then save.")
+                            .ConfigureAwait(true);
+                        return false;
+                }
+
+                if (_disposed || _endpoint is not { IsReady: true })
+                {
+                    return true;
+                }
             }
 
             DocFlushResult result;
@@ -304,9 +330,30 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             }
 
             await WaitForVersionAsync(result.Version, cancellationToken).ConfigureAwait(true);
-            if (_disposed || !_documentOpen)
+            if (_disposed)
             {
                 return true;
+            }
+
+            if (!_documentOpen)
+            {
+                continue; // Being reopened: wait for it, then ask again.
+            }
+
+            if (_version < result.Version)
+            {
+                // The page made an edit whose doc.changed never arrived. Waiting longer does not help: take the page's text.
+                _log.LogWarning("An edit in the editor of {Title} never reached Folio's copy; reading the editor's text", _tab.Title);
+                if (_corePush is null && _pageEdit is null && Volatile.Read(ref _resyncing) == 0)
+                {
+                    await ResyncFromPageAsync().ConfigureAwait(true);
+                }
+                else
+                {
+                    await ReopenFromCoreAsync("the editor's edit never arrived").ConfigureAwait(true);
+                }
+
+                continue;
             }
 
             if (_version != result.Version)
@@ -347,11 +394,12 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     /// cap; ADR 0141): sends <c>doc.flush</c> and waits until every <c>doc.changed</c> the page sent before its reply
     /// has reached Core, so an edit typed just before the move is not lost with the page. True when the page answered
     /// and Core caught up (or no page holds the document); false when it did not answer within
-    /// <paramref name="timeout"/> (then Core keeps what it has; nothing else is lost). Never shows UI.
+    /// <paramref name="timeout"/>, or failed to open the document and cannot say what it holds: then Core keeps what it has and
+    /// the last typing may be missing from it. Never shows UI.
     /// </summary>
     public async Task<bool> DrainAsync(TimeSpan timeout)
     {
-        if (_disposed || _endpoint is not { IsReady: true } endpoint || !_documentOpen)
+        if (_disposed || _endpoint is not { IsReady: true } endpoint)
         {
             return true;
         }
@@ -359,9 +407,23 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         using var cts = new CancellationTokenSource(timeout);
         try
         {
+            if (!_documentOpen)
+            {
+                OpenState state = await SettleOpenAsync(timeout / 2, cts.Token).ConfigureAwait(true);
+                if (state != OpenState.Open)
+                {
+                    return state == OpenState.CoreIsAll;
+                }
+            }
+
             DocFlushResult result = await endpoint.RequestAsync(BridgeMessages.DocFlush, new DocFlushPayload { DocId = DocId }, cts.Token)
                 .ConfigureAwait(true);
-            await WaitForVersionAsync(result.Version, cts.Token).ConfigureAwait(true);
+            await WaitForVersionAsync(result.Version, cts.Token, timeout / 2).ConfigureAwait(true);
+            if (!_disposed && _documentOpen && _version < result.Version)
+            {
+                await ResyncFromPageAsync().WaitAsync(cts.Token).ConfigureAwait(true); // an edit that never arrived: take the page's text
+            }
+
             return _disposed || _version >= result.Version;
         }
         catch (Exception e) when (e is BridgeException or InvalidOperationException or ObjectDisposedException or OperationCanceledException)
@@ -405,6 +467,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _corePush = null;
         _lateModel = null;
         SignalIdle();
+        SignalOpen();
 
         _context.ThemeChanged -= OnThemeChanged;
         _context.SettingsChanged -= OnSettingsChanged;
@@ -430,8 +493,12 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         TextDocument document = _tab.Document;
-        long version = Math.Max(_version, _openingVersion ?? 0) + 1;
+        long previous = Math.Max(_version, _openingVersion ?? _sentOpen?.Version ?? 0);
+        long version = previous == 0 ? 1 : previous + OpenVersionGap; // see OpenVersionGap
         _openingVersion = version;
+        _sentOpen = (document, version);
+        _sentReadOnly = _tab.IsReadOnly;
+        _sentLanguageId = _tab.Format.LanguageId;
         _documentOpen = false;
         _pageDocument = document;
         _opensSinceHello++;
@@ -440,13 +507,13 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         {
             DocId = DocId,
             DisplayName = _tab.Title,
-            LanguageId = _tab.Format.LanguageId,
+            LanguageId = _sentLanguageId,
             // The model EOL only decides what Monaco writes for typed breaks; Core re-terminates them (ADR 0120).
             // The protocol has no CR: a CR-dominant document opens as LF.
             NewLineEol = ToEol(document.NewLineEnding),
             Content = document.Text,
             Version = version,
-            ReadOnly = _tab.IsReadOnly,
+            ReadOnly = _sentReadOnly,
             ViewState = OpenViewState(),
             ContentPolicy = (_openPolicy = _policy ?? CurrentContentPolicy()).ToWire(),
             FollowEnd = _tab.FollowEnd ? true : null, // ADR 0846: without a view state the page opens at the end
@@ -676,7 +743,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
     {
         bool editorReady = _readySeq == _opensSinceHello;
         bool previewShown = PageViewMode == TabViewMode.Raw || _previewSeq == _opensSinceHello;
-        TabRenderState state = _disposed || _opensSinceHello == 0
+        TabRenderState state = _disposed || _opensSinceHello == 0 || OpenFailure is not null
             ? TabRenderState.None
             : editorReady && previewShown ? TabRenderState.Complete : TabRenderState.Rendering;
         _tab.SetRenderState(state);
@@ -721,9 +788,11 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         }
 
         _openingVersion = null;
+        _sentOpen = null;
         _version = version;
         _altVersionId = version;
         _documentOpen = true;
+        SetOpenFailure(null);
         _tab.TrackOutsideUndo(static u => u.Opened());
         SignalVersion();
         SignalRender();
@@ -736,7 +805,14 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             SendEolIfChanged(sent, current);
         }
 
+        SendChangedOpenOptions();
+        if (Volatile.Read(ref _resyncing) == 0)
+        {
+            ReplayEarlyEdits(); // after Converge, so they are moved past what Core changed meanwhile; a reopen does it when it ends
+        }
+
         SignalIdle();
+        SignalOpen();
 
         SendPendingReveal();
         SendPendingFragment();
@@ -759,11 +835,9 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
             return;
         }
 
-        if (_lateModel is { } late && !_documentOpen && string.Equals(change.DocId, DocId, StringComparison.Ordinal))
+        if (!_documentOpen && string.Equals(change.DocId, DocId, StringComparison.Ordinal) && TryHandleEditWhileNotOpen(change))
         {
-            // A reopen's doc.open is on its way and the page still shows its old model (ADR 0513).
-            OnLateDocChanged(change, late);
-            return;
+            return; // The page's doc.open is on its way or failed: the edit is kept (ADR 0513, 0854).
         }
 
         if (!string.Equals(change.DocId, DocId, StringComparison.Ordinal) || !_documentOpen)
@@ -1404,7 +1478,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
     // ---- Waiting ------------------------------------------------------------------------------------
 
-    private async Task WaitForVersionAsync(long version, CancellationToken cancellationToken)
+    private async Task WaitForVersionAsync(long version, CancellationToken cancellationToken, TimeSpan? limit = null)
     {
         if (_version >= version || _disposed)
         {
@@ -1415,7 +1489,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _versionWaiters.Add((version, signal));
         try
         {
-            await signal.Task.WaitAsync(_options.FlushCatchUpTimeout, cancellationToken).ConfigureAwait(true);
+            await signal.Task.WaitAsync(limit is { } l && l < _options.FlushCatchUpTimeout ? l : _options.FlushCatchUpTimeout, cancellationToken).ConfigureAwait(true);
         }
         catch (TimeoutException)
         {

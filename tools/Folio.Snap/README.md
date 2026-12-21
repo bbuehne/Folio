@@ -37,7 +37,8 @@ are replaced). Open every image and look at it before committing.
 Exit codes: `0` all shots written, `1` a step failed (the message names the shot and
 step; Folio is quit or killed and the temporary folder is kept for its log), `2` usage
 or manifest error, `3` the display is off/asleep or windows are not drawn (nothing was
-run; see "Display check" below).
+run; see "Display check" below), `4` the newest installed WebView2 runtime has no
+integrated-GPU preference (nothing was run; see "GPU pin check" below).
 
 `Folio.Snap --check-display` runs only the display check: exit `0` (a note on stdout) or
 `3` (the reason on stderr). The UI tests run it once before any test (folio-8gx.14).
@@ -187,6 +188,15 @@ distinct colours. The title bar (the top 34 DIP, at the scale `GetDpiForWindow` 
 is left out because the system draws it even when WPF draws nothing, and its caption text alone can pass a whole-image count: on 2026-12-16, with the
 displays asleep, two Settings shots were saved as white images with only a title bar and Snap exited 0. Now such a capture is kept as
 `rejected-<shot>-<n>.png`, retried once, and a second one fails the shot (exit 1) with nothing saved.
+
+## GPU pin check (ADR 0852, folio-wax)
+
+On a machine where the owner pinned `msedgewebview2.exe` to the integrated GPU (Windows Settings > System > Display > Graphics, one entry per
+runtime version folder), Snap reads `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` (read-only) before it starts Folio. If entries exist but
+none is for the newest runtime folder under `C:\Program Files (x86)\Microsoft\EdgeWebView\Application` (WebView2 updated and the pin lapsed), or the
+newest entry names another adapter, Snap stops with exit `4` and says which version lacks the pin and how to add it. No entry at all, or CI
+(`CI` / `GITHUB_ACTIONS` set), is allowed. `FOLIO_SKIP_GPU_PIN_CHECK=1` skips the check. The UI tests (`FolioApp.Launch`) and the WebView2
+tests of `Folio.App.Wpf.Tests` (the `WpfUiThread` fixture) run the same guard and fail with the same message.
 
 ## Display check (ADR 0827, folio-8gx.14)
 

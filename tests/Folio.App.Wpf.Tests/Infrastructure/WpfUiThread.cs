@@ -28,6 +28,9 @@ public sealed class WpfUiThread : IDisposable
 
     public WpfUiThread()
     {
+        // The shared fixture of every test that creates a real WebView2: a lapsed integrated-GPU pin fails the run here
+        // with the guard's message (folio-wax, ADR 0852). Failing, not skipping.
+        Folio.GpuPin.GpuPinGuard.ThrowIfRefused();
         using var ready = new ManualResetEventSlim();
         Dispatcher? dispatcher = null;
         uint nativeThreadId = 0;

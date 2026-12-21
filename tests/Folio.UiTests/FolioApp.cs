@@ -131,6 +131,7 @@ internal sealed class FolioApp : IDisposable
             throw new ArgumentException("UI tests must pass --data-dir so the app never touches real user data.", nameof(args));
         }
 
+        Folio.GpuPin.GpuPinGuard.ThrowIfRefused(); // a lapsed integrated-GPU pin stops the run (folio-wax, ADR 0852)
         string exe = LocateExe();
         var info = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe)!, UseShellExecute = false };
         info.Environment[NoActivateVariable] = "1";

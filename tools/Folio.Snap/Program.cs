@@ -30,8 +30,12 @@ internal static class Program
           --help                 Show this help.
 
         Exit codes: 0 success, 1 a step failed, 2 invalid command line or manifest,
-                    3 the display is off/asleep or windows are not drawn (nothing was run).
+                    3 the display is off/asleep or windows are not drawn (nothing was run),
+                    4 the newest WebView2 runtime has no integrated-GPU preference (nothing was run; FOLIO_SKIP_GPU_PIN_CHECK=1 skips the check).
         """;
+
+    /// <summary>Exit code when the newest WebView2 runtime lacks the integrated-GPU pin (nothing was run).</summary>
+    internal const int GpuPinExitCode = 4;
 
     public static async Task<int> Main(string[] args)
     {
@@ -62,6 +66,15 @@ internal static class Program
         if (display != 0)
         {
             return display;
+        }
+
+        // Before Folio starts: the owner pins msedgewebview2.exe to the integrated GPU per runtime version folder, and a runtime
+        // update lapses the pin (folio-wax, ADR 0852). Read-only; FOLIO_SKIP_GPU_PIN_CHECK=1 skips it.
+        Folio.GpuPin.GpuPinDecision gpuPin = Folio.GpuPin.GpuPinGuard.CheckThisMachine();
+        if (!gpuPin.Allowed)
+        {
+            await Console.Error.WriteLineAsync($"Folio.Snap: {gpuPin.Message}").ConfigureAwait(false);
+            return GpuPinExitCode;
         }
 
         using var cancel = new CancellationTokenSource();

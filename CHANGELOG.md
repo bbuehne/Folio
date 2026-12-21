@@ -13,6 +13,12 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Saving never silently replaces a newer version of a file.** Folio now looks at the file on disk before every save, in Live and Monitored tabs too. If another program changed it, or it cannot be read, Folio asks; autosave leaves the file alone and marks the tab. If another program writes at the very moment Folio saves, its version is kept, and a message says where: in Local History, or in a file in Folio's data folder. (folio-yzu.1, ADR 0853)
 - **Undo past another program's change asks before the older text is saved.** Ctrl+Z works as before, but if it takes you back to the text from before an agent's change, saving asks first and autosave waits. (folio-yzu.1, ADR 0853)
 - A tab no longer jumps back to older text when a change was noticed just before you saved. (folio-yzu.1)
+- **Very unusual Markdown files in an open folder** can no longer stop Folio or keep the Problems panel busy. (folio-yzu.2)
+- **A mistake in the settings file**, such as a setting written twice, no longer stops Folio from starting. Folio keeps the last good settings, says what is wrong and leaves the file alone. (folio-yzu.2, ADR 0052)
+- **The recent list and tab colors** are no longer lost when another program is using their file while Folio starts. (folio-yzu.2)
+- **One unusable line in a `.gitignore`** no longer affects the folder tree, Quick Open, Find in Files or the Problems panel. Named character classes such as `[[:digit:]]` now work. (folio-yzu.2)
+- **Folio adds its folder to PATH only once**, and removes every copy, when another PATH entry has an unmatched quote. (folio-yzu.2, ADR 0722)
+- **An unusual line number in LaTeX output** no longer makes a successful build look failed. (folio-yzu.2)
 
 ## [0.9.13] - 2026-12-21
 

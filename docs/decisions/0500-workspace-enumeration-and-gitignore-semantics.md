@@ -68,3 +68,21 @@ documentation is about 300 lines, has no license question and is covered by a ta
   directory of that file is excluded").
 - https://learn.microsoft.com/dotnet/core/extensions/file-globbing (pattern formats of FileSystemGlobbing).
 - Tests: `tests/Folio.Core.Tests/Workspace/IgnoreRulesTests.cs`, `PathGlobSetTests.cs`, `WorkspaceFileEnumeratorTests.cs`.
+
+## Addendum (2026-12-21, folio-yzu.2): a matcher of our own instead of a translated regular expression
+
+- **What changed.** `GlobPattern` no longer builds a .NET regular expression. Ignore files are untrusted input: a pattern the
+  expression engine refuses, or one that is slow in it, stopped the tree, Quick Open, Find in Files and the link index for the whole
+  folder. The pattern is now read into tokens and matched directly. It never throws, and it goes back only to the last `*` of the current
+  folder and the last `**`, so stars do not multiply the work. There is no time limit any more because none is needed.
+- **Semantics.** Where the documentation is silent, `wildmatch.c` decides, checked against `git check-ignore` 2.45.1: `-` first or last in
+  brackets is itself; a range written backwards (`[z-a]`) holds only its first character; three or more stars act as two; POSIX classes
+  (`[[:alpha:]]`, ASCII) are now supported, and an unknown class name makes that one pattern match nothing.
+- **Kept, though git differs:** a bracket that is never closed is an ordinary character (git: the pattern matches nothing); a single
+  capital in brackets ignores case (git compares it literally even with `core.ignorecase`); `a**/b` stays within one folder, as the
+  documentation says (git strips the literal `a` first and then treats `**/` as leading).
+- **Index builds always end.** `WorkspaceFileIndex` and `LinkIndex` report any exception as their `Error`, not only I/O and access
+  errors, and a subscriber that throws no longer stops them half way (its exception is thrown when the build is done). In
+  `LinkIndex` a document that fails counts as unreadable and the others are still checked.
+- **Platforms:** Core only. Matching stays case-insensitive everywhere; on a case-sensitive file system it should follow the volume,
+  as the paths do (ADR 0842), which is one place to change (`Token.Matches` and `CharClass.Contains`).

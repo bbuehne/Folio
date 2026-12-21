@@ -339,4 +339,76 @@ public sealed class LinkIndexTests
         ScannedLinks scan = HtmlLinkScanner.Scan("<p id=\"part\">x</p>", cancellationToken: Ct);
         Assert.Equal(found, LinkIndex.HasAnchor(scan, markdown: false, fragment));
     }
+
+    [Fact]
+    public async Task One_document_that_fails_unexpectedly_is_counted_and_the_others_are_checked()
+    {
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md", "[gone](nothere.md)\n");
+        Write(temp.Path, "bad.md", "[gone](nothere.md)\n");
+        Write(temp.Path, "c.md", "[gone](nothere.md) [back](bad.md)\n");
+        var fs = new CountingFileSystem
+        {
+            BeforeRead = path =>
+            {
+                if (path.EndsWith("bad.md", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException("Unexpected.");
+                }
+            },
+        };
+        using LinkIndex index = await BuiltAsync(temp.Path, fs);
+        Assert.Null(index.Error);
+        Assert.Equal(["a.md", "c.md"], Rows(index).Select(r => r.File));
+        Assert.Equal((2, 1), (index.Snapshot.DocumentsRead, index.Snapshot.DocumentsUnreadable));
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_ends_the_update_with_an_error_and_the_next_one_recovers()
+    {
+        using var temp = new TempDirectory();
+        string document = Write(temp.Path, "a.md", "[gone](nothere.md)\n");
+        var fs = new ListingFileSystem { Broken = true };
+        using var index = new LinkIndex(temp.Path, fs, refreshDelay: Quick);
+        index.Start();
+        await index.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(index.IsBuilding);
+        Assert.Equal("Unexpected.", index.Error);
+
+        fs.Broken = false;
+        index.OnFolderChange(Change(temp.Path, document, FolderEntryChangeKind.Created));
+        await index.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Null(index.Error);
+        Assert.Single(index.Snapshot.Problems);
+    }
+
+    [Fact]
+    public async Task A_subscriber_that_throws_does_not_leave_the_index_running()
+    {
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md", "[gone](nothere.md)\n");
+        using var index = new LinkIndex(temp.Path, refreshDelay: Quick);
+        index.Changed += (_, _) => throw new InvalidOperationException("Subscriber.");
+        index.Start();
+        await index.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(index.IsBuilding);
+        Assert.Single(index.Snapshot.Problems);
+    }
+
+    /// <summary>The real file system, or one whose listing fails in a way nobody expects.</summary>
+    private sealed class ListingFileSystem : Folio.Core.Workspace.IWorkspaceFileSystem
+    {
+        private static readonly Folio.Core.Workspace.PhysicalWorkspaceFileSystem Real = Folio.Core.Workspace.PhysicalWorkspaceFileSystem.Instance;
+
+        public bool Broken { get; set; }
+
+        public IEnumerable<Folio.Core.Workspace.WorkspaceEntry> EnumerateDirectory(string directoryPath) =>
+            Broken ? throw new InvalidOperationException("Unexpected.") : Real.EnumerateDirectory(directoryPath);
+
+        public byte[] ReadFile(string filePath, long maxBytes) => Real.ReadFile(filePath, maxBytes);
+
+        public bool DirectoryExists(string path) => Real.DirectoryExists(path);
+
+        public bool FileExists(string path) => Real.FileExists(path);
+    }
 }

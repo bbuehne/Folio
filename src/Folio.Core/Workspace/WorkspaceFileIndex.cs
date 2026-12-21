@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Folio.Core.Paths;
 
 namespace Folio.Core.Workspace;
@@ -125,7 +126,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         }
     }
 
-    /// <summary>Why the last build failed (the root cannot be listed), or null.</summary>
+    /// <summary>Why the last build failed (the root cannot be listed, or an unexpected error), or null.</summary>
     public string? Error
     {
         get
@@ -264,6 +265,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         CancellationToken ct = cts.Token;
         var list = new List<IndexedFile>();
         string? error = null;
+        ExceptionDispatchInfo? subscriber = null;
         try
         {
             foreach (WorkspaceFile file in _enumerator.Enumerate(Root, OptionsNow(), null, ct))
@@ -271,22 +273,40 @@ public sealed class WorkspaceFileIndex : IDisposable
                 list.Add(new IndexedFile(file.RelativePath, file.FullPath));
                 if (list.Count % PartialBatch == 0 && !IsCompleteNow())
                 {
-                    Publish(generation, list, final: false, error: null);
+                    Raise(Publish(generation, list, final: false, error: null));
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            Finish(generation, cts);
+            Raise(Finish(generation, cts));
             return;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
+            // An I/O or access error, or anything else: a build that ends without saying so would show as building for ever.
             error = ex.Message;
         }
 
-        Publish(generation, list, final: true, error);
-        Finish(generation, cts);
+        Raise(Publish(generation, list, final: true, error));
+        Raise(Finish(generation, cts));
+        subscriber?.Throw();
+
+        // A subscriber that fails must not end the build half way: its exception is thrown when the build is done.
+        void Raise(bool changed)
+        {
+            try
+            {
+                if (changed)
+                {
+                    RaiseChanged();
+                }
+            }
+            catch (Exception ex)
+            {
+                subscriber ??= ExceptionDispatchInfo.Capture(ex);
+            }
+        }
     }
 
     private bool IsCompleteNow()
@@ -297,7 +317,8 @@ public sealed class WorkspaceFileIndex : IDisposable
         }
     }
 
-    private void Publish(int generation, List<IndexedFile> list, bool final, string? error)
+    /// <summary>Makes <paramref name="list"/> the snapshot. False when a newer build or <see cref="Dispose"/> made this one obsolete.</summary>
+    private bool Publish(int generation, List<IndexedFile> list, bool final, string? error)
     {
         IndexedFile[] snapshot = [.. list];
         HashSet<string>? known = null;
@@ -314,7 +335,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         {
             if (_disposed || generation != _generation)
             {
-                return;
+                return false;
             }
 
             _files = snapshot;
@@ -326,10 +347,11 @@ public sealed class WorkspaceFileIndex : IDisposable
             }
         }
 
-        RaiseChanged();
+        return true;
     }
 
-    private void Finish(int generation, CancellationTokenSource cts)
+    /// <summary>Ends the build. False when a newer build or <see cref="Dispose"/> made this one obsolete.</summary>
+    private bool Finish(int generation, CancellationTokenSource cts)
     {
         lock (_gate)
         {
@@ -341,7 +363,7 @@ public sealed class WorkspaceFileIndex : IDisposable
             cts.Dispose();
             if (_disposed || generation != _generation)
             {
-                return;
+                return false;
             }
 
             _building = false;
@@ -351,7 +373,7 @@ public sealed class WorkspaceFileIndex : IDisposable
             }
         }
 
-        RaiseChanged();
+        return true;
     }
 
     private void SetBusyLocked()

@@ -127,6 +127,8 @@ Links resolve as the preview opens them: `Folio.Core.Preview.LinkResolver` (ADR 
 - **Anchors** are looked up in sets built once per document instead of comparing every link with every heading.
 - **Cancellation.** `Scan` takes the index's token, so closing the folder stops a scan inside a document (not inside AngleSharp's
   parser, which runs one document of at most 1 MiB to its end).
+- **One bad document or link** does not stop the index: a document that fails to read or scan for any reason counts as unreadable, a
+  link that cannot be resolved makes its document count as not fully checked, and an update always ends (ADR 0500 addendum).
 - **Same results otherwise.** The old and new Markdown scanners gave identical links, positions, slugs and ids on 400,000 generated
   inputs and every Markdown file of `docs/` (a one-time comparison, not part of the suite); the shared vectors are unchanged.
 - **Platforms:** Core only, the same on every platform; the depth is chosen for a 1 MB stack, the smallest default thread stack of

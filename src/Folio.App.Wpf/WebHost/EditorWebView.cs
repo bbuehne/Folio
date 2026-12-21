@@ -209,7 +209,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         }
 
         // WPF focus may already be on the host while Win32 focus is elsewhere: post it in any case (a repeat is harmless).
-        OnFocusEntered();
+        OnFocusEntered(CoreWebView2MoveFocusReason.Programmatic);
     }
 
     /// <summary>Lockdown and recovery reports. Raised on the WebView2 thread.</summary>
@@ -382,10 +382,10 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         });
     }
 
-    private void OnFocusEntered()
+    private void OnFocusEntered(CoreWebView2MoveFocusReason reason)
     {
         if (_disposed) return;
-        _webThread.Post(() => Try(() => _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)));
+        _webThread.Post(() => Try(() => _controller?.MoveFocus(reason)));
     }
 
     // ---- Creation and lockdown (WebView2 thread) ------------------------------------------------------

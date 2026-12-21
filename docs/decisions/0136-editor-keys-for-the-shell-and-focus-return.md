@@ -133,6 +133,8 @@ Facts checked while building the tests:
 
 5. **`WebViewHostWindow` handles `WM_SETFOCUS`** like the SDK control: it raises `FocusEntered`, which posts
    `MoveFocus(Programmatic)`. This happens even when WPF focus is already on the host.
+   Tab and Shift+Tab into the page are the exception: they enter at its first and last element (`MoveFocus` Next and
+   Previous; ADR 0821 amendment 3, folio-hi5). Everything else keeps restoring the last focused element.
 
 ## Consequences
 

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows.Input;
 using System.Windows.Interop;
+using Microsoft.Web.WebView2.Core;
 
 namespace Folio.App.Wpf.WebHost;
 
@@ -28,6 +29,7 @@ internal sealed partial class WebViewHostWindow : HwndHost
     private readonly TaskCompletionSource<nint> _built = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private HwndSource? _root;
     private long _pointerDowns;
+    private bool _tabbingIn;
 
     /// <summary>Completes with the window handle once WPF has built it (the element is in a window).</summary>
     public Task<nint> Built => _built.Task;
@@ -39,11 +41,15 @@ internal sealed partial class WebViewHostWindow : HwndHost
     public event Action? RootMoved;
 
     /// <summary>
-    /// WPF gave this element keyboard focus, or Win32 focus landed on this window itself (<c>WM_SETFOCUS</c>, as when
-    /// focus is restored to it on reactivation of its top-level window). Raised on the UI thread. The window takes no
-    /// input itself, so the owner passes focus on to the browser.
+    /// WPF gave this element keyboard focus, Win32 focus landed on this window itself (<c>WM_SETFOCUS</c>, as when
+    /// focus is restored to it on reactivation of its top-level window), or Tab navigation entered it. Raised on the UI
+    /// thread. The window takes no input itself, so the owner passes focus on to the browser with
+    /// <c>MoveFocus(reason)</c>: <see cref="CoreWebView2MoveFocusReason.Programmatic"/> (the page element that had the
+    /// keyboard last, ADR 0136) except for Tab and Shift+Tab, which give <see cref="CoreWebView2MoveFocusReason.Next"/>
+    /// (the page's first element) and <see cref="CoreWebView2MoveFocusReason.Previous"/> (its last; ADR 0821 addendum,
+    /// folio-hi5).
     /// </summary>
-    public event Action? FocusEntered;
+    public event Action<CoreWebView2MoveFocusReason>? FocusEntered;
 
     /// <summary>
     /// Mouse-button presses over the browser's windows (<c>WM_PARENTNOTIFY</c>, which the ancestors of the clicked
@@ -82,7 +88,7 @@ internal sealed partial class WebViewHostWindow : HwndHost
         {
             // The WPF WebView2 control did the same in its WndProc (WebView2.WndProc, SDK 1.0.4370.26). This window
             // holding Win32 focus means typing goes nowhere (folio-72m.36).
-            FocusEntered?.Invoke();
+            if (!_tabbingIn) FocusEntered?.Invoke(CoreWebView2MoveFocusReason.Programmatic);
         }
         else if (msg == WmParentNotify && IsButtonDown((int)(wParam & 0xFFFF)))
         {
@@ -95,22 +101,49 @@ internal sealed partial class WebViewHostWindow : HwndHost
     protected override void OnGotKeyboardFocus(KeyboardFocusChangedEventArgs e)
     {
         base.OnGotKeyboardFocus(e);
-        if (ReferenceEquals(e.NewFocus, this)) FocusEntered?.Invoke();
+        if (ReferenceEquals(e.NewFocus, this) && !_tabbingIn) FocusEntered?.Invoke(CoreWebView2MoveFocusReason.Programmatic);
     }
 
     /// <summary>
-    /// Tab or Shift+Tab reached this element. WPF only enters an <see cref="HwndHost"/> whose <c>TabInto</c> returns true.
-    /// The base returns false, so WPF went on to the next element, and Tab from the tab header skipped the page and reached the
-    /// status bar (CI run 49069739111, folio-1nw). The element takes WPF focus, and the owner passes focus to the browser. That
-    /// is <c>MoveFocus(Programmatic)</c>, the page element that had the keyboard last (ADR 0136), from either direction. A
-    /// repeated <see cref="FocusEntered"/> is harmless.
+    /// Tab, Shift+Tab or an arrow key reached this element. WPF only enters an <see cref="HwndHost"/> whose <c>TabInto</c>
+    /// returns true. The base returns false, so WPF went on to the next element, and Tab from the tab header skipped the page and
+    /// reached the status bar (CI run 49069739111, folio-1nw). The element takes WPF focus, and the owner passes focus to the
+    /// browser with the reason <see cref="TabIntoReason"/> gives: the page's first element for Tab, its last for Shift+Tab, as a
+    /// browser does (folio-hi5). The <see cref="FocusEntered"/> that taking WPF focus would raise (Programmatic) is held back,
+    /// so it cannot follow the Next or Previous on the WebView2 thread and put focus back on the last-focused element.
     /// </summary>
     protected override bool TabIntoCore(TraversalRequest request)
     {
-        if (!IsKeyboardFocused) Focus();
-        FocusEntered?.Invoke();
+        ArgumentNullException.ThrowIfNull(request);
+        _tabbingIn = true;
+        try
+        {
+            if (!IsKeyboardFocused) Focus();
+        }
+        finally
+        {
+            _tabbingIn = false;
+        }
+
+        FocusEntered?.Invoke(TabIntoReason(request.FocusNavigationDirection));
         return true;
     }
+
+    /// <summary>
+    /// The <c>MoveFocus</c> reason for a <c>TabInto</c> request (folio-hi5). WPF's <c>KeyboardNavigation</c> does not pass
+    /// Tab's own direction to an <see cref="IKeyboardInputSink"/>: it calls <c>TabInto(First)</c> for Next or First and
+    /// <c>TabInto(Last)</c> for Previous or Last, and passes an arrow-key direction (Left, Right, Up, Down) as it is, with
+    /// <c>Wrapped</c> set. So First and Next mean "Tab came in from before" (the page's first element, as
+    /// <see cref="CoreWebView2MoveFocusReason.Next"/> gives), Last and Previous "Shift+Tab came in from after" (its last,
+    /// <see cref="CoreWebView2MoveFocusReason.Previous"/>), and an arrow key keeps
+    /// <see cref="CoreWebView2MoveFocusReason.Programmatic"/> (the element that had the keyboard last, ADR 0136).
+    /// </summary>
+    internal static CoreWebView2MoveFocusReason TabIntoReason(FocusNavigationDirection direction) => direction switch
+    {
+        FocusNavigationDirection.First or FocusNavigationDirection.Next => CoreWebView2MoveFocusReason.Next,
+        FocusNavigationDirection.Last or FocusNavigationDirection.Previous => CoreWebView2MoveFocusReason.Previous,
+        _ => CoreWebView2MoveFocusReason.Programmatic,
+    };
 
     /// <summary>WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_XBUTTONDOWN, WM_POINTERDOWN.</summary>
     internal static bool IsButtonDown(int message) => message is 0x0201 or 0x0204 or 0x0207 or 0x020B or 0x0246;

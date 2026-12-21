@@ -6,10 +6,42 @@ using Folio.Core.Settings;
 namespace Folio.ViewModels.Settings;
 
 /// <summary>
-/// The editable list of a string-list setting, the same add, edit (saved when the box loses focus) and remove behaviour as the
-/// "Your own excluded names" list of Local history (<c>history.exclude</c>, folio-a0n.4), written once so a further list setting
-/// does not copy it (first user: <c>search.excludedFolders</c>, folio-y2u.12). An invalid entry shows why and is not saved; the
-/// stored list only ever holds valid entries. The history list keeps its own copy for now (folio-y2u.12 follow-up).
+/// The wording and limits of one <see cref="StringListEditorViewModel"/>: what an entry is called, the texts a screen reader hears
+/// and how long and how many entries are allowed. Everything that differs between list settings is here, so both lists
+/// (<c>history.exclude</c> and <c>search.excludedFolders</c>) share one editor and one template.
+/// </summary>
+/// <param name="MaxCount">Most entries the list holds.</param>
+/// <param name="MaxLength">Most characters of one entry the box accepts.</param>
+/// <param name="Singular">What one entry is called ("folder").</param>
+/// <param name="Plural">What several are called ("folders").</param>
+/// <param name="EmptySummary">What the summary says for an empty list.</param>
+/// <param name="SummarySuffix">Text between the count and the closing full stop of a non-empty summary (" added"), or empty.</param>
+/// <param name="EditNamePrefix">Accessible name of an entry's box, before the entry ("Excluded folder ").</param>
+/// <param name="RemoveNameSuffix">Accessible name of a Remove button, after the entry (" from the excluded folders").</param>
+/// <param name="ListName">Accessible name of the list.</param>
+/// <param name="EntryHelp">Help text of an entry's box.</param>
+/// <param name="NewName">Accessible name of the add box.</param>
+/// <param name="NewHelp">Help text of the add box.</param>
+/// <param name="AddName">Accessible name of the Add button.</param>
+public sealed record StringListEditorSpec(
+    int MaxCount,
+    int MaxLength,
+    string Singular,
+    string Plural,
+    string EmptySummary,
+    string SummarySuffix,
+    string EditNamePrefix,
+    string RemoveNameSuffix,
+    string ListName,
+    string EntryHelp,
+    string NewName,
+    string NewHelp,
+    string AddName);
+
+/// <summary>
+/// The editable list of a string-list setting: add, edit (saved when the box loses focus) and remove, written once for every list
+/// setting (<c>history.exclude</c>, folio-a0n.4; <c>search.excludedFolders</c>, folio-y2u.12; one editor for both, folio-d5g).
+/// An invalid entry shows why and is not saved; the stored list only ever holds valid entries.
 /// </summary>
 public sealed partial class StringListEditorViewModel : ObservableObject
 {
@@ -17,12 +49,7 @@ public sealed partial class StringListEditorViewModel : ObservableObject
     private readonly Func<IReadOnlyList<string>, bool> _commit;
     private readonly Func<string, string?> _validate;
     private readonly Func<bool> _canEdit;
-    private readonly int _maxCount;
-    private readonly string _singular;
-    private readonly string _plural;
-    private readonly string _emptySummary;
-    private readonly string _editNamePrefix;
-    private readonly string _removeNameSuffix;
+    private readonly StringListEditorSpec _spec;
     private readonly ObservableCollection<StringListRowViewModel> _rows = [];
     private readonly RelayCommand _addCommand;
     private string _newText = string.Empty;
@@ -32,38 +59,41 @@ public sealed partial class StringListEditorViewModel : ObservableObject
     /// <param name="commit">Stores a new list; false when the store refused it (the owner shows why and reloads).</param>
     /// <param name="validate">The problem with an entry (a lower-case phrase), or null when it is acceptable.</param>
     /// <param name="canEdit">False while the settings file cannot be written.</param>
-    /// <param name="maxCount">Most entries the list holds.</param>
-    /// <param name="singular">What one entry is called ("folder").</param>
-    /// <param name="plural">What several are called ("folders").</param>
-    /// <param name="emptySummary">What the summary says for an empty list.</param>
-    /// <param name="editNamePrefix">Accessible name of an entry's box, before the entry ("Excluded folder ").</param>
-    /// <param name="removeNameSuffix">Accessible name of a Remove button, after the entry (" from the excluded folders").</param>
+    /// <param name="spec">The wording and limits of this list.</param>
     internal StringListEditorViewModel(
         Func<StringListSetting> stored,
         Func<IReadOnlyList<string>, bool> commit,
         Func<string, string?> validate,
         Func<bool> canEdit,
-        int maxCount,
-        string singular,
-        string plural,
-        string emptySummary,
-        string editNamePrefix,
-        string removeNameSuffix)
+        StringListEditorSpec spec)
     {
         _stored = stored;
         _commit = commit;
         _validate = validate;
         _canEdit = canEdit;
-        _maxCount = maxCount;
-        _singular = singular;
-        _plural = plural;
-        _emptySummary = emptySummary;
-        _editNamePrefix = editNamePrefix;
-        _removeNameSuffix = removeNameSuffix;
+        _spec = spec;
         Rows = new ReadOnlyObservableCollection<StringListRowViewModel>(_rows);
         _addCommand = new RelayCommand(Add, () => _canEdit() && _newText.Length > 0);
         Sync();
     }
+
+    /// <summary>Accessible name of the list.</summary>
+    public string ListName => _spec.ListName;
+
+    /// <summary>Most characters of one entry the boxes accept.</summary>
+    public int MaxLength => _spec.MaxLength;
+
+    /// <summary>Help text of an entry's box.</summary>
+    public string EntryHelp => _spec.EntryHelp;
+
+    /// <summary>Accessible name of the add box.</summary>
+    public string NewName => _spec.NewName;
+
+    /// <summary>Help text of the add box.</summary>
+    public string NewHelp => _spec.NewHelp;
+
+    /// <summary>Accessible name of the Add button.</summary>
+    public string AddName => _spec.AddName;
 
     /// <summary>The entries, in the order they are stored. Each row edits and removes itself.</summary>
     public ReadOnlyObservableCollection<StringListRowViewModel> Rows { get; }
@@ -71,8 +101,10 @@ public sealed partial class StringListEditorViewModel : ObservableObject
     /// <summary>True when the list has at least one entry.</summary>
     public bool HasItems => _rows.Count > 0;
 
-    /// <summary>"No folders are skipped." or "4 folders skipped." (announced context for the list).</summary>
-    public string Summary => _rows.Count == 0 ? _emptySummary : SettingsCatalog.Quantity(_rows.Count, _singular, _plural) + ".";
+    /// <summary>What the list holds, e.g. "No names added yet." or "4 folders." (announced context for the list).</summary>
+    public string Summary => _rows.Count == 0
+        ? _spec.EmptySummary
+        : SettingsCatalog.Quantity(_rows.Count, _spec.Singular, _spec.Plural) + _spec.SummarySuffix + ".";
 
     /// <summary>The entry being typed in the add box.</summary>
     public string NewText
@@ -158,9 +190,9 @@ public sealed partial class StringListEditorViewModel : ObservableObject
         _commit(list); // A refused write reloads the rows from the store.
     }
 
-    internal string EditName(string entry) => _editNamePrefix + entry;
+    internal string EditName(string entry) => _spec.EditNamePrefix + entry;
 
-    internal string RemoveName(string entry) => "Remove " + entry + _removeNameSuffix;
+    internal string RemoveName(string entry) => "Remove " + entry + _spec.RemoveNameSuffix;
 
     /// <summary>Null when <paramref name="text"/> can be added or can replace the entry of <paramref name="except"/>; otherwise why not (a sentence).</summary>
     private string? Check(string text, StringListRowViewModel? except)
@@ -172,12 +204,12 @@ public sealed partial class StringListEditorViewModel : ObservableObject
 
         if (_rows.Any(r => r != except && string.Equals(r.CommittedText, text, StringComparison.OrdinalIgnoreCase)))
         {
-            return "That " + _singular + " is already in the list.";
+            return "That " + _spec.Singular + " is already in the list.";
         }
 
-        if (except is null && _rows.Count >= _maxCount)
+        if (except is null && _rows.Count >= _spec.MaxCount)
         {
-            return $"The list can hold at most {_maxCount} {_plural}.";
+            return $"The list can hold at most {_spec.MaxCount} {_spec.Plural}.";
         }
 
         return null;
@@ -232,6 +264,12 @@ public sealed partial class StringListRowViewModel : ObservableObject
 
     /// <summary>The accessible name of the text box.</summary>
     public string EditName => _owner.EditName(CommittedText);
+
+    /// <summary>Help text of the text box.</summary>
+    public string HelpText => _owner.EntryHelp;
+
+    /// <summary>Most characters the text box accepts.</summary>
+    public int MaxLength => _owner.MaxLength;
 
     /// <summary>The accessible name of the Remove button.</summary>
     public string RemoveName => _owner.RemoveName(CommittedText);

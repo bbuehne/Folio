@@ -1,0 +1,63 @@
+<UserControl x:Class="Folio.App.Wpf.Settings.StringListEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- DataContext: StringListEditorViewModel. The one add, edit (saved when the box loses focus) and remove list of the settings
+         window, shared by every string-list setting (history.exclude, search.excludedFolders; folio-d5g) so two cards cannot drift
+         apart. Wording, limits and help texts come from the view model; IdPrefix gives each card its own AutomationIds
+         (<prefix>Summary, List, New, Add, Error). -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Folio;component/Themes/SettingsControls.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel>
+        <TextBlock x:Name="SummaryText" Text="{Binding Summary}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap"
+                   AutomationProperties.Name="{Binding Summary}"
+                   AutomationProperties.LiveSetting="Polite" />
+        <ItemsControl x:Name="EntryList" ItemsSource="{Binding Rows}" Margin="0,6,0,0" KeyboardNavigation.TabNavigation="Continue"
+                      AutomationProperties.Name="{Binding ListName}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,0,0,6">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0" Padding="6,4" MaxLength="{Binding MaxLength}" MinWidth="280"
+                                     Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                     AutomationProperties.Name="{Binding EditName}"
+                                     AutomationProperties.HelpText="{Binding HelpText}" />
+                            <Button Grid.Column="1" Content="Remove" Padding="12,4" Margin="8,0,0,0" MinWidth="88" Command="{Binding RemoveCommand}"
+                                    AutomationProperties.Name="{Binding RemoveName}" />
+                        </Grid>
+                        <TextBlock Text="{Binding Error}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
+                                   Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}"
+                                   AutomationProperties.LiveSetting="Assertive" />
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Grid Margin="0,4,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox x:Name="NewBox" Grid.Column="0" Padding="6,4" MaxLength="{Binding MaxLength}" MinWidth="280"
+                     Text="{Binding NewText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.Name="{Binding NewName}"
+                     AutomationProperties.HelpText="{Binding NewHelp}">
+                <TextBox.InputBindings>
+                    <KeyBinding Key="Return" Command="{Binding AddCommand}" />
+                </TextBox.InputBindings>
+            </TextBox>
+            <Button x:Name="AddButton" Grid.Column="1" Content="Add" Padding="12,4" Margin="8,0,0,0" MinWidth="88" Command="{Binding AddCommand}"
+                    AutomationProperties.Name="{Binding AddName}" />
+        </Grid>
+        <TextBlock x:Name="ErrorText" Text="{Binding NewError}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
+                   Visibility="{Binding NewError, Converter={StaticResource VisibleWhen}}"
+                   AutomationProperties.LiveSetting="Assertive" />
+    </StackPanel>
+</UserControl>

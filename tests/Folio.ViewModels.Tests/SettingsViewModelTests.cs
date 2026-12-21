@@ -289,10 +289,10 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         using SettingsViewModel vm = Create(h);
 
-        Assert.Empty(vm.UserHistoryExclusions);
-        Assert.False(vm.HasHistoryExclusions);
-        Assert.Equal("No names added yet.", vm.HistoryExclusionsSummary);
-        Assert.False(vm.AddHistoryExclusionCommand.CanExecute(null));
+        Assert.Empty(vm.UserHistoryExclusions.Rows);
+        Assert.False(vm.UserHistoryExclusions.HasItems);
+        Assert.Equal("No names added yet.", vm.UserHistoryExclusions.Summary);
+        Assert.False(vm.UserHistoryExclusions.AddCommand.CanExecute(null));
         Assert.Equal("files.history", vm.Rows["history.exclude"].Info.GroupId);
         Assert.Equal("None", vm.Rows["history.exclude"].Info.Format!(FolioSettings.Defaults));
     }
@@ -303,16 +303,16 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         using SettingsViewModel vm = Create(h);
 
-        vm.NewHistoryExclusionText = "  *.secret ";
-        Assert.True(vm.AddHistoryExclusionCommand.CanExecute(null));
-        vm.AddHistoryExclusionCommand.Execute(null);
+        vm.UserHistoryExclusions.NewText = "  *.secret ";
+        Assert.True(vm.UserHistoryExclusions.AddCommand.CanExecute(null));
+        vm.UserHistoryExclusions.AddCommand.Execute(null);
 
         Assert.Equal(["*.secret"], StoredExclusions(h));
-        Assert.Equal(["*.secret"], vm.UserHistoryExclusions.Select(r => r.Text));
-        Assert.Equal(string.Empty, vm.NewHistoryExclusionText);
-        Assert.Null(vm.NewHistoryExclusionError);
-        Assert.Equal("1 name added.", vm.HistoryExclusionsSummary);
-        Assert.Equal("Excluded name *.secret", vm.UserHistoryExclusions[0].EditName);
+        Assert.Equal(["*.secret"], vm.UserHistoryExclusions.Rows.Select(r => r.Text));
+        Assert.Equal(string.Empty, vm.UserHistoryExclusions.NewText);
+        Assert.Null(vm.UserHistoryExclusions.NewError);
+        Assert.Equal("1 name added.", vm.UserHistoryExclusions.Summary);
+        Assert.Equal("Excluded name *.secret", vm.UserHistoryExclusions.Rows[0].EditName);
         Assert.Equal(["*.secret"], ReadJson(h)["history"]!["exclude"]!.AsArray().Select(n => (string)n!));
     }
 
@@ -325,16 +325,16 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         using SettingsViewModel vm = Create(h);
 
-        vm.NewHistoryExclusionText = typed;
-        vm.AddHistoryExclusionCommand.Execute(null);
+        vm.UserHistoryExclusions.NewText = typed;
+        vm.UserHistoryExclusions.AddCommand.Execute(null);
 
-        Assert.Contains(reason, vm.NewHistoryExclusionError, StringComparison.Ordinal);
-        Assert.Equal(typed, vm.NewHistoryExclusionText); // kept so it can be corrected
-        Assert.Empty(vm.UserHistoryExclusions);
+        Assert.Contains(reason, vm.UserHistoryExclusions.NewError, StringComparison.Ordinal);
+        Assert.Equal(typed, vm.UserHistoryExclusions.NewText); // kept so it can be corrected
+        Assert.Empty(vm.UserHistoryExclusions.Rows);
         Assert.Null(h.ReadFile());
 
-        vm.NewHistoryExclusionText = typed + "x"; // typing clears the error
-        Assert.Null(vm.NewHistoryExclusionError);
+        vm.UserHistoryExclusions.NewText = typed + "x"; // typing clears the error
+        Assert.Null(vm.UserHistoryExclusions.NewError);
     }
 
     [Fact]
@@ -342,13 +342,13 @@ public sealed class SettingsViewModelTests
     {
         using var h = new SettingsHarness();
         using SettingsViewModel vm = Create(h);
-        vm.NewHistoryExclusionText = "*.secret";
-        vm.AddHistoryExclusionCommand.Execute(null);
+        vm.UserHistoryExclusions.NewText = "*.secret";
+        vm.UserHistoryExclusions.AddCommand.Execute(null);
 
-        vm.NewHistoryExclusionText = "*.SECRET";
-        vm.AddHistoryExclusionCommand.Execute(null);
+        vm.UserHistoryExclusions.NewText = "*.SECRET";
+        vm.UserHistoryExclusions.AddCommand.Execute(null);
 
-        Assert.Equal("That name is already in the list.", vm.NewHistoryExclusionError);
+        Assert.Equal("That name is already in the list.", vm.UserHistoryExclusions.NewError);
         Assert.Equal(["*.secret"], StoredExclusions(h));
     }
 
@@ -358,12 +358,12 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(Enumerable.Range(0, HistorySettings.MaxExcludePatterns).Select(i => "n" + i)) } });
         using SettingsViewModel vm = Create(h);
-        Assert.Equal(HistorySettings.MaxExcludePatterns, vm.UserHistoryExclusions.Count);
+        Assert.Equal(HistorySettings.MaxExcludePatterns, vm.UserHistoryExclusions.Rows.Count);
 
-        vm.NewHistoryExclusionText = "one-more";
-        vm.AddHistoryExclusionCommand.Execute(null);
+        vm.UserHistoryExclusions.NewText = "one-more";
+        vm.UserHistoryExclusions.AddCommand.Execute(null);
 
-        Assert.Contains("at most 100", vm.NewHistoryExclusionError, StringComparison.Ordinal);
+        Assert.Contains("at most 100", vm.UserHistoryExclusions.NewError, StringComparison.Ordinal);
         Assert.Equal(HistorySettings.MaxExcludePatterns, StoredExclusions(h).Length);
     }
 
@@ -373,12 +373,12 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["*.secret", "b.txt"]) } });
         using SettingsViewModel vm = Create(h);
-        HistoryExclusionRowViewModel row = vm.UserHistoryExclusions[0];
+        StringListRowViewModel row = vm.UserHistoryExclusions.Rows[0];
 
         row.Text = "*.private";
         Assert.Null(row.Error);
         Assert.Equal(["*.private", "b.txt"], StoredExclusions(h));
-        Assert.Same(row, vm.UserHistoryExclusions[0]); // the edited row is kept, not rebuilt
+        Assert.Same(row, vm.UserHistoryExclusions.Rows[0]); // the edited row is kept, not rebuilt
 
         row.Text = "a/b";
         Assert.NotNull(row.Error);
@@ -405,18 +405,18 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["a", "b"]) } });
         using SettingsViewModel vm = Create(h);
-        vm.UserHistoryExclusions[0].Text = "a/";
-        Assert.NotNull(vm.UserHistoryExclusions[0].Error);
+        vm.UserHistoryExclusions.Rows[0].Text = "a/";
+        Assert.NotNull(vm.UserHistoryExclusions.Rows[0].Error);
 
         vm.WordWrap = !vm.WordWrap; // an unrelated setting reloads the window: the list is the same, so the row is left as typed
-        Assert.Equal("a/", vm.UserHistoryExclusions[0].Text);
-        Assert.NotNull(vm.UserHistoryExclusions[0].Error);
+        Assert.Equal("a/", vm.UserHistoryExclusions.Rows[0].Text);
+        Assert.NotNull(vm.UserHistoryExclusions.Rows[0].Error);
 
-        vm.NewHistoryExclusionText = "c";
-        vm.AddHistoryExclusionCommand.Execute(null);
+        vm.UserHistoryExclusions.NewText = "c";
+        vm.UserHistoryExclusions.AddCommand.Execute(null);
 
         Assert.Equal(["a", "b", "c"], StoredExclusions(h));
-        Assert.Equal(["a", "b", "c"], vm.UserHistoryExclusions.Select(r => r.CommittedText));
+        Assert.Equal(["a", "b", "c"], vm.UserHistoryExclusions.Rows.Select(r => r.CommittedText));
     }
 
     [Fact]
@@ -425,16 +425,16 @@ public sealed class SettingsViewModelTests
         using var h = new SettingsHarness();
         h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["a", "b"]) } });
         using SettingsViewModel vm = Create(h);
-        Assert.Equal("Remove a from the excluded names", vm.UserHistoryExclusions[0].RemoveName);
+        Assert.Equal("Remove a from the excluded names", vm.UserHistoryExclusions.Rows[0].RemoveName);
 
-        vm.UserHistoryExclusions[0].RemoveCommand.Execute(null);
+        vm.UserHistoryExclusions.Rows[0].RemoveCommand.Execute(null);
         Assert.Equal(["b"], StoredExclusions(h));
-        Assert.Equal(["b"], vm.UserHistoryExclusions.Select(r => r.Text));
+        Assert.Equal(["b"], vm.UserHistoryExclusions.Rows.Select(r => r.Text));
 
-        vm.UserHistoryExclusions[0].RemoveCommand.Execute(null);
+        vm.UserHistoryExclusions.Rows[0].RemoveCommand.Execute(null);
         Assert.Empty(StoredExclusions(h));
-        Assert.Empty(vm.UserHistoryExclusions);
-        Assert.Equal("No names added yet.", vm.HistoryExclusionsSummary);
+        Assert.Empty(vm.UserHistoryExclusions.Rows);
+        Assert.Equal("No names added yet.", vm.UserHistoryExclusions.Summary);
     }
 
     [Fact]
@@ -445,8 +445,8 @@ public sealed class SettingsViewModelTests
 
         h.Store.Update(s => s with { History = s.History with { Exclude = StringListSetting.From(["x"]) } });
 
-        Assert.Equal(["x"], vm.UserHistoryExclusions.Select(r => r.Text));
-        Assert.True(vm.HasHistoryExclusions);
+        Assert.Equal(["x"], vm.UserHistoryExclusions.Rows.Select(r => r.Text));
+        Assert.True(vm.UserHistoryExclusions.HasItems);
     }
 
     // ---- the skipped folders (search.excludedFolders, folio-y2u.12) ----

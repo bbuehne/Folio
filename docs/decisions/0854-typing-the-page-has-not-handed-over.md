@@ -15,6 +15,8 @@ Core owns the text and the page reports edits (`doc.changed`). Between the two t
 - An edit made right behind an open, but handled before the news of its success, was ignored. Save then waited 3 x 5 s and said that the
   document "kept changing".
 - A change of the read-only state or the language during the load never reached the page.
+- Closing a tab or window and exiting looked only at Core's dirty flag. Typing just before Ctrl+W was lost without a question. The exit
+  took its snapshot first and ignored every later change.
 
 ## Decision
 
@@ -33,7 +35,18 @@ is reported to the log. An open that does throw closes the document, so the edit
 5. When an edit's event never arrives (5 s), Save reads the page's text and saves that, instead of giving up.
 6. The read-only state and the language are sent again after the open when they changed during it.
 
+**Closing and exiting** (`CloseGuard`, `SessionCoordinator`):
+
+7. Before a tab close, window close or exit decides anything, every page involved is asked for its last edits, all at once. The wait is 1 s,
+   or 5 s for a document over 5 million characters, whose page has to hash all its text to answer.
+8. When a page does not answer in that time, the user is asked: "The editor does not answer ... Close anyway?" The answer decides. A tab that
+   is dirty anyway goes into the normal unsaved-changes question instead.
+9. After the exit write the pages are asked again and the tabs compared with what was written. If one changed, the session is written again
+   (at most 5 times). With hot exit off, the new change is asked about first.
+
 ## Consequences
+
+- Closing waits for the pages. They normally answer within milliseconds; a hung page costs at most the bound and one question.
 
 - A page that cannot open a document is never left editable. The tab keeps its text; closing and opening the document again is the way back.
 - A save during a page load waits for the load, at most 5 s.

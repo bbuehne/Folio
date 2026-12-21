@@ -17,7 +17,7 @@ The menus are File, Edit, View, **Changes** (watching files that other programs 
 - Folio opens text, Markdown, HTML, CSV, TSV, and code and data files. For a binary file it says so and offers to open it with the default app.
 - Recent files are in the File menu and the Windows jump list.
 
-Each tab shows a dot when it has unsaved changes. Drag a tab out to make a new window, or drag it into another window. The commands Move Tab to New Window and Merge All Windows (Command Palette) do the same without the mouse. Closing a tab or window with unsaved changes asks whether to save.
+Each tab shows a dot when it has unsaved changes. Drag a tab out to make a new window, or drag it into another window. The commands Move Tab to New Window and Merge All Windows (Command Palette) do the same without the mouse. Closing a tab or window with unsaved changes asks whether to save. If the editor of a tab has stopped answering, Folio waits about a second and then asks whether to close anyway, because the last characters you typed may be missing.
 
 When you start Folio again it reopens your windows, tabs, views and scroll positions. Unsaved edits come back too (see "Hot exit" in the README).
 

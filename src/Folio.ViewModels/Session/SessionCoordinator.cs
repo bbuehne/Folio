@@ -446,70 +446,123 @@ public sealed class SessionCoordinator : IDisposable
         }
     }
 
+    /// <summary>
+    /// Exit writes at most. The windows still take typing while the exit writes, so what changed meanwhile is written again (ADR 0854);
+    /// each pass takes milliseconds, and nobody types through this many.
+    /// </summary>
+    private const int MaxExitPasses = 5;
+
     private async Task<bool> ExitWithHotExitAsync(CancellationToken cancellationToken)
     {
-        DocumentTabViewModel[] all = [.. _app.Windows.SelectMany(w => w.Tabs)];
-        SessionFlushResult? result = await TryExitWriteAsync(BuildSnapshot(), cancellationToken).ConfigureAwait(true);
+        // Tabs the user answered "Don't save" for: still dirty, and they must not come back.
+        var discarded = new HashSet<DocumentTabViewModel>();
+        var accepted = new HashSet<DocumentTabViewModel>(); // the user agreed to close although their page does not answer
+        for (int pass = 1; ; pass++)
+        {
+            DocumentTabViewModel[] unanswered = [.. (await CloseGuard.DrainAsync(OpenTabs()).ConfigureAwait(true)).Where(t => !accepted.Contains(t) && !discarded.Contains(t))];
+            if (!await CloseGuard.ConfirmUnansweredAsync(unanswered, _app.Dialogs).ConfigureAwait(true))
+            {
+                return false;
+            }
 
-        DocumentTabViewModel[] unprotected;
-        if (result is { Succeeded: true })
-        {
-            var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
-            unprotected = [.. all.Where(t => t.IsDirty && ids.Contains(TabIdOf(t)))];
-        }
-        else
-        {
-            // The session file was not written: the previous one may not describe these tabs. Nothing is protected.
-            unprotected = [.. all.Where(t => t.IsDirty)];
+            accepted.UnionWith(unanswered);
+            Dictionary<DocumentTabViewModel, (TextDocument, bool)> written = TabStates();
+            SessionFlushResult? result = await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
+
+            DocumentTabViewModel[] unprotected;
+            if (result is { Succeeded: true })
+            {
+                var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
+                unprotected = [.. written.Keys.Where(t => t.IsDirty && !discarded.Contains(t) && ids.Contains(TabIdOf(t)))];
+            }
+            else
+            {
+                // The session file was not written: the previous one may not describe these tabs. Nothing is protected.
+                unprotected = [.. written.Keys.Where(t => t.IsDirty && !discarded.Contains(t))];
+                if (unprotected.Length > 0)
+                {
+                    await _app.Dialogs.ShowErrorAsync(
+                        "Unsaved changes could not be kept",
+                        "Folio could not save its session, so unsaved changes would be lost when it closes. Choose what to do with them next.")
+                        .ConfigureAwait(true);
+                }
+            }
+
             if (unprotected.Length > 0)
             {
-                await _app.Dialogs.ShowErrorAsync(
-                    "Unsaved changes could not be kept",
-                    "Folio could not save its session, so unsaved changes would be lost when it closes. Choose what to do with them next.")
-                    .ConfigureAwait(true);
+                _log.LogInformation("Exit: {Count} dirty tabs are not protected by hot exit; asking", unprotected.Length);
+                bool confirmed;
+                try
+                {
+                    confirmed = await CloseGuard.ConfirmAsync(unprotected, _app.Dialogs, cancellationToken).ConfigureAwait(true);
+                }
+                finally
+                {
+                    _persistence.Resume(); // The exit write stopped the store; it must accept updates (or the rewrite) again.
+                }
+
+                if (!confirmed)
+                {
+                    return false;
+                }
+
+                // Saved tabs are clean now; tabs still dirty were answered "Don't save".
+                discarded.UnionWith(unprotected.Where(t => t.IsDirty));
+                continue; // write what the answers left
             }
-        }
 
-        if (unprotected.Length == 0)
-        {
-            return true;
-        }
+            await CloseGuard.DrainAsync(OpenTabs()).ConfigureAwait(true);
+            if (!ChangedSince(written, discarded))
+            {
+                return true;
+            }
 
-        _log.LogInformation("Exit: {Count} dirty tabs are not protected by hot exit; asking", unprotected.Length);
-        bool confirmed;
-        try
-        {
-            confirmed = await CloseGuard.ConfirmAsync(unprotected, _app.Dialogs, cancellationToken).ConfigureAwait(true);
-        }
-        finally
-        {
-            _persistence.Resume(); // The exit write stopped the store; it must accept updates (or the rewrite) again.
-        }
+            if (pass >= MaxExitPasses)
+            {
+                _log.LogWarning("Exit: the documents still changed after {Passes} writes; closing with the last one", pass);
+                return true;
+            }
 
-        if (!confirmed)
-        {
-            return false;
+            _log.LogInformation("Exit: a document changed while the session was written; writing it again");
+            _persistence.Resume();
         }
-
-        // Saved tabs are clean now; tabs still dirty were answered "Don't save" and must not come back.
-        var discarded = unprotected.Where(t => t.IsDirty).ToHashSet();
-        await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
-        return true;
     }
 
     private async Task<bool> ExitWithoutHotExitAsync(CancellationToken cancellationToken)
     {
-        DocumentTabViewModel[] all = [.. _app.Windows.SelectMany(w => w.Tabs)];
-        if (!await CloseGuard.ConfirmAsync(all, _app.Dialogs, cancellationToken).ConfigureAwait(true))
+        var discarded = new HashSet<DocumentTabViewModel>();
+        for (int pass = 1; ; pass++)
         {
-            return false;
-        }
+            DocumentTabViewModel[] open = [.. OpenTabs().Where(t => !discarded.Contains(t))];
+            if (!await CloseGuard.ConfirmAsync(open, _app.Dialogs, cancellationToken).ConfigureAwait(true))
+            {
+                return false;
+            }
 
-        // Every dirty tab left was answered "Don't save" (ADR 0082): write the layout without their text.
-        var discarded = all.Where(t => t.IsDirty).ToHashSet();
-        await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
-        return true;
+            // Every dirty tab left was answered "Don't save" (ADR 0082): write the layout without their text.
+            discarded.UnionWith(open.Where(t => t.IsDirty));
+            Dictionary<DocumentTabViewModel, (TextDocument, bool)> written = TabStates();
+            await TryExitWriteAsync(BuildSnapshot(discarded), cancellationToken).ConfigureAwait(true);
+            await CloseGuard.DrainAsync(OpenTabs()).ConfigureAwait(true);
+            if (!ChangedSince(written, discarded) || pass >= MaxExitPasses)
+            {
+                return true;
+            }
+
+            _persistence.Resume(); // Something was typed meanwhile: ask about it, then write again.
+        }
     }
+
+    private DocumentTabViewModel[] OpenTabs() => [.. _app.Windows.SelectMany(w => w.Tabs)];
+
+    /// <summary>What an exit write is about to cover: every open tab with its text and dirty state.</summary>
+    private Dictionary<DocumentTabViewModel, (TextDocument Document, bool IsDirty)> TabStates() =>
+        OpenTabs().ToDictionary(t => t, t => (t.Document, t.IsDirty));
+
+    /// <summary>Whether a tab the user did not discard is new, or differs from what the exit write covered.</summary>
+    private bool ChangedSince(Dictionary<DocumentTabViewModel, (TextDocument Document, bool IsDirty)> written, HashSet<DocumentTabViewModel> discarded) =>
+        OpenTabs().Any(t => !discarded.Contains(t)
+            && (!written.TryGetValue(t, out (TextDocument Document, bool IsDirty) state) || !ReferenceEquals(state.Document, t.Document) || state.IsDirty != t.IsDirty));
 
     /// <summary>Runs the store's exit write; returns null (and logs) when it threw instead of reporting a result.</summary>
     private async Task<SessionFlushResult?> TryExitWriteAsync(SessionSnapshot snapshot, CancellationToken cancellationToken)

@@ -36,6 +36,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private bool _syncingFlag;
     private ExternalChangeNotice? _notice;
     private TextDocument? _confirmedReloadBase;
+    private DateTimeOffset? _lastSyncAt;
 
     internal ExternalChangeViewModel(DocumentTabViewModel tab)
     {
@@ -171,6 +172,21 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
     /// <summary>The default for new tabs changed (the setting): only whether this tab differs from it changes.</summary>
     internal void OnDefaultWatchModeChanged() => OnPropertyChanged(nameof(WatchModeDiffersFromDefault));
+
+    /// <summary>
+    /// An event this close after a save or re-read is checked against the disk: covers a coarse clock. Too wide only costs a read.
+    /// </summary>
+    private static readonly TimeSpan SyncOrderTolerance = TimeSpan.FromSeconds(2);
+
+    /// <summary>Counts Folio's own saves and re-reads of the file, so the service can tell that one happened while it checked the disk.</summary>
+    internal int SyncCount { get; private set; }
+
+    /// <summary>
+    /// True when the monitor may have read <paramref name="change"/> before Folio last saved or re-read the file (ADR 0853): events
+    /// queue behind the UI thread, so one can arrive after the save that replaced what it reports. The service then compares it with
+    /// the disk before it is handled.
+    /// </summary>
+    internal bool MayPredateSync(FileChange change) => _lastSyncAt is { } at && change.ObservedAtUtc <= at + SyncOrderTolerance;
 
     /// <summary>A confirmed change of the watched file, with its content decoded off the UI thread.</summary>
     internal void OnFileChange(FileChange change, DiskContent? content)
@@ -318,6 +334,12 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         if (_service is not { } service)
         {
             return;
+        }
+
+        if (e.Cause is DocumentChangeCause.Saved or DocumentChangeCause.SavedAs or DocumentChangeCause.Moved or DocumentChangeCause.Reverted or DocumentChangeCause.Reopened)
+        {
+            _lastSyncAt = service.Time.GetUtcNow();
+            SyncCount++;
         }
 
         switch (e.Cause)

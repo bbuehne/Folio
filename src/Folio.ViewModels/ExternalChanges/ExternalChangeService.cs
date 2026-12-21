@@ -27,6 +27,7 @@ public sealed class ExternalChangeService : IDisposable
     private readonly Func<DocumentTabViewModel, Task<bool>> _closeTab;
     private readonly SettingsStore? _settings;
     private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationToken _stopToken;
     private readonly Task _reader;
     private WatchMode _defaultWatchMode;
     private bool _disposed;
@@ -74,6 +75,7 @@ public sealed class ExternalChangeService : IDisposable
         Time = time ?? TimeProvider.System;
         Options = options ?? new DocumentChangeOptions();
         Options.Validate();
+        _stopToken = _stop.Token; // readable after Dispose
         _defaultWatchMode = settings?.Current.WatchModeDefault ?? WatchMode.Live;
         if (settings is not null)
         {
@@ -241,18 +243,59 @@ public sealed class ExternalChangeService : IDisposable
         }
 
         bool appendOnly = content?.Append is not null;
-        await Dispatcher.InvokeAsync(() =>
+        FileChange? handled = file; // null once the disk showed that the event is out of date
+        int? checkedAtSync = null;
+        while (true)
+        {
+            int? mustCheck = null;
+            await Dispatcher.InvokeAsync(() => mustCheck = Hand()).ConfigureAwait(false);
+            if (mustCheck is null)
+            {
+                return;
+            }
+
+            // The monitor may have read this before Folio's last save, and only the disk can tell (ADR 0853). Read off the UI thread.
+            handled = StillTrue(file, await DocumentFile.ReadDiskVersionAsync(file.Path, _stopToken).ConfigureAwait(false));
+            checkedAtSync = mustCheck;
+        }
+
+        // UI thread. Returns the tab's sync count when the disk must be checked first; null when the event was handled.
+        int? Hand()
         {
             if (!_disposed && _byPath.TryGetValue(PathPolicy.Normalize(file.Path), out ExternalChangeViewModel? model))
             {
+                if (model.MayPredateSync(file) && checkedAtSync != model.SyncCount)
+                {
+                    return model.SyncCount; // also when the tab was saved again while the disk was read
+                }
+
                 // Local history (ADR 0833): only for a path an open tab watches, from the event's own bytes (no read); queues,
                 // never throws, so the reload below is never affected.
                 History?.External(observed, appendOnly);
-                model.OnFileChange(file, content);
+                if (handled is not null)
+                {
+                    model.OnFileChange(handled, content);
+                }
+
                 WatchedFileChanged?.Invoke(this, observed);
             }
-        }).ConfigureAwait(false);
+
+            return null;
+        }
     }
+
+    /// <summary>
+    /// <paramref name="change"/> as it holds for what is on disk now, or null when the disk has moved on: Folio's own save replaced
+    /// it, or something newer did, which the monitor reports by itself. New content that cannot be compared becomes
+    /// <see cref="FileChangeKind.Unreadable"/>: a notice, never a reload to text that may be gone.
+    /// </summary>
+    private static FileChange? StillTrue(FileChange change, DiskVersion disk) => change.Kind switch
+    {
+        FileChangeKind.Deleted => disk.Status == DiskVersionStatus.Missing ? change : null,
+        FileChangeKind.Unreadable => disk.Status == DiskVersionStatus.Unreadable ? change : null,
+        _ when disk.Status == DiskVersionStatus.Unreadable => change with { Kind = FileChangeKind.Unreadable, Error = disk.Error },
+        _ => disk.Is(change.Content?.Sha256) ? change : null,
+    };
 
     private async Task ReadAsync()
     {

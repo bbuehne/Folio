@@ -94,7 +94,7 @@ internal static class AtomicFile
     }
 
     /// <summary>
-    /// Runs a replace or rename of a file Folio just wrote, retrying it (<see cref="TransientAttempts"/> attempts, about 0.15 s
+    /// Runs a replace or rename of a file Folio just wrote (or a read, <see cref="SharedFile.ReadAllBytesRetrying"/>), retrying it (<see cref="TransientAttempts"/> attempts, about 0.15 s
     /// in all) while another process briefly holds the file: an antivirus or indexer that opens a new file without sharing
     /// delete makes <c>File.Replace</c> fail with a sharing or lock violation, "unable to remove the file to be replaced", or
     /// access denied (folio-2jq). Each failed attempt leaves both files as they were. Any other failure, or the last one, is

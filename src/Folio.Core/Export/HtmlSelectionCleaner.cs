@@ -112,6 +112,12 @@ public sealed record HtmlSelectionRead(HtmlSelectionKind Kind, string Value)
 /// </summary>
 public static partial class HtmlSelectionCleaner
 {
+    /// <summary>
+    /// Elements nested deeper than this become siblings when the selection is parsed, so nothing is lost: the cleaner and the RTF
+    /// (<see cref="HtmlClipboardRtf"/>) and text (<see cref="HtmlClipboardText"/>) writers walk the tree recursively.
+    /// </summary>
+    internal const int MaximumDepth = 256;
+
     /// <summary>Elements removed with everything in them.</summary>
     private static readonly HashSet<string> Dropped = new(StringComparer.Ordinal)
     {
@@ -188,7 +194,7 @@ public static partial class HtmlSelectionCleaner
             throw new ArgumentException("The nonce must be 32 lowercase hex digits.", nameof(nonce));
         }
 
-        var parser = new HtmlParser(new HtmlParserOptions { IsScripting = scriptsEnabled });
+        var parser = new HtmlParser(new HtmlParserOptions { IsScripting = scriptsEnabled, MaximumDepth = MaximumDepth });
         IHtmlDocument document = parser.ParseDocument("<!DOCTYPE html><html><head></head><body></body></html>");
         IElement body = document.Body!;
         IElement root = document.CreateElement("div");

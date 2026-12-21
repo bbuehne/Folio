@@ -19,6 +19,9 @@ public enum UserPathChange
 
     /// <summary>The value has a type other than REG_SZ or REG_EXPAND_SZ; Folio left it alone.</summary>
     UnsupportedValueType,
+
+    /// <summary>Adding the entry would make the value longer than <see cref="UserPath.MaxLength"/>; nothing was written.</summary>
+    TooLong,
 }
 
 /// <summary>
@@ -26,13 +29,20 @@ public enum UserPathChange
 /// order, spelling, quotes, environment references and even empty segments byte for byte. Entries are compared
 /// case-insensitively, ignoring surrounding quotes and one trailing backslash; environment references are never expanded.
 /// </summary>
+/// <remarks>
+/// Every semicolon separates, whatever quotes are around it. That is what Windows does: <c>SearchPath</c>, <c>CreateProcess</c> and
+/// PowerShell do not read quotes in PATH at all. Only <c>cmd.exe</c> does (checked on Windows 11 26200), and it finds nothing behind an
+/// unmatched quote, which is the state of the list, not something Folio repairs. So one unmatched quote does not hide an entry from
+/// <see cref="Contains"/>, <see cref="Add"/> or <see cref="Remove"/> (folio-yzu.2). The one entry that spans separators is one that
+/// itself has a semicolon in its name; it counts only in quotes.
+/// </remarks>
 public static class PathList
 {
     /// <summary>True when <paramref name="list"/> holds <paramref name="entry"/>.</summary>
     public static bool Contains(string? list, string entry)
     {
         ArgumentException.ThrowIfNullOrEmpty(entry);
-        return !string.IsNullOrEmpty(list) && Segments(list).Any(segment => Same(segment, entry));
+        return !string.IsNullOrEmpty(list) && Without(list, entry) is not null;
     }
 
     /// <summary>
@@ -62,37 +72,35 @@ public static class PathList
     {
         ArgumentNullException.ThrowIfNull(list);
         ArgumentException.ThrowIfNullOrEmpty(entry);
-        if (!Contains(list, entry))
-        {
-            return list;
-        }
-
-        // Segments split only at separators, so joining the kept ones with ';' gives them back exactly as they were.
-        return string.Join(';', Segments(list).Where(segment => !Same(segment, entry)));
+        return Without(list, entry) ?? list;
     }
 
-    /// <summary>The raw segments of a PATH list: split at semicolons outside double quotes (Windows' rule), nothing trimmed.</summary>
-    public static IReadOnlyList<string> Segments(string list)
+    /// <summary>The list without the entry, or null when it is not in it.</summary>
+    private static string? Without(string list, string entry)
     {
-        ArgumentNullException.ThrowIfNull(list);
-        var segments = new List<string>();
-        int start = 0;
-        bool quoted = false;
-        for (int i = 0; i < list.Length; i++)
+        // Split at separators only, so joining the kept pieces with ';' gives them back exactly as they were.
+        string[] pieces = list.Split(';');
+        int span = entry.Count(c => c == ';') + 1;
+        var kept = new List<string>(pieces.Length);
+        for (int i = 0; i < pieces.Length;)
         {
-            if (list[i] == '"')
+            if (i + span <= pieces.Length && IsEntryAt(i))
             {
-                quoted = !quoted;
+                i += span;
             }
-            else if (list[i] == ';' && !quoted)
+            else
             {
-                segments.Add(list[start..i]);
-                start = i + 1;
+                kept.Add(pieces[i++]);
             }
         }
 
-        segments.Add(list[start..]);
-        return segments;
+        return kept.Count == pieces.Length ? null : string.Join(';', kept);
+
+        bool IsEntryAt(int index)
+        {
+            string written = span == 1 ? pieces[index] : string.Join(';', pieces, index, span);
+            return (span == 1 || written.AsSpan().TrimStart().StartsWith('"')) && Same(written, entry);
+        }
     }
 
     private static bool Same(string segment, string entry) =>
@@ -120,6 +128,12 @@ public static class UserPath
     public const string EnvironmentKey = "Environment";
     public const string ValueName = "Path";
 
+    /// <summary>
+    /// The longest value Folio writes when it adds its entry, in characters. A variable may have 32,767, but <c>cmd.exe</c> works with
+    /// 8,191 at most, and what programs see is the machine's PATH with this one behind it. An existing longer value is left as it is.
+    /// </summary>
+    public const int MaxLength = 8191;
+
     /// <summary>True when the user's PATH (REG_SZ or REG_EXPAND_SZ) holds <paramref name="entry"/>. Reads only.</summary>
     public static bool Contains(IRegistryAccess registry, string entry)
     {
@@ -128,7 +142,7 @@ public static class UserPath
             && PathList.Contains(current.Text, entry);
     }
 
-    /// <summary>Appends <paramref name="entry"/> unless it is already there.</summary>
+    /// <summary>Appends <paramref name="entry"/> unless it is already there or the value would exceed <see cref="MaxLength"/>.</summary>
     public static UserPathChange Add(IRegistryAccess registry, string entry)
     {
         ArgumentNullException.ThrowIfNull(registry);
@@ -144,8 +158,14 @@ public static class UserPath
             return UserPathChange.AlreadyPresent;
         }
 
+        string added = PathList.Add(text, entry);
+        if (added.Length > MaxLength)
+        {
+            return UserPathChange.TooLong;
+        }
+
         RegistryValueType type = current?.Type ?? RegistryValueType.ExpandString;
-        registry.SetValue(EnvironmentKey, ValueName, new RegistryData(type, PathList.Add(text, entry)));
+        registry.SetValue(EnvironmentKey, ValueName, new RegistryData(type, added));
         return UserPathChange.Added;
     }
 

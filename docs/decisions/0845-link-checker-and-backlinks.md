@@ -112,3 +112,25 @@ Links resolve as the preview opens them: `Folio.Core.Preview.LinkResolver` (ADR 
   `LinksChecked` and give no backlink.
 - **Not covered.** Other refused forms (unknown schemes, a malformed percent escape, an alternate data stream, a relative link of
   an untitled document) are still not reported: they are rare or not a path form a user would write.
+
+## Addendum (2026-12-21, folio-yzu.2): the scanners' work is bounded
+
+- **What changed.** The documents of a folder are untrusted input, and the caps above bounded their number and size but not what one of
+  them costs. `MarkdownLinkScanner` now looks into links nested at most 32 deep (`MaxNesting`; people write 2: an image in a link), and
+  every search for the end of unfinished syntax is charged to a budget: 1,024 times the line's length, at most 64 Mi characters a line
+  and 256 Mi a document. A line that spends it is given up; the lines after it are still read while the document has budget left.
+  Reference labels over 999 characters are not looked up (CommonMark's own limit).
+- **Said, not silent.** Links left out this way set `LinksTruncated`, as the 5,000-link cap does, so the panel's existing "not all links
+  were checked" count covers them. A heading beyond the bounds gets a slug from its text as written.
+- **HTML.** AngleSharp already limits the tree to 512 levels (deeper elements become siblings, as in Chromium), so its walk was
+  bounded before; the scanner now sets the limit itself (128), so it does not rest on a library default. No link is lost by it.
+- **Anchors** are looked up in sets built once per document instead of comparing every link with every heading.
+- **Cancellation.** `Scan` takes the index's token, so closing the folder stops a scan inside a document (not inside AngleSharp's
+  parser, which runs one document of at most 1 MiB to its end).
+- **One bad document or link** does not stop the index: a document that fails to read or scan for any reason counts as unreadable, a
+  link that cannot be resolved makes its document count as not fully checked, and an update always ends (ADR 0500 addendum).
+- **Same results otherwise.** The old and new Markdown scanners gave identical links, positions, slugs and ids on 400,000 generated
+  inputs and every Markdown file of `docs/` (a one-time comparison, not part of the suite); the shared vectors are unchanged.
+- **Platforms:** Core only, the same on every platform; the depth is chosen for a 1 MB stack, the smallest default thread stack of
+  the planned ports' main threads (secondary threads on Apple platforms have 512 KB, where 32 and 128 levels still fit by a wide margin;
+  not measured there).

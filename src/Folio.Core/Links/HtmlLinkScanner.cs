@@ -10,8 +10,15 @@ namespace Folio.Core.Links;
 /// </summary>
 public static class HtmlLinkScanner
 {
+    /// <summary>
+    /// Elements nested deeper than this become siblings (as in Chromium at 512): the walk over the tree is recursive, and unclosed
+    /// formatting elements are repeated in every following block. No link is lost by it (ADR 0845, folio-yzu.2).
+    /// </summary>
+    internal const int MaximumDepth = 128;
+
     private static readonly HtmlParserOptions Options = new()
     {
+        MaximumDepth = MaximumDepth,
         IsKeepingSourceReferences = true,
         IsScripting = false,
     };
@@ -19,10 +26,13 @@ public static class HtmlLinkScanner
     /// <summary>Scans <paramref name="text"/>. Thread-safe (each call has its own parser).</summary>
     /// <param name="text">The document's text.</param>
     /// <param name="maxLinks">Links recorded at most.</param>
-    public static ScannedLinks Scan(string text, int maxLinks = MarkdownLinkScanner.DefaultMaxLinks)
+    /// <param name="cancellationToken">Stops the scan (checked before parsing and at each element, not inside the parser).</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public static ScannedLinks Scan(string text, int maxLinks = MarkdownLinkScanner.DefaultMaxLinks, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentOutOfRangeException.ThrowIfNegative(maxLinks);
+        cancellationToken.ThrowIfCancellationRequested();
         var parser = new HtmlParser(Options);
         using IDocument document = parser.ParseDocument(text);
         string[] lines = text.ReplaceLineEndings("\n").Split('\n');
@@ -33,6 +43,7 @@ public static class HtmlLinkScanner
 
         foreach (IElement element in document.All)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string tag = element.LocalName;
             if (element.GetAttribute("id") is { Length: > 0 } id)
             {

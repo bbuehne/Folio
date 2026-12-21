@@ -45,3 +45,19 @@ its buffer (Microsoft Learn: FileSystemWatcher remarks).
 
 - SPEC 5.4, 5.10; ADR 0026; tools/agent-sim/README.md; Beads folio-72m.2
 - https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemwatcher
+
+## Addendum (2026-12-21, folio-yzu.2): what counts as invalid JSON
+
+- **Decision.** "Invalid JSON" above covers every content Folio cannot read reliably, not only what the parser refuses: a key written
+  twice in the same object, a key or text that is not valid Unicode, and nesting beyond 64 levels. `JsonNode` reads lazily and used to
+  accept the first two and fail later, outside the handling this ADR describes. All of it now gives the `InvalidJson` diagnostic: the
+  last good settings stay (the defaults at start), and the file is never written until it is fixed.
+- **How.** `Folio.Core.IO.TolerantJson` parses with `AllowDuplicateProperties = false` (`JsonDocumentOptions`, .NET 10), reads every key
+  and string once, and turns every failure into `JsonException`. `SettingsSchema.Parse` also turns any other exception while reading a
+  value into the same diagnostic, because it runs in the store's constructor and in its timer callback.
+- **Stricter than before in one case:** a duplicate key inside an object Folio does not know used to be ignored. It is now a diagnostic,
+  since saving such a file would keep the ambiguity.
+- **Same reader for the other stored JSON:** the recent list (ADR 0060) and tab colors (ADR 0823) treat it as a corrupt file (start
+  empty, keep a `.corrupt` copy at the next change), the session file (ADR 0080) as a corrupt session, the auxiliary window placements
+  as none stored. A byte order mark is accepted in all of them.
+- **Platforms:** Core only, the same on every platform; the file formats do not change.

@@ -75,3 +75,20 @@ visible to every program that searches PATH.
 The install and after-update hooks no longer add `current\bin` unconditionally: the entry follows the opt-in setting
 `shell.folioOnPath` (default off), offered by the first-run Welcome and the Settings window, and an older install's entry is
 kept by a one-time migration. See ADR 0724 (amendment) and ADR 0731. The launcher and the PATH editing rules are unchanged.
+
+## Addendum (2026-12-21, folio-yzu.2): quotes in PATH, and a length limit
+
+- **Correction.** The decision above says entries split at `;` outside quotes. Checked on Windows 11 (build 26200) with a throwaway folder:
+  `SearchPath`, `CreateProcess` and Windows PowerShell split at every `;` and do not read quotes in PATH at all; only `cmd.exe` reads them,
+  and it finds nothing behind a quote that is never closed. Folio followed the `cmd` rule, so one unmatched `"` anywhere before its entry
+  hid the entry: it was added again at every start and could not be removed.
+- **Decision.** Every `;` separates. The one entry that spans separators is Folio's own when its folder has a `;` in its name; it is
+  written, and recognised, in quotes. Adding is therefore idempotent whatever else is in the list, and removing (the setting turned
+  off, or uninstall) takes out every copy, including the ones added before this fix, leaving everything else byte for byte. Folio does
+  not repair the unmatched quote; until the user does, `folio` is found by programs and PowerShell but not by `cmd`.
+- **Repeated copies are left while the setting is on.** Folio adds no more of them; it rewrites PATH only to add or remove its entry.
+- **Length.** If the value would exceed 8,191 characters (what `cmd.exe` can work with; a variable may have 32,767) the entry is not
+  added: `UserPathChange.TooLong`, in the log like the other outcomes. A longer existing value is left alone and an entry in it can
+  still be removed.
+- **Platforms:** Windows only: the registry value, `;` and `cmd`'s quotes. macOS and Linux separate with `:` and have no quoting; how the
+  `folio` command gets on PATH there is not decided here (ADR 0842).

@@ -139,7 +139,7 @@ public sealed class LinkIndexSnapshot
     /// <summary>Documents that could not be read or decoded as text.</summary>
     public int DocumentsUnreadable { get; }
 
-    /// <summary>Documents with more links than <see cref="LinkIndexLimits.MaxLinksPerDocument"/>; the rest of their links were not checked.</summary>
+    /// <summary>Documents with more links than <see cref="LinkIndexLimits.MaxLinksPerDocument"/>; the rest of their links were not checked (also one beyond the scanner's bounds, or with a link that could not be checked).</summary>
     public int DocumentsWithTruncatedLinks { get; }
 
     /// <summary>The folder has more files than <see cref="LinkIndexLimits.MaxFiles"/>: listing stopped there.</summary>

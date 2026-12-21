@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Folio.Core.Paths;
@@ -136,7 +137,7 @@ public static partial class TectonicLogParser
                     Match l = TexLinePattern().Match(lines[j]);
                     if (l.Success)
                     {
-                        lineNumber = int.Parse(l.Groups["line"].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        lineNumber = LineNumber(l.Groups["line"]);
                         detail = lines[j].TrimEnd();
                         end = j + 1; // the line after l.<n> continues the context
                         break;
@@ -154,7 +155,7 @@ public static partial class TectonicLogParser
             {
                 string message = fle.Groups["msg"].Value.Trim();
                 result.Add(Make(LatexDiagnosticSeverity.Error, KindOfError(message), fle.Groups["file"].Value,
-                    int.Parse(fle.Groups["line"].Value, System.Globalization.CultureInfo.InvariantCulture), TrimTrailingDots(message), null, resolver));
+                    LineNumber(fle.Groups["line"]), TrimTrailingDots(message), null, resolver));
                 continue;
             }
 
@@ -177,7 +178,7 @@ public static partial class TectonicLogParser
                 }
 
                 Match onLine = InputLinePattern().Match(message);
-                int? lineNumber = onLine.Success ? int.Parse(onLine.Groups["line"].Value, System.Globalization.CultureInfo.InvariantCulture) : null;
+                int? lineNumber = onLine.Success ? LineNumber(onLine.Groups["line"]) : null;
                 string source = warning.Groups["source"].Value;
                 string full = source == "LaTeX" ? message : $"{source}: {message}";
                 result.Add(Make(LatexDiagnosticSeverity.Warning, KindOfWarning(message), Current(stack), lineNumber, full, null, resolver));
@@ -192,7 +193,7 @@ public static partial class TectonicLogParser
                 {
                     if (box.Groups[group].Success)
                     {
-                        lineNumber = int.Parse(box.Groups[group].Value, System.Globalization.CultureInfo.InvariantCulture);
+                        lineNumber = LineNumber(box.Groups[group]);
                         break;
                     }
                 }
@@ -255,7 +256,7 @@ public static partial class TectonicLogParser
                     message = message[2..].Trim();
                 }
 
-                int lineNumber = int.Parse(located.Groups["line"].Value, System.Globalization.CultureInfo.InvariantCulture);
+                int? lineNumber = LineNumber(located.Groups["line"]);
                 LatexDiagnosticKind kind = severity == LatexDiagnosticSeverity.Error ? KindOfError(message)
                     : BadBoxPattern().IsMatch(message) ? LatexDiagnosticKind.BadBox : KindOfWarning(message);
                 yield return Make(severity, kind, located.Groups["file"].Value, lineNumber, TrimTrailingDots(message), null, resolver);
@@ -299,6 +300,10 @@ public static partial class TectonicLogParser
 
         return MissingFilePattern().IsMatch(message) ? LatexDiagnosticKind.MissingFile : LatexDiagnosticKind.Warning;
     }
+
+    /// <summary>The line number, or null for digits too long to be one: the problem is still reported, without a place to go to.</summary>
+    private static int? LineNumber(Group digits) =>
+        int.TryParse(digits.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out int line) ? line : null;
 
     private static LatexDiagnostic Make(
         LatexDiagnosticSeverity severity, LatexDiagnosticKind kind, string? file, int? line, string message, string? detail, FileResolver resolver) =>

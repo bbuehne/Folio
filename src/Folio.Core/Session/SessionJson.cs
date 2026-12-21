@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Folio.Core.IO;
 
 namespace Folio.Core.Session;
 
@@ -59,11 +60,7 @@ internal static class SessionJson
         JsonNode? root;
         try
         {
-            root = JsonNode.Parse(bytes, nodeOptions: null, new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            });
+            root = TolerantJson.Parse(bytes);
         }
         catch (JsonException ex)
         {

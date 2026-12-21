@@ -11,6 +11,8 @@ namespace Folio.Core.Tests.Links;
 /// </summary>
 public sealed class LinkScannerTests
 {
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     private sealed record SlugCase(string Name, string Markdown, string[] Slugs);
 
     public static TheoryData<string> SlugCaseNames()
@@ -45,7 +47,7 @@ public sealed class LinkScannerTests
     public void Heading_slugs_match_the_preview_for_the_shared_vectors(string name)
     {
         SlugCase c = LoadCases().Single(x => x.Name == name);
-        Assert.Equal(c.Slugs, MarkdownLinkScanner.Scan(c.Markdown).HeadingSlugs);
+        Assert.Equal(c.Slugs, MarkdownLinkScanner.Scan(c.Markdown, cancellationToken: Ct).HeadingSlugs);
     }
 
     [Fact]
@@ -70,7 +72,7 @@ public sealed class LinkScannerTests
             + "[r]: other.md\n"
             + "[shortcut]: <space name.md>\n"
             + "[collapsed]: ./c.md 'title'\n";
-        ScannedLinks scan = MarkdownLinkScanner.Scan(text);
+        ScannedLinks scan = MarkdownLinkScanner.Scan(text, cancellationToken: Ct);
 
         Assert.Equal(
             [
@@ -93,7 +95,7 @@ public sealed class LinkScannerTests
             + "<!--\n[commented](d.md)\n-->\n\n"
             + "Note[^1] and escaped \\[not](e.md).\n\n"
             + "[^1]: Footnote with [a link](f.md).\n";
-        ScannedLinks scan = MarkdownLinkScanner.Scan(text);
+        ScannedLinks scan = MarkdownLinkScanner.Scan(text, cancellationToken: Ct);
         Assert.Equal(["f.md"], scan.Links.Select(l => l.Target));
     }
 
@@ -101,7 +103,7 @@ public sealed class LinkScannerTests
     public void Raw_HTML_in_Markdown_contributes_links_images_and_ids()
     {
         const string text = "# Top\n\n<a id=\"custom\" href=\"x.md\">x</a> <img src='pic.png'> <a name=old></a>\n\n<div id=\"block\">\n<a href=\"in-block.md\">y</a>\n</div>\n";
-        ScannedLinks scan = MarkdownLinkScanner.Scan(text);
+        ScannedLinks scan = MarkdownLinkScanner.Scan(text, cancellationToken: Ct);
         Assert.Equal(
             [("x.md", LinkReferenceKind.Link), ("pic.png", LinkReferenceKind.Image), ("in-block.md", LinkReferenceKind.Link)],
             scan.Links.Select(l => (l.Target, l.Kind)));
@@ -113,7 +115,7 @@ public sealed class LinkScannerTests
     public void A_badge_image_inside_a_link_and_escapes_and_entities_in_destinations_are_read()
     {
         const string text = "[![build](badge.svg)](ci/status.md) [paren](a_(b).md) [esc](my\\_file.md) [ent](caf&eacute;.md)\n";
-        ScannedLinks scan = MarkdownLinkScanner.Scan(text);
+        ScannedLinks scan = MarkdownLinkScanner.Scan(text, cancellationToken: Ct);
         Assert.Equal(["ci/status.md", "badge.svg", "a_(b).md", "my_file.md", "café.md"], scan.Links.Select(l => l.Target));
         Assert.Equal(LinkReferenceKind.Image, scan.Links[1].Kind);
     }
@@ -122,10 +124,10 @@ public sealed class LinkScannerTests
     public void The_link_cap_truncates_and_says_so()
     {
         string text = string.Concat(Enumerable.Range(0, 10).Select(i => $"[l{i}](f{i}.md)\n"));
-        ScannedLinks scan = MarkdownLinkScanner.Scan(text, maxLinks: 3);
+        ScannedLinks scan = MarkdownLinkScanner.Scan(text, maxLinks: 3, cancellationToken: Ct);
         Assert.Equal(3, scan.Links.Count);
         Assert.True(scan.LinksTruncated);
-        Assert.False(MarkdownLinkScanner.Scan(text).LinksTruncated);
+        Assert.False(MarkdownLinkScanner.Scan(text, cancellationToken: Ct).LinksTruncated);
     }
 
     [Fact]
@@ -134,7 +136,7 @@ public sealed class LinkScannerTests
         const string html = "<!doctype html>\n<html><head><link href=\"style.css\" rel=\"stylesheet\"></head>\n<body>\n"
             + "<h1 id=\"intro\">Intro</h1>\n<a name=\"legacy\"></a>\n  <a href=\"other.html#part\">o</a>\n<img src=\"pic.png\">\n"
             + "<video src=\"clip.mp4\" poster=\"poster.jpg\"></video>\n</body></html>\n";
-        ScannedLinks scan = HtmlLinkScanner.Scan(html);
+        ScannedLinks scan = HtmlLinkScanner.Scan(html, cancellationToken: Ct);
         Assert.Equal(
             [
                 ("style.css", LinkReferenceKind.Link),
@@ -149,6 +151,6 @@ public sealed class LinkScannerTests
         Assert.Equal("<a href=\"other.html#part\">o</a>", other.Context);
         Assert.Equal(["intro", "legacy"], scan.ExplicitIds.Order(StringComparer.Ordinal));
         Assert.False(scan.HasBaseElement);
-        Assert.True(HtmlLinkScanner.Scan("<html><head><base href=\"https://example.com/\"></head><body><a href=\"x.html\">x</a></body></html>").HasBaseElement);
+        Assert.True(HtmlLinkScanner.Scan("<html><head><base href=\"https://example.com/\"></head><body><a href=\"x.html\">x</a></body></html>", cancellationToken: Ct).HasBaseElement);
     }
 }

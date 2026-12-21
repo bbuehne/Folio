@@ -344,4 +344,56 @@ public sealed class WorkspaceFileIndexTests
             throw new XunitException("every query must have been measured");
         }
     }
+
+    /// <summary>A file system whose listing fails in a way nobody expects (not an I/O or access error).</summary>
+    private sealed class BrokenFileSystem : IWorkspaceFileSystem
+    {
+        public bool Broken { get; set; } = true;
+
+        public IEnumerable<WorkspaceEntry> EnumerateDirectory(string directoryPath) =>
+            Broken ? throw new InvalidOperationException("Unexpected.") : [new WorkspaceEntry("a.md", IsDirectory: false, Length: 1, IsReparsePoint: false)];
+
+        public byte[] ReadFile(string filePath, long maxBytes) => throw new FileNotFoundException(filePath);
+
+        public bool DirectoryExists(string path) => path.EndsWith("synthetic", StringComparison.Ordinal);
+
+        public bool FileExists(string path) => false;
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_ends_the_build_with_an_error_and_the_next_one_recovers()
+    {
+        var fs = new BrokenFileSystem();
+        using var index = new WorkspaceFileIndex(@"C:\synthetic", new WorkspaceFileEnumerator(fs), refreshDelay: Quick);
+        index.Start();
+        await index.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(index.IsBuilding);
+        Assert.Equal("Unexpected.", index.Error);
+
+        fs.Broken = false;
+        index.Invalidate();
+        await index.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Null(index.Error);
+        Assert.Equal(["a.md"], Paths(index));
+    }
+
+    [Fact]
+    public async Task A_subscriber_that_throws_does_not_leave_the_index_building()
+    {
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md");
+        using var index = new WorkspaceFileIndex(temp.Path);
+        int calls = 0;
+        index.Changed += (_, _) =>
+        {
+            if (Interlocked.Increment(ref calls) > 1)
+            {
+                throw new InvalidOperationException("Subscriber."); // not on Start's own call
+            }
+        };
+        index.Start();
+        await index.WhenIdleAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.False(index.IsBuilding);
+        Assert.Equal(["a.md"], Paths(index));
+    }
 }

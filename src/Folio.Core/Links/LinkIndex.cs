@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Folio.Core.Documents;
 using Folio.Core.Paths;
 using Folio.Core.Preview;
@@ -133,7 +134,7 @@ public sealed class LinkIndex : IDisposable
         }
     }
 
-    /// <summary>Why the last update failed (the folder cannot be listed), or null.</summary>
+    /// <summary>Why the last update failed (the folder cannot be listed, or an unexpected error), or null.</summary>
     public string? Error
     {
         get
@@ -285,6 +286,7 @@ public sealed class LinkIndex : IDisposable
     private void RunLoop()
     {
         CancellationToken ct = _cts.Token;
+        ExceptionDispatchInfo? subscriber = null;
         while (true)
         {
             bool rescan;
@@ -309,7 +311,7 @@ public sealed class LinkIndex : IDisposable
                 _pendingDirty.Clear();
             }
 
-            RaiseChanged();
+            Raise();
             string? error = null;
             LinkIndexSnapshot snapshot;
             int read = 0;
@@ -328,8 +330,9 @@ public sealed class LinkIndex : IDisposable
 
                 return;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex)
             {
+                // The folder cannot be listed, or anything else: an update that ends without saying so would show as running for ever.
                 error = ex.Message;
                 _files = new Dictionary<string, string>(PathPolicy.Comparer);
                 _documents = new Dictionary<string, DocumentState>(PathPolicy.Comparer);
@@ -354,12 +357,27 @@ public sealed class LinkIndex : IDisposable
         }
 
         // Subscribers hear of the new snapshot before WhenIdleAsync completes, so a test or automation that waited sees it applied.
-        RaiseChanged();
+        Raise();
         lock (_gate)
         {
             if (!_running && !_refreshPending)
             {
                 _idle.TrySetResult();
+            }
+        }
+
+        subscriber?.Throw();
+
+        // A subscriber that fails must not end the update half way: its exception is thrown when the update is done.
+        void Raise()
+        {
+            try
+            {
+                RaiseChanged();
+            }
+            catch (Exception ex)
+            {
+                subscriber ??= ExceptionDispatchInfo.Capture(ex);
             }
         }
     }
@@ -407,7 +425,7 @@ public sealed class LinkIndex : IDisposable
                     continue;
                 }
 
-                documents[file.FullPath] = Read(file.FullPath, file.RelativePath, file.Length);
+                documents[file.FullPath] = Read(file.FullPath, file.RelativePath, file.Length, ct);
                 read++;
             }
 
@@ -424,7 +442,7 @@ public sealed class LinkIndex : IDisposable
             ct.ThrowIfCancellationRequested();
             if (_documents.TryGetValue(path, out DocumentState? known))
             {
-                _documents[path] = Read(known.FullPath, known.RelativePath, known.Length);
+                _documents[path] = Read(known.FullPath, known.RelativePath, known.Length, ct);
                 read++;
             }
         }
@@ -432,7 +450,20 @@ public sealed class LinkIndex : IDisposable
         return read;
     }
 
-    private DocumentState Read(string fullPath, string relativePath, long listedLength)
+    /// <summary>Reads and scans one document. Whatever goes wrong with it is its own problem: it counts as unreadable, the others go on.</summary>
+    private DocumentState Read(string fullPath, string relativePath, long listedLength, CancellationToken ct)
+    {
+        try
+        {
+            return ReadAndScan(fullPath, relativePath, listedLength, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new DocumentState(fullPath, relativePath, listedLength, IsMarkdown(fullPath), DocumentStatus.Unreadable, null);
+        }
+    }
+
+    private DocumentState ReadAndScan(string fullPath, string relativePath, long listedLength, CancellationToken ct)
     {
         bool markdown = IsMarkdown(fullPath);
         if (listedLength > Limits.MaxDocumentBytes)
@@ -440,16 +471,7 @@ public sealed class LinkIndex : IDisposable
             return new DocumentState(fullPath, relativePath, listedLength, markdown, DocumentStatus.TooLarge, null);
         }
 
-        byte[] bytes;
-        try
-        {
-            bytes = _fileSystem.ReadFile(fullPath, Limits.MaxDocumentBytes + 1);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return new DocumentState(fullPath, relativePath, listedLength, markdown, DocumentStatus.Unreadable, null);
-        }
-
+        byte[] bytes = _fileSystem.ReadFile(fullPath, Limits.MaxDocumentBytes + 1);
         if (bytes.LongLength > Limits.MaxDocumentBytes)
         {
             return new DocumentState(fullPath, relativePath, bytes.LongLength, markdown, DocumentStatus.TooLarge, null);
@@ -461,8 +483,8 @@ public sealed class LinkIndex : IDisposable
         }
 
         ScannedLinks links = markdown
-            ? MarkdownLinkScanner.Scan(text, Limits.MaxLinksPerDocument)
-            : HtmlLinkScanner.Scan(text, Limits.MaxLinksPerDocument);
+            ? MarkdownLinkScanner.Scan(text, Limits.MaxLinksPerDocument, ct)
+            : HtmlLinkScanner.Scan(text, Limits.MaxLinksPerDocument, ct);
         return new DocumentState(fullPath, relativePath, bytes.LongLength, markdown, DocumentStatus.Read, links);
     }
 
@@ -489,15 +511,21 @@ public sealed class LinkIndex : IDisposable
 
             read++;
             ScannedLinks links = document.Links!;
-            if (links.LinksTruncated)
-            {
-                truncated++;
-            }
-
+            bool incomplete = links.LinksTruncated;
             foreach (LinkReference link in links.Links)
             {
-                Check(document, link);
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    Check(document, link);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    incomplete = true; // a target nothing can be made of: the document counts as not fully checked, the others go on
+                }
             }
+
+            truncated += incomplete ? 1 : 0;
         }
 
         var frozen = new Dictionary<string, IReadOnlyList<Backlink>>(backlinks.Count, PathPolicy.Comparer);
@@ -640,22 +668,13 @@ public sealed class LinkIndex : IDisposable
         string[] candidates = wanted.StartsWith(IdPrefix, StringComparison.Ordinal) ? [wanted, wanted[IdPrefix.Length..]] : [wanted];
         foreach (string candidate in candidates)
         {
-            if (links.ExplicitIds.Contains(candidate) || links.HeadingSlugs.Contains(candidate, StringComparer.Ordinal))
+            if (links.ExplicitIds.Contains(candidate) || links.HasSlug(candidate, ignoreCase: false))
             {
                 return true;
             }
         }
 
-        foreach (string candidate in candidates)
-        {
-            string lower = candidate.ToLowerInvariant();
-            if (links.HeadingSlugs.Any(slug => string.Equals(slug.ToLowerInvariant(), lower, StringComparison.Ordinal)))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return candidates.Any(candidate => links.HasSlug(candidate, ignoreCase: true));
     }
 
     private static bool HasAnchor(DocumentState document, string fragment) => HasAnchor(document.Links!, document.IsMarkdown, fragment);

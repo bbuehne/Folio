@@ -2,6 +2,7 @@ using ChangeMarksMode = Folio.Core.Bridge.Protocol.ChangeMarksMode;
 using WatchMode = Folio.Core.Changes.WatchMode;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Folio.Core.IO;
 
 namespace Folio.Core.Settings;
 
@@ -25,12 +26,6 @@ internal static class SettingsSchema
     /// Its key layout equals version 1, so the only step is stamping the version.
     /// </summary>
     public static IReadOnlyList<SettingsMigration> DefaultMigrations { get; } = [new SettingsMigration(0, _ => { })];
-
-    public static readonly JsonDocumentOptions ReadOptions = new()
-    {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
 
     /// <summary>The key of the watch mode new tabs start in (ADR 0838).</summary>
     public const string WatchModeDefaultKey = "watchMode.default";
@@ -139,9 +134,9 @@ internal static class SettingsSchema
         JsonNode? node;
         try
         {
-            node = JsonNode.Parse(bytes, null, ReadOptions);
+            node = TolerantJson.Parse(bytes);
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (JsonException ex)
         {
             return Fail(SettingsDiagnosticCode.InvalidJson, $"The settings file is not valid JSON: {ex.Message}", notes);
         }
@@ -213,9 +208,19 @@ internal static class SettingsSchema
 
         List<SettingsDiagnostic> diagnostics = [.. tree.Notes];
         FolioSettings settings = FolioSettings.Defaults;
-        foreach (SettingDescriptor descriptor in All)
+        try
         {
-            settings = descriptor.Read(settings, tree.Root, diagnostics);
+            foreach (SettingDescriptor descriptor in All)
+            {
+                settings = descriptor.Read(settings, tree.Root, diagnostics);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Not expected (TolerantJson has checked the tree), but this runs in the store's constructor and in its watcher's timer
+            // callback, where an exception would end the process: a file Folio cannot read is a diagnostic, whatever the reason.
+            TreeResult failed = Fail(SettingsDiagnosticCode.InvalidJson, $"The settings file could not be read: {ex.Message}", []);
+            return new ParseResult(null, null, failed.Fatal, [failed.Fatal!]);
         }
 
         return new ParseResult(settings, tree.Root, null, diagnostics);

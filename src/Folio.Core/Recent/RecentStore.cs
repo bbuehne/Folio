@@ -509,11 +509,7 @@ public sealed class RecentStore : IDisposable
         JsonNode? root;
         try
         {
-            root = JsonNode.Parse(bytes, nodeOptions: null, new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            });
+            root = TolerantJson.Parse(bytes);
         }
         catch (JsonException ex)
         {

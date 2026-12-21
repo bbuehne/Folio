@@ -90,8 +90,7 @@ public sealed class WindowPlacementStore
     {
         try
         {
-            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return JsonNode.Parse(stream) is JsonObject root && root["windows"] is JsonObject windows ? (JsonObject)windows.DeepClone() : null; // detached: the caller re-parents it
+            return TolerantJson.Parse(SharedFile.ReadAllBytes(_filePath)) is JsonObject root && root["windows"] is JsonObject windows ? (JsonObject)windows.DeepClone() : null; // detached: the caller re-parents it
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
         {

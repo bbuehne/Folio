@@ -77,6 +77,21 @@ public sealed record HtmlPreviewSessionOptions
 
     /// <summary>The wait between two looks at the page while a print settles.</summary>
     internal Func<TimeSpan, CancellationToken, Task> PrintDelay => PrintDelayOverride ?? ((delay, token) => Task.Delay(delay, TimeProvider, token));
+
+    /// <summary>
+    /// How long changes to files the page loaded must pause before a Live view reloads (folio-7kw.9, ADR 0402 addendum). The
+    /// monitor already coalesces each file's own burst (75 ms quiet, 400 ms cap); this joins changes to several files.
+    /// </summary>
+    public TimeSpan ServedFileDelay { get; init; } = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The longest a Live view waits after the first such change while changes keep coming.</summary>
+    public TimeSpan ServedFileMaxDelay { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Files of one page load that are watched (<see cref="Core.Preview.ServedFileWatch.MaxFiles"/>).</summary>
+    public int MaxServedFiles { get; init; } = Core.Preview.ServedFileWatch.DefaultMaxFiles;
+
+    /// <summary>Distinct folders of one page load that are watched (<see cref="Core.Preview.ServedFileWatch.MaxFolders"/>).</summary>
+    public int MaxServedFolders { get; init; } = Core.Preview.ServedFileWatch.DefaultMaxFolders;
 }
 
 /// <summary>
@@ -136,6 +151,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _tab.HtmlView = this; // Copy as Rich Text of the rendered view (folio-u6y.8)
         _context.HtmlSettingsChanged += OnHtmlSettingsChanged;
         _context.SettingsChanged += OnHtmlSettingsChanged; // largeFile.previewThresholdBytes (folio-8gx.9)
+        CreateServedWatch(); // files the page loads (folio-7kw.9)
         Recompute(reload: true, why: "opened");
     }
 
@@ -235,7 +251,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         get
         {
             HtmlViewState state = State;
-            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null);
+            return state.Notice ?? (state.LiveReloadPaused ? PausedNotice(PreviewThresholdBytes) : null) ?? _staleNotice;
         }
     }
 
@@ -355,6 +371,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         _disposed = true;
         _editTimer?.Dispose();
         _editTimer = null;
+        DisposeServedFiles();
         _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab.DocumentChanged -= OnDocumentChanged;
         _tab.PreviewHeadingRevealRequested -= OnPreviewHeadingRevealRequested;
@@ -429,6 +446,9 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
                     Recompute(reload: true, why: "view shown while live reload was paused");
                 }
 
+                break;
+            case nameof(DocumentTabViewModel.WatchMode):
+                OnWatchModeChanged();
                 break;
             case nameof(DocumentTabViewModel.EffectiveZoom):
                 Volatile.Write(ref _zoom, _tab.EffectiveZoom);
@@ -543,6 +563,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
 
         var next = new HtmlViewState(folder, host, documentUri, scripts, remote, ++_servedRevision, notice);
         Volatile.Write(ref _state, next);
+        ResetServedFiles(); // the new page asks for its files again (folio-7kw.9)
         if (_blockedRemote != 0)
         {
             _blockedRemote = 0; // a new load counts its own refusals

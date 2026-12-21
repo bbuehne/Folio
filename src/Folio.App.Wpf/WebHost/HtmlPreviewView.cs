@@ -991,6 +991,9 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         string headersCommon = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n"
             + "Content-Security-Policy: " + UserContentPolicy.ContentSecurityPolicy(state.ScriptsEnabled) + "\r\n"
             + "Permissions-Policy: " + UserContentPolicy.PermissionsPolicy;
+        // The load this request belongs to: Folio's navigation in progress or shown (a request of the page being replaced carries
+        // the older revision, which the session ignores; folio-7kw.9).
+        long pageRevision = _navigationRevision;
         CoreWebView2Deferral deferral = e.GetDeferral();
         Interlocked.Increment(ref _requestsInFlight);
         _ = Task.Run(() =>
@@ -1015,6 +1018,11 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
             try
             {
                 byte[]? bytes = UserContentFiles.Read(file.Path!);
+                if (bytes is not null)
+                {
+                    _session.NoteServedFile(pageRevision, file.Path!); // watched for changes on disk (folio-7kw.9)
+                }
+
                 return bytes is null
                     ? (Bytes: null, Type: null, Status: 403, Reason: "file too large")
                     : (Bytes: bytes, Type: file.ContentType, Status: 200, Reason: null);

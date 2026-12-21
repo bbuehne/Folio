@@ -1,0 +1,166 @@
+using Folio.Core.Preview;
+using Folio.Core.Tests.Documents;
+using Folio.Core.Watching;
+using Xunit;
+
+namespace Folio.Core.Tests.Preview;
+
+/// <summary>
+/// <see cref="ServedFileWatch"/> and <see cref="FolderEntryWatcher"/> (folio-7kw.9, ADR 0402 addendum): the set of files a page
+/// loaded, one children-only watch per folder, the caps, Reset and Enabled; and the real stamp-based watcher on a temp folder.
+/// </summary>
+public sealed class ServedFileWatchTests
+{
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "folio-served");
+
+    private static string At(params string[] parts) => Path.Combine([Root, .. parts]);
+
+    [Fact]
+    public void Each_folder_of_the_set_is_watched_once_and_only_files_of_the_set_are_reported()
+    {
+        var watcher = new FakeFolderWatcher();
+        var changed = new List<string>();
+        using var watch = new ServedFileWatch(watcher, changed.Add);
+
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("site", "style.css")));
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("site", "app.js")));
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("site", "img", "logo.png")));
+        Assert.Equal(ServedFileAddResult.AlreadyPresent, watch.Add(At("site", "STYLE.CSS"))); // PathIdentity: case-insensitive on Windows
+
+        Assert.Equal(3, watch.Count);
+        Assert.Equal(2, watch.FolderCount);
+        Assert.Equal([At("site"), At("site", "img")], watcher.Active.Select(a => a.Folder).Order());
+
+        watcher.Raise(At("site", "style.css"));
+        watcher.Raise(At("site", "index.html")); // the document (never in the set) and other siblings: not reported
+        watcher.Raise(At("site", "img", "logo.png"));
+        Assert.Equal([At("site", "style.css"), At("site", "img", "logo.png")], changed);
+    }
+
+    [Fact]
+    public void Reset_forgets_the_files_and_stops_every_watch()
+    {
+        var watcher = new FakeFolderWatcher();
+        var changed = new List<string>();
+        using var watch = new ServedFileWatch(watcher, changed.Add);
+        watch.Add(At("site", "style.css"));
+        watch.Add(At("site", "img", "a.png"));
+
+        watch.Reset();
+
+        Assert.Equal(0, watch.Count);
+        Assert.Empty(watcher.Active);
+        watcher.RaiseOnAll(At("site", "style.css")); // a late event of a stopped watch
+        Assert.Empty(changed);
+        Assert.False(watch.Contains(At("site", "style.css")));
+    }
+
+    [Fact]
+    public void The_file_and_folder_caps_bound_what_is_watched()
+    {
+        var watcher = new FakeFolderWatcher();
+        using var watch = new ServedFileWatch(watcher, _ => { }, maxFiles: 3, maxFolders: 2);
+
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("a", "1.css")));
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("b", "1.css")));
+        Assert.Equal(ServedFileAddResult.OverCap, watch.Add(At("c", "1.css"))); // a third folder
+        Assert.Equal(ServedFileAddResult.Added, watch.Add(At("a", "2.css")));    // same folder, within the file cap
+        Assert.Equal(ServedFileAddResult.OverCap, watch.Add(At("a", "3.css")));  // a fourth file
+        Assert.Equal(3, watch.Count);
+        Assert.Equal(2, watcher.Active.Count);
+        Assert.Equal(ServedFileWatch.DefaultMaxFiles, new ServedFileWatch(watcher, _ => { }).MaxFiles);
+    }
+
+    [Fact]
+    public void Disabled_watches_nothing_and_enabling_again_watches_the_sets_folders()
+    {
+        var watcher = new FakeFolderWatcher();
+        var changed = new List<string>();
+        using var watch = new ServedFileWatch(watcher, changed.Add);
+        watch.Add(At("site", "style.css"));
+
+        watch.Enabled = false; // a Static tab
+        Assert.Empty(watcher.Active);
+        watch.Add(At("site", "img", "a.png")); // still collected, not watched
+        Assert.Empty(watcher.Active);
+        watcher.RaiseOnAll(At("site", "style.css"));
+        Assert.Empty(changed);
+
+        watch.Enabled = true;
+        Assert.Equal(2, watcher.Active.Count);
+        watcher.Raise(At("site", "img", "a.png"));
+        Assert.Equal([At("site", "img", "a.png")], changed);
+    }
+
+    [Fact]
+    public void Dispose_stops_the_watches()
+    {
+        var watcher = new FakeFolderWatcher();
+        var watch = new ServedFileWatch(watcher, _ => { });
+        watch.Add(At("site", "style.css"));
+        watch.Dispose();
+        Assert.Empty(watcher.Active);
+        Assert.Throws<ObjectDisposedException>(() => watch.Add(At("site", "x.css")));
+    }
+
+    [Fact]
+    public async Task The_real_watcher_reports_a_rewritten_file_by_its_stamps()
+    {
+        using var dir = new TempDirectory();
+        string css = dir.File("style.css");
+        await File.WriteAllTextAsync(css, "p { color: red; }", TestContext.Current.CancellationToken);
+        await using var watcher = new FolderEntryWatcher(new FileChangeMonitorOptions { QuietPeriod = TimeSpan.FromMilliseconds(20), MaxDelay = TimeSpan.FromMilliseconds(100) });
+        var seen = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watch = new ServedFileWatch(watcher, p => seen.TrySetResult(p));
+        watch.Add(css);
+
+        // The monitor's baseline listing runs on its own loop right after the watch is added; a write before it would be the baseline.
+        // Write until the change is reported (each write changes the size), at most 20 times over ~10 s.
+        for (int i = 1; i <= 20 && !seen.Task.IsCompleted; i++)
+        {
+            await File.WriteAllTextAsync(css, "p { color: blue; }" + new string(' ', i), TestContext.Current.CancellationToken);
+            await Task.WhenAny(seen.Task, Task.Delay(500, TestContext.Current.CancellationToken));
+        }
+
+        Assert.True(seen.Task.IsCompleted, "no change reported");
+        Assert.Equal(PathPolicy.Normalize(css), await seen.Task, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class FakeFolderWatcher : IFolderEntryWatcher
+    {
+        public List<(string Folder, Action<string> Callback)> Active { get; } = [];
+
+        private readonly List<(string Folder, Action<string> Callback)> _all = [];
+
+        public IDisposable WatchChildren(string folder, Action<string> onChanged)
+        {
+            var entry = (PathPolicy.Normalize(folder), onChanged);
+            Active.Add(entry);
+            _all.Add(entry);
+            return new Handle(() => Active.Remove(entry));
+        }
+
+        public void Raise(string path)
+        {
+            string folder = Path.GetDirectoryName(path)!;
+            foreach (var (_, callback) in Active.Where(a => string.Equals(a.Folder, folder, StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                callback(path);
+            }
+        }
+
+        /// <summary>Calls even stopped watches' callbacks, as an event already on its way would.</summary>
+        public void RaiseOnAll(string path)
+        {
+            foreach (var (_, callback) in _all.ToList())
+            {
+                callback(path);
+            }
+        }
+
+        private sealed class Handle(Action dispose) : IDisposable
+        {
+            public void Dispose() => dispose();
+        }
+    }
+}

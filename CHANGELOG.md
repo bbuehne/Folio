@@ -11,6 +11,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **Edit > Undo, Redo, Cut, Copy, Paste and Select All.** They act on the text box you are typing in, or on the document in the view you are in: the editor, the rendered Markdown or CSV view (Copy and Select All), or an HTML page (Copy and Select All). Cut and Paste are off for read-only documents, Undo and Redo when there is nothing to undo. The keyboard shortcuts work exactly as before. (folio-tdo, ADR 0851)
 - **Getting Started.** A short page on what Folio is for and how to watch files that agents change. It opens on the first start after Setup and from the Help menu. (folio-tdo, ADR 0731 amendment)
 
+- **The HTML view follows the files a page loads.** When a stylesheet, script, image, font or frame page that an HTML document loaded from its folder changes on disk, the rendered view reloads by itself (a Live tab) and keeps your place, once for several files written together. In a Monitored tab the view's notice names the changed file and Reload shows it; a Static tab does not watch. Up to 256 files in 16 folders per page are watched; files are checked by size and time, never read for this. (folio-7kw.9, ADR 0402 addendum)
+
 - **The folders Find in Files and Quick Open skip are a setting.** Settings > Files > Search lists the folder names that are left out at any depth, `node_modules`, `.git`, `bin` and `obj` to begin with. Add, change or remove names (a folder name only, no path; the list may be empty), or reset to the four. A change applies to the next search and to Quick Open's file list as it refreshes a moment later. The folder tree and the live watch still treat those four names specially. (folio-y2u.12, ADR 0508 addendum)
 
 ### Changed

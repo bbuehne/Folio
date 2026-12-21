@@ -62,3 +62,58 @@ Status: Accepted (revisit).
   and passing now.
 - Platforms: the scripts are plain DOM and live in Core; a macOS/iOS WebKit view runs the same ones (`ResizeObserver` and
   `behavior: 'instant'` exist in WebKit). Nothing stored.
+
+## Addendum (folio-7kw.9, 2026-12-21): reload when a file the page loaded changes on disk
+
+Status: Accepted (revisit).
+
+**Context.** The view reloaded for the document (edits, changes from disk) but not when a stylesheet, script, image, font,
+frame document or fetched data file it served from the folder changed. Agents often rewrite those next to the page.
+
+**Decision.**
+
+- **What is watched: what was actually served.** The request filter (`HtmlPreviewView.ServeLocal`) reports every local file it
+  answered with 200 from disk (not the document, which is the buffer) to `HtmlPreviewSession.NoteServedFile(revision, path)`,
+  tagged with the revision of Folio's navigation the request belongs to. A request of the page being replaced carries the older
+  revision and is ignored. Every new load (any new revision: an edit, a change from disk, Reload, scripts or remote toggles, or
+  this reload) empties the set; the page fills it again as it asks for files. Remote content is out of scope.
+- **How: stamps, one watch per folder.** Core's `ServedFileWatch` keeps the set (paths normalized with `PathPolicy.Normalize`,
+  compared with `PathIdentity`) and opens one children-only folder watch per distinct folder through `IFolderEntryWatcher`. The
+  real one, `FolderEntryWatcher`, is an app-wide `FileChangeMonitor` of its own (as the LaTeX dependency watcher, apart from the
+  documents' monitor) using `WatchFolderChildren`: one non-recursive `FileSystemWatcher` per folder, the monitor's coalescing
+  (75 ms quiet, 400 ms cap), a storm becomes one listing, a 30 s listing as a safety net, and **no file is opened or read**: a
+  change is a different size or last write time, a creation, deletion or rename (SPEC 5.4). A change to an entry not in the set
+  (the document, other siblings) is dropped.
+- **Caps.** At most 256 files (`ServedFileWatch.DefaultMaxFiles`) and 16 folders (`DefaultMaxFolders`) per page load
+  (`HtmlPreviewSessionOptions.MaxServedFiles`/`MaxServedFolders`); past either cap a file is not watched and the log says so once
+  per load. Such a page still reloads for the document and on Reload.
+- **Watch mode (ADR 0838), per tab:**
+  - **Live**: the view reloads through `Recompute(reload: true)`, the same reload as Reload, so the reader's place is kept
+    (this ADR and folio-e6o). Debounced: 300 ms after the last change (`ServedFileDelay`), at most 2 s after the first
+    (`ServedFileMaxDelay`), so an agent writing a stylesheet and a script together costs one reload. While live reload is paused
+    above the preview limit (folio-8gx.9) it behaves as Monitored.
+  - **Monitored**: nothing reloads; the view's notice (beside Reload) says "`style.css`, which this page loaded, changed on disk.
+    Reload shows it." Reload (or any other new load) clears it. **Not** the document's "Changed on disk" banner and tab dot: their
+    Reload, Show changes and Keep mine are about the document's text, which did not change, and the state machine would have to
+    treat a sibling as the document. The notice keeps Monitored's meaning (shown, loaded on the user's command) within the view.
+  - **Static**: no folder is watched (the set is still collected, so switching back needs no reload to know the files).
+  - Switching: Live to Monitored or Static turns a waiting reload into the notice; Monitored to Live with the notice showing
+    reloads at once; Static to Live or Monitored watches the set's folders again with a fresh baseline.
+
+**Consequences / known gaps.**
+
+- A change between the file being read for the page and the monitor's baseline listing of its folder (milliseconds) is taken as
+  the baseline and not reported; likewise a change made while the tab was Static. Reload shows it. Closing this would need stamps
+  recorded at serve time and compared with the first listing; not done.
+- The view may reload while hidden only in state (a new revision); a hidden view loads when shown (as before).
+- Tests: Core `ServedFileWatchTests` (set, one watch per folder, caps, reset, enabled, dispose, and the real `FolderEntryWatcher`
+  on a temp folder); ViewModels `HtmlServedFilesTests` (debounce and its cap, older revision and non-set files ignored, Monitored
+  notice and Reload, Static, mode switches, file cap, reset on a new load, paused live reload, no watcher); App.Wpf
+  `A_changed_stylesheet_restyles_the_page_while_the_document_is_unchanged_and_keeps_the_place` (real WebView2, no document
+  monitor attached).
+
+**Platforms.** The set, caps, debounce and mode rules live in Core and ViewModels and are OS-neutral; nothing is stored. The folder
+watch is behind `IFolderEntryWatcher`; the real one is Core's `FileChangeMonitor`, whose `FileSystemWatcher` works on macOS
+(FSEvents) and Linux (inotify) with the same stat poll behind it. A macOS or iOS WebKit view reports served files from its URL
+scheme handler (`WKURLSchemeHandler`) the same way the WebView2 request filter does. iOS: a companion that does not watch folders
+passes no watcher and gets the document-only behaviour.

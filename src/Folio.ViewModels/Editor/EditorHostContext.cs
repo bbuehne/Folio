@@ -177,6 +177,13 @@ public sealed class EditorHostContext
     /// </summary>
     public Latex.LatexServices? Latex { get; init; }
 
+    /// <summary>
+    /// Watches the folders of the files the isolated HTML view loaded, by stamps (folio-7kw.9, ADR 0402 addendum), so the view follows
+    /// a changed stylesheet, script or image; null when the shell has none (some tests): the view then reloads only for the document.
+    /// Owned by the shell. Set once.
+    /// </summary>
+    public IFolderEntryWatcher? HtmlServedFiles { get; init; }
+
     /// <summary>Opens local preview links in Folio; null refuses them (ADR 0232). Set by the shell once the app exists.</summary>
     public IDocumentLinkOpener? LinkOpener { get; set; }
 

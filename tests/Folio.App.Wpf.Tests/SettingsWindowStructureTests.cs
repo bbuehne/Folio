@@ -81,6 +81,25 @@ public sealed class SettingsWindowStructureTests
         });
     }
 
+    /// <summary>The Files page has the Search group with the skipped folders list (search.excludedFolders, folio-y2u.12) and its controls have ids.</summary>
+    [Fact]
+    public void The_skipped_folders_row_is_on_the_files_page_with_its_list_controls()
+    {
+        WithWindow((model, window) =>
+        {
+            model.SelectedPage = model.Pages.First(p => p.Id == "files");
+            Lay(window);
+
+            SettingRowViewModel row = model.Rows["search.excludedFolders"];
+            Assert.Equal("files", row.Info.PageId);
+            Assert.Equal(1, Logical(window).OfType<SettingCard>().Count(c => ReferenceEquals(c.Row, row)));
+            Assert.Equal(Visibility.Visible, ById<StackPanel>(window, "SettingsContent_files").Visibility);
+            Assert.Equal("Add folder to the skipped folders", AutomationProperties.GetName(ById<Button>(window, "Settings_SearchExcludedAdd")));
+            ById<TextBox>(window, "Settings_SearchExcludedNew");
+            ById<TextBlock>(window, "Settings_SearchExcludedSummary");
+        });
+    }
+
     [Fact]
     public void Every_page_has_a_content_section()
     {

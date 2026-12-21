@@ -29,7 +29,7 @@ public sealed class WorkspaceFileIndex : IDisposable
 
     private readonly object _gate = new();
     private readonly WorkspaceFileEnumerator _enumerator;
-    private readonly WorkspaceEnumerationOptions _options;
+    private WorkspaceEnumerationOptions _options;
     private readonly TimeSpan _refreshDelay;
     private readonly TimeSpan _maxRefreshWait;
     private readonly Timer _timer;
@@ -65,6 +65,22 @@ public sealed class WorkspaceFileIndex : IDisposable
         _refreshDelay = refreshDelay ?? DefaultRefreshDelay;
         _maxRefreshWait = maxRefreshWait ?? DefaultMaxRefreshWait;
         _timer = new Timer(_ => OnTimer(), null, Timeout.Infinite, Timeout.Infinite);
+    }
+
+    /// <summary>
+    /// Replaces the folder names the index skips (the <c>search.excludedFolders</c> setting changed) and schedules a rebuild as
+    /// <see cref="Invalidate"/> does, so the list follows after the refresh delay. Does nothing but remember the names before
+    /// <see cref="Start"/>.
+    /// </summary>
+    public void SetExcludedDirectoryNames(IReadOnlyList<string> names)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        lock (_gate)
+        {
+            _options = _options with { ExcludedDirectoryNames = names };
+        }
+
+        Invalidate();
     }
 
     /// <summary>Raised (on a thread-pool thread) when <see cref="Files"/>, <see cref="IsBuilding"/> or <see cref="Error"/> changed.</summary>
@@ -235,6 +251,14 @@ public sealed class WorkspaceFileIndex : IDisposable
         RaiseChanged();
     }
 
+    private WorkspaceEnumerationOptions OptionsNow()
+    {
+        lock (_gate)
+        {
+            return _options;
+        }
+    }
+
     private void Build(int generation, CancellationTokenSource cts)
     {
         CancellationToken ct = cts.Token;
@@ -242,7 +266,7 @@ public sealed class WorkspaceFileIndex : IDisposable
         string? error = null;
         try
         {
-            foreach (WorkspaceFile file in _enumerator.Enumerate(Root, _options, null, ct))
+            foreach (WorkspaceFile file in _enumerator.Enumerate(Root, OptionsNow(), null, ct))
             {
                 list.Add(new IndexedFile(file.RelativePath, file.FullPath));
                 if (list.Count % PartialBatch == 0 && !IsCompleteNow())

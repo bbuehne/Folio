@@ -887,6 +887,8 @@ public sealed class WindowViewModel : ObservableObject
         public DocumentTabViewModel? FindOpenTab(string fullPath) => window._app.FindOpenTab(fullPath);
 
         public Folio.Core.Search.ReplaceUndoStore? UndoStore => window._app.ReplaceUndoStore;
+
+        public IReadOnlyList<string> ExcludedFolders => window._app.ExcludedFolders;
     }
 
     /// <summary>The workspace's view of this window and the app.</summary>
@@ -917,6 +919,14 @@ public sealed class WindowViewModel : ObservableObject
         public IDisposable? WatchFolderChildren(string folder) => window._app.WatchFolderChildren(folder);
 
         public IDisposable? PauseAutosave() => window._app.PauseAutosave();
+
+        public IReadOnlyList<string> ExcludedFolders => window._app.ExcludedFolders;
+
+        public event EventHandler? ExcludedFoldersChanged
+        {
+            add => window._app.ExcludedFoldersChanged += value;
+            remove => window._app.ExcludedFoldersChanged -= value;
+        }
     }
 
     /// <summary>The activity feed's and follow mode's view of this window (ADR 0835).</summary>

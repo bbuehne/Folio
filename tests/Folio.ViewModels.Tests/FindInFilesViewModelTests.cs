@@ -139,6 +139,30 @@ public sealed class FindInFilesViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_skipped_folders_setting_is_read_when_a_search_starts()
+    {
+        Write("a.md", "needle\n");
+        Write("node_modules/dep.md", "needle\n");
+        Write("dist/out.md", "needle\n");
+        using FindInFilesViewModel vm = Opened(Create());
+        vm.Query = "needle";
+
+        vm.SearchNow(); // the default four names
+        await PumpUntilIdleAsync(vm);
+        Assert.Equal(["a.md", "dist/out.md"], vm.Files.Select(f => f.RelativePath));
+
+        _host.ExcludedFolders = ["dist"]; // takes effect for the next search
+        vm.SearchNow();
+        await PumpUntilIdleAsync(vm);
+        Assert.Equal(["a.md", "node_modules/dep.md"], vm.Files.Select(f => f.RelativePath));
+
+        _host.ExcludedFolders = [];
+        vm.SearchNow();
+        await PumpUntilIdleAsync(vm);
+        Assert.Equal(["a.md", "dist/out.md", "node_modules/dep.md"], vm.Files.Select(f => f.RelativePath));
+    }
+
+    [Fact]
     public async Task Options_and_globs_reach_the_engine()
     {
         Write("a.md", "Word word words\n");
@@ -538,6 +562,8 @@ public sealed class FindInFilesViewModelTests : IDisposable
     private sealed class FakeHost : IFindInFilesHost
     {
         public string? Root { get; set; }
+
+        public IReadOnlyList<string> ExcludedFolders { get; set; } = WorkspaceDefaults.ExcludedDirectoryNames;
 
         public Task<DocumentTabViewModel?> OpenFileAsync(string path) => throw new NotSupportedException("Opening is tested through a real window.");
     }

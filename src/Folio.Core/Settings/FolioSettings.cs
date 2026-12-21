@@ -331,6 +331,19 @@ public sealed record HistorySettings
 }
 
 /// <summary>
+/// Which folders Find in Files and Quick Open leave out (ADR 0508 addendum, folio-y2u.12).
+/// </summary>
+public sealed record SearchSettings
+{
+    /// <summary>
+    /// Folder names skipped at any depth by Find in Files and Quick Open (<c>search.excludedFolders</c>), compared without case.
+    /// Default <c>node_modules</c>, <c>.git</c>, <c>bin</c>, <c>obj</c> (<see cref="Workspace.WorkspaceDefaults.ExcludedDirectoryNames"/>).
+    /// May be emptied to search everywhere. See <c>WorkspaceDefaults.ValidateFolderName</c> for the rules.
+    /// </summary>
+    public StringListSetting ExcludedFolders { get; init; } = StringListSetting.From(Workspace.WorkspaceDefaults.ExcludedDirectoryNames);
+}
+
+/// <summary>
 /// The complete, validated settings snapshot. Immutable: reads are plain property reads on a
 /// snapshot, so they are cheap and thread-safe. Every property has a documented default; a settings
 /// file only needs to contain the keys the user changed. To add a setting later: add a property
@@ -372,6 +385,9 @@ public sealed record FolioSettings
 
     /// <summary>Export to PDF and Print (SPEC 5.8, ADR 0610).</summary>
     public PrintSettings Print { get; init; } = new();
+
+    /// <summary>Folders Find in Files and Quick Open skip (ADR 0508 addendum).</summary>
+    public SearchSettings Search { get; init; } = new();
 
     /// <summary>Update checks of an installed Folio (ADR 0702).</summary>
     public UpdateSettings Updates { get; init; } = new();

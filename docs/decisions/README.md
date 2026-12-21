@@ -320,6 +320,7 @@ Status meanings:
 | [0847](0847-project-identity-normalized-root.md) | Project identity: one normalized root path (worktrees map to the main repo), shared with CC-Docket, the docket server and Minuit | Accepted | 2026-12-18 |
 | [0849](0849-print-scripted-html-pages-as-shown.md) | Print and PDF of scripted HTML pages: the isolated view prints its own page, after a bounded settle | Accepted | 2026-12-18 |
 | [0851](0851-edit-menu-undo-redo-cut-copy-paste-select-all.md) | Edit menu: Undo, Redo, Cut, Copy, Paste and Select All routed to the focused surface | Accepted (revisit) | 2026-12-20 |
+| [0853](0853-a-save-never-destroys-a-version-it-did-not-see.md) | A save never destroys a version Folio did not see: the check before every save, the guard in the write, late events, undo past an outside change | Accepted (revisit) | 2026-12-21 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

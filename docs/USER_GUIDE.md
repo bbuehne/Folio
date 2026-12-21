@@ -90,6 +90,10 @@ Folio watches every open file. When another program (often an AI agent) changes 
 
 **If the file is deleted or renamed**, the banner offers to keep the tab open as unsaved text or to close it. A file that disappears and comes back within a few seconds (a common way to save) counts as a change, not a deletion.
 
+**Before every save Folio looks at the file on disk.** If another program changed it since you opened or last saved it, or the file cannot be read, Folio asks before it overwrites. Autosave never asks: it leaves the file alone and marks the tab, until you reload or save yourself. If another program writes the file at the very moment you save, your version is the one on disk, and a message tells you where the other version was kept: in Local History, or as a file in Folio's data folder (see [Where Folio keeps its files](#where-folio-keeps-its-files)).
+
+**Undo can go back past an automatic reload.** Ctrl+Z then shows the text from before the other program's change. Saving that text would replace the other version, so Folio asks first, and autosave waits. Ctrl+Y (Redo) brings the newer text back.
+
 When an agent writes many changes in a row, Folio reloads at most a few times a second and always ends on the final content.
 
 ![The banner when a file changed on disk and automatic reload is off](screenshots/guide/changed-banner-light.png)
@@ -104,7 +108,7 @@ Each tab has its own watch mode:
 
 - **Live**: changes on disk show up by themselves (the behaviour described above). This is the default.
 - **Monitored**: Folio checks the file and tells you a newer version is on disk, but loads it only when you choose Reload. The banner appears as usual, and the tab also gets a small accent-coloured dot, which you can see while another tab is selected.
-- **Static**: Folio does not check the file at all, so nothing is read, reported or reloaded. The tab can show text that is out of date. Saving a Static tab first compares the file on disk with the version the tab was based on and asks before it overwrites a file that changed.
+- **Static**: Folio does not check the file at all, so nothing is read, reported or reloaded. The tab can show text that is out of date. Saving still compares the file on disk first, as in every mode, and in a Static tab it also asks before it recreates a file that was deleted.
 
 To set a tab's mode, right-click the tab and choose **Watch for changes**; or click the mode in the status bar (bottom right); or use **Changes > Watch This File**; or run "Watch for Changes: Live", "Monitored" or "Static" from the Command Palette. The change takes effect at once: going from Static to Monitored or Live checks the file immediately. Settings > Files > **New tabs watch files** sets the mode that new tabs start in, and the mode of each tab is restored after a restart.
 
@@ -387,6 +391,7 @@ What has not been checked: no one has run Folio with a real screen reader, under
 | Settings and `preview.css` | `%APPDATA%\Folio` |
 | Session, recent files, tab colors, unsaved edits, logs, crash reports | `%LOCALAPPDATA%\Folio` |
 | Local history (earlier versions of open files; kept when Folio is uninstalled) | `%LOCALAPPDATA%\Folio\History` |
+| Versions another program wrote while Folio was saving the same file, when Local History does not have them (at most 100 files, 512 MB) | `%LOCALAPPDATA%\Folio\KeptVersions` |
 | Web view cache | `%LOCALAPPDATA%\Folio\Cache` |
 | Tectonic, its TeX packages and compiled PDFs (only after you agree to download it) | `%LOCALAPPDATA%\Folio\Cache\Tectonic` |
 

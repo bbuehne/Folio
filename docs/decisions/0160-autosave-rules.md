@@ -45,5 +45,8 @@
 
 - With autosave off, the app behaves exactly as before: no user file is written except by an explicit save.
 - With autosave on, an agent that rewrites an open file is never overwritten silently: the tab is marked and left alone.
+  **Correction 2026-12-21 (folio-yzu.1):** this was not true until [ADR 0853](0853-a-save-never-destroys-a-version-it-did-not-see.md). Autosave relied on the
+  change monitor's flag, which comes late or, when watching failed, never. Now every save reads the file first, and a version written during
+  the save itself is kept and reported rather than prevented.
 - Deferred: showing `AutosaveBlock` in the status bar. The property and its notifications exist; the status bar belongs to the shell task that owns `MainWindow.xaml`.
 - Tests: `AutosaveTests` (fake clock) cover timing, restart on edit, all skip rules, failure without a loop, settings changes, tab and window lifetime, pause, and byte-exact output.

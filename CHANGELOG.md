@@ -9,6 +9,11 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Added
 - **A clear message when the editor page and Folio do not match.** If the editor page is a different version from Folio, or Folio never answers it, you see "This part of Folio is out of date" with what to do (restart Folio; if it keeps happening, reinstall or update) instead of a blank editor. (folio-chl)
 
+### Fixed
+- **Saving never silently replaces a newer version of a file.** Folio now looks at the file on disk before every save, in Live and Monitored tabs too. If another program changed it, or it cannot be read, Folio asks; autosave leaves the file alone and marks the tab. If another program writes at the very moment Folio saves, its version is kept, and a message says where: in Local History, or in a file in Folio's data folder. (folio-yzu.1, ADR 0853)
+- **Undo past another program's change asks before the older text is saved.** Ctrl+Z works as before, but if it takes you back to the text from before an agent's change, saving asks first and autosave waits. (folio-yzu.1, ADR 0853)
+- A tab no longer jumps back to older text when a change was noticed just before you saved. (folio-yzu.1)
+
 ## [0.9.13] - 2026-12-21
 
 New menus (File, Edit, View, Changes, Tools, Window, Help) with Undo, Cut, Copy and Paste in Edit, a Help menu and Getting Started, and HTML pages that follow the files they load.

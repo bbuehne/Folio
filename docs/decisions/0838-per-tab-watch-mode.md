@@ -99,3 +99,8 @@ Callers moved: Folio.Snap manifests write `"watchMode.default": "monitored"` (ne
 the UI tests write `{ "watchMode": { "default": "monitored" } }`; both meant "old false" before.
 
 **Platforms:** unchanged (JSON key in OS-neutral settings).
+
+## Addendum 2026-12-21: the check before a save is for every mode (ADR 0853, folio-yzu.1)
+
+Live and Monitored compare the file on disk before writing too, not only Static. What stays different: a manual save in a Static tab asks before it
+recreates a deleted file.

@@ -454,11 +454,32 @@ public sealed class DocumentChangeStateMachineTests
         h.Unreadable("The process cannot access the file.");
         Assert.Equal(ExternalChangeKind.Unreadable, h.Machine.Notice!.Kind);
         Assert.Contains("cannot access", h.Machine.Notice.Detail, StringComparison.Ordinal);
-        Assert.False(h.Machine.RequiresOverwriteConfirmation);
+        Assert.True(h.Machine.RequiresOverwriteConfirmation); // it changed and nobody knows to what: a save asks (ADR 0853)
 
         h.Changed("two\n");
         Assert.Equal("two\n", h.Buffer.Text);
         Assert.Null(h.Machine.Notice);
+    }
+
+    [Theory]
+    [InlineData(ReloadOutcome.BufferDirty)]
+    [InlineData(ReloadOutcome.Busy)]
+    [InlineData(ReloadOutcome.Failed)]
+    public void AReloadThatEndsAfterASave_IsNotRetriedWithContentTheSaveReplaced(ReloadOutcome outcome)
+    {
+        var h = new MachineHarness("one\n") { AutoApply = false };
+        h.Changed("two\n");
+        Assert.True(h.Machine.IsReloadInFlight);
+
+        h.Type("mine\n");
+        h.Run(h.Machine.OnSynced(MachineHarness.Disk("mine\n").Disk)); // saved while the reload was still running
+        h.Dirty = false;
+        h.Run(h.Machine.OnReloadCompleted(outcome, h.State));
+        h.RunFor(TimeSpan.FromSeconds(10));
+
+        Assert.Single(h.Reloads);
+        Assert.Null(h.Machine.Notice);
+        Assert.False(h.Machine.RequiresOverwriteConfirmation);
     }
 
     [Fact]

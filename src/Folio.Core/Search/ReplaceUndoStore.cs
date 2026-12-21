@@ -30,6 +30,12 @@ public sealed class ReplaceUndoStore : IDisposable
     /// <summary>The store's folder.</summary>
     public string Directory { get; }
 
+    /// <summary>
+    /// Where a version another program wrote during a replace or its undo is copied (ADR 0853). Set once at start-up; null leaves
+    /// such a version in the backup file beside the target.
+    /// </summary>
+    public KeptVersionStore? KeptVersions { get; set; }
+
     /// <summary>Starts the undo record of one Replace in Files.</summary>
     public ReplaceUndoRun BeginRun()
     {
@@ -285,7 +291,10 @@ public sealed class ReplaceUndoRun
         _store.Forget(this);
     }
 
-    private static UndoFileOutcome Restore(Entry entry)
+    /// <summary>See <see cref="ReplaceUndoStore.KeptVersions"/>.</summary>
+    internal KeptVersionStore? KeptVersions => _store.KeptVersions;
+
+    private UndoFileOutcome Restore(Entry entry)
     {
         DiskState written = entry.Written!;
         UndoFileOutcome Changed(string reason) => new(entry.Path, UndoFileResult.ChangedSince, reason);
@@ -333,8 +342,13 @@ public sealed class ReplaceUndoRun
 
         try
         {
-            AtomicWriter.Write(entry.Path, new EncodedDocument(original, hash), overwrite: true, CancellationToken.None);
-            return new UndoFileOutcome(entry.Path, UndoFileResult.Restored, null);
+            WriteResult result = AtomicWriter.Write(
+                entry.Path, new EncodedDocument(original, hash), overwrite: true, new SaveGuard([written.Sha256], KeptVersions), CancellationToken.None);
+            return new UndoFileOutcome(entry.Path, UndoFileResult.Restored, ReplaceInFilesApplier.DisplacedReason(result));
+        }
+        catch (DocumentSaveException ex) when (ex.Reason == SaveFailureReason.ChangedOnDisk)
+        {
+            return Changed("It changed after Replace in Files, so it was not restored.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

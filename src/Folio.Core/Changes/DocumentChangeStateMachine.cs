@@ -52,6 +52,7 @@ public sealed class DocumentChangeStateMachine
     private DiskContent? _pending;
     private DiskContent? _inFlight;
     private bool _inFlightExplicit;
+    private bool _inFlightSuperseded;
     private DateTimeOffset? _lastReloadAt;
     private DateTimeOffset? _reloadDueAt;
     private DateTimeOffset? _graceDueAt;
@@ -106,13 +107,13 @@ public sealed class DocumentChangeStateMachine
     /// <summary>
     /// True while saving would write over something on disk the user has not acknowledged, so Save must ask first and
     /// autosave must not write (SPEC 5.4 "saving then asks to overwrite"): the buffer is diverged, a change or deletion
-    /// notice is waiting, or a deletion is inside its grace period (an autosave would otherwise recreate the file).
+    /// notice is waiting (also one whose content could not be read, ADR 0853), or a deletion is inside its grace period (an autosave would otherwise recreate the file).
     /// </summary>
     public bool RequiresOverwriteConfirmation =>
         _diverged
         || _graceDueAt is not null
-        || Notice?.Kind is ExternalChangeKind.ChangedOnDisk or ExternalChangeKind.Diverged or ExternalChangeKind.LineEndingsOnly or ExternalChangeKind.Deleted
-        || (Notice?.Kind == ExternalChangeKind.Unreadable && Notice.Disk is not null);
+        || Notice?.Kind is ExternalChangeKind.ChangedOnDisk or ExternalChangeKind.Diverged or ExternalChangeKind.LineEndingsOnly
+            or ExternalChangeKind.Deleted or ExternalChangeKind.Unreadable;
 
     /// <summary>
     /// The host learned that the buffer differs from the file in a way the machine did not see (a restored tab whose file
@@ -261,6 +262,7 @@ public sealed class DocumentChangeStateMachine
         _diverged = false;
         _detached = false;
         _retries = 0;
+        _inFlightSuperseded = _inFlight is not null; // a reload still running carries content older than this sync
         SetNotice(null, effects);
         return effects;
     }
@@ -277,7 +279,21 @@ public sealed class DocumentChangeStateMachine
         bool wasExplicit = _inFlightExplicit;
         _inFlight = null;
         _inFlightExplicit = false;
+        bool superseded = _inFlightSuperseded;
+        _inFlightSuperseded = false;
         DateTimeOffset now = _time.GetUtcNow();
+        if (superseded && outcome != ReloadOutcome.Applied)
+        {
+            // Folio saved or re-read the file meanwhile: what the reload carried is no longer on disk, so neither retry nor report it.
+            _retries = 0;
+            if (_pending is { } newer)
+            {
+                Evaluate(newer, buffer, effects, now);
+            }
+
+            return effects;
+        }
+
         switch (outcome)
         {
             case ReloadOutcome.Applied:

@@ -83,6 +83,12 @@ public sealed class AppPaths
     /// <see cref="CacheDirectory"/>: history cannot be regenerated.
     /// </summary>
     public string HistoryDirectory => Path.Combine(LocalRoot, "History");
+
+    /// <summary>
+    /// Versions another program wrote while Folio was saving the same file, when local history does not hold them (ADR 0853). Not under
+    /// <see cref="CacheDirectory"/>: they cannot be regenerated.
+    /// </summary>
+    public string KeptVersionsDirectory => Path.Combine(LocalRoot, "KeptVersions");
     public string LogsDirectory => Path.Combine(LocalRoot, "Logs");
     public string CrashDirectory => Path.Combine(LocalRoot, "Crash");
     public string CacheDirectory => Path.Combine(LocalRoot, "Cache");

@@ -17,7 +17,8 @@ namespace Folio.Core.Search;
 /// <para><b>Stale files are refused.</b> Right before each write the file is read again and its hash, length and last write
 /// time must equal the plan's (<see cref="FileReplacePlan.Fingerprint"/>); an agent's rewrite after the search makes the file
 /// "changed since the search". A write by another program in the moment between that check and the replace cannot be
-/// excluded on Windows (there is no compare-and-swap on a path); the window is the duration of one atomic save.</para>
+/// excluded on Windows (there is no compare-and-swap on a path), but it is not lost: the save guard keeps that version and the
+/// outcome says where (ADR 0853).</para>
 /// <para>One file's failure never stops the others. Nothing here throws for a file; every outcome is reported.</para>
 /// </remarks>
 public static class ReplaceInFilesApplier
@@ -129,7 +130,12 @@ public static class ReplaceInFilesApplier
         WriteResult written;
         try
         {
-            written = AtomicWriter.Write(plan.FullPath, new EncodedDocument(output, ContentHash.Compute(output)), overwrite: true, CancellationToken.None);
+            written = AtomicWriter.Write(plan.FullPath, new EncodedDocument(output, ContentHash.Compute(output)), overwrite: true, new SaveGuard([expected.Sha256], undo?.KeptVersions), CancellationToken.None);
+        }
+        catch (DocumentSaveException ex) when (ex.Reason == SaveFailureReason.ChangedOnDisk)
+        {
+            undo?.Discard(kept);
+            return Skip(ReplacePlanner.ChangedSinceSearchReason);
         }
         catch (DocumentSaveException ex)
         {
@@ -147,8 +153,13 @@ public static class ReplaceInFilesApplier
             undo!.MarkWritten(kept, written.Disk);
         }
 
-        return new FileReplaceOutcome(plan.FullPath, plan.RelativePath, FileReplaceResult.Replaced, edits.Length, null);
+        return new FileReplaceOutcome(plan.FullPath, plan.RelativePath, FileReplaceResult.Replaced, edits.Length, DisplacedReason(written));
     }
+
+    /// <summary>The sentence for the user when a write displaced another program's version, or null.</summary>
+    internal static string? DisplacedReason(WriteResult written) => written.Displaced is { } other
+        ? $"Another program wrote this file at the same moment. Its version was kept: {other.Path}"
+        : null;
 
     /// <summary>
     /// The new bytes: <paramref name="original"/> with the bytes of each edit's span swapped for the encoded replacement.

@@ -117,7 +117,7 @@ public enum FileReplaceResult
 /// <param name="RelativePath">Path from the workspace root, '/'-separated.</param>
 /// <param name="Result">Replaced, skipped or failed.</param>
 /// <param name="Replacements">Replacements made (0 unless Replaced).</param>
-/// <param name="Reason">For Skipped and Failed: a sentence for the user.</param>
+/// <param name="Reason">For Skipped and Failed: a sentence for the user. For Replaced: null, or where another program's version was kept (ADR 0853).</param>
 public sealed record FileReplaceOutcome(string FullPath, string RelativePath, FileReplaceResult Result, int Replacements, string? Reason);
 
 /// <summary>How restoring one file by Undo Replace in Files ended.</summary>

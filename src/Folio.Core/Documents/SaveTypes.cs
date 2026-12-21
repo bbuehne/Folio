@@ -46,6 +46,60 @@ public enum SaveFailureReason
     /// <see cref="DocumentSaveException.BackupPath"/>.
     /// </summary>
     OriginalInBackup,
+
+    /// <summary>
+    /// The file does not hold what the caller expected (<see cref="SaveGuard"/>): another program wrote it. Nothing was written; its
+    /// version is still on disk. Only for in-place writes, which see the content before they overwrite it (ADR 0853).
+    /// </summary>
+    ChangedOnDisk,
+}
+
+/// <summary>
+/// What a save may replace (ADR 0853): the hashes of the content the caller loaded, saved or was told to overwrite. Anything else
+/// found in the file was written by another program after the caller looked, and is not destroyed.
+/// </summary>
+/// <param name="ExpectedSha256">Acceptable content hashes (64 lowercase hex characters).</param>
+/// <param name="Keep">Where a displaced version is copied; null leaves it in the backup file beside the target.</param>
+public sealed record SaveGuard(IReadOnlyList<string> ExpectedSha256, KeptVersionStore? Keep)
+{
+    /// <summary>
+    /// Test seam: runs right before the replace, and right before an in-place write looks at the file for the last time.
+    /// Production code never sets it.
+    /// </summary>
+    internal Action? BeforeCommit { get; init; }
+
+    internal bool Expects(string sha256) => ExpectedSha256.Contains(sha256, StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>A version another program wrote that a save displaced (<see cref="SaveGuard"/>). It was not deleted.</summary>
+/// <param name="Path">Where the bytes are now.</param>
+/// <param name="Sha256">Their hash; null when they could not be read back, so Folio does not know whether they were new.</param>
+/// <param name="Bytes">The bytes; null when they could not be read back.</param>
+public sealed record DisplacedVersion(string Path, string? Sha256, ReadOnlyMemory<byte>? Bytes);
+
+/// <summary>What a look at a file found (<see cref="DocumentFile.ReadDiskVersionAsync"/>).</summary>
+public enum DiskVersionStatus
+{
+    /// <summary>The file was read.</summary>
+    Present = 0,
+
+    /// <summary>There is no file at the path.</summary>
+    Missing,
+
+    /// <summary>The file is there, or may be, but could not be read.</summary>
+    Unreadable,
+}
+
+/// <summary>The content of a file at one moment.</summary>
+/// <param name="Status">Whether it could be read.</param>
+/// <param name="Sha256">Hash of the content when <see cref="DiskVersionStatus.Present"/>.</param>
+/// <param name="Bytes">The content when it was read into memory.</param>
+/// <param name="Error">Why it could not be read.</param>
+public sealed record DiskVersion(DiskVersionStatus Status, string? Sha256 = null, ReadOnlyMemory<byte>? Bytes = null, string? Error = null)
+{
+    /// <summary>True when the file was read and holds exactly <paramref name="sha256"/>.</summary>
+    public bool Is(string? sha256) =>
+        Status == DiskVersionStatus.Present && sha256 is not null && string.Equals(Sha256, sha256, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>A save did not happen. Unless <see cref="BackupPath"/> is set, the target file is unchanged.</summary>
@@ -97,7 +151,14 @@ public sealed record SaveResult(TextDocument Document, DiskState Disk, SaveMetho
     /// (ADR 0833) without reading the file back. Set by <see cref="DocumentFile"/>; null when a caller built the result itself.
     /// </summary>
     public ReadOnlyMemory<byte>? Bytes { get; init; }
+
+    /// <summary>A newer version of another program that this save displaced, or null (the usual case).</summary>
+    public DisplacedVersion? Displaced { get; init; }
 }
 
 /// <summary>Result of writing encoded bytes.</summary>
-public sealed record WriteResult(DiskState Disk, SaveMethod Method, IReadOnlyList<string> LeftoverFiles);
+public sealed record WriteResult(DiskState Disk, SaveMethod Method, IReadOnlyList<string> LeftoverFiles)
+{
+    /// <summary>A newer version of another program that this write displaced, or null (the usual case).</summary>
+    public DisplacedVersion? Displaced { get; init; }
+}

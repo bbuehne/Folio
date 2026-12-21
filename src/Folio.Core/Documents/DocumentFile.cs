@@ -68,7 +68,22 @@ public static class DocumentFile
         ArgumentNullException.ThrowIfNull(document);
         DiskState disk = document.Disk
             ?? throw new InvalidOperationException("The document has no file yet; use SaveAsAsync.");
-        return SaveToAsync(document, disk.Path, overwrite: true, selfSave, cancellationToken);
+        return SaveToAsync(document, disk.Path, overwrite: true, selfSave, guard: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Like <see cref="SaveAsync(TextDocument, ISelfSaveRegistry?, CancellationToken)"/>; a version <paramref name="guard"/> does not
+    /// expect is never destroyed (ADR 0853): see <see cref="SaveResult.Displaced"/> and <see cref="SaveFailureReason.ChangedOnDisk"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document has never been saved, or is read-only.</exception>
+    /// <exception cref="DocumentEncodingException">The text cannot be represented in its encoding; nothing was written.</exception>
+    /// <exception cref="DocumentSaveException">The write failed; see <see cref="DocumentSaveException.Reason"/>.</exception>
+    public static Task<SaveResult> SaveAsync(TextDocument document, ISelfSaveRegistry? selfSave, SaveGuard? guard, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        DiskState disk = document.Disk
+            ?? throw new InvalidOperationException("The document has no file yet; use SaveAsAsync.");
+        return SaveToAsync(document, disk.Path, overwrite: true, selfSave, guard, cancellationToken);
     }
 
     /// <summary>
@@ -97,11 +112,27 @@ public static class DocumentFile
         string path,
         bool overwrite,
         ISelfSaveRegistry? selfSave,
+        CancellationToken cancellationToken = default) =>
+        SaveAsAsync(document, path, overwrite, selfSave, guard: null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="SaveAsAsync(TextDocument, string, bool, ISelfSaveRegistry?, CancellationToken)"/>; a version
+    /// <paramref name="guard"/> does not expect is never destroyed (ADR 0853).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The document is read-only (use <see cref="TextDocument.ConvertEncoding"/> first).</exception>
+    /// <exception cref="DocumentEncodingException">The text cannot be represented in its encoding; nothing was written.</exception>
+    /// <exception cref="DocumentSaveException">The write failed.</exception>
+    public static Task<SaveResult> SaveAsAsync(
+        TextDocument document,
+        string path,
+        bool overwrite,
+        ISelfSaveRegistry? selfSave,
+        SaveGuard? guard,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return SaveToAsync(document, Path.GetFullPath(path), overwrite, selfSave, cancellationToken);
+        return SaveToAsync(document, Path.GetFullPath(path), overwrite, selfSave, guard, cancellationToken);
     }
 
     /// <summary>
@@ -130,6 +161,20 @@ public static class DocumentFile
         EncodedDocument encoded,
         bool overwrite,
         ISelfSaveRegistry? selfSave,
+        CancellationToken cancellationToken = default) =>
+        WriteAsync(path, encoded, overwrite, selfSave, guard: null, cancellationToken);
+
+    /// <summary>
+    /// <see cref="WriteAsync(string, EncodedDocument, bool, ISelfSaveRegistry?, CancellationToken)"/>; a version
+    /// <paramref name="guard"/> does not expect is never destroyed (ADR 0853).
+    /// </summary>
+    /// <exception cref="DocumentSaveException">The write failed.</exception>
+    public static Task<WriteResult> WriteAsync(
+        string path,
+        EncodedDocument encoded,
+        bool overwrite,
+        ISelfSaveRegistry? selfSave,
+        SaveGuard? guard,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -137,7 +182,7 @@ public static class DocumentFile
         string fullPath = Path.GetFullPath(path);
         if (selfSave is null)
         {
-            return Task.Run(() => AtomicWriter.Write(fullPath, encoded, overwrite, cancellationToken), cancellationToken);
+            return Task.Run(() => AtomicWriter.Write(fullPath, encoded, overwrite, guard, cancellationToken), cancellationToken);
         }
 
         return Task.Run(
@@ -145,7 +190,7 @@ public static class DocumentFile
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 using SelfSaveRegistration registration = selfSave.Register(fullPath, encoded.Sha256);
-                WriteResult result = AtomicWriter.Write(fullPath, encoded, overwrite, cancellationToken);
+                WriteResult result = AtomicWriter.Write(fullPath, encoded, overwrite, guard, cancellationToken);
                 registration.MarkWritten();
                 return result;
             },
@@ -157,11 +202,16 @@ public static class DocumentFile
         string path,
         bool overwrite,
         ISelfSaveRegistry? selfSave,
+        SaveGuard? guard,
         CancellationToken cancellationToken)
     {
         EncodedDocument encoded = await Task.Run(() => DocumentCodec.Encode(document), cancellationToken).ConfigureAwait(false);
-        WriteResult written = await WriteAsync(path, encoded, overwrite, selfSave, cancellationToken).ConfigureAwait(false);
-        return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles) { Bytes = encoded.Bytes };
+        WriteResult written = await WriteAsync(path, encoded, overwrite, selfSave, guard, cancellationToken).ConfigureAwait(false);
+        return new SaveResult(document.WithDisk(written.Disk), written.Disk, written.Method, written.LeftoverFiles)
+        {
+            Bytes = encoded.Bytes,
+            Displaced = written.Displaced,
+        };
     }
 
     private static DocumentLoadResult Load(string fullPath, DocumentLoadOptions options, CancellationToken cancellationToken)
@@ -201,11 +251,40 @@ public static class DocumentFile
 
     /// <summary>
     /// Hash of a file's current bytes, read with full sharing. The file is read into memory and closed before it is hashed,
-    /// so it is open only for the read (ADR 0375). Used by the Static save check (ADR 0838) and by tests.
+    /// so it is open only for the read (ADR 0375).
     /// </summary>
     public static async Task<string> ComputeDiskHashAsync(string path, CancellationToken cancellationToken = default)
     {
         byte[] bytes = await SharedFile.ReadUpToAsync(path, Array.MaxLength, cancellationToken).ConfigureAwait(false);
         return ContentHash.Compute(bytes);
+    }
+
+    /// <summary>
+    /// What the file holds right now, for the check before a save and for judging a late change event (ADR 0853). Read off the
+    /// caller's thread with full sharing, closed before it is hashed; a brief hold by another process (antivirus, a rename under
+    /// way) is retried for about 0.15 s. I/O problems are an answer (<see cref="DiskVersionStatus"/>), never an exception.
+    /// </summary>
+    public static Task<DiskVersion> ReadDiskVersionAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return Task.Run(
+            () =>
+            {
+                try
+                {
+                    byte[] bytes = [];
+                    AtomicFile.RetryTransient(() => bytes = SharedFile.ReadAllBytes(path));
+                    return new DiskVersion(DiskVersionStatus.Present, ContentHash.Compute(bytes), bytes);
+                }
+                catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    return new DiskVersion(DiskVersionStatus.Missing);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    return new DiskVersion(DiskVersionStatus.Unreadable, Error: e.Message);
+                }
+            },
+            cancellationToken);
     }
 }

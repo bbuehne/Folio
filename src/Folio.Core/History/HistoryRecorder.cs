@@ -173,6 +173,9 @@ public sealed class HistoryRecorder : IAsyncDisposable
     /// <summary>True while history is on.</summary>
     public bool IsEnabled => _store.Options.Enabled;
 
+    /// <summary>The clock that times versions captured without a time of their own.</summary>
+    public TimeProvider Clock => _clock;
+
     /// <summary>The store the versions go to (the History panel lists and reads through it).</summary>
     public IHistoryStore Store => _store;
 

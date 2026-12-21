@@ -252,7 +252,7 @@ The rendered view's find bar does not search diagrams, the bodies of closed sect
 
 ![Quick Open](screenshots/guide/quick-open-light.png)
 
-**Find in Files** (Ctrl+Shift+F, or Edit > Find in Files) searches the text of every file in the folder. It supports plain text and regular expressions, include and exclude patterns, and groups results by file. Click a result to open the file at that line. It skips `node_modules`, `.git`, `bin` and `obj`, and follows `.gitignore`. Esc cancels a search, then closes the panel.
+**Find in Files** (Ctrl+Shift+F, or Edit > Find in Files) searches the text of every file in the folder. It supports plain text and regular expressions, include and exclude patterns, and groups results by file. Click a result to open the file at that line. It skips `node_modules`, `.git`, `bin` and `obj` (and the same for Quick Open), and follows `.gitignore`. Change the skipped folder names in **Settings > Files > Search**; a change applies to the next search and to Quick Open's file list a moment later, when it refreshes. Esc cancels a search, then closes the panel.
 
 ![Find in Files](screenshots/guide/find-in-files-light.png)
 
@@ -311,7 +311,7 @@ There are eight pages. This is the Appearance page:
 | Page | What is on it |
 |---|---|
 | **Appearance** | Colour theme (System, Light or Dark; System follows Windows, including high contrast). Document zoom. Interface size. Follow the Windows text size. |
-| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. |
+| **Files** | How new tabs watch their file (Live, Monitored or Static; see Watch mode). Save automatically (off by default) and its delay. Restore unsaved changes (hot exit). Open files in Raw, Rendered or Split. The large file limit above which live preview is off. Folders searches skip: the folder names Find in Files and Quick Open leave out (node_modules, .git, bin and obj to begin with); add, change or remove names, or reset to the four. |
 | **Editor** | Word wrap, line numbers, font size, minimap. |
 | **Preview** | Use my own preview stylesheet (see below). A pointer to the privacy settings. |
 | **Privacy and security** | Markdown: load remote images and content. HTML: run scripts; let pages load remote content. |

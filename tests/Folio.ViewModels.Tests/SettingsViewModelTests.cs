@@ -449,6 +449,119 @@ public sealed class SettingsViewModelTests
         Assert.True(vm.HasHistoryExclusions);
     }
 
+    // ---- the skipped folders (search.excludedFolders, folio-y2u.12) ----
+
+    private static string[] StoredFolders(SettingsHarness h) => [.. h.Store.Current.Search.ExcludedFolders];
+
+    [Fact]
+    public void The_skipped_folders_list_shows_the_four_defaults_and_has_a_row_in_the_catalog()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        Assert.Equal(["node_modules", ".git", "bin", "obj"], vm.ExcludedFolders.Rows.Select(r => r.Text));
+        Assert.Equal("4 folders.", vm.ExcludedFolders.Summary);
+        Assert.False(vm.ExcludedFolders.AddCommand.CanExecute(null));
+        Assert.Equal("files.search", vm.Rows["search.excludedFolders"].Info.GroupId);
+        Assert.Equal("4 folders", vm.Rows["search.excludedFolders"].Info.Format!(FolioSettings.Defaults));
+        Assert.Equal("Skipped folder .git", vm.ExcludedFolders.Rows[1].EditName);
+    }
+
+    [Fact]
+    public void A_skipped_folder_is_trimmed_added_and_saved_and_a_duplicate_without_case_is_refused()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.ExcludedFolders.NewText = "  dist ";
+        Assert.True(vm.ExcludedFolders.AddCommand.CanExecute(null));
+        vm.ExcludedFolders.AddCommand.Execute(null);
+
+        Assert.Equal(["node_modules", ".git", "bin", "obj", "dist"], StoredFolders(h));
+        Assert.Equal(string.Empty, vm.ExcludedFolders.NewText);
+        Assert.Equal("5 folders.", vm.ExcludedFolders.Summary);
+
+        vm.ExcludedFolders.NewText = "DIST";
+        vm.ExcludedFolders.AddCommand.Execute(null);
+        Assert.Equal("That folder is already in the list.", vm.ExcludedFolders.NewError);
+        Assert.Equal(5, StoredFolders(h).Length);
+    }
+
+    [Theory]
+    [InlineData("src/lib", "folder separator")]
+    [InlineData("a*", "cannot contain")]
+    [InlineData(" ", "cannot be empty")]
+    public void An_invalid_skipped_folder_shows_why_and_is_not_saved(string typed, string reason)
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        vm.ExcludedFolders.NewText = typed;
+        vm.ExcludedFolders.AddCommand.Execute(null);
+
+        Assert.Contains(reason, vm.ExcludedFolders.NewError, StringComparison.Ordinal);
+        Assert.Equal(typed, vm.ExcludedFolders.NewText);
+        Assert.Equal(4, StoredFolders(h).Length);
+
+        vm.ExcludedFolders.NewText = typed + "x"; // typing clears the error
+        Assert.Null(vm.ExcludedFolders.NewError);
+    }
+
+    [Fact]
+    public void A_skipped_folder_can_be_edited_and_removed_and_the_list_can_be_emptied()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        StringListRowViewModel row = vm.ExcludedFolders.Rows[0];
+        row.Text = " vendor ";
+        Assert.Equal(["vendor", ".git", "bin", "obj"], StoredFolders(h));
+        Assert.Same(row, vm.ExcludedFolders.Rows[0]); // the edited row is kept, not rebuilt
+
+        row.Text = "a/b";
+        Assert.NotNull(row.Error);
+        Assert.Equal(["vendor", ".git", "bin", "obj"], StoredFolders(h));
+
+        Assert.Equal("Remove .git from the skipped folders", vm.ExcludedFolders.Rows[1].RemoveName);
+        while (vm.ExcludedFolders.Rows.Count > 0)
+        {
+            vm.ExcludedFolders.Rows[0].RemoveCommand.Execute(null);
+        }
+
+        Assert.Empty(StoredFolders(h));
+        Assert.False(vm.ExcludedFolders.HasItems);
+        Assert.StartsWith("No folders are skipped", vm.ExcludedFolders.Summary, StringComparison.Ordinal);
+        Assert.Contains("\"excludedFolders\"", h.ReadFile(), StringComparison.Ordinal); // an empty list differs from the default, so it is written
+    }
+
+    [Fact]
+    public void Reset_to_default_restores_the_four_names_and_the_list_follows_the_store()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+        h.Store.Update(s => s with { Search = s.Search with { ExcludedFolders = StringListSetting.From(["x"]) } });
+        Assert.Equal(["x"], vm.ExcludedFolders.Rows.Select(r => r.Text));
+        Assert.True(vm.Rows["search.excludedFolders"].IsChanged);
+
+        h.Store.ResetToDefault("search.excludedFolders");
+
+        Assert.Equal(["node_modules", ".git", "bin", "obj"], vm.ExcludedFolders.Rows.Select(r => r.Text));
+        Assert.False(vm.Rows["search.excludedFolders"].IsChanged);
+    }
+
+    [Fact]
+    public void The_skipped_folders_row_is_found_by_settings_search()
+    {
+        using var h = new SettingsHarness();
+        using SettingsViewModel vm = Create(h);
+
+        foreach (string term in new[] { "node_modules", "quick open", "find in files", "skip" })
+        {
+            vm.SearchText = term;
+            Assert.True(vm.Rows["search.excludedFolders"].IsVisible, term);
+        }
+    }
+
     [Fact]
     public void Range_ends_are_accepted()
     {

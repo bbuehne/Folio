@@ -178,6 +178,27 @@ public sealed class WorkspaceFileIndexTests
     }
 
     [Fact]
+    public async Task SetExcludedDirectoryNames_changes_what_the_next_rebuild_skips()
+    {
+        using var temp = new TempDirectory();
+        Write(temp.Path, "a.md");
+        Write(temp.Path, "node_modules/dep.js");
+        Write(temp.Path, "dist/out.js");
+        using var index = new WorkspaceFileIndex(temp.Path, refreshDelay: Quick);
+        index.Start();
+        await index.WhenIdleAsync(Ct);
+        Assert.Equal(["a.md", "dist/out.js"], Paths(index)); // the default four names
+
+        index.SetExcludedDirectoryNames(["dist"]);
+        await index.WhenIdleAsync(Ct);
+        Assert.Equal(["a.md", "node_modules/dep.js"], Paths(index));
+
+        index.SetExcludedDirectoryNames([]);
+        await index.WhenIdleAsync(Ct);
+        Assert.Equal(["a.md", "dist/out.js", "node_modules/dep.js"], Paths(index));
+    }
+
+    [Fact]
     public async Task A_burst_of_invalidations_causes_one_rebuild_and_the_old_list_serves_until_it_finishes()
     {
         using var temp = new TempDirectory();

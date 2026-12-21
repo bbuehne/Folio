@@ -503,6 +503,12 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _commands.NotifyAllEnabledChanged();
     }
 
+    /// <summary><c>search.excludedFolders</c> changed (raised on the thread that changed the settings; folio-y2u.12).</summary>
+    internal event EventHandler? ExcludedFoldersChanged;
+
+    /// <summary>The folders Find in Files and Quick Open skip now (<c>search.excludedFolders</c>; the default four without settings).</summary>
+    internal IReadOnlyList<string> ExcludedFolders => CurrentSettings.Search.ExcludedFolders;
+
     /// <summary><c>editor.zoom</c> changed (any thread): every tab gets the new default; tabs without their own zoom follow it (ADR 0734).</summary>
     private void OnSettingsChangedForZoom(object? sender, SettingsChangedEventArgs e)
     {
@@ -510,6 +516,11 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             double zoom = e.NewSettings.Editor.Zoom;
             _dispatcher.Post(() => ApplyDefaultZoom(zoom));
+        }
+
+        if (e.OldSettings.Search.ExcludedFolders != e.NewSettings.Search.ExcludedFolders)
+        {
+            ExcludedFoldersChanged?.Invoke(this, EventArgs.Empty);
         }
 
         if (e.OldSettings.Display.ColorTabsByRepository != e.NewSettings.Display.ColorTabsByRepository)

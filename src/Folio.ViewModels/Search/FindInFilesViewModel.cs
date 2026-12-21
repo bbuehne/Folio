@@ -22,6 +22,9 @@ internal interface IFindInFilesHost
 
     /// <summary>Where Replace in Files keeps originals for Undo (ADR 0825); null: no Undo.</summary>
     Folio.Core.Search.ReplaceUndoStore? UndoStore => null;
+
+    /// <summary>Folder names every search skips (<c>search.excludedFolders</c>), read when a search starts; the default four unless the host has settings.</summary>
+    IReadOnlyList<string> ExcludedFolders => Folio.Core.Workspace.WorkspaceDefaults.ExcludedDirectoryNames;
 }
 
 /// <summary>
@@ -405,6 +408,7 @@ public sealed class FindInFilesViewModel : ObservableObject, IDisposable
             WholeWord = _wholeWord,
             Include = _include,
             Exclude = _exclude,
+            ExcludedDirectoryNames = _host.ExcludedFolders,
         };
 
         _session ??= new FindInFilesSession(_engineFactory());

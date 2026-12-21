@@ -12,6 +12,56 @@ public static class WorkspaceDefaults
     /// </summary>
     public static IReadOnlyList<string> ExcludedDirectoryNames { get; } = ["node_modules", ".git", "bin", "obj"];
 
+    /// <summary>Most folder names the <c>search.excludedFolders</c> setting holds.</summary>
+    public const int MaxExcludedFolders = 100;
+
+    /// <summary>Longest folder name, in characters (the Windows limit for one path segment).</summary>
+    public const int MaxExcludedFolderNameLength = 255;
+
+    /// <summary>
+    /// Why <paramref name="name"/> cannot be an entry of <c>search.excludedFolders</c>, or null when it can. An entry is the name of
+    /// one folder, matched exactly (without case) at any depth: not empty, no leading or trailing space, no path separator, none of
+    /// <c>: * ? " &lt; &gt; |</c> or a control character (Windows allows none of them in a name, so the entry could never match),
+    /// no trailing dot (which also refuses <c>.</c> and <c>..</c>), at most <see cref="MaxExcludedFolderNameLength"/> characters.
+    /// </summary>
+    public static string? ValidateFolderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return "a folder name cannot be empty";
+        }
+
+        if (name.Length > MaxExcludedFolderNameLength)
+        {
+            return $"a folder name can have at most {MaxExcludedFolderNameLength} characters";
+        }
+
+        if (name.AsSpan().IndexOfAny('\\', '/') >= 0)
+        {
+            return "a folder name cannot contain a folder separator (\\ or /); give one folder name, not a path";
+        }
+
+        if (name != name.Trim())
+        {
+            return "a folder name cannot start or end with a space";
+        }
+
+        if (name.EndsWith('.'))
+        {
+            return "a folder name cannot end with a dot (so it is not . or .. either)";
+        }
+
+        foreach (char c in name)
+        {
+            if (c < ' ' || c is ':' or '*' or '?' or '"' or '<' or '>' or '|')
+            {
+                return "a folder name cannot contain : * ? \" < > | or a control character";
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Ignore files larger than this are read only up to it (1 MiB); a real .gitignore is a few KB.</summary>
     public const long MaxIgnoreFileBytes = 1024 * 1024;
 }

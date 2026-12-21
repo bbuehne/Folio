@@ -38,6 +38,16 @@ internal interface IWorkspaceHost
 
     /// <summary>Holds autosave off while a rename runs; null when autosave is not attached.</summary>
     IDisposable? PauseAutosave();
+
+    /// <summary>Folder names Quick Open's file list skips (<c>search.excludedFolders</c>); the default four when no settings are attached.</summary>
+    IReadOnlyList<string> ExcludedFolders => WorkspaceDefaults.ExcludedDirectoryNames;
+
+    /// <summary>Raised (on any thread) when <see cref="ExcludedFolders"/> changed.</summary>
+    event EventHandler? ExcludedFoldersChanged
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>
@@ -59,6 +69,7 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
     private TaskCompletionSource _idle = CompletedIdle();
     private IDisposable? _watch;
     private WorkspaceFileIndex? _fileIndex;
+    private EventHandler? _excludedFoldersHandler;
     private WorkspaceItemViewModel? _selected;
     private bool _showHidden;
     private bool _showSupportedOnly;
@@ -176,8 +187,10 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         {
             if (_fileIndex is null)
             {
-                var index = new WorkspaceFileIndex(Root, refreshDelay: IndexRefreshDelay);
+                var index = new WorkspaceFileIndex(Root, options: new WorkspaceEnumerationOptions { ExcludedDirectoryNames = _host.ExcludedFolders }, refreshDelay: IndexRefreshDelay);
                 Changed += (_, _) => index.Invalidate();
+                _excludedFoldersHandler = (_, _) => index.SetExcludedDirectoryNames(_host.ExcludedFolders);
+                _host.ExcludedFoldersChanged += _excludedFoldersHandler;
                 _fileIndex = index;
                 if (_disposed)
                 {
@@ -497,6 +510,11 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
 
         _disposed = true;
+        if (_excludedFoldersHandler is not null)
+        {
+            _host.ExcludedFoldersChanged -= _excludedFoldersHandler;
+        }
+
         _fileIndex?.Dispose();
         _watch?.Dispose();
         _watch = null;

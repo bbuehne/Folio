@@ -43,6 +43,49 @@ public sealed class SessionCoordinatorTests
 {
     private static readonly IReadOnlyList<PlacementRect> OneMonitor = [new PlacementRect(0, 0, 1920, 1040)];
 
+    // ---- failing writes (folio-yzu.3, ADR 0855) ----
+
+    [Fact]
+    public void Repeated_failed_writes_show_which_tabs_are_not_protected_until_a_write_works()
+    {
+        using var t = new TestApp();
+        t.App.AttachRecoveryNotice(new RecoveryNoticeViewModel(_ => true, @"C:\logs"));
+        RecoveryNoticeViewModel notice = t.App.RecoveryNotice!;
+        using var session = new SessionCoordinator(t.App, new FakePersistence(), t.Dispatcher);
+        DocumentTabViewModel tab = t.App.NewWindow().NewDocument();
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 1, "typed")]);
+        SessionFlushResult Failed(int times) => new(true, true, [SessionCoordinator.TabIdOf(tab)], 0, 0, 0, [])
+        {
+            AtRiskTabIds = [SessionCoordinator.TabIdOf(tab)], ConsecutiveFailures = times,
+        };
+        void Note(SessionFlushResult result)
+        {
+            session.NoteWriteResult(result, @"C:\logs\folio.log");
+        }
+
+        Note(Failed(1));
+        Note(Failed(2));
+        Assert.False(notice.IsNoticeVisible); // a hiccup
+
+        Note(Failed(3));
+        Assert.Equal(RecoveryNoticeKind.UnsavedTextNotProtected, notice.Kind);
+        Assert.Contains(tab.Title, notice.Message, StringComparison.Ordinal);
+        Assert.Equal(@"C:\logs\folio.log", notice.DetailsPath);
+        notice.ShowEditorRestarted(null);
+        Assert.Equal(RecoveryNoticeKind.UnsavedTextNotProtected, notice.Kind); // nothing less urgent replaces it
+
+        notice.DismissCommand.Execute(null);
+        Note(Failed(4));
+        Assert.False(notice.IsNoticeVisible); // dismissed for this run of failures
+
+        Note(new SessionFlushResult(true, true, [], 1, 0, 0, []));
+        Note(Failed(3));
+        Assert.True(notice.IsNoticeVisible); // a new run of failures
+        Note(new SessionFlushResult(true, true, [], 1, 0, 0, []));
+        Assert.False(notice.IsNoticeVisible);
+        Assert.Empty(t.Dialogs.Errors);
+    }
+
     // ---- snapshot building ----
 
     [Fact]

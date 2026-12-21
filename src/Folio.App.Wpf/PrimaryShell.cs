@@ -355,6 +355,7 @@ internal sealed class PrimaryShell
         _crash.WebView2Version = () => webEnvironment.LastCreation?.BrowserVersion;
         windowManager.Editors!.EditorRecovered += (_, _) => _dispatcher.Post(
             () => appViewModel.RecoveryNotice?.ShowEditorRestarted(_logging.CurrentLogFile));
+        session.CurrentLogFile = () => _logging.CurrentLogFile;
         session.Attach(appViewModel, _dispatcher);
         UpdateCoordinator updateCoordinator = appViewModel.AttachUpdates(updates, _logging.LoggerFactory.CreateLogger("Folio.Updates"));
         // Release notes (ADR 0822): shown with the Markdown view in a read-only tab, before an update (from the feed) and after it

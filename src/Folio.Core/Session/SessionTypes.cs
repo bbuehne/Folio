@@ -187,6 +187,16 @@ public sealed record SessionFlushResult(
     int OrphansDeleted,
     IReadOnlyList<SessionDiagnostic> Diagnostics)
 {
+    /// <summary>
+    /// Dirty tabs whose current text is not on disk although hot exit is on, because this write failed (their buffer, or
+    /// session.json for all of them). The store tries again by itself (ADR 0855). Unlike <see cref="UnprotectedTabIds"/> it leaves out
+    /// tabs that hot exit does not cover at all (over a limit, or hot exit off).
+    /// </summary>
+    public IReadOnlyList<string> AtRiskTabIds { get; init; } = [];
+
+    /// <summary>How many writes in a row, this one included, failed to put something on disk that belongs there; 0 after one that worked.</summary>
+    public int ConsecutiveFailures { get; init; }
+
     /// <summary>Nothing changed since the last successful write.</summary>
     public static SessionFlushResult NothingToWrite { get; } = new(false, true, [], 0, 0, 0, []);
 }
@@ -252,6 +262,12 @@ public sealed class SessionStoreOptions
 
     /// <summary>Longest a pending update waits while updates keep arriving (continuous typing).</summary>
     public TimeSpan MaxDelay { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Wait before a failed write is tried again; it doubles with each failure up to <see cref="MaxRetryDelay"/> (ADR 0855).</summary>
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Longest wait between attempts of a failing write. A new change is written after <see cref="Debounce"/> as always.</summary>
+    public TimeSpan MaxRetryDelay { get; init; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Largest single buffer file kept by hot exit. Bigger dirty tabs are reported as unprotected.</summary>
     public long MaxBufferBytes { get; init; } = DefaultMaxBufferBytes;

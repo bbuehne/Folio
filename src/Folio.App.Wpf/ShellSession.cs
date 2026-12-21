@@ -207,8 +207,12 @@ internal sealed class ShellSession : IDisposable
         }
     }
 
+    /// <summary>This process's log file, for the notice that unsaved text is not protected (ADR 0855); set by the shell.</summary>
+    public Func<string?>? CurrentLogFile { get; set; }
+
     private void OnWriteCompleted(object? sender, SessionFlushResult result)
     {
+        _coordinator?.NoteWriteResult(result, CurrentLogFile?.Invoke());
         if (!result.Succeeded)
         {
             _log.LogWarning(

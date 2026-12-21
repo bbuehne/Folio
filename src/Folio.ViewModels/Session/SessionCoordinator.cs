@@ -353,6 +353,38 @@ public sealed class SessionCoordinator : IDisposable
                 + string.Join(Environment.NewLine + Environment.NewLine, report.Notices));
     }
 
+    /// <summary>Failed writes in a row before the user is told (ADR 0855): with the store's pauses about 6 s, so a hiccup shows nothing.</summary>
+    internal const int FailuresBeforeNotice = 3;
+
+    /// <summary>
+    /// Takes the result of a store write (any thread): after repeated failures the windows show that unsaved text is not
+    /// protected, and in which tabs; the notice goes when a write works or nothing is at risk any more (ADR 0855).
+    /// </summary>
+    /// <param name="result">What the store reported.</param>
+    /// <param name="logFile">This process's log file for the notice's button, or null for the log folder.</param>
+    public void NoteWriteResult(SessionFlushResult result, string? logFile = null)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        _dispatcher.Post(() =>
+        {
+            if (_disposed || _app.RecoveryNotice is not { } notice)
+            {
+                return;
+            }
+
+            var ids = result.AtRiskTabIds.ToHashSet(StringComparer.Ordinal);
+            string[] titles = [.. _app.Windows.SelectMany(w => w.Tabs).Where(t => t.IsDirty && ids.Contains(TabIdOf(t))).Select(t => t.Title)];
+            if (titles.Length == 0)
+            {
+                notice.ClearUnsavedTextNotProtected();
+            }
+            else if (result.ConsecutiveFailures >= FailuresBeforeNotice)
+            {
+                notice.ShowUnsavedTextNotProtected(titles, logFile);
+            }
+        });
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

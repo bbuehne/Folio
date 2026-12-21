@@ -33,6 +33,12 @@ namespace Folio.Core.Session;
 /// on disk, and restore needs no clock to decide which text is the newest.
 /// </para>
 /// <para>
+/// <b>Failed writes</b> (ADR 0855). A write that could not put a dirty tab's buffer or session.json on disk does not count as
+/// written: it is tried again after <see cref="SessionStoreOptions.RetryDelay"/>, doubling up to
+/// <see cref="SessionStoreOptions.MaxRetryDelay"/>, until it works. <see cref="SessionFlushResult.AtRiskTabIds"/> and
+/// <see cref="SessionFlushResult.ConsecutiveFailures"/> let the shell tell the user.
+/// </para>
+/// <para>
 /// <b>Threading.</b> All members are thread safe. <see cref="Update"/> and <see cref="HotExitEnabled"/> never block on
 /// disk. Writes are serialized and run on the thread pool. <see cref="WriteCompleted"/> is raised on a thread-pool thread.
 /// </para>
@@ -59,6 +65,7 @@ public sealed class SessionStore : IDisposable
     private long _writtenVersion;
     private bool _hotExitEnabled;
     private DateTimeOffset? _firstPendingAt;
+    private int _failures;
     private ITimer? _timer;
     private bool _exited;
     private bool _disposed;
@@ -189,7 +196,7 @@ public sealed class SessionStore : IDisposable
         }
     }
 
-    /// <summary>Writes the latest snapshot now if it has not been written. Runs the work on the thread pool.</summary>
+    /// <summary>Writes the latest snapshot now if it has not been written completely. Runs the work on the thread pool.</summary>
     public Task<SessionFlushResult> FlushAsync(CancellationToken cancellationToken = default) =>
         WriteLatestAsync(exiting: false, cancellationToken);
 
@@ -258,7 +265,7 @@ public sealed class SessionStore : IDisposable
                         SessionFlushResult result = Write(snapshot, hotExit, exiting: false, protectedBuffers: null, cleanup: false);
                         lock (_gate)
                         {
-                            if (result.Succeeded && version > _writtenVersion)
+                            if (IsComplete(result) && version > _writtenVersion)
                             {
                                 _writtenVersion = version;
                                 _firstPendingAt = null;
@@ -415,8 +422,40 @@ public sealed class SessionStore : IDisposable
             delay = TimeSpan.Zero;
         }
 
+        SetTimerLocked(delay);
+    }
+
+    private void SetTimerLocked(TimeSpan delay)
+    {
         _timer ??= _time.CreateTimer(static state => ((SessionStore)state!).OnTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _timer.Change(delay, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>True when everything that belongs on disk is there. Tabs hot exit does not cover do not count: trying again cannot help them.</summary>
+    private static bool IsComplete(SessionFlushResult result) => result.Succeeded && result.AtRiskTabIds.Count == 0;
+
+    /// <summary>
+    /// Records what a normal write of <paramref name="version"/> achieved; an incomplete one is scheduled again (unless a newer
+    /// update already scheduled the next write, or the store has exited). Returns the result with the number of failures in a row.
+    /// </summary>
+    private SessionFlushResult NoteWriteLocked(SessionFlushResult result, long version)
+    {
+        if (IsComplete(result))
+        {
+            _failures = 0;
+            _writtenVersion = Math.Max(_writtenVersion, version);
+            return result;
+        }
+
+        _failures++;
+        if (!_exited && !_disposed && _pendingVersion == version)
+        {
+            double factor = Math.Pow(2, Math.Min(_failures - 1, 16));
+            TimeSpan delay = _options.RetryDelay * factor;
+            SetTimerLocked(delay < _options.MaxRetryDelay ? delay : _options.MaxRetryDelay);
+        }
+
+        return result with { ConsecutiveFailures = _failures };
     }
 
     private void OnTimer()
@@ -463,10 +502,7 @@ public sealed class SessionStore : IDisposable
 
             lock (_gate)
             {
-                if (result.Succeeded && version > _writtenVersion)
-                {
-                    _writtenVersion = version;
-                }
+                result = NoteWriteLocked(result, version);
             }
 
             WriteCompleted?.Invoke(this, result);
@@ -542,7 +578,11 @@ public sealed class SessionStore : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             diagnostics.Add(new SessionDiagnostic(SessionDiagnosticCode.SessionWriteFailed, $"The session could not be saved: {ex.Message}"));
-            return new SessionFlushResult(false, false, unprotected, counters.Written, counters.Reused, 0, diagnostics);
+            return new SessionFlushResult(false, false, unprotected, counters.Written, counters.Reused, 0, diagnostics)
+            {
+                // A buffer without a session that names it is not offered at the next start.
+                AtRiskTabIds = hotExit ? [.. snapshot.Windows.SelectMany(w => w.Tabs).Where(t => t.IsDirty).Select(t => t.TabId)] : [],
+            };
         }
 
         _lastReferences = references;
@@ -568,7 +608,10 @@ public sealed class SessionStore : IDisposable
         }
 
         int deleted = cleanup ? DeleteUnreferenced(keep, diagnostics) : 0; // the crash path never deletes (ADR 0800)
-        return new SessionFlushResult(true, true, unprotected, counters.Written, counters.Reused, deleted, diagnostics);
+        return new SessionFlushResult(true, true, unprotected, counters.Written, counters.Reused, deleted, diagnostics)
+        {
+            AtRiskTabIds = [.. diagnostics.Where(d => d is { Code: SessionDiagnosticCode.BufferWriteFailed, TabId: not null }).Select(d => d.TabId!)],
+        };
     }
 
     private SessionTab? PersistTab(

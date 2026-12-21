@@ -20,6 +20,9 @@ public enum RecoveryNoticeKind
     /// <summary>Folio was updated since the last start: "What's new in Folio {version}" (ADR 0822).</summary>
     WhatsNew,
 
+    /// <summary>Hot exit could not write unsaved text to disk several times in a row (ADR 0855). Goes away when it works again.</summary>
+    UnsavedTextNotProtected,
+
     /// <summary>The first run after Setup: what was installed, and that nothing in Windows changed (ADR 0731 amendment, folio-tdo).</summary>
     FirstRun,
 }
@@ -27,7 +30,7 @@ public enum RecoveryNoticeKind
 /// <summary>
 /// The calm, non-modal notice after a crash (ADR 0800), shown under the menu of every main window: "Folio closed
 /// unexpectedly. Your unsaved changes were restored." after a start that found the previous run's marker, or "The editor
-/// stopped and was restarted" after a WebView2 process failure. Offers the crash report (or the log) in File Explorer
+/// stopped and was restarted" after a WebView2 process failure, or unsaved text that hot exit cannot write to disk (ADR 0855). Offers the crash report (or the log) in File Explorer
 /// and Dismiss. Nothing here saves into a user's file: restored text stays unsaved until the user saves it. The same bar
 /// carries the one-time "What's new" after an update (ADR 0822) and the first-run notice after Setup (ADR 0731 amendment).
 /// </summary>
@@ -36,6 +39,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
 {
     private readonly Func<string, bool> _reveal;
     private Func<Task>? _open;
+    private bool _protectionDismissed;
 
     /// <param name="reveal">Shows a file in File Explorer (selected); false when the shell failed.</param>
     /// <param name="logsDirectory">The log folder, revealed when no crash report or log file of the previous run is known.</param>
@@ -132,7 +136,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
     /// <param name="logFile">This process's log file, or null for the log folder.</param>
     public void ShowEditorRestarted(string? logFile)
     {
-        if (Kind == RecoveryNoticeKind.UncleanExit)
+        if (Kind is RecoveryNoticeKind.UncleanExit or RecoveryNoticeKind.UnsavedTextNotProtected)
         {
             return;
         }
@@ -146,6 +150,50 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
         RevealError = null;
         Kind = RecoveryNoticeKind.EditorRestarted;
         ShowDetailsCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Hot exit keeps failing (ADR 0855): names the tabs whose unsaved text is only in memory. Replaces any other notice, because
+    /// it is about work that can be lost now. Announced once per run of failures; dismissing it lasts until saving has worked again.
+    /// </summary>
+    /// <param name="titles">The tabs, in window order; not empty.</param>
+    /// <param name="logFile">This process's log file, or null for the log folder.</param>
+    public void ShowUnsavedTextNotProtected(IReadOnlyList<string> titles, string? logFile)
+    {
+        ArgumentNullException.ThrowIfNull(titles);
+        ArgumentOutOfRangeException.ThrowIfZero(titles.Count);
+        if (_protectionDismissed)
+        {
+            return;
+        }
+
+        const int shown = 3;
+        string names = string.Join(", ", titles.Take(shown).Select(t => $"\"{t}\""))
+            + (titles.Count > shown ? string.Create(CultureInfo.InvariantCulture, $" and {titles.Count - shown} more") : string.Empty);
+        Message = titles.Count == 1
+            ? $"Unsaved text in {names} is not protected."
+            : string.Create(CultureInfo.InvariantCulture, $"Unsaved text in {titles.Count} tabs is not protected.");
+        Detail = "Folio cannot write its safety copy to disk. If Folio or Windows stops now, that text is lost"
+            + (titles.Count == 1 ? ". Save the document. " : $": {names}. Save these documents. ")
+            + "Folio keeps trying, and this message goes away when it works.";
+        DetailsPath = logFile ?? LogsDirectory;
+        DetailsLabel = "Show _log";
+        DetailsToolTip = RevealToolTip;
+        _open = null;
+        RevealError = null;
+        Kind = RecoveryNoticeKind.UnsavedTextNotProtected;
+        ShowDetailsCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>The safety copy works again, or no unsaved text needs one: the notice goes, and a later run of failures is shown again.</summary>
+    public void ClearUnsavedTextNotProtected()
+    {
+        _protectionDismissed = false;
+        if (Kind == RecoveryNoticeKind.UnsavedTextNotProtected)
+        {
+            Dismiss();
+            _protectionDismissed = false;
+        }
     }
 
     /// <summary>
@@ -252,6 +300,7 @@ public sealed partial class RecoveryNoticeViewModel : ObservableObject
 
     private void Dismiss()
     {
+        _protectionDismissed |= Kind == RecoveryNoticeKind.UnsavedTextNotProtected;
         _open = null;
         Kind = RecoveryNoticeKind.Hidden;
         RevealError = null;

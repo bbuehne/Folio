@@ -27,6 +27,9 @@ internal static class HotExitBufferFormat
     public const string Extension = ".fhx";
     public const int FormatVersion = 1;
 
+    /// <summary>How the error of a buffer with a higher <see cref="FormatVersion"/> starts: intact, but not for this build.</summary>
+    public const string NewerVersionError = "it was written by a newer version of Folio";
+
     private const int MagicLength = 8;
     private const int MaxHeaderBytes = 64 * 1024;
     private const string PayloadUtf8 = "utf-8";
@@ -184,6 +187,12 @@ internal static class HotExitBufferFormat
         tabId = string.Empty;
         document = null;
         int version = header["formatVersion"]?.GetValue<int>() ?? 0;
+        if (version > FormatVersion)
+        {
+            error = $"{NewerVersionError} (buffer format {version})";
+            return false;
+        }
+
         if (version != FormatVersion)
         {
             error = $"unsupported buffer format version {version}";

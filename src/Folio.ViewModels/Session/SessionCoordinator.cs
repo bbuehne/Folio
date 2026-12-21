@@ -182,6 +182,11 @@ public sealed class SessionCoordinator : IDisposable
             notices.Add("The saved session could not be read, so the previous windows and tabs were not restored.");
         }
 
+        foreach (string path in result.UnreadableBuffers)
+        {
+            notices.Add("Some unsaved text from an earlier session could not be read." + KeptCopy(path));
+        }
+
         // A buffer written after the session (crash between the two writes) is newer than what the session says for
         // the same tab: it replaces that tab's content.
         Dictionary<string, RecoveredBuffer> recoveredById = [];
@@ -620,14 +625,14 @@ public sealed class SessionCoordinator : IDisposable
             case TabRestoreOutcome.BufferUnavailable lost when lost.Path is not null:
             {
                 (TextDocument? doc, string? problem) = await LoadAsync(lost.Path, cancellationToken).ConfigureAwait(false);
-                string notice = $"Your unsaved changes to \"{Name(lost.Path)}\" were lost: {SavedCopyProblem(lost.Reason)}.";
+                string notice = $"Your unsaved changes to \"{Name(lost.Path)}\" could not be restored: {SavedCopyProblem(lost.Reason)}.";
                 return doc is null
-                    ? basePlan with { Notices = [Notice(lost.Path, $"{notice} The file could not be reopened either ({problem}).")] }
-                    : basePlan with { Document = doc, Notices = [Notice(lost.Path, notice + " The file was reopened as it is on disk, without those changes.")] };
+                    ? basePlan with { Notices = [Notice(lost.Path, $"{notice} The file could not be reopened either ({problem}).") + KeptCopy(lost)] }
+                    : basePlan with { Document = doc, Notices = [Notice(lost.Path, notice + " The file was reopened as it is on disk, without those changes.") + KeptCopy(lost)] };
             }
 
             case TabRestoreOutcome.BufferUnavailable lostUntitled:
-                return basePlan with { Notices = [$"The unsaved text of an untitled document was lost: {SavedCopyProblem(lostUntitled.Reason)}."] };
+                return basePlan with { Notices = [$"The unsaved text of an untitled document could not be restored: {SavedCopyProblem(lostUntitled.Reason)}." + KeptCopy(lostUntitled)] };
 
             default:
                 return basePlan;
@@ -673,12 +678,19 @@ public sealed class SessionCoordinator : IDisposable
     /// <summary>One restore notice about a file: what happened (naming the file), then its full path on its own line.</summary>
     private static string Notice(string path, string text) => text + Environment.NewLine + path;
 
+    /// <summary>Where the copy is that could not be used (ADR 0855), as the end of a notice; empty when there is none.</summary>
+    private static string KeptCopy(TabRestoreOutcome.BufferUnavailable lost) => lost.KeptAt is { } path ? KeptCopy(path) : string.Empty;
+
+    private static string KeptCopy(string path) =>
+        Environment.NewLine + "Folio did not delete that copy. It stays there for about 30 days. A text editor shows its text after a short header:" + Environment.NewLine + path;
+
     private static string Name(string path) => System.IO.Path.GetFileName(path) is { Length: > 0 } name ? name : path;
 
     /// <summary>Why Folio's saved copy of unsaved text could not be used, in words for the user. Core's reasons are free text
     /// (<see cref="TabRestoreOutcome.BufferUnavailable.Reason"/>); unknown ones are kept in brackets, never hidden.</summary>
     private static string SavedCopyProblem(string reason) => reason switch
     {
+        _ when reason.Contains("newer version", StringComparison.OrdinalIgnoreCase) => "Folio's saved copy of them was written by a newer version of Folio, which can read it",
         _ when reason.Contains("missing", StringComparison.OrdinalIgnoreCase) => "Folio's saved copy of them was missing",
         _ when reason.Contains("hash", StringComparison.OrdinalIgnoreCase)
             || reason.Contains("size", StringComparison.OrdinalIgnoreCase)

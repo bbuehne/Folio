@@ -80,7 +80,14 @@ public sealed record SessionRestoreResult(
     IReadOnlyList<WindowRestore> Windows,
     int ActiveWindowIndex,
     IReadOnlyList<RecoveredBuffer> RecoveredBuffers,
-    IReadOnlyList<SessionDiagnostic> Diagnostics);
+    IReadOnlyList<SessionDiagnostic> Diagnostics)
+{
+    /// <summary>
+    /// Where buffers are kept that no session names and that could not be loaded (ADR 0855): each may hold unsaved text. Buffers of
+    /// session tabs are in <see cref="TabRestoreOutcome.BufferUnavailable.KeptAt"/>.
+    /// </summary>
+    public IReadOnlyList<string> UnreadableBuffers { get; init; } = [];
+}
 
 /// <summary>One window to recreate.</summary>
 public sealed record WindowRestore(WindowPlacement? Placement, IReadOnlyList<TabRestore> Tabs, int ActiveTabIndex)
@@ -142,9 +149,13 @@ public abstract record TabRestoreOutcome
 
     /// <summary>
     /// The tab had unsaved work but its buffer file is missing, corrupt or unreadable. If <paramref name="Path"/> is set
-    /// the shell can fall back to opening the file from disk; it must tell the user the unsaved changes were lost.
+    /// the shell can fall back to opening the file from disk; it must tell the user the unsaved changes did not come back.
     /// </summary>
-    public sealed record BufferUnavailable(string? Path, string Reason) : TabRestoreOutcome;
+    public sealed record BufferUnavailable(string? Path, string Reason) : TabRestoreOutcome
+    {
+        /// <summary>Where the buffer file that could not be loaded is kept (ADR 0855), or null when there is no file. The user is told.</summary>
+        public string? KeptAt { get; init; }
+    }
 }
 
 /// <summary>A valid hot-exit buffer that no session tab references (see <see cref="SessionRestoreResult.RecoveredBuffers"/>).</summary>

@@ -298,7 +298,7 @@ public sealed class SessionCoordinatorTests
                 Tab(new TabRestoreOutcome.Clean(clean)),
                 Tab(new TabRestoreOutcome.DirtyRestored(changedBuffer, changedBuffer.Disk, DiskChange.Changed)),
                 Tab(new TabRestoreOutcome.Missing(gone)),
-                Tab(new TabRestoreOutcome.BufferUnavailable(lostBuffer, "corrupt")),
+                Tab(new TabRestoreOutcome.BufferUnavailable(lostBuffer, "corrupt") { KeptAt = @"C:\kept\lost.fhx" }),
                 Tab(new TabRestoreOutcome.BufferUnavailable(null, "missing"))));
         using var session = new SessionCoordinator(t.App, new FakePersistence(), t.Dispatcher);
 
@@ -322,7 +322,8 @@ public sealed class SessionCoordinatorTests
         Assert.Equal(4, report.Notices.Count);
         Assert.Contains(report.Notices, n => n.Contains("changed.md", StringComparison.Ordinal) && n.Contains("changed on disk", StringComparison.Ordinal));
         Assert.Contains(report.Notices, n => n.Contains("gone.md", StringComparison.Ordinal) && n.Contains("no longer exists", StringComparison.Ordinal));
-        Assert.Contains(report.Notices, n => n.Contains("lost.md", StringComparison.Ordinal) && n.Contains("unsaved changes", StringComparison.Ordinal) && n.Contains("damaged", StringComparison.Ordinal));
+        Assert.Contains(report.Notices, n => n.Contains("lost.md", StringComparison.Ordinal) && n.Contains("unsaved changes", StringComparison.Ordinal) && n.Contains("damaged", StringComparison.Ordinal)
+            && n.EndsWith(@"C:\kept\lost.fhx", StringComparison.Ordinal)); // the user can find the copy (ADR 0855)
         Assert.Contains(report.Notices, n => n.Contains("untitled", StringComparison.Ordinal));
 
         await session.ShowNoticesAsync(report);

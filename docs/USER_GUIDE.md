@@ -21,6 +21,8 @@ Each tab shows a dot when it has unsaved changes. Drag a tab out to make a new w
 
 When you start Folio again it reopens your windows, tabs, views and scroll positions. Unsaved edits come back too (see "Hot exit" in the README).
 
+If Folio cannot read its copy of some unsaved text, it says so, names the file and keeps it for about 30 days in `%LOCALAPPDATA%\Folio\HotExit\Unreadable`. A text editor shows the text after a short header.
+
 ## Views
 
 Each tab has three views. Switch with the three icon buttons at the right end of the tab row (braces for Raw, an eye for Rendered, two panes for Split; hover one for its name and shortcut; the filled, underlined one is the view you are in), the View menu, Ctrl+1, Ctrl+2 and Ctrl+3, or cycle with Ctrl+Shift+V.

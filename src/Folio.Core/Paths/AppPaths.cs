@@ -78,6 +78,9 @@ public sealed class AppPaths
     public string HelpDirectory => Path.Combine(CacheDirectory, "Help");
     public string HotExitDirectory => Path.Combine(LocalRoot, "HotExit");
 
+    /// <summary>Hot-exit buffers that could not be loaded at a restore, kept for a while because they hold unsaved text (ADR 0855).</summary>
+    public string UnreadableBuffersDirectory => Path.Combine(HotExitDirectory, "Unreadable");
+
     /// <summary>
     /// Local history (ADR 0833): versions of documents, kept across updates and uninstall like settings. Not under
     /// <see cref="CacheDirectory"/>: history cannot be regenerated.

@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using Folio.App.Wpf.Tests.Infrastructure;
 using Folio.App.Wpf.WebHost;
+using Microsoft.Web.WebView2.Core;
 
 namespace Folio.App.Wpf.Tests;
 
@@ -30,22 +31,54 @@ public sealed class EditorTabOrderTests(WpfUiThread ui) : IDisposable
         IKeyboardInputSink sink = f.Host;
         Assert.True(sink.TabInto(new TraversalRequest(FocusNavigationDirection.First)));
         Assert.True(sink.TabInto(new TraversalRequest(FocusNavigationDirection.Last)));
-        Assert.Equal(2, f.Entered);
+        Assert.Equal([CoreWebView2MoveFocusReason.Next, CoreWebView2MoveFocusReason.Previous], f.Entered);
         Assert.False(TestWindows.ForegroundIsOurs());
     });
 
     [Fact]
-    public Task Tab_from_the_tab_header_enters_the_page_and_shift_tab_from_below_does_too() => ui.RunAsync(async () =>
+    public Task Tab_from_the_tab_header_enters_the_page_at_its_first_element_and_shift_tab_from_below_at_its_last() => ui.RunAsync(async () =>
     {
+        // WPF's own navigation: Next reaches the host as TabInto(First), Previous as TabInto(Last) (folio-hi5).
         await using Fixture f = await Fixture.ShowAsync(_env);
 
         Assert.True(f.Header.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)));
-        Assert.Equal(1, f.Entered);
+        Assert.Equal([CoreWebView2MoveFocusReason.Next], f.Entered);
 
         Assert.True(f.After.MoveFocus(new TraversalRequest(FocusNavigationDirection.Previous)));
-        Assert.Equal(2, f.Entered);
+        Assert.Equal([CoreWebView2MoveFocusReason.Next, CoreWebView2MoveFocusReason.Previous], f.Entered);
         Assert.False(TestWindows.ForegroundIsOurs());
     });
+
+    [Theory]
+    [InlineData(FocusNavigationDirection.First, CoreWebView2MoveFocusReason.Next)]
+    [InlineData(FocusNavigationDirection.Next, CoreWebView2MoveFocusReason.Next)]
+    [InlineData(FocusNavigationDirection.Last, CoreWebView2MoveFocusReason.Previous)]
+    [InlineData(FocusNavigationDirection.Previous, CoreWebView2MoveFocusReason.Previous)]
+    [InlineData(FocusNavigationDirection.Left, CoreWebView2MoveFocusReason.Programmatic)]
+    [InlineData(FocusNavigationDirection.Right, CoreWebView2MoveFocusReason.Programmatic)]
+    [InlineData(FocusNavigationDirection.Up, CoreWebView2MoveFocusReason.Programmatic)]
+    [InlineData(FocusNavigationDirection.Down, CoreWebView2MoveFocusReason.Programmatic)]
+    public void Tab_into_maps_the_traversal_direction_to_a_move_focus_reason(FocusNavigationDirection direction, CoreWebView2MoveFocusReason expected)
+    {
+        // Window-free: the mapping alone. Tab gives the page's first element, Shift+Tab its last, an arrow key the last-focused one.
+        Assert.Equal(expected, WebViewHostWindow.TabIntoReason(direction));
+    }
+
+    [Fact]
+    public Task Win32_focus_on_the_host_window_still_restores_the_last_focused_element() => ui.RunAsync(async () =>
+    {
+        // Focus restored on reactivation lands on the host window itself (folio-72m.36): not Tab, so the page element that
+        // had the keyboard last (ADR 0136). FocusPage (F6, palette and dialog closing) calls MoveFocus(Programmatic) itself.
+        await using Fixture f = await Fixture.ShowAsync(_env);
+        SendMessage(f.Host.Handle, WmSetFocus, 0, 0);
+        Assert.Equal([CoreWebView2MoveFocusReason.Programmatic], f.Entered);
+        Assert.False(TestWindows.ForegroundIsOurs());
+    });
+
+    private const int WmSetFocus = 0x0007;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint hwnd, int message, nint wParam, nint lParam);
 
     private sealed class Fixture : IAsyncDisposable
     {
@@ -55,7 +88,7 @@ public sealed class EditorTabOrderTests(WpfUiThread ui) : IDisposable
             Header = header;
             View = view;
             After = after;
-            Host.FocusEntered += () => Entered++;
+            Host.FocusEntered += Entered.Add;
         }
 
         public Window Window { get; }
@@ -69,8 +102,8 @@ public sealed class EditorTabOrderTests(WpfUiThread ui) : IDisposable
         /// <summary>The view's host window element (what WPF focuses for the page).</summary>
         public WebViewHostWindow Host => (WebViewHostWindow)View.Child;
 
-        /// <summary>How often navigation handed the keyboard to the page.</summary>
-        public int Entered { get; private set; }
+        /// <summary>Each time navigation handed the keyboard to the page, with the <c>MoveFocus</c> reason it asked for.</summary>
+        public List<CoreWebView2MoveFocusReason> Entered { get; } = [];
 
         public static async Task<Fixture> ShowAsync(TestEnvironment env)
         {

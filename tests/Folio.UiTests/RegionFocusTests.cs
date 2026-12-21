@@ -80,9 +80,7 @@ public partial class RegionFocusTests
 
         // Tab order: tree, tab header, editor; Ctrl+M (Monaco's tab-focus mode) lets Tab leave the editor to the splitter and
         // preview, then the outline, then the view-mode buttons (folio-fnl: after the tab control in the tree, so after the tabs
-        // and the document they head; TabUntil skips such stops), then the status bar (after the content: it is drawn at the bottom). Tabbing into the
-        // page gives back the page element that had the keyboard last (ADR 0136): the editor, the last page region the
-        // Shift+F6 round above visited.
+        // and the document they head; TabUntil skips such stops), then the status bar (after the content: it is drawn at the bottom).
         Keyboard.Type(VirtualKeyShort.TAB);
         WaitForRegion(app, "TabStrip");
         TabUntil(app, "Editor");
@@ -90,6 +88,64 @@ public partial class RegionFocusTests
         TabUntil(app, "Preview");
         TabUntil(app, "Outline");
         TabUntil(app, "StatusBar");
+
+        // Tab into the page goes to its first element, as in a browser (folio-hi5, ADR 0821 addendum), not to the element
+        // that had the keyboard last. F6 leaves the outline as the page's last-focused region, then goes on to the tab strip
+        // without touching the page again. Under the old rule (MoveFocus(Programmatic) from either side) Tab would enter
+        // the outline here.
+        F6Until(app, "Outline");
+        F6Until(app, "FolderTree");
+        F6Until(app, "TabStrip");
+        Assert.Equal("Editor", TabIntoPage(app, backwards: false));
+
+        // Shift+Tab into the page from after it goes to its last element (the outline). The editor now had the keyboard last.
+        // Shift+Tab leaves the page backwards (Monaco's tab-focus mode, Ctrl+M above, is still on), goes round the window
+        // (the tab strip, the tree, the status bar) and comes back into the page from below.
+        Assert.Equal("Outline", TabIntoPage(app, backwards: true, leaveFirst: true));
+    }
+
+    private static readonly string[] PageRegions = ["Editor", "Preview", "Outline"];
+
+    /// <summary>Presses F6 until the keyboard is in <paramref name="region"/>.</summary>
+    private static void F6Until(FolioApp app, string region, int maxPresses = 7)
+    {
+        for (int i = 0; i < maxPresses && RegionOf(app) != region; i++)
+        {
+            string? before = RegionOf(app);
+            Keyboard.Press(VirtualKeyShort.F6);
+            Keyboard.Release(VirtualKeyShort.F6);
+            WaitForChange(app, before);
+        }
+
+        WaitForRegion(app, region);
+    }
+
+    /// <summary>
+    /// Presses Tab (or Shift+Tab) until the keyboard enters a page region from outside the page, and returns that region (the
+    /// page element Tab entered). With <paramref name="leaveFirst"/>, the keyboard starts in the page and the presses that
+    /// take it out are not counted as entering.
+    /// </summary>
+    private static string TabIntoPage(FolioApp app, bool backwards, bool leaveFirst = false, int maxPresses = 30)
+    {
+        string? last = RegionOf(app);
+        bool outside = !leaveFirst;
+        var trail = new List<string>();
+        for (int i = 0; i < maxPresses; i++)
+        {
+            if (backwards) Keyboard.TypeSimultaneously(VirtualKeyShort.SHIFT, VirtualKeyShort.TAB);
+            else Keyboard.Type(VirtualKeyShort.TAB);
+            string? now = WaitForChange(app, last);
+            // Entering the page is asynchronous (WPF focus on the host first, then the browser's MoveFocus): let it settle.
+            if (now is null) Retry.WhileFalse(() => (now = RegionOf(app)) is not null, TimeSpan.FromSeconds(2), Poll);
+            bool inPage = now is not null && PageRegions.Contains(now);
+            if (inPage && outside) return now!;
+            if (!inPage) outside = true;
+            trail.Add($"{now ?? "no region"} ({Describe(app)})");
+            last = now;
+        }
+
+        throw new InvalidOperationException(
+            $"{(backwards ? "Shift+Tab" : "Tab")} did not enter the page; the keyboard is in {RegionOf(app) ?? "no region"}. Stops: {string.Join(" -> ", trail)}");
     }
 
     /// <summary>Presses Tab until the keyboard is in <paramref name="region"/>; fails if it reaches a region out of order.</summary>

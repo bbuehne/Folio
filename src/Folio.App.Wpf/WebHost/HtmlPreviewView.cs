@@ -280,7 +280,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     {
         if (_disposed) return;
         if (!_host.IsKeyboardFocused) _host.Focus();
-        OnFocusEntered();
+        OnFocusEntered(CoreWebView2MoveFocusReason.Programmatic);
     }
 
     /// <summary>True when WPF keyboard focus is in the host window (the page) of this view.</summary>
@@ -469,10 +469,10 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         });
     }
 
-    private void OnFocusEntered()
+    private void OnFocusEntered(CoreWebView2MoveFocusReason reason)
     {
         if (_disposed) return;
-        _webThread.Post(() => Try(() => _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)));
+        _webThread.Post(() => Try(() => _controller?.MoveFocus(reason)));
     }
 
     private void OnLoaded(long revision)

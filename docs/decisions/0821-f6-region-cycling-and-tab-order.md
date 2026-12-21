@@ -86,7 +86,7 @@ status bar now sit in a two-row grid with the status bar second. The rest of the
 already the reading order: banners, view toolbar, sidebar header buttons, tree (or Find in Files), tab header, change
 banner, editor page, HTML view, status bar. The menu bar is not in it, and the editor page needed a fix (second amendment). Inside the page: What changed bar, Monaco (Tab leaves it only
 with Ctrl+M), the splitter, the preview, the outline. Tabbing into the page gives back the page element that had the keyboard
-last (ADR 0136); that is unchanged.
+last (ADR 0136); that is unchanged. (Superseded by Amendment 3: Tab enters at the page's first element, Shift+Tab at its last.)
 
 ## Consequences
 
@@ -142,8 +142,80 @@ element tree and missed two things.
   `RegionOf` now maps the `WorkspaceSidebar` automation id to FolderTree as well.
 - The tab header's close button was not a stop in CI's trail either: Tab went from the tab header straight on. Why was
   not investigated. Ctrl+W and the middle click close a tab, so this stays as it is.
+
+## Amendment 3: Tab enters the page at its first element, Shift+Tab at its last (folio-hi5)
+
+**Decision (orchestrator, following the browser and Windows standard).** Tab into a WebView2 page from what precedes it goes
+to the page's first focusable element; Shift+Tab into it from what follows goes to its last. Programmatic focus (F6 region
+cycling, `FocusPage` after the palette, a menu or a dialog, Win32 focus restored to the host window on reactivation) keeps
+restoring the element that had the keyboard last (ADR 0136). This replaces the "from either direction" restoring of
+Amendment 2.
+
+**Why.** A browser, Edge included, enters a page at its first element on Tab and its last on Shift+Tab, and a screen reader
+user expects Tab to walk the document in order. Restoring on Tab made Tab land in a different place depending on history.
+F6 already gives "back to where I was in the editor".
+
+**What the documentation says, and what WPF actually passes.**
+
+- `CoreWebView2Controller.MoveFocus`: for `Programmatic` "focus is set to previously focused element or the default
+  element"; for `Next` "focus is set to the first element"; for `Previous` "to the last element". The host calls `Next` or
+  `Previous` "to align with Tab and Shift+Tab respectively when it decides the WebView is the next tabbable element"
+  (learn.microsoft.com, `CoreWebView2Controller.MoveFocus`, SDK 1.0.4370.26).
+- `HwndHost.TabIntoCore(TraversalRequest)`: "Sets focus on either the first tab stop or the last tab stop of the sink"; the
+  base returns false (learn.microsoft.com).
+- WPF's `KeyboardNavigation.Navigate` (dotnet/wpf, `PresentationFramework/System/Windows/Input/KeyboardNavigation.cs`)
+  does not pass Tab's own direction to an `IKeyboardInputSink`: for `Next` or `First` it calls
+  `TabInto(new TraversalRequest(First))`, for `Previous` or `Last` `TabInto(Last)`, and for an arrow key
+  (`Left`, `Right`, `Up`, `Down`) the direction as it is, with `Wrapped = true`. So a mapping of only `Next` and
+  `Previous` would never fire from real Tab navigation; the mapping keys on `First` and `Last` too.
+
+**Implementation.** `WebViewHostWindow.TabIntoReason(FocusNavigationDirection)` maps `First`/`Next` to
+`MoveFocusReason.Next`, `Last`/`Previous` to `Previous`, everything else (arrow keys) to `Programmatic`.
+`WebViewHostWindow.FocusEntered` now carries the reason: `TabIntoCore` raises it with `TabIntoReason`, `WM_SETFOCUS` on the
+host window and WPF keyboard focus arriving on the host raise `Programmatic`. While `TabIntoCore` takes WPF focus it holds
+back the `Programmatic` that `OnGotKeyboardFocus` (or a synchronous `WM_SETFOCUS`) would raise, so no
+`MoveFocus(Programmatic)` is posted next to the `Next`/`Previous` on the WebView2 thread. The owners
+post `MoveFocus(reason)`; `FocusPage` still posts `MoveFocus(Programmatic)` itself.
+
+**Every WebView2 host behaves the same.** The editor page (`EditorWebView`), the isolated HTML view (`HtmlPreviewView`)
+and the PDF view (`PdfPreviewView`) all use `WebViewHostWindow` and pass the reason through unchanged. For the PDF view the
+"first element" is whatever Chromium's PDF viewer puts first. The Explorer preview handler (`Folio.PreviewHandler`,
+`PreviewWebView`) already called `MoveFocus(Next/Previous)` from `IPreviewHandler.SetFocus`; it is not a WPF host and is
+unchanged.
+
+**Leaving the page is unchanged.** `MoveFocusRequested` (Tab past the last element or Shift+Tab before the first) still
+marks the event handled and moves WPF focus on with `MoveFocus(Next/Previous)` from the host, so the shell's Tab order goes
+on as in Amendment 2. If the shell's order wraps round to the same page, it re-enters at the first (or last) element.
+
+**Tests.**
+
+- App.Wpf (window-free): `EditorTabOrderTests.Tab_into_maps_the_traversal_direction_to_a_move_focus_reason` (8 cases).
+- App.Wpf (never-activated window, WPF's own navigation): `Tab_from_the_tab_header_enters_the_page_at_its_first_element_and_shift_tab_from_below_at_its_last`
+  (the reasons the host asks for are `Next` then `Previous`), `The_host_window_accepts_tab_into_from_either_end`
+  (`First` gives `Next`, `Last` gives `Previous`), and `Win32_focus_on_the_host_window_still_restores_the_last_focused_element`.
+- Real focus (opt-in, CI only, `FOLIO_REAL_FOCUS_TESTS=1`): `RegionFocusTests` now leaves the outline as the last-focused
+  page region, F6s to the tab strip and checks Tab enters the page in the editor (the first element), then leaves the page
+  backwards from the editor, goes round the window and checks Shift+Tab re-enters it in the outline (the last element).
+  Under the old rule both checks would fail (outline, then editor).
+
+**Not verified locally.** Which DOM element the browser focuses for `MoveFocus(Next/Previous)` under real input can only be
+seen with real focus; the opt-in test on CI is that check. The unit tests show only which reason the host asks for.
+
+**Platforms.**
+
+- **Logic:** the direction-to-reason mapping is a pure function in the WPF shell (`WebViewHostWindow.TabIntoReason`): it maps
+  one WPF type to one WebView2 type and has nothing to share.
+- **Platform services:** none.
+- **macOS:** WKWebView has no `MoveFocus(reason)`. A macOS shell gets the same rule by focusing the page's first or last
+  focusable element through the bridge (or `makeFirstResponder` plus a page-side `focus()` of the first/last tab stop) when
+  AppKit's key-view loop enters the web view forward or backward. The rule (first on Tab, last on Shift+Tab, restore on
+  programmatic focus) is the contract.
+- **iOS companion (iPhone, iPad):** desktop only; with a hardware keyboard on iPad the system's focus engine decides.
+- **Data and protocol:** none stored or sent; the bridge is unchanged.
+- **Web layer:** unchanged.
+
 ## Revisit
 
-- Whether Tab into the editor page should go to its first element rather than the last focused one (as a browser does).
-  ADR 0136 chose restoring; F6 now covers "go to the editor". Changing it needs real-focus checks.
+- ~~Whether Tab into the editor page should go to its first element rather than the last focused one.~~ Decided in
+  Amendment 3 (folio-hi5): first element for Tab, last for Shift+Tab. Its real-focus check runs on CI only.
 - F6 from the view toolbar goes to the first region rather than the left pane; acceptable while the toolbar is not a region.

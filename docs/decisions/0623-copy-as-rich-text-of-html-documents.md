@@ -121,3 +121,10 @@ user-content lockdown (scripts and DevTools off, ADR 0611), so the DevTools meth
 - Chrome DevTools Protocol `Page.createIsolatedWorld`, `Runtime.evaluate` (chromedevtools.github.io/devtools-protocol).
 - Apple `WKWebView.evaluateJavaScript(_:in:in:completionHandler:)`, `WKContentWorld` (named from the WebKit API; not
   re-checked in this task).
+
+## Addendum (2026-12-21, folio-yzu.2): the depth of a selection is set by Folio
+
+The cleaner and the RTF and plain-text writers walk the selection's tree recursively. AngleSharp's parser already limits a tree to 512
+levels; the cleaner now sets the limit itself (`HtmlSelectionCleaner.MaximumDepth`, 256), so it does not rest on a library default.
+Deeper elements become siblings of the last one kept: the text is all there, only structure beyond 256 levels is flattened.
+**Platforms:** Core only, the same everywhere.

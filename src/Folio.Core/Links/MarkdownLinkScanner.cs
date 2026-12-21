@@ -15,11 +15,22 @@ namespace Folio.Core.Links;
 /// <c>href</c>/<c>src</c>/<c>id</c>/<c>name</c> in raw HTML. It is not a full CommonMark parser: the shared vectors in
 /// <c>tests/link-parity/heading-slugs.json</c> are checked against both this and the web layer's own parse, and the ADR lists what
 /// is known to differ (multi-line link text, emphasis edge cases with unmatched underscores).
+/// <para>
+/// Documents are untrusted: links nested deeper than <see cref="MaxNesting"/> are not looked into, and each line (and each heading's
+/// plain text) has a <see cref="WorkBudget"/>; when it is spent the rest of that line is left out. Both set
+/// <see cref="ScannedLinks.LinksTruncated"/>. Neither is reached by text people or agents write (ADR 0845, folio-yzu.2).
+/// </para>
 /// </summary>
 public static partial class MarkdownLinkScanner
 {
     /// <summary>Links recorded per document by default; the rest are dropped and <see cref="ScannedLinks.LinksTruncated"/> is set.</summary>
     public const int DefaultMaxLinks = 5000;
+
+    /// <summary>Links and images looked into inside each other's text (<c>[![badge](a.svg)](b.md)</c> is 2).</summary>
+    internal const int MaxNesting = 32;
+
+    /// <summary>The longest label a reference or definition can have (CommonMark: 999 characters inside the brackets).</summary>
+    private const int MaxLabelLength = 999;
 
     private static readonly HashSet<string> BlockTags = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -53,9 +64,6 @@ public static partial class MarkdownLinkScanner
 
     [GeneratedRegex(@"\G</[A-Za-z][A-Za-z0-9-]*\s*>", RegexOptions.CultureInvariant)]
     private static partial Regex CloseTag();
-
-    [GeneratedRegex(@"\G(?:<!--.*?-->|<\?.*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[.*?\]\]>)", RegexOptions.CultureInvariant)]
-    private static partial Regex OtherInlineHtml();
 
     [GeneratedRegex(@"([A-Za-z_:][A-Za-z0-9_.:-]*)(?:\s*=\s*(?:([^\s""'=<>`]+)|'([^']*)'|""([^""]*)""))?", RegexOptions.CultureInvariant)]
     private static partial Regex Attribute();
@@ -91,7 +99,9 @@ public static partial class MarkdownLinkScanner
     /// <summary>Scans <paramref name="text"/>. Pure and thread-safe.</summary>
     /// <param name="text">The document's text.</param>
     /// <param name="maxLinks">Links recorded at most.</param>
-    public static ScannedLinks Scan(string text, int maxLinks = DefaultMaxLinks)
+    /// <param name="cancellationToken">Stops the scan.</param>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public static ScannedLinks Scan(string text, int maxLinks = DefaultMaxLinks, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentOutOfRangeException.ThrowIfNegative(maxLinks);
@@ -99,13 +109,14 @@ public static partial class MarkdownLinkScanner
         var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
         var footnotes = new HashSet<string>(StringComparer.Ordinal);
         var headings = new List<string>();
-        List<ContentLine> content = ReadBlocks(lines, definitions, footnotes, headings);
+        List<ContentLine> content = ReadBlocks(lines, definitions, footnotes, headings, cancellationToken);
 
+        var work = new DocumentWork();
         var slugger = new HeadingSlugger();
         var slugs = new List<string>(headings.Count);
         foreach (string heading in headings)
         {
-            slugs.Add(slugger.Slug(PlainText(heading, definitions, footnotes)));
+            slugs.Add(slugger.Slug(PlainText(heading, definitions, footnotes, work, cancellationToken)));
         }
 
         var collector = new Collector(maxLinks, definitions, footnotes);
@@ -117,23 +128,27 @@ public static partial class MarkdownLinkScanner
             }
 
             collector.Line = line;
-            collector.ScanInline(line.Content, 0, line.Content.Length, tagsOnly: line.Role == Role.Html);
+            collector.Budget = new WorkBudget(line.Content.Length, work, cancellationToken);
+            collector.ScanInline(line.Content, 0, line.Content.Length, tagsOnly: line.Role == Role.Html, depth: 0);
         }
 
         return new ScannedLinks(collector.Links, slugs, collector.Ids, hasBaseElement: false, linksTruncated: collector.Truncated);
     }
 
     /// <summary>The heading's plain text as <c>mdast-util-to-string</c> gives it (before slugging). Exposed for tests.</summary>
-    internal static string PlainText(string inline, IReadOnlyDictionary<string, string>? definitions = null, IReadOnlySet<string>? footnotes = null)
+    internal static string PlainText(string inline, IReadOnlyDictionary<string, string>? definitions = null, IReadOnlySet<string>? footnotes = null,
+        DocumentWork? work = null, CancellationToken cancellationToken = default)
     {
         var builder = new StringBuilder(inline.Length);
-        AppendPlain(inline, definitions ?? new Dictionary<string, string>(), footnotes ?? new HashSet<string>(), builder);
+        var budget = new WorkBudget(inline.Length, work ?? new DocumentWork(), cancellationToken);
+        AppendPlain(inline, 0, inline.Length, definitions ?? new Dictionary<string, string>(), footnotes ?? new HashSet<string>(), builder, budget, depth: 0);
         return builder.ToString().Trim(' ', '\t', '\n');
     }
 
     private static string[] SplitLines(string text) => text.ReplaceLineEndings("\n").Split('\n');
 
-    private static List<ContentLine> ReadBlocks(string[] lines, Dictionary<string, string> definitions, HashSet<string> footnotes, List<string> headings)
+    private static List<ContentLine> ReadBlocks(string[] lines, Dictionary<string, string> definitions, HashSet<string> footnotes, List<string> headings,
+        CancellationToken cancellationToken)
     {
         var result = new List<ContentLine>(lines.Length);
         int start = 0;
@@ -162,6 +177,7 @@ public static partial class MarkdownLinkScanner
 
         for (int index = start; index < lines.Length; index++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string raw = lines[index];
             int lineNumber = index + 1;
             (string quoted, int quoteOffset) = StripBlockQuotes(raw);
@@ -590,56 +606,63 @@ public static partial class MarkdownLinkScanner
 
     // ---- Plain text of a heading (mdast-util-to-string) ----
 
-    private static void AppendPlain(string s, IReadOnlyDictionary<string, string> definitions, IReadOnlySet<string> footnotes, StringBuilder output)
+    private static void AppendPlain(string s, int start, int end, IReadOnlyDictionary<string, string> definitions, IReadOnlySet<string> footnotes,
+        StringBuilder output, WorkBudget budget, int depth)
     {
-        int i = 0;
-        while (i < s.Length)
+        int i = start;
+        while (i < end)
         {
+            if (budget.IsSpent)
+            {
+                output.Append(s, i, end - i); // as written: a slug for a heading nobody can link to anyway
+                return;
+            }
+
             char c = s[i];
             switch (c)
             {
                 case '\\':
-                    if (i + 1 < s.Length && IsAsciiPunctuation(s[i + 1]))
+                    if (i + 1 < end && IsAsciiPunctuation(s[i + 1]))
                     {
                         output.Append(s[i + 1]);
                         i += 2;
                     }
                     else
                     {
-                        output.Append(i + 1 < s.Length ? "\\" : string.Empty); // a backslash at the end of a line is a hard break
+                        output.Append(i + 1 < end ? "\\" : string.Empty); // a backslash at the end of a line is a hard break
                         i++;
                     }
 
                     continue;
                 case '`':
-                    i = AppendCodeSpan(s, i, output);
+                    i = AppendCodeSpan(s, i, end, output, budget);
                     continue;
-                case '!' when i + 1 < s.Length && s[i + 1] == '[':
-                    if (TryParseLink(s, i + 1, definitions, out LinkSyntax image))
+                case '!' when i + 1 < end && s[i + 1] == '[':
+                    if (TryParseLink(s, i + 1, end, definitions, budget, out LinkSyntax image))
                     {
-                        AppendPlain(s[image.LabelStart..image.LabelEnd], definitions, footnotes, output); // the image's alt text
+                        AppendLabel(image); // the image's alt text
                         i = image.End;
                         continue;
                     }
 
                     break;
                 case '[':
-                    if (i + 1 < s.Length && s[i + 1] == '^' && FootnoteReferenceEnd(s, i, footnotes) is int footnoteEnd)
+                    if (i + 1 < end && s[i + 1] == '^' && FootnoteReferenceEnd(s, i, end, footnotes, budget) is int footnoteEnd)
                     {
                         i = footnoteEnd; // a footnote reference has no text
                         continue;
                     }
 
-                    if (TryParseLink(s, i, definitions, out LinkSyntax link))
+                    if (TryParseLink(s, i, end, definitions, budget, out LinkSyntax link))
                     {
-                        AppendPlain(s[link.LabelStart..link.LabelEnd], definitions, footnotes, output);
+                        AppendLabel(link);
                         i = link.End;
                         continue;
                     }
 
                     break;
                 case '<':
-                    if (Autolink().Match(s, i) is { Success: true } autolink)
+                    if (Autolink().Match(s, i) is { Success: true } autolink && i + autolink.Length <= end)
                     {
                         output.Append(s, i + 1, autolink.Length - 2);
                         i += autolink.Length;
@@ -648,7 +671,7 @@ public static partial class MarkdownLinkScanner
 
                     break;
                 case '&':
-                    if (CharacterReference().Match(s, i) is { Success: true } reference)
+                    if (CharacterReference().Match(s, i) is { Success: true } reference && i + reference.Length <= end)
                     {
                         output.Append(WebUtility.HtmlDecode(reference.Value));
                         i += reference.Length;
@@ -658,12 +681,12 @@ public static partial class MarkdownLinkScanner
                     break;
                 case '_':
                     int run = i;
-                    while (run < s.Length && s[run] == '_')
+                    while (run < end && s[run] == '_')
                     {
                         run++;
                     }
 
-                    if (!IsEmphasisDelimiter(s, i, run))
+                    if (!IsEmphasisDelimiter(i > start ? s[i - 1] : ' ', run < end ? s[run] : ' '))
                     {
                         output.Append(s, i, run - i);
                     }
@@ -675,13 +698,23 @@ public static partial class MarkdownLinkScanner
             output.Append(c);
             i++;
         }
+
+        void AppendLabel(LinkSyntax link)
+        {
+            if (depth < MaxNesting)
+            {
+                AppendPlain(s, link.LabelStart, link.LabelEnd, definitions, footnotes, output, budget, depth + 1);
+            }
+            else
+            {
+                output.Append(s, link.LabelStart, link.LabelEnd - link.LabelStart);
+            }
+        }
     }
 
     // A run of underscores that can open or close emphasis (CommonMark's flanking rules for '_'); intraword ones are text.
-    private static bool IsEmphasisDelimiter(string s, int start, int end)
+    private static bool IsEmphasisDelimiter(char before, char after)
     {
-        char before = start > 0 ? s[start - 1] : ' ';
-        char after = end < s.Length ? s[end] : ' ';
         bool beforeSpace = char.IsWhiteSpace(before);
         bool afterSpace = char.IsWhiteSpace(after);
         bool beforePunct = char.IsPunctuation(before) || char.IsSymbol(before);
@@ -693,16 +726,11 @@ public static partial class MarkdownLinkScanner
         return canOpen || canClose;
     }
 
-    private static int AppendCodeSpan(string s, int start, StringBuilder output)
+    private static int AppendCodeSpan(string s, int start, int end, StringBuilder output, WorkBudget budget)
     {
-        int run = start;
-        while (run < s.Length && s[run] == '`')
-        {
-            run++;
-        }
-
+        int run = BacktickRunEnd(s, start, end);
         int length = run - start;
-        int close = FindBacktickRun(s, run, length);
+        int close = FindBacktickRun(s, run, end, length, budget);
         if (close < 0)
         {
             output.Append(s, start, length);
@@ -719,11 +747,23 @@ public static partial class MarkdownLinkScanner
         return close + length;
     }
 
+    /// <summary>The index after the run of backticks that starts at <paramref name="start"/>.</summary>
+    private static int BacktickRunEnd(string s, int start, int end)
+    {
+        int run = start;
+        while (run < end && s[run] == '`')
+        {
+            run++;
+        }
+
+        return run;
+    }
+
     /// <summary>Index of the next backtick run of exactly <paramref name="length"/> at or after <paramref name="from"/>, or -1.</summary>
-    private static int FindBacktickRun(string s, int from, int length)
+    private static int FindBacktickRun(string s, int from, int end, int length, WorkBudget budget)
     {
         int i = from;
-        while (i < s.Length)
+        while (i < end)
         {
             if (s[i] != '`')
             {
@@ -731,33 +771,108 @@ public static partial class MarkdownLinkScanner
                 continue;
             }
 
-            int run = i;
-            while (run < s.Length && s[run] == '`')
-            {
-                run++;
-            }
-
+            int run = BacktickRunEnd(s, i, end);
             if (run - i == length)
             {
+                budget.Spend(run - from);
                 return i;
             }
 
             i = run;
         }
 
+        budget.Spend(end - from);
         return -1;
     }
 
-    private static int? FootnoteReferenceEnd(string s, int start, IReadOnlySet<string> footnotes)
+    private static int? FootnoteReferenceEnd(string s, int start, int end, IReadOnlySet<string> footnotes, WorkBudget budget)
     {
-        int close = s.IndexOf(']', start + 2);
-        if (close < 0)
+        int from = start + 2;
+        int close = IndexOfClose(s, from, end, budget);
+        if (close <= from || close - from > MaxLabelLength)
         {
             return null;
         }
 
-        string label = s[(start + 2)..close];
-        return label.Length > 0 && !label.Any(char.IsWhiteSpace) && footnotes.Contains(NormalizeLabel(label)) ? close + 1 : null;
+        string label = s[from..close];
+        return !label.Any(char.IsWhiteSpace) && footnotes.Contains(NormalizeLabel(label)) ? close + 1 : null;
+    }
+
+    private static int IndexOfClose(string s, int from, int end, WorkBudget budget)
+    {
+        int close = from < end ? s.IndexOf(']', from, end - from) : -1;
+        budget.Spend((close < 0 ? end : close) - from);
+        return close;
+    }
+
+    /// <summary>
+    /// Whether an open tag can start at the '&lt;' at <paramref name="start"/>: a '>' ends it before another '&lt;' outside a quoted
+    /// attribute value. Says so in one pass, so <see cref="OpenTag"/> runs only where it can match.
+    /// </summary>
+    private static bool MayBeOpenTag(string s, int start, int end, WorkBudget budget)
+    {
+        if (start + 1 >= end || !char.IsAsciiLetter(s[start + 1]))
+        {
+            return false;
+        }
+
+        char previous = '<';
+        int i = start + 1;
+        bool closed = false;
+        while (i < end)
+        {
+            char c = s[i];
+            if (c is '<' or '>')
+            {
+                closed = c == '>';
+                break;
+            }
+
+            if (c is '"' or '\'')
+            {
+                // A quote only opens an attribute value, which may hold '<' and '>'.
+                int close = previous == '=' ? s.IndexOf(c, i + 1, end - i - 1) : -1;
+                if (close < 0)
+                {
+                    i = previous == '=' ? end : i;
+                    break;
+                }
+
+                i = close;
+            }
+
+            if (!char.IsWhiteSpace(c))
+            {
+                previous = c;
+            }
+
+            i++;
+        }
+
+        budget.Spend(i - start);
+        return closed;
+    }
+
+    /// <summary>The index after the comment, processing instruction, declaration or CDATA section at <paramref name="start"/>; null for none.</summary>
+    private static int? OtherInlineHtmlEnd(string s, int start, int end, WorkBudget budget)
+    {
+        ReadOnlySpan<char> rest = s.AsSpan(start, end - start);
+        (int open, string closer) = rest switch
+        {
+            ['<', '!', '-', '-', ..] => (4, "-->"),
+            ['<', '?', ..] => (2, "?>"),
+            ['<', '!', '[', 'C', 'D', 'A', 'T', 'A', '[', ..] => (9, "]]>"),
+            ['<', '!', var c, ..] when char.IsAsciiLetter(c) => (3, ">"),
+            _ => (0, string.Empty),
+        };
+        if (open == 0)
+        {
+            return null;
+        }
+
+        int close = rest[open..].IndexOf(closer, StringComparison.Ordinal);
+        budget.Spend(close < 0 ? rest.Length : close);
+        return close < 0 ? null : start + open + close + closer.Length;
     }
 
     // ---- Link syntax ----
@@ -765,30 +880,30 @@ public static partial class MarkdownLinkScanner
     private readonly record struct LinkSyntax(int LabelStart, int LabelEnd, int End, string Destination);
 
     /// <summary>A link starting at the '[' at <paramref name="open"/>: inline, full, collapsed or shortcut reference.</summary>
-    private static bool TryParseLink(string s, int open, IReadOnlyDictionary<string, string> definitions, out LinkSyntax link)
+    private static bool TryParseLink(string s, int open, int limit, IReadOnlyDictionary<string, string> definitions, WorkBudget budget, out LinkSyntax link)
     {
         link = default;
-        int close = FindClosingBracket(s, open);
+        int close = FindClosingBracket(s, open, limit, budget);
         if (close < 0)
         {
             return false;
         }
 
         int after = close + 1;
-        if (after < s.Length && s[after] == '(' && TryParseDestination(s, after, out string destination, out int end))
+        if (after < limit && s[after] == '(' && TryParseDestination(s, after, limit, budget, out string destination, out int end))
         {
             link = new LinkSyntax(open + 1, close, end, destination);
             return true;
         }
 
-        string label = s[(open + 1)..close];
-        if (after < s.Length && s[after] == '[')
+        int labelLength = close - open - 1;
+        if (after < limit && s[after] == '[')
         {
-            int refClose = s.IndexOf(']', after + 1);
+            int refClose = IndexOfClose(s, after + 1, limit, budget);
             if (refClose >= 0)
             {
-                string reference = s[(after + 1)..refClose];
-                if (definitions.TryGetValue(NormalizeLabel(reference.Length == 0 ? label : reference), out string? target))
+                int refLength = refClose - after - 1;
+                if (Define(refLength == 0 ? open + 1 : after + 1, refLength == 0 ? labelLength : refLength) is { } target)
                 {
                     link = new LinkSyntax(open + 1, close, refClose + 1, target);
                     return true;
@@ -798,19 +913,24 @@ public static partial class MarkdownLinkScanner
             }
         }
 
-        if (label.Length > 0 && definitions.TryGetValue(NormalizeLabel(label), out string? shortcut))
+        if (Define(open + 1, labelLength) is { } shortcut)
         {
             link = new LinkSyntax(open + 1, close, after, shortcut);
             return true;
         }
 
         return false;
+
+        string? Define(int start, int length) =>
+            length is > 0 and <= MaxLabelLength && definitions.Count > 0 ? definitions.GetValueOrDefault(NormalizeLabel(s.Substring(start, length))) : null;
     }
 
-    private static int FindClosingBracket(string s, int open)
+    private static int FindClosingBracket(string s, int open, int end, WorkBudget budget)
     {
         int depth = 0;
-        for (int i = open + 1; i < s.Length; i++)
+        int i = open + 1;
+        int found = -1;
+        for (; i < end; i++)
         {
             char c = s[i];
             if (c == '\\')
@@ -819,13 +939,13 @@ public static partial class MarkdownLinkScanner
             }
             else if (c == '`')
             {
-                int run = i;
-                while (run < s.Length && s[run] == '`')
+                int run = BacktickRunEnd(s, i, end);
+                int closeRun = FindBacktickRun(s, run, end, run - i, budget);
+                if (budget.IsSpent)
                 {
-                    run++;
+                    return -1;
                 }
 
-                int closeRun = FindBacktickRun(s, run, run - i);
                 i = closeRun < 0 ? run - 1 : closeRun + (run - i) - 1;
             }
             else if (c == '[')
@@ -836,36 +956,39 @@ public static partial class MarkdownLinkScanner
             {
                 if (depth == 0)
                 {
-                    return i;
+                    found = i;
+                    break;
                 }
 
                 depth--;
             }
         }
 
-        return -1;
+        budget.Spend(Math.Min(i, end) - open);
+        return found;
     }
 
-    private static bool TryParseDestination(string s, int paren, out string destination, out int end)
+    private static bool TryParseDestination(string s, int paren, int limit, WorkBudget budget, out string destination, out int end)
     {
         destination = string.Empty;
         end = -1;
         int i = paren + 1;
-        while (i < s.Length && s[i] is ' ' or '\t')
+        while (i < limit && s[i] is ' ' or '\t')
         {
             i++;
         }
 
         string raw;
-        if (i < s.Length && s[i] == '<')
+        if (i < limit && s[i] == '<')
         {
             int close = i + 1;
-            while (close < s.Length && s[close] != '>' && s[close] != '<')
+            while (close < limit && s[close] != '>' && s[close] != '<')
             {
                 close += s[close] == '\\' ? 2 : 1;
             }
 
-            if (close >= s.Length || s[close] != '>')
+            budget.Spend(Math.Min(close, limit) - i);
+            if (close >= limit || s[close] != '>')
             {
                 return false;
             }
@@ -877,10 +1000,10 @@ public static partial class MarkdownLinkScanner
         {
             int start = i;
             int depth = 0;
-            while (i < s.Length)
+            while (i < limit)
             {
                 char c = s[i];
-                if (c == '\\' && i + 1 < s.Length)
+                if (c == '\\' && i + 1 < limit)
                 {
                     i += 2;
                     continue;
@@ -908,36 +1031,39 @@ public static partial class MarkdownLinkScanner
                 i++;
             }
 
+            i = Math.Min(i, limit);
+            budget.Spend(i - start);
             raw = s[start..i];
         }
 
-        while (i < s.Length && s[i] is ' ' or '\t')
+        while (i < limit && s[i] is ' ' or '\t')
         {
             i++;
         }
 
-        if (i < s.Length && s[i] is '"' or '\'' or '(')
+        if (i < limit && s[i] is '"' or '\'' or '(')
         {
             char closer = s[i] == '(' ? ')' : s[i];
             int j = i + 1;
-            while (j < s.Length && s[j] != closer)
+            while (j < limit && s[j] != closer)
             {
                 j += s[j] == '\\' ? 2 : 1;
             }
 
-            if (j >= s.Length)
+            budget.Spend(Math.Min(j, limit) - i);
+            if (j >= limit)
             {
                 return false;
             }
 
             i = j + 1;
-            while (i < s.Length && s[i] is ' ' or '\t')
+            while (i < limit && s[i] is ' ' or '\t')
             {
                 i++;
             }
         }
 
-        if (i >= s.Length || s[i] != ')')
+        if (i >= limit || s[i] != ')')
         {
             return false;
         }
@@ -958,11 +1084,20 @@ public static partial class MarkdownLinkScanner
 
         public ContentLine Line { get; set; }
 
-        public void ScanInline(string s, int start, int end, bool tagsOnly)
+        /// <summary>What scanning <see cref="Line"/> may still cost.</summary>
+        public WorkBudget Budget { get; set; } = new(0, new DocumentWork(), CancellationToken.None);
+
+        public void ScanInline(string s, int start, int end, bool tagsOnly, int depth)
         {
             int i = start;
             while (i < end)
             {
+                if (Budget.IsSpent)
+                {
+                    Truncated = true;
+                    return;
+                }
+
                 char c = s[i];
                 if (!tagsOnly)
                 {
@@ -974,13 +1109,8 @@ public static partial class MarkdownLinkScanner
 
                     if (c == '`')
                     {
-                        int run = i;
-                        while (run < end && s[run] == '`')
-                        {
-                            run++;
-                        }
-
-                        int close = FindBacktickRun(s[..end], run, run - i);
+                        int run = BacktickRunEnd(s, i, end);
+                        int close = FindBacktickRun(s, run, end, run - i, Budget);
                         i = close < 0 ? run : close + (run - i);
                         continue;
                     }
@@ -988,16 +1118,24 @@ public static partial class MarkdownLinkScanner
                     if (c == '[' || (c == '!' && i + 1 < end && s[i + 1] == '['))
                     {
                         int open = c == '!' ? i + 1 : i;
-                        if (open + 1 < end && s[open + 1] == '^' && FootnoteReferenceEnd(s[..end], open, footnotes) is int footnoteEnd)
+                        if (open + 1 < end && s[open + 1] == '^' && FootnoteReferenceEnd(s, open, end, footnotes, Budget) is int footnoteEnd)
                         {
                             i = footnoteEnd;
                             continue;
                         }
 
-                        if (TryParseLink(s[..end], open, definitions, out LinkSyntax link))
+                        if (TryParseLink(s, open, end, definitions, Budget, out LinkSyntax link))
                         {
                             Add(i, link.Destination, c == '!' ? LinkReferenceKind.Image : LinkReferenceKind.Link);
-                            ScanInline(s, link.LabelStart, link.LabelEnd, tagsOnly: false); // an image inside a link's text (a badge)
+                            if (depth < MaxNesting)
+                            {
+                                ScanInline(s, link.LabelStart, link.LabelEnd, tagsOnly: false, depth + 1); // an image inside a link's text (a badge)
+                            }
+                            else
+                            {
+                                Truncated = true;
+                            }
+
                             i = link.End;
                             continue;
                         }
@@ -1015,18 +1153,16 @@ public static partial class MarkdownLinkScanner
                         continue;
                     }
 
-                    Match tag = OpenTag().Match(s, i);
-                    if (tag.Success && i + tag.Length <= end)
+                    if (MayBeOpenTag(s, i, end, Budget) && OpenTag().Match(s, i) is { Success: true } tag && i + tag.Length <= end)
                     {
                         AddTag(i, tag.Groups[1].Value, tag.Groups[2].Value);
                         i += tag.Length;
                         continue;
                     }
 
-                    Match other = OtherInlineHtml().Match(s, i);
-                    if (other.Success && i + other.Length <= end)
+                    if (OtherInlineHtmlEnd(s, i, end, Budget) is int otherEnd)
                     {
-                        i += other.Length;
+                        i = otherEnd;
                         continue;
                     }
                 }
@@ -1080,6 +1216,35 @@ public static partial class MarkdownLinkScanner
             }
 
             Links.Add(new LinkReference(Line.LineNumber, Line.Offset + position + 1, target, kind, ScannedLinks.ContextOf(Line.Raw)));
+        }
+    }
+
+    /// <summary>What a whole document's searches may still cost: a bound for many long lines together.</summary>
+    internal sealed class DocumentWork
+    {
+        public long Left { get; set; } = 256L * 1024 * 1024;
+    }
+
+    /// <summary>
+    /// What looking for the end of unfinished syntax may cost on one line. Every search forward reports how far it went; a line whose
+    /// searches together go <see cref="Factor"/> times its length (at most <see cref="Most"/> characters) is given up. Text with a few
+    /// hundred brackets that never close stays far below it; a line made of nothing else would otherwise cost its length squared.
+    /// </summary>
+    private sealed class WorkBudget(int length, DocumentWork document, CancellationToken cancellationToken)
+    {
+        private const int Factor = 1024;
+        private const long Most = 64L * 1024 * 1024;
+
+        private long _left = Math.Min((long)length * Factor, Most);
+
+        public bool IsSpent => _left < 0 || document.Left < 0;
+
+        public void Spend(int characters)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            int spent = Math.Max(0, characters);
+            _left -= spent;
+            document.Left -= spent;
         }
     }
 }

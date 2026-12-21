@@ -325,7 +325,7 @@ public sealed class LinkIndexTests
     [InlineData("Custom", false)]
     public void Markdown_anchors_follow_the_preview_rules(string fragment, bool found)
     {
-        ScannedLinks scan = MarkdownLinkScanner.Scan("# Setup\n# Intro\n# Intro\n<a id=\"custom\"></a>\n");
+        ScannedLinks scan = MarkdownLinkScanner.Scan("# Setup\n# Intro\n# Intro\n<a id=\"custom\"></a>\n", cancellationToken: Ct);
         Assert.Equal(found, LinkIndex.HasAnchor(scan, markdown: true, fragment));
     }
 
@@ -336,7 +336,7 @@ public sealed class LinkIndexTests
     [InlineData("", true)]
     public void HTML_anchors_are_exact_ids(string fragment, bool found)
     {
-        ScannedLinks scan = HtmlLinkScanner.Scan("<p id=\"part\">x</p>");
+        ScannedLinks scan = HtmlLinkScanner.Scan("<p id=\"part\">x</p>", cancellationToken: Ct);
         Assert.Equal(found, LinkIndex.HasAnchor(scan, markdown: false, fragment));
     }
 }

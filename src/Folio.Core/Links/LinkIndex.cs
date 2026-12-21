@@ -407,7 +407,7 @@ public sealed class LinkIndex : IDisposable
                     continue;
                 }
 
-                documents[file.FullPath] = Read(file.FullPath, file.RelativePath, file.Length);
+                documents[file.FullPath] = Read(file.FullPath, file.RelativePath, file.Length, ct);
                 read++;
             }
 
@@ -424,7 +424,7 @@ public sealed class LinkIndex : IDisposable
             ct.ThrowIfCancellationRequested();
             if (_documents.TryGetValue(path, out DocumentState? known))
             {
-                _documents[path] = Read(known.FullPath, known.RelativePath, known.Length);
+                _documents[path] = Read(known.FullPath, known.RelativePath, known.Length, ct);
                 read++;
             }
         }
@@ -432,7 +432,7 @@ public sealed class LinkIndex : IDisposable
         return read;
     }
 
-    private DocumentState Read(string fullPath, string relativePath, long listedLength)
+    private DocumentState Read(string fullPath, string relativePath, long listedLength, CancellationToken ct)
     {
         bool markdown = IsMarkdown(fullPath);
         if (listedLength > Limits.MaxDocumentBytes)
@@ -461,8 +461,8 @@ public sealed class LinkIndex : IDisposable
         }
 
         ScannedLinks links = markdown
-            ? MarkdownLinkScanner.Scan(text, Limits.MaxLinksPerDocument)
-            : HtmlLinkScanner.Scan(text, Limits.MaxLinksPerDocument);
+            ? MarkdownLinkScanner.Scan(text, Limits.MaxLinksPerDocument, ct)
+            : HtmlLinkScanner.Scan(text, Limits.MaxLinksPerDocument, ct);
         return new DocumentState(fullPath, relativePath, bytes.LongLength, markdown, DocumentStatus.Read, links);
     }
 
@@ -496,6 +496,7 @@ public sealed class LinkIndex : IDisposable
 
             foreach (LinkReference link in links.Links)
             {
+                ct.ThrowIfCancellationRequested();
                 Check(document, link);
             }
         }
@@ -640,22 +641,13 @@ public sealed class LinkIndex : IDisposable
         string[] candidates = wanted.StartsWith(IdPrefix, StringComparison.Ordinal) ? [wanted, wanted[IdPrefix.Length..]] : [wanted];
         foreach (string candidate in candidates)
         {
-            if (links.ExplicitIds.Contains(candidate) || links.HeadingSlugs.Contains(candidate, StringComparer.Ordinal))
+            if (links.ExplicitIds.Contains(candidate) || links.HasSlug(candidate, ignoreCase: false))
             {
                 return true;
             }
         }
 
-        foreach (string candidate in candidates)
-        {
-            string lower = candidate.ToLowerInvariant();
-            if (links.HeadingSlugs.Any(slug => string.Equals(slug.ToLowerInvariant(), lower, StringComparison.Ordinal)))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return candidates.Any(candidate => links.HasSlug(candidate, ignoreCase: true));
     }
 
     private static bool HasAnchor(DocumentState document, string fragment) => HasAnchor(document.Links!, document.IsMarkdown, fragment);

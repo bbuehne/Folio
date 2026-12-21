@@ -21,11 +21,14 @@ public sealed record LinkReference(int Line, int Column, string Target, LinkRefe
 /// <summary>The links and link targets (anchors) of one document, from <see cref="MarkdownLinkScanner"/> or <see cref="HtmlLinkScanner"/>.</summary>
 public sealed class ScannedLinks
 {
+    private readonly Lazy<HashSet<string>> _slugs;
+    private readonly Lazy<HashSet<string>> _lowerSlugs;
+
     /// <param name="links">Links in source order.</param>
     /// <param name="headingSlugs">Markdown heading slugs in document order (the preview's heading ids without the <c>user-content-</c> prefix); empty for HTML.</param>
     /// <param name="explicitIds">Element <c>id</c>s and anchor <c>name</c>s written in the source (raw HTML in Markdown, or the HTML document's).</param>
     /// <param name="hasBaseElement">An HTML <c>&lt;base&gt;</c> element changes how relative links resolve; such a document's relative links are not checked.</param>
-    /// <param name="linksTruncated">More links than the scanner's cap: the rest were not recorded.</param>
+    /// <param name="linksTruncated">Not every link was recorded: more than the scanner's cap, or syntax nested or repeated beyond its bounds.</param>
     public ScannedLinks(
         IReadOnlyList<LinkReference> links,
         IReadOnlyList<string> headingSlugs,
@@ -38,6 +41,8 @@ public sealed class ScannedLinks
         ExplicitIds = explicitIds ?? throw new ArgumentNullException(nameof(explicitIds));
         HasBaseElement = hasBaseElement;
         LinksTruncated = linksTruncated;
+        _slugs = new(() => new HashSet<string>(HeadingSlugs, StringComparer.Ordinal));
+        _lowerSlugs = new(() => new HashSet<string>(HeadingSlugs.Select(slug => slug.ToLowerInvariant()), StringComparer.Ordinal));
     }
 
     public IReadOnlyList<LinkReference> Links { get; }
@@ -50,11 +55,15 @@ public sealed class ScannedLinks
 
     public bool LinksTruncated { get; }
 
+    /// <summary>Whether a heading has exactly this slug, or (<paramref name="ignoreCase"/>) one that differs only in letter case.</summary>
+    internal bool HasSlug(string slug, bool ignoreCase) =>
+        ignoreCase ? _lowerSlugs.Value.Contains(slug.ToLowerInvariant()) : _slugs.Value.Contains(slug);
+
     /// <summary>Shortens a source line for <see cref="LinkReference.Context"/>.</summary>
     internal static string ContextOf(string line)
     {
-        string trimmed = line.Trim();
-        return trimmed.Length <= MaxContextLength ? trimmed : string.Concat(trimmed.AsSpan(0, MaxContextLength - 1), "\u2026");
+        ReadOnlySpan<char> trimmed = line.AsSpan().Trim(); // a span: a long line can hold thousands of links
+        return trimmed.Length <= MaxContextLength ? trimmed.ToString() : string.Concat(trimmed[..(MaxContextLength - 1)], "\u2026");
     }
 
     /// <summary>The longest context kept, in UTF-16 code units.</summary>

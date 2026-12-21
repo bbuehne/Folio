@@ -612,6 +612,7 @@ public sealed class SessionStore : IDisposable
             Color = BoundColor(tab.Color),
             WatchMode = tab.WatchMode is { } watch && Enum.IsDefined(watch) ? watch : null,
             HtmlScriptsOverride = tab.HtmlScriptsOverride,
+            UndidOutsideChange = tab.UndidOutsideChange,
             Disk = tab.Document.Disk,
             Buffer = buffer,
         };

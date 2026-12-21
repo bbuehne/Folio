@@ -224,6 +224,7 @@ internal static class SessionJson
             ViewState = json["viewState"] is JsonObject viewJson ? ReadViewState(viewJson) : TabViewState.Empty,
             Color = Str(json["color"]) is { Length: > 0 and <= 32 } color ? color : null,
             WatchMode = ParseWatchMode(Str(json["watchMode"])),
+            UndidOutsideChange = Bool(json["undidOutsideChange"]) ?? false, // ADR 0853
             HtmlScriptsOverride = Bool(json["htmlScripts"]), // ADR 0405 addendum; absent (older session) or not a boolean: follow the setting
             Disk = disk,
             Buffer = buffer,
@@ -294,6 +295,7 @@ internal static class SessionJson
             ["color"] = tab.Color,
             ["watchMode"] = tab.WatchMode is { } watch ? WatchModeName(watch) : null,
             ["htmlScripts"] = tab.HtmlScriptsOverride,
+            ["undidOutsideChange"] = tab.UndidOutsideChange ? true : null,
             ["disk"] = tab.Disk is { } disk ? HotExitBufferFormat.DiskToJson(disk) : null,
             ["buffer"] = tab.Buffer is { } buffer
                 ? new JsonObject { ["file"] = buffer.FileName, ["sha256"] = buffer.Sha256, ["length"] = buffer.Length }

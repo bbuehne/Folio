@@ -198,6 +198,17 @@ describe('EditorSession doc.changed', () => {
     expect(undone).toMatchObject({ baseVersion: 8, version: 9, altVersionId: 7, origin: 'undo', changes: [edit(1, 4, 1, 5, '')] });
   });
 
+  it('names the state again when undo returns to it after a line-ending switch (ADR 0853)', () => {
+    const { editor, session, sent } = setup();
+    session.open(openPayload);
+    session.setOptions({ docId: 'd1', eol: 'lf' });
+    const model = editor.models[0];
+    model?.userEdit([edit(1, 4, 1, 4, 'X')]);
+    model?.undo();
+    // Without a name the page would send the new version (9), and the host could not tell which side of a reload this is.
+    expect(changed(sent)[1]).toMatchObject({ version: 9, altVersionId: 7, origin: 'undo' });
+  });
+
   it('never forwards an EOL switch (it would rewrite every terminator in Core) and reports it', async () => {
     const { editor, session, sent } = setup();
     session.open(openPayload);

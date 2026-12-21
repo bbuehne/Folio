@@ -75,6 +75,12 @@ public sealed record SessionTab(string TabId)
     public bool? HtmlScriptsOverride { get; init; }
 
     /// <summary>
+    /// The unsaved text is from before another program's change that Folio had loaded (<c>"undidOutsideChange"</c>, ADR 0853): the
+    /// restored tab asks before it saves. False when absent (older session).
+    /// </summary>
+    public bool UndidOutsideChange { get; init; }
+
+    /// <summary>
     /// What the tab last read from or wrote to disk when the session was written (null for untitled tabs and tabs
     /// never saved). Restore compares the file against it to tell whether it changed while Folio was closed.
     /// </summary>

@@ -18,6 +18,28 @@ public sealed partial class DocumentTabViewModel
     /// </summary>
     internal Func<string, CancellationToken, Task<string>>? DiskHashReader { get; set; }
 
+    private readonly Editor.OutsideChangeUndo _outsideUndo = new();
+
+    /// <summary>
+    /// Undo took the document back to text from before another program's change that Folio had loaded (owner decision q68, ADR 0853):
+    /// saving asks first and autosave waits. False again after redo, a newer reload, the file's own text coming back, or a save the
+    /// user confirmed.
+    /// </summary>
+    public bool UndidOutsideChange => _outsideUndo.IsBefore;
+
+    /// <summary>Updates <see cref="UndidOutsideChange"/> (the editor's <see cref="Editor.BridgeSession"/> reports the undo positions).</summary>
+    internal void TrackOutsideUndo(Action<Editor.OutsideChangeUndo> update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        bool before = _outsideUndo.IsBefore;
+        update(_outsideUndo);
+        if (_outsideUndo.IsBefore != before)
+        {
+            OnPropertyChanged(nameof(UndidOutsideChange));
+            OnPropertyChanged(nameof(AutosaveBlock));
+        }
+    }
+
     /// <summary>What the file holds now. Reads off the UI thread; one read of the whole file.</summary>
     private async Task<DiskVersion> ReadDiskVersionAsync(string path, CancellationToken cancellationToken)
     {
@@ -59,6 +81,23 @@ public sealed partial class DocumentTabViewModel
             "File changed on disk",
             $"\"{_title}\" was changed on disk after it was loaded. Saving replaces those changes with the content in Folio.",
             "Overwrite"));
+
+    /// <summary>
+    /// The question a manual save asks, if any: about a version on disk Folio does not know, else about putting back text from before
+    /// another program's change (q68). One question, never two. True when the save may go on.
+    /// </summary>
+    private async Task<bool> MaySaveAsync(DiskVersion disk, bool conflict)
+    {
+        if (_isExternallyChanged || conflict)
+        {
+            return await ConfirmOverwriteAsync(disk).ConfigureAwait(true);
+        }
+
+        return !UndidOutsideChange || await _dialogs.ConfirmAsync(new ConfirmRequest(
+            "Save the older text?",
+            $"Undo took \"{_title}\" back to its text from before another program changed the file. Saving puts that older text back and replaces the other program's version. Redo brings the newer text back.",
+            "Overwrite")).ConfigureAwait(true);
+    }
 
     /// <summary>What the write may replace: the version the buffer is based on and the one the check just saw (the same, or confirmed).</summary>
     private SaveGuard GuardFor(DiskVersion disk) =>

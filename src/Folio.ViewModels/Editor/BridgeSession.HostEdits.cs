@@ -268,6 +268,21 @@ public sealed partial class BridgeSession
             {
                 CommitFromPage(edit.Commit, edit.Base);
                 edit.Outcome = PageEditOutcome.Applied;
+
+                // Loading another version of the file (a reload; a revert of a file that had changed) is an undo step that undo can go
+                // back past (q68). Any other edit by Folio belongs to the text it was made on.
+                bool newVersion = edit.Target.Disk is { } loaded && !string.Equals(loaded.Sha256, edit.Base.Disk?.Sha256, StringComparison.OrdinalIgnoreCase);
+                _tab.TrackOutsideUndo(u =>
+                {
+                    if (newVersion)
+                    {
+                        u.Reloaded(version);
+                    }
+                    else
+                    {
+                        u.Edited(version);
+                    }
+                });
             }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException)
             {
@@ -409,6 +424,7 @@ public sealed partial class BridgeSession
         _pageDocument = push.Target;
         _version = version;
         _altVersionId = altVersionId;
+        _tab.TrackOutsideUndo(u => u.Edited(version));
         SignalVersion();
         Converge(); // Core may have moved on meanwhile
         SignalIdle();

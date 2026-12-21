@@ -55,6 +55,9 @@ public sealed record TabSnapshot(string TabId, TextDocument Document, bool IsDir
     /// <c>html.scriptsEnabledByDefault</c>. The shell sets it only for HTML tabs.
     /// </summary>
     public bool? HtmlScriptsOverride { get; init; }
+
+    /// <summary>Undo took the unsaved text back past another program's change (ADR 0853): saving asks first, also after a restore.</summary>
+    public bool UndidOutsideChange { get; init; }
 }
 
 // ---- restore results ----

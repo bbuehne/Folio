@@ -91,6 +91,24 @@ public sealed class SessionHtmlScriptsTests
     }
 
     [Fact]
+    public async Task The_older_text_after_an_undo_past_an_outside_change_is_remembered_and_absent_means_no()
+    {
+        // "undidOutsideChange" (ADR 0853) is another optional boolean of the same kind.
+        using var dir = new TempSessionDir();
+        TextDocument a = Edit(await dir.CreateDocumentAsync("a.md", "a\n"), "x");
+        TextDocument b = await dir.CreateDocumentAsync("b.md", "b\n");
+        using (SessionStore store = dir.CreateStore())
+        {
+            store.Update(OneWindow(Tab("t1", a, true) with { UndidOutsideChange = true }, Tab("t2", b, false)));
+            Assert.True((await store.FlushAsync(Ct)).Succeeded);
+        }
+
+        using SessionStore next = dir.CreateStore();
+        SessionRestoreResult result = await next.RestoreAsync(Ct);
+        Assert.Equal([true, false], Assert.Single(result.Windows).Tabs.Select(t => t.Tab.UndidOutsideChange));
+    }
+
+    [Fact]
     public async Task A_value_that_is_not_a_boolean_restores_no_choice_and_keeps_the_tab()
     {
         using var dir = new TempSessionDir();

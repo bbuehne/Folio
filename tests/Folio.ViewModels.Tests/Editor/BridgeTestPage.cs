@@ -209,6 +209,13 @@ internal sealed class BridgeTestPage : IBridgeTransport, IAsyncDisposable
     public Task TypeAsync(ChangeOrigin origin, params TextEdit[] changes) =>
         SendEventAsync(BridgeMessages.DocChanged, ApplyLocally(origin, changes));
 
+    /// <summary>
+    /// The user undoes or redoes: the model returns to the state first seen at <paramref name="state"/> (<c>altVersionId</c>), as
+    /// the real page reports it.
+    /// </summary>
+    public Task MoveToAsync(ChangeOrigin origin, long state, params TextEdit[] changes) =>
+        SendEventAsync(BridgeMessages.DocChanged, ApplyLocally(origin, changes) with { AltVersionId = state });
+
     /// <summary>The user edits the model, but the <c>doc.changed</c> reports a base version <paramref name="baseOffset"/> away from
     /// the model's (a page whose counter went out of step with the host's).</summary>
     public Task TypeOnWrongBaseAsync(long baseOffset, params TextEdit[] changes)

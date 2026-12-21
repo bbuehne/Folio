@@ -66,9 +66,9 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
 
     /// <summary>
     /// The user's version is kept over a file that changed on disk and no notice says so any more (after Keep mine): the tab's
-    /// "Differs from disk" marker. While a notice is pending its own marker (<see cref="IsMarked"/>) already says it (folio-ojg).
+    /// "Differs from disk" marker. Also after an undo past another program's change (q68, ADR 0853): autosave waits then, and this says why. While a notice is pending its own marker (<see cref="IsMarked"/>) already says it (folio-ojg).
     /// </summary>
-    public bool ShowsDiffersFromDisk => _tab.IsExternallyChanged && _notice is null;
+    public bool ShowsDiffersFromDisk => (_tab.IsExternallyChanged || _tab.UndidOutsideChange) && _notice is null;
 
     /// <summary>The notice's kind, or null.</summary>
     public ExternalChangeKind? Kind => _notice?.Kind;
@@ -379,7 +379,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             return;
         }
 
-        if (e.PropertyName == nameof(DocumentTabViewModel.IsExternallyChanged))
+        if (e.PropertyName is nameof(DocumentTabViewModel.IsExternallyChanged) or nameof(DocumentTabViewModel.UndidOutsideChange))
         {
             OnPropertyChanged(nameof(ShowsDiffersFromDisk));
         }

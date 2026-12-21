@@ -724,6 +724,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _version = version;
         _altVersionId = version;
         _documentOpen = true;
+        _tab.TrackOutsideUndo(static u => u.Opened());
         SignalVersion();
         SignalRender();
 
@@ -819,6 +820,22 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
 
         _version = change.Version;
         _altVersionId = change.AltVersionId;
+        _tab.TrackOutsideUndo(u =>
+        {
+            if (change.Origin is ChangeOrigin.Undo or ChangeOrigin.Redo)
+            {
+                u.Moved(change.Version, change.AltVersionId);
+            }
+            else
+            {
+                u.Edited(change.Version);
+            }
+
+            if (!_tab.IsDirty)
+            {
+                u.MatchesFile();
+            }
+        });
         SignalVersion();
         SignalIdle();
     }

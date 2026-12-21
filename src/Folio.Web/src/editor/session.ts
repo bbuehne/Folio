@@ -447,8 +447,11 @@ export class EditorSession {
    */
   #setEol(doc: OpenDocument, eol: EolKind): void {
     this.#settingEol = true;
+    const state = doc.altToVersion.get(doc.model.getAlternativeVersionId()) ?? doc.version;
     try {
       doc.model.setEol(eol);
+      // The switch gives the same state a new alternative id: it keeps its name, so undo back to here still reports it (ADR 0853).
+      doc.altToVersion.set(doc.model.getAlternativeVersionId(), state);
     } finally {
       this.#settingEol = false;
     }

@@ -51,7 +51,10 @@ public enum AutosaveBlock
     /// <summary>Nothing blocks autosave.</summary>
     None = 0,
 
-    /// <summary>The file changed on disk; autosave never overwrites it. Resolve it (reload, or save by hand and confirm).</summary>
+    /// <summary>
+    /// The file changed on disk, or undo went back past another program's change (<see cref="DocumentTabViewModel.UndidOutsideChange"/>);
+    /// autosave never overwrites it. Resolve it (reload or redo, or save by hand and confirm).
+    /// </summary>
     ExternalChange,
 
     /// <summary>The buffer was restored without a known disk baseline; save or revert it by hand first.</summary>
@@ -468,7 +471,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// <summary>Why autosave will not write this tab right now (ADR 0160), or <see cref="AutosaveBlock.None"/>.</summary>
     public AutosaveBlock AutosaveBlock =>
         _autosaveFailed ? AutosaveBlock.SaveFailed
-        : _isExternallyChanged ? AutosaveBlock.ExternalChange
+        : _isExternallyChanged || UndidOutsideChange ? AutosaveBlock.ExternalChange
         : _baselineUnknown ? AutosaveBlock.UnknownBaseline
         : AutosaveBlock.None;
 
@@ -680,7 +683,7 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     /// </summary>
     internal async Task<SaveOutcome> AutosaveAsync(CancellationToken cancellationToken = default)
     {
-        if (IsReadOnly || _filePath is null || _isExternallyChanged || _baselineUnknown || _autosaveFailed)
+        if (IsReadOnly || _filePath is null || _isExternallyChanged || UndidOutsideChange || _baselineUnknown || _autosaveFailed)
         {
             return SaveOutcome.Skipped;
         }
@@ -748,16 +751,17 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 if (autosave)
                 {
                     // Re-checked after the editor round trip: the file may have been flagged as changed meanwhile.
-                    if (_isExternallyChanged || _baselineUnknown || !_isDirty)
+                    if (_isExternallyChanged || UndidOutsideChange || _baselineUnknown || !_isDirty)
                     {
                         return SaveOutcome.Skipped;
                     }
                 }
-                else if ((_isExternallyChanged || conflict) && !await ConfirmOverwriteAsync(disk).ConfigureAwait(true))
+                else if (!await MaySaveAsync(disk, conflict).ConfigureAwait(true))
                 {
                     return SaveOutcome.Declined;
                 }
 
+                bool confirmedOlderText = UndidOutsideChange;
                 SetBusy(true);
                 TextDocument snapshot = _document;
                 SaveResult result;
@@ -767,6 +771,10 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                     result = await SaveToFileAsync(snapshot, GuardFor(disk), cancellationToken).ConfigureAwait(true);
                     displacedInHistory = RecordSaveAndReplaced(result, snapshot, disk);
                     CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
+                    if (confirmedOlderText)
+                    {
+                        TrackOutsideUndo(static u => u.Forget()); // agreed once: from here on saving is normal again
+                    }
                 }
                 catch (DocumentSaveException ex) when (ex.Reason is SaveFailureReason.ChangedOnDisk or SaveFailureReason.TargetExists)
                 {
@@ -859,12 +867,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                     IsExternallyChanged = true;
                 }
 
-                if ((_isExternallyChanged || conflict) && !await ConfirmOverwriteAsync(disk).ConfigureAwait(true))
+                if (!await MaySaveAsync(disk, conflict).ConfigureAwait(true))
                 {
                     return false;
                 }
             }
 
+            bool forgetUndo = !ownFile || UndidOutsideChange; // another file, or agreed just now
             SaveGuard? guard = ownFile ? GuardFor(disk) : disk.Sha256 is { } replacing ? new SaveGuard([replacing], KeptVersions) : null;
             SetBusy(true);
             TextDocument snapshot = _document;
@@ -876,6 +885,10 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 result = await SaveAsToFileAsync(snapshot, target, overwrite: disk.Status != DiskVersionStatus.Missing, guard, cancellationToken).ConfigureAwait(true);
                 displacedInHistory = RecordSaveAndReplaced(result, snapshot, ownFile ? disk : null);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.SavedAs);
+                if (forgetUndo)
+                {
+                    TrackOutsideUndo(static u => u.Forget());
+                }
             }
             catch (Exception ex) when (IsSaveFailure(ex))
             {
@@ -1017,6 +1030,10 @@ public sealed partial class DocumentTabViewModel : ObservableObject
         if (cause != DocumentChangeCause.Edited)
         {
             SetAutosaveFailed(false); // A save or revert that worked ends the pause after a failed autosave.
+            if (cause is DocumentChangeCause.ExternalReload or DocumentChangeCause.Reverted or DocumentChangeCause.Reopened)
+            {
+                TrackOutsideUndo(static u => u.MatchesFile()); // the text is the file's again
+            }
         }
 
         TextDocument previous = _document;

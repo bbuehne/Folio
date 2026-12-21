@@ -129,6 +129,32 @@ test.describe('editor page with a host', () => {
     expect(sent[3]).toMatchObject({ baseVersion: 7, version: 8, altVersionId: 4, origin: 'undo', changes: [{ range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 4 }, text: '' }] });
   });
 
+  test('undo and redo across a reload name the states on each side of it, also after a line-ending switch (ADR 0853)', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, docOpen({ content: 'one\ntwo', version: 1 }), 1);
+    await focusEditor(page);
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.insertText('m'); // version 2: the user's own edit
+    await request(page, 'doc.applyEdits', {
+      docId: 'd1', baseVersion: 2, edits: [{ range: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 5 }, text: 'theirs' }], reason: 'reload', highlight: true, keepScroll: true,
+    }); // version 3: the reload
+    await page.evaluate(() => window.__folioHost.emit('doc.setOptions', { docId: 'd1', eol: 'crlf' }));
+    await page.keyboard.press('Control+End');
+    await page.keyboard.insertText('x'); // version 4
+    for (const key of ['Control+Z', 'Control+Z', 'Control+Z', 'Control+Y', 'Control+Y']) await page.keyboard.press(key);
+    await expect.poll(async () => (await changes(page)).length).toBe(8);
+    expect((await changes(page)).map((e) => [e.version, e.altVersionId, e.origin])).toEqual([
+      [2, 2, 'user'],
+      [3, 3, 'host'],
+      [4, 4, 'user'],
+      [5, 3, 'undo'], // the reloaded text
+      [6, 2, 'undo'], // from before the reload
+      [7, 1, 'undo'],
+      [8, 2, 'redo'],
+      [9, 3, 'redo'],
+    ]);
+  });
+
   test('read-only: typing changes nothing and shows the read-only message', async ({ page }) => {
     await openEditorPage(page);
     await open(page, docOpen({ readOnly: true }), 1);

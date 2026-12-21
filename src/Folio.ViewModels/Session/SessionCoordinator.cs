@@ -124,6 +124,7 @@ public sealed class SessionCoordinator : IDisposable
                     Color = tab.OwnColor is { } color ? TabColorPalette.ToId(color) : null,
                     WatchMode = tab.IsWatchModeSet ? tab.WatchMode : null, // ADR 0838, q50: restored per tab
                     HtmlScriptsOverride = tab.Format.Kind == FormatKind.Html ? tab.HtmlScriptsOverride : null, // ADR 0405 addendum: HTML tabs only
+                    UndidOutsideChange = tab.UndidOutsideChange && tab.IsDirty, // ADR 0853
                 });
             }
 
@@ -530,6 +531,11 @@ public sealed class SessionCoordinator : IDisposable
         tab.DefaultZoom = _app.CurrentSettings.Editor.Zoom;
         tab.AdoptPageZoomFromOlderSession(); // ADR 0734
         tab.IsExternallyChanged = plan.ExternallyChanged;
+        if (plan.UndidOutsideChange && tab.IsDirty)
+        {
+            tab.TrackOutsideUndo(static u => u.Restore());
+        }
+
         if (plan.WatchMode is { } watchMode)
         {
             tab.WatchMode = watchMode; // before the tab is tracked; without one (an older session) it starts with the default
@@ -569,6 +575,7 @@ public sealed class SessionCoordinator : IDisposable
             Color = TabColorPalette.ParseOrNull(tab.Color), // ADR 0823; an unknown id restores no color
             WatchMode = tab.WatchMode, // ADR 0838; null (older session, unknown name) means the default
             HtmlScriptsOverride = tab.HtmlScriptsOverride, // ADR 0405 addendum; null follows the setting
+            UndidOutsideChange = tab.UndidOutsideChange, // ADR 0853
         };
 
         if (recovered.TryGetValue(tab.TabId, out RecoveredBuffer? newer))
@@ -843,7 +850,7 @@ public sealed class SessionCoordinator : IDisposable
         if (e.PropertyName is nameof(DocumentTabViewModel.IsDirty) or nameof(DocumentTabViewModel.ViewMode)
             or nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.FilePath)
             or nameof(DocumentTabViewModel.OwnColor) or nameof(DocumentTabViewModel.WatchMode)
-            or nameof(DocumentTabViewModel.HtmlScriptsOverride))
+            or nameof(DocumentTabViewModel.HtmlScriptsOverride) or nameof(DocumentTabViewModel.UndidOutsideChange))
         {
             Schedule();
         }
@@ -872,5 +879,8 @@ public sealed class SessionCoordinator : IDisposable
 
         /// <summary>The HTML tab's "Disable scripts" choice from the session (ADR 0405 addendum), or null to follow the setting.</summary>
         public bool? HtmlScriptsOverride { get; init; }
+
+        /// <summary>The unsaved text is from before another program's change (ADR 0853): the restored tab asks before saving.</summary>
+        public bool UndidOutsideChange { get; init; }
     }
 }

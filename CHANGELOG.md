@@ -21,6 +21,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Removed
 - **The Welcome window** and File > Welcome to Folio. Its facts are in the first-run notice and Getting Started, and its choices are in Settings > Windows integration and Settings > Updates and about. (folio-tdo, ADR 0731 amendment)
 
+### Fixed
+- The Disable scripts choice of an HTML tab is kept when Folio restores its session. Before, a restored HTML tab followed the scripts setting again, in the view and when printed. (folio-7kw.8, ADR 0405 addendum)
+
 ## [0.9.12] - 2026-12-20
 
 LaTeX documents jump between source and PDF, the open folder gets a link checker, logs can follow their end, and HTML pages print and copy as you see them.

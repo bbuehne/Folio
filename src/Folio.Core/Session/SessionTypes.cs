@@ -49,6 +49,12 @@ public sealed record TabSnapshot(string TabId, TextDocument Document, bool IsDir
 
     /// <summary>The tab's watch mode (ADR 0838, owner decision q50), or null to restore with the default for new tabs.</summary>
     public Changes.WatchMode? WatchMode { get; init; }
+
+    /// <summary>
+    /// The per-document "Disable scripts" choice of an HTML tab (ADR 0405 addendum): true or false, or null to follow
+    /// <c>html.scriptsEnabledByDefault</c>. The shell sets it only for HTML tabs.
+    /// </summary>
+    public bool? HtmlScriptsOverride { get; init; }
 }
 
 // ---- restore results ----

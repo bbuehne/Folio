@@ -567,8 +567,9 @@ public sealed partial class DocumentTabViewModel : ObservableObject
 
     /// <summary>
     /// The per-document "Disable scripts" choice of an HTML document (SPEC 5.6, ADR 0405): null follows the
-    /// <c>html.scriptsEnabledByDefault</c> setting, true runs scripts, false does not. For this session only, like
-    /// <see cref="RemoteContentAllowed"/>: it is not saved with the session.
+    /// <c>html.scriptsEnabledByDefault</c> setting, true runs scripts, false does not. Unlike <see cref="RemoteContentAllowed"/>
+    /// it is kept with the session (ADR 0405 addendum, folio-7kw.8): <c>SessionCoordinator</c> stores it for HTML tabs and sets
+    /// it on the restored tab before its view loads.
     /// </summary>
     public bool? HtmlScriptsOverride
     {

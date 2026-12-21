@@ -14,6 +14,13 @@ public interface IFolderEntryWatcher
     /// that is created, changed (size or last write time), deleted, or renamed (old and new path), until the handle is disposed.
     /// </summary>
     IDisposable WatchChildren(string folder, Action<string> onChanged);
+
+    /// <summary>
+    /// Completes when the watch of <paramref name="folder"/> has taken its first listing (its baseline): a change made before that
+    /// is not reported, one made after it is (folio-r78). The default is "already listed", for a watcher with no listing step.
+    /// Cancelled when the watch is released before the listing or the watcher is disposed.
+    /// </summary>
+    Task WhenListedAsync(string folder) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -63,6 +70,9 @@ public sealed class FolderEntryWatcher : IFolderEntryWatcher, IAsyncDisposable
             }
         });
     }
+
+    /// <inheritdoc/>
+    public Task WhenListedAsync(string folder) => _monitor.WhenFolderChildrenListed(folder);
 
     /// <inheritdoc/>
     public async ValueTask DisposeAsync()
@@ -248,6 +258,22 @@ public sealed class ServedFileWatch : IDisposable
 
             stop.ForEach(h => h.Dispose());
         }
+    }
+
+    /// <summary>
+    /// Completes when every folder watch the set has right now has taken its first listing (folio-r78); a file changed before that is
+    /// part of the baseline and not reported. Completed when nothing is watched (empty set or <see cref="Enabled"/> false).
+    /// Cancelled when a watch goes away before its listing. Observation only: it starts no watch and lists nothing.
+    /// </summary>
+    public Task WhenBaselinedAsync()
+    {
+        string[] folders;
+        lock (_gate)
+        {
+            folders = [.. _folders.Where(f => f.Value is not null).Select(f => f.Key)];
+        }
+
+        return folders.Length == 0 ? Task.CompletedTask : Task.WhenAll(folders.Select(_watcher.WhenListedAsync));
     }
 
     /// <summary>True when <paramref name="path"/> is in the set.</summary>

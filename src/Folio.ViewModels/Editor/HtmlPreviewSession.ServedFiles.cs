@@ -27,6 +27,12 @@ public sealed partial class HtmlPreviewSession
     private string? _staleNotice;
     private bool _servedCapLogged;
 
+    /// <summary>
+    /// Completes when every folder watched for the current page has taken its first listing; a file changed before that is part of
+    /// the baseline and not seen (ADR 0402 addendum). Tests await it instead of sleeping (folio-r78). UI thread.
+    /// </summary>
+    public Task WatchedFilesListedAsync() => _servedWatch?.WhenBaselinedAsync() ?? Task.CompletedTask;
+
     /// <summary>Files of the current page the view watches (tests, diagnostics). UI thread.</summary>
     public int WatchedFileCount => _servedWatch?.Count ?? 0;
 

@@ -1,3 +1,4 @@
+using Folio.Core.Paths;
 using System.Threading.Channels;
 
 namespace Folio.Core.Watching;
@@ -38,6 +39,8 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
     private readonly ITimer _timer;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
+    private readonly Dictionary<string, TaskCompletionSource> _childrenListed = new(PathIdentity.Comparer);
+    private readonly Lock _listedGate = new();
     private int _disposed;
 
     /// <summary>Creates a monitor of the real file system.</summary>
@@ -62,7 +65,11 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
             this,
             _selfSaves,
             e => _events.Writer.TryWrite(e),
-            _stop.Token);
+            _stop.Token)
+        {
+            FolderBaselined = OnFolderBaselined,
+            FolderReleased = OnFolderReleased,
+        };
         _timer = _time.CreateTimer(static state => ((FileChangeMonitor)state!).Post(TickInput.Instance), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _loop = Task.Run(RunAsync);
     }
@@ -110,6 +117,86 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
         string key = PathPolicy.Normalize(folder);
         Post(new AddFolderInput(key, null, Recursive: false));
         return new Subscription(this, new RemoveFolderInput(key, Recursive: false));
+    }
+
+    /// <summary>
+    /// A task that completes when the children-only watch of <paramref name="folder"/> (<see cref="WatchFolderChildren"/>) has taken
+    /// its first listing, its baseline (folio-r78): a file changed after that is reported, one changed before it is part of the
+    /// baseline. Completes at once when the watch is already baselined; before the watch exists it stays pending until the watch
+    /// has been added and listed. It is cancelled when the last handle of the watch is disposed before the listing, and when the
+    /// monitor is disposed. Observation only: it adds no listing and no I/O.
+    /// </summary>
+    /// <param name="folder">The folder.</param>
+    public Task WhenFolderChildrenListed(string folder)
+    {
+        string key = PathPolicy.Normalize(folder);
+        lock (_listedGate)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return Task.FromCanceled(new CancellationToken(canceled: true));
+            }
+
+            if (!_childrenListed.TryGetValue(key, out TaskCompletionSource? source))
+            {
+                _childrenListed[key] = source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            return source.Task;
+        }
+    }
+
+    private void OnFolderBaselined(string key, bool recursive)
+    {
+        if (recursive)
+        {
+            return;
+        }
+
+        TaskCompletionSource? source;
+        lock (_listedGate)
+        {
+            if (!_childrenListed.TryGetValue(key, out source))
+            {
+                _childrenListed[key] = source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        source.TrySetResult();
+    }
+
+    private void OnFolderReleased(string key, bool recursive)
+    {
+        if (recursive)
+        {
+            return;
+        }
+
+        TaskCompletionSource? source;
+        lock (_listedGate)
+        {
+            if (!_childrenListed.Remove(key, out source))
+            {
+                return;
+            }
+        }
+
+        source.TrySetCanceled(); // No-op when it already completed; a waiter of a watch that went away unlisted is released.
+    }
+
+    private void CancelListedWaiters()
+    {
+        TaskCompletionSource[] pending;
+        lock (_listedGate)
+        {
+            pending = [.. _childrenListed.Values];
+            _childrenListed.Clear();
+        }
+
+        foreach (TaskCompletionSource source in pending)
+        {
+            source.TrySetCanceled();
+        }
     }
 
     /// <summary>
@@ -174,6 +261,7 @@ public sealed class FileChangeMonitor : IFileChangeSource, IFolderChangeSource, 
             // Already delivered to the reader of Events; disposal itself must not throw.
         }
 
+        CancelListedWaiters();
         _timer.Dispose();
         while (_events.Reader.TryRead(out _))
         {

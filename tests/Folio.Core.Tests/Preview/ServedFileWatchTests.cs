@@ -114,21 +114,74 @@ public sealed class ServedFileWatchTests
         using var watch = new ServedFileWatch(watcher, p => seen.TrySetResult(p));
         watch.Add(css);
 
-        // The monitor's baseline listing runs on its own loop right after the watch is added; a write before it would be the baseline.
-        // Write until the change is reported (each write changes the size), at most 20 times over ~10 s.
-        for (int i = 1; i <= 20 && !seen.Task.IsCompleted; i++)
-        {
-            await File.WriteAllTextAsync(css, "p { color: blue; }" + new string(' ', i), TestContext.Current.CancellationToken);
-            await Task.WhenAny(seen.Task, Task.Delay(500, TestContext.Current.CancellationToken));
-        }
+        // A write before the monitor's baseline listing would be the baseline: wait for the watcher's own signal (folio-r78).
+        await watch.WhenBaselinedAsync().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(css, "p { color: blue; }", TestContext.Current.CancellationToken);
+        await seen.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
 
         Assert.True(seen.Task.IsCompleted, "no change reported");
         Assert.Equal(PathPolicy.Normalize(css), await seen.Task, StringComparer.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public async Task WhenBaselinedAsync_waits_for_the_listing_of_every_watched_folder()
+    {
+        var watcher = new FakeFolderWatcher();
+        using var watch = new ServedFileWatch(watcher, _ => { });
+        await watch.WhenBaselinedAsync(); // nothing watched: done
+
+        watch.Add(At("site", "style.css"));
+        watch.Add(At("site", "img", "logo.png"));
+        Task all = watch.WhenBaselinedAsync();
+        Assert.False(all.IsCompleted);
+        watcher.Listed(At("site"));
+        Assert.False(all.IsCompleted); // the other folder is still being listed
+        watcher.Listed(At("site", "img"));
+        await all.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        watch.Enabled = false;
+        await watch.WhenBaselinedAsync(); // a disabled set watches nothing
+    }
+
+    [Fact]
+    public async Task The_real_watcher_signals_the_baseline_per_folder_and_a_disposed_watcher_cancels()
+    {
+        using var dir = new TempDirectory();
+        string sub = Path.Combine(dir.Path, "sub");
+        Directory.CreateDirectory(sub);
+        string css = dir.File("style.css");
+        await File.WriteAllTextAsync(css, "p {}", TestContext.Current.CancellationToken);
+        var watcher = new FolderEntryWatcher(new FileChangeMonitorOptions { QuietPeriod = TimeSpan.FromMilliseconds(20), MaxDelay = TimeSpan.FromMilliseconds(100) });
+        using var watch = new ServedFileWatch(watcher, _ => { });
+        watch.Add(css);
+        await watch.WhenBaselinedAsync().WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+
+        Task unwatched = watcher.WhenListedAsync(sub); // no watch on it: pending until disposal
+        Assert.False(unwatched.IsCompleted);
+        await watcher.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => unwatched.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
     private sealed class FakeFolderWatcher : IFolderEntryWatcher
     {
         public List<(string Folder, Action<string> Callback)> Active { get; } = [];
+
+        private readonly Dictionary<string, TaskCompletionSource> _listed = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task WhenListedAsync(string folder) => Source(folder).Task;
+
+        public void Listed(string folder) => Source(folder).TrySetResult();
+
+        private TaskCompletionSource Source(string folder)
+        {
+            string key = PathPolicy.Normalize(folder);
+            if (!_listed.TryGetValue(key, out TaskCompletionSource? source))
+            {
+                _listed[key] = source = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            return source;
+        }
 
         private readonly List<(string Folder, Action<string> Callback)> _all = [];
 

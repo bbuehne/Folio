@@ -84,10 +84,11 @@ export const DEFAULT_HELLO: HelloResult = {
  */
 function installFakeHost(config: {
   hello: HelloResult;
+  helloError: { code: string; message: string; details?: Record<string, unknown> } | null;
   answers: Record<string, PageRequestAnswer>;
   dataFiles: Record<string, string> | null;
 }): void {
-  const { hello, answers, dataFiles } = config;
+  const { hello, helloError, answers, dataFiles } = config;
   const MAX_BYTES = 1048576;
   const CHUNK_CHARS = 131072;
   type Msg = HostMessage & { transfer?: { transferId: string; chunkCount: number; totalLength: number; sha256: string } };
@@ -148,7 +149,7 @@ function installFakeHost(config: {
       const msg = head.msg;
       received.push(msg);
       if (msg.kind === 'request' && msg.type === 'bridge.hello') {
-        void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: 'bridge.hello', correlationId: msg.id, payload: hello });
+        void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: 'bridge.hello', correlationId: msg.id, ...(helloError === null ? { payload: hello } : { error: helloError }) });
       } else if (msg.kind === 'request' && responders.has(msg.type)) {
         const reply = responders.get(msg.type) as { payload: unknown } | { error: { code: string; message: string } };
         void send({ v: 1, id: `h-${String(nextId++)}`, kind: 'response', type: msg.type, correlationId: msg.id, ...reply });
@@ -253,6 +254,8 @@ export interface ServedResource {
 
 export interface EditorPageOptions {
   hello?: HelloResult;
+  /** Answers `bridge.hello` with this error instead of `hello` (an incompatible host, folio-chl). */
+  helloError?: { code: string; message: string; details?: Record<string, unknown> };
   /** Page requests the fake host answers, by message type. */
   answers?: Record<string, PageRequestAnswer>;
   /**
@@ -281,7 +284,7 @@ export async function openEditorPage(page: Page, options: EditorPageOptions = {}
     if (m.type() === 'error') result.errors.push(m.text());
   });
   page.on('pageerror', (e) => result.errors.push(e.message));
-  await page.addInitScript(installFakeHost, { hello: options.hello ?? DEFAULT_HELLO, answers: options.answers ?? {}, dataFiles: options.dataFiles ?? null });
+  await page.addInitScript(installFakeHost, { hello: options.hello ?? DEFAULT_HELLO, helloError: options.helloError ?? null, answers: options.answers ?? {}, dataFiles: options.dataFiles ?? null });
   await page.goto(`${APP_ORIGIN}/editor.html`);
   return result;
 }

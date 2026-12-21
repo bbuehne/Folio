@@ -9,6 +9,7 @@ import './outline/outline.css';
 import './clipboard/clipboard.css';
 import './find/find.css';
 import { BridgeClient, BridgeRequestError } from './bridge/client';
+import { PROTOCOL } from './bridge/catalogue';
 import { createBridgeTransport } from './bridge/guards';
 import { PAGE_BUILD_ID } from './buildInfo';
 import { installKeyboardRouter } from './editor/keyboard';
@@ -25,6 +26,7 @@ import { initMonaco } from './editor/monacoSetup';
 import { EditorSession, type EmitFn } from './editor/session';
 import { createTableWorkerBackend } from './csv/tableBackend';
 import { bridgeEmitter, startPageHost } from './host/pageHost';
+import { classifyHandshakeFailure, showBridgeProblem } from './host/bridgeProblem';
 import { AsyncBlockHost } from './render/asyncBlockHost';
 import { blobToDataUrl } from './export/css';
 import { HtmlExporter } from './export/exporter';
@@ -688,6 +690,8 @@ async function connectHost(): Promise<void> {
     });
   } catch (e) {
     console.error('[bridge] handshake failed', e);
+    const problem = classifyHandshakeFailure(e, PROTOCOL.protocolVersion);
+    if (problem !== undefined) showBridgeProblem(document, container, problem);
     return;
   }
 

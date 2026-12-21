@@ -179,4 +179,32 @@ public class TectonicLogParserTests
         Assert.Equal(LatexDiagnosticKind.UndefinedReference, warning.Kind);
         Assert.Equal(42, warning.Line);
     }
+
+    [Fact]
+    public void A_line_number_too_large_to_be_one_is_left_out_and_the_problem_is_still_reported()
+    {
+        const string huge = "99999999999999999999";
+        using var temp = new TempDirectory();
+        File.WriteAllText(Path.Combine(temp.Path, "main.tex"), "x");
+        string log = string.Join('\n',
+            "(./main.tex",
+            "! Undefined control sequence.",
+            $"l.{huge} \\nope",
+            "",
+            $"main.tex:{huge}: Missing $ inserted",
+            $"LaTeX Warning: Reference `a' on page 1 undefined on input line {huge}.",
+            "",
+            $@"Overfull \hbox (1.0pt too wide) in paragraph at lines {huge}--{huge}",
+            " []",
+            ")");
+
+        IReadOnlyList<LatexDiagnostic> fromLog = TectonicLogParser.Parse(null, log, temp.Path);
+        Assert.Equal(
+            [LatexDiagnosticKind.Error, LatexDiagnosticKind.Error, LatexDiagnosticKind.UndefinedReference, LatexDiagnosticKind.BadBox],
+            fromLog.Select(d => d.Kind));
+        Assert.All(fromLog, d => Assert.Null(d.Line));
+
+        LatexDiagnostic fromConsole = Assert.Single(TectonicLogParser.Parse([$"error: main.tex:{huge}: Something"], null, temp.Path));
+        Assert.Equal((null, "main.tex"), (fromConsole.Line, fromConsole.File));
+    }
 }

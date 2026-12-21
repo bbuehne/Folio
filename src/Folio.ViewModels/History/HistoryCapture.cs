@@ -167,6 +167,66 @@ public sealed class HistoryCapture : IDisposable
         }
     }
 
+    /// <summary>How long <see cref="KeepReplacedAsync"/> waits for the store before it answers "not kept".</summary>
+    internal static readonly TimeSpan KeepReplacedTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// A version of another program that a save replaced before the monitor reported it (ADR 0853), recorded as <c>external</c>. The
+    /// queueing happens before this returns, so a <see cref="Saved"/> called next comes after it. The task is true only when the
+    /// store holds the version; false when history is off, never records this file, refused it or did not answer in
+    /// <see cref="KeepReplacedTimeout"/>. Never throws.
+    /// </summary>
+    public Task<bool> KeepReplacedAsync(string path, ReadOnlyMemory<byte> bytes, string sha256, string? previousSha256)
+    {
+        try
+        {
+            FlushAppends(path);
+            HistoryRecordRequest request = HistoryRecordRequest.WithBytes(path, HistoryVersionKind.External, bytes, sha256) with
+            {
+                PreviousHash = previousSha256,
+                Time = Recorder.Clock.GetUtcNow(), // set here so the recorder reports back this very instance
+            };
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void OnStored(object? sender, HistoryRecordedEventArgs e)
+            {
+                if (ReferenceEquals(e.Request, request))
+                {
+                    done.TrySetResult(e.Status is HistoryRecordStatus.Stored or HistoryRecordStatus.AlreadyCurrent);
+                }
+            }
+
+            Recorder.Recorded += OnStored;
+            if (!Recorder.Capture(request))
+            {
+                Recorder.Recorded -= OnStored;
+                return Task.FromResult(false);
+            }
+
+            return WaitAsync();
+
+            async Task<bool> WaitAsync()
+            {
+                try
+                {
+                    return await done.Task.WaitAsync(KeepReplacedTimeout).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    return false; // dropped from a full queue, or the store is busy: the caller keeps its own copy
+                }
+                finally
+                {
+                    Recorder.Recorded -= OnStored;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "History: a replaced version could not be queued");
+            return Task.FromResult(false);
+        }
+    }
+
     /// <summary>
     /// A confirmed change of an open tab's file. Changed and Reappeared are kept as <c>external</c> from the monitor's bytes (hash
     /// checked, previous hash recorded); a file above the monitor's content limit arrives without bytes and is not kept (and not

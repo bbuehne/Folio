@@ -359,17 +359,22 @@ public sealed class WatchModeTests : IDisposable
         Assert.Equal("one\n", OnDisk(tab));
     }
 
-    [Fact]
-    public async Task Save_in_Live_does_not_read_the_file_first()
+    [Theory]
+    [InlineData(WatchMode.Live)]
+    [InlineData(WatchMode.Monitored)]
+    [InlineData(WatchMode.Static)]
+    public async Task Save_reads_the_file_once_first_in_every_mode(WatchMode mode)
     {
+        // Until folio-yzu.1 only Static looked at the file and Live relied on the watch, which reports late or never (ADR 0853).
         DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        tab.WatchMode = mode;
         int reads = 0;
-        tab.DiskHashReader = (_, _) => { reads++; return Task.FromResult("x"); };
+        tab.DiskHashReader = (_, _) => { reads++; return Task.FromResult(Hash("one\n")); };
         Type(tab, "mine ");
 
         Assert.True(await tab.SaveAsync(Ct));
 
-        Assert.Equal(0, reads); // Live and Monitored rely on the watch; only Static checks at save time
+        Assert.Equal(1, reads);
         Assert.Empty(_t.Dialogs.Confirms);
     }
 

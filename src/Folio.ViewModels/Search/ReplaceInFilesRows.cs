@@ -267,12 +267,15 @@ public sealed record ReplaceSummaryItem(string FullPath, string RelativePath, Fi
     /// <summary>"Replaced", "Skipped" or "Failed", with the count or the reason: the row's text.</summary>
     public string Detail => Result switch
     {
-        FileReplaceResult.Replaced when Restored => "Restored to its content before Replace in Files",
+        FileReplaceResult.Replaced when Restored => "Restored to its content before Replace in Files" + Note,
         FileReplaceResult.Replaced => FindInFilesViewModel.Count(Replacements, "replacement", "replacements")
-            + (InTab ? " in the open tab (not saved yet; Ctrl+Z in the tab undoes it)" : string.Empty),
+            + (InTab ? " in the open tab (not saved yet; Ctrl+Z in the tab undoes it)" : string.Empty) + Note,
         FileReplaceResult.Skipped => "Skipped: " + Reason,
         _ => "Failed: " + Reason,
     };
+
+    /// <summary>For a changed file: where a version another program wrote at the same moment was kept (ADR 0853), or nothing.</summary>
+    private string Note => Reason is null ? string.Empty : ". " + Reason;
 
     /// <summary>A short word for the result's badge.</summary>
     public string ResultText => Result switch

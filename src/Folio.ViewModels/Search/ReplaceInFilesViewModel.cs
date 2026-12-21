@@ -404,7 +404,7 @@ public sealed class ReplaceInFilesViewModel : ObservableObject, IDisposable
             string relative = RelativeOf(outcome.FullPath);
             _summary.Add(outcome.Result switch
             {
-                UndoFileResult.Restored => new ReplaceSummaryItem(outcome.FullPath, relative, FileReplaceResult.Replaced, 0, null, false) { Restored = true },
+                UndoFileResult.Restored => new ReplaceSummaryItem(outcome.FullPath, relative, FileReplaceResult.Replaced, 0, outcome.Reason, false) { Restored = true },
                 UndoFileResult.ChangedSince => new ReplaceSummaryItem(outcome.FullPath, relative, FileReplaceResult.Skipped, 0, outcome.Reason, false),
                 _ => new ReplaceSummaryItem(outcome.FullPath, relative, FileReplaceResult.Failed, 0, outcome.Reason, false),
             });

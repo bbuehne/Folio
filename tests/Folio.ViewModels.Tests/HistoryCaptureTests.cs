@@ -308,6 +308,64 @@ public sealed class HistoryCaptureTests : IDisposable
         Assert.Equal(HistoryVersionKind.External, versions[2].Kind);
     }
 
+    // ---- versions a save replaced before the monitor reported them (ADR 0853) ----
+
+    [Fact]
+    public async Task A_version_written_during_a_save_goes_into_history_before_the_save_and_leaves_no_other_copy()
+    {
+        var kept = new KeptVersionStore(_t.Temp.File("kept"));
+        _t.App.AttachKeptVersions(kept);
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Type(tab, "mine ");
+        _source.OnRegister = () => File.WriteAllText(tab.FilePath!, "theirs\n");
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal([Hash("one\n"), Hash("theirs\n"), Hash("mine one\n")], versions.Select(v => v.Hash));
+        Assert.Equal(HistoryVersionKind.External, versions[1].Kind);
+        Assert.Contains("Local History", Assert.Single(_t.Dialogs.Errors).Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(kept.Directory));
+    }
+
+    [Fact]
+    public async Task A_version_written_during_a_save_is_kept_as_a_file_when_history_is_off()
+    {
+        var kept = new KeptVersionStore(_t.Temp.File("kept"));
+        _t.App.AttachKeptVersions(kept);
+        _settings.Store.Update(s => s with { History = s.History with { Enabled = false } });
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Type(tab, "mine ");
+        _source.OnRegister = () => File.WriteAllText(tab.FilePath!, "theirs\n");
+
+        Assert.True(await tab.SaveAsync(Ct));
+
+        string copy = Assert.Single(Directory.GetFiles(kept.Directory));
+        Assert.Equal("theirs\n", await File.ReadAllTextAsync(copy, Ct));
+        Assert.Contains(copy, Assert.Single(_t.Dialogs.Errors).Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task An_unreported_version_the_user_agreed_to_overwrite_is_in_history_once()
+    {
+        DocumentTabViewModel tab = await OpenAsync("a.md", "one\n");
+        Type(tab, "mine ");
+        File.WriteAllText(tab.FilePath!, "theirs\n"); // no event
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        Assert.True(await tab.SaveAsync(Ct));
+        Assert.Empty(_t.Dialogs.Errors);
+
+        Type(tab, "more ");
+        await ExternalWriteAsync(tab, "reported\n");
+        _t.Dialogs.ConfirmAnswers.Enqueue(true);
+        Assert.True(await tab.SaveAsync(Ct));
+
+        IReadOnlyList<HistoryEntry> versions = await VersionsAsync(tab.FilePath!);
+        Assert.Equal(
+            [Hash("one\n"), Hash("theirs\n"), Hash("mine one\n"), Hash("reported\n"), Hash("more mine one\n")],
+            versions.Select(v => v.Hash));
+    }
+
     // ---- saved --------------------------------------------------------------------------------------------------------
 
     [Theory]

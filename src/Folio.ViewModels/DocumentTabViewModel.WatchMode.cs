@@ -1,6 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
 using Folio.Core.Changes;
-using Folio.Core.Documents;
 
 namespace Folio.ViewModels;
 
@@ -66,12 +65,6 @@ public sealed partial class DocumentTabViewModel
     /// <summary>True once the mode was set (restored from the session, chosen by the user, or the default applied on first tracking).</summary>
     internal bool IsWatchModeSet => _watchModeSet;
 
-    /// <summary>
-    /// Test seam: replaces the read of the file's hash for the Static save check (default:
-    /// <see cref="DocumentFile.ComputeDiskHashAsync"/>). Production code never sets it.
-    /// </summary>
-    internal Func<string, CancellationToken, Task<string>>? DiskHashReader { get; set; }
-
     /// <summary>The mode's name: "Live", "Monitored" or "Static".</summary>
     public static string LabelFor(WatchMode mode) => mode switch
     {
@@ -94,31 +87,6 @@ public sealed partial class DocumentTabViewModel
         if (!_watchModeSet)
         {
             WatchMode = defaultMode;
-        }
-    }
-
-    /// <summary>
-    /// The Static save check (ADR 0838): nothing watched the file, so before writing compare the file on disk with the version the
-    /// buffer was read from or last written as (<see cref="TextDocument.Disk"/>). True when they are the same bytes. A file that is
-    /// gone or cannot be read counts as different: Folio cannot show it is safe to overwrite, so it asks.
-    /// </summary>
-    private async Task<bool> StaticDiskUnchangedAsync(string path, CancellationToken cancellationToken)
-    {
-        if (_document.Disk?.Sha256 is not { } known)
-        {
-            return false;
-        }
-
-        try
-        {
-            string onDisk = DiskHashReader is { } reader
-                ? await reader(path, cancellationToken).ConfigureAwait(true)
-                : await DocumentFile.ComputeDiskHashAsync(path, cancellationToken).ConfigureAwait(true);
-            return string.Equals(onDisk, known, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            return false; // includes FileNotFoundException and DirectoryNotFoundException
         }
     }
 }

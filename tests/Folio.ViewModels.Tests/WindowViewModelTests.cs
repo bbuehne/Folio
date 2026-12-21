@@ -419,6 +419,8 @@ public sealed class WindowViewModelTests
 
         using (HoldOpen(b))
         {
+            // The locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
+            t.Dialogs.ConfirmAnswers.Enqueue(true);
             Assert.False(await window.CloseAsync(Ct));
         }
 
@@ -469,6 +471,8 @@ public sealed class WindowViewModelTests
 
         using (HoldOpen(b))
         {
+            // The locked file cannot be checked first, so the save asks (ADR 0853); the write then fails as this test wants.
+            t.Dialogs.ConfirmAnswers.Enqueue(true);
             Assert.False(await window.SaveAllAsync(Ct));
         }
 

@@ -273,13 +273,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject
     private async Task<bool> VerifyEditorAsync(CancellationToken cancellationToken) =>
         SaveVerifier is not { } verify || await verify(cancellationToken).ConfigureAwait(true);
 
-    private Task<SaveResult> SaveToFileAsync(TextDocument snapshot, CancellationToken cancellationToken) =>
-        SaveWriter is { } writer ? writer(snapshot, cancellationToken) : DocumentFile.SaveAsync(snapshot, SelfSaveRegistry, cancellationToken);
+    private Task<SaveResult> SaveToFileAsync(TextDocument snapshot, SaveGuard guard, CancellationToken cancellationToken) =>
+        SaveWriter is { } writer ? writer(snapshot, cancellationToken) : DocumentFile.SaveAsync(snapshot, SelfSaveRegistry, guard, cancellationToken);
 
-    private Task<SaveResult> SaveAsToFileAsync(TextDocument snapshot, string target, CancellationToken cancellationToken) =>
+    private Task<SaveResult> SaveAsToFileAsync(TextDocument snapshot, string target, bool overwrite, SaveGuard? guard, CancellationToken cancellationToken) =>
         SaveAsWriter is { } writer
             ? writer(snapshot, target, cancellationToken)
-            : DocumentFile.SaveAsAsync(snapshot, target, overwrite: true, SelfSaveRegistry, cancellationToken);
+            : DocumentFile.SaveAsAsync(snapshot, target, overwrite, SelfSaveRegistry, guard, cancellationToken);
 
     /// <summary>Raised after <see cref="Document"/> was replaced, with the cause. Used by the bridge session and hot exit.</summary>
     public event EventHandler<DocumentChangedEventArgs>? DocumentChanged;
@@ -723,53 +723,78 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 return SaveOutcome.Failed;
             }
 
-            if (!_isDirty && !_isExternallyChanged)
+            while (true)
             {
-                return SaveOutcome.NothingToSave; // Do not touch the file's timestamp for agents watching it.
-            }
-
-            if (_watchMode == WatchMode.Static && !_isExternallyChanged && _filePath is { } staticPath
-                && !await StaticDiskUnchangedAsync(staticPath, cancellationToken).ConfigureAwait(true))
-            {
-                // Nothing watched a Static tab's file (ADR 0838): it changed since Folio read or wrote it, so this save is one that
-                // would overwrite someone else's version. The tab now knows it (the change view model treats it like Keep mine):
-                // a manual save asks below, autosave pauses with its "changed on disk" notice until the user resolves it.
-                IsExternallyChanged = true;
-            }
-
-            if (autosave)
-            {
-                // Re-checked after the editor round trip: the file may have been flagged as changed meanwhile.
-                if (_isExternallyChanged || _baselineUnknown || !_isDirty)
+                if ((!_isDirty && !_isExternallyChanged) || _filePath is not { } path)
                 {
-                    return SaveOutcome.Skipped;
+                    return SaveOutcome.NothingToSave; // Do not touch the file's timestamp for agents watching it.
                 }
-            }
-            else if (_isExternallyChanged && !await _dialogs.ConfirmAsync(new ConfirmRequest(
-                    "File changed on disk",
-                    $"\"{_title}\" was changed on disk after it was loaded. Saving replaces those changes with the content in Folio.",
-                    "Overwrite")).ConfigureAwait(true))
-            {
-                return SaveOutcome.Declined;
-            }
 
-            SetBusy(true);
-            TextDocument snapshot = _document;
-            try
-            {
-                SaveResult result = await SaveToFileAsync(snapshot, cancellationToken).ConfigureAwait(true);
-                RecordSave(result, snapshot); // the exact bytes written (ADR 0833); only queues, never fails the save
-                CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
+                // The change monitor reports late (debounce, polling) or never (a watch that failed, a Static tab), so every save looks
+                // at the file itself (ADR 0853). A version Folio did not read or write marks the tab (the change view model treats it
+                // like Keep mine): a manual save asks below, autosave pauses with its "changed on disk" notice until the user resolves it.
+                DiskVersion disk = await ReadDiskVersionAsync(path, cancellationToken).ConfigureAwait(true);
+                if (!_isDirty && !_isExternallyChanged)
+                {
+                    return SaveOutcome.NothingToSave; // the file turned out to hold what the tab shows (reported while it was read)
+                }
+
+                bool conflict = ConflictsWith(disk, autosave);
+                if (conflict && (autosave || disk.Status != DiskVersionStatus.Unreadable))
+                {
+                    IsExternallyChanged = true; // a file that is only locked right now is asked about, not marked as changed
+                }
+
+                if (autosave)
+                {
+                    // Re-checked after the editor round trip: the file may have been flagged as changed meanwhile.
+                    if (_isExternallyChanged || _baselineUnknown || !_isDirty)
+                    {
+                        return SaveOutcome.Skipped;
+                    }
+                }
+                else if ((_isExternallyChanged || conflict) && !await ConfirmOverwriteAsync(disk).ConfigureAwait(true))
+                {
+                    return SaveOutcome.Declined;
+                }
+
+                SetBusy(true);
+                TextDocument snapshot = _document;
+                SaveResult result;
+                Task<bool>? displacedInHistory;
+                try
+                {
+                    result = await SaveToFileAsync(snapshot, GuardFor(disk), cancellationToken).ConfigureAwait(true);
+                    displacedInHistory = RecordSaveAndReplaced(result, snapshot, disk);
+                    CompleteSave(snapshot, result.Document, DocumentChangeCause.Saved);
+                }
+                catch (DocumentSaveException ex) when (ex.Reason is SaveFailureReason.ChangedOnDisk or SaveFailureReason.TargetExists)
+                {
+                    // Another program wrote the file after the check and the writer saw it in time: nothing was overwritten.
+                    IsExternallyChanged = true;
+                    if (autosave)
+                    {
+                        return SaveOutcome.Skipped;
+                    }
+
+                    continue; // ask about the version that is there now
+                }
+                catch (Exception ex) when (IsSaveFailure(ex))
+                {
+                    await ReportSaveFailureAsync(ex).ConfigureAwait(true);
+                    return SaveOutcome.Failed;
+                }
+                finally
+                {
+                    SetBusy(false);
+                }
+
+                if (result.Displaced is { } displaced && displacedInHistory is not null)
+                {
+                    await ReportDisplacedAsync(displaced, displacedInHistory).ConfigureAwait(true);
+                }
+
                 return SaveOutcome.Saved;
-            }
-            catch (Exception ex) when (IsSaveFailure(ex))
-            {
-                await ReportSaveFailureAsync(ex).ConfigureAwait(true);
-                return SaveOutcome.Failed;
-            }
-            finally
-            {
-                SetBusy(false);
             }
         }
         finally
@@ -822,15 +847,35 @@ public sealed partial class DocumentTabViewModel : ObservableObject
                 return false;
             }
 
+            // The dialog already asked about overwriting an existing file, but not whether the tab's own file changed since it was
+            // loaded. What the file holds now is what the user agreed to replace; anything newer is protected (ADR 0853).
+            DiskVersion disk = await ReadDiskVersionAsync(target, cancellationToken).ConfigureAwait(true);
+            bool ownFile = _filePath is not null && WindowViewModel.IdentityOf(target) is { } targetIdentity && WindowViewModel.PathsEqual(_filePath, targetIdentity);
+            if (ownFile && disk.Status != DiskVersionStatus.Missing)
+            {
+                bool conflict = ConflictsWith(disk, autosave: false);
+                if (conflict && disk.Status != DiskVersionStatus.Unreadable)
+                {
+                    IsExternallyChanged = true;
+                }
+
+                if ((_isExternallyChanged || conflict) && !await ConfirmOverwriteAsync(disk).ConfigureAwait(true))
+                {
+                    return false;
+                }
+            }
+
+            SaveGuard? guard = ownFile ? GuardFor(disk) : disk.Sha256 is { } replacing ? new SaveGuard([replacing], KeptVersions) : null;
             SetBusy(true);
             TextDocument snapshot = _document;
+            SaveResult result;
+            Task<bool>? displacedInHistory;
             try
             {
-                // The dialog already asked about overwriting an existing file.
-                SaveResult result = await SaveAsToFileAsync(snapshot, target, cancellationToken).ConfigureAwait(true);
-                RecordSave(result, snapshot);
+                // A name that was free stays protected: a file that appears there meanwhile is not replaced.
+                result = await SaveAsToFileAsync(snapshot, target, overwrite: disk.Status != DiskVersionStatus.Missing, guard, cancellationToken).ConfigureAwait(true);
+                displacedInHistory = RecordSaveAndReplaced(result, snapshot, ownFile ? disk : null);
                 CompleteSave(snapshot, result.Document, DocumentChangeCause.SavedAs);
-                return true;
             }
             catch (Exception ex) when (IsSaveFailure(ex))
             {
@@ -841,6 +886,13 @@ public sealed partial class DocumentTabViewModel : ObservableObject
             {
                 SetBusy(false);
             }
+
+            if (result.Displaced is { } displaced && displacedInHistory is not null)
+            {
+                await ReportDisplacedAsync(displaced, displacedInHistory).ConfigureAwait(true);
+            }
+
+            return true;
         }
         finally
         {

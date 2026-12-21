@@ -233,7 +233,11 @@ internal sealed class PrimaryShell
         // Originals kept for Undo Replace in Files (ADR 0825): deleted when Folio closes (declared first, so disposed last).
         using var replaceUndo = new Folio.Core.Search.ReplaceUndoStore(_paths.ReplaceInFilesUndoDirectory);
         using var appViewModel = new AppViewModel(_dialogs, _dispatcher, clipboard, theme, windowManager, recent);
+        // Versions another program wrote while Folio saved the same file, when local history does not hold them (ADR 0853).
+        var keptVersions = new Folio.Core.Documents.KeptVersionStore(_paths.KeptVersionsDirectory);
+        replaceUndo.KeptVersions = keptVersions;
         appViewModel.AttachReplaceUndoStore(replaceUndo);
+        appViewModel.AttachKeptVersions(keptVersions);
         appViewModel.TextInputEditing = new Shell.WpfTextInputEditing(); // Edit menu on the shell's text boxes (ADR 0851)
         windowManager.Attach(appViewModel);
         appViewModel.AttachTabColors(tabColors);

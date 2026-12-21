@@ -61,6 +61,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
     private AutosaveService? _autosave;
     private ExternalChangeService? _externalChanges;
     private HistoryCapture? _history;
+    private Folio.Core.Documents.KeptVersionStore? _keptVersions;
     private IFolderChangeSource? _folderSource;
     private IWorkspaceShell? _workspaceShell;
     private IRecycleBin? _recycleBin;
@@ -222,6 +223,20 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         }
 
         NotifyActivityFeedsOfTabs(); // Show changes needs history
+    }
+
+    /// <summary>
+    /// Connects the folder for versions that a save displaced and local history does not hold (ADR 0853). Call once at startup,
+    /// before a session is restored.
+    /// </summary>
+    public void AttachKeptVersions(Folio.Core.Documents.KeptVersionStore store)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        _keptVersions = store;
+        foreach (DocumentTabViewModel tab in _windows.SelectMany(w => w.Tabs))
+        {
+            tab.KeptVersions = store;
+        }
     }
 
     /// <summary>
@@ -1494,6 +1509,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                 _autosave?.Track(tab);
                 _externalChanges?.Track(tab);
                 tab.History = _history;
+                tab.KeptVersions = _keptVersions;
                 if (ReleaseNotes is { } notes && notes.OwnsDocument(tab.FilePath))
                 {
                     // Folio's own read-only copy of the release notes (ADR 0822), also when restored with the session.

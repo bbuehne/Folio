@@ -20,12 +20,26 @@ internal sealed class FakeChangeSource : IFileChangeSource, IDisposable
 
     public List<(string Path, string Sha256)> SelfSaves { get; } = [];
 
+    /// <summary>When set, <see cref="WatchFile"/> throws it: watching failed to start.</summary>
+    public Exception? WatchFailure { get; set; }
+
+    /// <summary>
+    /// Runs when a save announces itself, which is after the save's disk check and before its first byte: what another program
+    /// does in that window.
+    /// </summary>
+    public Action? OnRegister { get; set; }
+
     public IEnumerable<FakeWatch> Active => Watches.Where(w => !w.Disposed);
 
     public ChannelReader<ChangeEvent> Events => _events.Reader;
 
     public IDisposable WatchFile(string path, string? knownSha256 = null)
     {
+        if (WatchFailure is { } failure)
+        {
+            throw failure;
+        }
+
         var watch = new FakeWatch(path, knownSha256);
         Watches.Add(watch);
         return watch;
@@ -34,6 +48,7 @@ internal sealed class FakeChangeSource : IFileChangeSource, IDisposable
     public SelfSaveRegistration Register(string path, string sha256)
     {
         SelfSaves.Add((path, sha256));
+        OnRegister?.Invoke();
         return _registrations.Register(path, sha256);
     }
 

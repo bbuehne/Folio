@@ -300,8 +300,12 @@ internal sealed class PrimaryShell
 
         // Editors (ADR 0130): one shared WebView2 environment, created when idle after the first window rendered;
         // each tab's editor is created when the tab is first shown.
+        // Files a rendered HTML page loaded (folio-7kw.9, ADR 0402 addendum): their folders watched by stamps, apart from the documents' monitor.
+        var htmlServedFiles = new Folio.Core.Preview.FolderEntryWatcher();
+        using var htmlServedFilesLifetime = new DisposeAtExit(htmlServedFiles);
         var editorContext = new EditorHostContext(EditorHostService.CurrentTheme(theme.Current), settings.Current, appViewModel.Commands, clipboard: clipboard)
         {
+            HtmlServedFiles = htmlServedFiles,
             Latex = new Folio.ViewModels.Latex.LatexServices(latexEngine, latexBuilds),
             // Preview links (ADR 0232): web links to the system browser or mail client, local links into Folio.
             ExternalLauncher = new Services.ShellExternalLauncher(_logging.LoggerFactory.CreateLogger("Folio.Links")),

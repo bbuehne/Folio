@@ -41,6 +41,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "folio-html-view-tests", Guid.NewGuid().ToString("N"));
     private readonly string _docs;
     private FileChangeMonitor? _monitor;
+    private FolderEntryWatcher? _servedFiles; // folio-7kw.9: only the tests that pass it to StartAsync
 
     public HtmlPreviewTests(WpfUiThread ui)
     {
@@ -56,6 +57,7 @@ public sealed partial class HtmlPreviewTests : IDisposable
     {
         _app.Dispose();
         _monitor?.Dispose();
+        _servedFiles?.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _userContent.Dispose();
         _env.Dispose();
         try
@@ -82,13 +84,14 @@ public sealed partial class HtmlPreviewTests : IDisposable
         }
     }
 
-    private async Task<Shell> StartAsync(FolioSettings? settings = null)
+    private async Task<Shell> StartAsync(FolioSettings? settings = null, IFolderEntryWatcher? servedFiles = null)
     {
         var context = new EditorHostContext(
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, settings ?? FolioSettings.Defaults, _app.App.Commands, "en-US")
         {
             ExternalLauncher = _launcher,
             LinkOpener = _opener,
+            HtmlServedFiles = servedFiles,
         };
         var service = new EditorHostService(
             _env.Environment, context, _app.App.Commands, new NoDialogs(), new WpfUiDispatcher(_ui.Dispatcher), NullLoggerFactory.Instance,

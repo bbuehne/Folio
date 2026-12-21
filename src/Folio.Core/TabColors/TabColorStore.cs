@@ -33,6 +33,9 @@ public sealed class TabColorStoreOptions
 {
     /// <summary>Called when a background write throws something other than an I/O or access error. Null: such exceptions are swallowed.</summary>
     public Action<Exception>? BackgroundFailure { get; init; }
+
+    /// <summary>Waits between attempts to read a file another program holds; <see cref="Thread.Sleep(TimeSpan)"/> when null (tests).</summary>
+    internal Action<TimeSpan>? TransientPause { get; init; }
 }
 
 /// <summary>
@@ -43,14 +46,16 @@ public sealed class TabColorStoreOptions
 /// and schedule a coalesced background write; <see cref="Flush"/> (also run by <see cref="Dispose"/>) writes synchronously.
 /// Writes are atomic (temp file in the same folder, then replace), so a reader sees the old or the new file. A missing file is no
 /// rules. A corrupt file loads as no rules with a diagnostic and is left alone until the next change, which replaces it and keeps
-/// a copy as <c>tab-colors.json.corrupt</c>. Another process using the same data folder is not coordinated with: the last writer wins.
+/// a copy as <c>tab-colors.json.corrupt</c>. A file another program holds is read again for a moment; when it still cannot be read,
+/// nothing is written until it was read and merged into the rules (<see cref="MergeUnreadFile"/>). Another process using the same data folder is not coordinated with: the last writer wins.
 /// </para>
 /// <para>
 /// File format (schema 1): <c>{ "schemaVersion": 1, "rules": [ { "path": "C:\\repo", "color": "blue" } ] }</c>. The color is a string so a
 /// later build can store an arbitrary <c>#RRGGBB</c> beside the palette ids (ADR 0823); this build reads palette ids only.
 /// Unknown properties are ignored; a newer schema is read best-effort.
 /// </para>
-/// <para>Thread safe. <see cref="Changed"/> is raised synchronously on the thread that made the change, outside any lock.</para>
+/// <para>Thread safe. <see cref="Changed"/> is raised synchronously on the thread that made the change (a thread-pool thread when a file
+/// that was unreadable at start is merged), outside any lock.</para>
 /// </summary>
 public sealed class TabColorStore : IDisposable
 {
@@ -68,6 +73,7 @@ public sealed class TabColorStore : IDisposable
     private long _version;
     private long _savedVersion;
     private bool _corruptOnDisk;
+    private bool _unread; // the file exists and has never been read (guarded by _ioGate after construction)
     private int _flushQueued;
     private bool _disposed;
 
@@ -238,37 +244,59 @@ public sealed class TabColorStore : IDisposable
             return true;
         }
 
+        bool merged = false;
+        bool written;
         lock (_ioGate)
         {
-            long version;
+            written = FlushLocked(_filePath, ref merged);
+        }
+
+        if (merged && !Volatile.Read(ref _disposed))
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        return written;
+    }
+
+    private bool FlushLocked(string filePath, ref bool merged)
+    {
+        lock (_gate)
+        {
+            if (_version == _savedVersion)
+            {
+                return true;
+            }
+        }
+
+        long version;
+        try
+        {
+            if (_unread)
+            {
+                merged = MergeUnreadFile(filePath);
+            }
+
             TabColorRule[] rules;
             lock (_gate)
             {
                 version = _version;
-                if (version == _savedVersion)
-                {
-                    return true;
-                }
-
                 rules = [.. _rules.Values.OrderBy(r => r.Path, StringComparer.OrdinalIgnoreCase)];
             }
 
-            try
-            {
-                WriteFile(_filePath, rules);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                SetDiagnostics(Diagnostics.Where(d => d.Code != TabColorDiagnosticCode.WriteFailed).Append(
-                    new TabColorDiagnostic(TabColorDiagnosticCode.WriteFailed, $"The tab colors could not be saved: {ex.Message}")));
-                return false;
-            }
-
-            _savedVersion = version;
-            _corruptOnDisk = false;
-            SetDiagnostics(Diagnostics.Where(d => d.Code != TabColorDiagnosticCode.WriteFailed));
-            return true;
+            WriteFile(filePath, rules);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetDiagnostics(Diagnostics.Where(d => d.Code != TabColorDiagnosticCode.WriteFailed).Append(
+                new TabColorDiagnostic(TabColorDiagnosticCode.WriteFailed, $"The tab colors could not be saved: {ex.Message}")));
+            return false;
+        }
+
+        _savedVersion = version;
+        _corruptOnDisk = false;
+        SetDiagnostics(Diagnostics.Where(d => d.Code != TabColorDiagnosticCode.WriteFailed));
+        return true;
     }
 
     /// <summary>Flushes pending changes. The store rejects further changes afterwards.</summary>
@@ -323,7 +351,7 @@ public sealed class TabColorStore : IDisposable
         byte[] bytes;
         try
         {
-            bytes = SharedFile.ReadAllBytes(_filePath!);
+            bytes = SharedFile.ReadAllBytesRetrying(_filePath!, _options.TransientPause);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -332,10 +360,51 @@ public sealed class TabColorStore : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Unreadable is not corrupt: it is not replaced by a backup copy.
+            _unread = true;
             SetDiagnostics([new TabColorDiagnostic(TabColorDiagnosticCode.UnreadableFile, $"The tab colors could not be read: {ex.Message}")]);
             return;
         }
 
+        SetDiagnostics(Parse(bytes, _rules));
+    }
+
+    /// <summary>
+    /// The file could not be read at start and is about to be written: reads it now and adds its rules, so healthy rules are never
+    /// replaced by fewer. A path colored since keeps the new color; a rule removed or moved while the file was unreadable is not
+    /// known to have been in it and comes back. Returns whether a rule was added.
+    /// </summary>
+    /// <exception cref="IOException">Still unreadable: nothing may be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">Still unreadable: nothing may be written.</exception>
+    private bool MergeUnreadFile(string filePath)
+    {
+        var fromFile = new Dictionary<string, TabColorRule>(PathIdentity.Comparer);
+        List<TabColorDiagnostic> problems = [];
+        try
+        {
+            problems = Parse(SharedFile.ReadAllBytesRetrying(filePath, _options.TransientPause), fromFile);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Deleted since: there is nothing left to keep.
+        }
+
+        bool added = false;
+        lock (_gate)
+        {
+            foreach ((string path, TabColorRule rule) in fromFile)
+            {
+                added |= _rules.TryAdd(path, rule);
+            }
+        }
+
+        _unread = false;
+        SetDiagnostics(problems);
+        return added;
+    }
+
+    /// <summary>Reads the file's content into <paramref name="rules"/> and says what was wrong with it. Sets <see cref="_corruptOnDisk"/>.</summary>
+    private List<TabColorDiagnostic> Parse(byte[] bytes, Dictionary<string, TabColorRule> rules)
+    {
         List<TabColorDiagnostic> problems = [];
         JsonNode? root;
         try
@@ -361,7 +430,7 @@ public sealed class TabColorStore : IDisposable
                 {
                     if (ReadRule(node) is { } rule)
                     {
-                        _rules[rule.Path] = rule;
+                        rules[rule.Path] = rule;
                     }
                     else
                     {
@@ -380,7 +449,7 @@ public sealed class TabColorStore : IDisposable
         }
 
         _corruptOnDisk = problems.Any(p => p.Code == TabColorDiagnosticCode.CorruptFile);
-        SetDiagnostics(problems);
+        return problems;
     }
 
     private static TabColorRule? ReadRule(JsonNode? node)

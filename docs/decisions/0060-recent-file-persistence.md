@@ -52,3 +52,16 @@ other tools can touch files in the state folder, so the same sharing rules as `s
 
 - ADR 0026, 0027, 0051; SPEC 5.1; ARCHITECTURE 8; Beads folio-72m.3
 - File.Replace: https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace
+
+## Addendum (2026-12-21, folio-yzu.2): a file that could not be read is never replaced by less
+
+- **Decision.** A file another program holds when Folio starts is read again up to three times (about 0.15 s, `AtomicFile.RetryTransient`).
+  If it still cannot be read, the list starts empty with `UnreadableFile`, as before, but the store remembers that it has not seen the
+  file: before its first write it reads the file and merges it. While that read fails nothing is written (`WriteFailed`); the next
+  change, or closing Folio, tries again. Before, the first change replaced a healthy file with the new entries only.
+- **Merge.** What was opened since comes first, the file's entries follow in their order, an entry in both keeps a pin from either, and
+  the limits apply. Something removed while the file was unreadable comes back if the file had it: the store cannot know. The merge
+  raises `Changed`, usually on a thread-pool thread.
+- This is not the general merge-on-write considered above: once the file has been read, the last writer still wins.
+- The tab colors (`TabColorStore`, ADR 0823) do the same; for a path in both, the color set since wins.
+- **Platforms:** Core only. macOS and Linux have no mandatory file sharing, so there it only covers permission and I/O errors.

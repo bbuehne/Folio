@@ -155,3 +155,8 @@ repo aren't persistent through restarts?"
 - Alt as an access-key modifier in the dialog: see above; the set toggle covers people who do not use Alt.
 - q33-style alternatives for the "project" (a marker file other than `.git`, the workspace folder): `ProjectRoot.Find` is one
   function to change if the owner decides differently.
+
+## Addendum (2026-12-21, folio-yzu.2)
+
+A rules file that cannot be read at start is read and merged before the first write, never replaced by fewer rules: see the addendum of
+ADR 0060, which `TabColorStore` follows. Duplicate keys and other malformed content count as a corrupt file (ADR 0052 addendum).

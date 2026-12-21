@@ -68,4 +68,7 @@ public sealed class RecentStoreOptions
 
     /// <summary>Called when a background write throws something unexpected; never called on the UI thread.</summary>
     public Action<Exception>? BackgroundFailure { get; init; }
+
+    /// <summary>Waits between attempts to read a file another program holds; <see cref="Thread.Sleep(TimeSpan)"/> when null (tests).</summary>
+    internal Action<TimeSpan>? TransientPause { get; init; }
 }

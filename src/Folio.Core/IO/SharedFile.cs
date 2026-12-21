@@ -41,6 +41,19 @@ internal static class SharedFile
     }
 
     /// <summary>
+    /// <see cref="ReadAllBytes(string)"/>, retried (<see cref="AtomicFile.RetryTransient"/>, about 0.15 s in all) while another
+    /// program briefly holds the file without sharing it. For the small files Folio reads once at start.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="pause">Waits between attempts; <see cref="Thread.Sleep(TimeSpan)"/> when null (tests pass their own).</param>
+    public static byte[] ReadAllBytesRetrying(string path, Action<TimeSpan>? pause)
+    {
+        byte[] bytes = [];
+        AtomicFile.RetryTransient(() => bytes = ReadAllBytes(path), pause);
+        return bytes;
+    }
+
+    /// <summary>
     /// Reads at most <paramref name="limit"/> bytes from the start of the file with <see cref="Sharing"/> and closes it before
     /// returning. Callers that refuse files above a size ask for one byte more than that size to see that it is exceeded.
     /// </summary>

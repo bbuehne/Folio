@@ -21,12 +21,14 @@ namespace Folio.Core.Recent;
 /// <c>File.Replace</c> / <c>File.Move</c>, so readers see the old or the new file, never a partial one. The file is
 /// opened with <c>FileShare.ReadWrite | FileShare.Delete</c> and no handle is kept. A missing file is an empty list
 /// and is not created until the first change. A corrupt file loads as empty with a diagnostic and is left alone until
-/// the next successful write, which replaces it (a copy is kept as <c>recent.json.corrupt</c>). Another process using
+/// the next successful write, which replaces it (a copy is kept as <c>recent.json.corrupt</c>). A file another program holds
+/// is read again for a moment; when it still cannot be read, nothing is written until it was read and merged into the lists
+/// (<see cref="MergeUnreadFile"/>). Another process using
 /// the same data directory is not coordinated with: the last writer wins (ADR 0060).
 /// </para>
 /// <para>
 /// Threading: all members are thread safe. <see cref="Changed"/> is raised synchronously on the thread that changed the
-/// list (a thread-pool thread for <see cref="PruneAsync"/>), outside any lock; the shell must marshal to the UI thread.
+/// list (a thread-pool thread for <see cref="PruneAsync"/> and for the merge of a file that was unreadable at start), outside any lock; the shell must marshal to the UI thread.
 /// </para>
 /// </summary>
 public sealed class RecentStore : IDisposable
@@ -51,6 +53,7 @@ public sealed class RecentStore : IDisposable
     private long _version;
     private long _savedVersion;
     private bool _corruptOnDisk;
+    private bool _unread; // the file exists and has never been read (guarded by _ioGate after construction)
     private int _flushQueued;
     private bool _disposed;
 
@@ -305,43 +308,65 @@ public sealed class RecentStore : IDisposable
     /// <summary>Writes pending changes now. Returns true when nothing is pending or the write succeeded; failures are in <see cref="Diagnostics"/>.</summary>
     public bool Flush()
     {
+        (bool Files, bool Folders) merged = default;
+        bool written;
         lock (_ioGate)
         {
-            long version;
+            written = FlushLocked(ref merged);
+        }
+
+        if ((merged.Files || merged.Folders) && !Volatile.Read(ref _disposed))
+        {
+            Changed?.Invoke(this, new RecentChangedEventArgs(merged.Files, merged.Folders));
+        }
+
+        return written;
+    }
+
+    private bool FlushLocked(ref (bool Files, bool Folders) merged)
+    {
+        lock (_gate)
+        {
+            if (_version == _savedVersion)
+            {
+                return true;
+            }
+        }
+
+        long version;
+        try
+        {
+            if (_unread)
+            {
+                merged = MergeUnreadFile();
+            }
+
             RecentEntry[] files;
             RecentEntry[] folders;
             lock (_gate)
             {
                 version = _version;
-                if (version == _savedVersion)
-                {
-                    return true;
-                }
-
                 files = [.. _files];
                 folders = [.. _folders];
             }
 
-            try
-            {
-                WriteFile(files, folders);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                SetDiagnostics(WithoutWriteFailure(Diagnostics).Append(
-                    new RecentDiagnostic(RecentDiagnosticCode.WriteFailed, $"The recent list could not be saved: {ex.Message}")));
-                return false;
-            }
-
-            _savedVersion = version;
-            _corruptOnDisk = false;
-            if (Diagnostics.Any(d => d.Code == RecentDiagnosticCode.WriteFailed))
-            {
-                SetDiagnostics(WithoutWriteFailure(Diagnostics));
-            }
-
-            return true;
+            WriteFile(files, folders);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            SetDiagnostics(WithoutWriteFailure(Diagnostics).Append(
+                new RecentDiagnostic(RecentDiagnosticCode.WriteFailed, $"The recent list could not be saved: {ex.Message}")));
+            return false;
+        }
+
+        _savedVersion = version;
+        _corruptOnDisk = false;
+        if (Diagnostics.Any(d => d.Code == RecentDiagnosticCode.WriteFailed))
+        {
+            SetDiagnostics(WithoutWriteFailure(Diagnostics));
+        }
+
+        return true;
     }
 
     public Task<bool> FlushAsync() => Task.Run(Flush);
@@ -489,7 +514,7 @@ public sealed class RecentStore : IDisposable
         byte[] bytes;
         try
         {
-            bytes = SharedFile.ReadAllBytes(_filePath);
+            bytes = SharedFile.ReadAllBytesRetrying(_filePath, _options.TransientPause);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
@@ -498,6 +523,7 @@ public sealed class RecentStore : IDisposable
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Unreadable is not the same as corrupt: do not plan to replace it with a backup copy.
+            _unread = true;
             Volatile.Write(ref _diagnostics, new[]
             {
                 new RecentDiagnostic(RecentDiagnosticCode.UnreadableFile, $"The recent list could not be read: {ex.Message}"),
@@ -505,6 +531,65 @@ public sealed class RecentStore : IDisposable
             return;
         }
 
+        RecentDiagnostic[] problems = Parse(bytes, _files, _folders);
+        Volatile.Write(ref _diagnostics, problems);
+    }
+
+    /// <summary>
+    /// The file could not be read at start and is about to be written: reads it now and adds what it holds behind what was opened
+    /// since, so a healthy list is never replaced by a shorter one. An entry in both keeps its new place and a pin from either.
+    /// Something removed while the file was unreadable comes back if the file had it. Returns which lists changed.
+    /// </summary>
+    /// <exception cref="IOException">Still unreadable: nothing may be written.</exception>
+    /// <exception cref="UnauthorizedAccessException">Still unreadable: nothing may be written.</exception>
+    private (bool Files, bool Folders) MergeUnreadFile()
+    {
+        List<RecentEntry> files = [];
+        List<RecentEntry> folders = [];
+        RecentDiagnostic[] problems = [];
+        try
+        {
+            problems = Parse(SharedFile.ReadAllBytesRetrying(_filePath, _options.TransientPause), files, folders);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Deleted since: there is nothing left to keep.
+        }
+
+        (bool, bool) changed;
+        lock (_gate)
+        {
+            changed = (Merge(_files, files, _maxFiles), Merge(_folders, folders, _maxFolders));
+        }
+
+        _unread = false;
+        SetDiagnostics(problems);
+        return changed;
+    }
+
+    private static bool Merge(List<RecentEntry> list, List<RecentEntry> older, int maxUnpinned)
+    {
+        RecentEntry[] before = [.. list];
+        foreach (RecentEntry entry in older)
+        {
+            int index = IndexOf(list, entry.Path);
+            if (index < 0)
+            {
+                list.Add(entry);
+            }
+            else if (entry.Pinned)
+            {
+                list[index] = list[index] with { Pinned = true };
+            }
+        }
+
+        Trim(list, maxUnpinned);
+        return !list.SequenceEqual(before);
+    }
+
+    /// <summary>Reads the file's content into the two (empty) lists and says what was wrong with it. Sets <see cref="_corruptOnDisk"/>.</summary>
+    private RecentDiagnostic[] Parse(byte[] bytes, List<RecentEntry> files, List<RecentEntry> folders)
+    {
         List<RecentDiagnostic> problems = [];
         JsonNode? root;
         try
@@ -525,8 +610,8 @@ public sealed class RecentStore : IDisposable
                     $"The recent list was written by a newer Folio (schema {version}); it was read best-effort."));
             }
 
-            LoadList(obj, "files", RecentKind.File, problems);
-            LoadList(obj, "folders", RecentKind.Folder, problems);
+            LoadList(obj, "files", files, _maxFiles, problems);
+            LoadList(obj, "folders", folders, _maxFolders, problems);
         }
         else if (problems.Count == 0)
         {
@@ -534,10 +619,10 @@ public sealed class RecentStore : IDisposable
         }
 
         _corruptOnDisk = problems.Any(p => p.Code == RecentDiagnosticCode.CorruptFile);
-        Volatile.Write(ref _diagnostics, problems.ToArray());
+        return [.. problems];
     }
 
-    private void LoadList(JsonObject root, string key, RecentKind kind, List<RecentDiagnostic> problems)
+    private static void LoadList(JsonObject root, string key, List<RecentEntry> list, int maxUnpinned, List<RecentDiagnostic> problems)
     {
         if (root[key] is null)
         {
@@ -550,7 +635,6 @@ public sealed class RecentStore : IDisposable
             return;
         }
 
-        List<RecentEntry> list = ListFor(kind);
         foreach (JsonNode? node in array)
         {
             string? path = null;
@@ -580,7 +664,7 @@ public sealed class RecentStore : IDisposable
             }
         }
 
-        Trim(list, MaxFor(kind));
+        Trim(list, maxUnpinned);
     }
 
     // ---- write ----

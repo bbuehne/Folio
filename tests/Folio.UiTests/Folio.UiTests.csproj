@@ -26,6 +26,8 @@
   <!-- One implementation of the DIP-correct UIA resize (folio-npm, folio-77u) shared with Folio.Snap's resizeWindow step. -->
   <ItemGroup>
     <Compile Include="..\..\tools\Folio.Snap\WindowSizing.cs" Link="WindowSizing.cs" />
+    <!-- The integrated-GPU pin guard (folio-wax, ADR 0852), one source file shared with Folio.Snap and Folio.App.Wpf.Tests. -->
+    <Compile Include="..\..\tools\Folio.Snap\GpuPinGuard.cs" Link="GpuPinGuard.cs" />
   </ItemGroup>
 
   <!-- Core's public session API seeds and reads session/hot-exit state in the test's private data dir (folio-72m.20). -->

@@ -211,4 +211,57 @@ public sealed class FileChangeMonitorTests
         Assert.Equal(0, await reader.WaitAsync(Wait, Ct));
         await Assert.ThrowsAsync<ChannelClosedException>(async () => await rig.Monitor.Events.ReadAsync(Ct));
     }
+
+    [Fact]
+    public async Task WhenFolderChildrenListed_CompletesAfterTheFirstListing_NotBefore_AndPerFolder()
+    {
+        await using var rig = new Rig();
+        string other = Path.Combine(EngineHarness.Dir, "other");
+        rig.Fs.AddDirectory(other);
+        Task early = rig.Monitor.WhenFolderChildrenListed(EngineHarness.Dir); // asked before the watch exists
+        Assert.False(early.IsCompleted);
+
+        using IDisposable watch = rig.Monitor.WatchFolderChildren(EngineHarness.Dir);
+        await rig.Monitor.FlushAsync().WaitAsync(Wait, Ct); // the watch is added; its listing is due at the next processing
+        Task otherFolder = rig.Monitor.WhenFolderChildrenListed(other);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(1));
+
+        await early.WaitAsync(Wait, Ct);
+        Assert.False(otherFolder.IsCompleted); // that folder is not watched
+        await rig.Monitor.WhenFolderChildrenListed(EngineHarness.Dir).WaitAsync(Wait, Ct); // after the fact: already done
+
+        using IDisposable second = rig.Monitor.WatchFolderChildren(other);
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(1));
+        await otherFolder.WaitAsync(Wait, Ct);
+    }
+
+    [Fact]
+    public async Task WhenFolderChildrenListed_IsCancelledByDisposeAndByUnwatchingBeforeTheListing()
+    {
+        Task pendingAtDispose;
+        Task unwatched;
+        await using (var rig = new Rig())
+        {
+            string other = Path.Combine(EngineHarness.Dir, "other");
+            rig.Fs.AddDirectory(other);
+            IDisposable watch = rig.Monitor.WatchFolderChildren(other);
+            unwatched = rig.Monitor.WhenFolderChildrenListed(other);
+            watch.Dispose(); // released before the clock ever moved: never listed
+            await rig.Monitor.FlushAsync().WaitAsync(Wait, Ct);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => unwatched.WaitAsync(Wait, Ct));
+
+            pendingAtDispose = rig.Monitor.WhenFolderChildrenListed(EngineHarness.Dir);
+            Assert.False(pendingAtDispose.IsCompleted);
+        }
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pendingAtDispose.WaitAsync(Wait, Ct));
+    }
+
+    [Fact]
+    public async Task WhenFolderChildrenListed_AfterDispose_IsCancelled()
+    {
+        var rig = new Rig();
+        await rig.DisposeAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Monitor.WhenFolderChildrenListed(EngineHarness.Dir).WaitAsync(Wait, Ct));
+    }
 }

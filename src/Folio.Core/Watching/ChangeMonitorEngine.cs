@@ -28,6 +28,15 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private long _nextWatcherId;
     private bool _disposed;
 
+    /// <summary>
+    /// Raised on the processing loop (path of the folder watch, recursive) when a folder watch has taken its first listing, its
+    /// baseline (folio-r78). Observation only: nothing is listed or read for it.
+    /// </summary>
+    internal Action<string, bool>? FolderBaselined { get; set; }
+
+    /// <summary>Raised on the processing loop (path of the folder watch, recursive) when the last user of a folder watch let go of it.</summary>
+    internal Action<string, bool>? FolderReleased { get; set; }
+
     public ChangeMonitorEngine(
         FileChangeMonitorOptions options,
         TimeProvider time,
@@ -173,6 +182,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         _folders.Remove((key, recursive));
         Release(folder.Slot);
+        FolderReleased?.Invoke(key, recursive);
     }
 
     /// <summary>Number of folder watches (for tests: a collapsed folder's watch is gone).</summary>
@@ -736,8 +746,14 @@ internal sealed class ChangeMonitorEngine : IDisposable
             folder.Overflowed = false;
             folder.Pending.Clear();
             folder.Renames.Clear();
+            bool firstListing = !folder.Baselined;
             Rescan(folder, now, emit: folder.Baselined);
             folder.Baselined = true;
+            if (firstListing)
+            {
+                FolderBaselined?.Invoke(folder.Key, folder.Recursive);
+            }
+
             return;
         }
 

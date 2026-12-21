@@ -36,9 +36,9 @@ public sealed partial class HtmlPreviewTests
 
         Assert.Equal(1, html.Session.WatchedFileCount);
         long revision = html.Session.State.Revision;
-        // The monitor takes its baseline listing of the folder on its own loop right after the watch starts, and exposes no signal
-        // for it; a write before that listing would be taken as the baseline (the documented gap of the ADR 0402 addendum).
-        await Task.Delay(500);
+        // A write before the monitor's baseline listing of the folder would be taken as the baseline (the documented gap of the
+        // ADR 0402 addendum): wait for the watcher's own signal, not a fixed time (folio-r78).
+        await html.Session.WatchedFilesListedAsync().WaitAsync(Timeout);
 
         File.WriteAllText(css, "#h { color: rgb(0, 0, 255); }", new UTF8Encoding(false));
         await UntilPageAsync(html, $"{Color} === 'rgb(0, 0, 255)'", "the changed stylesheet to restyle the page", ScrollState, LoadHistory);

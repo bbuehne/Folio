@@ -214,4 +214,39 @@ public sealed class ChildrenWatchTests
         FolderEntryChange own = Assert.Single(Changes(h), c => !c.ChildrenOnly);
         Assert.Equal((NodeModules, FolderEntryChangeKind.Deleted, Root), (own.Path, own.Kind, own.Root));
     }
+
+    [Fact]
+    public void FolderBaselined_IsRaisedOncePerFolderWatch_OnlyAfterItsFirstListing_AndReleasedWhenUnwatched()
+    {
+        var h = new EngineHarness();
+        using (h)
+        {
+            h.Fs.Write(R("readme.md"), "r");
+            h.Fs.Write(Nm("a.js"), "x");
+            var baselined = new List<(string Path, bool Recursive)>();
+            var released = new List<(string Path, bool Recursive)>();
+            h.Engine.FolderBaselined = (p, r) => baselined.Add((p, r));
+            h.Engine.FolderReleased = (p, r) => released.Add((p, r));
+
+            h.Engine.AddFolder(NodeModules, null, recursive: false);
+            Assert.Empty(baselined); // Added, not yet listed: the listing runs on the loop.
+            h.RunMs(10);
+            Assert.Equal([(NodeModules, false)], baselined);
+
+            h.Engine.AddFolder(Root, SkipNodeModules);
+            h.RunMs(10);
+            Assert.Equal([(NodeModules, false), (Root, true)], baselined);
+
+            h.Fs.Write(Nm("b.js"), "y");
+            h.Watchers.Created(Nm("b.js"));
+            h.RunMs(200);
+            Assert.Equal(2, baselined.Count); // A later listing is not a baseline.
+
+            h.Engine.AddFolder(NodeModules, null, recursive: false); // second user of the same watch
+            h.Engine.RemoveFolder(NodeModules, recursive: false);
+            Assert.Empty(released);
+            h.Engine.RemoveFolder(NodeModules, recursive: false);
+            Assert.Equal([(NodeModules, false)], released);
+        }
+    }
 }

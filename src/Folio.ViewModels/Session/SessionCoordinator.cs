@@ -123,6 +123,7 @@ public sealed class SessionCoordinator : IDisposable
                     ViewState = tab.ViewState,
                     Color = tab.OwnColor is { } color ? TabColorPalette.ToId(color) : null,
                     WatchMode = tab.IsWatchModeSet ? tab.WatchMode : null, // ADR 0838, q50: restored per tab
+                    HtmlScriptsOverride = tab.Format.Kind == FormatKind.Html ? tab.HtmlScriptsOverride : null, // ADR 0405 addendum: HTML tabs only
                 });
             }
 
@@ -534,6 +535,13 @@ public sealed class SessionCoordinator : IDisposable
             tab.WatchMode = watchMode; // before the tab is tracked; without one (an older session) it starts with the default
         }
 
+        if (tab.Format.Kind == FormatKind.Html)
+        {
+            // ADR 0405 addendum (folio-7kw.8): set before the tab's HTML view exists, so its first load and Print follow it.
+            // Null (no choice, or an older session) follows html.scriptsEnabledByDefault.
+            tab.HtmlScriptsOverride = plan.HtmlScriptsOverride;
+        }
+
         return tab;
     }
 
@@ -560,6 +568,7 @@ public sealed class SessionCoordinator : IDisposable
         {
             Color = TabColorPalette.ParseOrNull(tab.Color), // ADR 0823; an unknown id restores no color
             WatchMode = tab.WatchMode, // ADR 0838; null (older session, unknown name) means the default
+            HtmlScriptsOverride = tab.HtmlScriptsOverride, // ADR 0405 addendum; null follows the setting
         };
 
         if (recovered.TryGetValue(tab.TabId, out RecoveredBuffer? newer))
@@ -833,7 +842,8 @@ public sealed class SessionCoordinator : IDisposable
     {
         if (e.PropertyName is nameof(DocumentTabViewModel.IsDirty) or nameof(DocumentTabViewModel.ViewMode)
             or nameof(DocumentTabViewModel.ViewState) or nameof(DocumentTabViewModel.FilePath)
-            or nameof(DocumentTabViewModel.OwnColor) or nameof(DocumentTabViewModel.WatchMode))
+            or nameof(DocumentTabViewModel.OwnColor) or nameof(DocumentTabViewModel.WatchMode)
+            or nameof(DocumentTabViewModel.HtmlScriptsOverride))
         {
             Schedule();
         }
@@ -859,5 +869,8 @@ public sealed class SessionCoordinator : IDisposable
 
         /// <summary>The tab's watch mode from the session (ADR 0838), or null for the default.</summary>
         public Folio.Core.Changes.WatchMode? WatchMode { get; init; }
+
+        /// <summary>The HTML tab's "Disable scripts" choice from the session (ADR 0405 addendum), or null to follow the setting.</summary>
+        public bool? HtmlScriptsOverride { get; init; }
     }
 }

@@ -68,6 +68,13 @@ public sealed record SessionTab(string TabId)
     public Changes.WatchMode? WatchMode { get; init; }
 
     /// <summary>
+    /// The per-document "Disable scripts" choice of an HTML tab (<c>"htmlScripts"</c>, ADR 0405 addendum, folio-7kw.8): true runs
+    /// scripts, false does not, null follows the <c>html.scriptsEnabledByDefault</c> setting. Null when the tab has no choice, is
+    /// not an HTML tab, or the session was written by an older Folio (or stored a value that is not a JSON boolean).
+    /// </summary>
+    public bool? HtmlScriptsOverride { get; init; }
+
+    /// <summary>
     /// What the tab last read from or wrote to disk when the session was written (null for untitled tabs and tabs
     /// never saved). Restore compares the file against it to tell whether it changed while Folio was closed.
     /// </summary>

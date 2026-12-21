@@ -12,6 +12,27 @@ public sealed partial class SettingsViewModel
     /// <summary>The editable list of skipped folder names.</summary>
     public StringListEditorViewModel ExcludedFolders { get; private set; } = null!;
 
+    private void InitializeExcludedFolders() =>
+        ExcludedFolders = new StringListEditorViewModel(
+            () => _shown.Search.ExcludedFolders,
+            CommitExcludedFolders,
+            Folio.Core.Workspace.WorkspaceDefaults.ValidateFolderName,
+            () => !_disposed && IsEditable,
+            new StringListEditorSpec(
+                MaxCount: Folio.Core.Workspace.WorkspaceDefaults.MaxExcludedFolders,
+                MaxLength: 255,
+                Singular: "folder",
+                Plural: "folders",
+                EmptySummary: "No folders are skipped: Find in Files and Quick Open look everywhere.",
+                SummarySuffix: string.Empty,
+                EditNamePrefix: "Skipped folder ",
+                RemoveNameSuffix: " from the skipped folders",
+                ListName: "Skipped folders",
+                EntryHelp: "A folder name such as node_modules, not a path. Saved when you leave the box.",
+                NewName: "New folder for Find in Files and Quick Open to skip",
+                NewHelp: "A folder name such as dist or .venv, not a path. Press Enter to add it.",
+                AddName: "Add folder to the skipped folders"));
+
     /// <summary>Stores <paramref name="names"/> as <c>search.excludedFolders</c>; false when the store refused it (<see cref="SaveError"/> says why).</summary>
     private bool CommitExcludedFolders(IReadOnlyList<string> names)
     {

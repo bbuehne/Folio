@@ -372,108 +372,14 @@
                             </s:SettingCard>
                             <!-- The user's own excluded names (history.exclude): add, edit (saved when the box loses focus) and remove. -->
                             <s:SettingCard Row="{Binding Rows[history.exclude]}" IsStacked="True">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding HistoryExclusionsSummary}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap"
-                                               AutomationProperties.AutomationId="Settings_HistoryUserExcludedSummary" AutomationProperties.Name="{Binding HistoryExclusionsSummary}"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                    <ItemsControl ItemsSource="{Binding UserHistoryExclusions}" Margin="0,6,0,0" KeyboardNavigation.TabNavigation="Continue"
-                                                  AutomationProperties.AutomationId="Settings_HistoryUserExcludedList" AutomationProperties.Name="Your own excluded names">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Margin="0,0,0,6">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="260" MinWidth="280"
-                                                                 Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                                                 AutomationProperties.Name="{Binding EditName}"
-                                                                 AutomationProperties.HelpText="A file name; * matches any characters and ? one character. Saved when you leave the box." />
-                                                        <Button Grid.Column="1" Content="Remove" Padding="12,4" Margin="8,0,0,0" MinWidth="88" Command="{Binding RemoveCommand}"
-                                                                AutomationProperties.Name="{Binding RemoveName}" />
-                                                    </Grid>
-                                                    <TextBlock Text="{Binding Error}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
-                                                               Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}"
-                                                               AutomationProperties.LiveSetting="Assertive" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <Grid Margin="0,4,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="260" MinWidth="280"
-                                                 Text="{Binding NewHistoryExclusionText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                 AutomationProperties.AutomationId="Settings_HistoryUserExcludedNew" AutomationProperties.Name="New name for history to never keep"
-                                                 AutomationProperties.HelpText="A file name such as *.secret or private-notes.md. Press Enter to add it.">
-                                            <TextBox.InputBindings>
-                                                <KeyBinding Key="Return" Command="{Binding AddHistoryExclusionCommand}" />
-                                            </TextBox.InputBindings>
-                                        </TextBox>
-                                        <Button Grid.Column="1" Content="Add" Padding="12,4" Margin="8,0,0,0" MinWidth="88" Command="{Binding AddHistoryExclusionCommand}"
-                                                AutomationProperties.AutomationId="Settings_HistoryUserExcludedAdd" AutomationProperties.Name="Add name to the excluded names" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding NewHistoryExclusionError}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
-                                               Visibility="{Binding NewHistoryExclusionError, Converter={StaticResource VisibleWhen}}"
-                                               AutomationProperties.AutomationId="Settings_HistoryUserExcludedError" AutomationProperties.LiveSetting="Assertive" />
-                                </StackPanel>
+                                <s:StringListEditorView DataContext="{Binding UserHistoryExclusions}" IdPrefix="Settings_HistoryUserExcluded" />
                             </s:SettingCard>
                         </StackPanel>
                         <!-- Folders Find in Files and Quick Open skip (search.excludedFolders, ADR 0508 addendum): the same add, edit and remove list as the history names. -->
                         <StackPanel Visibility="{Binding Groups[files.search].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[files.search].Heading}" Style="{StaticResource SettingsGroupHeading}" />
                             <s:SettingCard Row="{Binding Rows[search.excludedFolders]}" IsStacked="True">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding ExcludedFolders.Summary}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap"
-                                               AutomationProperties.AutomationId="Settings_SearchExcludedSummary" AutomationProperties.Name="{Binding ExcludedFolders.Summary}"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                    <ItemsControl ItemsSource="{Binding ExcludedFolders.Rows}" Margin="0,6,0,0" KeyboardNavigation.TabNavigation="Continue"
-                                                  AutomationProperties.AutomationId="Settings_SearchExcludedList" AutomationProperties.Name="Skipped folders">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Margin="0,0,0,6">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="255" MinWidth="280"
-                                                                 Text="{Binding Text, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                                                 AutomationProperties.Name="{Binding EditName}"
-                                                                 AutomationProperties.HelpText="A folder name such as node_modules, not a path. Saved when you leave the box." />
-                                                        <Button Grid.Column="1" Content="Remove" Padding="12,4" Margin="8,0,0,0" MinWidth="88" Command="{Binding RemoveCommand}"
-                                                                AutomationProperties.Name="{Binding RemoveName}" />
-                                                    </Grid>
-                                                    <TextBlock Text="{Binding Error}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
-                                                               Visibility="{Binding Error, Converter={StaticResource VisibleWhen}}"
-                                                               AutomationProperties.LiveSetting="Assertive" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <Grid Margin="0,4,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox Grid.Column="0" Padding="6,4" MaxLength="255" MinWidth="280"
-                                                 Text="{Binding ExcludedFolders.NewText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                                 AutomationProperties.AutomationId="Settings_SearchExcludedNew" AutomationProperties.Name="New folder for Find in Files and Quick Open to skip"
-                                                 AutomationProperties.HelpText="A folder name such as dist or .venv, not a path. Press Enter to add it.">
-                                            <TextBox.InputBindings>
-                                                <KeyBinding Key="Return" Command="{Binding ExcludedFolders.AddCommand}" />
-                                            </TextBox.InputBindings>
-                                        </TextBox>
-                                        <Button Grid.Column="1" Content="Add" Padding="12,4" Margin="8,0,0,0" MinWidth="88" Command="{Binding ExcludedFolders.AddCommand}"
-                                                AutomationProperties.AutomationId="Settings_SearchExcludedAdd" AutomationProperties.Name="Add folder to the skipped folders" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding ExcludedFolders.NewError}" Style="{StaticResource SettingsErrorText}" TextWrapping="Wrap"
-                                               Visibility="{Binding ExcludedFolders.NewError, Converter={StaticResource VisibleWhen}}"
-                                               AutomationProperties.AutomationId="Settings_SearchExcludedError" AutomationProperties.LiveSetting="Assertive" />
-                                </StackPanel>
+                                <s:StringListEditorView DataContext="{Binding ExcludedFolders}" IdPrefix="Settings_SearchExcluded" />
                             </s:SettingCard>
                         </StackPanel>
                         <Expander Margin="0,20,0,0" Header="Advanced" IsExpanded="{Binding Pages[1].IsAdvancedExpanded, Mode=TwoWay}"

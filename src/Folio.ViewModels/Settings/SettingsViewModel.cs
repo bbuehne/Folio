@@ -118,15 +118,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         RefreshDiagnostics();
         InitializeHistory();
         InitializeHistoryExclusions();
-        ExcludedFolders = new StringListEditorViewModel(
-            () => _shown.Search.ExcludedFolders,
-            CommitExcludedFolders,
-            Folio.Core.Workspace.WorkspaceDefaults.ValidateFolderName,
-            () => !_disposed && IsEditable,
-            Folio.Core.Workspace.WorkspaceDefaults.MaxExcludedFolders,
-            "folder", "folders",
-            "No folders are skipped: Find in Files and Quick Open look everywhere.",
-            "Skipped folder ", " from the skipped folders");
+        InitializeExcludedFolders();
         InitializeConnections();
         InitializeNavigation();
         _store.Changed += OnStoreChanged;
@@ -677,8 +669,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
 
         RefreshDiagnostics();
-        SyncHistoryExclusionRows();
-        _addHistoryExclusionCommand?.NotifyCanExecuteChanged();
+        UserHistoryExclusions?.Sync();
+        UserHistoryExclusions?.NotifyCanEditChanged();
         ExcludedFolders?.Sync();
         ExcludedFolders?.NotifyCanEditChanged();
         RefreshRows();

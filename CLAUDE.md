@@ -50,7 +50,7 @@ The owner works on this PC while agents run; on 2026-12-18 five parallel agents 
 - Small commits after each completed task. Never force-push, never rewrite published history. Keep `main` green; never end a session with a failing build.
 - Owner's standing rule: a "temporary" remove/replace/change is allowed only with a documented plan for the real fix: a Beads issue (`bd create ... --deps discovered-from:<id>`) plus a note in `docs/PROGRESS.md`. Do not mask problems.
 - Honesty: do not claim "done/works" without running the tests; state what is unverified, mocked or assumed.
-- Owner decisions so far: repo `bbuehne/Folio` private, MIT (q1); bridge, WebView2 hosting and Monaco moved from M2 into M1 (q2).
+- Owner decisions so far: repo `bbuehne/Folio` MIT (q1), public since the 0.9.0 beta (q24-q27): anything committed, including `.beads/`, is public, so keep unfixed security details out of it; bridge, WebView2 hosting and Monaco moved from M2 into M1 (q2).
 
 ## Beads (bd 1.2.2)
 ```bash

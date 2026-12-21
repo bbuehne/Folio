@@ -21,6 +21,11 @@ public sealed record SessionRestoreReport(int WindowsRestored, int TabsRestored,
     public static SessionRestoreReport Empty { get; } = new(0, 0, 0, []);
 }
 
+/// <summary>Whether Folio lets Windows end the session (<see cref="SessionCoordinator.DecideSessionEnd"/>).</summary>
+/// <param name="Allow">True: nothing unsaved is at risk, Folio may be closed at once.</param>
+/// <param name="BlockReason">Otherwise the short reason Windows shows next to Folio's name.</param>
+public sealed record SessionEndDecision(bool Allow, string? BlockReason);
+
 /// <summary>
 /// Connects the view models to the session store (SPEC 5.1 session restore and hot exit; ADR 0080 to 0082, 0100 to
 /// 0102): recreates windows and tabs from a <see cref="SessionRestoreResult"/>, keeps the store's snapshot current as
@@ -46,6 +51,7 @@ public sealed class SessionCoordinator : IDisposable
     private bool _started;
     private bool _queued;
     private bool _exiting;
+    private bool _exitConfirmed;
     private bool _disposed;
 
     /// <summary>Creates the coordinator and attaches it to <paramref name="app"/>. Nothing is observed until <see cref="Start"/> or <see cref="RestoreAsync"/>.</summary>
@@ -434,6 +440,7 @@ public sealed class SessionCoordinator : IDisposable
             exited = _persistence.HotExitEnabled
                 ? await ExitWithHotExitAsync(cancellationToken).ConfigureAwait(true)
                 : await ExitWithoutHotExitAsync(cancellationToken).ConfigureAwait(true);
+            _exitConfirmed = exited;
             return exited;
         }
         finally
@@ -551,6 +558,57 @@ public sealed class SessionCoordinator : IDisposable
 
             _persistence.Resume(); // Something was typed meanwhile: ask about it, then write again.
         }
+    }
+
+    /// <summary>True while the exit flow runs, perhaps with a prompt open.</summary>
+    public bool IsExiting => _exiting;
+
+    /// <summary>
+    /// Windows ends the session (sign-out, restart, shutdown; ADR 0856): asks every page for its last edits, for at most
+    /// <paramref name="bound"/>. Run it before <see cref="DecideSessionEnd"/>. UI thread; never shows UI.
+    /// </summary>
+    public Task DrainForSessionEndAsync(TimeSpan bound) => CloseGuard.DrainAsync(OpenTabs(), bound);
+
+    /// <summary>
+    /// Decides whether the Windows session may end now (ADR 0856). Writes the session with the unsaved text (hot exit) first,
+    /// blocking for at most <paramref name="writeBound"/>. The answer is no when a document has unsaved text that is not on disk:
+    /// hot exit is off, the document is too large for it, or the write failed. UI thread; never shows UI, never throws.
+    /// </summary>
+    public SessionEndDecision DecideSessionEnd(TimeSpan writeBound)
+    {
+        if (!_started || _exitConfirmed || _disposed)
+        {
+            return new SessionEndDecision(true, null); // not restored yet (the last session is still on disk), or already written by the exit
+        }
+
+        DocumentTabViewModel[] dirty = [.. OpenTabs().Where(t => t.IsDirty)];
+        SessionFlushResult? result = null;
+        try
+        {
+            result = _persistence.WriteNow(BuildSnapshot(), writeBound);
+            UpdatesSent++;
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Session end: writing the session failed");
+        }
+
+        DocumentTabViewModel[] atRisk = dirty;
+        if (_persistence.HotExitEnabled && result is { Succeeded: true })
+        {
+            var ids = result.UnprotectedTabIds.ToHashSet(StringComparer.Ordinal);
+            atRisk = [.. dirty.Where(t => ids.Contains(TabIdOf(t)))];
+        }
+
+        _log.LogInformation(
+            "Session end: session written {Written}, {Dirty} documents with unsaved changes, {AtRisk} of them not protected",
+            result is { Succeeded: true }, dirty.Length, atRisk.Length);
+        return atRisk.Length switch
+        {
+            0 => new SessionEndDecision(true, null),
+            1 => new SessionEndDecision(false, $"\"{(atRisk[0].Title.Length > 100 ? atRisk[0].Title[..100] + "..." : atRisk[0].Title)}\" has unsaved changes."),
+            int n => new SessionEndDecision(false, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{n} documents have unsaved changes.")),
+        };
     }
 
     private DocumentTabViewModel[] OpenTabs() => [.. _app.Windows.SelectMany(w => w.Tabs)];

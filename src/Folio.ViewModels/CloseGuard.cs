@@ -24,12 +24,14 @@ internal static class CloseGuard
     /// Brings every edit the pages of <paramref name="tabs"/> have not sent yet into Core, so the dirty flags are true. Returns the
     /// tabs whose page did not confirm in time: their last typing may be missing from Core. Never shows UI. UI thread.
     /// </summary>
-    public static async Task<IReadOnlyList<DocumentTabViewModel>> DrainAsync(IReadOnlyList<DocumentTabViewModel> tabs)
+    /// <param name="tabs">The tabs to ask.</param>
+    /// <param name="bound">One wait for every tab instead of the usual ones.</param>
+    public static async Task<IReadOnlyList<DocumentTabViewModel>> DrainAsync(IReadOnlyList<DocumentTabViewModel> tabs, TimeSpan? bound = null)
     {
         (DocumentTabViewModel Tab, Task<bool> Drained)[] pending =
         [
             .. tabs.Where(t => t.PageLink is not null)
-                .Select(t => (t, t.PageLink!.DrainAsync(t.Document.Text.Length > LargeDocumentChars ? LargeDrainBound : DrainBound))),
+                .Select(t => (t, t.PageLink!.DrainAsync(bound ?? (t.Document.Text.Length > LargeDocumentChars ? LargeDrainBound : DrainBound)))),
         ];
         await Task.WhenAll(pending.Select(p => p.Drained)).ConfigureAwait(true);
         return [.. pending.Where(p => !p.Drained.Result).Select(p => p.Tab)];

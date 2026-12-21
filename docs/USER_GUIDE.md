@@ -23,6 +23,8 @@ When you start Folio again it reopens your windows, tabs, views and scroll posit
 
 If Folio cannot read its copy of some unsaved text, it says so, names the file and keeps it for about 30 days in `%LOCALAPPDATA%\Folio\HotExit\Unreadable`. A text editor shows the text after a short header.
 
+When you sign out, restart or shut down Windows, Folio writes your unsaved text first and closes without asking. The next start brings it back. If you turned off Restore unsaved changes, Folio holds the shutdown while documents have unsaved changes: Windows shows its name and the reason. Choose Cancel there to go back and save. If you choose to shut down anyway, the unsaved text is lost.
+
 While you work, Folio writes its copy of unsaved text about a second after you type. If that keeps failing (a full disk, for example), a bar under the menu names the tabs whose text is not protected. Save those documents. Folio keeps trying, and the bar goes away when it works again.
 
 ## Views

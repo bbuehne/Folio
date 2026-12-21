@@ -147,7 +147,8 @@ public partial class MainWindow : Window
         }
 
         // The title-bar X, Alt+Space > Close or the taskbar: ask the view model, which prompts for unsaved changes
-        // and closes the view through the window manager when it is fine to (ADR 0063).
+        // and closes the view through the window manager when it is fine to (ADR 0063). At the end of the Windows session WPF
+        // ignores Cancel and nothing asynchronous runs any more: SessionEndHandler has done the work by then (ADR 0856).
         e.Cancel = true;
         Dispatcher.BeginInvoke(async () =>
         {

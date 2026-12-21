@@ -88,6 +88,21 @@ public sealed class SessionStorePersistence : ISessionPersistence, IDisposable
     }
 
     /// <inheritdoc />
+    public SessionFlushResult? WriteNow(SessionSnapshot snapshot, TimeSpan timeout)
+    {
+        Resume(); // a prompt of the exit flow may be open: its exit write stopped the store
+        SessionStore store = Store;
+        store.Update(snapshot);
+        CrashFlushResult result = store.FlushForCrash(timeout); // the same time-boxed write; it deletes nothing
+        return result.Outcome switch
+        {
+            CrashFlushOutcome.Written => result.Write,
+            CrashFlushOutcome.NothingToWrite or CrashFlushOutcome.SkippedEmpty => SessionFlushResult.NothingToWrite,
+            _ => null,
+        };
+    }
+
+    /// <inheritdoc />
     public void CompleteRestore() => Store.CompleteRestore();
 
     /// <inheritdoc />

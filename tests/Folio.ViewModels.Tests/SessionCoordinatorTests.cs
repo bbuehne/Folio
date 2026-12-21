@@ -34,6 +34,18 @@ internal sealed class FakePersistence : ISessionPersistence
         return Task.FromResult(ExitResult(finalSnapshot));
     }
 
+    public List<(SessionSnapshot Snapshot, TimeSpan Bound)> WritesNow { get; } = [];
+
+    /// <summary>The result of each WriteNow; null: not written in time.</summary>
+    public Func<SessionSnapshot, SessionFlushResult?> WriteNowResult { get; set; } =
+        _ => new SessionFlushResult(true, true, [], 0, 0, 0, []);
+
+    public SessionFlushResult? WriteNow(SessionSnapshot snapshot, TimeSpan timeout)
+    {
+        WritesNow.Add((snapshot, timeout));
+        return WriteNowResult(snapshot);
+    }
+
     public void CompleteRestore() => CompleteRestoreCalls++;
 
     public void Resume() => ResumeCalls++;

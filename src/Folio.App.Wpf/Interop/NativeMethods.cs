@@ -30,6 +30,17 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool AllowSetForegroundWindow(int processId);
 
+    /// <summary>ShutdownBlockReasonCreate: the reason Windows shows while <paramref name="window"/>'s app holds a sign-out or shutdown
+    /// (ADR 0856). Only from the window's own thread.</summary>
+    [LibraryImport("user32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ShutdownBlockReasonCreate(nint window, string reason);
+
+    /// <summary>ShutdownBlockReasonDestroy: takes the reason back.</summary>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ShutdownBlockReasonDestroy(nint window);
+
     /// <summary>FLASHWINFO.dwFlags: stop flashing and restore the window's normal state.</summary>
     public const uint FlashwStop = 0;
 

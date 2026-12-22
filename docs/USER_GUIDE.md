@@ -417,4 +417,6 @@ What has not been checked: no one has run Folio with a real screen reader, under
 
 Folio writes your documents only when you save. If it crashes, a notice at the next start explains what was recovered. The notice can open the crash report or the log.
 
+If only the page of a tab crashes, Folio loads it again and keeps your text. After three times within five minutes it stops, says so in place of the page and offers **Try again**. Save, Save As and Close still work there. For an HTML page, Reload and Disable scripts also start it again.
+
 ![The recovery notice after a crash](screenshots/m8/crash-recovery-notice-light.png)

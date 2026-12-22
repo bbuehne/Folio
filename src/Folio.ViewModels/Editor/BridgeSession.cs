@@ -190,6 +190,7 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         endpoint.OnEvent(BridgeMessages.LogWrite, OnLogWrite);
         endpoint.OnEvent(BridgeMessages.ErrorReport, OnErrorReport);
         endpoint.HandleRequest(BridgeMessages.ClipboardPasteImage, PasteImageAsync);
+        endpoint.PageGone += OnEndpointPageGone; // posted from the message loop, so behind every edit the page sent
 
         _tab.DocumentChanged += OnTabDocumentChanged;
         _tab.EditorActionRequested += OnTabEditorActionRequested;
@@ -202,38 +203,65 @@ public sealed partial class BridgeSession : IDisposable, IEditorPageLink
         _context.CustomCssChanged += OnCustomCssChanged;
     }
 
+    private void OnEndpointPageGone(object? sender, EventArgs e) => Post(OnPageGone);
+
     // ---- Delegates for the web host (thread pool) -----------------------------------------------
 
     /// <summary><c>bridge.hello</c> handler: a new page load. Resets the per-load state.</summary>
     public async ValueTask<HelloResult> HelloAsync(HelloPayload hello, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(hello);
-        await _dispatcher.InvokeAsync(() =>
-        {
-            _documentOpen = false;
-            _openingVersion = null;
-            _opensSinceHello = 0;
-            _readySeq = 0;
-            _previewSeq = 0;
-            _previewVersion = -1;
-            _pageZoom = 1.0; // a new page load starts at 100% until its doc.open carries the tab's zoom
-            _corePush = null; // the new page never saw it; its doc.open carries Core's text
-            _pageEdit = null; // the new page never saw it; the caller sees Busy and retries or reports (ADR 0347, 0511)
-            _echoTakenFromReply = null;
-            PlaceEarlyEditsWithoutPage(); // typed into the old load, whose open was never acknowledged
-            _loadGeneration++; // a reopen in flight belongs to the old load; this load's doc.open carries Core's text
-            _lateModel = null;
-            _sentOpen = null;
-            SetOpenFailure(null);
-            Interlocked.Exchange(ref _resyncing, 0);
-            SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
-            SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
-            _tab.NotePageEditState(null); // the new page reports its own once it shows the document (ADR 0851)
-            UpdateRenderState();
-            SignalIdle();
-            SignalOpen();
-        }).ConfigureAwait(false);
+        await _dispatcher.InvokeAsync(ResetForPageLoad).ConfigureAwait(false);
         return _context.CreateHelloResult();
+    }
+
+    /// <summary>
+    /// The page's process ended (ADR 0865). Every edit the page sent before is already in Core or waits in
+    /// <see cref="_earlyEdits"/>, which are placed now; from here Core's text is all there is, so Save, autosave, hot exit and
+    /// closing work without waiting for a page that cannot answer. UI thread.
+    /// </summary>
+    private void OnPageGone()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        bool reopening = Volatile.Read(ref _resyncing) == 1; // then the reopen reports what it could not place
+        ResetForPageLoad();
+        if (!reopening && _unplacedEdits > 0)
+        {
+            int unplaced = _unplacedEdits;
+            _unplacedEdits = 0;
+            ReportUnplacedEdits(unplaced);
+        }
+    }
+
+    /// <summary>Nothing of the page load before is left: forgets it. UI thread.</summary>
+    private void ResetForPageLoad()
+    {
+        _documentOpen = false;
+        _openingVersion = null;
+        _opensSinceHello = 0;
+        _readySeq = 0;
+        _previewSeq = 0;
+        _previewVersion = -1;
+        _pageZoom = 1.0; // a new page load starts at 100% until its doc.open carries the tab's zoom
+        _corePush = null; // the new page never saw it; its doc.open carries Core's text
+        _pageEdit = null; // the new page never saw it; the caller sees Busy and retries or reports (ADR 0347, 0511)
+        _echoTakenFromReply = null;
+        PlaceEarlyEditsWithoutPage(); // typed into the old load, whose open was never acknowledged
+        _loadGeneration++; // a reopen in flight belongs to the old load; this load's doc.open carries Core's text
+        _lateModel = null;
+        _sentOpen = null;
+        SetOpenFailure(null);
+        Interlocked.Exchange(ref _resyncing, 0);
+        SetDiffState(open: false, hunkCount: 0, closeReason: null); // a new page load has no diff view
+        SetHistoryState(kind: null, changeCount: 0, currentChange: 0, closeReason: null); // nor a history view
+        _tab.NotePageEditState(null); // the new page reports its own once it shows the document (ADR 0851)
+        UpdateRenderState();
+        SignalIdle();
+        SignalOpen();
     }
 
     /// <summary>The <c>doc.open</c> payload for the page, from the tab's current snapshot (read on the UI thread).</summary>

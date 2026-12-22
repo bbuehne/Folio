@@ -67,6 +67,10 @@ public sealed partial class BridgeSession
     /// <summary>Why the page could not open the document (after one retry), or null. Cleared by the next successful open (UI thread).</summary>
     public string? OpenFailure { get; private set; }
 
+    /// <summary>True when <see cref="OpenFailure"/> says that the page is gone and is not loaded again by itself (ADR 0865): the shell
+    /// offers to try again. Core's text is complete: there is no page that could hold more.</summary>
+    public bool IsPageStopped { get; private set; }
+
     /// <summary>Raised on the UI thread when <see cref="OpenFailure"/> changed.</summary>
     public event EventHandler? OpenFailureChanged;
 
@@ -83,14 +87,40 @@ public sealed partial class BridgeSession
         });
     }
 
-    private void SetOpenFailure(string? failure)
+    /// <summary>
+    /// Tells the session that its page is gone and will not be loaded again until the user asks (ADR 0865). Call after
+    /// <see cref="BridgeEndpoint.NotePageGoneAsync"/> completed. The next page load clears it. Any thread.
+    /// </summary>
+    public void NotifyPageStopped(string message)
     {
-        if (string.Equals(OpenFailure, failure, StringComparison.Ordinal))
+        ArgumentException.ThrowIfNullOrEmpty(message);
+        Post(() =>
+        {
+            if (!_disposed && _endpoint is not { IsReady: true })
+            {
+                SetOpenFailure(message, pageStopped: true);
+            }
+        });
+    }
+
+    /// <summary>The user asked for the page again: it is about to load. UI thread.</summary>
+    public void NotifyPageRetried()
+    {
+        if (!_disposed && IsPageStopped)
+        {
+            SetOpenFailure(null);
+        }
+    }
+
+    private void SetOpenFailure(string? failure, bool pageStopped = false)
+    {
+        if (string.Equals(OpenFailure, failure, StringComparison.Ordinal) && IsPageStopped == pageStopped)
         {
             return;
         }
 
         OpenFailure = failure;
+        IsPageStopped = pageStopped;
         UpdateRenderState();
         OpenFailureChanged?.Invoke(this, EventArgs.Empty);
     }

@@ -31,6 +31,9 @@ public sealed record EditorWebViewOptions
     /// </summary>
     public Func<CancellationToken, ValueTask<DocOpenPayload>>? OpenDocument { get; init; }
 
+    /// <summary>How often a crashed page is loaded again (ADR 0865). One object per view.</summary>
+    public PageRecovery Recovery { get; init; } = new();
+
     /// <summary>Receives bridge diagnostics (dropped messages, handler failures). Called off the UI thread.</summary>
     public Action<BridgeDiagnostic>? BridgeDiagnostics { get; init; }
 
@@ -62,8 +65,9 @@ public sealed record DocumentOpenedInfo(int Generation, long Version, int Conten
 /// <para>After every <c>bridge.hello</c> the host sends <c>doc.open</c> with the text from
 /// <see cref="EditorWebViewOptions.OpenDocument"/>, so a reload or a renderer crash loses nothing
 /// that Core holds.</para>
-/// <para>Recovery (<c>ProcessFailed</c>): a render process exit reloads the page; a browser process
-/// exit replaces the controller (in the same host window, so the tab's layout is untouched). An
+/// <para>Recovery (<c>ProcessFailed</c>, ADR 0865): a render process exit reloads the page; a browser process
+/// exit replaces the controller (in the same host window, so the tab's layout is untouched). A hidden view does so when it is
+/// shown next. A page that keeps crashing is not loaded again (<see cref="PageStopped"/>) until <see cref="TryAgain"/>. An
 /// unresponsive renderer is reported, not killed: a large load can trip it.</para>
 /// <para>Public members must be called on the UI thread unless stated otherwise.</para>
 /// </remarks>
@@ -93,6 +97,8 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
     private DispatcherTimer? _resuspendTimer;
     private nint _parent;
     private PreviewContentPolicy _contentPolicy = PreviewContentPolicy.None;
+    private readonly PageRecovery _recovery;
+    private bool _recreating;
 
     // Written on the UI thread, read on the WebView2 thread.
     private volatile bool _wantVisible;
@@ -116,6 +122,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         _webDispatcher = environment.Dispatcher;
         _webThread = environment.WebThread;
         _openDocument = options.OpenDocument;
+        _recovery = options.Recovery;
         _ui = UiThreadMailbox.ForCurrentThread();
         _transport = new WebViewBridgeTransport(_webDispatcher, () => _core, OnResumedForSend);
         Endpoint = new BridgeEndpoint(
@@ -221,6 +228,22 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
     /// <summary>Raised (on a thread-pool thread) when sending <c>doc.open</c> failed for a live page.</summary>
     public event EventHandler<Exception>? DocumentOpenFailed;
 
+    /// <summary>
+    /// Raised on the WebView2 thread when the page is gone and is not loaded again by itself (ADR 0865), with the reason in plain
+    /// words. The bridge has handled everything the page sent before and is not ready any more. <see cref="TryAgain"/> loads it.
+    /// </summary>
+    public event EventHandler<string>? PageStopped;
+
+    /// <summary>Loads the page again after <see cref="PageStopped"/>, with all its tries; at once when shown, else when shown next.</summary>
+    public void TryAgain()
+    {
+        if (_disposed) return;
+        _webThread.Post(() =>
+        {
+            if (!_disposed && _recovery.TryAgain(_wantVisible)) _ = LoadAgainAsync("the user asked for it");
+        });
+    }
+
     /// <summary>Creates the WebView2 on the WebView2 thread, locks it down and navigates to the editor page.</summary>
     /// <remarks>Completes when navigation has started; the page then connects and <see cref="DocumentOpened"/> follows.
     /// WebView2 initializes only once this element is in a window (the host window must exist).</remarks>
@@ -254,7 +277,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
     /// <summary>The page's pixels as PNG (<c>CapturePreviewAsync</c>), or null when there is no page. Any thread.</summary>
     public Task<byte[]?> CapturePngAsync() => _webThread.InvokeAsync(async () =>
     {
-        if (_core is not { } core) return null;
+        if (_core is not { } core || !_recovery.MayLoad) return null; // a crashed page has nothing to capture
         using var stream = new MemoryStream();
         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
         return (byte[]?)stream.ToArray();
@@ -283,7 +306,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         if (_disposed || IsVisible) return Task.FromResult(false);
         return _webThread.InvokeAsync(async () =>
         {
-            if (_core is null || _controller is null || _controller.IsVisible || _wantVisible) return false;
+            if (_core is null || _controller is null || _controller.IsVisible || _wantVisible || !_recovery.MayLoad) return false;
             _wantSuspended = true;
             _resuspendTimer?.Stop();
             return await _core.TrySuspendAsync().ConfigureAwait(true);
@@ -356,7 +379,8 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         if (_disposed) return;
         _webThread.Post(() =>
         {
-            if (_controller is { } controller && controller.IsVisible != _wantVisible) controller.IsVisible = _wantVisible;
+            if (_controller is { } controller && controller.IsVisible != _wantVisible) Try(() => controller.IsVisible = _wantVisible);
+            if (_wantVisible && !_disposed && _recovery.Shown()) _ = LoadAgainAsync("the page's process ended while it was hidden");
         });
     }
 
@@ -595,7 +619,7 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
     private async void OnResuspendTimer(object? sender, EventArgs e)
     {
         _resuspendTimer?.Stop();
-        if (!_wantSuspended || _core is null || _controller is null || _controller.IsVisible) return;
+        if (!_wantSuspended || _core is null || _controller is null || _controller.IsVisible || !_recovery.MayLoad) return;
         try
         {
             await _core.TrySuspendAsync().ConfigureAwait(true);
@@ -625,13 +649,11 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         switch (kind)
         {
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
-                Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, _core?.Source, detail + "; reloading the page"));
                 // Never recover inside the event handler (reentrancy); post it.
-                _webDispatcher.BeginInvoke(DispatcherPriority.Normal, ReloadAfterFailure);
+                _webDispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecoverAsync(detail, browserGone: false));
                 break;
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
-                Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, _core?.Source, detail + "; recreating the WebView"));
-                _webDispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecreateAfterFailureAsync());
+                _webDispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecoverAsync(detail, browserGone: true));
                 break;
             default:
                 // Unresponsive renderer (repeats every few seconds while it lasts), GPU, utility and
@@ -641,27 +663,75 @@ public sealed class EditorWebView : Decorator, IAsyncDisposable, IContentPolicyT
         }
     }
 
-    private void ReloadAfterFailure()
-    {
-        if (_disposed || _core is null) return;
-        _core.Navigate(AppPagePolicy.EditorPageUri(_options.BuildId).AbsoluteUri);
-        Report(new WebHostActivity(WebHostActivityKind.Recovered, _core.Source, "page reloaded after render process exit"));
-    }
-
-    private async Task RecreateAfterFailureAsync()
+    /// <summary>
+    /// The page is gone: first the bridge learns it (after everything the page sent, so no edit is dropped and Save does not wait
+    /// for it), then <see cref="PageRecovery"/> says whether it is loaded again now, when shown next, or not until the user asks.
+    /// </summary>
+    private async Task RecoverAsync(string detail, bool browserGone)
     {
         if (_disposed) return;
-        try
+        if (browserGone)
         {
             CoreWebView2Environment? old = _coreEnvironment;
             TearDownControl();
             if (old is not null) _environment.Invalidate(old);
-            await CreateControlAsync(_parent).ConfigureAwait(true);
-            Report(new WebHostActivity(WebHostActivityKind.Recovered, _core?.Source, "WebView recreated after browser process exit"));
+        }
+        else if (_core is null)
+        {
+            return; // the browser process ended too: its own event recreates the WebView
+        }
+
+        PageLossAction action = _recovery.PageLost(_wantVisible);
+        await Endpoint.NotePageGoneAsync().ConfigureAwait(true);
+        if (_disposed) return;
+        Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, null, detail + action switch
+        {
+            PageLossAction.Reload => browserGone ? "; recreating the WebView" : "; reloading the page",
+            PageLossAction.WaitUntilShown => "; the view is hidden, the page loads when it is shown",
+            _ => "; it happened too often, the page is not loaded again until the user asks",
+        }));
+        switch (action)
+        {
+            case PageLossAction.Reload:
+                await LoadAgainAsync(browserGone ? "browser process exit" : "render process exit").ConfigureAwait(true);
+                break;
+            case PageLossAction.Stop:
+                PageStopped?.Invoke(this, "Its page stopped working several times in a short time.");
+                break;
+        }
+    }
+
+    /// <summary>Navigates to the editor page, in a new WebView when the old one is gone. A failure stops the view.</summary>
+    private async Task LoadAgainAsync(string why)
+    {
+        try
+        {
+            if (_core is { } core)
+            {
+                core.Navigate(AppPagePolicy.EditorPageUri(_options.BuildId).AbsoluteUri);
+                Report(new WebHostActivity(WebHostActivityKind.Recovered, null, "page reloaded: " + why));
+                return;
+            }
+
+            // A renderer and a browser exit can both be on their way here: one new WebView is enough.
+            if (_recreating) return;
+            _recreating = true;
+            try
+            {
+                await CreateControlAsync(_parent).ConfigureAwait(true);
+            }
+            finally
+            {
+                _recreating = false;
+            }
+
+            if (!_disposed) Report(new WebHostActivity(WebHostActivityKind.Recovered, null, "WebView recreated: " + why));
         }
         catch (Exception ex) when (!_disposed)
         {
-            Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, null, "recreating the WebView failed: " + ex.Message));
+            _recovery.Fail();
+            Report(new WebHostActivity(WebHostActivityKind.ProcessFailed, null, "loading the page again failed: " + ex.Message));
+            PageStopped?.Invoke(this, "Its page could not be started again: " + ex.Message);
         }
     }
 

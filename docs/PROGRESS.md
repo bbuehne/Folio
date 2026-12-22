@@ -4050,3 +4050,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `blockTurns.test.ts` (host, Mermaid queue with a fake Mermaid, chart worker queue with a stub worker, the preview's signal), `exporter.test.ts`; fake timers.
 - Not verified: real Mermaid and Vega in Edge with these changes (the existing Playwright tests run in CI); a real document with very many diagrams; Folio.exe.
 - Limits: Mermaid draws one diagram after the other and cannot be stopped, so after two diagrams that never end the rest are refused with a message until one ends.
+
+### M9: a page that keeps crashing stops after a few tries (folio-927.9, ADR 0865)
+
+- Built: `PageRecovery` (3 reloads within 5 minutes, then stop with "Try again") for the editor, the HTML view and the PDF view; hidden views load when shown and use no try; the end of a page is queued behind its last edits, so Save, Close and hot exit work on complete text and no longer wait for a page that is gone.
+- Tests: `PageRecoveryTests` (test clock), `BridgeEndpointTests`, `BridgeSessionOpenFailureTests`, one real-WebView2 test in `TabEditorTests` (renderers ended once, two tabs). The HTML and PDF notices and their Try again were checked once by a temporary test that is not in the suite.
+- Not verified: the end of the browser process (only its shared path); several real crashes in a row; the look of the notice by eye; Folio.exe.
+- Unchanged: a page that does not answer is only logged.

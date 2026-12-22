@@ -26,7 +26,7 @@ internal sealed class WindowEditorHost : IDisposable
     private readonly WindowViewModel _model;
     private readonly EditorHostService _service;
     private readonly List<TabEditor> _editors = [];
-    private readonly Dictionary<TabEditor, TextBlock> _failures = [];
+    private readonly Dictionary<TabEditor, FrameworkElement> _failures = [];
     private EditorHostPanel? _panel;
     private EditorWebView? _spare;
     private bool _disposed;
@@ -101,7 +101,7 @@ internal sealed class WindowEditorHost : IDisposable
             panel.Children.Add(_spare);
         }
 
-        foreach (TextBlock failure in _failures.Values)
+        foreach (FrameworkElement failure in _failures.Values)
         {
             old?.Children.Remove(failure);
             panel.Children.Add(failure);
@@ -172,7 +172,7 @@ internal sealed class WindowEditorHost : IDisposable
             UnwirePdf(pdf);
             _panel?.Children.Remove(pdf);
         }
-        if (_failures.Remove(editor, out TextBlock? failure))
+        if (_failures.Remove(editor, out FrameworkElement? failure))
         {
             _panel?.Children.Remove(failure);
         }
@@ -191,10 +191,30 @@ internal sealed class WindowEditorHost : IDisposable
         "Folio still has the document and anything you typed that it could read; Save, Save As and Close work. " +
         "To edit it again, close the tab and open the document again. Details are in the log.");
 
+    /// <summary>Shows in place of the page that it crashed too often and offers to load it again (ADR 0865).</summary>
+    public void ShowPageStopped(TabEditor editor, string message) => PlaceFailure(editor, new PageStoppedNotice("EditorStopped", () => TryAgain(editor))
+    {
+        Text = "The editor stopped showing this document. " + message + Environment.NewLine +
+            "Folio has your text, unsaved changes included; Save, Save As and Close work. Details are in the log.",
+    });
+
+    /// <summary>The user wants the page of <paramref name="editor"/> back: takes the notice away and loads the page.</summary>
+    private static void TryAgain(TabEditor editor)
+    {
+        if (editor.IsReleased)
+        {
+            return;
+        }
+
+        editor.Session.NotifyPageRetried(); // removes the notice and shows the view
+        editor.View.TryAgain();
+        editor.View.FocusPage();
+    }
+
     /// <summary>Removes the failure text: a later try opened the document.</summary>
     public void ClearFailure(TabEditor editor)
     {
-        if (_failures.Remove(editor, out TextBlock? failure))
+        if (_failures.Remove(editor, out FrameworkElement? failure))
         {
             _panel?.Children.Remove(failure);
             Update();
@@ -203,11 +223,6 @@ internal sealed class WindowEditorHost : IDisposable
 
     private void AddFailure(TabEditor editor, string message)
     {
-        if (!_editors.Contains(editor) || _failures.ContainsKey(editor))
-        {
-            return;
-        }
-
         var text = new TextBlock
         {
             Text = message,
@@ -218,8 +233,18 @@ internal sealed class WindowEditorHost : IDisposable
         };
         System.Windows.Automation.AutomationProperties.SetAutomationId(text, "EditorFailure");
         text.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
-        _failures[editor] = text;
-        _panel?.Children.Add(text);
+        PlaceFailure(editor, text);
+    }
+
+    private void PlaceFailure(TabEditor editor, FrameworkElement notice)
+    {
+        if (!_editors.Contains(editor) || _failures.ContainsKey(editor))
+        {
+            return;
+        }
+
+        _failures[editor] = notice;
+        _panel?.Children.Add(notice);
         Update();
     }
 
@@ -239,7 +264,7 @@ internal sealed class WindowEditorHost : IDisposable
                 editor.Hide();
             }
 
-            if (_failures.TryGetValue(editor, out TextBlock? failure))
+            if (_failures.TryGetValue(editor, out FrameworkElement? failure))
             {
                 failure.Visibility = editor.Tab == active ? Visibility.Visible : Visibility.Collapsed;
             }

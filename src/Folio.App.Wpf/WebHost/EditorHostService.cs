@@ -39,6 +39,9 @@ internal sealed record EditorHostOptions
     /// </summary>
     public TimeSpan DrainTimeout { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>Makes the rule of each new view for loading a crashed page again (ADR 0865).</summary>
+    public Func<PageRecovery> NewRecovery { get; init; } = static () => new PageRecovery();
+
     /// <summary>Build id for hello and the page URL.</summary>
     public string BuildId { get; init; } = BuildInfo.Id;
 
@@ -315,6 +318,7 @@ internal sealed class EditorHostService : IAsyncDisposable
             _log.LogError(ex, "doc.open of {DocId} failed", session.DocId);
             session.NotifyDocumentOpenFailed(ex); // tries once more, then reports OpenFailure (ADR 0854)
         };
+        view.PageStopped += (_, message) => session.NotifyPageStopped(message); // OpenFailureChanged below shows it (ADR 0865)
         if (spare is not null)
         {
             // Last: the session's handlers and DocumentOpened are in place before doc.open can go out.
@@ -331,7 +335,15 @@ internal sealed class EditorHostService : IAsyncDisposable
         {
             if (session.OpenFailure is { } failure)
             {
-                editor.Owner?.ShowOpenFailure(editor, failure);
+                if (session.IsPageStopped)
+                {
+                    _log.LogError("The editor page of {Title} is not loaded again until the user asks: {Message}", tab.Title, failure);
+                    editor.Owner?.ShowPageStopped(editor, failure);
+                }
+                else
+                {
+                    editor.Owner?.ShowOpenFailure(editor, failure);
+                }
             }
             else
             {
@@ -354,7 +366,7 @@ internal sealed class EditorHostService : IAsyncDisposable
 
         _htmlKeys ??= new HtmlViewKeys(Commands.Commands);
         var session = new Folio.ViewModels.Latex.LatexPreviewSession(editor.Tab, Context, Dispatcher, _pdfLog);
-        var view = new PdfPreviewView(userContent, session, _htmlKeys, Folio.Core.Latex.PdfViewHosting.FolderIn(Environment.WebRoot));
+        var view = new PdfPreviewView(userContent, session, _htmlKeys, Folio.Core.Latex.PdfViewHosting.FolderIn(Environment.WebRoot), Options.NewRecovery());
         view.Activity += (_, activity) =>
         {
             _pdfLog.Log(
@@ -399,7 +411,7 @@ internal sealed class EditorHostService : IAsyncDisposable
 
         _htmlKeys ??= new HtmlViewKeys(Commands.Commands);
         var session = new HtmlPreviewSession(editor.Tab, Context, Dispatcher, _htmlLog);
-        var view = new HtmlPreviewView(userContent, session, _htmlKeys);
+        var view = new HtmlPreviewView(userContent, session, _htmlKeys, Options.NewRecovery());
         view.Activity += (_, activity) =>
         {
             _htmlLog.Log(
@@ -457,6 +469,7 @@ internal sealed class EditorHostService : IAsyncDisposable
         var view = new EditorWebView(Environment, new EditorWebViewOptions
         {
             BuildId = Options.BuildId,
+            Recovery = Options.NewRecovery(),
             Hello = hello,
             OpenDocument = openDocument,
             BridgeDiagnostics = d => _pageLog.Log(
@@ -604,6 +617,11 @@ internal sealed class EditorHostService : IAsyncDisposable
                 _log.LogDebug("Spare editor ready {Ms:0} ms after creation", Stopwatch.GetElapsedTime(created).TotalMilliseconds);
             }
         };
+        view.Endpoint.PageGone += (_, _) => Dispatcher.Post(() =>
+        {
+            // A spare whose process ended is of no use; the next one is made after the next editor renders (ADR 0865).
+            if (_spare is { } current && ReferenceEquals(current.View, view)) _ = DiscardSpare("its page's process ended");
+        });
         host.PlaceSpare(view);
         var spare = new SpareEditor(view, host, label, view.InitializeAsync());
         _spare = spare;

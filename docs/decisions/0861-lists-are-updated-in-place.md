@@ -4,7 +4,7 @@
 - **Date:** 2026-12-21
 - **Task:** folio-927.4 (folder tree), folio-927.5 (Problems, Backlinks, LaTeX problems, Outline)
 - **Builds on:** [ADR 0520](0520-workspace-tree-semantics.md), [ADR 0530](0530-outline-panel-scope-extraction-and-placement.md),
-  [ADR 0203](0203-latex-build-ui-and-errors.md), [ADR 0845](0845-link-checker-and-backlinks.md)
+  [ADR 0203](0203-pdf-view-pdfjs.md), [ADR 0845](0845-link-checker-and-backlinks.md)
 
 ## Context
 

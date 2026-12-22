@@ -248,6 +248,38 @@ public class TectonicCompilerTests
         Assert.Equal(1, maxRunning);
     }
 
+    /// <summary>folio-927.10: the holder is another process that never lets go (suspended).</summary>
+    [Fact]
+    public async Task A_build_folder_that_stays_in_use_ends_the_wait_with_a_message()
+    {
+        using var temp = new TempDirectory();
+        string root = Path.Combine(LatexTestData.CopyFixtures(temp), "simple.tex");
+        var time = new FakeTimeProvider();
+        var runner = new FakeRunner((run, _, _) =>
+        {
+            run.WriteOutput("simple.pdf", "%PDF");
+            return Task.FromResult(new ExternalProcessExit(0, false));
+        });
+        var compiler = new TectonicCompiler(new FakeEngine(), new TectonicLayout(Path.Combine(temp.Path, "cache")), runner, timeProvider: time);
+        string folder = compiler.BuildDirectoryFor(root);
+        Directory.CreateDirectory(folder);
+        using (CacheFileLock.TryAcquire(Path.Combine(folder, "build.lock")))
+        {
+            Task<LatexCompileResult> compile = compiler.CompileAsync(root, null, TestContext.Current.CancellationToken);
+            time.Advance(TimeSpan.FromMinutes(5));
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            Assert.False(compile.IsCompleted);
+
+            time.Advance(TimeSpan.FromMinutes(1));
+            LatexCompileResult result = await compile.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+            Assert.Equal(LatexCompileStatus.TimedOut, result.Status);
+            Assert.Contains("another build of this document", result.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Empty(runner.Starts);
+        Assert.Equal(LatexCompileStatus.Succeeded, (await compiler.CompileAsync(root, null, TestContext.Current.CancellationToken)).Status);
+    }
+
     [Fact]
     public void Build_folders_are_per_root_and_stable()
     {

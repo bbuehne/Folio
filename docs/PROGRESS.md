@@ -4063,3 +4063,4 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: the instance server tries again when the next pipe instance cannot be created (50 ms, doubling to 2 s) and serves the client that had just connected.
 - Tests: `InstanceServerTests` (creation fails three times; shutdown while it keeps failing; the pauses).
 - Built: telling a `--wait` client that its documents were closed has a limit of 2 s, so a suspended client cannot hold up Folio's exit. Test: `InstanceServerTests` with a client that does not read.
+- Built: waiting for another build of the same LaTeX document ends after 6 minutes with a message. Test: `TectonicCompilerTests` with a held lock and a test clock.

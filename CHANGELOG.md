@@ -6,6 +6,12 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 
 ## [Unreleased]
 
+### Added
+- **You can change keyboard shortcuts.** Settings > Keyboard lists every command. Search by name or by key, then choose Change and press the new keys, or remove or reset a shortcut. If the key belongs to another command, Folio says which one and asks. Changes work at once in every window and open tab, and menus and tooltips show the new keys. Keys that would get in the way of typing or of Windows are refused with the reason. (folio-cb6, ADR 0866)
+
+### Changed
+- **`settings.json` is easier to read.** Folio writes characters such as `+` and letters with accents as they are, not as codes like `\u002B`. (folio-cb6, ADR 0866)
+
 ### Fixed
 - **The first Markdown document appears with less delay when its headings or bold text contain emoji or non-Latin text.** The fonts for these are now loaded while the preview is idle, not when the text is first shown. (folio-3h5, ADR 0807)
 

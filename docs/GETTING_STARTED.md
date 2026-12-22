@@ -55,4 +55,4 @@ Select part of a rendered Markdown page and choose Edit > **Copy as Rich Text**.
 
 ## Find any command
 
-**Tools > Command Palette** (Ctrl+Shift+P) lists every command. Type part of a name to find it. **Help > Keyboard Shortcuts** lists only the commands that have a shortcut.
+**Tools > Command Palette** (Ctrl+Shift+P) lists every command. Type part of a name to find it. **Help > Keyboard Shortcuts** lists only the commands that have a shortcut. To change one, open **Settings > Keyboard**.

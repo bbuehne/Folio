@@ -334,6 +334,7 @@ Status meanings:
 | [0863](0863-the-table-view-limits-columns-and-cells.md) | The CSV/TSV table view limits columns and cells, not only rows | Accepted (revisit) | 2026-12-21 |
 | [0864](0864-a-blocks-time-limit-counts-its-own-work.md) | The time limit of a diagram, chart or other async block counts its own work | Accepted (revisit) | 2026-12-21 |
 | [0865](0865-a-crashed-page-is-loaded-again-a-few-times.md) | A crashed page is loaded again a few times, then only when asked | Accepted (revisit) | 2026-12-21 |
+| [0866](0866-the-user-can-change-every-shortcut.md) | The user can change the shortcut of a command | Accepted (revisit) | 2026-12-22 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

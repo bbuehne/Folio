@@ -66,3 +66,7 @@ anyway. A test fails if the defaults collide with each other or with the reserve
 
 - SPEC 5.10, 3.2; ADR 0025, 0064, 0114, 0161
 - Beads: folio-72m.15
+
+## Amendment 2026-12-22 (folio-cb6)
+
+Shortcuts can be changed now, in Settings > Keyboard (ADR 0866). The palette shows the shortcut in effect.

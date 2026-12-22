@@ -172,7 +172,7 @@ Details and the full tool list: [docs/MCP.md](docs/MCP.md).
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0 | Zoom in, out, reset |
 | Ctrl+Comma | Settings |
 
-The [user guide](docs/USER_GUIDE.md) has the rest. You cannot change the shortcuts yet.
+The [user guide](docs/USER_GUIDE.md) has the rest. You can change shortcuts in Settings > Keyboard.
 
 ## Documentation
 

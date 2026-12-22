@@ -1282,7 +1282,7 @@ Run on 2026-12-12 on merged main, Windows 11 build 26200, window tests with FOLI
 - F6 region cycling and a verified Tab order: `folio-1nw` (needs a test that may take focus, CI only).
 - hc-light theme and a real Windows high-contrast check: `folio-1zp` (forced colours were only emulated in Playwright; changing the owner's Windows theme is not allowed for agents).
 - Local window tests while the displays sleep: `folio-8gx.14` (worked around by running window suites on CI branches overnight).
-- Editable keyboard shortcuts page: `folio-cb6` (owner q21: later, own issue).
+- Editable keyboard shortcuts page: `folio-cb6` (owner q21: later, own issue). Built in M9, see the end of this file.
 - Older open items carried forward unchanged: `folio-2wu`, `folio-o6j`, `folio-qd3`, `folio-qs3`, `folio-u6y.6/7/8`, `folio-y2u.8/9/10/12`, `folio-7kw.8/9/10`, `folio-lxc`, `folio-chl`, `folio-azv`, `folio-dw5`, `folio-fms`, `folio-xqi`, `folio-4y5`, `folio-56l`, `folio-0tv`.
 
 ### Known issues
@@ -4092,3 +4092,13 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `LatexPreviewSessionTests`, `LinkIndexTests`, `UnsavedChangesDialogTests` (the real dialog, 200 files, also limited to 300 high).
 - Already done before this task, no change: a line number too large in a TeX log (folio-yzu.2) and a read-only change while a document loads (folio-yzu.3); both have tests.
 - Known: the other dialogs built on `ShellDialog` have no list and are not limited in height.
+
+### M9: the user can change keyboard shortcuts (folio-cb6, folio-lxc, ADR 0866)
+
+- Built: Settings > Keyboard (search by name or key; Change, Remove, Reset, Reset all); the setting `keyboard.shortcuts` with differences only; one table in effect that menus, key bindings, tooltips, the palette, the HTML and PDF views and the open pages follow live, in every window and when the file is edited outside Folio. New bridge event `shortcuts.changed`; `command.invoke` is checked against the table in effect.
+- Built: rules for keys that are refused or need a warning, and a question when the key belongs to another command.
+- Changed: `settings.json` is written with `+` and non-English letters as they are.
+- Not done, on purpose: the fixed keys (Edit menu, F2 and Delete in the folder tree, F8) are listed but cannot be changed; keys on the number pad cannot be chosen.
+- Tests: `ShortcutSettingsTests`, `ShortcutResolverTests`, `ShortcutEditorTests`, `BridgeSessionShortcutsTests`, `ShortcutWindowTests`, Vitest for the page's table, one Playwright test, one UI test.
+- Not verified: real key presses in Folio.exe (the tests raise key events or use UI Automation); a screen reader; high contrast by eye; keyboard layouts other than this machine's, AltGr included; WebView2's own F6 when "next region" gets another key.
+- Known: the shell and the page can disagree about punctuation and letter keys on layouts other than US (as before, ADR 0123); the list of editor keys that warn is kept by hand.

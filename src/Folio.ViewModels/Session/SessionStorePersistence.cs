@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Folio.Core.Session;
 
 namespace Folio.ViewModels.Session;
@@ -92,8 +93,17 @@ public sealed class SessionStorePersistence : ISessionPersistence, IDisposable
     {
         Resume(); // a prompt of the exit flow may be open: its exit write stopped the store
         SessionStore store = Store;
+        long started = Stopwatch.GetTimestamp();
         store.Update(snapshot);
         CrashFlushResult result = store.FlushForCrash(timeout); // the same time-boxed write; it deletes nothing
+        if (result.Outcome == CrashFlushOutcome.NothingToWrite)
+        {
+            // A background write took this snapshot first. Its result, with the tabs it could not protect, went elsewhere: write once more.
+            TimeSpan left = timeout - Stopwatch.GetElapsedTime(started);
+            store.Update(snapshot);
+            result = store.FlushForCrash(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+        }
+
         return result.Outcome switch
         {
             CrashFlushOutcome.Written => result.Write,

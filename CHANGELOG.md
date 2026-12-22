@@ -19,6 +19,11 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **One unusable line in a `.gitignore`** no longer affects the folder tree, Quick Open, Find in Files or the Problems panel. Named character classes such as `[[:digit:]]` now work. (folio-yzu.2)
 - **Folio adds its folder to PATH only once**, and removes every copy, when another PATH entry has an unmatched quote. (folio-yzu.2, ADR 0722)
 - **An unusual line number in LaTeX output** no longer makes a successful build look failed. (folio-yzu.2)
+- **If the editor cannot open a document**, Folio tries again, then says so and locks the editor. What you typed is kept. (folio-yzu.3, ADR 0854)
+- **Typing right before you close** a tab, a window or Folio is no longer lost. (folio-yzu.3, ADR 0854)
+- **Signing out, restarting or shutting down Windows** keeps unsaved text. With Restore unsaved changes off, Folio holds the shutdown and asks. (folio-yzu.3, ADR 0856)
+- **Unsaved text that Folio cannot read when it starts** is kept for about 30 days instead of being deleted, and the message names the file. (folio-yzu.3, ADR 0855)
+- **If Folio cannot write its safety copy of unsaved text**, it keeps trying and names the tabs that are not protected. (folio-yzu.3, ADR 0855)
 
 ## [0.9.13] - 2026-12-21
 

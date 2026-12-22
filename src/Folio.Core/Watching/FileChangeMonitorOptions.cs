@@ -105,6 +105,18 @@ public sealed record FileChangeMonitorOptions
     public TimeSpan RestartStableAfter { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>
+    /// How long one file system call may take before the files on its place are reported as not watched
+    /// (<see cref="FilesWatchingChanged"/>, folio-5xd.3). An unreachable share usually takes 20 s or more to fail.
+    /// </summary>
+    public TimeSpan PlaceSilentAfter { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Longest that disposing the monitor waits for file system calls still running. A call on an unreachable share cannot be
+    /// cancelled; it is left behind and its result is dropped (folio-5xd.3).
+    /// </summary>
+    public TimeSpan StopTimeout { get; init; } = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
     /// A self-save registration that is neither completed nor disposed after this long is treated as failed (ADR 0341).
     /// It only matters if a caller forgets to dispose its registration.
     /// </summary>
@@ -150,6 +162,8 @@ public sealed record FileChangeMonitorOptions
         Positive(InitialRestartDelay, nameof(InitialRestartDelay));
         Positive(MaxRestartDelay, nameof(MaxRestartDelay));
         Positive(RestartStableAfter, nameof(RestartStableAfter));
+        Positive(PlaceSilentAfter, nameof(PlaceSilentAfter));
+        Positive(StopTimeout, nameof(StopTimeout));
         ArgumentOutOfRangeException.ThrowIfLessThan(RestartsBeforeReporting, 1, nameof(RestartsBeforeReporting));
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxReadAttempts, 1, nameof(MaxReadAttempts));
         ArgumentOutOfRangeException.ThrowIfNegative(MaxContentBytes, nameof(MaxContentBytes));

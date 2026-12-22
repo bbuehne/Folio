@@ -104,6 +104,31 @@ public sealed class PhysicalFileSystemAccessTests
     }
 
     [Fact]
+    public void ALinkToAShare_IsRecognized_AndAnEntryStatDoesNotFollowIt()
+    {
+        // The share does not exist; the loopback name keeps this on the machine even if something did follow the link.
+        const string Share = @"\\localhost\folio-no-such-share$";
+        using var temp = new TempDirectory();
+        string link = temp.File("link");
+        try
+        {
+            Directory.CreateSymbolicLink(link, Share);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip("Creating a symbolic link needs Developer Mode or elevation on this machine.");
+        }
+
+        Assert.Equal(Share + @"\sub\a.md", Fs.LeavesPlace(Path.Combine(link, "sub", "a.md")));
+        Assert.Null(Fs.LeavesPlace(temp.File("a.md")));
+
+        FileStat entry = Fs.StatEntry(link);
+        Assert.True(entry.Exists);
+        Assert.True(entry.IsDirectory);
+        Assert.True(entry.LeadsElsewhere);
+    }
+
+    [Fact]
     public void EnumerateTree_AFolderThatCannotBeListed_IsUnlisted_NotEmpty()
     {
         // folio-pfn. A deny-ListDirectory entry for the current user on a folder inside the temp folder (no admin needed; the

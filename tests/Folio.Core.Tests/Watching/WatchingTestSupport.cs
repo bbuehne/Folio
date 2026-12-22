@@ -218,8 +218,57 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
 
     private readonly Dictionary<string, int> _stats = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Calls for a path on this place wait until the test lets them go (an unreachable share, folio-5xd.3).</summary>
+    public HeldPlace? Held { get; set; }
+
+    private readonly Dictionary<string, string> _links = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Makes <paramref name="path"/> (a folder) lead to <paramref name="target"/>: looking below it looks there.</summary>
+    public void Link(string path, string target)
+    {
+        lock (_gate)
+        {
+            _links[path] = target;
+        }
+    }
+
+    public string? LeavesPlace(string path)
+    {
+        lock (_gate)
+        {
+            return Follow(path) is { } real && real != path ? real : null;
+        }
+    }
+
+    // Where a path really is; the calling thread waits here while that place is held.
+    private string Reach(string path)
+    {
+        string real;
+        lock (_gate)
+        {
+            real = Follow(path);
+        }
+
+        Held?.WaitIfHeld(real);
+        return real;
+    }
+
+    private string Follow(string path)
+    {
+        foreach ((string link, string target) in _links)
+        {
+            if (Under(path, link))
+            {
+                return target + path[link.Length..];
+            }
+        }
+
+        return path;
+    }
+
     public FileStat Stat(string path)
     {
+        path = Reach(path);
         lock (_gate)
         {
             _stats[path] = (_stats.TryGetValue(path, out int n) ? n : 0) + 1;
@@ -242,6 +291,7 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
     {
         FileReadResult result;
         FakeFile taken;
+        path = Reach(path);
         lock (_gate)
         {
             ReadCount++;
@@ -321,6 +371,7 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
 
     public TreeListing EnumerateTree(string root, Func<string, bool> exclude, Func<string, bool> doNotDescend, bool recursive, CancellationToken cancellationToken)
     {
+        _ = Reach(root);
         lock (_gate)
         {
             ListingCount++;
@@ -433,6 +484,52 @@ internal sealed class FakeFileSystem(StringComparer? fileNames = null) : IFileSy
     private sealed record FakeFile(byte[] Bytes, DateTime LastWrite, int LockedReads = 0);
 }
 
+/// <summary>A place whose file system calls do not return until the test says so (folio-5xd.3).</summary>
+internal sealed class HeldPlace(string prefix)
+{
+    private readonly ManualResetEventSlim _released = new();
+    private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _waiting;
+    private int _most;
+
+    /// <summary>Completes when the first call waits.</summary>
+    public Task Entered => _entered.Task;
+
+    /// <summary>The most calls that ever waited at the same time.</summary>
+    public int MostWaiting => Volatile.Read(ref _most);
+
+    public void Release() => _released.Set();
+
+    public void WaitIfHeld(string path)
+    {
+        if (_released.IsSet || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        int now = Interlocked.Increment(ref _waiting);
+        InterlockedMax(ref _most, now);
+        _entered.TrySetResult();
+        _released.Wait();
+        Interlocked.Decrement(ref _waiting);
+    }
+
+    private static void InterlockedMax(ref int target, int value)
+    {
+        int seen = Volatile.Read(ref target);
+        while (seen < value)
+        {
+            int before = Interlocked.CompareExchange(ref target, value, seen);
+            if (before == seen)
+            {
+                return;
+            }
+
+            seen = before;
+        }
+    }
+}
+
 /// <summary>Directory watchers that tests fire by hand.</summary>
 internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
 {
@@ -444,6 +541,9 @@ internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
 
     /// <summary>Directories where starting a watcher throws something no watcher is expected to throw (folio-yzu.4).</summary>
     public HashSet<string> Broken { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Starting a watcher on this place waits until the test lets it go.</summary>
+    public HeldPlace? Held { get; set; }
 
     public int StartCount { get; private set; }
 
@@ -460,6 +560,7 @@ internal sealed class FakeWatcherFactory : IDirectoryWatcherFactory
 
     public IDisposable Start(long watcherId, string directory, bool includeSubdirectories, int bufferBytes, IDirectoryWatcherSink sink)
     {
+        Held?.WaitIfHeld(directory);
         lock (_gate)
         {
             StartCount++;

@@ -17,6 +17,16 @@ public abstract record ChangeEvent(DateTimeOffset ObservedAtUtc);
 /// <param name="Error">When it stopped: the message of the failure.</param>
 public sealed record WatchingStateChanged(DateTimeOffset ObservedAtUtc, bool IsWatching, string? Error) : ChangeEvent(ObservedAtUtc);
 
+/// <summary>
+/// Some watched files cannot be watched for now, or are watched again (folio-5xd.3, ADR 0858): the drive or share they are on does
+/// not answer. Nothing is known about the files themselves; in particular they are not reported as deleted. The monitor keeps
+/// trying, and what changed meanwhile is reported after the event that says they are watched again. Sent again for a file that
+/// starts to be watched while its place does not answer.
+/// </summary>
+/// <param name="Files">The watched files concerned (full paths, as in <see cref="FileChange.Path"/>).</param>
+/// <param name="IsWatching">False: changes of these files are not seen for now. True: they are again.</param>
+public sealed record FilesWatchingChanged(DateTimeOffset ObservedAtUtc, IReadOnlyList<string> Files, bool IsWatching) : ChangeEvent(ObservedAtUtc);
+
 /// <summary>What happened to a watched file.</summary>
 public enum FileChangeKind
 {

@@ -140,6 +140,14 @@ from are sent as confirmed corrections.**
 5. The `folio-link` mod (folio-ltg.7) computes and sends it (protocol 3); a mod that talks to an older `folio bridge` gets `invalid` or
    `unsupportedProtocol` for its hello and must say hello again at 2 without `root`.
 
+## Amendment 2026-12-22: `folio bridge --no-start` (folio-ltg.7)
+
+`folio bridge [--data-dir PATH] [--no-start]`. With `--no-start` the bridge connects to a running Folio only
+(`PipeInboxConnector.ToRunningFolioOnly`). If none runs it writes `error folioUnavailable` and exits 3, as it does when Folio cannot be
+started. Without the option nothing changed. The protocol did not change. The option belongs to `bridge` alone; an older `folio.exe`
+answers it with a usage error and exit code 2. The mod uses it so that a session does not open Folio, or bring back a Folio the
+person closed (ADR 0867).
+
 ## Choices that depend on the owner's open questions (concept section 7)
 
 - q1 scope: v1 has no Folio -> session message other than `answer`; "tell session X ..." would be a new type and a new trust

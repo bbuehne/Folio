@@ -4102,3 +4102,11 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `ShortcutSettingsTests`, `ShortcutResolverTests`, `ShortcutEditorTests`, `BridgeSessionShortcutsTests`, `ShortcutWindowTests`, Vitest for the page's table, one Playwright test, one UI test.
 - Not verified: real key presses in Folio.exe (the tests raise key events or use UI Automation); a screen reader; high contrast by eye; keyboard layouts other than this machine's, AltGr included; WebView2's own F6 when "next region" gets another key.
 - Known: the shell and the page can disagree about punctuation and letter keys on layouts other than US (as before, ADR 0123); the list of editor keys that warn is kept by hand.
+
+### M9: folio-link, the Claude Code mod for the Inbox (folio-ltg.7, ADR 0867, ADR 0840 amendment)
+
+- Built: `connectors/folio-link/` (the mod, README, a local marketplace file beside it) and `folio bridge --no-start`. The mod follows `$.docket.changes`, relays it to the Inbox, and gives answers to `$.docket.answer` and `finish`. `/folio-link`, `connect` and `off`; options `folioPath` and `startsFolio`.
+- Tests: `node --test` for the rules (now also in the CI step), 17 tests in Claude Code's test kit (`claude plugin test`, by hand; CI has no `claude`), `FolioLinkSampleTests` (lines the mod sends, lines Folio writes), `CommandLineParserTests`, `PipeInboxConnectorTests`.
+- Checked by hand: a Debug Folio with its own data folder and the real `folio bridge --no-start`, driven by a script with the mod's rules: exit 3 without Folio, welcome at protocol 3, items, status, the loss when Folio ended.
+- Not verified: the mod in a real Claude session with the real CC-Docket; answers from the real Inbox panel through the mod; `/clear`, reload and session end in a real session; the wording of a real policy refusal and of a missing program; that a quietly started Folio stays in the background when the mod starts it.
+- Known: CC-Docket's types are a copy and must follow by hand. The Inbox shows an answer held for its group as sent; the item's text says that it waits for the group.

@@ -335,6 +335,7 @@ Status meanings:
 | [0864](0864-a-blocks-time-limit-counts-its-own-work.md) | The time limit of a diagram, chart or other async block counts its own work | Accepted (revisit) | 2026-12-21 |
 | [0865](0865-a-crashed-page-is-loaded-again-a-few-times.md) | A crashed page is loaded again a few times, then only when asked | Accepted (revisit) | 2026-12-21 |
 | [0866](0866-the-user-can-change-every-shortcut.md) | The user can change the shortcut of a command | Accepted (revisit) | 2026-12-22 |
+| [0867](0867-folio-link-relays-the-docket-queue.md) | The folio-link mod relays the CC-Docket queue to the Inbox | Accepted (revisit) | 2026-12-22 |
 
 ## ARCHITECTURE.md section 11 -> ADR
 

@@ -1,5 +1,6 @@
 using Folio.Core.Latex;
 using Folio.Core.Tests.Documents;
+using Folio.Core.Watching;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
@@ -459,6 +460,105 @@ public class LatexBuildServiceTests
 
         using ILatexBuild two = await opening;
         Assert.Contains(temp.File("two.tex"), watcher.Watched);
+    }
+
+    [Fact]
+    public async Task Creating_a_chapter_the_document_already_names_starts_a_build()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n\\include{chapters/new}\n");
+        string chapter = Path.Combine(temp.Path, "chapters", "new.tex");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        var watcher = new FakeWatcher();
+        await using var service = new LatexBuildService(compiler, watcher, timeProvider: time);
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        Assert.Contains(chapter, watcher.Watched);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+        compiler.Calls[0].Complete(LatexCompileStatus.Failed); // its dependencies are the files that exist
+        await WaitUntil(() => Count(completed) == 1 && !build.IsBuilding);
+        Assert.Equal(new[] { chapter, temp.File("main.tex") }, watcher.Watched.Order());
+
+        Directory.CreateDirectory(Path.GetDirectoryName(chapter)!);
+        File.WriteAllText(chapter, "text");
+        watcher.Change(chapter);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+
+        await WaitUntil(() => compiler.Calls.Count == 2);
+        compiler.Calls[1].Complete(LatexCompileStatus.Succeeded, [temp.File("main.tex"), chapter]);
+        await WaitUntil(() => Count(completed) == 2);
+        Assert.False(completed[1].SourcesChanged);
+        Assert.Equal(new[] { chapter, temp.File("main.tex") }, watcher.Watched.Order());
+    }
+
+    [Fact]
+    public async Task A_chapter_created_during_a_compile_marks_the_result_and_builds_again()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"), "\\documentclass{article}\n\\input{new}\n");
+        var time = new FakeTimeProvider();
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: time);
+        using ILatexBuild build = service.Open(temp.File("main.tex"));
+        List<LatexCompileResult> completed = Record(build);
+        build.RequestBuild(LatexBuildTrigger.Opened);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+
+        File.WriteAllText(temp.File("new.tex"), "text"); // the watcher has not reported it yet
+        compiler.Calls[0].Complete(LatexCompileStatus.Succeeded);
+
+        await WaitUntil(() => Count(completed) == 1);
+        Assert.True(completed[0].SourcesChanged);
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await WaitUntil(() => compiler.Calls.Count == 2);
+    }
+
+    [Theory]
+    [InlineData("new.tex")]
+    [InlineData("chapters/deep/new.tex")] // folders that do not exist either
+    public async Task The_real_dependency_watcher_reports_that_a_missing_file_was_created(string name)
+    {
+        using var temp = new TempDirectory();
+        string path = Path.GetFullPath(Path.Combine(temp.Path, name));
+        await using var watcher = new FileChangeMonitorDependencyWatcher(new FileChangeMonitorOptions { PollOnlyInterval = TimeSpan.FromMilliseconds(50) });
+        var created = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable handle = watcher.Watch(path, () => created.TrySetResult());
+
+        // At once, before the monitor's first look: it was missing when asked, so this is still a change.
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "text");
+
+        await created.Task.WaitAsync(Wait, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task A_file_that_stays_missing_is_not_reported_as_a_change()
+    {
+        using var temp = new TempDirectory();
+        var time = new FakeTimeProvider();
+        await using var watcher = new FileChangeMonitorDependencyWatcher(timeProvider: time);
+        int changes = 0;
+        using IDisposable missing = watcher.Watch(temp.File("missing.tex"), () => Interlocked.Increment(ref changes));
+
+        // The monitor confirms the absence and says so; a second file's change, reported after it in order, shows that this was handled.
+        File.WriteAllText(temp.File("other.tex"), "one");
+        var other = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using IDisposable existing = watcher.Watch(temp.File("other.tex"), () => other.TrySetResult());
+        await WaitUntil(() =>
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            return time.GetUtcNow() - time.Start > TimeSpan.FromSeconds(2);
+        });
+        File.WriteAllText(temp.File("other.tex"), "two, longer");
+        await WaitUntil(() =>
+        {
+            time.Advance(TimeSpan.FromMilliseconds(100));
+            return other.Task.IsCompleted;
+        });
+
+        Assert.Equal(0, Volatile.Read(ref changes));
     }
 
     [Fact]

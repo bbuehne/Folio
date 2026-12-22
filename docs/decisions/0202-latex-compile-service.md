@@ -139,3 +139,18 @@ so the goal of the debounce (an agent that writes continuously still gets builds
 - **Limits:** a file known only from Tectonic's own list (a picture, a name built by a macro) is first watched after the compile that
   read it. A changed time with equal content costs one extra compile.
 - **Platforms:** Core only, no platform service.
+
+## Addendum 2026-12-21 (folio-5xd.2): files a document names before they exist
+
+- **They are watched.** `LatexSources.FindInputs` gives the files the scanned commands name, found and missing. The build service watches both,
+  so creating a chapter or a `.bib` starts a build, as does recreating a deleted one. `FindDependencies` and
+  `LatexCompileResult.Dependencies` still list existing files only.
+- **Which path:** the name with the default extension (`.tex`, `.bib`), and the name as written when it has another extension. A file
+  created with no extension at all is not noticed; TeX would read it, but it is rare and would double the watches.
+- **Bounded:** at most 64 missing paths per document; the rest is not watched until a build finds them. Each watch covers one name in one folder,
+  never a tree. While the folder is missing too, the monitor looks once a second for the file and every 5 s for the folder.
+- **The network rule holds:** a missing name goes through `LatexNamedPath` first, so one on another network place is dropped from its text
+  alone. Names that no file can have are dropped too.
+- **No gap:** a missing file is given to the monitor as known to be missing, so one created before the monitor's first look counts as a change.
+- **Not covered:** pictures and listings that do not exist yet, and names built by macros.
+- **Platforms:** Core only, no platform service.

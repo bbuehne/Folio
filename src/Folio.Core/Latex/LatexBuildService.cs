@@ -81,7 +81,7 @@ public interface ILatexBuild : IDisposable
 
 /// <summary>
 /// Compile on demand and on change (SPEC 5.5, ADR 0202): debounced, one compile per root at a time, and the root plus every
-/// <c>\input</c>, <c>\include</c> and <c>.bib</c> it reads watched for changes. A change during a compile starts another one after it;
+/// <c>\input</c>, <c>\include</c> and <c>.bib</c> it names watched for changes, also those that do not exist yet. A change during a compile starts another one after it;
 /// only opening a document and the Build command cancel the running compile.
 /// </summary>
 public sealed class LatexBuildService : ILatexBuildService
@@ -185,7 +185,8 @@ public sealed class LatexBuildService : ILatexBuildService
 
         if (created)
         {
-            build.WatchDependencies(LatexSources.FindDependencies(root.RootPath), beforeAnyCompile: true);
+            LatexInputs inputs = LatexSources.FindInputs(root.RootPath);
+            build.WatchDependencies([.. inputs.Found, .. inputs.Missing], beforeAnyCompile: true);
         }
 
         return build;
@@ -290,7 +291,7 @@ public sealed class LatexBuildService : ILatexBuildService
         /// Watches exactly <paramref name="paths"/> and the root. Starting a watch hashes the file, so that happens outside
         /// <see cref="_gate"/>, which <see cref="Request"/> takes on the UI thread. Pool threads only.
         /// </summary>
-        /// <param name="paths">The files the document reads.</param>
+        /// <param name="paths">The files the document reads, or would read if they existed.</param>
         /// <param name="beforeAnyCompile">The scan made when the root was opened: ignored once a compile looked at its files.</param>
         /// <param name="keepOthers">Keep the watches that are not in <paramref name="paths"/>.</param>
         public void WatchDependencies(IEnumerable<string> paths, bool beforeAnyCompile = false, bool keepOthers = false)
@@ -471,11 +472,13 @@ public sealed class LatexBuildService : ILatexBuildService
                 IsBuilding = true;
                 var progress = new HandlerProgress(this);
                 Dictionary<string, (long, DateTime)?> before = [];
+                LatexInputs inputs = new([], []);
                 LatexCompileResult result;
                 try
                 {
                     // Watched before the compile reads them, so no change to a file the document names only now is missed.
-                    WatchDependencies(LatexSources.FindDependencies(RootPath), keepOthers: true);
+                    inputs = LatexSources.FindInputs(RootPath);
+                    WatchDependencies([.. inputs.Found, .. inputs.Missing], keepOthers: true);
                     before = StampWatchedFiles();
                     result = await _owner._compiler.CompileAsync(RootPath, progress, cancellation).ConfigureAwait(false);
                 }
@@ -508,7 +511,7 @@ public sealed class LatexBuildService : ILatexBuildService
                     return;
                 }
 
-                WatchDependencies(result.Dependencies);
+                WatchDependencies([.. result.Dependencies, .. inputs.Missing]);
                 if (ChangedDuring(run))
                 {
                     result = result with { SourcesChanged = true };

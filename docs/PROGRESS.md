@@ -4017,3 +4017,9 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: the first change of a replace, on disk or in a tab, ends the undo of the replace before it. After a replace that changed only tabs the button is gone (Ctrl+Z in the tab). A replace that changed nothing keeps the earlier undo and the button says "Undo previous Replace in Files" (`UndoText`, `UndoToolTip`).
 - Tests: `ReplaceInFilesViewModelTests` (tabs only, disk and tab, nothing changed, cancelled preview, the panel closed during the write, closing Folio), `FindInFilesPanelTests` (the button's text and tooltip).
 - Limits: still one level of undo per window.
+
+### M9: the folder tree changes only the rows that changed (folio-927.4, ADR 0861)
+
+- Built: `ListSync` (ViewModels) brings a bound list to a new listing with the fewest collection changes and keeps the row objects; the folder tree uses it. A temp file in a folder of 3,000 files: 1 change when it appears and 1 when it goes (2,999 before for the first).
+- Tests: `ListSyncTests` (random lists against a fresh one, count of changes), `WorkspaceViewModelTests` (3,000 files, a mixed batch of adds, removes and renames against a fresh listing, with selection and expansion).
+- Limits: a rename is one removal and one insertion, so the renamed file's row loses its selection, as before.

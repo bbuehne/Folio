@@ -911,43 +911,26 @@ public sealed class WorkspaceViewModel : ObservableObject, IDisposable
         }
     }
 
-    // Makes `target` show `entries` in order, keeping the rows (and their expansion and selection) of entries that are still there.
+    // How a listed entry finds its row: folder or file, and the name; as written first, for a folder that holds two names that
+    // differ only in letter case. Rows that are no entry ("Loading...", an error) match nothing.
+    private static readonly ListSyncKey<WorkspaceItemViewModel, WorkspaceTreeEntry>[] RowKeys =
+    [
+        new(row => row.IsEntry ? (row.IsFolder, row.Name) : row, entry => (entry.IsDirectory, entry.Name)),
+        new(row => row.IsEntry ? (row.IsFolder, PathIdentity.CaseKey(row.Name)) : row, entry => (entry.IsDirectory, PathIdentity.CaseKey(entry.Name))),
+    ];
+
+    // Makes `target` show `entries` in order, keeping the rows (and their expansion and selection) of entries that are still
+    // there. One collection change per row that came or went: a temp file that appears and goes in a big folder moves no other row.
     private void Reconcile(ObservableCollection<WorkspaceItemViewModel> target, WorkspaceItemViewModel? parent, IReadOnlyList<WorkspaceTreeEntry> entries)
     {
-        for (int i = 0; i < entries.Count; i++)
-        {
-            WorkspaceTreeEntry entry = entries[i];
-            int found = -1;
-            for (int j = i; j < target.Count; j++)
-            {
-                if (target[j].IsEntry && target[j].Matches(entry))
-                {
-                    found = j;
-                    break;
-                }
-            }
-
-            if (found < 0)
-            {
-                target.Insert(i, new WorkspaceItemViewModel(this, parent, entry));
-                continue;
-            }
-
-            if (found != i)
-            {
-                target.Move(found, i);
-            }
-
-            target[i].Update(entry);
-        }
-
-        while (target.Count > entries.Count)
-        {
-            WorkspaceItemViewModel removed = target[^1];
-            target.RemoveAt(target.Count - 1);
-            Deselect(removed);
-        }
-
+        ListSync.Update(
+            target,
+            entries,
+            RowKeys,
+            samePlace: (_, _) => true,
+            create: entry => new WorkspaceItemViewModel(this, parent, entry),
+            update: (row, entry) => row.Update(entry),
+            removed: Deselect);
         SyncChildWatches(); // a removed or renamed skipped folder's watch stops; a renamed one's starts under the new path
     }
 

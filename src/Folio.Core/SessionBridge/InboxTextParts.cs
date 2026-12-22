@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Folio.Core.Preview;
 
 namespace Folio.Core.SessionBridge;
@@ -43,7 +45,8 @@ public sealed record InboxTextPartsResult(IReadOnlyList<InboxTextPart> Parts, bo
 /// <para><b>A snippet</b> is the text between a pair of single (or double) backticks on a line or across lines, or between the
 /// fences of a fenced block (three or more backticks; the rest of the opening line, the language, is left out, and so is the one
 /// line break before the closing fence). It is kept exactly as written, with nothing trimmed or changed. A blank one is dropped,
-/// and one that is only an address is listed as that address.</para>
+/// and one that is only an address is listed as that address. One that holds a character that cannot be seen (a zero-width or
+/// direction character, for example) is not offered: what is shown must be what is copied.</para>
 /// </remarks>
 public static class InboxTextParts
 {
@@ -120,11 +123,34 @@ public static class InboxTextParts
                 continue;
             }
 
-            all.Add((start, WholeAddress(content) ?? new InboxTextPart(InboxTextPartKind.Snippet, content, null)));
+            if (WholeAddress(content) is { } address)
+            {
+                all.Add((start, address));
+            }
+            else if (!HoldsUnseenCharacter(content))
+            {
+                all.Add((start, new InboxTextPart(InboxTextPartKind.Snippet, content, null)));
+            }
         }
 
         // Stable: parts that start at the same place keep their order. Only the first MaxParts + 1 distinct ones are looked at later.
         return all.OrderBy(a => a.Start).Select(a => a.Part);
+    }
+
+    // A format character (zero-width space or joiner, direction mark, soft hyphen, tag) or a control character other than a tab or
+    // line break: the snippet as shown would not be the snippet as copied.
+    private static bool HoldsUnseenCharacter(string content)
+    {
+        foreach (Rune rune in content.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Format
+                || (Rune.IsControl(rune) && rune.Value is not ('\t' or '\n' or '\r')))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // ---- Addresses -----------------------------------------------------------------------------------------------------

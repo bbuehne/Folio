@@ -320,7 +320,8 @@ not change: they stay plain, selectable, read-only text.
 3. **A snippet** is the text between a pair of backticks or in a fenced block, exactly as written (nothing trimmed or changed; the
    language of a fence and the one line break before the closing fence are left out), shown in the editor's monospace font in a box of
    at most 120 pixels that scrolls, with a Copy button that copies all of it. A snippet that is only an address gives only the address
-   row. Blank and unclosed ones are not snippets.
+   row. Blank and unclosed ones are not snippets. One that holds a character that cannot be seen (zero-width, direction mark, soft
+   hyphen, tag or control character other than a tab or line break) is not offered, so that what is shown is what is copied.
 4. **Opening happens only from the person.** A click, Enter or Space on the address, through the existing `IExternalLauncher`, with
    no prompt (the whole address is already in front of the person, unlike the links of an HTML document, ADR 0857), no "always open"
    list, no look-ahead and no title lookup. A failed launch says so in the row. Copy uses the clipboard service, says "Copied" in a

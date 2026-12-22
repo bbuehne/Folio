@@ -187,6 +187,26 @@ public sealed class InboxTextPartsTests
         Assert.Empty(Snippets("```\nunclosed fence"));
     }
 
+    [Theory]
+    [InlineData("git\u200B status")] // zero-width space
+    [InlineData("git \u200Dstatus")] // zero-width joiner
+    [InlineData("git \u200Estatus")] // direction mark
+    [InlineData("git \u202Estatus")] // right-to-left override
+    [InlineData("git \u00ADstatus")] // soft hyphen
+    [InlineData("git status\uFEFF")] // byte order mark
+    [InlineData("git status\U000E0041")] // tag character, a surrogate pair
+    [InlineData("git \u001Bstatus")] // escape
+    public void A_snippet_with_a_character_that_cannot_be_seen_is_not_offered_but_the_others_are(string content)
+    {
+        Assert.Equal(["git diff"], Snippets($"Run `{content}` and `git diff`."));
+    }
+
+    [Fact]
+    public void Tabs_line_breaks_and_text_of_other_scripts_do_not_keep_a_snippet_from_being_offered()
+    {
+        Assert.Equal(["a\tb\r\nc", "echo \u65E5\u672C \U0001F600"], Snippets("```\na\tb\r\nc\n``` `echo \u65E5\u672C \U0001F600`"));
+    }
+
     [Fact]
     public void A_snippet_that_is_one_address_gives_only_the_address()
     {

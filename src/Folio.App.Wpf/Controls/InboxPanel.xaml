@@ -80,7 +80,7 @@
                 <TextBlock FontFamily="{StaticResource PanelIconFont}" Text="&#xE715;" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBlock Text="Inbox" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <!-- The quiet badge (owner answer q4): how many items wait. -->
-                <Border Margin="8,0,0,0" CornerRadius="9" Padding="7,0" MinWidth="18" VerticalAlignment="Center"
+                <Border Margin="8,0,0,0" CornerRadius="9" Padding="7,0" MinWidth="18" HorizontalAlignment="Left" VerticalAlignment="Center"
                         Background="{DynamicResource AccentFillColorDefaultBrush}"
                         Visibility="{Binding InboxNotifications.HasBadge, Converter={StaticResource VisibleWhen}, FallbackValue=Collapsed}">
                     <TextBlock Text="{Binding InboxNotifications.BadgeText}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"

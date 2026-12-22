@@ -99,6 +99,17 @@ public sealed class InboxPanelPartsTests(WpfUiThread ui)
     }
 
     [Fact]
+    public void The_count_badge_is_as_wide_as_its_text_and_does_not_fill_the_header()
+    {
+        XDocument doc = XDocument.Load(Path.Combine(RepoRoot(), "src", "Folio.App.Wpf", "Controls", "InboxPanel.xaml"));
+        XElement badge = doc.Descendants().First(e => Attr(e, "AutomationProperties.AutomationId") == "InboxBadge").Parent!;
+
+        // The last child of a DockPanel fills what is left unless it is aligned.
+        Assert.Equal("Border", badge.Name.LocalName);
+        Assert.Equal("Left", Attr(badge, "HorizontalAlignment"));
+    }
+
+    [Fact]
     public Task Addresses_and_snippets_are_named_shown_whole_and_opened_or_copied_only_when_invoked() => ui.RunAsync(async () =>
     {
         var launcher = new RecordingLauncher();

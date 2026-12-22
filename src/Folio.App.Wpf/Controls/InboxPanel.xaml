@@ -75,7 +75,7 @@
                 <StackPanel>
                     <TextBlock Style="{StaticResource SmallText}" Text="{Binding RetentionText}" Margin="0,2,0,4" />
                     <TextBlock Style="{StaticResource SmallText}" Text="{Binding StatusText}" AutomationProperties.AutomationId="InboxHistoryStatus"
-                               AutomationProperties.LiveSetting="Polite"
+                               controls:LiveAnnounce.Setting="Polite"
                                Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
                     <TextBlock Style="{StaticResource SmallText}" Text="Nothing answered yet."
                                Visibility="{Binding IsEmpty, Converter={StaticResource VisibleWhen}}" />
@@ -235,7 +235,7 @@
                                                                 AutomationProperties.Name="{Binding Title, StringFormat='Send answer to {0}'}"
                                                                 ToolTip="Send to this session (Ctrl+Enter)" />
                                                         <TextBlock Style="{StaticResource SmallText}" Text="{Binding StatusText}" VerticalAlignment="Center"
-                                                                   AutomationProperties.AutomationId="InboxItemStatus" AutomationProperties.LiveSetting="Polite"
+                                                                   AutomationProperties.AutomationId="InboxItemStatus" controls:LiveAnnounce.Setting="Polite"
                                                                    Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
                                                     </DockPanel>
                                                     <!-- folio-ltg.14: Send on an assumed item asks first. Only "Send as a correction" sends it,

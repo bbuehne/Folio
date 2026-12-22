@@ -17,9 +17,9 @@
             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
         <DockPanel LastChildFill="True">
             <TextBlock x:Name="Summary" DockPanel.Dock="Top" Margin="8,4,8,2" FontWeight="SemiBold"
-                       Text="{Binding DiagnosticsSummary, NotifyOnTargetUpdated=True}"
+                       Text="{Binding DiagnosticsSummary}"
                        AutomationProperties.AutomationId="LatexProblemsSummary"
-                       AutomationProperties.LiveSetting="Polite" />
+                       controls:LiveAnnounce.Setting="Polite" />
             <controls:LatexProblemList x:Name="List" MaxHeight="180" BorderThickness="0" Background="Transparent"
                      ItemsSource="{Binding Diagnostics}"
                      KeyboardNavigation.TabNavigation="Once"

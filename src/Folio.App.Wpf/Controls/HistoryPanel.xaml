@@ -1,6 +1,7 @@
 <UserControl x:Class="Folio.App.Wpf.Controls.HistoryPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
              xmlns:local="clr-namespace:Folio.App.Wpf"
              xmlns:history="clr-namespace:Folio.ViewModels.History;assembly=Folio.ViewModels"
              IsTabStop="False"
@@ -42,7 +43,7 @@
                     Visibility="{Binding NoteText, Converter={StaticResource VisibleWhen}}">
                 <TextBlock Text="{Binding NoteText}" TextWrapping="Wrap" FontSize="12"
                            AutomationProperties.AutomationId="HistoryNote" AutomationProperties.Name="{Binding NoteText}"
-                           AutomationProperties.LiveSetting="Polite" />
+                           controls:LiveAnnounce.Setting="Polite" />
             </Border>
 
             <!-- Actions on the selected version. -->
@@ -65,11 +66,11 @@
             <!-- What the editor page shows, and the outcome of the last action. Both announced politely. -->
             <TextBlock DockPanel.Dock="Top" Margin="10,0,10,2" Style="{StaticResource SmallText}" Text="{Binding ViewStatusText}"
                        AutomationProperties.AutomationId="HistoryViewStatus" AutomationProperties.Name="{Binding ViewStatusText}"
-                       AutomationProperties.LiveSetting="Polite"
+                       controls:LiveAnnounce.Setting="Polite"
                        Visibility="{Binding ViewStatusText, Converter={StaticResource VisibleWhen}}" />
             <TextBlock DockPanel.Dock="Top" Margin="10,0,10,4" FontSize="12" TextWrapping="Wrap" Text="{Binding StatusText}"
                        AutomationProperties.AutomationId="HistoryStatus" AutomationProperties.Name="{Binding StatusText}"
-                       AutomationProperties.LiveSetting="Polite"
+                       controls:LiveAnnounce.Setting="Polite"
                        Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
 
             <!-- Bottom: Clear this file's history, and the reminder of what history covers. -->

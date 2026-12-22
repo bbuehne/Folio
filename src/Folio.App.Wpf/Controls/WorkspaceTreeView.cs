@@ -140,7 +140,11 @@ internal sealed class WorkspaceTreeViewItem : TreeViewItem
 
         row.SetBinding(IsExpandedProperty, new System.Windows.Data.Binding("IsExpanded") { Mode = System.Windows.Data.BindingMode.TwoWay });
         row.SetBinding(IsSelectedProperty, new System.Windows.Data.Binding("IsSelected") { Mode = System.Windows.Data.BindingMode.TwoWay });
-        row.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding("Name"));
+        // A folder whose latest listing failed keeps its earlier rows and says why (the warning icon and the tooltip): the screen
+        // reader hears the same text in the row's name, "docs, <message> Showing the last listing." (folio-927.2). It is a
+        // property of the item, and the peer of the row reads the row's name, not the template's.
+        string namePath = item is Folio.ViewModels.Workspace.WorkspaceItemViewModel ? "AccessibleName" : "Name";
+        row.SetBinding(AutomationProperties.NameProperty, new System.Windows.Data.Binding(namePath));
         row.SetBinding(AutomationProperties.ItemStatusProperty, new System.Windows.Data.Binding("Kind"));
     }
 

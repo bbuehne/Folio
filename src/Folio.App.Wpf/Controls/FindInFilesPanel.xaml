@@ -140,12 +140,12 @@
 
                 <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" Margin="0,8,0,0"
                            Foreground="{DynamicResource SystemFillColorCriticalBrush}"
-                           AutomationProperties.AutomationId="FindError" AutomationProperties.LiveSetting="Assertive"
+                           AutomationProperties.AutomationId="FindError" controls:LiveAnnounce.Setting="Assertive"
                            Visibility="{Binding ErrorText, Converter={StaticResource VisibleWhen}}" />
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                            AutomationProperties.AutomationId="FindStatus" AutomationProperties.Name="{Binding StatusText}"
-                           AutomationProperties.LiveSetting="Polite"
+                           controls:LiveAnnounce.Setting="Polite"
                            Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
                 <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0" FontSize="12"
                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -159,7 +159,7 @@
             <TextBlock DockPanel.Dock="Top" Margin="10,0,10,4" TextWrapping="Wrap" FontSize="12" Text="{Binding Replace.ErrorText}"
                        Foreground="{DynamicResource SystemFillColorCautionBrush}"
                        AutomationProperties.AutomationId="ReplaceError" AutomationProperties.Name="{Binding Replace.ErrorText}"
-                       AutomationProperties.LiveSetting="Assertive"
+                       controls:LiveAnnounce.Setting="Assertive"
                        Visibility="{Binding Replace.ErrorText, Converter={StaticResource VisibleWhen}}" />
 
             <Grid>
@@ -180,7 +180,7 @@
                 <StackPanel Margin="10,4,10,6" Visibility="{Binding Replace.IsBusy, Converter={StaticResource VisibleWhen}}">
                     <ProgressBar IsIndeterminate="True" Height="4" Margin="0,4,0,6" AutomationProperties.Name="Replace in Files progress" />
                     <TextBlock Text="{Binding Replace.ProgressText}" TextWrapping="Wrap" FontSize="12"
-                               AutomationProperties.AutomationId="ReplaceProgress" AutomationProperties.LiveSetting="Polite" />
+                               AutomationProperties.AutomationId="ReplaceProgress" controls:LiveAnnounce.Setting="Polite" />
                     <Button x:Name="CancelPlanningButton" Content="Cancel" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="12,2"
                             AutomationProperties.AutomationId="ReplaceCancelPlanning"
                             Visibility="{Binding Replace.IsPlanning, Converter={StaticResource VisibleWhen}}" />
@@ -191,7 +191,7 @@
                     <StackPanel DockPanel.Dock="Top" Margin="10,0,10,4">
                         <TextBlock Text="{Binding Replace.TotalsText}" FontWeight="SemiBold"
                                    AutomationProperties.AutomationId="ReplaceTotals" AutomationProperties.Name="{Binding Replace.TotalsText}"
-                                   AutomationProperties.LiveSetting="Polite" />
+                                   controls:LiveAnnounce.Setting="Polite" />
                         <TextBlock Text="{Binding Replace.Note}" TextWrapping="Wrap" FontSize="12" Margin="0,2,0,0"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
@@ -220,7 +220,7 @@
                 <DockPanel Visibility="{Binding Replace.IsSummaryShown, Converter={StaticResource VisibleWhen}}">
                     <TextBlock DockPanel.Dock="Top" Margin="10,0,10,6" Text="{Binding Replace.SummaryText}" TextWrapping="Wrap" FontWeight="SemiBold"
                                AutomationProperties.AutomationId="ReplaceSummaryText" AutomationProperties.Name="{Binding Replace.SummaryText}"
-                               AutomationProperties.LiveSetting="Assertive" />
+                               controls:LiveAnnounce.Setting="Assertive" />
                     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="10,6,10,8">
                         <Button x:Name="UndoReplaceButton" Content="Undo Replace in Files" Padding="12,2"
                                 AutomationProperties.AutomationId="ReplaceUndo"

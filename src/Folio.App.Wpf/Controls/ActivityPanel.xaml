@@ -1,6 +1,7 @@
 <UserControl x:Class="Folio.App.Wpf.Controls.ActivityPanel"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
              xmlns:local="clr-namespace:Folio.App.Wpf"
              xmlns:activity="clr-namespace:Folio.ViewModels.Activity;assembly=Folio.ViewModels"
              IsTabStop="False"
@@ -63,7 +64,7 @@
             <!-- The outcome of the last row action ("No outside write of a.md is in local history yet."), announced politely. -->
             <TextBlock DockPanel.Dock="Top" Margin="10,0,10,4" Style="{StaticResource SmallText}" Text="{Binding StatusText}"
                        AutomationProperties.AutomationId="ActivityStatus" AutomationProperties.Name="{Binding StatusText}"
-                       AutomationProperties.LiveSetting="Polite"
+                       controls:LiveAnnounce.Setting="Polite"
                        Visibility="{Binding StatusText, Converter={StaticResource VisibleWhen}}" />
 
             <Grid>

@@ -1,6 +1,7 @@
 <Window x:Class="Folio.App.Wpf.Settings.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:Folio.App.Wpf.Controls"
         xmlns:s="clr-namespace:Folio.App.Wpf.Settings"
         Title="Settings"
         Width="920"
@@ -131,7 +132,7 @@
             <Border DockPanel.Dock="Top" Margin="16,8,16,0" Padding="16,8" CornerRadius="4"
                     Background="{DynamicResource SystemFillColorCautionBackgroundBrush}"
                     Visibility="{Binding HasSaveError, Converter={StaticResource VisibleWhen}}">
-                <TextBlock Text="{Binding SaveError}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"
+                <TextBlock Text="{Binding SaveError}" TextWrapping="Wrap" controls:LiveAnnounce.Setting="Assertive"
                            AutomationProperties.AutomationId="Settings_SaveError" />
             </Border>
 
@@ -158,7 +159,7 @@
                     <TextBlock x:Name="ResultSummary" Text="{Binding ResultSummary}" Margin="2,2,0,0" FontSize="13"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}"
-                               AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="Settings_ResultSummary" />
+                               controls:LiveAnnounce.Setting="Polite" AutomationProperties.AutomationId="Settings_ResultSummary" />
                 </StackPanel>
             </DockPanel>
 
@@ -346,13 +347,13 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding HistorySpaceText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                    AutomationProperties.AutomationId="Settings_HistorySpace" AutomationProperties.Name="{Binding HistorySpaceText}"
-                                                   AutomationProperties.LiveSetting="Polite"
+                                                   controls:LiveAnnounce.Setting="Polite"
                                                    Visibility="{Binding HistorySpaceText, Converter={StaticResource VisibleWhen}}" />
                                         <TextBlock Text="{Binding HistoryFolderText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,2,0,0"
                                                    AutomationProperties.AutomationId="Settings_HistoryFolder" AutomationProperties.Name="History folder" />
                                         <TextBlock Text="{Binding HistoryStatusText}" Style="{StaticResource SettingsNoteText}" TextWrapping="Wrap" Margin="0,4,0,0"
                                                    AutomationProperties.AutomationId="Settings_HistoryStatus" AutomationProperties.Name="{Binding HistoryStatusText}"
-                                                   AutomationProperties.LiveSetting="Assertive"
+                                                   controls:LiveAnnounce.Setting="Assertive"
                                                    Visibility="{Binding HistoryStatusText, Converter={StaticResource VisibleWhen}}" />
                                     </StackPanel>
                                 </s:SettingCard.Footer>
@@ -635,7 +636,7 @@
                                                    AutomationProperties.AutomationId="Setting_ClaudeSessionsCapabilities" />
                                         <TextBlock Text="{Binding ClaudeSessionsStateText}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,2,0,0"
                                                    AutomationProperties.AutomationId="Setting_ClaudeSessionsState"
-                                                   AutomationProperties.LiveSetting="Polite" />
+                                                   controls:LiveAnnounce.Setting="Polite" />
                                     </StackPanel>
                                 </s:SettingCard.Footer>
                                 <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding ClaudeSessionsConnection, Mode=TwoWay}"

@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using Folio.App.Wpf.Interop;
 
 
 namespace Folio.App.Wpf.Dialogs;
@@ -45,6 +47,9 @@ internal sealed class ShellDialog : Window
 
     private readonly TextBox? _input;
 
+    /// <summary>True for a dialog whose list can shrink: its height is limited to the screen's.</summary>
+    private readonly bool _fitsScreen;
+
     private ShellDialog(string title, string message, IReadOnlyList<string>? items, IReadOnlyList<DialogButton> buttons, bool stackButtons, DialogTextInput? input = null, DialogAddress? address = null)
     {
         _cancelResult = buttons.Single(b => b.IsCancel).Result;
@@ -59,17 +64,18 @@ internal sealed class ShellDialog : Window
         AutomationProperties.SetAutomationId(this, "ShellDialog");
         SetResourceReference(BackgroundProperty, "ApplicationBackgroundBrush");
 
-        var root = new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
+        bool hasItems = items is { Count: > 0 };
+        Panel root = hasItems ? new Grid { Margin = new Thickness(24, 20, 24, 20) } : new StackPanel { Margin = new Thickness(24, 20, 24, 20) };
         var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
         AutomationProperties.SetAutomationId(text, "DialogMessage");
         root.Children.Add(text);
 
-        if (items is { Count: > 0 })
+        if (hasItems)
         {
-            var list = new ItemsControl { ItemsSource = items, Margin = new Thickness(12, 0, 0, 12), Focusable = false };
+            var list = new ItemsControl { ItemsSource = items, Margin = new Thickness(12, 0, 0, 0), Focusable = false };
             AutomationProperties.SetAutomationId(list, "DialogItems");
             AutomationProperties.SetName(list, "Documents");
-            root.Children.Add(list);
+            root.Children.Add(ScrollerFor(list));
         }
 
         if (address is not null)
@@ -180,6 +186,19 @@ internal sealed class ShellDialog : Window
         }
 
         root.Children.Add(buttonRow);
+        if (root is Grid grid)
+        {
+            // The list takes what the message and the buttons leave, so the buttons stay in the window however long it is (folio-927.12).
+            for (int row = 0; row < grid.Children.Count; row++)
+            {
+                bool isList = grid.Children[row] is ScrollViewer;
+                grid.RowDefinitions.Add(new RowDefinition { Height = isList ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+                Grid.SetRow(grid.Children[row], row);
+            }
+
+            _fitsScreen = true;
+        }
+
         Content = root;
         Display.InterfaceScaling.Attach(this, scaleSize: true); // ADR 0734
 
@@ -199,6 +218,34 @@ internal sealed class ShellDialog : Window
 
             _input.TextChanged += (_, _) => Check();
             Check();
+        }
+    }
+
+    /// <summary>The list in a box that scrolls. It is a Tab stop, for scrolling with the keyboard, only while there is something to scroll.</summary>
+    private static ScrollViewer ScrollerFor(ItemsControl list)
+    {
+        var scroller = new ScrollViewer
+        {
+            Content = list,
+            MaxHeight = 320,
+            Margin = new Thickness(0, 0, 0, 12),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+        };
+        AutomationProperties.SetAutomationId(scroller, "DialogItemsScroller");
+        AutomationProperties.SetName(scroller, "Documents");
+        scroller.ScrollChanged += (_, _) => scroller.Focusable = scroller.IsTabStop = scroller.ScrollableHeight > 0;
+        return scroller;
+    }
+
+    /// <summary>Limits the height to the work area of the screen the dialog opens on (its owner's, if any).</summary>
+    private void FitScreen()
+    {
+        nint window = new WindowInteropHelper(Owner ?? this).Handle;
+        if (MonitorInterop.GetWorkAreaOfWindow(window) is { } area)
+        {
+            MaxHeight = Math.Min(MaxHeight, area.Height);
         }
     }
 
@@ -277,6 +324,11 @@ internal sealed class ShellDialog : Window
         }
 
         Services.ShellActivation.PrepareToShow(dialog);
+        if (dialog._fitsScreen)
+        {
+            dialog.SourceInitialized += (_, _) => dialog.FitScreen();
+        }
+
         ShellDialog? outer = Current;
         Current = dialog;
         dialog.Loaded += (_, _) => DialogLoaded?.Invoke(null, dialog);

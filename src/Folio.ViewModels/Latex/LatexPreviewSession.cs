@@ -898,6 +898,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             _log.LogInformation("PDF view of {Title}: its root comment could not be followed", _tab.Title);
         }
 
+        _newerCompile = true; // the one asked for below: the last result, whose PDF is read meanwhile, is not reported as current
         if (build.LastResult is { } last)
         {
             // Another tab of the same root compiled it already: show that result now, and build again for this view.

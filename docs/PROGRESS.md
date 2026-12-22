@@ -4073,3 +4073,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `HtmlExportImagesTests`, `RichClipboardTests`.
 - Checked, no change needed: the export of an HTML document already counts each use.
 - Left as it was: a copy does not show a message about pictures left out of the RTF (only the alt text shows it).
+
+### M9: small fixes in LaTeX status, Problems and the unsaved-changes dialog (folio-927.12)
+
+- Built: a LaTeX view opened on a document already compiled in another tab stays on "Compiling…" until the compile it asked for is done (the older PDF is shown meanwhile); the link index reads a changed document again whatever size it had when listed; the unsaved-changes dialog scrolls its list (at most 320 high, less on a small screen; the arrow keys scroll it) and its height stays within the work area of its screen.
+- Tests: `LatexPreviewSessionTests`, `LinkIndexTests`, `UnsavedChangesDialogTests` (the real dialog, 200 files, also limited to 300 high).
+- Already done before this task, no change: a line number too large in a TeX log (folio-yzu.2) and a read-only change while a document loads (folio-yzu.3); both have tests.
+- Known: the other dialogs built on `ShellDialog` have no list and are not limited in height.

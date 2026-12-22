@@ -21,6 +21,9 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **A PDF build no longer waits without end** when another program or a stopped Folio keeps the document's build folder in use. After 6 minutes it says so and you can compile again. (folio-927.10, ADR 0202)
 - **The Explorer preview's helper process ends when Explorer has gone**, also when Explorer was closed or restarted while a preview was shown. (folio-927.10, ADR 0736)
 - **Copy as Rich Text and HTML export stay within their size limits when one picture is used many times.** Each use now counts. Uses past the limit show the picture's alternative text, and the export's message lists them. (folio-927.11, ADR 0601, ADR 0622)
+- **The question about unsaved changes fits on the screen with many files.** The list scrolls and the buttons stay visible. (folio-927.12)
+- **A LaTeX document opened a second time says "Compiling…" until its new compile is done**, not "Compiled" for the older PDF it shows meanwhile. (folio-927.12)
+- **A document that becomes smaller is checked again in Problems**, instead of staying listed as too large until the folder is read again. (folio-927.12)
 
 ## [0.9.15] - 2026-12-21
 

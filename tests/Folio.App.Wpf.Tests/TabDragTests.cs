@@ -319,6 +319,50 @@ public sealed class TabDragTests
     // ---- the tab strip control, in a non-activating window ----
 
     [Fact]
+    public void In_a_strip_that_wraps_onto_two_rows_the_drop_and_the_indicator_follow_the_row_under_the_pointer() => Sta.Run(() =>
+    {
+        using var t = new TestAppViewModel();
+        WindowViewModel w = t.App.NewWindow();
+        DocumentTabViewModel[] tabs = [.. Enumerable.Range(0, 14).Select(_ => w.NewDocument())];
+        (Window host, DocumentTabControl control) = ShowStrip(w);
+        try
+        {
+            TabStripTarget strip = control.GetStripTarget();
+            // The tab panel keeps the selected tab's row next to the content, so the rows are not in index order on screen:
+            // the second row is the second run of tabs, wherever it is drawn.
+            Assert.True(strip.Tabs.Select(r => r.Top).Distinct().Count() >= 2, "the fixture must wrap the strip onto at least two rows");
+            int firstOfRow2 = strip.Tabs.Select((r, i) => (r, i)).First(x => Centre(x.r).Y < strip.Tabs[0].Top || Centre(x.r).Y > strip.Tabs[0].Bottom).i;
+            Point start = Centre(strip.Tabs[0]);
+            Point onSecondRow = new(strip.Tabs[firstOfRow2].Left + 2, Centre(strip.Tabs[firstOfRow2]).Y);
+            Point afterLastOfRowOne = new(strip.Strip.Right - 1, Centre(strip.Tabs[0]).Y);
+
+            control.BeginDrag(tabs[0], start);
+            TabDragDecision second = control.DragTo(onSecondRow);
+
+            Assert.Equal(TabDragAction.Reorder, second.Action);
+            Assert.Equal(firstOfRow2, second.Slot); // before the first tab of the second row, not of the first
+            Rect bar = control.IndicatorBar ?? throw new InvalidOperationException("No insertion indicator was shown.");
+            Rect firstOnSecond = LocalBounds(control, tabs[firstOfRow2]);
+            Assert.Equal(firstOnSecond.Top, bar.Top, 3);      // drawn on the second row
+            Assert.Equal(firstOnSecond.Left, bar.Left + (bar.Width / 2), 3);
+
+            TabDragDecision endOfFirst = control.DragTo(afterLastOfRowOne);
+            Assert.Equal(firstOfRow2, endOfFirst.Slot); // the same slot as before, one row up
+            Rect indicator = control.IndicatorBar ?? throw new InvalidOperationException("No insertion indicator was shown.");
+            Rect lastOnFirst = LocalBounds(control, tabs[firstOfRow2 - 1]);
+            Assert.Equal(lastOnFirst.Top, indicator.Top, 3);
+            Assert.Equal(lastOnFirst.Right, indicator.Left + (indicator.Width / 2), 3);
+
+            control.CancelDrag();
+            Assert.Null(control.IndicatorBar);
+        }
+        finally
+        {
+            host.Close();
+        }
+    });
+
+    [Fact]
     public void The_strip_shows_the_insertion_indicator_and_raises_a_reorder_on_drop() => Sta.Run(() =>
     {
         using var t = new TestAppViewModel();
@@ -335,7 +379,7 @@ public sealed class TabDragTests
             Assert.Equal(3, strip.Tabs.Count);
             Assert.Same(w, strip.Owner);
             Point start = Centre(strip.Tabs[0]);
-            Point overLast = new(strip.Tabs[2].Right - 2, start.Y);
+            Point overLast = new(strip.Tabs[2].Right - 2, Centre(strip.Tabs[2]).Y); // on the last tab's own row: the fixture wraps its three tabs onto two rows
 
             control.BeginDrag(a, start);
             Assert.Equal(TabDragAction.None, control.DragTo(start + new Vector(1, 0)).Action);

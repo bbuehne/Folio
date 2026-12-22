@@ -108,3 +108,23 @@ An empty window has no strip. Its whole client area accepts a drop, at index 0.
 ## References
 
 - SPEC 5.1; ADR 0063, 0072, 0102, 0103, 0114, 0130, 0141.
+
+## Addendum 2026-12-21: dropping on a strip that wraps onto several rows (folio-5xd.5)
+
+- **Problem:** the insertion slot was counted from the pointer's horizontal position alone, so on a strip with two or more rows the
+  tab landed in the wrong place and the indicator was drawn on the wrong row.
+- **Decision:** `TabInsertionGeometry` (pure, on rectangles) finds the **row under the pointer's height** first, then the slot among
+  that row's tabs by horizontal position. A row is a run of consecutive tabs whose centres share a vertical extent (a selected tab
+  drawn a little higher stays in its row). WPF's tab panel puts the row of the selected tab next to the content, so rows are found by
+  height, not by order. Above all rows: the top row; below all: the lowest; in a gap between rows: the nearer, the upper on a tie.
+  The result is the slot plus a mark (`MarkTab`, `MarkAfter`): the end of one row and the start of the next are the same slot, so the
+  bar is drawn against the tab on the pointer's row. One row, scrolling strips and other windows' strips behave as before; the
+  tear-off distance and the strip area are unchanged.
+- **Right to left:** the strip reports its flow direction; the slot counts tabs whose centre is right of the pointer and the bar is
+  drawn on the matching edge. Before, a right-to-left strip counted left to right, so this is no worse. Not tried with a real
+  right-to-left layout.
+- **Tests changed:** the control test that dropped on the last tab of a three-tab strip used the first row's height with a pointer
+  over the last tab's column; with the fixture's tabs wrapped onto two rows that only passed because height was ignored. It now
+  points at the last tab's own row.
+- **Platforms:** the geometry is plain rectangles and has no WPF types beyond `Rect`/`Point`, so a macOS shell reuses the rule
+  unchanged; desktop only (the iOS companion has no tab strip to drag).

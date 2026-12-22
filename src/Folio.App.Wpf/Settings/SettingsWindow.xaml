@@ -657,7 +657,7 @@
                         <TextBlock Text="{Binding Pages[8].Title}" Style="{StaticResource SettingsResultsPageHeading}" Visibility="{Binding IsFiltering, Converter={StaticResource VisibleWhen}}" />
                         <StackPanel Visibility="{Binding Groups[keyboard.shortcuts].IsVisible, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{Binding Groups[keyboard.shortcuts].Heading}" Style="{StaticResource SettingsGroupHeading}" />
-                            <s:SettingCard Row="{Binding Rows[keyboard.shortcuts]}" IsStacked="True" DescriptionAutomationId="Setting_ShortcutsHint">
+                            <s:SettingCard Row="{Binding Rows[keyboard.shortcuts]}" IsStacked="True" HorizontalContentAlignment="Stretch" DescriptionAutomationId="Setting_ShortcutsHint">
                                 <s:ShortcutEditorView x:Name="ShortcutEditor" DataContext="{Binding Shortcuts}"
                                                       Visibility="{Binding Converter={StaticResource VisibleWhen}}" />
                             </s:SettingCard>

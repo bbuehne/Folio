@@ -279,6 +279,14 @@ public sealed class SnapManifestTests : IDisposable
     }
 
     [Fact]
+    public void KeyboardShortcuts_AreAnObjectOfCommandIds()
+    {
+        SnapManifest manifest = Parse("""{ "version": 1, "shots": [ { "name": "n", "files": [ { "path": "a.md" } ], "settings": { "keyboard.shortcuts": { "file.save": "none" } } } ] }""");
+        Assert.Equal("none", Assert.Single(Assert.Single(manifest.Shots).Settings).Value.GetProperty("file.save").GetString());
+        Assert.Contains("needs an object", Fails("""{ "version": 1, "shots": [ { "name": "n", "files": [ { "path": "a.md" } ], "settings": { "keyboard.shortcuts": "none" } } ] }"""), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WhatsNewNotes_ResolveRelativeToTheManifestAndNeedAProcessOfTheirOwn()
     {
         File.WriteAllText(Path.Combine(_dir, "notes.md"), "# Folio 0.9.1\n");

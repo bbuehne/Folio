@@ -81,6 +81,33 @@
       ]
     },
     {
+      // Settings > Keyboard (folio-cb6, ADR 0866): every command with its shortcut, two of them changed.
+      "name": "settings-keyboard",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "SettingsWindow",
+      "settings": { "keyboard.shortcuts": { "file.save": "Ctrl+Alt+K", "file.saveAs": "none" } },
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_keyboard", "timeoutSeconds": 20 },
+        { "step": "setValue", "id": "Shortcuts_Search", "text": "save" },
+        { "step": "select", "id": "Shortcut_file.save", "timeoutSeconds": 20 }
+      ]
+    },
+    {
+      // The same page while it waits for the keys of a new shortcut.
+      "name": "settings-keyboard-record",
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "captureWindow": "SettingsWindow",
+      "afterLoad": [
+        { "step": "command", "id": "app.settings" },
+        { "step": "select", "id": "SettingsPage_keyboard", "timeoutSeconds": 20 },
+        { "step": "setValue", "id": "Shortcuts_Search", "text": "save" },
+        { "step": "select", "id": "Shortcut_file.save", "timeoutSeconds": 20 },
+        { "step": "invoke", "id": "Shortcuts_Change" },
+        { "step": "waitElement", "id": "Shortcuts_Cancel", "timeoutSeconds": 20 }
+      ]
+    },
+    {
       // The Activity panel (folio-d64.3.3, ADR 0835): a folder is open with alerts.md in a tab; another program creates three files and
       // rewrites the open one. The feed lists them newest first: the open file marks itself and offers Show changes, the others say
       // they are not open. The waits are for the panel's own rows.

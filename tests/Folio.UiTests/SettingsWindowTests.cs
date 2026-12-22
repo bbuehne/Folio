@@ -126,6 +126,7 @@ public class SettingsWindowTests
             ("print", "Print and PDF", ["Setting_PrintPageSize", "Setting_PrintOrientation", "Setting_PrintMargin", "Setting_PrintTheme", "Setting_PrintBackgrounds", "Setting_PrintHeaderFooter"]),
             ("integration", "Windows integration", ["Setting_AssociateMarkdown", "Setting_AssociateHtml", "Setting_AssociateLatex", "Setting_AssociateText", "Setting_AssociationsHint", "Setting_AskToMakeDefault", "Setting_AssociateFolders", "Setting_AssociateFoldersHint", "Setting_FolioOnPath", "Setting_FolioOnPathHint", "Setting_ExplorerPreview", "Setting_ExplorerPreviewHint"]),
             ("connections", "Connections", ["Setting_ClaudeSessions", "Setting_ClaudeSessionsHint", "Setting_ClaudeSessionsCapabilities", "Setting_ClaudeSessionsState", "Setting_InboxToasts", "Setting_InboxToastsHint"]),
+            ("keyboard", "Keyboard", ["Shortcuts_Search", "Shortcuts_List", "Shortcuts_Change", "Shortcuts_Remove", "Shortcuts_Reset", "Shortcuts_ResetAll"]),
             ("about", "Updates and about", ["Setting_CheckForUpdatesOnStartup", "Settings_CheckForUpdates", "Settings_FilePath", "Settings_OpenFileAbout", "Settings_ShowShortcuts"]),
         ];
         foreach ((string page, string title, string[] ids) in pages)

@@ -9,6 +9,15 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/Folio;component/Themes/SettingsControls.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- Quieter text of a row; on the selection it takes the row's own colour, which is readable there. -->
+            <Style x:Key="QuietText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <StackPanel>
@@ -35,6 +44,8 @@
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="Padding" Value="8,5" />
+                    <Setter Property="MinHeight" Value="0" />
                     <Setter Property="AutomationProperties.AutomationId" Value="{Binding Id, StringFormat=Shortcut_{0}}" />
                     <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
                     <EventSetter Event="MouseDoubleClick" Handler="OnItemDoubleClick" />
@@ -42,16 +53,16 @@
             </ListBox.ItemContainerStyle>
             <ListBox.ItemTemplate>
                 <DataTemplate>
-                    <Grid Margin="4,3">
+                    <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="72" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" MinWidth="110" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Category}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Category}" Style="{StaticResource QuietText}" TextTrimming="CharacterEllipsis" />
                         <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="2" Text="{Binding Note}" Margin="8,0" FontStyle="Italic" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        <TextBlock Grid.Column="2" Text="{Binding Note}" Margin="8,0" FontStyle="Italic" Style="{StaticResource QuietText}"
                                    Visibility="{Binding HasNote, Converter={StaticResource VisibleWhen}}" />
                         <TextBlock Grid.Column="3" Text="{Binding ShortcutText}" Margin="8,0,0,0" TextAlignment="Right" />
                     </Grid>

@@ -950,6 +950,7 @@ public sealed class SessionStore : IDisposable
             catch (Exception ex) when (AtomicFile.IsTransientHold(ex) && attempt < RestoreWaits.Length && _restoreWaitLeft >= RestoreWaits[attempt])
             {
                 _restoreWaitLeft -= RestoreWaits[attempt];
+                _options.RestoreWaitHook?.Invoke(RestoreWaits[attempt]);
                 cancellationToken.WaitHandle.WaitOne(RestoreWaits[attempt]);
                 cancellationToken.ThrowIfCancellationRequested();
             }

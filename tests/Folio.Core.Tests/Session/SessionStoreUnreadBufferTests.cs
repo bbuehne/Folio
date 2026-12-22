@@ -33,24 +33,31 @@ public sealed class SessionStoreUnreadBufferTests
         await store.FlushAsync(Ct);
     }
 
+    /// <summary>Lets go of <paramref name="held"/> when the store waits for the second time: a moment that depends on the store alone,
+    /// not on when a busy thread pool runs a timer (folio-c04).</summary>
+    private static SessionStoreOptions FreeOnSecondWait(FileStream held, List<TimeSpan> waits) => TempSessionDir.Options(restoreWaitHook: wait =>
+    {
+        waits.Add(wait);
+        if (waits.Count == 2)
+        {
+            held.Dispose();
+        }
+    });
+
     [Fact]
     public async Task ABufferBlockedForAMoment_IsReadOnceItIsFree()
     {
         using var dir = new TempSessionDir();
         (TextDocument edited, string buffer) = await WriteSessionAsync(dir);
-        var held = new FileStream(buffer, FileMode.Open, FileAccess.Read, FileShare.None);
-        Task release = Task.Run(async () =>
-        {
-            await Task.Delay(150, Ct);
-            await held.DisposeAsync();
-        }, Ct);
+        using var held = new FileStream(buffer, FileMode.Open, FileAccess.Read, FileShare.None);
+        List<TimeSpan> waits = [];
 
-        using SessionStore next = dir.CreateStore();
+        using SessionStore next = dir.CreateStore(FreeOnSecondWait(held, waits));
         SessionRestoreResult result = await next.RestoreAsync(Ct);
-        await release;
 
         SameDocument(edited, Assert.IsType<TabRestoreOutcome.DirtyRestored>(SingleTab(result).Outcome).Buffer);
         Assert.Empty(result.Diagnostics);
+        Assert.Equal(2, waits.Count);
     }
 
     [Fact]
@@ -58,18 +65,14 @@ public sealed class SessionStoreUnreadBufferTests
     {
         using var dir = new TempSessionDir();
         await WriteSessionAsync(dir);
-        var held = new FileStream(dir.SessionFile, FileMode.Open, FileAccess.Read, FileShare.None);
-        Task release = Task.Run(async () =>
-        {
-            await Task.Delay(150, Ct);
-            await held.DisposeAsync();
-        }, Ct);
+        using var held = new FileStream(dir.SessionFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        List<TimeSpan> waits = [];
 
-        using SessionStore next = dir.CreateStore();
+        using SessionStore next = dir.CreateStore(FreeOnSecondWait(held, waits));
         SessionRestoreResult result = await next.RestoreAsync(Ct);
-        await release;
 
         Assert.IsType<TabRestoreOutcome.DirtyRestored>(SingleTab(result).Outcome);
+        Assert.Equal(2, waits.Count);
     }
 
     [Fact]

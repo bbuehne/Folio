@@ -56,6 +56,7 @@ internal sealed class TempSessionDir : IDisposable
     public static SessionStoreOptions Options(
         bool hotExit = true,
         Action<SessionWriteStep>? hook = null,
+        Action<TimeSpan>? restoreWaitHook = null,
         long maxBuffer = SessionStoreOptions.DefaultMaxBufferBytes,
         long maxTotal = SessionStoreOptions.DefaultMaxTotalBufferBytes) => new()
         {
@@ -63,6 +64,7 @@ internal sealed class TempSessionDir : IDisposable
             Debounce = TimeSpan.FromHours(1),
             MaxDelay = TimeSpan.FromHours(2),
             StepHook = hook,
+            RestoreWaitHook = restoreWaitHook,
             MaxBufferBytes = maxBuffer,
             MaxTotalBufferBytes = maxTotal,
         };

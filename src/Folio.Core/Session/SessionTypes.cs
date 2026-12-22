@@ -292,6 +292,9 @@ public sealed class SessionStoreOptions
     /// <summary>Test seam: called at each step of a write. Throwing simulates a crash at that point.</summary>
     internal Action<SessionWriteStep>? StepHook { get; init; }
 
+    /// <summary>Test seam: called before each wait of a restore for a file another program holds, with the length of the wait.</summary>
+    internal Action<TimeSpan>? RestoreWaitHook { get; init; }
+
     /// <summary>
     /// Test seam for process tests (folio-8gx.12): a pause at every step of every write, so a test can kill the process
     /// between any two steps. Null or zero (the default) means no pause. The shell sets it only from a <c>FOLIO_TEST_*</c>

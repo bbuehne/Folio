@@ -132,6 +132,9 @@ public sealed class ExternalChangeService : IDisposable
     /// <summary>The watch mode new tabs start in (<c>watchMode.default</c>) as last read. Changing it does not change open tabs.</summary>
     public WatchMode DefaultWatchMode => _defaultWatchMode;
 
+    /// <summary>Reads what a file holds now; tests replace it.</summary>
+    internal Func<string, CancellationToken, Task<DiskVersion>> ReadDisk { get; set; } = (path, cancellation) => DocumentFile.ReadDiskVersionAsync(path, cancellation);
+
     /// <summary>The event reader (completes after <see cref="Dispose"/>).</summary>
     internal Task Reader => _reader;
 
@@ -219,7 +222,9 @@ public sealed class ExternalChangeService : IDisposable
     /// Decodes <paramref name="change"/> on the calling thread and hands it to the tab watching its path on the UI thread;
     /// completes when the tab has handled it. Used by the reader, and directly by tests.
     /// </summary>
-    internal async Task DeliverAsync(ChangeEvent change)
+    /// <param name="change">The event.</param>
+    /// <param name="readsDisk">Called before the file is read again, which can take long on a share that does not answer.</param>
+    internal async Task DeliverAsync(ChangeEvent change, Action? readsDisk = null)
     {
         if (change is FolderEntryChange folder)
         {
@@ -237,6 +242,21 @@ public sealed class ExternalChangeService : IDisposable
         if (change is WatchingStateChanged state)
         {
             await SetWatchingStoppedAsync(state.IsWatching ? MonitorState.Watching : MonitorState.Restarting).ConfigureAwait(false);
+            return;
+        }
+
+        if (change is FilesWatchingChanged files)
+        {
+            await Dispatcher.InvokeAsync(() =>
+            {
+                foreach (string path in files.Files)
+                {
+                    if (!_disposed && _byPath.TryGetValue(PathPolicy.Normalize(path), out ExternalChangeViewModel? model))
+                    {
+                        model.OnPlaceSilentChanged(!files.IsWatching);
+                    }
+                }
+            }).ConfigureAwait(false);
             return;
         }
 
@@ -287,7 +307,8 @@ public sealed class ExternalChangeService : IDisposable
             }
 
             // The monitor may have read this before Folio's last save, and only the disk can tell (ADR 0853). Read off the UI thread.
-            handled = StillTrue(file, await DocumentFile.ReadDiskVersionAsync(file.Path, _stopToken).ConfigureAwait(false));
+            readsDisk?.Invoke();
+            handled = StillTrue(file, await ReadDisk(file.Path, _stopToken).ConfigureAwait(false));
             checkedAtSync = mustCheck;
         }
 
@@ -329,20 +350,69 @@ public sealed class ExternalChangeService : IDisposable
         _ => disk.Is(change.Content?.Sha256) ? change : null,
     };
 
+    /// <summary>
+    /// Delivers one event, and waits for it unless the file must be read again first: then the reader goes on, so a share that does
+    /// not answer holds up only its own file (folio-5xd.3). Later events of that file wait for it in <paramref name="reading"/>.
+    /// </summary>
+    private async Task DeliverInOrderAsync(ChangeEvent change, Dictionary<string, Task> reading)
+    {
+        foreach (string done in reading.Where(r => r.Value.IsCompleted).Select(r => r.Key).ToList())
+        {
+            reading.Remove(done);
+        }
+
+        if (change is not FileChange file)
+        {
+            await DeliverLoggedAsync(change, null, null).ConfigureAwait(false);
+            return;
+        }
+
+        string key = PathPolicy.Normalize(file.Path);
+        if (reading.TryGetValue(key, out Task? earlier))
+        {
+            reading[key] = DeliverLoggedAsync(change, earlier, null);
+            return;
+        }
+
+        var readsDisk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task delivery = DeliverLoggedAsync(change, null, () => readsDisk.TrySetResult());
+        await Task.WhenAny(delivery, readsDisk.Task).ConfigureAwait(false);
+        if (!delivery.IsCompleted)
+        {
+            reading[key] = delivery;
+        }
+    }
+
+    // Never fails: nobody may be waiting for it.
+    private async Task DeliverLoggedAsync(ChangeEvent change, Task? after, Action? readsDisk)
+    {
+        try
+        {
+            if (after is not null)
+            {
+                await after.ConfigureAwait(false);
+            }
+
+            await DeliverAsync(change, readsDisk).ConfigureAwait(false);
+        }
+        catch (Exception) when (_stopToken.IsCancellationRequested)
+        {
+            // Disposed.
+        }
+        catch (Exception e)
+        {
+            Log.LogError(e, "Handling a change of {Path} failed", LogPrivacy.HashPath((change as FileChange)?.Path));
+        }
+    }
+
     private async Task ReadAsync()
     {
+        var reading = new Dictionary<string, Task>(PathPolicy.Comparer);
         try
         {
             await foreach (ChangeEvent change in Source.Events.ReadAllAsync(_stopToken).ConfigureAwait(false))
             {
-                try
-                {
-                    await DeliverAsync(change).ConfigureAwait(false);
-                }
-                catch (Exception e) when (!_stopToken.IsCancellationRequested)
-                {
-                    Log.LogError(e, "Handling a change of {Path} failed", LogPrivacy.HashPath((change as FileChange)?.Path));
-                }
+                await DeliverInOrderAsync(change, reading).ConfigureAwait(false);
             }
         }
         catch (Exception) when (_stopToken.IsCancellationRequested)

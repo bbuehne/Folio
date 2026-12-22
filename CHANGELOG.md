@@ -12,6 +12,7 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 ### Fixed
 - **The PDF of a LaTeX document keeps updating while an agent is still writing its files.** Before, constant changes could keep it from ever appearing. While files are changing, the view says that it is compiling again, and errors from a half-written file no longer flash up. (folio-5xd.1, ADR 0202)
 - **Creating a chapter or bibliography that a LaTeX document already names** now updates the PDF. (folio-5xd.2, ADR 0202)
+- **A network drive that stops answering no longer holds up other files.** Files on your computer and on other drives keep updating, and a tab whose drive does not answer says "Not watching" until it does. Closing Folio no longer waits for file checks on such a drive. (folio-5xd.3, ADR 0858)
 
 ## [0.9.14] - 2026-12-21
 

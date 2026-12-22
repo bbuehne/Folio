@@ -33,6 +33,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private IDisposable? _watch;
     private string? _watchedPath;
     private ITimer? _watchRetry;
+    private bool _placeSilent;  // the drive or share of the file does not answer
     private int _failedWatches; // in a row; 0 while watched or not meant to be
     private ITimer? _timer;
     private int _timerVersion;
@@ -106,6 +107,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
             {
                 MonitorState.Restarting => "Folio cannot watch files for changes right now. It keeps trying.",
                 MonitorState.Ended => "Folio cannot watch files for changes any more. Restart Folio to watch them again.",
+                _ when _placeSilent => "Folio cannot watch this file for changes right now: the drive or network share it is on does not answer. It keeps trying.",
                 _ => _failedWatches > 0 ? "Folio cannot watch this file for changes right now. It keeps trying." : null,
             };
         }
@@ -365,6 +367,16 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
         }
     }
 
+    /// <summary>The monitor cannot look at the file for now, because its drive or share does not answer, or can again (ADR 0858).</summary>
+    internal void OnPlaceSilentChanged(bool silent)
+    {
+        if (_placeSilent != silent)
+        {
+            _placeSilent = silent;
+            OnWatchProblemChanged();
+        }
+    }
+
     private void OnWatchProblemChanged()
     {
         OnPropertyChanged(nameof(WatchProblem));
@@ -389,6 +401,7 @@ public sealed partial class ExternalChangeViewModel : ObservableObject
     private void SuspendWatch(ExternalChangeService service)
     {
         EndWatchRetry();
+        OnPlaceSilentChanged(false); // a new watch is told again
         if (_watchedPath is { } path)
         {
             service.Unregister(path, this);

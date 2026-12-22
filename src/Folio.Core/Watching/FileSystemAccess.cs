@@ -15,7 +15,8 @@ namespace Folio.Core.Watching;
 /// over it, a dropped share), so whether the path exists is not known. Callers must not treat this as missing: it neither
 /// starts nor confirms a deletion; they look again later (ADR 0340, amendment folio-dhs).
 /// </param>
-internal readonly record struct FileStat(bool Exists, bool IsDirectory, long Length, DateTime LastWriteTimeUtc, bool Indeterminate = false)
+/// <param name="LeadsElsewhere">The path is a link to another place that was not followed (<see cref="IFileSystemAccess.StatEntry"/>).</param>
+internal readonly record struct FileStat(bool Exists, bool IsDirectory, long Length, DateTime LastWriteTimeUtc, bool Indeterminate = false, bool LeadsElsewhere = false)
 {
     /// <summary>The path, or a folder on the way to it, was not found (or a link's final target was not found).</summary>
     public static readonly FileStat Missing = new(false, false, 0, default);
@@ -96,6 +97,12 @@ internal interface IFileSystemAccess
     FileStat Stat(string path);
 
     /// <summary>
+    /// As <see cref="Stat"/>, for an entry of a watched folder: a link to another place (<see cref="PathPolicy.PlaceOf"/>) is stat'ed
+    /// itself, as a listing of the folder does, and not followed. Following it could wait for a share that does not answer (folio-5xd.3).
+    /// </summary>
+    FileStat StatEntry(string path) => Stat(path);
+
+    /// <summary>
     /// Reads the whole file, holding it open only for the read itself and reporting whether it changed meanwhile
     /// (<see cref="FileReadResult.Changing"/>). Files up to <paramref name="maxContentBytes"/> come back as bytes, not hashed:
     /// the engine hashes them (<see cref="ProbeHasher"/>, folio-a0n.5); larger ones are hashed while streaming and come back
@@ -128,6 +135,12 @@ internal interface IFileSystemAccess
 
     /// <summary>The folder holding the file's final target when the path is a symbolic link, else null.</summary>
     string? LinkTargetDirectory(string path);
+
+    /// <summary>
+    /// Where <paramref name="path"/> leads when a link or junction on the way (the last name included) takes it to another place
+    /// (<see cref="PathPolicy.PlaceOf"/>), else null. Only reads the links: it never opens anything on the other place (folio-5xd.3).
+    /// </summary>
+    string? LeavesPlace(string path) => null;
 }
 
 /// <summary>The real file system.</summary>
@@ -139,7 +152,26 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
 
     public static PhysicalFileSystemAccess Instance { get; } = new();
 
-    public FileStat Stat(string path)
+    public FileStat Stat(string path) => Stat(path, followElsewhere: true);
+
+    public FileStat StatEntry(string path) => Stat(path, followElsewhere: false);
+
+    public string? LeavesPlace(string path) => LinkPlaces.Leaves(path, LinkTarget);
+
+    // Reads the link itself, never what it points to. Null when it is no link, not there, or cannot be read.
+    private static string? LinkTarget(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private FileStat Stat(string path, bool followElsewhere)
     {
         try
         {
@@ -157,6 +189,11 @@ internal sealed class PhysicalFileSystemAccess : IFileSystemAccess
 
             if (info.LinkTarget is not null)
             {
+                if (!followElsewhere && LeavesPlace(path) is not null)
+                {
+                    return new FileStat(true, info is DirectoryInfo, 0, info.LastWriteTimeUtc, LeadsElsewhere: true);
+                }
+
                 FileSystemInfo? final = info.ResolveLinkTarget(returnFinalTarget: true);
                 if (final is null)
                 {

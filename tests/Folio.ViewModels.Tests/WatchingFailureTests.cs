@@ -1,5 +1,6 @@
 using System.Text;
 using Folio.Core.Changes;
+using Folio.Core.Documents;
 using Folio.Core.Text;
 using Folio.Core.Watching;
 using Folio.ViewModels.ExternalChanges;
@@ -90,6 +91,60 @@ public sealed class WatchingFailureTests : IDisposable
         await WaitUntilAsync(() => !notice.IsNoticeVisible);
         Assert.Equal("Live", tab.WatchModeLabel);
         Assert.Equal("Live", late.WatchModeLabel);
+    }
+
+    [Fact]
+    public async Task WhenTheShareOfAFileDoesNotAnswer_OnlyItsTabSaysSo_UntilItAnswers()
+    {
+        DocumentTabViewModel away = await OpenAsync("away.md", "one\n");
+        DocumentTabViewModel here = await OpenAsync("here.md", "one\n");
+
+        _source.Send(new FilesWatchingChanged(_time.GetUtcNow(), [away.FilePath!, _t.Temp.File("closed.md")], IsWatching: false));
+        await WaitUntilAsync(() => away.WatchModeLabel == "Not watching");
+        Assert.Contains("does not answer", away.WatchModeDescription, StringComparison.Ordinal);
+        Assert.Equal("Live", here.WatchModeLabel);
+
+        away.WatchMode = WatchMode.Static;
+        away.WatchMode = WatchMode.Live;
+        Assert.Equal("Live", away.WatchModeLabel); // a new watch: the monitor says it again while the share is silent
+        _source.Send(new FilesWatchingChanged(_time.GetUtcNow(), [away.FilePath!], IsWatching: false));
+        await WaitUntilAsync(() => away.WatchModeLabel == "Not watching");
+
+        _source.Send(new FilesWatchingChanged(_time.GetUtcNow(), [away.FilePath!], IsWatching: true));
+        await WaitUntilAsync(() => away.WatchModeLabel == "Live");
+    }
+
+    [Fact]
+    public async Task WhileAFileIsReadFromAShareThatDoesNotAnswer_OtherTabsGetTheirChanges_AndItsOwnStayInOrder()
+    {
+        DocumentTabViewModel away = await OpenAsync("away.md", "one\n");
+        DocumentTabViewModel here = await OpenAsync("here.md", "one\n");
+        away.ApplyEdits([new TextEdit(1, 1, 1, 1, "x")]);
+        Assert.True(await away.SaveAsync(Ct)); // an event may now predate the save, so the file is read again first
+        var answer = new TaskCompletionSource<DiskVersion>();
+        int reads = 0;
+        _service.ReadDisk = (_, _) => Interlocked.Increment(ref reads) == 1 ? answer.Task : Task.FromResult(Disk("three\n"));
+        var seen = new List<string>();
+        _service.WatchedFileChanged += (_, change) => seen.Add(Path.GetFileName(change.Path) + " " + Encoding.UTF8.GetString(change.Content!.Bytes!.Value.Span).TrimEnd());
+
+        _source.Send(Changed(away, "two\n"));
+        _source.Send(Changed(away, "three\n"));
+        _source.Send(Changed(here, "new\n"));
+        await WaitUntilAsync(() => seen.Contains("here.md new"));
+        Assert.Equal(["here.md new"], seen);
+        Assert.Equal(1, Volatile.Read(ref reads));
+
+        answer.SetResult(Disk("two\n"));
+        await WaitUntilAsync(() => seen.Count == 3);
+        Assert.Equal(["here.md new", "away.md two", "away.md three"], seen);
+    }
+
+    private static DiskVersion Disk(string text) => new(DiskVersionStatus.Present, ContentHash.Compute(Encoding.UTF8.GetBytes(text)));
+
+    private FileChange Changed(DocumentTabViewModel tab, string text)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        return new FileChange(_time.GetUtcNow(), tab.FilePath!, FileChangeKind.Changed, null, new FileContentSnapshot(ContentHash.Compute(bytes), bytes.Length, DateTime.UtcNow, bytes));
     }
 
     [Fact]

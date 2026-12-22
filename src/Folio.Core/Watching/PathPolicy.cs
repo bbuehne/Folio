@@ -13,9 +13,40 @@ public static class PathPolicy
     public static string Normalize(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        string full = Path.GetFullPath(path);
+        string full = FullPath(path);
         string trimmed = Path.TrimEndingDirectorySeparator(full);
         return trimmed.Length == 0 ? full : trimmed;
+    }
+
+    // For a name with '~', Path.GetFullPath asks the file system for the long name (PROGRA~1). Callers are on the UI thread, and a
+    // share that does not answer would hold it, so for a UNC path the '~' is hidden from it: such a path keeps the names it was
+    // given (folio-5xd.3).
+    private static string FullPath(string path)
+    {
+        const char Stand = '\uE07E'; // private use
+        return path.Contains('~') && IsUncPath(path) && !path.Contains(Stand)
+            ? Path.GetFullPath(path.Replace('~', Stand)).Replace(Stand, '~')
+            : Path.GetFullPath(path);
+    }
+
+    /// <summary>
+    /// The place a full path names: its drive (<c>C:</c>) or share (<c>\\server\share</c>), whichever way it is written. Files on one
+    /// place are looked at one after another, so a place that does not answer holds up only its own files (ADR 0858). Taken from the
+    /// text alone: a mapped drive is a place of its own, and links are <see cref="IFileSystemAccess.LeavesPlace"/>'s. Compare without case.
+    /// </summary>
+    internal static string PlaceOf(string path)
+    {
+        string root = Path.GetPathRoot(path) ?? string.Empty;
+        if (root.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+        {
+            root = @"\\" + root[8..];
+        }
+        else if (root.StartsWith(@"\\?\", StringComparison.Ordinal) || root.StartsWith(@"\\.\", StringComparison.Ordinal))
+        {
+            root = root[4..];
+        }
+
+        return root.TrimEnd('\\');
     }
 
     /// <summary>

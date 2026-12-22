@@ -120,7 +120,7 @@ To set a tab's mode, right-click the tab and choose **Watch for changes**; or cl
 
 A tab shows a small icon (a pause sign for Static, an eye for Monitored) when its mode is not the default for new tabs. The mode is also in the tab's accessible description and in the status bar item's name. The Activity panel shows the mode of the tab a changed file is open in.
 
-If Folio cannot watch for changes, the status bar says **Not watching** instead of the mode, and its tooltip says why. Folio keeps trying and shows what changed once it works again. When this concerns every file, a notice under the menu says so too.
+If Folio cannot watch for changes, the status bar says **Not watching** instead of the mode, and its tooltip says why, for example that the network drive of this file does not answer. Folio keeps trying and shows what changed once it works again. When this concerns every file, a notice under the menu says so too.
 
 ### Growing log files and Follow End
 

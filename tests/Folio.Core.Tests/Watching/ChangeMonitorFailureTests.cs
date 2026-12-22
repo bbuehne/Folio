@@ -250,7 +250,7 @@ public sealed class ChangeMonitorFailureTests
     {
         var rig = new Rig();
         rig.Monitor.PassStarting = static () => throw new InvalidOperationException("loop bug (fake)");
-        rig.Monitor.RescanAll();
+        using IDisposable watch = rig.Monitor.WatchFile(EngineHarness.P("a.md")); // a place has a lane once something on it is watched
         await Task.Delay(20, Ct);
 
         await rig.Monitor.DisposeAsync().AsTask().WaitAsync(Wait, Ct);

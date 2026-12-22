@@ -204,3 +204,8 @@ processing loop and complete `Events` with it. Nobody observed that: live update
 - **Platform services:** unchanged (`IFileSystemAccess`, `IDirectoryWatcherFactory`); a port's watcher may throw anything.
 - **Shell:** binds the existing notice bar and status text; a macOS shell does the same.
 - **iOS companion:** not applicable. **Data and protocol:** none.
+
+## Amendment 2026-12-21 (folio-5xd.3): one loop per drive or share
+
+The single processing loop described above is now one per place, each on its own thread, so a share that does not answer holds up only its
+own files (ADR 0858, with its Platforms section). The engine and its rules are unchanged.

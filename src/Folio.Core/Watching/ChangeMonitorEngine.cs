@@ -7,14 +7,14 @@ namespace Folio.Core.Watching;
 
 /// <summary>
 /// The change monitor's logic (ADR 0340): watcher bookkeeping, per-path coalescing, probing, self-save suppression,
-/// polling and rescans. Single-threaded and synchronous: <see cref="FileChangeMonitor"/> calls it only from its processing
-/// loop, and tests call it directly with a fake clock, file system and watchers, so every ordering is reproducible.
+/// polling and rescans. Single-threaded and synchronous: a <see cref="WatchLane"/> calls it only from its own
+/// thread, and tests call it directly with a fake clock, file system and watchers, so every ordering is reproducible.
 /// </summary>
 /// <remarks>
 /// An unexpected exception stays with the path or folder it belongs to (folio-yzu.4, ADR 0340 amendment): a read that throws
 /// (out of memory for a very large file, say) is a failed read, a stat that throws is an unknown one, a listing that throws leaves
 /// the folder unlisted, and an exclude callback that throws skips the folder it was asked about. All of them are looked at again
-/// with the existing backoff, and logged. What still escapes ends the pass; <see cref="FileChangeMonitor"/> then rebuilds the
+/// with the existing backoff, and logged. What still escapes ends the pass; the <see cref="WatchLane"/> then rebuilds the
 /// engine with <see cref="TakeOver"/>.
 /// </remarks>
 internal sealed class ChangeMonitorEngine : IDisposable
@@ -47,6 +47,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     /// <summary>Raised on the processing loop (path of the folder watch, recursive) when the last user of a folder watch let go of it.</summary>
     internal Action<string, bool>? FolderReleased { get; set; }
+
+    /// <summary>
+    /// Takes over a self-save that was never finished (<see cref="FileChangeMonitorOptions.SelfSaveInFlightTimeout"/>). Saves are
+    /// shared by all engines of a monitor, so the file may be another one's; null when this is the only engine.
+    /// </summary>
+    internal Action<SelfSaveCompletion>? SaveExpired { get; set; }
 
     public ChangeMonitorEngine(
         FileChangeMonitorOptions options,
@@ -204,6 +210,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         bool logged = false;
         return path =>
         {
+            _cancellation.ThrowIfCancellationRequested(); // the caller may be gone when a listing that hung returns (folio-5xd.3)
             try
             {
                 return exclude(path);
@@ -286,6 +293,9 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
     /// <summary>Number of folder watches (for tests: a collapsed folder's watch is gone).</summary>
     internal int FolderWatchCount => _folders.Count;
+
+    internal bool IsWatched(WatchKind kind, string key) =>
+        kind == WatchKind.File ? _files.ContainsKey(key) : _folders.ContainsKey((key, kind == WatchKind.Tree));
 
     /// <summary>Marks every watched path for a full re-check (files probed, folders rescanned).</summary>
     public void RescanAll()
@@ -462,7 +472,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         DateTimeOffset now = Now;
         foreach (SelfSaveCompletion expired in _selfSaves.ExpireInFlight(now - _options.SelfSaveInFlightTimeout))
         {
-            OnSelfSaveCompleted(expired);
+            (SaveExpired ?? OnSelfSaveCompleted)(expired);
         }
 
         foreach (WatcherSlot slot in _slots.Values.ToList())
@@ -940,8 +950,8 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 continue;
             }
 
-            FileStat oldNow = Stat(oldKey);
-            FileStat newNow = Stat(newKey);
+            FileStat oldNow = StatEntry(oldKey);
+            FileStat newNow = StatEntry(newKey);
             if (!oldNow.IsMissing || !newNow.Exists || newNow.IsDirectory != before.IsDirectory)
             {
                 continue; // Not a clean rename any more; the per-path diff below reports what is there.
@@ -961,7 +971,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
                 continue;
             }
 
-            FileStat current = Stat(path);
+            FileStat current = StatEntry(path);
             bool had = folder.Snapshot.TryGetValue(path, out FileStat previous);
             if (current.Indeterminate)
             {
@@ -1079,10 +1089,10 @@ internal sealed class ChangeMonitorEngine : IDisposable
     private HashSet<string> AddSubtree(FolderEntry folder, string path, FileStat stat)
     {
         folder.Snapshot[path] = stat;
-        if (!stat.IsDirectory || !folder.Recursive || folder.Exclude(path))
+        if (!stat.IsDirectory || stat.LeadsElsewhere || !folder.Recursive || folder.Exclude(path))
         {
             // A children-only watch never looks inside a child folder; the workspace watch never looks inside a skipped one
-            // (node_modules appearing is one entry, folio-844).
+            // (node_modules appearing is one entry, folio-844), and none looks through a link to another drive or share.
             return [];
         }
 
@@ -1197,11 +1207,15 @@ internal sealed class ChangeMonitorEngine : IDisposable
     // ---------------------------------------------------------------- the file system, with unexpected exceptions kept to one path
 
     // A stat that throws says nothing either way, like one that failed.
-    private FileStat Stat(string path)
+    private FileStat Stat(string path) => Stat(path, _fs.Stat);
+
+    private FileStat StatEntry(string path) => Stat(path, _fs.StatEntry);
+
+    private FileStat Stat(string path, Func<string, FileStat> stat)
     {
         try
         {
-            return _fs.Stat(path);
+            return stat(path);
         }
         catch (Exception ex) when (!_cancellation.IsCancellationRequested)
         {

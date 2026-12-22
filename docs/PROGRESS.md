@@ -3986,3 +3986,10 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: files that `\input`, `\include`, `\subfile` and the bibliography commands name are watched before they exist (at most 64 per document, also in a folder that does not exist yet); creating one starts a build. Names on another network place are still refused from their text.
 - Tests: Core `LatexSourcesTests`, `LatexNamedPathTests`, `LatexBuildServiceTests` (fake watcher, and the real one for a missing file and a missing folder).
 - Not covered: pictures that do not exist yet. Not verified: with the real Tectonic.
+
+### M9: a drive or share that does not answer holds up only its own files (folio-5xd.3, ADR 0858)
+
+- Built: the change monitor works per drive or share, each on one thread of its own. Files on a place that does not answer for 10 s are reported with the new `FilesWatchingChanged` event and again when it answers. Disposing the monitor waits at most 500 ms. Links from a local folder to a share are recognized.
+- Tests: Core `UnreachablePlaceTests` (a fake file system blocked on a gate), `WatchPlaceTests`, `PhysicalFileSystemAccessTests`. `ChangeMonitorFailureTests.DisposingWhileARestartWaits_Works` now watches a file first, because a monitor that watches nothing has no loop that could fail.
+- Built in ViewModels: the tab of such a file says "Not watching"; when a change must be compared with the disk first, only that file's later events wait for the read. Tests: `WatchingFailureTests`.
+- Not verified: a real unreachable share or mapped drive, and process exit while Windows still waits for one.

@@ -220,6 +220,7 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
 
             // A choice equal to the default is stored as "follow the default", so a later settings change applies again.
             bool enable = !value;
+            UserRequests++;
             _tab.HtmlScriptsOverride = enable == _context.Html.ScriptsEnabledByDefault ? null : enable;
         }
     }
@@ -351,11 +352,16 @@ public sealed partial class HtmlPreviewSession : ObservableObject, IDisposable
         return outcome == LinkOpenOutcome.Document ? HtmlLinkOutcome.OpenedInFolio : HtmlLinkOutcome.Refused;
     }
 
+    /// <summary>Counts what the user did to load the page anew (Reload, the scripts switch), as against a change of the text: only
+    /// that starts a view again that stopped after repeated crashes (ADR 0865). UI thread.</summary>
+    public long UserRequests { get; private set; }
+
     /// <summary>Loads the document again (a new revision with the same content).</summary>
     public void Reload()
     {
         if (!_disposed)
         {
+            UserRequests++;
             Recompute(reload: true, why: "reload requested");
         }
     }

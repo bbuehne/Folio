@@ -205,6 +205,66 @@ public sealed class BridgeSessionOpenFailureTests : IAsyncDisposable
         Assert.Empty(_dialogs.Errors);
     }
 
+    /// <summary>folio-927.9, ADR 0865: the page's process ended right after an edit.</summary>
+    [Fact]
+    public async Task APageThatIsGone_LeavesEveryEditInCore_AndSaveDrainAndHostEditsDoNotWaitForIt()
+    {
+        await ConnectAsync();
+        await UntilAsync(() => Session.IsDocumentOpen, "the document to open");
+        await TypeAsync("Y");
+        await _page.Endpoint.NotePageGoneAsync();
+        Session.NotifyPageStopped("It stopped several times.");
+
+        await UntilAsync(() => Session.IsPageStopped, "the stop to be reported");
+        Assert.Equal("Yone\ntwo\n", await OnUi(Text));
+        Assert.True(await OnUi(() => Tab.IsDirty));
+        Assert.Equal(TabRenderState.None, await OnUi(() => Tab.RenderState));
+
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        Assert.True(await RunUi(() => Session.DrainAsync(TimeSpan.FromSeconds(5))));
+        await _ui.RunAsync(() =>
+        {
+            Tab.ApplyEdits([Folio.Core.Documents.TextEdit.Insert(3, 1, "agent\n")]); // Core goes on without a page
+            return Task.CompletedTask;
+        });
+        Assert.True(await RunUi(() => Tab.SaveAsync()));
+        Assert.True(System.Diagnostics.Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(4), "something waited for a page that is gone");
+        Assert.Equal("Yone\ntwo\nagent\n", await File.ReadAllTextAsync(Tab.FilePath!, Ct));
+        Assert.Empty(_dialogs.Errors);
+
+        await OnUi(() =>
+        {
+            Session.NotifyPageRetried();
+            return 0;
+        });
+        Assert.Null(Session.OpenFailure);
+        await _page.ConnectAsync();
+        await UntilAsync(() => Session.IsDocumentOpen && _page.Text == "Yone\ntwo\nagent\n", "the document in the new page");
+        Assert.False(Session.IsPageStopped);
+    }
+
+    [Fact]
+    public async Task AnEditWhoseOpenWasNotConfirmed_IsInCore_WhenThePageIsGone()
+    {
+        var typed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _page.AfterOpen = async _ =>
+        {
+            await TypeAsync("Y");
+            typed.TrySetResult();
+        };
+        _beforeNotifyOpened = async () =>
+        {
+            await typed.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct); // the page's message was handed over before its process ended
+            await _page.Endpoint.NotePageGoneAsync();
+        };
+
+        await ConnectAsync();
+        await UntilAsync(() => Text() == "Yone\ntwo\n", "the edit in Core");
+        Assert.False(Session.IsDocumentOpen);
+        Assert.True(await RunUi(() => Tab.SaveAsync()));
+        Assert.Equal("Yone\ntwo\n", await File.ReadAllTextAsync(Tab.FilePath!, Ct));
+    }
+
     [Fact]
     public async Task ReadOnlyAndLanguageChangedDuringTheLoad_ReachThePage()
     {

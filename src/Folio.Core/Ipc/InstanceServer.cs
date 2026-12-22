@@ -29,6 +29,9 @@ public sealed class InstanceServerOptions
     /// <summary>When set, the server also accepts session connections (<see cref="InboxProtocol"/>, used by <c>folio bridge</c>,
     /// ADR 0840) and announces <see cref="InboxProtocol.Capability"/>. Null (the default): they get <c>error unknownType</c>.</summary>
     public InboxEndpoint? Inbox { get; init; }
+
+    /// <summary>For tests: creates a pipe instance (name, first instance). Null: <see cref="CurrentUserPipe.CreateServer"/>.</summary>
+    internal Func<string, bool, NamedPipeServerStream>? CreatePipe { get; init; }
 }
 
 /// <summary>
@@ -56,8 +59,8 @@ public sealed class InstanceServer : IAsyncDisposable
         _acceptLoop = Task.Run(() => AcceptLoopAsync(first));
     }
 
-    /// <summary>Completes when the accept loop ends: normally after <see cref="DisposeAsync"/>; faulted
-    /// if creating a further pipe instance failed (the server then no longer accepts clients).</summary>
+    /// <summary>Completes when the accept loop ends, after <see cref="DisposeAsync"/>. A pipe instance that cannot be created
+    /// does not end it: the server tries again (folio-927.10).</summary>
     public Task Completion => _acceptLoop;
 
     /// <summary>
@@ -74,7 +77,7 @@ public sealed class InstanceServer : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.HandshakeTimeout, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxMessageBytes);
 
-        NamedPipeServerStream first = CreatePipe(pipeName, firstInstance: true);
+        NamedPipeServerStream first = CreatePipe(options, pipeName, firstInstance: true);
         return new InstanceServer(pipeName, handler, options, first);
     }
 
@@ -102,46 +105,103 @@ public sealed class InstanceServer : IAsyncDisposable
     }
 
     // Owner and only allowed user: the token's user SID, not PipeOptions.CurrentUserOnly's default owner (folio-72m.33).
-    private static NamedPipeServerStream CreatePipe(string pipeName, bool firstInstance) =>
-        CurrentUserPipe.CreateServer(pipeName, firstInstance);
+    private static NamedPipeServerStream CreatePipe(InstanceServerOptions options, string pipeName, bool firstInstance) =>
+        options.CreatePipe?.Invoke(pipeName, firstInstance) ?? CurrentUserPipe.CreateServer(pipeName, firstInstance);
 
-    private async Task AcceptLoopAsync(NamedPipeServerStream listening)
+    private async Task AcceptLoopAsync(NamedPipeServerStream first)
     {
         CancellationToken shutdown = _shutdown.Token;
+        NamedPipeServerStream? listening = first;
+        int lostClients = 0; // in a row
         try
         {
             while (true)
             {
+                listening ??= await CreateNextAsync(shutdown).ConfigureAwait(false);
                 try
                 {
                     await listening.WaitForConnectionAsync(shutdown).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
-                {
-                    return;
                 }
                 catch (IOException ex)
                 {
                     // A client connected and vanished before the connection completed. Replace the
                     // instance (the new one exists before the old one is disposed, so the name stays).
                     _options.ConnectionError?.Invoke(ex);
-                    NamedPipeServerStream replacement = CreatePipe(_pipeName, firstInstance: false);
-                    await listening.DisposeAsync().ConfigureAwait(false);
-                    listening = replacement;
+                    NamedPipeServerStream broken = listening;
+                    listening = TryCreateNext(failures: 0);
+                    await broken.DisposeAsync().ConfigureAwait(false);
+                    if (++lostClients > 1)
+                    {
+                        // Not a passing event: do not spin. A client can already connect to the new instance meanwhile.
+                        await Task.Delay(RetryPause(lostClients), shutdown).ConfigureAwait(false);
+                    }
+
                     continue;
                 }
 
+                lostClients = 0;
                 NamedPipeServerStream connected = listening;
-                listening = CreatePipe(_pipeName, firstInstance: false);
+                listening = TryCreateNext(failures: 0);
                 int id = Interlocked.Increment(ref _nextConnectionId);
-                _connections[id] = RunConnectionAsync(id, connected);
+                _connections[id] = RunConnectionAsync(id, connected); // served also when no further instance could be created
             }
+        }
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
+        {
+            // Disposed.
         }
         finally
         {
-            await listening.DisposeAsync().ConfigureAwait(false);
+            if (listening is not null)
+            {
+                await listening.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
+
+    /// <summary>
+    /// Creates the listening instance after an attempt failed: tries until it works or the server is disposed. Without this one
+    /// failure (short of memory or handles) would leave a running Folio that no launch can reach (folio-927.10).
+    /// </summary>
+    private async Task<NamedPipeServerStream> CreateNextAsync(CancellationToken shutdown)
+    {
+        for (int failures = 1; ; failures++)
+        {
+            await Task.Delay(RetryPause(failures), shutdown).ConfigureAwait(false);
+            if (TryCreateNext(failures) is { } created)
+            {
+                return created;
+            }
+        }
+    }
+
+    /// <summary>The next listening instance, or null (reported: the first failure, then ever more rarely).</summary>
+    private NamedPipeServerStream? TryCreateNext(int failures)
+    {
+        try
+        {
+            // While an instance of ours exists the name is ours. With none left another program could have taken it: then only a
+            // first instance will do, which fails as long as any other exists.
+            bool nameIsFree = failures > 0 && _connections.IsEmpty;
+            return CreatePipe(_options, _pipeName, firstInstance: nameIsFree);
+        }
+        catch (Exception ex)
+        {
+            if (System.Numerics.BitOperations.IsPow2(failures + 1))
+            {
+                // Type and code only: this goes to the log, and an exception's text can carry a path.
+                _options.ConnectionError?.Invoke(new IpcException(
+                    $"The next instance of Folio's pipe could not be created ({ex.GetType().Name}, 0x{ex.HResult:X8}; failures in a row: {failures + 1}). Trying again."));
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>The pause before attempt <paramref name="failures"/> + 1: 50 ms, doubling, at most 2 s. A launch looks for the
+    /// primary for 10 s (<see cref="SingleInstanceOptions.StartupTimeout"/>), so it sees several attempts.</summary>
+    internal static TimeSpan RetryPause(int failures) =>
+        TimeSpan.FromMilliseconds(Math.Min(2000, 50 * Math.Pow(2, Math.Clamp(failures, 1, 20) - 1)));
 
     private async Task RunConnectionAsync(int id, NamedPipeServerStream pipe)
     {
@@ -418,11 +478,22 @@ public sealed class InstanceServer : IAsyncDisposable
             if (finished == completion.Completed)
             {
                 await stopWatching.CancelAsync().ConfigureAwait(false);
-                await _channel.SendAsync(
-                    IpcProtocol.MessageTypes.Completed,
-                    new CompletedPayload { RequestId = request.RequestId },
-                    IpcJsonContext.Default.CompletedPayload,
-                    CancellationToken.None).ConfigureAwait(false);
+
+                // Not the shutdown token: closing the last tab may be what ends Folio, and the client should still hear it. But
+                // a suspended client never reads, and Folio's exit waits for this connection (folio-927.10).
+                using var sendTimeout = new CancellationTokenSource(LingerTimeout);
+                try
+                {
+                    await _channel.SendAsync(
+                        IpcProtocol.MessageTypes.Completed,
+                        new CompletedPayload { RequestId = request.RequestId },
+                        IpcJsonContext.Default.CompletedPayload,
+                        sendTimeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new IpcException("A waiting client did not take the message that its documents were closed; it was disconnected.");
+                }
             }
             else if (finished == watch)
             {

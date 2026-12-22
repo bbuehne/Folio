@@ -258,6 +258,23 @@ public sealed class HtmlExportImagesTests : IDisposable
         Assert.Equal(2, result.Embedded);
     }
 
+    /// <summary>folio-927.11: a picture used many times is written into the file each time, so each use counts.</summary>
+    [Fact]
+    public async Task The_size_limit_counts_every_use_of_a_picture_and_says_which_uses_are_left_out()
+    {
+        ExportImage[] images = [.. Enumerable.Range(0, 5).Select(n => new ExportImage { Token = Token(n), Url = Local(n == 0 ? "images/logo.svg" : "images/a%20b.png") })];
+        long logo = new FileInfo(Path.Combine(_folder, "images", "logo.svg")).Length;
+
+        HtmlExportImagesResult result = await HtmlExportImages.EmbedAsync(
+            Page(5), images, Sources(), (2 * Png.Length) + logo, TestContext.Current.CancellationToken);
+
+        Assert.Equal((3, 2), (result.Embedded, result.Missing)); // the logo and two uses; the third and fourth do not fit
+        Assert.All(result.Problems, p => Assert.Contains("image size limit", p, StringComparison.Ordinal));
+        Assert.Equal(2, result.Problems.Count);
+        Assert.Equal(2, result.Html.Split("data:image/png").Length - 1);
+        Assert.DoesNotContain("folio-export-image-", result.Html, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Malformed_repeated_or_misplaced_tokens_are_not_embedded_and_no_token_survives()
     {

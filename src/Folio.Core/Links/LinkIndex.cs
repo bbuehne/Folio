@@ -442,13 +442,16 @@ public sealed class LinkIndex : IDisposable
             ct.ThrowIfCancellationRequested();
             if (_documents.TryGetValue(path, out DocumentState? known))
             {
-                _documents[path] = Read(known.FullPath, known.RelativePath, known.Length, ct);
+                _documents[path] = Read(known.FullPath, known.RelativePath, UnknownLength, ct); // its length may have changed too
                 read++;
             }
         }
 
         return read;
     }
+
+    /// <summary>For a document that changed since it was listed: it is read (up to the limit) to know whether it is too large.</summary>
+    private const long UnknownLength = -1;
 
     /// <summary>Reads and scans one document. Whatever goes wrong with it is its own problem: it counts as unreadable, the others go on.</summary>
     private DocumentState Read(string fullPath, string relativePath, long listedLength, CancellationToken ct)

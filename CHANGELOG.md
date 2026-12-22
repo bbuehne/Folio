@@ -15,6 +15,15 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **The preview recovers when a document takes far too long to show.** It now says so instead of waiting without end, the text stays as it is, and the preview tries again when the document changes. Export and print say so too. (folio-927.6, ADR 0862)
 - **CSV and TSV tables with very many columns stay responsive**, also when only one broken line is that long. The first 1,000 columns are shown, the line above the table says how many there are, and a button shows more. Tables of more than 100 columns start with fewer rows; "Show more" adds them. (folio-927.7, ADR 0863)
 - **Documents with many diagrams or charts show all of them.** The time limit of a diagram now counts only its own drawing, not the time it waits for the ones before it. This also holds for export and print. Diagrams of a document you have left no longer hold up the next one. (folio-927.8, ADR 0864)
+- **A page that keeps crashing no longer reloads for ever.** The editor, the HTML view and the PDF view try again up to three times within five minutes, then say what happened and offer **Try again**. Your text, unsaved changes included, stays in Folio, and Save, Save As and Close work at once in the meantime. Tabs in the background load again when you show them. (folio-927.9, ADR 0865)
+- **A running Folio stays reachable for new launches** when Windows is short of resources for a moment. It tries again until it can take the next launch; before, opening a file from Explorer or the command line could time out until Folio was restarted. (folio-927.10, ADR 0041)
+- **A suspended or stuck `folio --wait` no longer keeps Folio from closing.** (folio-927.10, ADR 0041)
+- **A PDF build no longer waits without end** when another program or a stopped Folio keeps the document's build folder in use. After 6 minutes it says so and you can compile again. (folio-927.10, ADR 0202)
+- **The Explorer preview's helper process ends when Explorer has gone**, also when Explorer was closed or restarted while a preview was shown. (folio-927.10, ADR 0736)
+- **Copy as Rich Text and HTML export stay within their size limits when one picture is used many times.** Each use now counts. Uses past the limit show the picture's alternative text, and the export's message lists them. (folio-927.11, ADR 0601, ADR 0622)
+- **The question about unsaved changes fits on the screen with many files.** The list scrolls and the buttons stay visible. (folio-927.12)
+- **A LaTeX document opened a second time says "Compiling…" until its new compile is done**, not "Compiled" for the older PDF it shows meanwhile. (folio-927.12)
+- **A document that becomes smaller is checked again in Problems**, instead of staying listed as too large until the folder is read again. (folio-927.12)
 
 ## [0.9.15] - 2026-12-21
 

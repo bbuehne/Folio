@@ -87,6 +87,40 @@ public sealed class BridgeEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_page_that_is_gone_ends_requests_at_once_after_its_last_edit_was_handled()
+    {
+        BridgeEndpoint endpoint = await Ready();
+        var order = new List<string>();
+        endpoint.OnEvent(BridgeMessages.DocChanged, _ => order.Add("edit"));
+        endpoint.PageGone += (_, _) => order.Add("gone");
+        Task<DocFlushResult> flush = endpoint.RequestAsync(BridgeMessages.DocFlush, new DocFlushPayload { DocId = "d" }, Ct);
+
+        _ = endpoint.ReceiveAsync(Source, Event("doc.changed",
+            """{"docId":"d","baseVersion":1,"version":2,"altVersionId":2,"origin":"user","changes":[{"range":{"startLine":1,"startColumn":1,"endLine":1,"endColumn":1},"text":"x"}]}"""));
+        await endpoint.NotePageGoneAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal(["edit", "gone"], order);
+        Assert.False(endpoint.IsReady);
+        BridgeException e = await Assert.ThrowsAsync<BridgeException>(() => flush); // not after the request's timeout
+        Assert.Equal(ErrorCode.Cancelled, e.Code);
+
+        await endpoint.ReceiveAsync(Source, Hello("w-again")); // a new page starts over
+        await _transport.WaitForResponseAsync("w-again");
+        await WaitUntilAsync(() => endpoint.IsReady);
+    }
+
+    [Fact]
+    public async Task A_transfer_the_gone_page_never_finished_does_not_hold_up_what_follows()
+    {
+        BridgeEndpoint endpoint = await Ready();
+        _ = endpoint.ReceiveAsync(Source, """{"v":1,"id":"w-9","kind":"event","type":"doc.changed","transfer":{"transferId":"pt-1","chunks":2,"totalChars":300000}}""");
+        await endpoint.NotePageGoneAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        await endpoint.ReceiveAsync(Source, Hello("w-again")).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await _transport.WaitForResponseAsync("w-again");
+    }
+
+    [Fact]
     public async Task Hello_from_another_build_is_accepted_with_a_warning()
     {
         BridgeEndpoint endpoint = Create();

@@ -39,3 +39,10 @@ a file the user shares.
 
 - The remote path is tested with a fake fetcher (Core) and by reasoning about `RemoteResourceProxy`, which has its own
   tests; no export test fetched a real remote image.
+
+## Amendment (2026-12-21, folio-927.11): every use of a picture counts
+
+The 256 MiB limit counted a picture once although its data is in the file at every place that shows it. Now each use counts; uses that
+no longer fit are left out like other images past the limit (alt text, named in the export's message). The file is still read once.
+Writing the data once and referring to it (CSS, SVG `use`) was not chosen: `img` with its alt text, size and `srcset` behaviour would be
+lost. The export of an HTML document (ADR 0630) already counted each use.

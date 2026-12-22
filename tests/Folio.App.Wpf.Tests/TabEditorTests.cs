@@ -57,13 +57,13 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         }
     }
 
-    private async Task<Shell> StartAsync(int maxLiveEditors = EditorHostOptions.DefaultMaxLiveEditors)
+    private async Task<Shell> StartAsync(int maxLiveEditors = EditorHostOptions.DefaultMaxLiveEditors, Func<PageRecovery>? recovery = null)
     {
         var context = new EditorHostContext(
             new ThemeInfo { Mode = ThemeMode.Light, Accent = "#0078d4", ReducedMotion = false }, FolioSettings.Defaults, _app.App.Commands, "en-US");
         var service = new EditorHostService(
             _env.Environment, context, _app.App.Commands, new NoDialogs(), new WpfUiDispatcher(ui.Dispatcher), _logs,
-            new EditorHostOptions { MaxLiveEditors = maxLiveEditors });
+            new EditorHostOptions { MaxLiveEditors = maxLiveEditors, NewRecovery = recovery ?? (static () => new PageRecovery()) });
         WindowViewModel model = _app.App.NewWindow();
         var panel = new EditorHostPanel();
         Window window = TestWindows.MakeNonActivating(new Window
@@ -305,6 +305,54 @@ public sealed class TabEditorTests(WpfUiThread ui) : IDisposable
         Assert.Equal("Yone\n", tab.Document.Text);
         Assert.True(await tab.SaveAsync(TestContext.Current.CancellationToken));
         Assert.Equal("Yone\n", await File.ReadAllTextAsync(tab.FilePath!, TestContext.Current.CancellationToken));
+    });
+
+    /// <summary>
+    /// A page that crashed too often (ADR 0865): here one crash is already too many. The shown tab says so, keeps its text, saves,
+    /// and comes back when asked. The hidden tab of the same crash is not loaded until it is shown, and then without a word.
+    /// The renderers are ended once.
+    /// </summary>
+    [Fact]
+    public Task A_page_that_crashed_too_often_is_replaced_by_a_notice_and_comes_back_when_asked() => ui.RunAsync(async () =>
+    {
+        await using Shell shell = await StartAsync(recovery: static () => new PageRecovery(maxReloads: 0));
+        DocumentTabViewModel hidden = await OpenAsync(shell, WriteFile("other.md", "other\n"));
+        TabEditor hiddenEditor = await RenderedAsync(shell, hidden);
+        DocumentTabViewModel tab = await OpenAsync(shell, WriteFile("crash.md", "one\n"));
+        TabEditor editor = await RenderedAsync(shell, tab);
+        await TypeAtStartAsync(editor, "Y");
+        await UntilAsync(() => tab.IsDirty, "the typed text in Core");
+
+        int[] renderers = await _env.Environment.InvokeAsync(e => e.GetProcessInfos().Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).Select(p => p.ProcessId).ToArray());
+        foreach (int pid in renderers) Process.GetProcessById(pid).Kill(); // this test's own browser
+
+        await UntilAsync(() => editor.Session.IsPageStopped, "the stop to be reported");
+        var panel = (EditorHostPanel)shell.Window.Content;
+        PageStoppedNotice notice = Assert.Single(panel.Children.OfType<PageStoppedNotice>());
+        Assert.Contains("Folio has your text", notice.Text, StringComparison.Ordinal);
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Assert.Equal(Visibility.Collapsed, editor.View.Visibility);
+        Assert.Equal("Yone\n", tab.Document.Text);
+        Assert.True(await tab.SaveAsync(TestContext.Current.CancellationToken));
+        Assert.Equal("Yone\n", await File.ReadAllTextAsync(tab.FilePath!, TestContext.Current.CancellationToken));
+
+        // The other tab: nothing said, nothing loaded, until it is shown.
+        await UntilAsync(() => !hiddenEditor.Session.IsDocumentOpen, "the hidden page to be known as gone");
+        Assert.False(hiddenEditor.Session.IsPageStopped);
+        shell.Model.ActiveTab = hidden;
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+        await UntilAsync(() => hiddenEditor.Session.IsDocumentOpen, "the hidden tab's page to load when shown");
+        Assert.Equal("other\n", await PageTextAsync(hiddenEditor));
+
+        shell.Model.ActiveTab = tab;
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Assert.False(editor.Session.IsDocumentOpen);
+        notice.TryAgainButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await UntilAsync(() => editor.Session.IsDocumentOpen, "the page to come back");
+        Assert.Empty(panel.Children.OfType<PageStoppedNotice>());
+        Assert.Equal(Visibility.Visible, editor.View.Visibility);
+        Assert.Equal("Yone\n", await PageTextAsync(editor));
+        Assert.False(TestWindows.ForegroundIsOurs());
     });
 
     [Fact]

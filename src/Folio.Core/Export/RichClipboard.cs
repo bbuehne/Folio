@@ -77,7 +77,9 @@ public static partial class RichClipboard
     [GeneratedRegex("\\{\\\\\\*\\\\folioblock [^}]*\\}", RegexOptions.CultureInvariant)]
     private static partial Regex AnyRtfBlock();
 
-    /// <summary>The most picture bytes one copy puts in the RTF (before hex, which doubles them).</summary>
+    private const string LimitReached = "the copy's picture size limit was reached";
+
+    /// <summary>The most picture bytes one copy puts in the RTF (before hex, which doubles them; a picture used twice counts twice).</summary>
     public const long MaxRtfImageBytes = 32L * 1024 * 1024;
 
     /// <summary>The widest a picture is placed in the RTF, in twips (6.5 in, a Letter page between 1 in margins).</summary>
@@ -182,12 +184,16 @@ public static partial class RichClipboard
                     if (!pictures.TryGetValue(source.Path!, out (byte[]? Bytes, string? Problem) picture))
                     {
                         picture = await ReadPictureAsync(source.Path!, budget, cancellationToken).ConfigureAwait(false);
-                        budget -= picture.Bytes?.LongLength ?? 0;
                         pictures[source.Path!] = picture;
+                    }
+                    else if (picture.Bytes?.LongLength > budget)
+                    {
+                        picture = (null, LimitReached); // it fitted before; the RTF would hold it once more
                     }
 
                     if (picture.Bytes is { } bytes && Picture(bytes, image.Width, image.Height) is { } group)
                     {
+                        budget -= bytes.LongLength; // every use: RTF cannot refer to a picture it already has
                         rtfReplacements[token] = group;
                         embedded++;
                     }
@@ -262,7 +268,7 @@ public static partial class RichClipboard
                 null => "not captured (the capture surface could not draw it, or the capture failed)",
                 _ when !BlockPictureLimits.IsPng(png) => "the capture was not a PNG image",
                 _ when png.Length > BlockPictureLimits.MaxPngBytes => "the picture is over the size limit",
-                _ when png.LongLength > budget => "the copy's picture size limit was reached",
+                _ when png.LongLength > budget => LimitReached,
                 _ => null,
             };
             // The picture's own size (drawn on the capture surface) or the page's (cut from it); else the PNG's pixels.
@@ -359,12 +365,14 @@ public static partial class RichClipboard
             long length = new FileInfo(path).Length;
             if (length > budget)
             {
-                return (null, "the copy's picture size limit was reached");
+                return (null, LimitReached);
             }
 
             // Shared with writers and deleters, closed before it returns (ADR 0813, 0375); one byte past the budget shows growth.
             byte[] bytes = await SharedFile.ReadUpToAsync(path, budget + 1, cancellationToken).ConfigureAwait(false);
-            return bytes.LongLength > budget ? (null, "the copy's picture size limit was reached") : (bytes, null);
+            return bytes.LongLength > budget ? (null, LimitReached)
+                : ImageSize(bytes) is null ? (null, "not a PNG or JPEG image") // not kept: nothing of it is written
+                : (bytes, null);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

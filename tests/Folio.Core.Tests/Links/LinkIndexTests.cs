@@ -231,6 +231,26 @@ public sealed class LinkIndexTests
     }
 
     [Fact]
+    public async Task A_document_that_shrinks_below_the_limit_is_read_again_and_one_that_grows_past_it_is_not()
+    {
+        using var temp = new TempDirectory();
+        string big = Write(temp.Path, "big.md", "[c](gone.md)\n" + new string('x', 5000));
+        using LinkIndex index = await BuiltAsync(temp.Path, limits: new LinkIndexLimits { MaxDocumentBytes = 1000 });
+        Assert.Equal((1, 0), (index.Snapshot.DocumentsTooLarge, index.Snapshot.DocumentsRead));
+
+        File.WriteAllText(big, "[c](gone.md)\n");
+        index.OnFolderChange(Change(temp.Path, big, FolderEntryChangeKind.Changed));
+        await SettleAsync(index);
+        Assert.Equal((0, 1), (index.Snapshot.DocumentsTooLarge, index.Snapshot.DocumentsRead));
+        Assert.Equal([("big.md", 1, LinkProblemKind.MissingFile, "gone.md")], Rows(index));
+
+        File.WriteAllText(big, "[c](gone.md)\n" + new string('x', 5000));
+        index.OnFolderChange(Change(temp.Path, big, FolderEntryChangeKind.Changed));
+        await SettleAsync(index);
+        Assert.Equal((1, 0), (index.Snapshot.DocumentsTooLarge, index.Snapshot.DocumentsRead));
+    }
+
+    [Fact]
     public async Task Created_deleted_and_renamed_files_re_list_and_read_only_new_documents()
     {
         using var temp = new TempDirectory();

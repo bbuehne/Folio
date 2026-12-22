@@ -4050,3 +4050,33 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: `blockTurns.test.ts` (host, Mermaid queue with a fake Mermaid, chart worker queue with a stub worker, the preview's signal), `exporter.test.ts`; fake timers.
 - Not verified: real Mermaid and Vega in Edge with these changes (the existing Playwright tests run in CI); a real document with very many diagrams; Folio.exe.
 - Limits: Mermaid draws one diagram after the other and cannot be stopped, so after two diagrams that never end the rest are refused with a message until one ends.
+
+### M9: a page that keeps crashing stops after a few tries (folio-927.9, ADR 0865)
+
+- Built: `PageRecovery` (3 reloads within 5 minutes, then stop with "Try again") for the editor, the HTML view and the PDF view; hidden views load when shown and use no try; the end of a page is queued behind its last edits, so Save, Close and hot exit work on complete text and no longer wait for a page that is gone.
+- Tests: `PageRecoveryTests` (test clock), `BridgeEndpointTests`, `BridgeSessionOpenFailureTests`, one real-WebView2 test in `TabEditorTests` (renderers ended once, two tabs). The HTML and PDF notices and their Try again were checked once by a temporary test that is not in the suite.
+- Not verified: the end of the browser process (only its shared path); several real crashes in a row; the look of the notice by eye; Folio.exe.
+- Unchanged: a page that does not answer is only logged.
+
+### M9: Folio stays reachable, and other processes cannot hold it up (folio-927.10, ADR 0041 and 0202 amendments)
+
+- Built: the instance server tries again when the next pipe instance cannot be created (50 ms, doubling to 2 s) and serves the client that had just connected.
+- Tests: `InstanceServerTests` (creation fails three times; shutdown while it keeps failing; the pauses).
+- Built: telling a `--wait` client that its documents were closed has a limit of 2 s, so a suspended client cannot hold up Folio's exit. Test: `InstanceServerTests` with a client that does not read.
+- Built: waiting for another build of the same LaTeX document ends after 6 minutes with a message. Test: `TectonicCompilerTests` with a held lock and a test clock.
+- Built: the Explorer preview process ends previews whose pane no longer exists, so its idle exit works when Explorer ended without unloading. Test: `PreviewHandlerUnitTests` with a pane window that is destroyed.
+- Not verified: a real Explorer or preview host that ends (not tried on purpose); a really suspended `folio --wait`; Windows really refusing a pipe instance.
+
+### M9: every use of a picture counts in copies and exports (folio-927.11, ADR 0601 and 0622 amendments)
+
+- Built: the size limits of the HTML export (256 MiB) and of the pictures in a copy's RTF (32 MB) count a picture at every place that shows it, since its data is written there each time. Uses past the limit are left out as before: alt text, named in the export's message, and for a copy in the log. A GIF, SVG or WebP no longer uses up the copy's limit.
+- Tests: `HtmlExportImagesTests`, `RichClipboardTests`.
+- Checked, no change needed: the export of an HTML document already counts each use.
+- Left as it was: a copy does not show a message about pictures left out of the RTF (only the alt text shows it).
+
+### M9: small fixes in LaTeX status, Problems and the unsaved-changes dialog (folio-927.12)
+
+- Built: a LaTeX view opened on a document already compiled in another tab stays on "Compiling…" until the compile it asked for is done (the older PDF is shown meanwhile); the link index reads a changed document again whatever size it had when listed; the unsaved-changes dialog scrolls its list (at most 320 high, less on a small screen; the arrow keys scroll it) and its height stays within the work area of its screen.
+- Tests: `LatexPreviewSessionTests`, `LinkIndexTests`, `UnsavedChangesDialogTests` (the real dialog, 200 files, also limited to 300 high).
+- Already done before this task, no change: a line number too large in a TeX log (folio-yzu.2) and a read-only change while a document loads (folio-yzu.3); both have tests.
+- Known: the other dialogs built on `ShellDialog` have no list and are not limited in height.

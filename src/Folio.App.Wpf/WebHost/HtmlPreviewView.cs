@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Folio.App.Wpf.Controls;
 using Folio.Core.Net;
 using Folio.Core.Preview;
 using Folio.ViewModels.Editor;
@@ -126,6 +127,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private readonly EditorKeyRouter _shellRouter = new(); // WebView2 thread only
     private readonly Border _hostBorder;
     private readonly TextBlock _failure;
+    private readonly PageStoppedNotice _stopped;
 
     // WebView2 thread only.
     private CoreWebView2Controller? _controller;
@@ -142,11 +144,14 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private bool _pollingScroll;
     private int? _pendingHeading;               // an outline reveal waiting for the load in flight (ADR 0533)
     private double _hostZoom = 1.0;             // the tab's zoom as last set on the controller (ADR 0734)
+    private readonly PageRecovery _recovery;     // how often a crashed page is loaded again (ADR 0865)
+    private bool _recreating;
     private bool _navigating;                   // between Folio's NavigationStarting and NavigationCompleted
 
     // UI thread only.
     private readonly List<(long Revision, TaskCompletionSource Done)> _loadWaiters = [];
     private long _wantedRevision;
+    private long _userRequests;
     private long _loadedRevision;
     private bool _initialized;
 
@@ -159,8 +164,10 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private int _movePosted;
     private long _loadedRevisionShared;
 
-    internal HtmlPreviewView(UserContentWebEnvironment environment, HtmlPreviewSession session, HtmlViewKeys keys)
+    internal HtmlPreviewView(UserContentWebEnvironment environment, HtmlPreviewSession session, HtmlViewKeys keys, PageRecovery? recovery = null)
     {
+        _recovery = recovery ?? new PageRecovery();
+        _userRequests = session?.UserRequests ?? 0;
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
@@ -185,6 +192,8 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         var pageArea = new Grid();
         pageArea.Children.Add(_host);
         pageArea.Children.Add(_failure);
+        _stopped = new PageStoppedNotice("HtmlStopped", TryAgain) { Visibility = Visibility.Collapsed };
+        pageArea.Children.Add(_stopped);
         _hostBorder = new Border { Child = pageArea };
         Child = BuildLayout(_hostBorder, BuildFindBar());
         AutomationProperties.SetAutomationId(this, "HtmlPreview");
@@ -254,7 +263,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     public Task WaitForLoadAsync(CancellationToken cancellationToken)
     {
         HtmlViewState state = _session.State;
-        if (state.DocumentUri is null || _loadedRevision >= state.Revision) return Task.CompletedTask;
+        if (state.DocumentUri is null || _loadedRevision >= state.Revision || _host.Visibility != Visibility.Visible) return Task.CompletedTask; // nothing will load while a failure is shown
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _loadWaiters.Add((state.Revision, done));
         if (!_initialized || !IsVisible)
@@ -273,6 +282,29 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         _host.Visibility = Visibility.Collapsed;
         foreach ((_, TaskCompletionSource done) in _loadWaiters) done.TrySetResult();
         _loadWaiters.Clear();
+    }
+
+    /// <summary>The page crashed too often: says so in place of it and offers to load it again (ADR 0865). UI thread.</summary>
+    private void ShowStopped(string message)
+    {
+        _stopped.Text = "Folio stopped showing this page. " + message + Environment.NewLine +
+            "The document is still open; the Raw view and Save work. Turning on Disable scripts may help. Details are in the log.";
+        _stopped.Visibility = Visibility.Visible;
+        _host.Visibility = Visibility.Collapsed;
+        foreach ((_, TaskCompletionSource done) in _loadWaiters) done.TrySetResult();
+        _loadWaiters.Clear();
+    }
+
+    /// <summary>The user wants the page back after <see cref="ShowStopped"/>. UI thread.</summary>
+    private void TryAgain()
+    {
+        if (_disposed || _stopped.Visibility != Visibility.Visible) return;
+        _stopped.Visibility = Visibility.Collapsed;
+        _host.Visibility = Visibility.Visible;
+        _webThread.Post(() =>
+        {
+            if (!_disposed && _recovery.TryAgain(_wantVisible)) _ = LoadAgainAsync();
+        });
     }
 
     /// <summary>Gives the page the keyboard (WPF focus to the host window, Win32 focus to the browser).</summary>
@@ -304,7 +336,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     /// <summary>The page's pixels as PNG, or null when there is no page or it has no size. Any thread.</summary>
     public Task<byte[]?> CapturePngAsync() => _webThread.InvokeAsync(async () =>
     {
-        if (_core is not { } core || _pixelWidth < 1 || _pixelHeight < 1) return null;
+        if (_core is not { } core || _pixelWidth < 1 || _pixelHeight < 1 || !_recovery.MayLoad) return null;
         using var stream = new MemoryStream();
         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
         return (byte[]?)stream.ToArray();
@@ -421,7 +453,15 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
 
     // ---- UI-thread notifications --------------------------------------------------------------------
 
-    private void OnStateChanged(object? sender, HtmlViewState state) => RequestLoad(state);
+    private void OnStateChanged(object? sender, HtmlViewState state)
+    {
+        // Reload and Disable scripts are the user's; a rewritten file is not: an agent that writes every second must not make a
+        // crashing page crash every second (ADR 0865).
+        bool asked = _session.UserRequests != _userRequests;
+        _userRequests = _session.UserRequests;
+        if (asked) TryAgain();
+        RequestLoad(state);
+    }
 
     /// <summary>Loads <paramref name="state"/> if the view is shown; otherwise when it is shown next (no work for a hidden view).</summary>
     private void RequestLoad(HtmlViewState state)
@@ -440,6 +480,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
         _webThread.Post(() =>
         {
             if (_controller is { } controller && controller.IsVisible != _wantVisible) Try(() => controller.IsVisible = _wantVisible);
+            if (_wantVisible && !_disposed && _recovery.Shown()) _ = LoadAgainAsync();
         });
         if (visible && _initialized && _loadedRevision < _session.State.Revision)
         {
@@ -605,7 +646,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     /// <param name="force">Load even if this revision was loaded or is loading (recovery after a process failure).</param>
     private async void Navigate(HtmlViewState state, bool force = false)
     {
-        if (_disposed || _core is not { } core) return;
+        if (_disposed || _core is not { } core || !_recovery.MayLoad) return; // what brings the page back loads the newest state
         if (_navigated is { } current && (current.Revision > state.Revision || (!force && current.Revision == state.Revision))) return;
         HtmlViewState? previous = _navigated;
         _navigated = state;
@@ -672,7 +713,7 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     /// <summary>WebView2 thread. Reads the position; a difference from the last read, with nothing of Folio's in between, is the reader's.</summary>
     private async void PollScroll()
     {
-        if (_disposed || _pollingScroll || _navigating || _pendingRevision != 0 || _core is not { } core) return;
+        if (_disposed || !_recovery.MayLoad || _pollingScroll || _navigating || _pendingRevision != 0 || _core is not { } core) return;
         _pollingScroll = true;
         try
         {
@@ -1159,36 +1200,85 @@ public sealed partial class HtmlPreviewView : Decorator, IAsyncDisposable, IHtml
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         CoreWebView2ProcessFailedKind kind = e.ProcessFailedKind;
-        Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, _core?.Source, $"{kind}, reason {e.Reason}, exit code {e.ExitCode}"));
+        string? source = null;
+        Try(() => source = _core?.Source); // closed after a browser process exit
+        Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, source, $"{kind}, reason {e.Reason}, exit code {e.ExitCode}"));
         switch (kind)
         {
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
-                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
-                {
-                    if (_navigated is { } state) Navigate(state, force: true);
-                });
+                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => Recover(browserGone: false));
                 break;
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
-                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecreateAsync());
+                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => Recover(browserGone: true));
                 break;
         }
     }
 
-    private async Task RecreateAsync()
+    /// <summary>The page is gone: load it again now, when the view is shown next, or not until the user asks (ADR 0865).</summary>
+    private void Recover(bool browserGone)
     {
         if (_disposed) return;
-        try
+        if (browserGone)
         {
             CoreWebView2Environment? old = _coreEnvironment;
             TearDownControl();
             if (old is not null) _environment.Invalidate(old);
-            _navigated = null;
-            await CreateControlAsync(_parent).ConfigureAwait(true);
+        }
+        else if (_core is null)
+        {
+            return; // the browser process ended too: its own event recreates the WebView
+        }
+
+        _pendingRevision = 0;
+        _navigating = false;
+        switch (_recovery.PageLost(_wantVisible))
+        {
+            case PageLossAction.Reload:
+                _ = LoadAgainAsync();
+                break;
+            case PageLossAction.WaitUntilShown:
+                Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, null, "the view is hidden: the page loads when it is shown"));
+                break;
+            case PageLossAction.Stop:
+                Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, null, "it happened too often: the page is not loaded again until the user asks"));
+                Stopped("It stopped working several times in a short time.");
+                break;
+        }
+    }
+
+    private void Stopped(string message) => _ui.Post(() =>
+    {
+        if (!_disposed) ShowStopped(message);
+    });
+
+    /// <summary>Loads the page, in a new WebView when the old one is gone. A failure stops the view.</summary>
+    private async Task LoadAgainAsync()
+    {
+        try
+        {
+            if (_core is null)
+            {
+                // A renderer and a browser exit can both be on their way here: one new WebView is enough.
+                if (_recreating) return;
+                _recreating = true;
+                try
+                {
+                    _navigated = null;
+                    await CreateControlAsync(_parent).ConfigureAwait(true);
+                }
+                finally
+                {
+                    _recreating = false;
+                }
+            }
+
             Navigate(_session.State, force: true);
         }
         catch (Exception ex) when (!_disposed)
         {
-            Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, null, "recreating the HTML view failed: " + ex.Message));
+            _recovery.Fail();
+            Report(new HtmlViewActivity(HtmlViewActivityKind.ProcessFailed, null, "loading the page again failed: " + ex.Message));
+            Stopped("It could not be started again: " + ex.Message);
         }
     }
 

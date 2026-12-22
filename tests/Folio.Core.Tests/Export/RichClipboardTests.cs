@@ -294,6 +294,39 @@ public sealed class RichClipboardTests : IDisposable
         Assert.Contains("picture size limit", content.Problems.Single(), StringComparison.Ordinal);
     }
 
+    /// <summary>folio-927.11: RTF has no way to write a picture once and show it twice, so each use counts.</summary>
+    [Fact]
+    public async Task The_picture_budget_counts_every_use_of_a_picture()
+    {
+        byte[] bytes = new byte[(RichClipboard.MaxRtfImageBytes / 2) - 1000];
+        Png.CopyTo(bytes, 0);
+        await File.WriteAllBytesAsync(Path.Combine(_folder, "images", "big.png"), bytes, TestContext.Current.CancellationToken);
+        var big = (Local("images/big.png"), "big", (long?)null, (long?)null);
+
+        RichClipboardContent content = await RichClipboard.BuildAsync(
+            Selection(big, big, big, big, (Local("images/a%20b.png"), "small", null, null)), Sources(), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal((5, 3), (content.ImagesLinked, content.ImagesEmbedded)); // two uses of the big one, and the small one still fits
+        Assert.Equal(2, content.Rtf!.Split("[big]").Length - 1);
+        Assert.Equal(2, content.Problems.Count);
+        Assert.All(content.Problems, p => Assert.Contains("picture size limit", p, StringComparison.Ordinal));
+    }
+
+    /// <summary>A file that puts nothing into the RTF takes nothing from the budget.</summary>
+    [Fact]
+    public async Task A_picture_the_rtf_cannot_show_does_not_use_the_budget()
+    {
+        byte[] bytes = new byte[RichClipboard.MaxRtfImageBytes - 10];
+        "GIF89a"u8.CopyTo(bytes);
+        await File.WriteAllBytesAsync(Path.Combine(_folder, "images", "big.gif"), bytes, TestContext.Current.CancellationToken);
+
+        RichClipboardContent content = await RichClipboard.BuildAsync(
+            Selection((Local("images/big.gif"), "big", null, null), (Local("images/a%20b.png"), "small", null, null)), Sources(), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, content.ImagesEmbedded);
+        Assert.Contains("not a PNG or JPEG", content.Problems.Single(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task The_page_writers_committed_sample_resolves_into_every_form()
     {

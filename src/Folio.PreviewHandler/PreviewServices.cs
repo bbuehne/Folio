@@ -53,6 +53,19 @@ internal sealed class PreviewServices
     /// <summary>Previews that hold a window now.</summary>
     public int LiveSessions => _sessions.Count;
 
+    /// <summary>
+    /// Ends previews whose pane is gone without <c>Unload</c>: Explorer or its preview host ended. They would count as live for
+    /// good, and this process would never exit (folio-927.10). Called on the loop's thread from the idle check.
+    /// </summary>
+    public void EndAbandoned()
+    {
+        foreach (PreviewSession session in _sessions.Where(s => s.IsAbandoned).ToArray())
+        {
+            Log.LogInformation("The preview pane is gone without unloading its preview; ending the preview");
+            session.Unload();
+        }
+    }
+
     public void Started(PreviewSession session)
     {
         _sessions.Add(session);

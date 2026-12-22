@@ -46,6 +46,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
     private long _nextId;
     private long _nextTransferId;
     private volatile bool _ready;
+    private int _pageEpoch; // loop writes, a running hello reads: a hello of a page that is gone must not make the endpoint ready
     private int _disposed;
 
     public BridgeEndpoint(IBridgeTransport transport, BridgeEndpointOptions options)
@@ -63,7 +64,11 @@ public sealed class BridgeEndpoint : IAsyncDisposable
     /// <summary>Raised (on a thread-pool thread) after a successful <c>bridge.hello</c> response was sent.</summary>
     public event EventHandler<HelloPayload>? HandshakeCompleted;
 
-    /// <summary>True between a successful handshake and disposal (or the next <c>bridge.hello</c>).</summary>
+    /// <summary>Raised on the message loop when the page is gone (<see cref="NotePageGoneAsync"/>), after every message it sent
+    /// before was handled. Like an event handler it must not block.</summary>
+    public event EventHandler? PageGone;
+
+    /// <summary>True between a successful handshake and disposal (or the next <c>bridge.hello</c>, or <see cref="NotePageGoneAsync"/>).</summary>
     public bool IsReady => _ready;
 
     /// <summary>Sets the handler that builds the <c>bridge.hello</c> result. The endpoint fills in protocol version and build id.</summary>
@@ -117,6 +122,18 @@ public sealed class BridgeEndpoint : IAsyncDisposable
         }
 
         var item = new IncomingItem(json);
+        return _inbox.Writer.TryWrite(item) ? item.Processed.Task : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The page's process ended. In order after the messages already received: outstanding requests fail with <c>cancelled</c>,
+    /// <see cref="IsReady"/> turns false (nothing is sent to a page that cannot answer) and <see cref="PageGone"/> is raised. The
+    /// next <c>bridge.hello</c> starts over. The task completes when that is done; it never faults. Any thread.
+    /// </summary>
+    public Task NotePageGoneAsync()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return Task.CompletedTask;
+        var item = new PageGoneItem();
         return _inbox.Writer.TryWrite(item) ? item.Processed.Task : Task.CompletedTask;
     }
 
@@ -201,7 +218,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
 
         while (_inbox.Reader.TryRead(out WorkItem? item))
         {
-            (item as IncomingItem)?.Processed.TrySetResult();
+            Finished(item);
         }
 
         FailAllPending(new BridgeException(ErrorCode.Cancelled, "The bridge endpoint was disposed."));
@@ -226,6 +243,9 @@ public sealed class BridgeEndpoint : IAsyncDisposable
                     case TransferTimeoutItem timeout:
                         ProcessTransferTimeout(timeout.TransferId);
                         break;
+                    case PageGoneItem:
+                        ProcessPageGone();
+                        break;
                 }
             }
             catch (Exception e)
@@ -234,9 +254,30 @@ public sealed class BridgeEndpoint : IAsyncDisposable
             }
             finally
             {
-                (item as IncomingItem)?.Processed.TrySetResult();
+                Finished(item);
             }
         }
+    }
+
+    private static void Finished(WorkItem item)
+    {
+        (item as IncomingItem)?.Processed.TrySetResult();
+        (item as PageGoneItem)?.Processed.TrySetResult();
+    }
+
+    private void ProcessPageGone()
+    {
+        // The rest of a transfer will never come: let the messages behind it through.
+        foreach (string transferId in _heldByTransfer.Keys.ToArray())
+        {
+            if (_assembler.Expire(transferId) is { } update) FinishTransfer(update);
+        }
+
+        Drain();
+        Interlocked.Increment(ref _pageEpoch);
+        _ready = false;
+        FailAllPending(new BridgeException(ErrorCode.Cancelled, "The page is gone."));
+        PageGone?.Invoke(this, EventArgs.Empty);
     }
 
     private void ProcessIncoming(string json)
@@ -459,6 +500,7 @@ public sealed class BridgeEndpoint : IAsyncDisposable
     private async Task RunHelloAsync(
         RequestIdentity replyTo, HelloPayload hello, Func<HelloPayload, CancellationToken, ValueTask<HelloResult>> handler)
     {
+        int epoch = Volatile.Read(ref _pageEpoch);
         HelloResult result;
         try
         {
@@ -473,6 +515,8 @@ public sealed class BridgeEndpoint : IAsyncDisposable
             await SendErrorAsync(replyTo, ToBridgeError(e, replyTo.Type)).ConfigureAwait(false);
             return;
         }
+
+        if (epoch != Volatile.Read(ref _pageEpoch)) return; // the page went away meanwhile
 
         // Ready before the response leaves: the page may answer it at once, and its next message
         // must not be refused as "before the handshake".
@@ -889,6 +933,11 @@ public sealed class BridgeEndpoint : IAsyncDisposable
     }
 
     private sealed record TransferTimeoutItem(string TransferId) : WorkItem;
+
+    private sealed record PageGoneItem : WorkItem
+    {
+        public TaskCompletionSource Processed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
 
     private sealed class Held(Envelope envelope)
     {

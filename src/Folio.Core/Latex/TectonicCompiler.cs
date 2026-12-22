@@ -129,6 +129,12 @@ public sealed record TectonicCompilerOptions
     /// <summary>How often a compile waiting for the same document's build folder retries.</summary>
     public TimeSpan BuildLockPollInterval { get; init; } = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>
+    /// The longest a compile waits for the same document's build folder. Longer than <see cref="CompileTimeout"/>, so a holder that
+    /// works has ended by then; one that does not (a suspended process, a folder that may not be written) is given up on.
+    /// </summary>
+    public TimeSpan BuildLockTimeout { get; init; } = TimeSpan.FromMinutes(6);
+
     /// <summary>The most console lines kept in a result.</summary>
     public int MaxConsoleLines { get; init; } = 5000;
 
@@ -241,11 +247,21 @@ public sealed class TectonicCompiler : ILatexCompiler
                 progress?.Report(new LatexCompileProgress(LatexCompilePhase.WaitingForBuildFolder, "Waiting for another build of this document..."));
             }
 
-            buildLock = immediate ?? await CacheFileLock.AcquireAsync(lockPath, _options.BuildLockPollInterval, _time, cancellationToken).ConfigureAwait(false);
+            using var limit = new CancellationTokenSource(_options.BuildLockTimeout, _time);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+            buildLock = immediate ?? await CacheFileLock.AcquireAsync(lockPath, _options.BuildLockPollInterval, _time, wait.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return Early(LatexCompileStatus.Cancelled, "The LaTeX build was cancelled.", installTime);
+        }
+        catch (OperationCanceledException)
+        {
+            _log.LogWarning("LaTeX compile of {Root} not started: its build folder stayed in use for {Minutes} minutes", tag, _options.BuildLockTimeout.TotalMinutes);
+            return Early(LatexCompileStatus.TimedOut,
+                $"Not compiled: another build of this document has been using its build folder for more than {_options.BuildLockTimeout.TotalMinutes:0} minutes. "
+                + "Close other Folio windows that show this document, then compile again.",
+                installTime);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

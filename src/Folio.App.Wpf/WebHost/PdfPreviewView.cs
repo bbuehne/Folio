@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Folio.App.Wpf.Controls;
 using Folio.Core.Latex;
 using Folio.Core.Preview;
+using Folio.ViewModels.Editor;
 using Folio.ViewModels.Latex;
 using Folio.ViewModels.Search;
 using Microsoft.Web.WebView2.Core;
@@ -82,6 +83,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
     private readonly EditorKeyRouter _shellRouter = new(); // WebView2 thread only
     private readonly Border _hostBorder;
     private readonly TextBlock _overlay;
+    private readonly PageStoppedNotice _stopped;
     private readonly LatexErrorPanel _errors;
     private TextBox? _findInput;
 
@@ -91,6 +93,8 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
     private CoreWebView2Environment? _coreEnvironment;
     private nint _parent;
     private bool _pageReady;
+    private readonly PageRecovery _recovery; // how often a crashed page is loaded again (ADR 0865)
+    private bool _recreating;
 
     // UI thread only.
     private readonly List<(long Revision, TaskCompletionSource Done)> _openWaiters = [];
@@ -107,8 +111,9 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
     private int _hasWebView;
     private int _pageReadyShared;
 
-    internal PdfPreviewView(UserContentWebEnvironment environment, LatexPreviewSession session, HtmlViewKeys keys, string pageFolder)
+    internal PdfPreviewView(UserContentWebEnvironment environment, LatexPreviewSession session, HtmlViewKeys keys, string pageFolder, PageRecovery? recovery = null)
     {
+        _recovery = recovery ?? new PageRecovery();
         _environment = environment ?? throw new ArgumentNullException(nameof(environment));
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _keys = keys ?? throw new ArgumentNullException(nameof(keys));
@@ -134,6 +139,8 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         var pageArea = new Grid();
         pageArea.Children.Add(_host);
         pageArea.Children.Add(_overlay);
+        _stopped = new PageStoppedNotice("PdfStopped", TryAgain) { Visibility = Visibility.Collapsed };
+        pageArea.Children.Add(_stopped);
         _hostBorder = new Border { Child = pageArea };
         _errors = new LatexErrorPanel();
         Child = BuildLayout();
@@ -205,7 +212,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
     public Task WaitForPdfAsync(CancellationToken cancellationToken)
     {
         long wanted = _session.PdfState.Revision;
-        if (wanted == 0 || _openedRevision >= wanted) return Task.CompletedTask;
+        if (wanted == 0 || _openedRevision >= wanted || _host.Visibility != Visibility.Visible) return Task.CompletedTask; // nothing will load while a failure is shown
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _openWaiters.Add((wanted, done));
         return done.Task.WaitAsync(cancellationToken);
@@ -219,6 +226,29 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         _host.Visibility = Visibility.Collapsed;
         foreach ((_, TaskCompletionSource done) in _openWaiters) done.TrySetResult();
         _openWaiters.Clear();
+    }
+
+    /// <summary>The page crashed too often: says so in place of it and offers to load it again (ADR 0865). UI thread.</summary>
+    private void ShowStopped(string message)
+    {
+        _stopped.Text = "Folio stopped showing this PDF. " + message + Environment.NewLine +
+            "The document is still open; the Raw view and Save work. Details are in the log.";
+        _stopped.Visibility = Visibility.Visible;
+        _host.Visibility = Visibility.Collapsed;
+        foreach ((_, TaskCompletionSource done) in _openWaiters) done.TrySetResult();
+        _openWaiters.Clear();
+    }
+
+    /// <summary>The user wants the page back after <see cref="ShowStopped"/>. UI thread.</summary>
+    private void TryAgain()
+    {
+        if (_disposed || _stopped.Visibility != Visibility.Visible) return;
+        _stopped.Visibility = Visibility.Collapsed;
+        _host.Visibility = Visibility.Visible;
+        _webThread.Post(() =>
+        {
+            if (!_disposed && _recovery.TryAgain(_wantVisible)) _ = LoadAgainAsync();
+        });
     }
 
     /// <summary>Gives the page the keyboard (WPF focus to the host window, Win32 focus to the browser).</summary>
@@ -242,7 +272,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
     /// <summary>The page's pixels as PNG, or null when there is no page or it has no size. Any thread.</summary>
     public Task<byte[]?> CapturePngAsync() => _webThread.InvokeAsync(async () =>
     {
-        if (_core is not { } core || _pixelWidth < 1 || _pixelHeight < 1) return null;
+        if (_core is not { } core || _pixelWidth < 1 || _pixelHeight < 1 || !_recovery.MayLoad) return null;
         using var stream = new MemoryStream();
         await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream).ConfigureAwait(true);
         return (byte[]?)stream.ToArray();
@@ -483,6 +513,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         _webThread.Post(() =>
         {
             if (_controller is { } controller && controller.IsVisible != _wantVisible) Try(() => controller.IsVisible = _wantVisible);
+            if (_wantVisible && !_disposed && _recovery.Shown()) _ = LoadAgainAsync();
         });
     }
 
@@ -626,7 +657,7 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
 
     private void LoadPage()
     {
-        if (_disposed || _core is not { } core) return;
+        if (_disposed || _core is not { } core || !_recovery.MayLoad) return; // what brings the page back loads it
         _pageReady = false;
         Volatile.Write(ref _pageReadyShared, 0);
         Report(new PdfViewActivity(PdfViewActivityKind.Loading, PdfViewHosting.PageUrl));
@@ -785,28 +816,78 @@ public sealed class PdfPreviewView : Decorator, IAsyncDisposable
         switch (kind)
         {
             case CoreWebView2ProcessFailedKind.RenderProcessExited:
-                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, LoadPage);
+                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => Recover(browserGone: false));
                 break;
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
-                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => _ = RecreateAsync());
+                _webThread.Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => Recover(browserGone: true));
                 break;
         }
     }
 
-    private async Task RecreateAsync()
+    /// <summary>The page is gone: load it again now, when the view is shown next, or not until the user asks (ADR 0865).</summary>
+    private void Recover(bool browserGone)
     {
         if (_disposed) return;
-        try
+        if (browserGone)
         {
             CoreWebView2Environment? old = _coreEnvironment;
             TearDownControl();
             if (old is not null) _environment.Invalidate(old);
-            await CreateControlAsync(_parent).ConfigureAwait(true);
+        }
+        else if (_core is null)
+        {
+            return; // the browser process ended too: its own event recreates the WebView
+        }
+
+        _pageReady = false;
+        Volatile.Write(ref _pageReadyShared, 0);
+        switch (_recovery.PageLost(_wantVisible))
+        {
+            case PageLossAction.Reload:
+                _ = LoadAgainAsync();
+                break;
+            case PageLossAction.WaitUntilShown:
+                Report(new PdfViewActivity(PdfViewActivityKind.ProcessFailed, null, "the view is hidden: the page loads when it is shown"));
+                break;
+            case PageLossAction.Stop:
+                Report(new PdfViewActivity(PdfViewActivityKind.ProcessFailed, null, "it happened too often: the page is not loaded again until the user asks"));
+                Stopped("Its page stopped working several times in a short time.");
+                break;
+        }
+    }
+
+    private void Stopped(string message) => _ui.Post(() =>
+    {
+        if (!_disposed) ShowStopped(message);
+    });
+
+    /// <summary>Loads the page, in a new WebView when the old one is gone. A failure stops the view.</summary>
+    private async Task LoadAgainAsync()
+    {
+        try
+        {
+            if (_core is null)
+            {
+                // A renderer and a browser exit can both be on their way here: one new WebView is enough.
+                if (_recreating) return;
+                _recreating = true;
+                try
+                {
+                    await CreateControlAsync(_parent).ConfigureAwait(true);
+                }
+                finally
+                {
+                    _recreating = false;
+                }
+            }
+
             LoadPage();
         }
         catch (Exception ex) when (!_disposed)
         {
-            Report(new PdfViewActivity(PdfViewActivityKind.ProcessFailed, null, "recreating the PDF view failed: " + ex.Message));
+            _recovery.Fail();
+            Report(new PdfViewActivity(PdfViewActivityKind.ProcessFailed, null, "loading the page again failed: " + ex.Message));
+            Stopped("Its page could not be started again: " + ex.Message);
         }
     }
 

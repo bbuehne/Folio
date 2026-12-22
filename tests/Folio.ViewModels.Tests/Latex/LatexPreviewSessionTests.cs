@@ -636,6 +636,15 @@ public sealed class LatexPreviewSessionTests : IDisposable
         Assert.Equal(1, session.PdfState.Revision);
         Assert.Equal([7, 7], session.GetPdfBytes(1));
         Assert.Equal([LatexBuildTrigger.Opened], _builds.Opened[0].Requests);
+        Assert.Equal((LatexViewStatus.Waiting, "Compiling…"), (session.Status, session.StatusText)); // the build it asked for is not done
+
+        _builds.Opened[0].Complete(Success([8]));
+        for (int i = 0; i < 200 && session.PdfState.Revision == 1; i++)
+        {
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
     }
 
     // ---- The error panel's jumps ----------------------------------------------------------------------------------------------------

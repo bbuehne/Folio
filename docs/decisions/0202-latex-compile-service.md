@@ -154,3 +154,9 @@ so the goal of the debounce (an agent that writes continuously still gets builds
 - **No gap:** a missing file is given to the monitor as known to be missing, so one created before the monitor's first look counts as a change.
 - **Not covered:** pictures and listings that do not exist yet, and names built by macros.
 - **Platforms:** Core only, no platform service.
+
+## Amendment (2026-12-21, folio-927.10): waiting for the build folder has a limit
+
+A compile waited for the build lock until it was cancelled. The OS frees the lock of a process that ends, but not of one that is
+suspended, and a folder that may not be written looks the same. The wait now ends after 6 minutes (`BuildLockTimeout`; a holder that
+works is killed after 5) with status `TimedOut` and a message that names the reason. The next compile tries again.

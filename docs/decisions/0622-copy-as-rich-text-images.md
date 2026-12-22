@@ -44,3 +44,9 @@ RichTextBox reads (checked in this task).
 - `data:` URLs in the HTML: large clipboard payloads, uncertain Word support.
 - Fetching remote images for the RTF: a network request on copy, outside the preview's proxy rules for no clear gain.
 - Trusting the page's URLs: a compromised page could name any file on disk.
+
+## Amendment (2026-12-21, folio-927.11): every use of a picture counts
+
+The 32 MB limit for pictures in the RTF counted a picture once although RTF has to repeat it at every place. Now each use counts; uses
+that no longer fit get the alt text and a line in the log, like other pictures past the limit. The HTML form has links and is not
+affected. A file that RTF cannot show (SVG, GIF, WebP) no longer uses up the limit.

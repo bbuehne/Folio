@@ -507,3 +507,12 @@ done: leaving the field, Enter, the + and - buttons, a value set through UI Auto
 clean-up can run on a value being edited. Switching to another window does not write a half-typed value.
 
 **Platforms:** the rule is in ViewModels; a macOS shell calls the same command from its field's end-editing event. Nothing stored differs.
+
+## Addendum 2026-12-21 (folio-yzu.4): the size cap is also enforced by bytes stored
+
+A pass every 100 versions or every hour let an agent that rewrites a large file store many times the cap in between (100 versions of 100 MB
+against 1 GiB). The recorder now also counts the bytes of new content since the last pass: at an eighth of the cap it asks for a pass (after the
+queued records, as before), and at a quarter the pass runs before the next record, because a queue that is never empty would put it off for ever.
+History can therefore exceed the cap by about a quarter plus one version for a moment. Content that was already stored counts nothing.
+
+**Platforms:** Core only; no platform service, nothing stored differs.

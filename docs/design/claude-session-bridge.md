@@ -148,12 +148,67 @@ without a click). All text into a session is only what the person typed or chose
 4. **Polish:** grouping by session, notifications, history, accessibility, screenshots; decision records for the protocol and
    the trust rules.
 
-## 9. Not verified yet
+## 9. Verification status
 
-- That a mod can observe another plugin's MCP tool calls in every surface (desktop app, terminal) — to be checked in the
-  spike.
-- How CC-Docket reacts to an item resolved from a message (it does today when answered in chat).
-- `$.prompt.submit` behaviour while a turn is running and the person is typing in the Claude app at the same time.
+### Spike findings (folio-ltg.2, 2026-12-22, Claude Code 2.1.354, Claude desktop app on Windows)
+
+Set-up: a dev mod `folio-link` (local dev-mods folder, not published) and a small Node relay in place of `folio bridge`. The relay
+logged every line with a time; "typed" answers went into it from a console script over a named pipe. The agent running the spike
+typed the test answers, not a person. One session, one run of each case.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1. Child held open by `$.process.open`, both directions | **Yes** | `hello` arrived 4 ms after the relay started; the same child then carried lines both ways across several turns. |
+| 2. Observe CC-Docket `ask` / `task` without altering them | **Yes, in the desktop app** | Both calls ran normally (q1, t1) and arrived as `item.add`; `resolve` arrived as `item.remove`. |
+| 2. CC-Docket exposes its queue to other mods | **Yes** | `$.docket.about({})`, called with no `dependencies` entry, answered `api: 1`, `isOpen: true`, version 0.7.8-dev. Only `about` was called. |
+| 3. Typed answer reaches the asking session | **Yes** | Three answers arrived as prompts; one for an unknown item (`q99`) was refused by the mod with `answer.failed`. |
+
+**How an answer shows and when it arrives.** The origin is `{ kind: 'plugin', name: 'folio-link' }`, and Claude reads "The folio-link
+plugin sent a message: ...". `$.prompt.submit` resolves when the prompt *enters* the session, so `answer.delivered` means "Claude has
+it", not "queued".
+
+| Case | What happened | Submit to delivered |
+| --- | --- | --- |
+| Busy, `wait: false` | Entered the running turn when the current tool call ended ("... while you were working") | 12.2 s (the tool call was a 12 s sleep) |
+| Busy, `wait` left out | Held until the turn ended, then started a turn of its own | 49.4 s, of which 22.7 s came after the turn ended |
+| Idle, `wait: false` | Started a turn of its own | 14.4 s |
+
+The cause of the 14 to 23 s before a turn started from idle was not established. Folio's Inbox must treat "sent, not yet delivered"
+as normal for tens of seconds, and for as long as a tool call runs. Use `wait: false`: it works in both states.
+
+**Observing tool calls is not enough: use `$.docket` (shape c).** During the spike q1 was answered in the CC-Docket pane. That makes
+no tool call, so the mod saw nothing, kept q1 open, and later delivered a second, conflicting answer ("Blue" from the pane, "Green"
+from the relay). Option A as built here therefore goes stale and permits double answers. `$.docket.changes` reports every change, and
+`$.docket.answer` is documented to refuse an item that is gone. Recommendation for folio-ltg.7: read and answer through `$.docket`;
+where it is absent or shut, say so rather than fall back to observing.
+
+**Message shapes used**
+
+- Mod to child: `hello {session, name, cwd, client}`, `item.add {session, id, kind, title, body?, options?, recommend?, because?,
+  priority?, multiSelect?}`, `item.remove {session, id, reason}`, `answer.delivered {id}`, `answer.failed {id, reason}`, `bye {session}`.
+- Child to mod: `welcome {protocol: 1}`, `answer {session, id, text}`.
+- A task's `why` and numbered steps went into `body`. The item id is not in the tool's input: it was parsed from the result's text.
+- Spike-only additions that ADR 0840's strict codec would refuse, so folio-ltg.7 must not send them: `at` and `origin` on
+  `answer.delivered`, `at` on `answer.failed`, `why` on `bye`, `when` on `answer`, and the `spike.*` lines.
+
+**API limits found**
+
+- `$.session.surfaces()` was empty and `isInteractive` false at `session.start` in the desktop app: do not use either to decide
+  whether a person is present.
+- The working folder's name is a poor session name in a worktree (`amazing-hopper-601a44`). `$.docket`'s `session.project` is
+  documented to give the main repository.
+- From the types file, not run: a reload or unload ends the child and clears the module's variables (the spike's list of open items
+  included); `/clear` changes the session id and raises `session.end` but no `session.start`, so the mod must send `bye` and a new
+  `hello` itself; `session.end` hooks share about 1.5 s; `$.prompt.read()` returns an empty box where the session draws none.
+
+### Still not verified
+
+- Everything above in the terminal, and with the real `folio bridge` and Folio.
+- `$.docket.items`, `changes` and `answer` from `folio-link` (CC-Docket tested them with its own probe mod, section 11).
+- `$.prompt.submit` while the person is typing in the Claude app, or while a permission prompt is open.
+- Reload, `/clear`, `bye` at session end, a relay crash, and questions asked by a subagent.
+- How CC-Docket reacts to an item answered only by a message from another mod (here q1 had already left the queue, and t1 was
+  closed with `resolve`).
 
 ## 10. Connectors, project affiliation, and beyond this machine (from the owner's answers)
 

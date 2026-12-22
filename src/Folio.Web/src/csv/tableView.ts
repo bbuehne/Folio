@@ -1,24 +1,25 @@
 /**
  * The table of the CSV/TSV view in the preview pane (folio-7aq.17, ADR 0251 to 0253): header row, sortable
- * column headers, body rows capped at a limit, a summary line and a "Show more" button.
+ * column headers, a summary line, and as many rows, columns and cells as the limits allow, with buttons for more (ADR 0252,
+ * 0863).
  *
  * Every cell is set with `textContent`; no HTML is ever parsed. The body is patched by row index: a row whose
  * cells are unchanged is left alone, a changed one gets its cell texts updated, so typing in Split mode does
  * not rebuild thousands of nodes and the scroll position and the focused header survive a re-render.
  *
- * View options (header toggle, sort, row limit) are kept per document id in memory; they are view state, never
+ * View options (header toggle, sort, limits) are kept per document id in memory; they are view state, never
  * part of the document, and they are lost when the page reloads.
  */
 import type { LineRange } from '../editor/changedRegions';
 import { changedRowIndexes, headerChanged } from './changedRows';
 import { columnLabel } from './parse';
 import { nextSort, type SortSpec } from './sort';
-import { ROW_LIMIT_STEP, type TableResponse, DEFAULT_ROW_LIMIT } from './table';
+import { CELL_LIMIT_STEP, COLUMN_LIMIT_STEP, DEFAULT_TABLE_LIMITS, ROW_LIMIT_STEP, shownSize, type TableLimits, type TableResponse } from './table';
 
 export interface ViewOptions {
   headerRow: boolean;
   sort: SortSpec | null;
-  limit: number;
+  limits: TableLimits;
 }
 
 export interface TableViewHooks {
@@ -32,14 +33,26 @@ function formatCount(n: number): string {
   return n.toLocaleString('en-US');
 }
 
+/** The limits after "Show more" rows. */
+function moreRows(limits: TableLimits): TableLimits {
+  return { ...limits, rows: limits.rows + ROW_LIMIT_STEP, cells: limits.cells + CELL_LIMIT_STEP };
+}
+
+/** The limits after "Show more columns": the cells grow too, so the rows shown stay. */
+function moreColumns(limits: TableLimits): TableLimits {
+  return { ...limits, columns: limits.columns + COLUMN_LIMIT_STEP, cells: limits.cells + CELL_LIMIT_STEP };
+}
+
 export class TableView {
   readonly element: HTMLElement;
   readonly #hooks: TableViewHooks;
+  readonly #limits: TableLimits;
   readonly #toggle: HTMLInputElement;
   readonly #summary: HTMLElement;
   readonly #table: HTMLTableElement;
   readonly #headRow: HTMLTableRowElement;
   readonly #body: HTMLTableSectionElement;
+  readonly #moreColumns: HTMLButtonElement;
   readonly #more: HTMLElement;
   readonly #moreText: HTMLElement;
   readonly #moreButton: HTMLButtonElement;
@@ -50,8 +63,10 @@ export class TableView {
   #endLines: readonly number[] = [];
   #headerLines: readonly [number, number] | null = null;
 
-  constructor(doc: Document, hooks: TableViewHooks) {
+  /** `limits`: what a document starts with (tests pass small ones). */
+  constructor(doc: Document, hooks: TableViewHooks, limits: TableLimits = DEFAULT_TABLE_LIMITS) {
     this.#hooks = hooks;
+    this.#limits = limits;
     const el = (tag: string, className?: string): HTMLElement => {
       const e = doc.createElement(tag);
       if (className !== undefined) e.className = className;
@@ -71,7 +86,12 @@ export class TableView {
     label.append(this.#toggle, doc.createTextNode(' First row is header'));
     this.#summary = el('span', 'folio-csv-summary');
     this.#summary.setAttribute('role', 'status');
-    bar.append(label, this.#summary);
+    // At the top, next to the count it completes: in a table this wide the end of a row is far away.
+    this.#moreColumns = el('button') as HTMLButtonElement;
+    this.#moreColumns.type = 'button';
+    this.#moreColumns.dataset['folioCsvMoreColumns'] = '';
+    this.#moreColumns.hidden = true;
+    bar.append(label, this.#summary, this.#moreColumns);
 
     this.#table = el('table', 'folio-csv-table') as HTMLTableElement;
     this.#table.setAttribute('aria-label', 'Table view of the file');
@@ -107,7 +127,14 @@ export class TableView {
     });
     this.#moreButton.addEventListener('click', () => {
       if (this.#docId === undefined) return;
-      this.#state(this.#docId).limit += ROW_LIMIT_STEP;
+      const state = this.#state(this.#docId);
+      state.limits = moreRows(state.limits);
+      this.#hooks.changed();
+    });
+    this.#moreColumns.addEventListener('click', () => {
+      if (this.#docId === undefined) return;
+      const state = this.#state(this.#docId);
+      state.limits = moreColumns(state.limits);
       this.#hooks.changed();
     });
   }
@@ -115,7 +142,7 @@ export class TableView {
   #state(docId: string): ViewOptions {
     let s = this.#states.get(docId);
     if (s === undefined) {
-      s = { headerRow: true, sort: null, limit: DEFAULT_ROW_LIMIT };
+      s = { headerRow: true, sort: null, limits: this.#limits };
       this.#states.set(docId, s);
     }
 
@@ -165,11 +192,20 @@ export class TableView {
     this.element.hidden = false;
     this.element.dataset['folioCsvRows'] = String(response.totalRows);
     this.element.dataset['folioCsvShown'] = String(response.rows.length);
+    this.element.dataset['folioCsvColumns'] = String(response.shownColumns);
 
     const delimiterName = DELIMITER_NAMES[response.delimiter] ?? response.delimiter;
     const parts: string[] = [];
     if (response.columns === 0) parts.push('No data');
     else parts.push(`${formatCount(response.totalRows)} ${response.totalRows === 1 ? 'row' : 'rows'}`, `${formatCount(response.columns)} ${response.columns === 1 ? 'column' : 'columns'}`);
+    const hiddenColumns = response.columns - response.shownColumns;
+    if (hiddenColumns > 0) parts.push(`showing the first ${formatCount(response.shownColumns)} columns`);
+    this.#moreColumns.hidden = hiddenColumns <= 0;
+    if (hiddenColumns > 0) {
+      const next = shownSize(moreColumns(state.limits), response.totalRows, response.columns).columns - response.shownColumns;
+      this.#moreColumns.textContent = `Show ${formatCount(next)} more ${next === 1 ? 'column' : 'columns'}`;
+    }
+
     parts.push(`delimiter: ${delimiterName}`);
     if (response.ragged) parts.push('rows have different numbers of fields');
     if (state.sort !== null) parts.push('sorted (view only; the file is not changed)');
@@ -183,7 +219,8 @@ export class TableView {
     this.#more.hidden = hidden <= 0;
     if (hidden > 0) {
       this.#moreText.textContent = `Showing the first ${formatCount(response.rows.length)} of ${formatCount(response.totalRows)} rows.`;
-      this.#moreButton.textContent = `Show ${formatCount(Math.min(ROW_LIMIT_STEP, hidden))} more`;
+      const next = shownSize(moreRows(state.limits), response.totalRows, response.columns).rows - response.rows.length;
+      this.#moreButton.textContent = `Show ${formatCount(next)} more`;
     }
   }
 
@@ -205,7 +242,7 @@ export class TableView {
 
   #syncHeader(response: TableResponse, state: ViewOptions): void {
     const doc = this.element.ownerDocument;
-    const columns = response.columns;
+    const columns = response.shownColumns;
     const row = this.#headRow;
     if (row.childElementCount !== columns + 1) {
       row.replaceChildren();
@@ -243,7 +280,7 @@ export class TableView {
 
   #syncBody(response: TableResponse): void {
     const doc = this.element.ownerDocument;
-    const columns = response.columns;
+    const columns = response.shownColumns;
     const rows = this.#rows;
     const body = this.#body;
     const count = response.rows.length;

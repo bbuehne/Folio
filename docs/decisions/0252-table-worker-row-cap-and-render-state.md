@@ -27,6 +27,8 @@ memory). The cap is applied after sorting. Rows are patched by index (`TableView
 element, a changed one has only its changed cell texts updated, so typing in Split mode does not rebuild thousands of nodes
 and the scroll position survives.
 
+*(2026-12-22, folio-927.7: the number of columns and cells is limited too, see [ADR 0863](0863-the-table-view-limits-columns-and-cells.md).)*
+
 **Size threshold.** `largeFile.previewThresholdBytes` (default 5 MiB, ADR 0215) applies to CSV and TSV exactly as to
 Markdown: above it the pane shows the "Live preview is off" notice and nothing is parsed, so a 50 MB CSV never reaches the
 worker (the check is O(1) for text that obviously exceeds the limit). Raising the threshold makes the worker parse larger

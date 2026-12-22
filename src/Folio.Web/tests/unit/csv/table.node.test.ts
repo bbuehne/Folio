@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { TableBuilder, type TableRequest } from '../../../src/csv/table';
+import { DEFAULT_TABLE_LIMITS, shownSize, TableBuilder, type TableRequest, type TableResponse } from '../../../src/csv/table';
 
 function request(text: string, over: Partial<TableRequest> = {}): TableRequest {
-  return { id: 1, text, format: 'csv', headerRow: true, sort: null, limit: 1000, locale: 'en', ...over };
+  return { id: 1, text, format: 'csv', headerRow: true, sort: null, limits: DEFAULT_TABLE_LIMITS, locale: 'en', ...over };
 }
 
 const SAMPLE = 'id,name,score\n1,"Smith, J",88\n2,Alice,95\n3,"multi\nline",72\n';
@@ -46,7 +46,7 @@ describe('TableBuilder', () => {
 
   it('applies the sort before the row cap', () => {
     const text = `n\n${Array.from({ length: 50 }, (_, i) => String(i)).join('\n')}\n`;
-    const r = new TableBuilder().build(request(text, { sort: { column: 0, direction: 'desc' }, limit: 3 }));
+    const r = new TableBuilder().build(request(text, { sort: { column: 0, direction: 'desc' }, limits: { ...DEFAULT_TABLE_LIMITS, rows: 3 } }));
     expect(r.rows.map((x) => x[0])).toEqual(['49', '48', '47']);
     expect(r.truncated).toBe(true);
     expect(r.totalRows).toBe(50);
@@ -69,7 +69,7 @@ describe('TableBuilder', () => {
     expect(empty).toMatchObject({ rows: [], totalRows: 0, columns: 0, header: null, truncated: false });
     const headerOnly = new TableBuilder().build(request('a,b\n'));
     expect(headerOnly).toMatchObject({ rows: [], totalRows: 0, columns: 2, header: ['a', 'b'] });
-    expect(new TableBuilder().build(request('h\n1\n2', { limit: 0 }))).toMatchObject({ rows: [], truncated: true, totalRows: 2 });
+    expect(new TableBuilder().build(request('h\n1\n2', { limits: { ...DEFAULT_TABLE_LIMITS, rows: 0 } }))).toMatchObject({ rows: [], truncated: true, totalRows: 2 });
   });
 
   it('parses TSV with tabs and no quoting', () => {
@@ -100,11 +100,56 @@ describe('TableBuilder', () => {
     for (let i = 0; i < 100_000; i++) lines.push(`${String(i)},"Name, ${String(i)}",City${String(i % 97)},${String((i * 7919) % 1000)},"note ""${String(i)}"""`);
     const text = lines.join('\r\n');
     const t0 = performance.now();
-    const r = new TableBuilder().build(request(text, { sort: { column: 3, direction: 'asc' }, limit: 2000 }));
+    const r = new TableBuilder().build(request(text, { sort: { column: 3, direction: 'asc' } }));
     const ms = performance.now() - t0;
     console.log(`[csv] ${String(Math.round(text.length / 1024))} KB, ${String(r.totalRows)} rows: parse ${String(r.parseMs)} ms, sort ${String(r.sortMs)} ms, total ${String(Math.round(ms))} ms (node)`);
     expect(r.totalRows).toBe(100_000);
     expect(r.rows).toHaveLength(2000);
     expect(ms).toBeLessThan(10_000);
+  });
+
+  const size = (r: TableResponse): number => r.rows.reduce((n, row) => n + row.length, 0);
+
+  it('returns only the shown columns of one line with a million fields; the rest of the table is complete (ADR 0863)', () => {
+    const text = `id,name\n1,Ann\n2${',7'.repeat(999_999)}\n3,Bob\n`;
+    const r = new TableBuilder().build(request(text));
+    expect(r).toMatchObject({ columns: 1_000_000, shownColumns: DEFAULT_TABLE_LIMITS.columns, totalRows: 3, ragged: true, truncated: false });
+    expect(r.rows.map((row) => row.length)).toEqual([2, DEFAULT_TABLE_LIMITS.columns, 2]);
+    expect(r.numeric).toHaveLength(DEFAULT_TABLE_LIMITS.columns);
+    expect(r.numeric.slice(0, 3)).toEqual([true, false, true]);
+    expect(r.header).toEqual(['id', 'name']);
+  });
+
+  it('cuts a header with a million names too', () => {
+    const r = new TableBuilder().build(request(`${'h,'.repeat(1_000_000)}\n1,2\n`));
+    expect(r.columns).toBe(1_000_001);
+    expect(r.header).toHaveLength(DEFAULT_TABLE_LIMITS.columns);
+  });
+
+  it('a table of some hundreds of columns keeps every column; only the rows it starts with are fewer', () => {
+    const line = Array.from({ length: 400 }, (_, c) => String(c)).join(',');
+    const r = new TableBuilder().build(request(Array.from({ length: 1001 }, () => line).join('\n')));
+    expect(r.shownColumns).toBe(400);
+    expect(r.rows).toHaveLength(500);
+    expect(size(r)).toBe(DEFAULT_TABLE_LIMITS.cells);
+    expect(r).toMatchObject({ totalRows: 1000, truncated: true });
+  });
+
+  it('sorts all rows by a shown column before the cell limit applies', () => {
+    const text = `${Array.from({ length: 50 }, (_, i) => `${String(i)},a,b,c`).join('\n')}\n`;
+    const r = new TableBuilder().build(request(text, { headerRow: false, sort: { column: 0, direction: 'desc' }, limits: { rows: 100, columns: 2, cells: 6 } }));
+    expect(r.rows).toEqual([['49', 'a'], ['48', 'a'], ['47', 'a']]);
+    expect(r.startLines).toEqual([50, 49, 48]);
+  });
+});
+
+describe('shownSize', () => {
+  it('counts cells, not only rows and columns, and always leaves a row and a column', () => {
+    expect(shownSize(DEFAULT_TABLE_LIMITS, 60_000, 5)).toEqual({ rows: 2000, columns: 5 });
+    expect(shownSize(DEFAULT_TABLE_LIMITS, 60_000, 100)).toEqual({ rows: 2000, columns: 100 });
+    expect(shownSize(DEFAULT_TABLE_LIMITS, 60_000, 1_000_000)).toEqual({ rows: 200, columns: 1000 });
+    expect(shownSize({ rows: 10, columns: 50, cells: 20 }, 60, 100)).toEqual({ rows: 1, columns: 50 });
+    expect(shownSize({ rows: 10, columns: 0, cells: 0 }, 60, 100)).toEqual({ rows: 1, columns: 1 });
+    expect(shownSize(DEFAULT_TABLE_LIMITS, 0, 0)).toEqual({ rows: 0, columns: 0 });
   });
 });

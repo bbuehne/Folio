@@ -27,7 +27,6 @@ interface WebViewChannel {
   postMessage(message: unknown): void;
 }
 
-const DOC_ID = 'capture';
 /** The longest one render may take before the stage measures what is there (the host gives a whole copy 10 s). */
 const RENDER_TIMEOUT_MS = 15_000;
 const root = document.documentElement;
@@ -62,7 +61,7 @@ const preview = new LivePreview({
   asyncBlocks,
   emit: (payload) => {
     const done = waiting;
-    if (done === undefined || payload.docId !== DOC_ID || payload.seq !== done.seq) return;
+    if (done === undefined || payload.seq !== done.seq) return;
     waiting = undefined;
     setRenderState(root, 'complete', docSeq);
     done.resolve();
@@ -89,8 +88,9 @@ function render(markdown: string): Promise<void> {
       },
     };
   });
-  const doc: PreviewDocument = { docId: DOC_ID, seq, version: 1, languageId: 'markdown', readOnly: true, getText: () => markdown };
-  preview.setContentPolicy(DOC_ID, { remoteAllowed: false });
+  // A document of its own per render: the blocks of the one before leave the page at once, so they can never stand for blocks
+  // of this one when it is not drawn in time, and a render still running for the one before is stopped (ADR 0862).
+  const doc: PreviewDocument = { docId: `capture-${String(seq)}`, seq, version: 1, languageId: 'markdown', readOnly: true, getText: () => markdown };
   preview.open(doc);
   return done;
 }

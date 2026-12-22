@@ -4029,3 +4029,24 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Built: the lists are updated in place (`ListSync` for the three WPF lists, `matchHeadings` in the page for the Outline). Rows are recognised without their line number; equal entries are told apart by their order. The selection is in the view models and goes to the row that took the place of a removed one; `ListFocusKeeper` gives the keyboard to it.
 - Tests: `ProblemsPanelViewModelTests`, `LatexPreviewSessionTests`, `ListsKeepTheirPlaceTests` (real WPF lists: selected item, container, scroll position, focus with a stand-in), Vitest `outlinePanel.test.ts` (elements, focus, current mark, equal headings).
 - Not verified: keyboard focus in an activated window, a screen reader, Playwright (not run). Rows added or removed above the visible part still shift the list by their height.
+
+### M9: the preview recovers when a document takes too long to render (folio-927.6, ADR 0862)
+
+- Built: a Markdown render has a limit (30 s plus 60 s per MiB; 90 s for export and print). At the limit the worker is ended, the pane says that the document takes too long to show, and the page completes. The next change is rendered by a new worker, after the text rested for 2 s; repeated failures pause longer and longer (at most 10 minutes; Raw and back tries at once). A render for a document that is no longer open is ended after 2 s.
+- Tests: `workerBackend.test.ts` (stub worker, fake timers), `previewStalled.test.ts`, `exporter.test.ts`; Playwright `preview.spec.ts` with a worker that never ends.
+- Not verified locally: the Playwright test (CI runs it); Folio.exe, print and the Explorer pane with such a document.
+- Known: a list of several MiB needs minutes (its cost grows faster than its size), so it can reach the limit on a slow machine.
+
+### M9: very wide CSV and TSV tables stay responsive (folio-927.7, ADR 0863)
+
+- Built: the table view limits columns (1,000 at first) and cells (200,000 at first) as well as rows, says what is left out and offers more of each. The worker returns only what is shown and its numeric check looks only at fields that exist. All columns of tables up to 1,000 columns are shown; above 100 columns they start with fewer rows.
+- Tests: `table.node.test.ts` (a line and a header with a million fields, 400 columns, sort before the limits), `tableView.test.ts`, `sort.node.test.ts`; Playwright `csv.spec.ts`.
+- Not verified locally: the Playwright test (CI runs it); the look of the new button by eye.
+- Left out: a limit for the length of one cell's text.
+
+### M9: a diagram's time limit counts its own work (folio-927.8, ADR 0864)
+
+- Built: the 10 s limit of a diagram or chart starts when its drawing starts; waiting has its own limit (5 minutes; in an export, 100 s after it was asked for). Diagrams and charts that are no longer in the document leave the queue. A run waits for all pending blocks, so the render-complete signal no longer comes early after an edit.
+- Tests: `blockTurns.test.ts` (host, Mermaid queue with a fake Mermaid, chart worker queue with a stub worker, the preview's signal), `exporter.test.ts`; fake timers.
+- Not verified: real Mermaid and Vega in Edge with these changes (the existing Playwright tests run in CI); a real document with very many diagrams; Folio.exe.
+- Limits: Mermaid draws one diagram after the other and cannot be stopped, so after two diagrams that never end the rest are refused with a message until one ends.

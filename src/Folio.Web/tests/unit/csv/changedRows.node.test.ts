@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { changedRowIndexes, headerChanged } from '../../../src/csv/changedRows';
-import { TableBuilder } from '../../../src/csv/table';
+import { DEFAULT_TABLE_LIMITS, TableBuilder } from '../../../src/csv/table';
 
 describe('changedRowIndexes', () => {
   it('marks rows whose lines share a line with a run, by source line', () => {
@@ -18,7 +18,7 @@ describe('changedRowIndexes', () => {
   it('follows the source lines when the display order is sorted, not the row index', () => {
     const builder = new TableBuilder();
     const text = 'n\n30\n10\n20\n'; // lines 2, 3, 4
-    const response = builder.build({ id: 1, text, format: 'csv', headerRow: true, sort: { column: 0, direction: 'asc' }, limit: 100, locale: 'en' });
+    const response = builder.build({ id: 1, text, format: 'csv', headerRow: true, sort: { column: 0, direction: 'asc' }, limits: { ...DEFAULT_TABLE_LIMITS, rows: 100 }, locale: 'en' });
     expect(response.rows.map((r) => r[0])).toEqual(['10', '20', '30']);
     // Line 2 (the value 30) changed: it is the last row on screen.
     expect(changedRowIndexes(response.startLines, response.endLines, [{ start: 2, end: 2 }])).toEqual([2]);
@@ -29,7 +29,7 @@ describe('changedRowIndexes', () => {
   it('marks nothing for rows beyond the page limit (they are not shown)', () => {
     const builder = new TableBuilder();
     const text = 'n\n1\n2\n3\n4\n';
-    const response = builder.build({ id: 1, text, format: 'csv', headerRow: true, sort: null, limit: 2, locale: 'en' });
+    const response = builder.build({ id: 1, text, format: 'csv', headerRow: true, sort: null, limits: { ...DEFAULT_TABLE_LIMITS, rows: 2 }, locale: 'en' });
     expect(response.rows).toHaveLength(2);
     expect(changedRowIndexes(response.startLines, response.endLines, [{ start: 5, end: 5 }])).toEqual([]);
   });

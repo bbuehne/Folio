@@ -35,9 +35,13 @@ Each tab has three views. Switch with the three icon buttons at the right end of
 - **Rendered** shows the finished page: Markdown with diagrams, math, charts and maps; HTML as a browser would show it; CSV and TSV as a sortable table; LaTeX as its compiled PDF (see LaTeX below).
 - **Split** shows both. Scrolling in one follows the other. The preview updates as you type.
 
+If a Markdown document takes far too long to show (half a minute for a small one, longer for a big one), Folio stops the preview and says so. Your text is not affected: switch to Raw to read and edit it. The preview tries again after the text changes. If that keeps failing, Folio waits longer between tries; switch to Raw and back to try at once.
+
 ![Rendered Markdown with a Mermaid diagram](screenshots/guide/markdown-mermaid-light.png)
 
 ![A sortable CSV table](screenshots/guide/csv-table-light.png)
+
+A big table shows its first 2,000 rows and 1,000 columns, and fewer rows when it has more than 100 columns. The lines above and below the table say how much is shown, with buttons for more. Sorting always uses all rows.
 
 ![An HTML file in Split view: the source on the left, the page with its scripts run on the right](screenshots/guide/html-split-scripted-light.png)
 
@@ -252,7 +256,7 @@ Cut, Paste, Undo and Redo are not available for a read-only document, such as th
 
 **Replace** (Ctrl+H, or Edit > Replace) replaces in the source, in the editor's find widget. From the rendered view it switches to Split view first, and starts with the text in the find bar. Ctrl+Z undoes a replace; the file changes only when you save. Replace is not available for a read-only document; the menu item says why.
 
-The rendered view's find bar does not search diagrams, the bodies of closed sections (`<details>`), or CSV rows that are not shown yet. It counts at most 10,000 matches.
+The rendered view's find bar does not search diagrams, the bodies of closed sections (`<details>`), or CSV rows and columns that are not shown yet. It counts at most 10,000 matches.
 
 ## Folders, Quick Open, Find in Files and outline
 

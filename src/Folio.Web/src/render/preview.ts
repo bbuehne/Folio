@@ -13,6 +13,8 @@
  * - A large patch is applied in time slices (folio-8gx.8, ADR 0807): a first render shows its top while the rest is
  *   built, a patch of shown content changes the DOM only in its last slice. The render stays in flight (edits fold into
  *   one later render) and pending until the last slice; another document, a close or dispose cancels it.
+ * - A render that takes far too long is stopped by the backend (`RenderTimeoutError`, folio-927.6, ADR 0862): the pane says
+ *   so and completes. A later change of the text is rendered again, but not at once: see {@link Stalled}.
  * - The DOM is patched per block (`patch.ts`), never rebuilt on a keystroke. Scroll position is kept
  *   across re-renders (anchored on the first visible block), and across a page reload or a reopen
  *   of the same document through `sessionStorage` (the source line at the top of the pane).
@@ -36,8 +38,9 @@ import type { TaskToggleOutcome, TaskToggleRequest } from '../editor/taskToggle'
 import { MissingBlockError, type MountedBlock, type PatchResult, type PatchSlicing, type PatchStats, type PatchTask, SLICE_BUDGET_MS, startPatch, yieldToHost } from './patch';
 import { whenImagesSettled } from './imageSettle';
 import type { RenderRequest, RenderResponse } from './renderer';
+import { RenderTimeoutError, RETRY_PENDING_MS, RETRY_QUIET_MAX_MS, RETRY_QUIET_MS, retryPauseMs } from './renderLimit';
 import { TableView } from '../csv/tableView';
-import type { TableBackend, TableResponse } from '../csv/table';
+import { emptyResponse, type TableBackend, type TableResponse } from '../csv/table';
 import { type Anchor, buildScrollMap, lineForY, type ScrollMap, yForLine } from './scrollMap';
 import { ScrollSync, type ScrollSurface } from './scrollSync';
 import { NO_CONTENT } from './urlPolicy';
@@ -66,7 +69,10 @@ export interface PreviewDocument {
 
 /** Where renders are computed: the worker in the page, an in-process renderer in tests. */
 export interface RenderBackend {
+  /** Rejects with a `RenderTimeoutError` when the render was stopped because it took too long. */
   render(request: RenderRequest): Promise<RenderResponse>;
+  /** Nothing waits for the requests made so far any more; the backend ends them soon. */
+  abandon?(): void;
   dispose(): void;
 }
 
@@ -164,6 +170,28 @@ interface Applying {
   readonly task: PatchTask;
 }
 
+/**
+ * The open document's last render was stopped because it took too long (ADR 0862). The next render waits until the text was
+ * left alone for a moment and, from the second stopped render in a row, for a growing pause (`renderLimit.ts`). A render that
+ * ends, another document or closing it forgets this.
+ */
+interface Stalled {
+  readonly docId: string;
+  /** Renders stopped in a row. */
+  readonly count: number;
+  readonly retryAt: number;
+  /** When the text changed first since the last render started; undefined while it has not. */
+  waitingSince: number | undefined;
+  /** The user came back to the rendered view: try without waiting. */
+  now: boolean;
+}
+
+const STOPPED_NOTICE = 'This document takes too long to show, so its preview was stopped.';
+const STOPPED_EDITABLE = `${STOPPED_NOTICE} Nothing is lost: switch to Raw to read and edit the text. The preview tries again when the text changes.`;
+const STOPPED_READ_ONLY = `${STOPPED_NOTICE} The document itself was not changed.`;
+const PAUSED_NOTICE =
+  'The preview of this document is paused, because it took too long to show several times. Nothing is lost. The text changed since then, and the preview tries again after a while. To try now, switch to Raw and back.';
+
 interface ScrollAnchor {
   readonly node: Node | undefined;
   readonly offsetWithin: number;
@@ -205,25 +233,6 @@ function withImages(blocks: BlockRunResult | Promise<BlockRunResult> | undefined
   if (images === undefined) return blocks;
   return Promise.all([blocks, images]).then(([result]) => result ?? { blocks: 0, errors: 0 });
 }
-
-/** Stand-in response for a failed table render. */
-const EMPTY_TABLE: TableResponse = {
-  id: 0,
-  delimiter: ',',
-  header: null,
-  headerLines: null,
-  rows: [],
-  startLines: [],
-  endLines: [],
-  totalRows: 0,
-  columns: 0,
-  ragged: false,
-  numeric: [],
-  truncated: false,
-  lineCount: 1,
-  parseMs: 0,
-  sortMs: 0,
-};
 
 export class LivePreview {
   readonly #root: HTMLElement;
@@ -286,6 +295,9 @@ export class LivePreview {
   #pendingReveal: number | undefined;
   #dirtySince: number | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** `#timer` waits to try a stalled document again. */
+  #timerIsRetry = false;
+  #stalled: Stalled | undefined;
   #nextId = 0;
   #pending = false;
   #restoreTop = false;
@@ -478,6 +490,9 @@ export class LivePreview {
       this.#restoreTop = true;
     }
 
+    if (this.#inFlight !== undefined && this.#inFlight.docId !== doc.docId) this.#abandonRender();
+    if (this.#stalled?.docId !== doc.docId) this.#stalled = undefined;
+
     this.#doc = doc;
     this.#syncTasks();
     this.#dirtySince = this.#now();
@@ -563,7 +578,8 @@ export class LivePreview {
     this.#syncMarks();
     this.#doc = undefined;
     this.#cancelApplying();
-    this.#inFlight = undefined;
+    this.#abandonRender();
+    this.#stalled = undefined;
     this.#cancelTimer();
     this.#update();
   }
@@ -580,6 +596,13 @@ export class LivePreview {
       this.#cancelTimer();
       this.#update();
       return;
+    }
+
+    const stalled = this.#stalled;
+    if (!wasVisible && stalled !== undefined) {
+      // Coming back to the rendered view asks for the text as it is now, also while a stalled document is paused (ADR 0862).
+      if (stalled.waitingSince !== undefined) this.#shown = undefined;
+      stalled.now = !this.#isCurrent();
     }
 
     if (this.#isCurrent()) {
@@ -748,16 +771,52 @@ export class LivePreview {
   #refresh(delayMs: number): void {
     this.#update();
     // A render in flight picks the newest text up when it returns; a scheduled one reads it when it starts.
-    if (!this.#pending || this.#inFlight !== undefined || this.#timer !== undefined || this.#disposed) return;
+    if (!this.#pending || this.#inFlight !== undefined || this.#disposed) return;
+    const wait = this.#retryWait();
+    if (wait === undefined) {
+      if (this.#timer !== undefined && !this.#timerIsRetry) return;
+      this.#cancelTimer();
+      this.#timer = setTimeout(() => {
+        this.#timer = undefined;
+        this.#start();
+      }, delayMs);
+      return;
+    }
+
+    this.#cancelTimer();
+    this.#timerIsRetry = true;
     this.#timer = setTimeout(() => {
-      this.#timer = undefined;
+      this.#cancelTimer();
+      this.#shown = undefined; // the paused notice was shown for this version
+      this.#update();
       this.#start();
-    }, delayMs);
+    }, wait);
+    if (wait > RETRY_PENDING_MS) this.#showPaused();
   }
 
   #cancelTimer(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+    this.#timerIsRetry = false;
+  }
+
+  /** How long the next render of a stalled document waits; undefined when the document is not stalled. */
+  #retryWait(): number | undefined {
+    const stalled = this.#stalled;
+    const doc = this.#doc;
+    if (stalled === undefined || stalled.docId !== doc?.docId || doc.languageId.trim().toLowerCase() !== 'markdown') return undefined;
+    if (stalled.now) return 0;
+    const now = this.#now();
+    stalled.waitingSince ??= now;
+    const quiet = Math.min(now + RETRY_QUIET_MS, stalled.waitingSince + RETRY_QUIET_MAX_MS);
+    return Math.max(0, quiet - now, stalled.retryAt - now);
+  }
+
+  /** Stops waiting for the render in flight: its answer is dropped, and the backend ends it soon. */
+  #abandonRender(): void {
+    if (this.#inFlight === undefined) return;
+    this.#inFlight = undefined;
+    this.#backend.abandon?.();
   }
 
   #start(): void {
@@ -792,6 +851,11 @@ export class LivePreview {
       return;
     }
 
+    if (this.#stalled !== undefined) {
+      this.#stalled.waitingSince = undefined;
+      this.#stalled.now = false;
+    }
+
     const baseId = this.#mountedDocId === doc.docId ? this.#mountedId : null;
     this.#backend.render({ id: request.id, text, baseId, policy }).then(
       (response) => {
@@ -799,14 +863,15 @@ export class LivePreview {
       },
       (e: unknown) => {
         const message = e instanceof Error ? e.message : String(e);
-        this.#onResult(request, { id: request.id, blocks: [], lineCount: 1, parseMs: 0, hastMs: 0, blocksMs: 0, remoteBlocked: 0, error: message });
+        this.#onResult(request, { id: request.id, blocks: [], lineCount: 1, parseMs: 0, hastMs: 0, blocksMs: 0, remoteBlocked: 0, error: message }, e instanceof RenderTimeoutError ? e : undefined);
       },
     );
   }
 
   // ---- Applying results ------------------------------------------------------------------------
 
-  #onResult(request: InFlight, response: RenderResponse): void {
+  /** `stopped`: the render was stopped because it took too long (`response.error` is set too). */
+  #onResult(request: InFlight, response: RenderResponse, stopped?: RenderTimeoutError): void {
     if (this.#inFlight?.id !== request.id || response.id !== request.id || this.#disposed) return; // dropped
     this.#inFlight = undefined;
     const doc = this.#doc;
@@ -816,9 +881,19 @@ export class LivePreview {
     }
 
     if (response.error !== undefined) {
-      this.#failed(request, response.error);
+      if (stopped === undefined) {
+        this.#stalled = undefined;
+        this.#failed(request, response.error);
+        return;
+      }
+
+      const count = (this.#stalled?.count ?? 0) + 1;
+      this.#stalled = { docId: doc.docId, count, retryAt: this.#now() + retryPauseMs(count, stopped.limitMs), waitingSince: undefined, now: false };
+      this.#failed(request, response.error, doc.readOnly === false ? STOPPED_EDITABLE : STOPPED_READ_ONLY);
       return;
     }
+
+    this.#stalled = undefined;
 
     this.#renderFailure = undefined;
     if (this.#kind === 'table') this.#clearContent(); // CSV -> Markdown (a language change): start from nothing
@@ -889,10 +964,10 @@ export class LivePreview {
   }
 
   /** A render that failed as a whole: a notice instead of content. */
-  #failed(request: InFlight, error: string): void {
+  #failed(request: InFlight, error: string, notice = `The preview could not be rendered: ${error}`): void {
     this.#clearContent();
     this.#renderFailure = error;
-    this.#setNotice(`The preview could not be rendered: ${error}`);
+    this.#setNotice(notice);
     this.#setRemoteBlocked(0, request.policy);
     this.#finish(request, { created: 0, reused: 0, cloned: 0, removed: 0, shifted: 0 }, 1);
   }
@@ -943,14 +1018,14 @@ export class LivePreview {
     if (backend === undefined || view === undefined) return;
     const options = view.optionsFor(request.docId);
     backend
-      .render({ id: request.id, text, format, headerRow: options.headerRow, sort: options.sort, limit: options.limit })
+      .render({ id: request.id, text, format, headerRow: options.headerRow, sort: options.sort, limits: options.limits })
       .then(
         (response) => {
           this.#onTableResult(request, response);
         },
         (e: unknown) => {
           const message = e instanceof Error ? e.message : String(e);
-          this.#onTableResult(request, { ...EMPTY_TABLE, id: request.id, error: message });
+          this.#onTableResult(request, emptyResponse(request.id, message));
         },
       );
   }
@@ -1068,8 +1143,14 @@ export class LivePreview {
     this.#emit({ docId: shown.docId, seq: shown.seq, version: shown.version, durationMs: Math.round(durationMs * 10) / 10, blockErrors });
   }
 
-  #showNotice(doc: PreviewDocument, message: string): void {
-    this.#renderFailure = undefined;
+  /** A stalled document changed, and its next render is a long pause away: say so and complete, so nothing waits for it. */
+  #showPaused(): void {
+    if (this.#doc !== undefined) this.#showNotice(this.#doc, PAUSED_NOTICE, 'The preview is paused.');
+  }
+
+  /** A notice instead of a render. `failure`: the notice stands for a render that did not work, which is reported as one. */
+  #showNotice(doc: PreviewDocument, message: string, failure?: string): void {
+    this.#renderFailure = failure;
     this.#clearContent();
     this.#setNotice(message);
     this.#shown = { docId: doc.docId, seq: doc.seq, version: doc.version };
@@ -1077,7 +1158,7 @@ export class LivePreview {
     this.#setRemoteBlocked(0, this.#shownPolicy);
     this.#root.dataset['folioPreviewVersion'] = String(doc.version);
     this.#updateSyncEnabled();
-    this.#complete(this.#shown, this.#now() - (this.#dirtySince ?? this.#now()), 0);
+    this.#complete(this.#shown, this.#now() - (this.#dirtySince ?? this.#now()), failure === undefined ? 0 : 1);
   }
 
   /** Shows the remote-content bar when the shown render left remote images out. */
@@ -1119,7 +1200,8 @@ export class LivePreview {
   }
 
   #setNotice(message: string | undefined): void {
-    this.#notice.textContent = message ?? '';
+    // The same text again would be read out again (it is a status).
+    if (this.#notice.textContent !== (message ?? '')) this.#notice.textContent = message ?? '';
     this.#notice.hidden = message === undefined;
     if (message === undefined) delete this.#root.dataset['folioPreviewNotice'];
     else this.#root.dataset['folioPreviewNotice'] = '';

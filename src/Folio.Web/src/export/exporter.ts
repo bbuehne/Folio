@@ -17,9 +17,23 @@ import type { ContentPolicy, ExportHtmlResult } from '../bridge/protocol';
 import { AsyncBlockHost, type PageBlockRenderer } from '../render/asyncBlockHost';
 import { patchBlocks } from '../render/patch';
 import { exceedsUtf8Bytes, type RenderBackend } from '../render/preview';
+import { RenderTimeoutError } from '../render/renderLimit';
 import { prepareContent, newNonce } from './assemble';
 import { buildStylesheet, type ExportStyles } from './css';
 import { buildExportDocument, type ExportTheme } from './document';
+
+/**
+ * The longest the render of an export may take, whatever the document's size (ADR 0862). The host waits 120 s for
+ * `export.html`: the page answers before that, so the reader is told what went wrong.
+ */
+export const EXPORT_RENDER_LIMIT_MS = 90_000;
+
+/**
+ * A diagram or chart whose turn has not come this long after the export was asked for is an error box in the file, so the
+ * file still reaches the host in time (ADR 0864). At least {@link EXPORT_MIN_BLOCK_WAIT_MS}.
+ */
+export const EXPORT_BLOCKS_BY_MS = 100_000;
+export const EXPORT_MIN_BLOCK_WAIT_MS = 5_000;
 
 /** What is exported: the open document as the page holds it. */
 export interface ExportSource {
@@ -51,7 +65,7 @@ export interface HtmlExporterOptions {
   readonly userCss: () => string;
   /** The preview size threshold now (`largeFile.previewThresholdBytes`). */
   readonly thresholdBytes: () => number;
-  /** A block still pending after this long is an error box in the file (default: `AsyncBlockHost`'s 10 s). */
+  /** A block that works longer than this is an error box in the file (default: `AsyncBlockHost`'s 10 s). */
   readonly blockTimeoutMs?: number;
   /** The export's random nonce (tests pass a fixed one). */
   readonly nonce?: () => string;
@@ -77,12 +91,13 @@ export class HtmlExporter {
   }
 
   export(source: ExportSource): Promise<ExportHtmlResult> {
-    const run = this.#queue.then(() => this.#export(source));
+    const asked = performance.now();
+    const run = this.#queue.then(() => this.#export(source, asked));
     this.#queue = run.catch(() => undefined);
     return run;
   }
 
-  async #export(source: ExportSource): Promise<ExportHtmlResult> {
+  async #export(source: ExportSource, asked: number): Promise<ExportHtmlResult> {
     if (source.languageId.trim().toLowerCase() !== 'markdown') throw refuse('forbidden', 'Only Markdown documents can be exported to HTML.');
     const threshold = this.#options.thresholdBytes();
     if (exceedsUtf8Bytes(source.text, threshold)) {
@@ -93,6 +108,12 @@ export class HtmlExporter {
     let response;
     try {
       response = await backend.render({ id: 1, text: source.text, baseId: null, policy: source.policy });
+    } catch (e) {
+      if (e instanceof RenderTimeoutError) {
+        throw refuse('internal', `The document takes too long to render, so it was stopped after ${String(Math.round(e.limitMs / 1000))} s.`);
+      }
+
+      throw e;
     } finally {
       backend.dispose();
     }
@@ -120,9 +141,9 @@ export class HtmlExporter {
     let blockErrors = response.blockErrors ?? 0;
     try {
       patchBlocks(article, [], response.blocks, source.policy);
-      const blocks = new AsyncBlockHost(
-        this.#options.blockTimeoutMs === undefined ? { renderers: this.#options.renderers } : { renderers: this.#options.renderers, timeoutMs: this.#options.blockTimeoutMs },
-      );
+      const { renderers, blockTimeoutMs } = this.#options;
+      const waitMs = Math.max(EXPORT_MIN_BLOCK_WAIT_MS, EXPORT_BLOCKS_BY_MS - (performance.now() - asked));
+      const blocks = new AsyncBlockHost(blockTimeoutMs === undefined ? { renderers, waitMs } : { renderers, waitMs, timeoutMs: blockTimeoutMs });
       const result = await blocks.run(article);
       blockErrors += result.errors;
       // The copy lives in an inert document (no browsing context): setting an image's src to its token there fetches

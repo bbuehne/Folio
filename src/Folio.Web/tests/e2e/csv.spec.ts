@@ -101,6 +101,18 @@ test.describe('CSV table view', () => {
     expect(env.blocked).toEqual([]);
   });
 
+  test('one line with very many fields: the table shows the first columns, says so and offers more (ADR 0863)', async ({ page }) => {
+    await openEditorPage(page);
+    await open(page, `id,name\n1,Ann\n2${',x'.repeat(200_000)}\n3,Bob\n`, 'rendered');
+    const pane = page.locator('#folio-preview');
+    await expect(pane.locator('.folio-csv-summary')).toContainText('3 rows, 200,001 columns, showing the first 1,000 columns');
+    await expect(pane.locator('tbody tr')).toHaveCount(3);
+    await expect(pane.locator('tbody td')).toHaveCount(3000);
+    await pane.getByRole('button', { name: 'Show 1,000 more columns' }).click();
+    await expect(pane.locator('thead th button')).toHaveCount(2000);
+    await expect(pane.locator('tbody tr')).toHaveCount(3);
+  });
+
   test('clicking a header sorts ascending, descending, then restores the order; the document is never edited', async ({ page }) => {
     await openEditorPage(page);
     const text = 'n,label\n10,b\n9,a\n100,c\n2,\n';

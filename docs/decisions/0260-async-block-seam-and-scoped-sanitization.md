@@ -72,6 +72,8 @@ nothing waits (documents without async work complete exactly as before) and othe
 `AsyncBlockHost.pending` and `whenSettled()` expose the same state to folio-7aq.18. Today's page
 renderers: math waits for `document.fonts` (KaTeX fonts, so render-complete and Folio.Snap never see
 fallback glyphs); code adds the toolbar (ADR 0266).
+*(2026-12-22, folio-927.8: the 10 s count a block's own work, not its wait behind other blocks, and a run waits for all blocks
+still pending, see [ADR 0864](0864-a-blocks-time-limit-counts-its-own-work.md).)*
 
 ## Consequences
 

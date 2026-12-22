@@ -29,7 +29,7 @@ import { bridgeEmitter, startPageHost } from './host/pageHost';
 import { classifyHandshakeFailure, showBridgeProblem } from './host/bridgeProblem';
 import { AsyncBlockHost } from './render/asyncBlockHost';
 import { blobToDataUrl } from './export/css';
-import { HtmlExporter } from './export/exporter';
+import { EXPORT_RENDER_LIMIT_MS, HtmlExporter } from './export/exporter';
 import { COPY_RICH_TEXT_COMMAND, RichCopy } from './clipboard/richCopy';
 import { createDataReader } from './render/chartData';
 import { warmPreviewFontsWhenIdle } from './render/fontWarmup';
@@ -389,7 +389,7 @@ const userCss = new UserCssLayer(document);
 // block host over the same page renderers; the stylesheets are a chunk loaded on the first export.
 const exporter = new HtmlExporter({
   document,
-  createBackend: createWorkerBackend,
+  createBackend: () => createWorkerBackend({ maxLimitMs: EXPORT_RENDER_LIMIT_MS }),
   renderers: [mathFontsRenderer(), mermaidBlocks.renderer(), vegaBlocks.renderer(), mapBlocks.renderer()],
   styles: async () => (await import('./export/styles')).EXPORT_STYLES,
   loadFont: loadAppFont,

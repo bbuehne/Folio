@@ -3,15 +3,40 @@
  * page and the table worker, and `TableBuilder`, which parses, sorts and caps. DOM-free.
  *
  * Stateless from the page's point of view: every request carries the whole text and the view options
- * (header row, sort, row limit); the builder only caches the last parse, keyed by the text, so a click on a
+ * (header row, sort, limits); the builder only caches the last parse, keyed by the text, so a click on a
  * header (same text, new sort) does not parse again.
  */
 import { type DelimitedFormat, type ParsedTable, parseDelimited } from './parse';
-import { createCollator, isNumericColumn, sortedOrder, type SortSpec } from './sort';
+import { createCollator, numericColumns, sortedOrder, type SortSpec } from './sort';
 
 /** Rows shown at first and added by each "Show more" (ADR 0252). */
 export const DEFAULT_ROW_LIMIT = 2000;
 export const ROW_LIMIT_STEP = 2000;
+/** Columns shown at first and added by each "Show more columns" (ADR 0863). */
+export const DEFAULT_COLUMN_LIMIT = 1000;
+export const COLUMN_LIMIT_STEP = 1000;
+/**
+ * Cells (rows times columns, empty ones too: each is an element) shown at first and added by each "Show more" (ADR 0863):
+ * 2,000 rows of 100 columns. A wider table starts with fewer rows.
+ */
+export const DEFAULT_CELL_LIMIT = 200_000;
+export const CELL_LIMIT_STEP = 200_000;
+
+/** How much of a table is shown: at most `rows` rows, `columns` columns and `cells` cells, but always at least one row. */
+export interface TableLimits {
+  readonly rows: number;
+  readonly columns: number;
+  readonly cells: number;
+}
+
+export const DEFAULT_TABLE_LIMITS: TableLimits = { rows: DEFAULT_ROW_LIMIT, columns: DEFAULT_COLUMN_LIMIT, cells: DEFAULT_CELL_LIMIT };
+
+/** The size of the part of a table of `totalRows` by `totalColumns` that `limits` let through. */
+export function shownSize(limits: TableLimits, totalRows: number, totalColumns: number): { readonly rows: number; readonly columns: number } {
+  const columns = Math.min(totalColumns, Math.max(1, Math.floor(limits.columns)));
+  const byCells = columns === 0 ? Number.POSITIVE_INFINITY : Math.max(1, Math.floor(limits.cells / columns));
+  return { rows: Math.min(totalRows, Math.max(0, Math.floor(limits.rows)), byCells), columns };
+}
 
 export interface TableRequest {
   readonly id: number;
@@ -20,8 +45,8 @@ export interface TableRequest {
   /** The first record is the header (default true, ADR 0251). */
   readonly headerRow: boolean;
   readonly sort: SortSpec | null;
-  /** At most this many data rows are returned. */
-  readonly limit: number;
+  /** Only this much of the table is returned. */
+  readonly limits: TableLimits;
   readonly locale?: string;
 }
 
@@ -30,21 +55,23 @@ export interface TableResponse {
   /** Set when the table could not be built; the other fields are then empty. */
   readonly error?: string;
   readonly delimiter: string;
-  /** Header cells (the first record), or null when the first row is data. */
+  /** Header cells (the first record) of the shown columns, or null when the first row is data. */
   readonly header: string[] | null;
   /** Source lines of the header record, when there is one. */
   readonly headerLines: readonly [number, number] | null;
-  /** Rows to show, in display order, each as is (not padded). */
+  /** Rows to show, in display order, cut to the shown columns (not padded). */
   readonly rows: string[][];
   readonly startLines: number[];
   readonly endLines: number[];
   /** Data rows in the document (not only the ones returned). */
   readonly totalRows: number;
-  /** Widest record, header included. */
+  /** Widest record of the document, header included (not only the columns returned). */
   readonly columns: number;
+  /** The first so many columns are returned. */
+  readonly shownColumns: number;
   /** True when records have different numbers of fields. */
   readonly ragged: boolean;
-  /** Per column: every non-blank cell is a number (right-aligned). */
+  /** Per shown column: every non-blank cell is a number (right-aligned). */
   readonly numeric: boolean[];
   readonly truncated: boolean;
   readonly lineCount: number;
@@ -69,6 +96,7 @@ export function emptyResponse(id: number, error?: string): TableResponse {
     endLines: [],
     totalRows: 0,
     columns: 0,
+    shownColumns: 0,
     ragged: false,
     numeric: [],
     truncated: false,
@@ -76,6 +104,11 @@ export function emptyResponse(id: number, error?: string): TableResponse {
     parseMs: 0,
     sortMs: 0,
   };
+}
+
+/** The first `columns` cells of `row`; the row itself when it has no more. */
+function cut(row: string[], columns: number): string[] {
+  return row.length > columns ? row.slice(0, columns) : row;
 }
 
 export class TableBuilder {
@@ -117,12 +150,8 @@ export class TableBuilder {
     const dataStarts = offset === 0 ? parsed.startLines : parsed.startLines.slice(1);
     const dataEnds = offset === 0 ? parsed.endLines : parsed.endLines.slice(1);
 
-    const numeric: boolean[] = [];
-    for (let c = 0; c < columns; c++) {
-      const values: string[] = new Array<string>(data.length);
-      for (let i = 0; i < data.length; i++) values[i] = data[i]?.[c] ?? '';
-      numeric.push(isNumericColumn(values));
-    }
+    const { rows: count, columns: shownColumns } = shownSize(request.limits, data.length, columns);
+    const numeric = numericColumns(data, shownColumns);
 
     const t1 = this.#now();
     let order: number[] | undefined;
@@ -137,14 +166,12 @@ export class TableBuilder {
 
     const sortMs = order === undefined ? 0 : this.#now() - t1;
 
-    const limit = Math.max(0, Math.floor(request.limit));
-    const count = Math.min(limit, data.length);
     const rows: string[][] = new Array<string[]>(count);
     const startLines: number[] = new Array<number>(count);
     const endLines: number[] = new Array<number>(count);
     for (let i = 0; i < count; i++) {
       const src = order === undefined ? i : (order[i] ?? i);
-      rows[i] = data[src] ?? [];
+      rows[i] = cut(data[src] ?? [], shownColumns);
       startLines[i] = dataStarts[src] ?? 1;
       endLines[i] = dataEnds[src] ?? 1;
     }
@@ -152,13 +179,14 @@ export class TableBuilder {
     return {
       id: request.id,
       delimiter: parsed.delimiter,
-      header: headerLines === null ? null : (all[0] ?? []),
+      header: headerLines === null ? null : cut(all[0] ?? [], shownColumns),
       headerLines,
       rows,
       startLines,
       endLines,
       totalRows,
       columns,
+      shownColumns,
       ragged,
       numeric,
       truncated: count < data.length,

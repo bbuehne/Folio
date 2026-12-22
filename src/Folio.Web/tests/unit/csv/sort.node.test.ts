@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCollator, isNumericColumn, nextSort, parseNumber, sortedOrder } from '../../../src/csv/sort';
+import { createCollator, isNumericColumn, numericColumns, nextSort, parseNumber, sortedOrder } from '../../../src/csv/sort';
 
 const col = (values: string[]): string[][] => values.map((v) => [v]);
 const sorted = (values: string[], direction: 'asc' | 'desc'): string[] => sortedOrder(col(values), { column: 0, direction }, createCollator('en')).map((i) => values[i] ?? '');
@@ -14,6 +14,16 @@ describe('numbers', () => {
     expect(isNumericColumn(['1', '', '2.5'])).toBe(true);
     expect(isNumericColumn(['1', 'x'])).toBe(false);
     expect(isNumericColumn(['', ' '])).toBe(false);
+  });
+});
+
+describe('numericColumns', () => {
+  it('says the same as isNumericColumn for every column, with short rows and blank cells', () => {
+    const rows = [['1', 'a', '', ' '], ['2'], ['', '3', '4e2', ''], ['-1.5', '2', '7', '', '9', 'cut off']];
+    const expected = [0, 1, 2, 3, 4].map((c) => isNumericColumn(rows.map((r) => r[c] ?? '')));
+    expect(numericColumns(rows, 5)).toEqual(expected);
+    expect(expected).toEqual([true, false, true, false, true]);
+    expect(numericColumns([], 2)).toEqual([false, false]);
   });
 });
 

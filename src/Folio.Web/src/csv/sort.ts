@@ -45,6 +45,26 @@ export function isNumericColumn(values: readonly string[]): boolean {
   return any;
 }
 
+/**
+ * {@link isNumericColumn} for each of the first `columns` columns of `rows`, looking only at cells that exist: one very long
+ * row does not cost every other row that many look-ups.
+ */
+export function numericColumns(rows: readonly (readonly string[])[], columns: number): boolean[] {
+  const seen = new Array<boolean>(columns).fill(false);
+  const text = new Array<boolean>(columns).fill(false);
+  for (const row of rows) {
+    const n = Math.min(row.length, columns);
+    for (let c = 0; c < n; c++) {
+      const cell = row[c] ?? '';
+      if (text[c] === true || isBlank(cell)) continue;
+      seen[c] = true;
+      if (parseNumber(cell) === undefined) text[c] = true;
+    }
+  }
+
+  return seen.map((s, c) => s && text[c] !== true);
+}
+
 export function createCollator(locale?: string): Intl.Collator {
   return new Intl.Collator(locale, { numeric: true });
 }

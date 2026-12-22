@@ -497,3 +497,13 @@ preview above it showed it correctly.
 
 - **Logic:** Core and ViewModels; the dialogs are the existing seam (`IDialogService`). Nothing changes for a macOS shell.
 - **Data and protocol:** none. The iOS companion does not restore.
+
+## Addendum 2026-12-21 (folio-yzu.4): history limits are written when the field is left
+
+Every other number in Settings is written as it is typed. For the three history limits that was dangerous: typing 150 stored 1, then 15, then
+150, and a clean-up in between deletes versions for good. They are checked while typing (the error shows at once) and written when the user is
+done: leaving the field, Enter, the + and - buttons, a value set through UI Automation, or closing the window
+(`SettingsViewModel.CommitHistoryLimitsCommand`, `NumberField.CommitCommand`). The recorder and the store only ever see written settings, so no
+clean-up can run on a value being edited. Switching to another window does not write a half-typed value.
+
+**Platforms:** the rule is in ViewModels; a macOS shell calls the same command from its field's end-editing event. Nothing stored differs.

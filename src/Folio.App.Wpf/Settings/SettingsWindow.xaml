@@ -314,7 +314,7 @@
                                                AutomationProperties.AutomationId="Setting_HistoryMaxAgeDays_Error" />
                                 </s:SettingCard.Footer>
                                 <s:NumberField Unit="days" SingularUnit="day" Step="1" Minimum="1" Maximum="3650"
-                                               Text="{Binding HistoryMaxAgeDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               Text="{Binding HistoryMaxAgeDaysText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" CommitCommand="{Binding CommitHistoryLimitsCommand}"
                                                AutomationProperties.AutomationId="Setting_HistoryMaxAgeDays" AutomationProperties.Name="Keep history versions for, in days"
                                                AutomationProperties.HelpText="{Binding Rows[history.maxAgeDays].HelpText}" />
                             </s:SettingCard>
@@ -325,7 +325,7 @@
                                                AutomationProperties.AutomationId="Setting_HistoryMaxVersions_Error" />
                                 </s:SettingCard.Footer>
                                 <s:NumberField Unit="versions" SingularUnit="version" Step="10" Minimum="1" Maximum="10000"
-                                               Text="{Binding HistoryMaxVersionsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               Text="{Binding HistoryMaxVersionsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" CommitCommand="{Binding CommitHistoryLimitsCommand}"
                                                AutomationProperties.AutomationId="Setting_HistoryMaxVersions" AutomationProperties.Name="History versions per file"
                                                AutomationProperties.HelpText="{Binding Rows[history.maxVersionsPerFile].HelpText}" />
                             </s:SettingCard>
@@ -336,7 +336,7 @@
                                                AutomationProperties.AutomationId="Setting_HistoryMaxTotal_Error" />
                                 </s:SettingCard.Footer>
                                 <s:NumberField Unit="MiB" Step="256" Minimum="16" Maximum="1048576"
-                                               Text="{Binding HistoryMaxTotalMibText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                               Text="{Binding HistoryMaxTotalMibText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" CommitCommand="{Binding CommitHistoryLimitsCommand}"
                                                AutomationProperties.AutomationId="Setting_HistoryMaxTotal" AutomationProperties.Name="Space for history in MiB"
                                                AutomationProperties.HelpText="{Binding Rows[history.maxTotalBytes].HelpText}" />
                             </s:SettingCard>

@@ -337,6 +337,62 @@ public sealed class SettingsWindowStructureTests
         });
     }
 
+    [Fact]
+    public void A_number_field_with_a_commit_command_commits_on_a_step_and_when_left_but_not_while_typing()
+    {
+        Sta.Run(() =>
+        {
+            int commits = 0;
+            var field = new NumberField
+            {
+                Step = 1,
+                Minimum = 1,
+                Maximum = 100,
+                CommitCommand = new CommunityToolkit.Mvvm.Input.RelayCommand(() => commits++),
+            };
+            var other = new System.Windows.Controls.Button();
+            var panel = new System.Windows.Controls.StackPanel();
+            System.Windows.Input.FocusManager.SetIsFocusScope(panel, true);
+            panel.Children.Add(field);
+            panel.Children.Add(other);
+            System.Windows.Input.FocusManager.SetFocusedElement(panel, field);
+            Assert.True(field.IsFocused);
+
+            field.Text = "1";
+            field.Text = "15";
+            field.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Equal(0, commits);
+
+            Assert.True(field.StepBy(+1));
+            Assert.Equal(1, commits);
+
+            System.Windows.Input.FocusManager.SetFocusedElement(panel, other);
+            Assert.Equal(2, commits);
+
+            field.Text = "20"; // set from outside (UI Automation) while the focus is elsewhere
+            field.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+            Assert.Equal(3, commits);
+        });
+    }
+
+    [Fact]
+    public void The_history_limits_are_not_written_while_they_are_typed()
+    {
+        WithWindow((model, window) =>
+        {
+            foreach (SettingsPageViewModel page in model.Pages)
+            {
+                model.SelectedPage = page;
+                Lay(window);
+            }
+
+            var limits = Logical(window).OfType<NumberField>()
+                .Where(f => AutomationProperties.GetAutomationId(f).StartsWith("Setting_HistoryMax", StringComparison.Ordinal)).ToList();
+            Assert.Equal(3, limits.Count);
+            Assert.All(limits, f => Assert.Same(model.CommitHistoryLimitsCommand, f.CommitCommand));
+        });
+    }
+
     private sealed class CollectingListener(List<string> errors) : TraceListener
     {
         public override void Write(string? message)

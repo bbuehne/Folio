@@ -103,3 +103,17 @@ chapter's empty `.aux` (the fixture project) and is not a user problem; real mis
 - Tectonic CLI: https://tectonic-typesetting.github.io/book/latest/v2cli/compile.html and `tectonic --help` of 0.17.0
 - Code: `src/Folio.Core/Latex/`; tests `tests/Folio.Core.Tests/Latex/`; captured logs `tests/Folio.Core.Tests/Latex/TestData/logs/`
   (regenerate with `tools/latex/Capture-TectonicLogs.ps1`)
+
+## Addendum 2026-12-21 (folio-yzu.5): paths named in a document, and work off the UI thread
+
+- **Where a named path may lead.** A path in a `% !TEX root` comment, an input command, Tectonic's makefile rules, the SyncTeX file or the
+  log is used only when it is on a local drive, or on the document's own drive or share. Another UNC path, another network drive and
+  every device form (`\\?\`, `\\.\`) is refused from its text, before any file access (`LatexNamedPath`).
+- **The user is told.** A root comment that names such a place is not followed, and the build message says so. A document whose
+  input, bibliography, picture or listing commands name such a file is **not compiled**; the message lists the names and what to do.
+- **Why not leave it to the engine:** Tectonic's documentation says that `--untrusted` disables the known-insecure features (shell escape,
+  `-Z search-path`). It does not mention absolute or network input paths, so Folio does not rely on it for them.
+- **Limit:** the scan reads the text. A name that a macro builds, or a local link to a network folder, is not seen.
+- **Threads.** Finding the root and hashing the watched files (up to hundreds) run on the thread pool: `ILatexBuildService.Open` is called
+  from there, and a save looks for the root again when its build starts. No lock that the UI thread takes is held meanwhile.
+- **Platforms:** Core and ViewModels. The path rule is for Windows path forms; elsewhere shares are mounted folders and it allows them.

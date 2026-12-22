@@ -71,6 +71,7 @@ public sealed class LatexPrintExportTests : IDisposable
         var session = new LatexPreviewSession(tab, context, _dispatcher, NullLogger.Instance, new LatexPreviewSessionOptions
         {
             ReadPdf = (path, _) => Task.FromResult(_pdfs[path]),
+            OpenBuild = open => Task.FromResult(open()),
         });
         _sessions.Add(session);
         return session;

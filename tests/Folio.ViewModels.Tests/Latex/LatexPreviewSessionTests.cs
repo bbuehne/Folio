@@ -63,6 +63,9 @@ public sealed class LatexPreviewSessionTests : IDisposable
         return tab;
     }
 
+    /// <summary>Inline here; the tests of the opening itself hold it back.</summary>
+    private Func<Func<ILatexBuild>, Task<ILatexBuild>> _openBuild = open => Task.FromResult(open());
+
     private LatexPreviewSession Start(DocumentTabViewModel tab, bool withServices = true)
     {
         _engine ??= new LatexEngineViewModel(_tectonic, _dispatcher, NullLogger.Instance);
@@ -75,6 +78,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
         var session = new LatexPreviewSession(tab, _context, _dispatcher, NullLogger.Instance, new LatexPreviewSessionOptions
         {
             ReadPdf = (path, _) => Task.FromResult(_pdfs[path]),
+            OpenBuild = _openBuild,
         });
         session.PdfChanged += (_, state) => _pdfChanges.Add(state);
         _sessions.Add(session);
@@ -106,6 +110,72 @@ public sealed class LatexPreviewSessionTests : IDisposable
         _tectonic.Installed = true;
         DocumentTabViewModel tab = await OpenTabAsync();
         return Start(tab);
+    }
+
+    // ---- Opening the build off the UI thread (folio-yzu.5) ---------------------------------------------------------------------------
+
+    /// <summary>Holds every opening until the returned action lets it finish.</summary>
+    private Queue<Action> HoldOpenings()
+    {
+        var held = new Queue<Action>();
+        _openBuild = open =>
+        {
+            var done = new TaskCompletionSource<ILatexBuild>();
+            held.Enqueue(() => done.SetResult(open()));
+            return done.Task;
+        };
+        return held;
+    }
+
+    [Fact]
+    public async Task The_session_goes_on_while_the_build_is_being_opened_and_a_save_meanwhile_is_not_lost()
+    {
+        Queue<Action> held = HoldOpenings();
+        _tectonic.Installed = true;
+        DocumentTabViewModel tab = await OpenTabAsync();
+        LatexPreviewSession session = Start(tab);
+        Assert.Equal(LatexViewStatus.Waiting, session.Status);
+        Assert.Empty(_builds.Opened);
+
+        tab.ApplyEdits([new TextEdit(1, 1, 1, 1, "% edited\n")]);
+        Assert.True(await tab.SaveAsync(TestContext.Current.CancellationToken));
+        held.Dequeue()();
+
+        Assert.Equal([LatexBuildTrigger.Saved, LatexBuildTrigger.Opened], Assert.Single(_builds.Opened).Requests);
+        Assert.Empty(held);
+    }
+
+    [Fact]
+    public async Task A_build_that_opens_after_the_tab_closed_is_dropped()
+    {
+        Queue<Action> held = HoldOpenings();
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        session.Dispose();
+        held.Dequeue()();
+        FakeBuild build = Assert.Single(_builds.Opened);
+        Assert.True(build.Disposed);
+        Assert.Empty(build.Requests);
+    }
+
+    [Fact]
+    public async Task A_build_that_cannot_be_opened_is_shown_as_a_failure()
+    {
+        _openBuild = _ => Task.FromException<ILatexBuild>(new IOException("disk gone"));
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        Assert.Equal(LatexViewStatus.Failed, session.Status);
+        Assert.Contains("disk gone", session.StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_problem_with_the_root_comment_is_part_of_the_build_message()
+    {
+        _builds.RootProblem = "The comment names a file on the network.";
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        _builds.Opened[0].Complete(Result(LatexCompileStatus.Failed, null, "No document."));
+        Assert.Equal("The comment names a file on the network. No document.", session.StatusText);
+        _builds.Opened[0].Complete(Success([1]));
+        await WaitForPdfAsync(1);
+        Assert.EndsWith("The comment names a file on the network.", session.StatusText, StringComparison.Ordinal);
     }
 
     // ---- Consent and the engine download ------------------------------------------------------------------------------------------
@@ -349,6 +419,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
         LatexPreviewSession session = await InstalledAndBuildingAsync();
         _builds.Opened[0].Complete(Success([1]));
         await WaitForPdfAsync(1);
+        await WaitForPdfAsync(1);
         session.OnPageMessage(new PdfPageOpened(1, 6));
         session.OnPageMessage(new PdfPagePosition(1, new PdfPosition(4, 0.5, 0)));
 
@@ -370,6 +441,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
     {
         LatexPreviewSession session = await InstalledAndBuildingAsync();
         _builds.Opened[0].Complete(Success([1]));
+        await WaitForPdfAsync(1);
         await WaitForPdfAsync(1);
         _builds.Opened[0].Complete(Success([2]));
         await WaitForPdfAsync(2);
@@ -517,6 +589,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
         LatexPreviewSession session = await InstalledAndBuildingAsync();
         _builds.Opened[0].Complete(Success([1]));
         await WaitForPdfAsync(1);
+        await WaitForPdfAsync(1);
         session.OnPageMessage(new PdfPageOpened(1, 1));
         _builds.Opened[0].Complete(Success([2]));
         await WaitForPdfAsync(2);
@@ -607,9 +680,16 @@ public sealed class LatexPreviewSessionTests : IDisposable
 
         public LatexCompileResult? LastResult { get; set; }
 
+        public string? RootProblem { get; set; }
+
         public ILatexBuild Open(string texPath)
         {
             var build = new FakeBuild(texPath) { LastResult = LastResult };
+            if (RootProblem is not null)
+            {
+                build.Root = build.Root with { Problem = RootProblem };
+            }
+
             Opened.Add(build);
             return build;
         }
@@ -621,7 +701,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
     {
         public string SourcePath { get; } = sourcePath;
 
-        public LatexRoot Root { get; } = new(sourcePath, LatexRootSource.DocumentClass);
+        public LatexRoot Root { get; set; } = new(sourcePath, LatexRootSource.DocumentClass);
 
         public LatexCompileResult? LastResult { get; set; }
 

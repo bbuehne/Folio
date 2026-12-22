@@ -189,6 +189,14 @@ public sealed class TectonicCompiler : ILatexCompiler
             new(status, root, outDirectory, null, null, message, [], null, [], LatexSources.FindDependencies(root), null, 0,
                 new LatexCompileTimings(install, TimeSpan.Zero, _time.GetElapsedTime(started)));
 
+        // 0. The engine would open the network files the document names; `--untrusted` is not documented to stop that (ADR 0202).
+        if (LatexSources.FindNetworkInputs(root) is { Count: > 0 } network)
+        {
+            _log.LogInformation("LaTeX compile of {Root} not started: it names {Count} files on the network", tag, network.Count);
+            string names = string.Join(", ", network.Take(3)) + (network.Count > 3 ? $" and {network.Count - 3} more" : string.Empty);
+            return Early(LatexCompileStatus.Failed, $"Not compiled: this document reads from the network: {names}. {LatexSources.NetworkAdvice}", TimeSpan.Zero);
+        }
+
         // 1. The engine (first use downloads it).
         string executable;
         TimeSpan installTime = TimeSpan.Zero;

@@ -24,7 +24,7 @@ public enum LatexRootSource
 /// <summary>The root document of a .tex file (SPEC 5.5).</summary>
 /// <param name="RootPath">Full path of the document to compile.</param>
 /// <param name="Source">How it was found.</param>
-/// <param name="Problem">A message for the user when a magic comment named a file that does not exist; null otherwise.</param>
+/// <param name="Problem">A message for the user when a magic comment named a file that does not exist or that Folio does not open; null otherwise.</param>
 public sealed record LatexRoot(string RootPath, LatexRootSource Source, string? Problem = null);
 
 /// <summary>
@@ -44,6 +44,10 @@ public static partial class LatexSources
     private const int MaxCandidatesPerFolder = 200;
     private const int MaxDependencyFiles = 2000;
 
+    /// <summary>What the user can do about a network path named in a document.</summary>
+    internal const string NetworkAdvice =
+        "Folio does not open network files that a document names, unless the document is on the same share. Copy the file to the document's folder, or open the document from that share.";
+
     /// <summary>Finds the document to compile for <paramref name="texPath"/>.</summary>
     /// <param name="texPath">A .tex file (full path).</param>
     public static LatexRoot ResolveRoot(string texPath)
@@ -62,13 +66,19 @@ public static partial class LatexSources
             string? named = FindMagicRoot(text);
             if (named is not null)
             {
-                string target = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(current)!, named));
-                if (!File.Exists(target) && !target.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) && File.Exists(target + ".tex"))
+                string? target = LatexNamedPath.Resolve(named, Path.GetDirectoryName(current)!, out bool refused);
+                if (refused)
+                {
+                    return new LatexRoot(current, LatexRootSource.Fallback,
+                        $"The '% !TEX root' comment in {Path.GetFileName(current)} names {named}, which is on the network. {NetworkAdvice}");
+                }
+
+                if (target is not null && !File.Exists(target) && !target.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) && File.Exists(target + ".tex"))
                 {
                     target += ".tex";
                 }
 
-                if (!File.Exists(target))
+                if (target is null || !File.Exists(target))
                 {
                     return new LatexRoot(current, LatexRootSource.Fallback,
                         $"The '% !TEX root' comment in {Path.GetFileName(current)} names {named}, which does not exist.");
@@ -138,10 +148,26 @@ public static partial class LatexSources
     /// <summary>
     /// The files a root document reads from disk, found by scanning <c>\input</c>, <c>\include</c>, <c>\subfile</c>,
     /// <c>\bibliography</c> and <c>\addbibresource</c> recursively. Paths resolve against the root's folder, as TeX resolves
-    /// them. Only files that exist are returned; the root itself is included.
+    /// them. Only files that exist are returned; the root itself is included. A path on another network place is left out without
+    /// looking at it (<see cref="LatexNamedPath"/>).
     /// </summary>
     /// <param name="rootPath">The root document (full path).</param>
-    public static IReadOnlyList<string> FindDependencies(string rootPath)
+    public static IReadOnlyList<string> FindDependencies(string rootPath) => Scan(rootPath, networkInputs: null);
+
+    /// <summary>
+    /// The names of files on another network place that a root document or a file it includes reads (the commands of
+    /// <see cref="FindDependencies"/>, and pictures, listings and `\input name` without braces), as written. The document is not
+    /// compiled while there are any. Names computed by macros cannot be seen here.
+    /// </summary>
+    /// <param name="rootPath">The root document (full path).</param>
+    public static IReadOnlyList<string> FindNetworkInputs(string rootPath)
+    {
+        var names = new List<string>();
+        Scan(rootPath, names);
+        return names;
+    }
+
+    private static List<string> Scan(string rootPath, List<string>? networkInputs)
     {
         string root = Path.GetFullPath(rootPath);
         string baseDir = Path.GetDirectoryName(root)!;
@@ -168,6 +194,14 @@ public static partial class LatexSources
                     continue;
                 }
 
+                if (networkInputs is not null)
+                {
+                    foreach (Match m in OtherReadPattern().Matches(line))
+                    {
+                        NoteIfNetwork(m.Groups["arg"].Value.Trim());
+                    }
+                }
+
                 foreach (Match m in IncludePattern().Matches(line))
                 {
                     string command = m.Groups["cmd"].Value;
@@ -180,6 +214,7 @@ public static partial class LatexSources
                             continue; // a macro argument or computed name: not resolvable statically
                         }
 
+                        NoteIfNetwork(name);
                         string? resolved = ResolveInput(baseDir, name, bib ? ".bib" : ".tex");
                         if (resolved is not null && seen.Add(resolved))
                         {
@@ -195,6 +230,18 @@ public static partial class LatexSources
         }
 
         return found;
+
+        void NoteIfNetwork(string name)
+        {
+            if (networkInputs is not null)
+            {
+                LatexNamedPath.Resolve(name.Trim('"'), baseDir, out bool refused);
+                if (refused && !networkInputs.Contains(name))
+                {
+                    networkInputs.Add(name);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -217,12 +264,7 @@ public static partial class LatexSources
         var result = new List<string>();
         foreach (string token in joined[(colon + 1)..].Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
-            string full;
-            try
-            {
-                full = Path.GetFullPath(token);
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+            if (LatexNamedPath.Resolve(token, baseDir, out _) is not { } full)
             {
                 continue;
             }
@@ -295,12 +337,7 @@ public static partial class LatexSources
 
     private static string? ResolveInput(string baseDir, string name, string defaultExtension)
     {
-        string full;
-        try
-        {
-            full = Path.GetFullPath(Path.Combine(baseDir, name.Trim('"')));
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        if (LatexNamedPath.Resolve(name.Trim('"'), baseDir, out _) is not { } full)
         {
             return null;
         }
@@ -354,4 +391,8 @@ public static partial class LatexSources
 
     [GeneratedRegex(@"\\(?<cmd>input|include|subfile|bibliography|addbibresource|addglobalbib)\s*(?:\[[^\]]*\]\s*)?\{(?<arg>[^{}]+)\}", RegexOptions.CultureInvariant)]
     private static partial Regex IncludePattern();
+
+    /// <summary>Other commands that read a file, and <c>\input</c> without braces; only looked at for network names.</summary>
+    [GeneratedRegex(@"\\(?:(?:includegraphics|includepdf|lstinputlisting|verbatiminput|InputIfFileExists|IfFileExists)\*?\s*(?:\[[^\]]*\]\s*)*\{(?<arg>[^{}]+)\}|(?:input|openin\S*\s*=?)\s+(?<arg>""[^""]+""|[^\s{}""]+))", RegexOptions.CultureInvariant)]
+    private static partial Regex OtherReadPattern();
 }

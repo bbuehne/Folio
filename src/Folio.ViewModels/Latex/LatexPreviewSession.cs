@@ -86,6 +86,12 @@ public sealed record LatexPreviewSessionOptions
     /// <summary>Reads the PDF a successful compile wrote (tests replace it). Runs on the thread pool.</summary>
     public Func<string, CancellationToken, Task<byte[]>> ReadPdf { get; init; } = ReadSharedAsync;
 
+    /// <summary>
+    /// Runs the opening of a document's build, which finds its root document and hashes the files it reads: on the thread pool, so a
+    /// large project or a slow disk never holds the window (folio-yzu.5). Tests run it inline.
+    /// </summary>
+    public Func<Func<ILatexBuild>, Task<ILatexBuild>> OpenBuild { get; init; } = static open => Task.Run(open);
+
     /// <summary>Reads the SyncTeX file a successful compile wrote (folio-7kw.5; tests replace it). Runs on the thread pool.</summary>
     public Func<string, SyncTexReadOptions, SyncTexReadResult> ReadSyncTex { get; init; } = SyncTexReader.ReadFile;
 
@@ -144,7 +150,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private readonly Lock _pdfGate = new();
     private readonly Folio.Core.Preview.ExternalLinkGate _links;
     private ILatexBuild? _build;
-    private string? _buildPath;
+    private string? _buildPath;     // set as soon as its build is being opened
+    private int _buildOpening;      // the newest opening; an older one that finishes is dropped
+    private bool _savedWhileOpening;
     private CancellationTokenSource? _read;
     private byte[]? _pdfBytes;
     private long _pdfRevision;
@@ -833,15 +841,44 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
     private void EnsureBuild(string path, string why)
     {
-        if (_build is not null && string.Equals(_buildPath, path, PathIdentity.Comparison))
+        if (string.Equals(_buildPath, path, PathIdentity.Comparison))
         {
             return;
         }
 
         DropBuild();
-        ILatexBuild build = _latex!.Builds.Open(path);
-        _build = build;
         _buildPath = path;
+        SetStatus(LatexViewStatus.Waiting, "Compiling…");
+        _ = OpenBuildAsync(path, why, _buildOpening);
+    }
+
+    /// <summary>Opens the build off the UI thread, then shows its last result and asks for a new one.</summary>
+    private async Task OpenBuildAsync(string path, string why, int opening)
+    {
+        ILatexBuild build;
+        try
+        {
+            build = await _options.OpenBuild(() => _latex!.Builds.Open(path)).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed && opening == _buildOpening)
+            {
+                _log.LogWarning("PDF view of {Title}: the build could not be opened ({Error})", _tab.Title, ex.GetType().Name);
+                _buildPath = null;
+                SetStatus(LatexViewStatus.Failed, "The LaTeX build could not be started: " + ex.Message);
+            }
+
+            return;
+        }
+
+        if (_disposed || opening != _buildOpening)
+        {
+            build.Dispose(); // the tab closed or shows another file now
+            return;
+        }
+
+        _build = build;
         build.Progress += OnBuildProgress;
         build.Completed += OnBuildCompleted;
         _log.LogInformation("PDF view of {Title}: building root {Root} ({Why})", _tab.Title, build.Root.RootPath, why);
@@ -856,6 +893,13 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             Apply(last);
         }
 
+        if (_savedWhileOpening)
+        {
+            // The save came while the root was being looked for: look again.
+            _savedWhileOpening = false;
+            build.RequestBuild(LatexBuildTrigger.Saved);
+        }
+
         build.RequestBuild(LatexBuildTrigger.Opened);
         SetStatus(LatexViewStatus.Waiting, "Compiling…");
     }
@@ -863,6 +907,9 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private void DropBuild()
     {
         _saveBuildPending = false;
+        _savedWhileOpening = false;
+        _buildOpening++;
+        _buildPath = null;
         _read?.Cancel();
         _read = null;
         if (_build is { } build)
@@ -871,7 +918,6 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             build.Completed -= OnBuildCompleted;
             build.Dispose();
             _build = null;
-            _buildPath = null;
         }
     }
 
@@ -916,6 +962,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
         IsStale = HasPdf;
         string message = string.IsNullOrWhiteSpace(result.Message) ? "The compile failed." : result.Message;
+        if (_build?.Root.Problem is { } problem)
+        {
+            message = problem + " " + message; // most likely why it failed
+        }
+
         SetStatus(LatexViewStatus.Failed, HasPdf ? message + " The PDF shown is from the last successful compile." : message);
         _log.LogInformation("PDF view of {Title}: compile {Status}: {Errors} errors, {Warnings} warnings", _tab.Title, result.Status, ErrorCount, WarningCount);
     }
@@ -985,7 +1036,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
         HasPdf = true;
         IsStale = false;
         string compiled = WarningCount > 0 ? $"Compiled with {Count(WarningCount, "warning")}" : "Compiled";
-        SetStatus(LatexViewStatus.Succeeded, compiled + $" in {result.Timings.Total.TotalSeconds:0.0} s.");
+        SetStatus(LatexViewStatus.Succeeded, compiled + $" in {result.Timings.Total.TotalSeconds:0.0} s." + (_build?.Root.Problem is { } problem ? " " + problem : string.Empty));
         _log.LogInformation("PDF view of {Title}: revision {Revision} ({Bytes} bytes), {Warnings} warnings", _tab.Title, state.Revision, bytes.Length, WarningCount);
         PdfChanged?.Invoke(this, state);
         if (_pendingForward is { } pending)
@@ -1086,6 +1137,11 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
                     // Until that compile reports, the PDF in memory may not match the saved file: export and print wait (ADR 0830).
                     _saveBuildPending = true;
                     build.RequestBuild(LatexBuildTrigger.Saved);
+                }
+                else if (_buildPath is not null)
+                {
+                    _saveBuildPending = true;
+                    _savedWhileOpening = true;
                 }
 
                 break;

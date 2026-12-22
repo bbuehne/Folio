@@ -413,9 +413,8 @@ public static partial class TectonicLogParser
             }
 
             string? resolved = null;
-            try
+            if (LatexNamedPath.Resolve(name.Trim('"'), Path.GetFullPath(rootDirectory), out _) is { } full)
             {
-                string full = Path.GetFullPath(Path.Combine(rootDirectory, name.Trim('"')));
                 if (File.Exists(full))
                 {
                     resolved = full;
@@ -424,10 +423,6 @@ public static partial class TectonicLogParser
                 {
                     resolved = full + ".tex";
                 }
-            }
-            catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-            {
-                resolved = null;
             }
 
             _cache[name] = resolved;

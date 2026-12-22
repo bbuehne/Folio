@@ -216,6 +216,69 @@ public class LatexBuildServiceTests
     }
 
     [Fact]
+    public async Task A_save_reads_nothing_on_the_callers_thread_and_a_manual_build_after_it_uses_the_new_root()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("part.tex"), "% !TEX root = one.tex\n");
+        File.WriteAllText(temp.File("one.tex"), "\\documentclass{article}\n");
+        File.WriteAllText(temp.File("two.tex"), "\\documentclass{article}\n");
+        var compiler = new FakeCompiler();
+        await using var service = new LatexBuildService(compiler, new FakeWatcher(), timeProvider: new FakeTimeProvider());
+        using ILatexBuild build = service.Open(temp.File("part.tex"));
+        File.WriteAllText(temp.File("part.tex"), "% !TEX root = two.tex\n");
+
+        build.RequestBuild(LatexBuildTrigger.Saved);
+        Assert.Equal(temp.File("one.tex"), build.Root.RootPath); // looked for only when the build starts
+
+        build.RequestBuild(LatexBuildTrigger.Manual);
+        await WaitUntil(() => compiler.Calls.Count == 1);
+        Assert.Equal(temp.File("two.tex"), compiler.Calls[0].Root);
+        Assert.Equal(temp.File("two.tex"), build.Root.RootPath);
+        Assert.Equal([temp.File("two.tex")], service.OpenRootPaths());
+    }
+
+    [Fact]
+    public async Task Hashing_a_projects_files_holds_no_lock_a_caller_needs()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("one.tex"), "\\documentclass{article}\n");
+        File.WriteAllText(temp.File("two.tex"), "\\documentclass{article}\n");
+        var compiler = new FakeCompiler();
+        var watcher = new FakeWatcher();
+        await using var service = new LatexBuildService(compiler, watcher, timeProvider: new FakeTimeProvider());
+        using ILatexBuild one = service.Open(temp.File("one.tex"));
+
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using var release = new ManualResetEventSlim();
+        using var entered = new ManualResetEventSlim();
+        watcher.BeforeWatch = path =>
+        {
+            entered.Set();
+            release.Wait(Wait, token);
+        };
+        Task<ILatexBuild> opening = Task.Run(() => service.Open(temp.File("two.tex")), token);
+        try
+        {
+            Assert.True(entered.Wait(Wait, TestContext.Current.CancellationToken));
+            Task caller = Task.Run(() =>
+            {
+                Assert.Equal(2, service.OpenRootPaths().Count);
+                one.RequestBuild(LatexBuildTrigger.Saved);
+                one.RequestBuild(LatexBuildTrigger.Manual);
+            }, token);
+            await caller.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(opening.IsCompleted);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        using ILatexBuild two = await opening;
+        Assert.Contains(temp.File("two.tex"), watcher.Watched);
+    }
+
+    [Fact]
     public async Task The_real_dependency_watcher_reports_a_content_change()
     {
         using var temp = new TempDirectory();
@@ -304,8 +367,11 @@ public class LatexBuildServiceTests
             }
         }
 
+        public Action<string>? BeforeWatch { get; set; }
+
         public IDisposable Watch(string path, Action onChanged)
         {
+            BeforeWatch?.Invoke(path);
             lock (_watches)
             {
                 if (!_watches.TryGetValue(path, out List<Action>? list))

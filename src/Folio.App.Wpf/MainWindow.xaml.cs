@@ -60,6 +60,7 @@ public partial class MainWindow : Window
         WireActivity();
         WireInbox();
         WireProblems();
+        WirePanelLayout();
     }
 
     internal MainWindowModel Model { get; }
@@ -116,6 +117,7 @@ public partial class MainWindow : Window
         UnwireActivity();
         UnwireInbox();
         UnwireProblems();
+        UnwirePanelLayout();
         Close();
     }
 
@@ -194,23 +196,23 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The left pane (folder tree or Find in Files) keeps the width the user dragged it to while it is hidden.
+    /// The left pane (folder tree or Find in Files) keeps the width the user dragged it to while it is hidden. The layout plan
+    /// (<see cref="UpdatePanelLayout"/>) may draw it narrower while the panels need room; the dragged width is not lost.
     /// </summary>
     private void UpdateSidebarColumn()
     {
         if (Model.Window.ShowsLeftPane)
         {
             SidebarColumn.MinWidth = 140;
+            SidebarColumn.MaxWidth = double.PositiveInfinity;
             SidebarColumn.Width = _sidebarWidth;
+            _plannedSidebarWidth = null;
         }
         else
         {
-            if (SidebarColumn.ActualWidth > 0)
-            {
-                _sidebarWidth = new GridLength(SidebarColumn.ActualWidth);
-            }
-
+            KeepSidebarWidth();
             SidebarColumn.MinWidth = 0;
+            SidebarColumn.MaxWidth = double.PositiveInfinity;
             SidebarColumn.Width = new GridLength(0);
         }
     }

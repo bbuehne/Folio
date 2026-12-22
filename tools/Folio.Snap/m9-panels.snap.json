@@ -1,0 +1,62 @@
+// Folio.Snap manifest for the side panels in a narrow window (folio-5xd.4, ADR 0859): run from the repo root with
+//   dotnet run --project tools/Folio.Snap -- --exe src/Folio.App.Wpf/bin/Debug/net10.0-windows/Folio.exe --out docs/screenshots/m9 --manifest tools/Folio.Snap/m9-panels.snap.json
+// Paths are relative to this file. Inputs are copied to a temp folder first; fixtures/ originals are only read.
+{
+  "version": 1,
+  "defaults": { "width": 900, "height": 700, "themes": ["light", "dark"] },
+  "shots": [
+    {
+      // History, Activity and Problems opened one after the other in a 900 wide window with the folder tree open: the tree
+      // narrows first, then the panels share what is left, and the one opened longest ago (History) closes. The document keeps
+      // its width.
+      "name": "panels-narrow",
+      "workspace": true,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [
+        { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" },
+        { "path": "../../fixtures/workspace/notes/todo.md", "name": "notes/todo.md" }
+      ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.history" },
+        { "step": "waitElement", "id": "HistoryPanel", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.activity" },
+        { "step": "waitElement", "id": "ActivityPanel", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.problems" },
+        { "step": "waitElement", "id": "ProblemsPanel", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // Split view needs a wider document: the same window, one panel and the tree, in split view.
+      "name": "panels-narrow-split",
+      "workspace": true,
+      "width": 1000,
+      "files": [ { "path": "../../fixtures/workspace/README.md" } ],
+      "supportFiles": [ { "path": "../../fixtures/workspace/docs/guide.md", "name": "docs/guide.md" } ],
+      "viewMode": "split",
+      "afterLoad": [
+        { "step": "command", "id": "view.activity" },
+        { "step": "waitElement", "id": "ActivityPanel", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    },
+    {
+      // No folder open, 1000 wide: History, Activity and Problems all fit by sharing the width (each narrower than its usual
+      // width, none below 200), so nothing closes. The History panel sits inside the document area.
+      "name": "panels-shared",
+      "width": 1000,
+      "files": [ { "path": "../../fixtures/markdown/alerts.md" } ],
+      "viewMode": "rendered",
+      "afterLoad": [
+        { "step": "command", "id": "view.history" },
+        { "step": "waitElement", "id": "HistoryItem", "nameContains": "Opened", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.activity" },
+        { "step": "waitElement", "id": "ActivityPanel", "timeoutSeconds": 30 },
+        { "step": "command", "id": "view.problems" },
+        { "step": "waitElement", "id": "ProblemsPanel", "timeoutSeconds": 30 },
+        { "step": "waitRendered" }
+      ]
+    }
+  ]
+}

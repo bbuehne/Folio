@@ -235,7 +235,7 @@ public sealed class DocumentTabControl : TabControl
             strip = new Rect(control.Left, top, control.Width, bottom - top);
         }
 
-        return new TabStripTarget(StripOwner ?? this, strip, tabs, this);
+        return new TabStripTarget(StripOwner ?? this, strip, tabs, this, FlowDirection == FlowDirection.RightToLeft);
     }
 
     /// <summary>Starts tracking a press on <paramref name="tab"/> at <paramref name="screenPoint"/> (device pixels). Not a drag until the pointer moves past the threshold.</summary>
@@ -465,11 +465,11 @@ public sealed class DocumentTabControl : TabControl
             s_indicatorOwner = owner;
         }
 
-        owner?.PlaceIndicator(decision.Slot);
+        owner?.PlaceIndicator(decision.MarkTab, decision.MarkAfter);
     }
 
-    /// <summary>Draws the indicator at insertion slot <paramref name="slot"/> of this strip.</summary>
-    private void PlaceIndicator(int slot)
+    /// <summary>Draws the indicator on the edge of tab <paramref name="markTab"/>: before it, or <paramref name="after"/> it (on that tab's row).</summary>
+    private void PlaceIndicator(int markTab, bool after)
     {
         var tabs = new List<Rect>(Items.Count);
         foreach (object item in Items)
@@ -496,9 +496,8 @@ public sealed class DocumentTabControl : TabControl
             layer.Add(_indicator);
         }
 
-        Rect anchor = tabs[Math.Clamp(slot, 0, tabs.Count - 1)];
-        double x = slot < tabs.Count ? anchor.Left : anchor.Right;
-        _indicator.Place(x, anchor.Top, anchor.Height);
+        Rect bar = TabInsertionGeometry.Bar(tabs, Math.Clamp(markTab, 0, tabs.Count - 1), after, FlowDirection == FlowDirection.RightToLeft);
+        _indicator.Place(bar.X, bar.Y, bar.Height);
     }
 
     private void HideIndicator()

@@ -26,14 +26,15 @@ internal enum TabDragAction
 /// order. <see cref="Owner"/> identifies the window (the shell uses its <c>WindowViewModel</c>); <see cref="Visual"/> is
 /// the control that shows the insertion indicator (null in tests).
 /// </summary>
-internal sealed record TabStripTarget(object Owner, Rect Strip, IReadOnlyList<Rect> Tabs, DocumentTabControl? Visual = null);
+internal sealed record TabStripTarget(object Owner, Rect Strip, IReadOnlyList<Rect> Tabs, DocumentTabControl? Visual = null, bool RightToLeft = false);
 
 /// <summary>
 /// The outcome at one point of a drag. <see cref="Index"/> is the tab's index after the drop (Reorder, MoveToWindow);
-/// <see cref="Slot"/> is the insertion slot in the strip under the pointer (0..tab count; where the indicator is drawn),
-/// -1 when no strip is under the pointer.
+/// <see cref="Slot"/> is the insertion slot in the strip under the pointer (0..tab count), -1 when no strip is under the pointer.
+/// The indicator is drawn against <see cref="MarkTab"/>, before it or <see cref="MarkAfter"/> it, so in a strip of several rows it
+/// is on the row under the pointer (the end of one row and the start of the next are the same slot).
 /// </summary>
-internal readonly record struct TabDragDecision(TabDragAction Action, TabStripTarget? Target, int Index, int Slot, Point ScreenPoint)
+internal readonly record struct TabDragDecision(TabDragAction Action, TabStripTarget? Target, int Index, int Slot, Point ScreenPoint, int MarkTab = -1, bool MarkAfter = false)
 {
     public static TabDragDecision Nothing(Point point) => new(TabDragAction.None, null, -1, -1, point);
 }
@@ -149,22 +150,10 @@ internal sealed class TabDragTracker
     }
 
     /// <summary>
-    /// The insertion slot for <paramref name="x"/> among <paramref name="tabs"/>: the number of tabs whose horizontal
-    /// centre is left of it (0 = before the first tab, Count = after the last).
+    /// The insertion slot for <paramref name="x"/> among the tabs of a strip of one row: the number of tabs whose horizontal
+    /// centre is left of it (0 = before the first tab, Count = after the last). Wrapped strips use <see cref="TabInsertionGeometry.Locate"/>.
     /// </summary>
-    public static int InsertionSlot(IReadOnlyList<Rect> tabs, double x)
-    {
-        int slot = 0;
-        foreach (Rect tab in tabs)
-        {
-            if (x > tab.Left + (tab.Width / 2))
-            {
-                slot++;
-            }
-        }
-
-        return slot;
-    }
+    public static int InsertionSlot(IReadOnlyList<Rect> tabs, double x) => TabInsertionGeometry.Slot(tabs, x);
 
     /// <summary>The tab's index after moving it from <paramref name="sourceIndex"/> to insertion slot <paramref name="slot"/> of its own strip.</summary>
     public static int ReorderIndex(int sourceIndex, int slot) => slot > sourceIndex ? slot - 1 : slot;
@@ -173,17 +162,17 @@ internal sealed class TabDragTracker
     {
         if (_locator.StripAt(point) is { } other && !ReferenceEquals(other.Owner, Source.Owner) && Grow(other.Strip, 0, StripSlop).Contains(point))
         {
-            int slot = InsertionSlot(other.Tabs, point.X);
-            return new TabDragDecision(TabDragAction.MoveToWindow, other, slot, slot, point);
+            TabInsertion at = TabInsertionGeometry.Locate(other.Tabs, point, other.RightToLeft);
+            return new TabDragDecision(TabDragAction.MoveToWindow, other, at.Slot, at.Slot, point, at.MarkTab, at.After);
         }
 
         if (Grow(Source.Strip, TearOffDistance, TearOffDistance).Contains(point))
         {
-            int slot = InsertionSlot(Source.Tabs, point.X);
-            int index = ReorderIndex(SourceIndex, slot);
+            TabInsertion at = TabInsertionGeometry.Locate(Source.Tabs, point, Source.RightToLeft);
+            int index = ReorderIndex(SourceIndex, at.Slot);
             return index == SourceIndex
-                ? new TabDragDecision(TabDragAction.None, Source, index, slot, point)
-                : new TabDragDecision(TabDragAction.Reorder, Source, index, slot, point);
+                ? new TabDragDecision(TabDragAction.None, Source, index, at.Slot, point, at.MarkTab, at.After)
+                : new TabDragDecision(TabDragAction.Reorder, Source, index, at.Slot, point, at.MarkTab, at.After);
         }
 
         return new TabDragDecision(TabDragAction.TearOff, null, -1, -1, point);

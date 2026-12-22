@@ -205,7 +205,7 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <Grid Grid.Row="0">
+            <Grid Grid.Row="0" x:Name="ContentGrid">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="SidebarColumn" Width="0" MinWidth="0" />
                     <ColumnDefinition Width="Auto" />
@@ -440,7 +440,7 @@
                                     </controls:Region>
                                     <!-- Local history (ADR 0833): the tab's History panel, right of the editor while open; after the
                                          editor in the element tree, so Tab reaches it after the editor, as it is drawn. -->
-                                    <controls:HistoryPanel Grid.Column="1" x:Name="TabHistoryPanel" Width="300" DataContext="{Binding HistoryPanel}"
+                                    <controls:HistoryPanel Grid.Column="1" x:Name="TabHistoryPanel" Width="{Binding HistoryPanelWidth, RelativeSource={RelativeSource AncestorType=Window}}" DataContext="{Binding HistoryPanel}"
                                                            Visibility="{Binding IsOpen, Converter={StaticResource VisibleWhen}}" />
                                 </Grid>
                             </DockPanel>

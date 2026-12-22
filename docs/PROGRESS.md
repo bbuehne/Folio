@@ -3993,3 +3993,15 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 - Tests: Core `UnreachablePlaceTests` (a fake file system blocked on a gate), `WatchPlaceTests`, `PhysicalFileSystemAccessTests`. `ChangeMonitorFailureTests.DisposingWhileARestartWaits_Works` now watches a file first, because a monitor that watches nothing has no loop that could fail.
 - Built in ViewModels: the tab of such a file says "Not watching"; when a change must be compared with the disk first, only that file's later events wait for the read. Tests: `WatchingFailureTests`.
 - Not verified: a real unreachable share or mapped drive, and process exit while Windows still waits for one.
+
+### M9: the document keeps a usable width next to the side panels (folio-5xd.4, ADR 0859)
+
+- Built: a pure rule (`SidePanelLayoutPlanner`) keeps 320 DIPs for the document (520 in split view): the folder tree narrows first, then the open panels share the rest down to 200 each, then the panel opened longest ago closes. The newest panel never closes; widening reopens nothing and gives the usual widths back; closed panels keep their typed text in their view models. The tree's width is remembered when the splitter was moved. History shown by a tab switch gives way first.
+- Tests: ViewModels `SidePanelLayoutPlannerTests` (widths, order of closing, every window width, determinism), App.Wpf `PanelLayoutTests` (the real main window at 560 to 1400 DIPs, widening, the tree). Screenshots `docs/screenshots/m9/panels-*`.
+- Open: the outline (in the editor page) is not counted; a window under about 520 DIPs wide with a panel open gives the document less than 320 (the window minimum is still 480). Not verified: History closing by this rule in a real window (the plan is unit tested; the History panel's width was seen shared in a screenshot); an interface scale above 100% in a narrow window.
+
+### M9: a dragged tab lands on the row under the pointer when tabs wrap (folio-5xd.5, ADR 0140 addendum)
+
+- Built: `TabInsertionGeometry` picks the row by the pointer's height (rows are found by height because WPF moves the selected tab's row next to the content), then the slot in that row; the insertion mark is drawn on that row, also in another window's strip. One-row strips are unchanged; right-to-left counts from the right edge.
+- Tests: `TabInsertionGeometryTests` (rows of different widths, gaps after the last tab of a row, above/below/between rows, the selected row drawn below, right to left, the tracker with wrapped strips), and a control test on a real wrapped strip. One existing control test was corrected (see the ADR addendum).
+- Not verified: a real mouse drag (tests send no input), a real right-to-left window, mixed-DPI monitors.

@@ -13,6 +13,8 @@ Folio was built in nine milestones, M0 to M8. The 0.9.0 entry below sums them up
 - **The PDF of a LaTeX document keeps updating while an agent is still writing its files.** Before, constant changes could keep it from ever appearing. While files are changing, the view says that it is compiling again, and errors from a half-written file no longer flash up. (folio-5xd.1, ADR 0202)
 - **Creating a chapter or bibliography that a LaTeX document already names** now updates the PDF. (folio-5xd.2, ADR 0202)
 - **A network drive that stops answering no longer holds up other files.** Files on your computer and on other drives keep updating, and a tab whose drive does not answer says "Not watching" until it does. Closing Folio no longer waits for file checks on such a drive. (folio-5xd.3, ADR 0858)
+- **Side panels no longer squeeze the document to nothing in a narrow window.** The folder tree gets narrower first, then the panels, and if that is not enough the panel you opened longest ago closes. What you typed in it is kept, and a wider window gives everything its usual width back. (folio-5xd.4, ADR 0859)
+- **Dragging a tab when the tabs wrap onto more rows** now drops it where you point, and the mark appears on that row. (folio-5xd.5, ADR 0140)
 
 ## [0.9.14] - 2026-12-21
 

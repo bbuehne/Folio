@@ -61,22 +61,28 @@ public interface ILatexBuild : IDisposable
     /// <summary>Progress of the running compile.</summary>
     event EventHandler<LatexCompileProgress>? Progress;
 
-    /// <summary>A compile finished (succeeded, failed, timed out or could not run). Cancelled compiles are not reported: a newer one follows.</summary>
+    /// <summary>
+    /// A compile finished (succeeded, failed, timed out or could not run). When a file changed while it ran,
+    /// <see cref="LatexCompileResult.SourcesChanged"/> is set and another compile follows. Not reported, because a newer compile
+    /// follows: a cancelled compile, and one that <see cref="LatexCompileStatus.Failed"/> while a file changed (it may have read a
+    /// half-written file).
+    /// </summary>
     event EventHandler<LatexCompileResult>? Completed;
 
     /// <summary>
     /// Asks for a build. <see cref="LatexBuildTrigger.Opened"/> and <see cref="LatexBuildTrigger.Manual"/> start one now; the others
-    /// after <see cref="LatexBuildOptions.Debounce"/>. Either way a compile already running is stale and is cancelled (its process
-    /// tree killed). <see cref="LatexBuildTrigger.Saved"/> also re-detects the root when that build starts, on a pool thread, so an
-    /// edited <c>% !TEX root</c> comment applies.
+    /// after <see cref="LatexBuildOptions.Debounce"/>. The first two cancel a running compile (its process tree is killed); the others
+    /// let it finish and build after it, so changes that never stop cannot keep a PDF from appearing.
+    /// <see cref="LatexBuildTrigger.Saved"/> also re-detects the root when its debounce ends, on a pool thread, so an edited
+    /// <c>% !TEX root</c> comment applies.
     /// </summary>
     void RequestBuild(LatexBuildTrigger trigger);
 }
 
 /// <summary>
-/// Compile on demand and on change (SPEC 5.5, ADR 0202): debounced, latest wins (a new request cancels the running compile
-/// and kills its process tree), one compile per root at a time, and the root plus every <c>\input</c>, <c>\include</c> and
-/// <c>.bib</c> it reads watched for changes.
+/// Compile on demand and on change (SPEC 5.5, ADR 0202): debounced, one compile per root at a time, and the root plus every
+/// <c>\input</c>, <c>\include</c> and <c>.bib</c> it names watched for changes, also those that do not exist yet. A change during a compile starts another one after it;
+/// only opening a document and the Build command cancel the running compile.
 /// </summary>
 public sealed class LatexBuildService : ILatexBuildService
 {
@@ -179,7 +185,8 @@ public sealed class LatexBuildService : ILatexBuildService
 
         if (created)
         {
-            build.WatchDependencies(LatexSources.FindDependencies(root.RootPath), beforeAnyCompile: true);
+            LatexInputs inputs = LatexSources.FindInputs(root.RootPath);
+            build.WatchDependencies([.. inputs.Found, .. inputs.Missing], beforeAnyCompile: true);
         }
 
         return build;
@@ -214,8 +221,11 @@ public sealed class LatexBuildService : ILatexBuildService
         private readonly ITimer _timer;
         private readonly Dictionary<string, IDisposable> _watches = new(PathIdentity.Comparer);
         private DateTimeOffset? _firstPendingRequest;
-        private CancellationTokenSource? _current;
+        private bool _startAfterCurrent; // the pending request is due, but a compile runs
+        private bool _rootCheckPending;  // a save is among the pending requests
+        private Run? _current;
         private Task _chain = Task.CompletedTask;
+        private Task _rootChecks = Task.CompletedTask;
         private bool _shutdown;
 
         public RootBuild(LatexBuildService owner, string rootPath)
@@ -243,26 +253,32 @@ public sealed class LatexBuildService : ILatexBuildService
                     return;
                 }
 
-                // Whatever is running now compiles content that is already stale.
-                _current?.Cancel();
-                DateTimeOffset now = _owner._time.GetUtcNow();
-                TimeSpan delay;
                 if (trigger is LatexBuildTrigger.Opened or LatexBuildTrigger.Manual)
                 {
-                    delay = TimeSpan.Zero;
-                }
-                else
-                {
-                    _firstPendingRequest ??= now;
-                    DateTimeOffset due = now + _owner._options.Debounce;
-                    DateTimeOffset cap = _firstPendingRequest.Value + _owner._options.MaxDelay;
-                    delay = (due < cap ? due : cap) - now;
+                    StartLocked();
+                    return;
                 }
 
+                if (_current is { } run)
+                {
+                    if (!run.Started)
+                    {
+                        return; // it has read nothing yet: it compiles this change
+                    }
+
+                    run.SourcesChanged = true;
+                }
+
+                DateTimeOffset now = _owner._time.GetUtcNow();
+                _firstPendingRequest ??= now;
+                _rootCheckPending |= trigger == LatexBuildTrigger.Saved;
+                _startAfterCurrent = false; // wait for quiet again, but no longer than the cap
+                DateTimeOffset due = now + _owner._options.Debounce;
+                DateTimeOffset cap = _firstPendingRequest.Value + _owner._options.MaxDelay;
+                TimeSpan delay = (due < cap ? due : cap) - now;
                 if (delay <= TimeSpan.Zero)
                 {
-                    _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-                    StartLocked();
+                    DueLocked();
                 }
                 else
                 {
@@ -275,9 +291,10 @@ public sealed class LatexBuildService : ILatexBuildService
         /// Watches exactly <paramref name="paths"/> and the root. Starting a watch hashes the file, so that happens outside
         /// <see cref="_gate"/>, which <see cref="Request"/> takes on the UI thread. Pool threads only.
         /// </summary>
-        /// <param name="paths">The files the document reads.</param>
-        /// <param name="beforeAnyCompile">The scan made when the root was opened: ignored once a compile reported its files.</param>
-        public void WatchDependencies(IEnumerable<string> paths, bool beforeAnyCompile = false)
+        /// <param name="paths">The files the document reads, or would read if they existed.</param>
+        /// <param name="beforeAnyCompile">The scan made when the root was opened: ignored once a compile looked at its files.</param>
+        /// <param name="keepOthers">Keep the watches that are not in <paramref name="paths"/>.</param>
+        public void WatchDependencies(IEnumerable<string> paths, bool beforeAnyCompile = false, bool keepOthers = false)
         {
             var wanted = new HashSet<string>(paths, PathIdentity.Comparer) { RootPath };
             lock (_watchGate)
@@ -296,7 +313,7 @@ public sealed class LatexBuildService : ILatexBuildService
                         return;
                     }
 
-                    foreach (string gone in _watches.Keys.Where(k => !wanted.Contains(k)).ToList())
+                    foreach (string gone in keepOthers ? [] : _watches.Keys.Where(k => !wanted.Contains(k)).ToList())
                     {
                         _watches[gone].Dispose();
                         _watches.Remove(gone);
@@ -325,7 +342,7 @@ public sealed class LatexBuildService : ILatexBuildService
 
         public async Task ShutdownAsync()
         {
-            Task chain;
+            Task running;
             lock (_gate)
             {
                 if (_shutdown)
@@ -334,7 +351,7 @@ public sealed class LatexBuildService : ILatexBuildService
                 }
 
                 _shutdown = true;
-                _current?.Cancel();
+                _current?.Cancellation.Cancel();
                 _timer.Dispose();
                 foreach (IDisposable watch in _watches.Values)
                 {
@@ -342,12 +359,12 @@ public sealed class LatexBuildService : ILatexBuildService
                 }
 
                 _watches.Clear();
-                chain = _chain;
+                running = Task.WhenAll(_chain, _rootChecks);
             }
 
             try
             {
-                await chain.ConfigureAwait(false);
+                await running.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -359,61 +376,111 @@ public sealed class LatexBuildService : ILatexBuildService
         {
             lock (_gate)
             {
-                if (_shutdown)
+                if (_shutdown || _firstPendingRequest is null)
                 {
-                    return;
+                    return; // closed, or a build that started meanwhile covers the change
                 }
 
-                StartLocked();
+                DueLocked();
             }
         }
 
-        /// <summary>Starts a compile after the current one (already cancelled) has finished. Caller holds <see cref="_gate"/>.</summary>
-        private void StartLocked()
+        /// <summary>The pending changes have waited long enough: compile now, or as soon as the running compile ends. Caller holds <see cref="_gate"/>.</summary>
+        private void DueLocked()
         {
-            _firstPendingRequest = null;
-            _current?.Cancel();
-            var cts = new CancellationTokenSource();
-            _current = cts;
-            Task previous = _chain;
-            _chain = Task.Run(() => RunAfterAsync(previous, cts));
+            _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            if (_current is null)
+            {
+                StartLocked();
+                return;
+            }
+
+            _startAfterCurrent = true;
+            if (_rootCheckPending)
+            {
+                // The saved document may belong to another root now: it must not wait for this root's compile.
+                _rootCheckPending = false;
+                Task previous = _rootChecks;
+                _rootChecks = Task.Run(async () =>
+                {
+                    await previous.ConfigureAwait(false);
+                    RecheckRoots();
+                });
+            }
         }
 
-        private async Task RunAfterAsync(Task previous, CancellationTokenSource cts)
+        /// <summary>Starts a compile of everything requested so far; a running one is cancelled and finishes first. Caller holds <see cref="_gate"/>.</summary>
+        private void StartLocked()
+        {
+            _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _firstPendingRequest = null;
+            _startAfterCurrent = false;
+            _rootCheckPending = false; // every run looks for the root first
+            _current?.Cancellation.Cancel();
+            var run = new Run();
+            _current = run;
+            Task previous = _chain;
+            _chain = Task.Run(() => RunAfterAsync(previous, run));
+        }
+
+        /// <summary>A saved document may name another root now. Its handle then moves to that root's build and starts it. Reads files.</summary>
+        private void RecheckRoots()
+        {
+            foreach (Handle handle in SnapshotHandles())
+            {
+                try
+                {
+                    handle.RecheckRoot();
+                }
+                catch (Exception ex)
+                {
+                    _owner._log.LogError(ex, "Looking for the root document of {Path} failed", LogPrivacy.HashPath(handle.SourcePath));
+                }
+            }
+        }
+
+        private async Task RunAfterAsync(Task previous, Run run)
         {
             try
             {
-                await previous.ConfigureAwait(false); // the stale compile was cancelled; wait until its process is gone
+                await previous.ConfigureAwait(false); // it has finished or was cancelled; wait until its process is gone
             }
             catch (Exception)
             {
                 // Reported by its own run.
             }
 
+            CancellationToken cancellation = run.Cancellation.Token;
             try
             {
-                if (cts.IsCancellationRequested)
+                lock (_gate)
                 {
-                    return;
+                    if (cancellation.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    run.Started = true; // from here on a change needs another compile
                 }
 
-                // A saved document may name another root now. Its handle then moves to that root's build and starts it.
-                foreach (Handle handle in SnapshotHandles())
-                {
-                    handle.RecheckRoot();
-                }
-
-                if (cts.IsCancellationRequested)
+                RecheckRoots();
+                if (cancellation.IsCancellationRequested)
                 {
                     return;
                 }
 
                 IsBuilding = true;
                 var progress = new HandlerProgress(this);
+                Dictionary<string, (long, DateTime)?> before = [];
+                LatexInputs inputs = new([], []);
                 LatexCompileResult result;
                 try
                 {
-                    result = await _owner._compiler.CompileAsync(RootPath, progress, cts.Token).ConfigureAwait(false);
+                    // Watched before the compile reads them, so no change to a file the document names only now is missed.
+                    inputs = LatexSources.FindInputs(RootPath);
+                    WatchDependencies([.. inputs.Found, .. inputs.Missing], keepOthers: true);
+                    before = StampWatchedFiles();
+                    result = await _owner._compiler.CompileAsync(RootPath, progress, cancellation).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -427,30 +494,89 @@ public sealed class LatexBuildService : ILatexBuildService
                     return;
                 }
 
-                if (result.Status == LatexCompileStatus.Cancelled || cts.IsCancellationRequested)
+                if (result.Status == LatexCompileStatus.Cancelled || cancellation.IsCancellationRequested)
                 {
                     return;
                 }
 
-                WatchDependencies(result.Dependencies);
+                if (!ChangedDuring(run) && before.Any(f => Stamp(f.Key) != f.Value))
+                {
+                    Request(LatexBuildTrigger.DependencyChanged); // the watcher has not reported it yet
+                }
+
+                if (result.Status == LatexCompileStatus.Failed && ChangedDuring(run))
+                {
+                    // It may have read a half-written file. The compile that follows says whether the error is real.
+                    _owner._log.LogInformation("LaTeX compile of {Root} failed while its files changed; compiling again", LogPrivacy.HashPath(RootPath));
+                    return;
+                }
+
+                WatchDependencies([.. result.Dependencies, .. inputs.Missing]);
+                if (ChangedDuring(run))
+                {
+                    result = result with { SourcesChanged = true };
+                }
+
+                if (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 LastResult = result;
                 foreach (Handle handle in SnapshotHandles())
                 {
-                    handle.RaiseCompleted(result);
+                    handle.RaiseCompleted(this, result);
                 }
             }
             finally
             {
                 lock (_gate)
                 {
-                    if (ReferenceEquals(_current, cts))
+                    if (ReferenceEquals(_current, run))
                     {
                         _current = null;
                         IsBuilding = false;
+                        if (_startAfterCurrent && !_shutdown)
+                        {
+                            StartLocked();
+                        }
                     }
                 }
 
-                cts.Dispose();
+                run.Cancellation.Dispose();
+            }
+        }
+
+        private bool ChangedDuring(Run run)
+        {
+            lock (_gate)
+            {
+                return run.SourcesChanged;
+            }
+        }
+
+        private Dictionary<string, (long Length, DateTime LastWriteUtc)?> StampWatchedFiles()
+        {
+            string[] paths;
+            lock (_gate)
+            {
+                paths = [.. _watches.Keys];
+            }
+
+            return paths.ToDictionary(p => p, Stamp, PathIdentity.Comparer);
+        }
+
+        /// <summary>The size and time of a file, or null when there is none (or it cannot be looked at).</summary>
+        private static (long Length, DateTime LastWriteUtc)? Stamp(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                return file.Exists ? (file.Length, file.LastWriteTimeUtc) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
             }
         }
 
@@ -470,6 +596,18 @@ public sealed class LatexBuildService : ILatexBuildService
             }
         }
 
+        /// <summary>One compile, from its start to the end of its report. Guarded by <see cref="_gate"/>.</summary>
+        private sealed class Run
+        {
+            public CancellationTokenSource Cancellation { get; } = new();
+
+            /// <summary>It may have read files: a later change is not in its result.</summary>
+            public bool Started { get; set; }
+
+            /// <summary>A change was reported since <see cref="Started"/>.</summary>
+            public bool SourcesChanged { get; set; }
+        }
+
         private sealed class HandlerProgress(RootBuild build) : IProgress<LatexCompileProgress>
         {
             public void Report(LatexCompileProgress value) => build.RaiseProgress(value);
@@ -481,6 +619,7 @@ public sealed class LatexBuildService : ILatexBuildService
         private readonly object _gate = new();
         private RootBuild? _build;
         private bool _disposed;
+        private readonly object _recheckGate = new(); // held while files are read; never taken on a caller's (UI) thread
         private int _recheckRoot;
 
         public string SourcePath { get; } = sourcePath;
@@ -521,10 +660,18 @@ public sealed class LatexBuildService : ILatexBuildService
         }
 
         /// <summary>
-        /// After a save: finds the root again and, when it is another one, moves there and builds it. Called by the build that is about
-        /// to start, on a pool thread, one at a time per build.
+        /// After a save: finds the root again and, when it is another one, moves there and builds it. Pool threads only. One at a time,
+        /// so the root found after the latest save is the one that stays.
         /// </summary>
         public void RecheckRoot()
+        {
+            lock (_recheckGate)
+            {
+                RecheckRootLocked();
+            }
+        }
+
+        private void RecheckRootLocked()
         {
             if (Interlocked.Exchange(ref _recheckRoot, 0) == 0)
             {
@@ -579,7 +726,19 @@ public sealed class LatexBuildService : ILatexBuildService
 
         public void RaiseProgress(LatexCompileProgress value) => Progress?.Invoke(this, value);
 
-        public void RaiseCompleted(LatexCompileResult value) => Completed?.Invoke(this, value);
+        /// <summary>Reports a result of <paramref name="from"/>, unless this document has moved to another root's build meanwhile.</summary>
+        public void RaiseCompleted(RootBuild from, LatexCompileResult value)
+        {
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_build, from))
+                {
+                    return;
+                }
+            }
+
+            Completed?.Invoke(this, value);
+        }
 
         public void Dispose()
         {

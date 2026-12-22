@@ -3972,5 +3972,17 @@ Built: when `bridge.hello` fails with `version_mismatch` (host version read from
 ### M9: links in the LaTeX PDF view ask first (folio-1e7, ADR 0857 addendum)
 
 - Built (owner decision q71): the PDF view uses the prompt, the site list and the quiet time of the HTML view, through one shared `ExternalLinkFollower`.
-- Tests: ViewModels session tests; the HTML view's tests are unchanged.
-- Not verified: a click on a link in a real compiled PDF, and the look of the notice row.
+- Tests: ViewModels session tests, and a window test that clicks a link in a real PDF (the prompt is faked there).
+- Not verified: the look of the notice row.
+
+### M9: the LaTeX PDF updates while its files keep changing (folio-5xd.1, ADR 0202 addendum)
+
+- Built: a save or a changed file lets the running compile finish and starts one more after it; Build and opening a document still cancel it. A result whose sources changed meanwhile carries `SourcesChanged`; a failure during a change is not reported, the next compile is. Named files are watched before each compile.
+- Tests: Core `LatexBuildServiceTests` with a fake clock, compiler and watcher. Corrected because it asserted the old behaviour: the test that expected a save to cancel the compile now uses Build.
+- Not verified: with the real Tectonic under a writing agent.
+
+### M9: a LaTeX chapter that does not exist yet is watched (folio-5xd.2, ADR 0202 addendum)
+
+- Built: files that `\input`, `\include`, `\subfile` and the bibliography commands name are watched before they exist (at most 64 per document, also in a folder that does not exist yet); creating one starts a build. Names on another network place are still refused from their text.
+- Tests: Core `LatexSourcesTests`, `LatexNamedPathTests`, `LatexBuildServiceTests` (fake watcher, and the real one for a missing file and a missing folder).
+- Not covered: pictures that do not exist yet. Not verified: with the real Tectonic.

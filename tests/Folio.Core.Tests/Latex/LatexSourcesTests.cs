@@ -114,6 +114,35 @@ public class LatexSourcesTests
     }
 
     [Fact]
+    public void Missing_inputs_are_listed_apart_from_the_dependencies()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"),
+            "\\documentclass{article}\n\\input{a}\\include{chapters/later}\\input{table.txt}\\input{new.tex}\\input{#1}\n% \\input{commented}\n\\bibliography{refs,lib}\n");
+        File.WriteAllText(temp.File("a.tex"), "\\input{chapters/later}\\input{deep}\n"); // relative to the root's folder; named twice
+        File.WriteAllText(temp.File("lib.bib"), "@book{x,}");
+
+        LatexInputs inputs = LatexSources.FindInputs(temp.File("main.tex"));
+
+        Assert.Equal(LatexSources.FindDependencies(temp.File("main.tex")), inputs.Found);
+        Assert.Equal(
+            new[] { Path.Combine("chapters", "later.tex"), "deep.tex", "new.tex", "refs.bib", "table.txt", "table.txt.tex" },
+            inputs.Missing.Select(p => Path.GetRelativePath(temp.Path, p)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Missing_inputs_are_limited_and_must_be_possible_file_names()
+    {
+        using var temp = new TempDirectory();
+        string names = string.Concat(Enumerable.Range(0, 500).Select(i => $"\\input{{part{i}}}\n"));
+        File.WriteAllText(temp.File("many.tex"), names);
+        File.WriteAllText(temp.File("odd.tex"), "\\input{a\0b}\\input{folder/}\\input{ok}\n" + (OperatingSystem.IsWindows() ? "\\input{a*b}\\input{x:y:z}\\input{a|b.txt}\n" : string.Empty));
+
+        Assert.Equal(LatexSources.MaxMissingInputs, LatexSources.FindInputs(temp.File("many.tex")).Missing.Count);
+        Assert.Equal([temp.File("ok.tex")], LatexSources.FindInputs(temp.File("odd.tex")).Missing);
+    }
+
+    [Fact]
     public void Makefile_rules_from_tectonic_are_mapped_back_from_the_output_folder()
     {
         using var temp = new TempDirectory();

@@ -8,7 +8,10 @@ namespace Folio.Core.Latex;
 /// <summary>Tells the LaTeX build service when a file a document reads has changed (a seam: tests use a fake).</summary>
 public interface ILatexDependencyWatcher : IAsyncDisposable
 {
-    /// <summary>Calls <paramref name="onChanged"/> (on any thread) whenever the content of <paramref name="path"/> changes, until the handle is disposed.</summary>
+    /// <summary>
+    /// Calls <paramref name="onChanged"/> (on any thread) whenever the content of <paramref name="path"/> changes, until the handle is
+    /// disposed. The file, and its folder, need not exist: its creation is a change.
+    /// </summary>
     IDisposable Watch(string path, Action onChanged);
 }
 
@@ -18,6 +21,12 @@ public interface ILatexDependencyWatcher : IAsyncDisposable
 /// </summary>
 public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
 {
+    /// <summary>
+    /// Given to the monitor as the known hash of a file that does not exist. No content has it, so a file created before the monitor's
+    /// first look is a change too; without it that content would silently become the baseline.
+    /// </summary>
+    private const string MissingHash = "missing";
+
     private readonly FileChangeMonitor _monitor;
     private readonly Dictionary<string, List<Action>> _callbacks = new(PathPolicy.Comparer);
     private readonly object _gate = new();
@@ -36,6 +45,7 @@ public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
     {
         ArgumentNullException.ThrowIfNull(onChanged);
         string key = PathPolicy.Normalize(path);
+        bool first;
         lock (_gate)
         {
             if (!_callbacks.TryGetValue(key, out List<Action>? list))
@@ -43,11 +53,14 @@ public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
                 _callbacks[key] = list = [];
             }
 
+            first = list.Count == 0;
             list.Add(onChanged);
         }
 
         // Hash the file now, so a change between this call and the monitor's first look is reported, not taken as the baseline.
-        IDisposable monitorHandle = _monitor.WatchFile(key, TryHash(key));
+        // When it is watched already, the monitor knows better than "missing" what was there.
+        string? known = File.Exists(key) ? TryHash(key) : first ? MissingHash : null;
+        IDisposable monitorHandle = _monitor.WatchFile(key, known);
         return new Subscription(() =>
         {
             monitorHandle.Dispose();
@@ -107,7 +120,7 @@ public sealed class FileChangeMonitorDependencyWatcher : ILatexDependencyWatcher
             {
                 FileChangeKind.Changed => true,
                 FileChangeKind.Reappeared => change.ContentDiffers,
-                FileChangeKind.Deleted => true,
+                FileChangeKind.Deleted => change.PreviousSha256 != MissingHash, // else it was never there
                 _ => false,
             };
             if (!relevant)

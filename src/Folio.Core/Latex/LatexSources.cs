@@ -27,6 +27,11 @@ public enum LatexRootSource
 /// <param name="Problem">A message for the user when a magic comment named a file that does not exist or that Folio does not open; null otherwise.</param>
 public sealed record LatexRoot(string RootPath, LatexRootSource Source, string? Problem = null);
 
+/// <summary>The files a document names (<see cref="LatexSources.FindInputs"/>).</summary>
+/// <param name="Found">Those that exist, with the root itself.</param>
+/// <param name="Missing">Full paths at which a named file would be read if it existed.</param>
+internal sealed record LatexInputs(IReadOnlyList<string> Found, IReadOnlyList<string> Missing);
+
 /// <summary>
 /// Reads .tex sources for root detection and dependency discovery (ADR 0202). Every read is a shared read of at most
 /// <see cref="MaxSourceBytes"/> (ADR 0814); nothing is ever written.
@@ -43,6 +48,9 @@ public static partial class LatexSources
     private const int MaxParentLevels = 3;
     private const int MaxCandidatesPerFolder = 200;
     private const int MaxDependencyFiles = 2000;
+
+    /// <summary>The most missing files that <see cref="FindInputs"/> returns: each one costs a watch.</summary>
+    internal const int MaxMissingInputs = 64;
 
     /// <summary>What the user can do about a network path named in a document.</summary>
     internal const string NetworkAdvice =
@@ -152,7 +160,19 @@ public static partial class LatexSources
     /// looking at it (<see cref="LatexNamedPath"/>).
     /// </summary>
     /// <param name="rootPath">The root document (full path).</param>
-    public static IReadOnlyList<string> FindDependencies(string rootPath) => Scan(rootPath, networkInputs: null);
+    public static IReadOnlyList<string> FindDependencies(string rootPath) => Scan(rootPath);
+
+    /// <summary>
+    /// <see cref="FindDependencies"/> and the files that the same commands name but that do not exist (yet), so that a watcher can say when
+    /// one is created. For a missing name that is the name with the default extension, as TeX looks for it first, and the name as
+    /// written when it has another extension. At most <see cref="MaxMissingInputs"/>; the rest is left out.
+    /// </summary>
+    /// <param name="rootPath">The root document (full path).</param>
+    internal static LatexInputs FindInputs(string rootPath)
+    {
+        var missing = new List<string>();
+        return new LatexInputs(Scan(rootPath, missing: missing), missing);
+    }
 
     /// <summary>
     /// The names of files on another network place that a root document or a file it includes reads (the commands of
@@ -163,11 +183,11 @@ public static partial class LatexSources
     public static IReadOnlyList<string> FindNetworkInputs(string rootPath)
     {
         var names = new List<string>();
-        Scan(rootPath, names);
+        Scan(rootPath, networkInputs: names);
         return names;
     }
 
-    private static List<string> Scan(string rootPath, List<string>? networkInputs)
+    private static List<string> Scan(string rootPath, List<string>? networkInputs = null, List<string>? missing = null)
     {
         string root = Path.GetFullPath(rootPath);
         string baseDir = Path.GetDirectoryName(root)!;
@@ -215,7 +235,13 @@ public static partial class LatexSources
                         }
 
                         NoteIfNetwork(name);
-                        string? resolved = ResolveInput(baseDir, name, bib ? ".bib" : ".tex");
+                        string extension = bib ? ".bib" : ".tex";
+                        string? resolved = ResolveInput(baseDir, name, extension);
+                        if (resolved is null && missing is not null)
+                        {
+                            NoteMissing(name, extension);
+                        }
+
                         if (resolved is not null && seen.Add(resolved))
                         {
                             found.Add(resolved);
@@ -230,6 +256,32 @@ public static partial class LatexSources
         }
 
         return found;
+
+        void NoteMissing(string name, string extension)
+        {
+            if (LatexNamedPath.Resolve(name.Trim('"'), baseDir, out _) is not { } full || !IsPossibleFile(full))
+            {
+                return; // on another network place, or no file can have this name
+            }
+
+            if (!full.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                AddMissing(full + extension);
+            }
+
+            if (Path.HasExtension(full))
+            {
+                AddMissing(full);
+            }
+        }
+
+        void AddMissing(string path)
+        {
+            if (missing!.Count < MaxMissingInputs && !missing.Contains(path, PathIdentity.Comparer))
+            {
+                missing.Add(path);
+            }
+        }
 
         void NoteIfNetwork(string name)
         {
@@ -333,6 +385,15 @@ public static partial class LatexSources
         }
 
         return null;
+    }
+
+    /// <summary>False for a name such as <c>a*b</c> or <c>a:b</c>, or one that ends in a separator.</summary>
+    private static bool IsPossibleFile(string full)
+    {
+        string root = Path.GetPathRoot(full) ?? string.Empty;
+        return !Path.EndsInDirectorySeparator(full)
+            && full[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .All(part => part.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
     }
 
     private static string? ResolveInput(string baseDir, string name, string defaultExtension)

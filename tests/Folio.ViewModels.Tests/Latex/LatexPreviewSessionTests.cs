@@ -72,6 +72,9 @@ public sealed class LatexPreviewSessionTests : IDisposable
     /// <summary>Inline here; the tests of the opening itself hold it back.</summary>
     private Func<Func<ILatexBuild>, Task<ILatexBuild>> _openBuild = open => Task.FromResult(open());
 
+    /// <summary>Holds back reading the PDF; null reads it at once.</summary>
+    private Func<string, Task<byte[]>>? _readPdf;
+
     private LatexPreviewSession Start(DocumentTabViewModel tab, bool withServices = true)
     {
         _engine ??= new LatexEngineViewModel(_tectonic, _dispatcher, NullLogger.Instance);
@@ -85,7 +88,7 @@ public sealed class LatexPreviewSessionTests : IDisposable
         };
         var session = new LatexPreviewSession(tab, _context, _dispatcher, NullLogger.Instance, new LatexPreviewSessionOptions
         {
-            ReadPdf = (path, _) => Task.FromResult(_pdfs[path]),
+            ReadPdf = (path, _) => _readPdf?.Invoke(path) ?? Task.FromResult(_pdfs[path]),
             OpenBuild = _openBuild,
             TimeProvider = _time,
         });
@@ -478,6 +481,48 @@ public sealed class LatexPreviewSessionTests : IDisposable
         Assert.False(session.IsStale);
         Assert.Equal("No problems", session.DiagnosticsSummary);
         Assert.Empty(session.Diagnostics);
+    }
+
+    [Fact]
+    public async Task A_pdf_whose_files_changed_meanwhile_is_shown_but_not_as_current()
+    {
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        FakeBuild build = _builds.Opened[0];
+        session.Tab.ApplyEdits([new TextEdit(1, 1, 1, 1, "% edited\n")]);
+        Assert.True(await session.Tab.SaveAsync(TestContext.Current.CancellationToken));
+
+        build.Complete(Success([1]) with { SourcesChanged = true });
+        await WaitForPdfAsync(1);
+        Assert.Equal([1], session.GetPdfBytes(1));
+        Assert.Equal(LatexViewStatus.Compiling, session.Status);
+        Assert.Equal("The files changed. Compiling again…", session.StatusText);
+        Assert.Null(session.GetCompiledPdf().Pdf);
+
+        build.Complete(Success([2]));
+        await WaitForPdfAsync(2);
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
+        Assert.Equal([2], session.GetCompiledPdf().Pdf);
+    }
+
+    [Fact]
+    public async Task A_pdf_that_is_read_after_the_next_compile_started_does_not_say_compiled()
+    {
+        LatexPreviewSession session = await InstalledAndBuildingAsync();
+        FakeBuild build = _builds.Opened[0];
+        LatexCompileResult first = Success([1]);
+        var read = new TaskCompletionSource<byte[]>();
+        _readPdf = _ => read.Task;
+        build.Complete(first);
+        build.RaiseProgress(new LatexCompileProgress(LatexCompilePhase.Compiling, "Compiling"));
+        read.SetResult([1]);
+        await WaitForPdfAsync(1);
+        Assert.Equal(LatexViewStatus.Compiling, session.Status);
+        Assert.Null(session.GetCompiledPdf().Pdf);
+
+        _readPdf = null;
+        build.Complete(Success([2]));
+        await WaitForPdfAsync(2);
+        Assert.Equal(LatexViewStatus.Succeeded, session.Status);
     }
 
     [Fact]

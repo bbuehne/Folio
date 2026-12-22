@@ -161,6 +161,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private long _pageCountRevision;
     private int _pageCount;
     private bool _saveBuildPending;
+    private bool _newerCompile;     // a compile started after the newest result: that result is not current any more
     private double _zoom;
     private bool _dark;
     private string _emptyNote = NoteFor(default); // NoPdfNote for the web thread (written on the UI thread)
@@ -734,6 +735,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             return;
         }
 
+        _newerCompile = true;
         _build.RequestBuild(LatexBuildTrigger.Manual);
         SetStatus(LatexViewStatus.Waiting, "Compiling…");
     }
@@ -909,6 +911,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     private void DropBuild()
     {
         _saveBuildPending = false;
+        _newerCompile = false;
         _savedWhileOpening = false;
         _buildOpening++;
         _buildPath = null;
@@ -930,6 +933,7 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
             return;
         }
 
+        _newerCompile = true;
         PackagesDownloaded = progress.FilesDownloaded;
         string text = progress.Phase switch
         {
@@ -946,7 +950,8 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
     {
         if (!_disposed && ReferenceEquals(sender, _build))
         {
-            _saveBuildPending = false;
+            _saveBuildPending &= result.SourcesChanged; // then the saved text may not be in it; another compile follows
+            _newerCompile = false;
             Apply(result);
         }
     });
@@ -1037,8 +1042,17 @@ public sealed partial class LatexPreviewSession : ObservableObject, IDisposable
 
         HasPdf = true;
         IsStale = false;
-        string compiled = WarningCount > 0 ? $"Compiled with {Count(WarningCount, "warning")}" : "Compiled";
-        SetStatus(LatexViewStatus.Succeeded, compiled + $" in {result.Timings.Total.TotalSeconds:0.0} s." + (_build?.Root.Problem is { } problem ? " " + problem : string.Empty));
+        if (result.SourcesChanged)
+        {
+            // Shown, but not as current: export and print wait for the compile that follows (folio-5xd.1).
+            SetStatus(LatexViewStatus.Compiling, "The files changed. Compiling again…");
+        }
+        else if (!_newerCompile) // else the status is already that of the compile now running
+        {
+            string compiled = WarningCount > 0 ? $"Compiled with {Count(WarningCount, "warning")}" : "Compiled";
+            SetStatus(LatexViewStatus.Succeeded, compiled + $" in {result.Timings.Total.TotalSeconds:0.0} s." + (_build?.Root.Problem is { } problem ? " " + problem : string.Empty));
+        }
+
         _log.LogInformation("PDF view of {Title}: revision {Revision} ({Bytes} bytes), {Warnings} warnings", _tab.Title, state.Revision, bytes.Length, WarningCount);
         PdfChanged?.Invoke(this, state);
         if (_pendingForward is { } pending)

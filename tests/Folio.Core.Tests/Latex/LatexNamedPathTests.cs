@@ -85,6 +85,16 @@ public sealed class LatexNamedPathTests
     }
 
     [Fact]
+    public void Missing_files_on_a_network_place_are_not_candidates_to_watch()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("main.tex"),
+            $"\\input{{//server/share/new}}\\include{{{Device(temp.File("new.tex"))}}}\\bibliography{{//server/share/refs}}\\input{{here}}\n");
+
+        Assert.Equal([temp.File("here.tex")], LatexSources.FindInputs(temp.File("main.tex")).Missing);
+    }
+
+    [Fact]
     public void Makefile_rules_synctex_names_and_log_names_on_a_network_place_are_ignored()
     {
         using var temp = new TempDirectory();

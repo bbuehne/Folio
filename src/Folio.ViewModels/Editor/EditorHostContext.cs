@@ -36,10 +36,11 @@ public sealed class EditorHostContext
     private string _userCss = string.Empty;
     private bool _customCssEnabled;
     private string _customCss = string.Empty;
+    private IReadOnlyList<ForwardedShortcut> _shortcuts;
 
     /// <param name="theme">The theme in effect now.</param>
     /// <param name="settings">The settings in effect now.</param>
-    /// <param name="commands">Command table; every command with a default gesture is forwarded by the page (ADR 0025, 0123).</param>
+    /// <param name="commands">Command table; every command with a shortcut is forwarded by the page (ADR 0025, 0123), and changes are followed (ADR 0866).</param>
     /// <param name="locale">BCP 47 tag; null uses the current UI culture.</param>
     /// <param name="clipboard">The clipboard the host reads for paste-image (ADR 0244); null answers every paste-image request with an error.</param>
     public EditorHostContext(ThemeInfo theme, CoreSettings settings, ICommandRegistry commands, string? locale = null, IClipboard? clipboard = null)
@@ -54,7 +55,8 @@ public sealed class EditorHostContext
         _allowRemoteContent = settings.Markdown.AllowRemoteContent;
         _html = new HtmlViewSettings(settings.Html.ScriptsEnabledByDefault, settings.Html.AllowRemoteContent);
         _customCssEnabled = settings.Markdown.CustomCss;
-        ForwardedShortcuts = EditorShortcuts.FromCommands(commands.Commands);
+        _shortcuts = EditorShortcuts.FromCommands(commands.Commands);
+        commands.ShortcutsChanged += (_, _) => UpdateShortcuts(commands); // both live as long as the app
         Locale = string.IsNullOrEmpty(locale) ? CurrentLocale() : locale;
         Clipboard = clipboard;
     }
@@ -72,14 +74,32 @@ public sealed class EditorHostContext
     /// <summary>The <c>editor.zoom</c> setting: the zoom of a view that has no saved view state.</summary>
     public double DefaultZoom => Volatile.Read(ref _zoom);
 
-    /// <summary>Chords the page forwards as <c>command.invoke</c>. Fixed for the process: the command table does not
-    /// change at runtime in M1 (a user keybinding table would need a new message, ADR 0123).</summary>
-    public IReadOnlyList<ForwardedShortcut> ForwardedShortcuts { get; }
+    /// <summary>
+    /// The chords the page forwards as <c>command.invoke</c>, as they are now (ADR 0123, 0866). A new list replaces the old one when the
+    /// user changes a shortcut, so two reads that give the same object are the same table. An entry without a command id says that the
+    /// chord is the editor's (<see cref="EditorShortcuts.FromCommands"/>).
+    /// </summary>
+    public IReadOnlyList<ForwardedShortcut> ForwardedShortcuts => Volatile.Read(ref _shortcuts);
+
+    /// <summary>Raised after <see cref="ForwardedShortcuts"/> changed: open pages get the new table (<c>shortcuts.changed</c>).</summary>
+    public event EventHandler? ForwardedShortcutsChanged;
+
+    private void UpdateShortcuts(ICommandRegistry commands)
+    {
+        IReadOnlyList<ForwardedShortcut> next = EditorShortcuts.FromCommands(commands.Commands);
+        if (!next.SequenceEqual(ForwardedShortcuts))
+        {
+            Volatile.Write(ref _shortcuts, next);
+            ForwardedShortcutsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     /// <summary>Whether the page may run <paramref name="commandId"/> with <paramref name="args"/>: only what the page itself sends, the
-    /// commands of <see cref="ForwardedShortcuts"/> and Copy as Rich Text, with no argument but the region a key came from (ADR 0025).</summary>
+    /// commands of <see cref="ForwardedShortcuts"/> and Copy as Rich Text, with no argument but the region a key came from (ADR 0025). The
+    /// current table counts: a command that lost its shortcut is refused at once, also when the page has not heard of it yet.</summary>
     public bool PageMayInvoke(string commandId, IReadOnlyDictionary<string, string>? args) =>
-        (commandId == CommandIds.MarkdownCopyRichText || ForwardedShortcuts.Any(s => s.CommandId == commandId))
+        !string.IsNullOrEmpty(commandId)
+        && (commandId == CommandIds.MarkdownCopyRichText || ForwardedShortcuts.Any(s => s.CommandId == commandId))
         && (args is null || args.Keys.All(key => key == FocusRegions.FromArgument));
 
     public string Locale { get; }
@@ -338,21 +358,49 @@ public static class EditorShortcuts
     };
 
     /// <summary>
-    /// The forwarded table for <paramref name="commands"/>: every command whose default gesture has Ctrl or Alt, or is a
+    /// The keys that zoom by themselves in a page and in the isolated views, by the command whose default shortcut they go with
+    /// (SPEC 5.2, ADR 0123, 0734): the shortcut's own chord first, then the number pad and Shift variants.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string[]> ZoomChords { get; } = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        [CommandIds.ViewZoomIn] = ["Ctrl+Equal", "Ctrl+Shift+Equal", "Ctrl+NumpadAdd"],
+        [CommandIds.ViewZoomOut] = ["Ctrl+Minus", "Ctrl+NumpadSubtract"],
+        [CommandIds.ViewZoomReset] = ["Ctrl+Digit0", "Ctrl+Numpad0"],
+    };
+
+    /// <summary>True while <paramref name="command"/> has the shortcut it ships with; only then do its other zoom keys work too (ADR 0866).</summary>
+    public static bool HasDefaultShortcut(FolioCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        return Gesture.Same(command.Shortcut, command.DefaultGesture);
+    }
+
+    /// <summary>
+    /// The forwarded table for <paramref name="commands"/>: every command whose shortcut has Ctrl or Alt, or is a
     /// function key. Bare keys and Shift-only chords are typing and stay with Monaco; Windows-key chords belong to the
-    /// OS and are never intercepted by the page.
+    /// OS and are never intercepted by the page. When the user moved or removed the shortcut of a zoom command, the page's own zoom keys
+    /// for it are listed without a command id, so the page leaves them to the editor (ADR 0866).
     /// </summary>
     public static IReadOnlyList<ForwardedShortcut> FromCommands(IEnumerable<FolioCommand> commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
         var result = new List<ForwardedShortcut>();
+        var released = new List<string>();
         foreach (FolioCommand command in commands)
         {
-            if (command.DefaultGesture is { } gesture && ToChord(gesture) is { } chord)
+            if (command.Shortcut is { } gesture && ToChord(gesture) is { } chord)
             {
                 result.Add(new ForwardedShortcut { Chord = chord, CommandId = command.Id });
             }
+
+            if (ZoomChords.TryGetValue(command.Id, out string[]? zoom) && !HasDefaultShortcut(command))
+            {
+                released.AddRange(zoom);
+            }
         }
+
+        result.AddRange(released.Where(chord => result.All(s => s.Chord != chord)).ToArray()
+            .Select(chord => new ForwardedShortcut { Chord = chord, CommandId = string.Empty }));
 
         return result;
     }

@@ -328,8 +328,14 @@ public sealed record SettingsWindowServices
     /// <summary>Whether this build has release notes to show; null means always when <see cref="ShowWhatsNew"/> is set.</summary>
     public Func<bool>? CanShowWhatsNew { get; init; }
 
-    /// <summary>Opens the Command Palette, which lists every command with its shortcut; null disables "Show keyboard shortcuts".</summary>
+    /// <summary>Opens the Command Palette, which lists every command and its shortcut; null disables "Show keyboard shortcuts".</summary>
     public Func<Task>? ShowCommandPalette { get; init; }
+
+    /// <summary>The app's commands, for the Keyboard page (ADR 0866); null shows the page without a list.</summary>
+    public Commands.ICommandRegistry? Commands { get; init; }
+
+    /// <summary>The character a gesture with Ctrl+Alt types on the current keyboard layout, or null for none; null when the shell cannot tell.</summary>
+    public Func<string, string?>? CharacterTypedBy { get; init; }
 
     /// <summary>The local history folder (ADR 0833), shown on the Files page; null hides the "Stored history" card.</summary>
     public string? HistoryFolder { get; init; }

@@ -1,8 +1,8 @@
 namespace Folio.ViewModels.Commands;
 
 /// <summary>
-/// The framework-neutral key gesture format used by command defaults and (later) the settings keybinding
-/// table (ADR 0025): modifiers in the fixed order <c>Ctrl</c>, <c>Alt</c>, <c>Shift</c>, <c>Win</c>, then the
+/// The framework-neutral key gesture format used by command defaults and the user's shortcuts in settings.json
+/// (ADR 0025, 0866): modifiers in the fixed order <c>Ctrl</c>, <c>Alt</c>, <c>Shift</c>, <c>Win</c>, then the
 /// key, joined with <c>+</c>, for example <c>Ctrl+Shift+S</c>, <c>Ctrl+Tab</c>, <c>Alt+F4</c>. Key names are
 /// a letter or digit, <c>F1</c> to <c>F24</c>, or one of the names in <see cref="NamedKeys"/>. The shells and
 /// the web page translate to their own key types.
@@ -25,6 +25,71 @@ public static class Gesture
     /// <summary>Throws unless <paramref name="gesture"/> is in canonical form.</summary>
     /// <exception cref="ArgumentException">The gesture is malformed.</exception>
     public static void Validate(string gesture) => Validate(gesture, throwOnError: true);
+
+    /// <summary>
+    /// Reads a gesture a person may have typed into settings.json: letter case, spaces around the parts, the order of the modifiers and
+    /// "Control" do not matter. Null when it is not a gesture. The result is canonical.
+    /// </summary>
+    public static string? Normalize(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        string[] parts = text.Split('+', StringSplitOptions.TrimEntries);
+        var modifiers = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string part in parts[..^1])
+        {
+            string name = part.Equals("Control", StringComparison.OrdinalIgnoreCase) ? "Ctrl" : part;
+            if (Array.Find(Modifiers, m => m.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } modifier || !modifiers.Add(modifier))
+            {
+                return null;
+            }
+        }
+
+        string key = parts[^1];
+        key = NamedKeys.FirstOrDefault(k => k.Equals(key, StringComparison.OrdinalIgnoreCase)) ?? key.ToUpperInvariant();
+        string gesture = string.Join('+', [.. Modifiers.Where(modifiers.Contains), key]);
+        return IsValid(gesture) ? gesture : null;
+    }
+
+    /// <summary>
+    /// True when both are the same key press. <c>Plus</c> and <c>Equals</c> are two names of one key, so <c>Ctrl+Plus</c> and
+    /// <c>Ctrl+Equals</c> are the same.
+    /// </summary>
+    public static bool Same(string? a, string? b) => a is not null && b is not null && string.Equals(Identity(a), Identity(b), StringComparison.Ordinal);
+
+    /// <summary>The form in which two gestures for one key press are equal (for tables).</summary>
+    public static string Identity(string gesture)
+    {
+        ArgumentNullException.ThrowIfNull(gesture);
+        return gesture.EndsWith("Equals", StringComparison.Ordinal) ? string.Concat(gesture.AsSpan(0, gesture.Length - "Equals".Length), "Plus") : gesture;
+    }
+
+    /// <summary>The gesture as it is printed on keys: "Ctrl+," for <c>Ctrl+Comma</c>.</summary>
+    public static string ToDisplayText(string gesture)
+    {
+        ArgumentNullException.ThrowIfNull(gesture);
+        string[] parts = gesture.Split('+');
+        parts[^1] = parts[^1] switch
+        {
+            "Comma" => ",",
+            "Period" => ".",
+            "Plus" => "+",
+            "Minus" => "-",
+            "Equals" => "=",
+            "Slash" => "/",
+            "Backslash" => "\\",
+            "Semicolon" => ";",
+            "Quote" => "'",
+            "Backquote" => "`",
+            "OpenBracket" => "[",
+            "CloseBracket" => "]",
+            var other => other,
+        };
+        return string.Join('+', parts);
+    }
 
     private static bool Validate(string? gesture, bool throwOnError)
     {

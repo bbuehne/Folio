@@ -505,6 +505,7 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         _settingsPresenter = presenter;
         _autosave = new AutosaveService(store, _dispatcher, time);
         store.Changed += OnSettingsChangedForZoom;
+        _commands.ApplyShortcuts(store.Current.Keyboard.Shortcuts); // before any window or page reads them (ADR 0866)
         ApplyDefaultZoom(store.Current.Editor.Zoom);
         SetAutomaticTabColors(store.Current.Display.ColorTabsByRepository);
         foreach (WindowViewModel window in _windows)
@@ -532,6 +533,18 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
         {
             double zoom = e.NewSettings.Editor.Zoom;
             _dispatcher.Post(() => ApplyDefaultZoom(zoom));
+        }
+
+        if (!e.OldSettings.Keyboard.Shortcuts.Equals(e.NewSettings.Keyboard.Shortcuts))
+        {
+            // The store's current value, not this event's: two changes in a row may be posted in either order.
+            _dispatcher.Post(() =>
+            {
+                if (!_disposed)
+                {
+                    _commands.ApplyShortcuts(_settingsStore!.Current.Keyboard.Shortcuts);
+                }
+            });
         }
 
         if (e.OldSettings.Search.ExcludedFolders != e.NewSettings.Search.ExcludedFolders)
@@ -926,6 +939,9 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
 
     private sealed record SettingsWindowInfo(bool WindowsIntegrationApplies, string? Version, string? StylesheetPath);
 
+    /// <summary>The character a gesture types on the current keyboard layout (AltGr), or null: the shell's, for the Keyboard settings page (ADR 0866).</summary>
+    public Func<string, string?>? CharacterTypedBy { get; set; }
+
     /// <summary>Opens the settings window, or brings it forward when it is open.</summary>
     public void ShowSettings() => ShowSettings(null);
 
@@ -958,6 +974,8 @@ public sealed partial class AppViewModel : ObservableObject, IDisposable, IDocum
                     ShowWhatsNew = () => ShowWhatsNewAsync(),
                     CanShowWhatsNew = () => CanShowWhatsNew,
                     ShowCommandPalette = _palettePresenter is null ? null : () => _commands.ExecuteAsync(CommandIds.HelpKeyboardShortcuts),
+                    Commands = _commands,
+                    CharacterTypedBy = CharacterTypedBy,
                     HistoryFolder = _history?.Store.RootDirectory,
                     GetHistorySpaceUsed = _history is { } spaceOf ? () => spaceOf.Store.GetSpaceUsedAsync() : null,
                     ClearHistory = _history is { } cleared ? () => cleared.ClearAllAsync() : null,

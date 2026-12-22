@@ -30,7 +30,7 @@ public sealed class SettingsNavigationTests
     public void Rows_groups_and_pages_are_consistent()
     {
         Assert.Equal(
-            ["appearance", "files", "editor", "preview", "privacy", "print", "integration", "connections", "about"],
+            ["appearance", "files", "editor", "preview", "privacy", "print", "integration", "connections", "keyboard", "about"],
             SettingsCatalog.Pages.Select(p => p.Id));
         Assert.Equal(SettingsCatalog.Rows.Count, SettingsCatalog.Rows.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count());
         foreach (SettingInfo row in SettingsCatalog.Rows)
@@ -118,7 +118,8 @@ public sealed class SettingsNavigationTests
         vm.ShowAdjacentPage(+1);
         vm.ShowAdjacentPage(+1);
         vm.ShowAdjacentPage(+1);
-        vm.ShowAdjacentPage(+1); // print, integration, connections, about, then around to appearance
+        vm.ShowAdjacentPage(+1);
+        vm.ShowAdjacentPage(+1); // print, integration, connections, keyboard, about, then around to appearance
         Assert.Equal("appearance", vm.CurrentPage.Id);
         vm.ShowAdjacentPage(-1);
         Assert.Equal("about", vm.CurrentPage.Id);

@@ -20,7 +20,7 @@ public sealed record PaletteItem(FolioCommand Command, bool IsEnabled)
     /// <summary>The shortcut as people write it ("Ctrl+Shift+S", "Ctrl+,"), or an empty string.</summary>
     public string GestureText => Command switch
     {
-        { DefaultGesture: { } g } => FormatGesture(g),
+        { Shortcut: { } g } => FormatGesture(g),
         { ScopedGesture: { } s, GestureScope: { } scope } => $"{FormatGesture(s)} ({scope})",
         { ScopedGesture: { } s } => FormatGesture(s),
         _ => string.Empty,
@@ -31,27 +31,7 @@ public sealed record PaletteItem(FolioCommand Command, bool IsEnabled)
         $"{Category}: {DisplayName}" + (GestureText.Length > 0 ? $", {GestureText}" : string.Empty) + (IsEnabled ? string.Empty : ", unavailable");
 
     /// <summary>Turns the neutral key names of <see cref="Gesture"/> into the characters printed on keys.</summary>
-    public static string FormatGesture(string gesture)
-    {
-        string[] parts = gesture.Split('+');
-        parts[^1] = parts[^1] switch
-        {
-            "Comma" => ",",
-            "Period" => ".",
-            "Plus" => "+",
-            "Minus" => "-",
-            "Equals" => "=",
-            "Slash" => "/",
-            "Backslash" => "\\",
-            "Semicolon" => ";",
-            "Quote" => "'",
-            "Backquote" => "`",
-            "OpenBracket" => "[",
-            "CloseBracket" => "]",
-            var other => other,
-        };
-        return string.Join('+', parts);
-    }
+    public static string FormatGesture(string gesture) => Gesture.ToDisplayText(gesture);
 }
 
 /// <summary>
@@ -86,7 +66,7 @@ public sealed partial class CommandPaletteViewModel : ObservableObject
     public static bool HasShortcut(FolioCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        return command.DefaultGesture is not null || command.ScopedGesture is not null;
+        return command.ShownShortcut is not null;
     }
 
     /// <summary>Raised when the palette should go away: after a command was chosen to run.</summary>

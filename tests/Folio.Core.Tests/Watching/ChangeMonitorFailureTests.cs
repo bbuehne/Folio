@@ -120,6 +120,41 @@ public sealed class ChangeMonitorFailureTests
     }
 
     [Fact]
+    public void AWatcherThatFailsRightAfterEveryStart_IsRetriedWithBackoff_AndPolledMeanwhile()
+    {
+        using var h = new EngineHarness();
+        string path = h.OpenWatched("a.md", "one");
+        h.Engine.AddFolder(EngineHarness.Dir, null);
+        h.Pump();
+        int starts = h.Watchers.StartCount;
+        int listings = h.Fs.ListingCount;
+
+        for (int second = 0; second < 600; second++)
+        {
+            h.Watchers.Error(EngineHarness.Dir, overflow: false); // whatever is running fails at once
+            h.RunFor(TimeSpan.FromSeconds(1));
+        }
+
+        Assert.InRange(h.Watchers.StartCount - starts, 6, 40); // two watchers, ten minutes
+        Assert.InRange(h.Fs.ListingCount - listings, 20, 160); // the folder is polled every 5 s, not listed at every error
+
+        h.Events.Clear();
+        string added = EngineHarness.P("new.md");
+        h.Fs.Write(path, "two");
+        h.Fs.Write(added, "x");
+        h.RunFor(h.Options.PollOnlyFolderInterval);
+        Assert.Equal(EngineHarness.Hash("two"), Assert.Single(h.FileChanges).Content!.Sha256);
+        Assert.Contains(h.Events.OfType<FolderEntryChange>(), e => e.Path == added);
+
+        // It works again: notifications are back, and an error much later is answered at once as before.
+        h.RunFor(TimeSpan.FromMinutes(3));
+        Assert.Equal(2, h.Watchers.Active.Count);
+        h.Watchers.Error(EngineHarness.Dir, overflow: false);
+        h.Pump();
+        Assert.Equal(2, h.Watchers.Active.Count);
+    }
+
+    [Fact]
     public async Task TheMonitor_KeepsReportingFiles_AfterAFolderCallbackThrew()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero));

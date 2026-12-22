@@ -193,6 +193,9 @@ processing loop and complete `Events` with it. Nobody observed that: live update
 - **Other owners:** the LaTeX dependency watcher and the served-files watcher have monitors of their own, so they restart the same way and
   log. They show no notice: the document's own monitor is the one that matters to what the user may lose, and a rendered view can be
   refreshed by hand. The folder tree uses the documents' monitor.
+- **A watcher that fails right after every start** used to be stopped, started and its folder rescanned with no pause. The first error still
+  replaces it at once; another within 5 s of a start waits 5 s, doubling to 60 s, while its files are polled every second and its folders every
+  5 s (the poll-only rates). A watcher that ran 5 s or longer starts over.
 - Tests: `ChangeMonitorFailureTests` (Core), `WatchingFailureTests` (ViewModels).
 
 ### Platforms

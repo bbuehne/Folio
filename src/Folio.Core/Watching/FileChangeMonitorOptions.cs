@@ -84,6 +84,12 @@ public sealed record FileChangeMonitorOptions
     public TimeSpan WatcherRetryInterval { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>
+    /// Longest pause before a watcher that keeps failing right after it starts is started again (folio-yzu.4): the pause begins at
+    /// <see cref="WatcherRetryInterval"/> and doubles. The paths are polled meanwhile.
+    /// </summary>
+    public TimeSpan MaxWatcherRetryInterval { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
     /// Pause before the monitor restarts after its processing loop failed with an unexpected exception (folio-yzu.4); doubles per
     /// failure in a row up to <see cref="MaxRestartDelay"/>.
     /// </summary>
@@ -139,6 +145,7 @@ public sealed record FileChangeMonitorOptions
         Positive(LocalFolderPollInterval, nameof(LocalFolderPollInterval));
         Positive(PollOnlyFolderInterval, nameof(PollOnlyFolderInterval));
         Positive(WatcherRetryInterval, nameof(WatcherRetryInterval));
+        Positive(MaxWatcherRetryInterval, nameof(MaxWatcherRetryInterval));
         Positive(SelfSaveInFlightTimeout, nameof(SelfSaveInFlightTimeout));
         Positive(InitialRestartDelay, nameof(InitialRestartDelay));
         Positive(MaxRestartDelay, nameof(MaxRestartDelay));

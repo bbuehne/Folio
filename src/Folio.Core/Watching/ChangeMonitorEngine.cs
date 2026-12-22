@@ -353,9 +353,30 @@ internal sealed class ChangeMonitorEngine : IDisposable
 
         if (!overflow)
         {
-            // The watcher may be dead (folder deleted, share dropped). Replace it; if that fails, poll until it works again.
+            // The watcher may be dead (folder deleted, share dropped). Replace it; if that fails, poll until it works again. One that
+            // fails again soon after its start is not replaced at once but with a growing pause, polled meanwhile (folio-yzu.4).
+            DateTimeOffset now = Now;
+            if (now - slot.StartedAt >= _options.WatcherRetryInterval)
+            {
+                slot.EarlyErrors = 0;
+            }
+
             StopWatcher(slot);
-            StartWatcher(slot);
+            slot.EarlyErrors++;
+            if (slot.EarlyErrors == 1)
+            {
+                StartWatcher(slot);
+            }
+            else
+            {
+                double factor = Math.Pow(2, Math.Min(slot.EarlyErrors - 2, 30));
+                var pause = TimeSpan.FromTicks((long)Math.Min(_options.WatcherRetryInterval.Ticks * factor, _options.MaxWatcherRetryInterval.Ticks));
+                slot.NextRetryAt = now + pause;
+                if (slot.EarlyErrors == 2)
+                {
+                    _log.LogWarning("The watcher of {Directory} fails right after it starts; the folder is polled", slot.Directory); // once per episode
+                }
+            }
         }
 
         RescanSlot(slot);
@@ -1268,6 +1289,7 @@ internal sealed class ChangeMonitorEngine : IDisposable
         {
             slot.Handle = _watcherFactory.Start(id, slot.Directory, slot.Recursive, _options.WatcherBufferBytes, _sink);
             slot.Id = id;
+            slot.StartedAt = Now;
             _slotsById[id] = slot;
             return true;
         }
@@ -1317,6 +1339,8 @@ internal sealed class ChangeMonitorEngine : IDisposable
             if (folder.Slot == slot)
             {
                 folder.RescanDue = true;
+                DateTimeOffset poll = now + FolderPollInterval(folder); // sooner without a working watcher
+                folder.NextPollAt = poll < folder.NextPollAt ? poll : folder.NextPollAt;
             }
         }
     }
@@ -1435,6 +1459,12 @@ internal sealed class ChangeMonitorEngine : IDisposable
         public int Users { get; set; }
 
         public DateTimeOffset NextRetryAt { get; set; }
+
+        /// <summary>When the watcher last started.</summary>
+        public DateTimeOffset StartedAt { get; set; }
+
+        /// <summary>Errors in a row that each came soon after a start (the backoff step).</summary>
+        public int EarlyErrors { get; set; }
     }
 
     private sealed class SlotKeyComparer(StringComparer paths) : IEqualityComparer<(string Directory, bool Recursive)>
